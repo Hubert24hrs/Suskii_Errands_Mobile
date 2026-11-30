@@ -73,6 +73,33 @@ void main() {
       );
     });
 
+    test('a server that did not answer in time maps to ERR_NETWORK', () {
+      // 2026-11-29/30: PostgREST answered get_bootstrap with this.
+      expect(
+        mapSupabaseError(
+          const PostgrestException(
+            message: 'canceling statement due to statement timeout',
+            code: '57014',
+          ),
+        ).code,
+        ErrorCodes.network,
+      );
+      for (final status in ['502', '503', '504']) {
+        expect(
+          mapSupabaseError(PostgrestException(message: '<html>', code: status))
+              .code,
+          ErrorCodes.network,
+        );
+      }
+      // A wire code still wins over the status.
+      expect(
+        mapSupabaseError(
+          const PostgrestException(message: 'ERR_RATE_LIMITED', code: '503'),
+        ).code,
+        'ERR_RATE_LIMITED',
+      );
+    });
+
     test('anything else is unknown', () {
       expect(mapSupabaseError(Exception('wat')).code, ErrorCodes.unknown);
       expect(

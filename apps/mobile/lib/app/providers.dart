@@ -286,22 +286,51 @@ final sessionUserIdProvider = Provider<String?>(
 
 /// Refetched when the user changes (a signed-in profile's country wins over
 /// the hint server-side) and when the country chosen before sign-in changes.
-final bootstrapProvider = FutureProvider<AppBootstrap>((ref) {
+final bootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
   ref.watch(sessionUserIdProvider);
-  return ref
-      .watch(bootstrapRepositoryProvider)
-      .getBootstrap(countryCode: ref.watch(selectedCountryProvider));
+  final firstLoad = ref.read(_bootstrapLoadedProvider);
+  try {
+    final boot = await ref
+        .watch(bootstrapRepositoryProvider)
+        .getBootstrap(countryCode: ref.watch(selectedCountryProvider));
+    firstLoad.done = true;
+    return boot;
+  } on AppError catch (error) {
+    if (firstLoad.done || error.code != ErrorCodes.network) rethrow;
+    throw _ColdStartNetworkError(error);
+  }
 }, retry: _bootstrapRetry);
 
 /// Riverpod retries a failed provider up to ten times, and while it waits
 /// the provider reads as loading, so the router holds the splash. For a
 /// backend that never answers that is eleven bootstrap deadlines, over four
-/// minutes, before the startup error appears. A network failure (offline or
-/// no answer) goes there at once; its Retry button is the retry.
+/// minutes, before the startup error appears. So a cold start that fails for
+/// want of a backend goes there at once; its Retry button is the retry.
+///
+/// Only the cold start: a refetch keeps its previous value, the router never
+/// leaves the current screen for it, and nothing would offer a Retry, so a
+/// refetch after sign-in that hits a blip must still recover on its own.
 Duration? _bootstrapRetry(int retryCount, Object error) =>
-    error is AppError && error.code == ErrorCodes.network
+    error is _ColdStartNetworkError
     ? null
     : ProviderContainer.defaultRetry(retryCount, error);
+
+/// Whether a bootstrap has ever loaded in this container. The retry policy
+/// sees only the error, so the provider marks the cold-start one instead.
+final _bootstrapLoadedProvider = Provider<_BootstrapLoaded>(
+  (ref) => _BootstrapLoaded(),
+);
+
+class _BootstrapLoaded {
+  bool done = false;
+}
+
+/// The same code as the error it wraps, so the startup page localizes it
+/// exactly as before.
+class _ColdStartNetworkError extends AppError {
+  _ColdStartNetworkError(AppError cause)
+    : super(cause.code, messageKey: cause.messageKey, details: cause.details);
+}
 
 /// Customer/Provider mode. Default Customer; Provider requires verification
 /// (enforced server-side later, enforced by the repository contract now).

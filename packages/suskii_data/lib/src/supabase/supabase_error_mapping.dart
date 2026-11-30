@@ -41,6 +41,10 @@ AppError _mapPostgrest(PostgrestException e) {
     'PGRST301' ||
     'PGRST302' ||
     'PGRST303' => const AppError(ErrorCodes.unauthenticated),
+    // The server did not answer in time: a statement timeout, or a gateway
+    // in front of PostgREST answering for it (postgrest-dart puts the HTTP
+    // status in `code` when the body is not JSON). Same as no answer at all.
+    '57014' || '502' || '503' || '504' => const AppError(ErrorCodes.network),
     _ => const AppError(ErrorCodes.unknown),
   };
 }
