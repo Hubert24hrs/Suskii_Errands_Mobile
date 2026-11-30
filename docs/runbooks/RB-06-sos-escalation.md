@@ -35,7 +35,10 @@ procedure right now, and it needs to be written down before somebody needs it.
    addresses. Expect it **one to two minutes after the escalation**, so four to six after the SOS,
 where the check runs every minute; on staging's five-minute check it took 5 min 13 s.
    It clears itself when somebody acknowledges. It is an email, which is not a pager: a live country
-   still needs the console staffed, and the alert is for the minute when it is not.
+   still needs the console staffed, and the alert is for the minute when it is not. It **also fires
+   when the database cannot answer**, on purpose: not knowing whether somebody is waiting is treated
+   as somebody waiting. On 2026-11-30 that is all it was ([INCIDENT-2026-11-30](../audit/INCIDENT-2026-11-30.md)),
+   so check the console first, and if it will not load either, run RB-01 alongside this one.
 4. Status moves `open → acknowledged → dispatched → resolved`, with `false_alarm` as the other end.
 
 The three-minute clock is the only automatic thing here. Everything after it is people.
