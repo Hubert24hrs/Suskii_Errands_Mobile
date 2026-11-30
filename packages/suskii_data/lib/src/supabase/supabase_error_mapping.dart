@@ -1,10 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:supabase/supabase.dart';
 import 'package:suskii_core/suskii_core.dart';
 
 /// Maps Supabase transport/auth failures to [AppError] with the stable wire
-/// codes the UI localizes — raw exception text never reaches a screen.
+/// codes the UI localizes — raw exception text never reaches a screen. A
+/// request that got no answer in time is a transport failure like any other.
 ///
 /// Backend functions raise `ERR_*` codes with `raise exception`, which
 /// PostgREST surfaces as the exception *message* (the Postgres code, e.g.
@@ -17,7 +19,9 @@ AppError mapSupabaseError(Object error) {
   if (error is PostgrestException) return _mapPostgrest(error);
   if (error is AuthException) return _mapAuth(error);
   if (error is FunctionException) return _mapFunction(error);
-  if (error is SocketException || error is HttpException) {
+  if (error is SocketException ||
+      error is HttpException ||
+      error is TimeoutException) {
     return const AppError(ErrorCodes.network);
   }
   return const AppError(ErrorCodes.unknown);
@@ -37,6 +41,10 @@ AppError _mapPostgrest(PostgrestException e) {
     'PGRST301' ||
     'PGRST302' ||
     'PGRST303' => const AppError(ErrorCodes.unauthenticated),
+    // The server did not answer in time: a statement timeout, or a gateway
+    // in front of PostgREST answering for it (postgrest-dart puts the HTTP
+    // status in `code` when the body is not JSON). Same as no answer at all.
+    '57014' || '502' || '503' || '504' => const AppError(ErrorCodes.network),
     _ => const AppError(ErrorCodes.unknown),
   };
 }

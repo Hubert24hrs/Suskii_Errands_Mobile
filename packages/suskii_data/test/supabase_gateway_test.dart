@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:supabase/supabase.dart';
@@ -65,6 +66,37 @@ void main() {
       expect(
         mapSupabaseError(const SocketException('no route')).code,
         ErrorCodes.network,
+      );
+      expect(
+        mapSupabaseError(TimeoutException('no answer')).code,
+        ErrorCodes.network,
+      );
+    });
+
+    test('a server that did not answer in time maps to ERR_NETWORK', () {
+      // 2026-11-29/30: PostgREST answered get_bootstrap with this.
+      expect(
+        mapSupabaseError(
+          const PostgrestException(
+            message: 'canceling statement due to statement timeout',
+            code: '57014',
+          ),
+        ).code,
+        ErrorCodes.network,
+      );
+      for (final status in ['502', '503', '504']) {
+        expect(
+          mapSupabaseError(PostgrestException(message: '<html>', code: status))
+              .code,
+          ErrorCodes.network,
+        );
+      }
+      // A wire code still wins over the status.
+      expect(
+        mapSupabaseError(
+          const PostgrestException(message: 'ERR_RATE_LIMITED', code: '503'),
+        ).code,
+        'ERR_RATE_LIMITED',
       );
     });
 
