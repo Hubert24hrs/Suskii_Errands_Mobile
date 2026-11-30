@@ -8,6 +8,8 @@
 //                          preserve?}       removed, a verification selfie past its retention)
 //   storage.copy_object   {bucket, from,    a Meet photo copied into its profile's evidence
 //                          to}              folder, `e/<report>/`, for a moderator (M1-PR4)
+//   storage.erase_evidence {bucket,         one report's evidence folder, `e/<report>/`, once
+//                          report_id}       its retention has passed (M1-PR8, `meet-daily`)
 //
 // Evidence is the one thing an erasure must not take: a `meet-media` erase_prefix leaves the
 // profile's `e/` folder alone, and both erasures first make every copy their `preserve` list
@@ -73,6 +75,7 @@ export const ERASABLE_OBJECTS: Readonly<Record<string, RegExp>> = {
 /** Where a Meet photo is stored, and where its evidence copy goes (`<profile>/e/<report>/<file>`). */
 const MEET_SOURCE = new RegExp(`^(${UUID})/(p|pt|s)/(${UUID}\\.(jpg|png|webp))$`);
 const MEET_EVIDENCE = new RegExp(`^(${UUID})/e/${UUID}/(${UUID}\\.(jpg|png|webp))$`);
+const REPORT_ID = new RegExp(`^${UUID}$`);
 
 export type CopyPair = { from: string; to: string };
 
@@ -119,6 +122,22 @@ export function copyPair(aggregateId: string, value: unknown): CopyPair | null {
   if (!source || !evidence) return null;
   if (source[1] !== aggregateId || evidence[1] !== aggregateId || source[3] !== evidence[2]) return null;
   return { from, to };
+}
+
+/**
+ * The one report's evidence folder an expired report names, or null. Only `meet-media` holds
+ * evidence, the folder is the event's own profile, and the report id is a bare uuid, so the
+ * folder is always exactly `<profile>/e/<report>` and never the profile's photos or another
+ * report's copies. Only the database's retention purge emits this event (`erase_object` refuses
+ * an `e/` path, so neither an owner's nor a moderator's erasure can reach evidence).
+ */
+export function evidenceTarget(event: ClaimedEvent): { bucket: string; folder: string } | null {
+  const bucket = event.payload?.["bucket"];
+  const report = event.payload?.["report_id"];
+  if (bucket !== "meet-media") return null;
+  if (typeof report !== "string" || !REPORT_ID.test(report)) return null;
+  if (!REPORT_ID.test(event.aggregate_id)) return null;
+  return { bucket, folder: `${event.aggregate_id}/e/${report}` };
 }
 
 /** The event's copy when it is safe to make, else null. Only `meet-media` holds evidence. */
@@ -223,6 +242,34 @@ export function createStorageWorker(deps: WorkerDeps) {
           await deps.complete(event.id);
           completed++;
           deps.log("info", "storage.worker.erased", { event_id: event.id, bucket: object.bucket, objects: 1 });
+        } catch (error) {
+          deps.log("warn", "storage.worker.retry", {
+            event_id: event.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          await deps.fail(event.id, "ERR_STORAGE_UNAVAILABLE", true);
+          failed++;
+        }
+        continue;
+      }
+      if (event.event_type === "storage.erase_evidence") {
+        const evidence = evidenceTarget(event);
+        if (!evidence) {
+          deps.log("error", "storage.worker.refused_target", { event_id: event.id });
+          await deps.fail(event.id, "ERR_INVALID_PAYLOAD", false);
+          failed++;
+          continue;
+        }
+        try {
+          // Listing a folder that is gone (never copied, or a retry) finds nothing to remove.
+          const paths = await collect(deps, evidence.bucket, evidence.folder);
+          for (let i = 0; i < paths.length; i += PAGE) {
+            await deps.remove(evidence.bucket, paths.slice(i, i + PAGE));
+          }
+          removed += paths.length;
+          await deps.complete(event.id);
+          completed++;
+          deps.log("info", "storage.worker.evidence_erased", { event_id: event.id, objects: paths.length });
         } catch (error) {
           deps.log("warn", "storage.worker.retry", {
             event_id: event.id,

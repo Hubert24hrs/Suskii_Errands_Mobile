@@ -420,6 +420,31 @@ and 1.4.0 calls nothing here.
   to implemented.
 - **The underage hold rules** (§8.1 L4) now also cover statuses and free-text game answers; a held
   one opens its case at child-safety priority. `[A]`, OD-50.
+- **Export, erasure and retention for Meet** (`20261126120700_meet_v5_lifecycle`, M1-PR8). Nothing
+  an app calls changed shape; the data export a person requests (`request_data_export`) now
+  carries a `meet` section. What to know:
+  - **The export is own data only**: eligibility (with the person's own birth date), profile,
+    photos, prompts, discovery preferences **without "show me"** (§8.7: the owner reads it in the
+    app, `meet_get_my_profile().prefs`, and it is never in any file), the likes, winks and reports
+    they made, matches, conversations with **only their own messages**, reactions, statuses with
+    a view count, rounds they started, their game and daily-question answers, counters, profile
+    view counts, Meet blocks (by profile id, never an auth uid), restrictions, suspensions and the
+    strikes they were told about. Never the other member's text, a like or report about them, a
+    discovery hold, a held flag, a report's outcome, the filter's rule keys or the daily sets.
+  - **Erasure** closes each open conversation as `erased` for both members (the other member reads
+    it until `meet.retention.closed_conversation_days`, then `meet-daily` purges it, members'
+    rows and rounds included) and also removes the person's counters, restrictions and strikes. An
+    under-18 refusal, suspensions with their phone bars, and Meet blocks stay.
+  - **Reports survive an erasure, pseudonymised**: the erased reporter's ids go (an open report
+    with no subject keeps the uid that scopes it) and, once closed, their words; an erased subject's
+    first name leaves every evidence snapshot, and their uid leaves closed reports (an open one
+    keeps it so a moderator can still bar their phones). Evidence is kept until `retain_until`
+    (closure + `evidence_after_close_days`, 90) and then purged with its copied photos; a decided
+    Meet case's text snapshot goes on the same clock. A console reading `admin_meet_report_detail`
+    gets `evidence.snapshot: null` once evidence is purged, and `first_name: null` with
+    `pseudonymised: true` for an erased subject.
+  - **`meet-daily` also purges** expired under-18 refusal devices and ended phone bars, and
+    restrictions that ended more than `meet.retention.safety_event_months` ago `[A]`.
 ### Changed
 - **`private.may_join_topic`** gains the `meet:{conversation_id}` branch. Every topic that existed
   before (`user`, `request:*:customer`, `request:*:provider:*`, `job:*`, `ops:sos`) answers exactly
@@ -484,6 +509,12 @@ and 1.4.0 calls nothing here.
 - **`private.erase_account`** (M1-PR3) is restated again, from M1-PR2's version: an erasure now
   removes the Meet profile, its photos, prompts, "show me" and stored files, and an adult's
   eligibility row with the birth date; a refusal's row (no date) stays. Service role only.
+- **`private.collect_personal_data`** and **`private.erase_account`** (M1-PR8) are restated again,
+  from M1-PR2's and M1-PR3's versions: the export gains `meet` (`private.meet_collect_personal_data`)
+  and the erasure's Meet lines become one call to `private.meet_erase_account`. Service role only.
+- **`storage-worker`** gains `storage.erase_evidence` `{bucket: 'meet-media', report_id}` on the
+  subject profile's folder: it removes `<profile_id>/e/<report_id>/` and nothing else, and only
+  `meet-daily`'s retention purge emits it (`storage.erase_object` still refuses every `e/` path).
 
 **PATCH**: Meet v5 M0, authored ahead of the build (ADR-0026, ADR-0027, ADR-0028). Nothing an app
 can call changed: no function, table, enum value or error code was added.

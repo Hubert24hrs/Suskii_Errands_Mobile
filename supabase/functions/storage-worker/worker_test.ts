@@ -4,6 +4,7 @@ import {
   copyPair,
   createStorageWorker,
   erasureTarget,
+  evidenceTarget,
   objectTarget,
   type StoredEntry,
   type WorkerDeps,
@@ -436,4 +437,78 @@ Deno.test("an erase_object preserve entry must copy the object it erases, safely
     assertEquals(storage.copied, [], why);
     assertEquals(calls.at(-1), "fail:7:ERR_INVALID_PAYLOAD:false", why);
   }
+});
+
+// ---------------------------------------------------------------------------
+// storage.erase_evidence (M1-PR8): one report's evidence folder, once the database's retention
+// purge says its time is up, and nothing else in the profile's folder.
+// ---------------------------------------------------------------------------
+function eraseEvidence(payload: Record<string, unknown>, aggregateId = PROFILE): ClaimedEvent {
+  return erase(payload, { event_type: "storage.erase_evidence", aggregate_id: aggregateId });
+}
+
+Deno.test("erase_evidence removes one report's copies and nothing else", async () => {
+  const otherReport = `${PROFILE}/e/55555555-5555-4555-8555-555555555555/${ITEM}.jpg`;
+  const storage = fakeStorage([
+    EVIDENCE,
+    `${PROFILE}/e/${REPORT}/55555555-5555-4555-8555-555555555555.png`,
+    otherReport,
+    SOURCE,
+  ]);
+  const { deps: d, calls } = deps([eraseEvidence({ bucket: "meet-media", report_id: REPORT })], storage);
+  const result = await createStorageWorker(d)();
+  assertEquals(
+    storage.removed.sort(),
+    [EVIDENCE, `${PROFILE}/e/${REPORT}/55555555-5555-4555-8555-555555555555.png`].sort(),
+  );
+  assertEquals([...storage.store].sort(), [otherReport, SOURCE].sort(), "another report's copy and the photo stay");
+  assertEquals(calls.at(-1), "complete:7");
+  assertEquals(result, { claimed: 1, completed: 1, failed: 0, removed: 2 });
+});
+
+Deno.test("erase_evidence of a folder already gone completes", async () => {
+  const { deps: d, calls } = deps([eraseEvidence({ bucket: "meet-media", report_id: REPORT })], fakeStorage([]));
+  const result = await createStorageWorker(d)();
+  assertEquals(calls.at(-1), "complete:7", "a retry, or a copy never made, is not a failure");
+  assertEquals(result.removed, 0);
+});
+
+Deno.test("erase_evidence refuses anything but one report's folder in its own profile", async () => {
+  const bad: [Record<string, unknown>, string, string][] = [
+    [{ bucket: "avatars", report_id: REPORT }, PROFILE, "evidence is meet-media's"],
+    [{ bucket: "meet-media" }, PROFILE, "no report"],
+    [{ bucket: "meet-media", report_id: "" }, PROFILE, "an empty report would name the whole e/ folder"],
+    [{ bucket: "meet-media", report_id: `${REPORT}/..` }, PROFILE, "traversal"],
+    [{ bucket: "meet-media", report_id: `../${REPORT}` }, PROFILE, "traversal before"],
+    [
+      { bucket: "meet-media", report_id: "ABCDEF66-6666-4666-8666-666666666666" },
+      PROFILE,
+      "not what the server writes",
+    ],
+    [{ bucket: "meet-media", report_id: 42 }, PROFILE, "not a string"],
+    [{ bucket: "meet-media", report_id: REPORT }, "not-a-profile", "the aggregate must be a profile folder"],
+    [{ bucket: "meet-media", report_id: REPORT }, `${PROFILE}/p`, "a folder inside the profile"],
+  ];
+  for (const [payload, owner, why] of bad) {
+    assertEquals(evidenceTarget(eraseEvidence(payload, owner)), null, why);
+    const storage = fakeStorage([EVIDENCE, SOURCE]);
+    const { deps: d, calls } = deps([eraseEvidence(payload, owner)], storage);
+    await createStorageWorker(d)();
+    assertEquals(storage.removed, [], why);
+    assertEquals(calls.at(-1), "fail:7:ERR_INVALID_PAYLOAD:false", why);
+  }
+  assertEquals(
+    evidenceTarget(eraseEvidence({ bucket: "meet-media", report_id: REPORT })),
+    { bucket: "meet-media", folder: `${PROFILE}/e/${REPORT}` },
+  );
+});
+
+Deno.test("an erase_evidence outage is retried", async () => {
+  const { deps: d, calls } = deps(
+    [eraseEvidence({ bucket: "meet-media", report_id: REPORT })],
+    fakeStorage([EVIDENCE]),
+    { remove: () => Promise.reject(new Error("503")) },
+  );
+  await createStorageWorker(d)();
+  assertEquals(calls.at(-1), "fail:7:ERR_STORAGE_UNAVAILABLE:true");
 });

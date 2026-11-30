@@ -182,8 +182,8 @@ SELECT set_eq(
   $$SELECT p.proname::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname IN ('public', 'private') AND p.prosrc ~ 'meet_discovery_prefs'$$,
   ARRAY['meet_set_discovery_prefs', 'meet_get_my_profile', 'meet_erase_profile',
-        'meet_discoverable_to', 'meet_pool'],
-  '"show me" is read by the owner''s own functions and the discovery predicate (and M1-PR5''s set-based pool, the same predicate), and no staff function');
+        'meet_discoverable_to', 'meet_pool', 'meet_collect_personal_data'],
+  '"show me" is read by the owner''s own functions and the discovery predicate (and M1-PR5''s set-based pool, the same predicate), and no staff function (M1-PR8''s export reads the table for the owner and leaves `seeking` out; pgTAP 80)');
 SELECT ok(
   NOT has_function_privilege('authenticated', 'public.gateway_meet_media_ingested(text, uuid, text, text, text, integer, integer, text)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.gateway_meet_media_failed(text, uuid, text)', 'EXECUTE')

@@ -248,6 +248,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_restrictions` (rev. 2026-11-27, M1-PR4) | — | — (own, as `meet_get_state().restrictions`) | — | — | — (written by `admin_meet_resolve_report()`; listed in the user summary, in scope) | — (the same) |
 | `meet_suspensions`, `meet_banned_devices` (rev. 2026-11-27, M1-PR4) | — | — (own end, as `meet_get_state().suspension`) | — (`suspended_until` in the three-field summary) | — | — (F: `admin_meet_suspend()`, `admin_meet_lift_suspension()`, in scope) | — (F, and `admin_meet_approve_ban()`) |
 | `meet_reports`, `meet_report_evidence` (rev. 2026-11-27, M1-PR4) | — | — (F: `meet_report()`; the reporter cannot read reports back, theirs included, and the subject is never told) | — | — | — (`admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_resolve_report()`, in the subject's country) | — (the same) |
+| `meet_collect_personal_data()`, `meet_erase_account()`, `meet_purge_evidence()` (schema `private`; rev. 2026-11-30, M1-PR8, `20261126120700_meet_v5_lifecycle`) | — | — (the person's own Meet data reaches them only inside the data export `collect_personal_data()` builds for their request: their own rows, never the other member's messages or answers, never a like or report about them, never anybody's "show me", D5, D14, D25, §8.7) | — | — | — | — (no staff function reads them: `erase_account()` and `meet-daily` call them, service side) |
 | `admin_meet_verification_queue()`, `admin_meet_decide_verification()`, `admin_meet_verification_access()` | — | — | — | R:scope + F, never their own (stub until M1-PR9) | R:scope + F | R + F |
 
 ## Storage bucket policies
@@ -309,6 +310,8 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-11-30** (Meet v5 M1-PR8, `20261126120700_meet_v5_lifecycle`). §11 gains a row for the three private lifecycle helpers. No table, policy or grant changes and nobody gains or loses access: the export is the owner's own data, the erasure pseudonymises `meet_reports` (an open report keeps the subject's uid, which is what places it in a meet moderator's country scope; an open report with no subject keeps the reporter's for the same reason), and evidence past `retain_until` is purged with its `e/<report_id>/` copies.
 
 **2026-11-30** (Meet v5 M1-PR5, `20261126120400_meet_v5_discovery`). §11 gains the discovery and match tables (all functions-only), the eight discovery and match functions are built, and `dispatch_push_targets_for_kind()` (service role) is new. One shared row changes: `notification_preferences.category` widens to `social` and `social_nudges`; nobody gains or loses access.
 

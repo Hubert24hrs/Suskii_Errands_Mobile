@@ -1314,7 +1314,7 @@
       "sqlstate": null,
       "http_status": null,
       "retryable": true,
-      "description": "The Storage API refused or failed a list, remove, download or upload: during erasure or an evidence copy (storage-worker, storage.erase_prefix, storage.erase_object and storage.copy_object) or while meet-media-worker moved a photo, or the database did not answer its report. Retried; nothing is erased or reported until it succeeds (audit 2026-09-27 Y.30).",
+      "description": "The Storage API refused or failed a list, remove, download or upload: during erasure or an evidence copy (storage-worker, storage.erase_prefix, storage.erase_object, storage.copy_object and storage.erase_evidence) or while meet-media-worker moved a photo, or the database did not answer its report. Retried; nothing is erased or reported until it succeeds (audit 2026-09-27 Y.30).",
       "client_action": "Ops, if retries exhaust: RB-12 and the storage-worker logs."
     },
     {

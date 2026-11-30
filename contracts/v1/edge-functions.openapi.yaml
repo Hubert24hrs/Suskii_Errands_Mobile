@@ -390,7 +390,11 @@ paths:
         every copy its `preserve` list names, so a deleted profile keeps what was reported; a
         `storage.erase_object` of a reported photo carries the same `preserve` list (copies of
         that object only), and a copy that fails with a retryable error fails the erasure, so
-        the photo is never erased before its evidence copy exists.
+        the photo is never erased before its evidence copy exists. `storage.erase_evidence`
+        (Meet v5 M1-PR8) removes one report's evidence folder, `meet-media/<profile_id>/e/<report_id>/`,
+        once the database's retention purge (`meet-daily`, `retain_until`) emits it; it is the
+        only event that can reach an `e/` path, and it names a bare report id, so it can never
+        reach the profile's photos or another report's copies.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }
