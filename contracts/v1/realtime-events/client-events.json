@@ -20,6 +20,21 @@
         },
         "persisted": "No. The same position reaches the database only through the movement-gated heartbeat RPC, which writes provider_live_location and, on a job, location_samples."
       }
+    },
+    "meet:{id}": {
+      "meet.typing": {
+        "sender": "either member of the Meet conversation while it is open: private.may_join_topic admits its two members only, and only while meet.chat is on for them (20261126120500_meet_v5_chat)",
+        "cadence": "at most once every 3 s while the person is typing; nothing when they stop. A receiver hides the indicator about 6 s after the last event",
+        "payload": {
+          "type": "object",
+          "required": ["profile_id"],
+          "properties": {
+            "profile_id": { "type": "string", "format": "uuid", "description": "the sender's own Meet profile id, never an auth uid (D15). A receiver ignores an event whose profile_id is not the other member's" }
+          },
+          "additionalProperties": false
+        },
+        "persisted": "No. Typing is never stored or counted, and it is not presence (D20): it exists only inside an open conversation, to its other member."
+      }
     }
   }
 }

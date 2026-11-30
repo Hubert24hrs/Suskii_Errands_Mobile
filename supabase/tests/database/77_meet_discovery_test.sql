@@ -166,7 +166,7 @@ RESET ROLE;
 -- Structure.
 -- ---------------------------------------------------------------------------
 SELECT is(
-  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY t || ':' || r || ':' || p), '{}')
    FROM unnest(ARRAY['meet_daily_sets', 'meet_swipes', 'meet_signals', 'meet_daily_counters',
                      'meet_matches', 'meet_profile_view_counts']) t,
         unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
@@ -184,7 +184,7 @@ SELECT ok(has_function_privilege('service_role', 'public.dispatch_push_targets_f
           AND NOT has_function_privilege('anon', 'public.dispatch_push_targets_for_kind(uuid, public.notification_kind)', 'EXECUTE'),
   'the push targets for a kind are the notifications worker''s alone');
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}') FROM pg_proc p
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname::text), '{}') FROM pg_proc p
    JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.prosrc ~ 'meet_not_built'
      AND p.proname IN ('meet_daily_set', 'meet_get_profile', 'meet_nearby', 'meet_swipe',

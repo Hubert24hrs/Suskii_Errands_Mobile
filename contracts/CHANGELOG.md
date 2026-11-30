@@ -286,7 +286,78 @@ and 1.4.0 calls nothing here.
   `db-types/tables.json`.
 - **Errors**: `ERR_MEET_RESTRICTED`, `ERR_MEET_DAILY_LIMIT` and `ERR_MEET_MATCH_NOT_FOUND` move
   from planned to implemented.
+- **Private 1:1 chat built** (`20261126120500_meet_v5_chat`, M1-PR6). Five stubs now have bodies,
+  with the signatures, return shapes and grants unchanged, and lose `not_built`:
+  `meet_conversations`, `meet_messages`, `meet_send_message`, `meet_mark_read` and
+  `meet_react_to_message`. All need `meet.chat`. What to build against:
+  - **A match opens a conversation**: `meet_swipe`'s result and `meet_matches()` now carry a real
+    `conversation_id` (one per pair; a later match between the same two reopens it, empty). Route a
+    new match straight to the chat.
+  - **`meet_send_message(key, conversation_id, body, 'text'|'emoji')`** returns
+    `{status: 'sent'|'blocked', message_id, reason, restricted_until}`, exactly as
+    `fixtures/meet/blocked-message.json` draws it. **A block is a status, never an error**: show the
+    banner for `reason` (`contact`, `solicitation`, `scam`, `sexual`, `underage`, `harassment`, or
+    `not_allowed` when the errands rules refuse it), keep the draft, draw no bubble. The third strike
+    in a day answers with `restricted_until`; after that a send is `ERR_MEET_RESTRICTED` until it
+    ends. `reason: 'platform'` on a `sent` message means "show the keep-it-in-Meet tip". A held
+    message is delivered and looks like any other to its sender. Text only (D4: no images, voice
+    notes or links in Meet chat): at most 1,000 characters, and an `emoji` message holds no letters
+    or digits; `kind` is `text` or `emoji` (`ERR_INVALID_ARGUMENT` otherwise). The first message in a
+    conversation engages the match (its timer is history; `meet_matches().engaged` turns true).
+    Other refusals, all raised before anything is recorded: `ERR_MEET_CONVERSATION_NOT_FOUND` (not a
+    member), `ERR_MEET_CONVERSATION_CLOSED` (closed, a waiting match past `expires_at`, or the two
+    no longer reachable in either direction, a hold on the sender included; no reason),
+    `ERR_MEET_RATE_LIMITED`
+    (`meet.limits.messages_per_minute`, refused sends included) and `ERR_MEET_DAILY_LIMIT`
+    (`meet.limits.new_conversations_per_day`: a first message in a conversation). Digits split across
+    a sender's messages are joined for `meet.contact_filter.tail_window_minutes`.
+  - **`meet_conversations(p_before, p_limit)`** lists open conversations whose other member is still
+    reachable, most recent first: `{conversation_id, profile (small card), status, origin,
+    last_message {id, from_me, kind, preview (at most 80 characters; null when removed), at} | null,
+    unread, match_expires_at (only while the match waits for a first message)}`. Page with the last
+    row's `last_message.at` (or its opening time when it has no message).
+  - **`meet_messages(conversation_id, p_before_id, p_limit)`** returns messages newest first:
+    `{id, from_me, kind, body, payload, reactions [{emoji, from_me}], created_at, removed,
+    peer_last_read_id}`. A removed message keeps its place with `removed: true` and no body.
+    `peer_last_read_id` is null unless the other member has read receipts on. A closed conversation
+    stays readable until its purge (`meet.retention.closed_conversation_days`), unless the other
+    member is hidden (a block or an unmatch makes it `ERR_MEET_CONVERSATION_NOT_FOUND`). When the
+    other member deletes their Meet profile the conversation closes (`meet.closed`) and stays
+    readable, and its messages reportable, to the one left until the purge. Message ids are
+    bigints: keep them opaque.
+  - **`meet_mark_read(conversation_id, last_message_id)`** only ever moves forward and never past the
+    conversation's last message; no key. It answers `ERR_MEET_CONVERSATION_NOT_FOUND` wherever
+    `meet_messages` does. **`meet_react_to_message(key, conversation_id,
+    message_id, emoji)`**: one of six free emoji (`U+2764 U+FE0F`, `U+1F602`, `U+1F525`, `U+1F62E`,
+    `U+1F622`, `U+1F44D`), one per person per message; NULL removes it.
+  - **`meet_get_state().unread.chats`** counts conversations with unread messages.
+  - **Realtime**: subscribe to `meet:{conversation_id}` (private). The server sends `meet.message`
+    `{conversation_id, message_id}`, `meet.read` `{profile_id, message_id}` (only while the reader
+    shares receipts), `meet.reaction` `{message_id}` and `meet.closed` `{}`; refetch through the
+    RPCs on each. Clients may send `meet.typing` `{profile_id}`
+    (`realtime-events/client-events.json`). Only the two members may join, while the conversation
+    is open, `meet.chat` is on for them and they can still reach each other. **Render nothing from a
+    payload**: the server's carry ids only, but a member can broadcast on the topic with any payload,
+    so treat every event as "refetch" (and `meet.typing` as "the other member is typing", whatever
+    `profile_id` it names).
+  - **Notifications**: `meet_message` (`notification.meet.message.title` / `.body`, params
+    `{conversation_id}`, deep link `/meet/chats/<conversation_id>`), at most one per conversation
+    in ten minutes, never while the recipient has muted the conversation, and subject to their push
+    switch and quiet hours like every Meet kind.
+- **Tables, all functions-only**: `meet_conversations`, `meet_conversation_members`, `meet_messages`
+  (monthly partitions, cron `meet-messages-partitions`) and `meet_message_reactions`. None is in
+  `db-types/tables.json`. `realtime-events/channels.json` gains `meet:{id}`.
+- **Errors**: `ERR_MEET_CONVERSATION_NOT_FOUND` and `ERR_MEET_CONVERSATION_CLOSED` move from planned
+  to implemented; `ERR_MEET_RESTRICTED`, `ERR_MEET_RATE_LIMITED` and `ERR_MEET_DAILY_LIMIT` now also
+  cover messages and new conversations.
 ### Changed
+- **`private.may_join_topic`** gains the `meet:{conversation_id}` branch. Every topic that existed
+  before (`user`, `request:*:customer`, `request:*:provider:*`, `job:*`, `ops:sos`) answers exactly
+  as it did; 1.4.0 subscribes to nothing new.
+- **`meet_report` with `meet_message`**: a member may report the other member's message (anybody
+  else naming its id gets `ERR_MEET_PROFILE_NOT_FOUND`); the evidence holds the message and up to
+  ten messages before it, and a case opens (or the open one is joined) so a moderator can take it
+  down. Upheld, the message reads as `removed` to both members.
 - **`notifications-worker` asks for push targets by kind** (`dispatch_push_targets_for_kind`,
   service role only). For `meet_*` kinds it also refuses a device whose integrity verdict, where
   `device-integrity` writes it (`status`), is `fail`. Errands pushes keep exactly the filter

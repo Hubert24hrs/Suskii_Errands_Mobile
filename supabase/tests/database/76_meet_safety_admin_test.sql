@@ -127,7 +127,7 @@ INSERT INTO ids VALUES
 -- Structure: functions are the only door, and the event log is partitioned and watched.
 -- ---------------------------------------------------------------------------
 SELECT is(
-  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY t || ':' || r || ':' || p), '{}')
    FROM unnest(ARRAY['meet_safety_events', 'meet_restrictions', 'meet_suspensions',
                      'meet_banned_devices', 'meet_reports', 'meet_report_evidence']) t,
         unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
@@ -154,7 +154,7 @@ SELECT ok((SELECT ph.months_ahead >= 6 FROM private.partition_health() ph
            WHERE ph.parent = 'public.meet_safety_events'),
   'the daily job''s own call makes the months it is asked for');
 SELECT is(
-  (SELECT coalesce(array_agg(c.relname || ':' || r || ':' || p ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(c.relname || ':' || r || ':' || p ORDER BY c.relname || ':' || r || ':' || p), '{}')
    FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid,
         unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
         unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES',

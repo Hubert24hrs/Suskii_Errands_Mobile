@@ -9120,7 +9120,7 @@
         ]
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9130,8 +9130,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "meet_daily_question",
@@ -9441,7 +9440,8 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_CONVERSATION_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9451,8 +9451,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "meet_matches",
@@ -9608,7 +9607,8 @@
         ]
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_CONVERSATION_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9618,8 +9618,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "meet_nearby",
@@ -9828,7 +9827,9 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_CONVERSATION_CLOSED",
+        "ERR_MEET_CONVERSATION_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -9838,8 +9839,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "meet_remove_photo",
@@ -10037,7 +10037,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120300_meet_v5_safety.sql"
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "meet_save_profile",
@@ -10238,7 +10238,12 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_CONVERSATION_CLOSED",
+        "ERR_MEET_CONVERSATION_NOT_FOUND",
+        "ERR_MEET_DAILY_LIMIT",
+        "ERR_MEET_RATE_LIMITED",
+        "ERR_MEET_RESTRICTED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10248,8 +10253,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "meet_send_signal",

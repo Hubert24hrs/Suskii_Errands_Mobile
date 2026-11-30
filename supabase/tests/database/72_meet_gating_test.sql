@@ -49,7 +49,8 @@ $fn$;
 
 -- Calls every stub with NULL arguments as the current role and records how each one ended. The
 -- sixteen M1-PR3 built (20261126120200) have their own tests in 73 and 74, the fifteen M1-PR4
--- built (20261126120300) theirs in 75 and 76, and the eight M1-PR5 built (20261126120400) 77.
+-- built (20261126120300) theirs in 75 and 76, the eight M1-PR5 built (20261126120400) 77, and the
+-- five M1-PR6 built (20261126120500) 78.
 CREATE FUNCTION pg_temp.stub_outcomes()
 RETURNS TABLE (fn text, outcome text)
 LANGUAGE plpgsql AS $fn$
@@ -85,7 +86,10 @@ BEGIN
                             -- M1-PR5 (20261126120400), tested in 77.
                             'meet_daily_set', 'meet_get_profile', 'meet_nearby', 'meet_swipe',
                             'meet_send_signal', 'meet_likes_summary', 'meet_matches',
-                            'meet_unmatch')
+                            'meet_unmatch',
+                            -- M1-PR6 (20261126120500), tested in 78.
+                            'meet_conversations', 'meet_messages', 'meet_send_message',
+                            'meet_mark_read', 'meet_react_to_message')
     ORDER BY 1
   LOOP
     BEGIN
@@ -194,13 +198,13 @@ SELECT set_eq(
     'admin_meet_set_tester'],
   'every M1 client and admin RPC in design 4.2 and 4.3 exists, and no other');
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND (p.proname LIKE 'meet\_%' OR p.proname LIKE 'admin\_meet\_%')
      AND has_function_privilege('anon', p.oid, 'EXECUTE')),
   '{}'::text[], 'anon can execute none of them');
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND (p.proname LIKE 'meet\_%' OR p.proname LIKE 'admin\_meet\_%')
      AND NOT (has_function_privilege('authenticated', p.oid, 'EXECUTE')
@@ -210,7 +214,7 @@ SELECT is(
 -- Two storage-policy helpers (20261126120200) are the exception: a policy runs as the requester,
 -- and each is a definer that answers only for auth.uid().
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'private' AND p.proname LIKE 'meet\_%'
      AND (has_function_privilege('authenticated', p.oid, 'EXECUTE')
@@ -253,8 +257,8 @@ SET LOCAL ROLE authenticated;
 INSERT INTO outcomes SELECT 'user', * FROM pg_temp.stub_outcomes();
 RESET ROLE;
 
-SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 21,
-  'twenty-one of the functions are still stubs (M1-PR3 built sixteen, M1-PR4 fifteen, M1-PR5 eight)');
+SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 16,
+  'sixteen of the functions are still stubs (M1-PR3 built sixteen, M1-PR4 fifteen, M1-PR5 eight, M1-PR6 five)');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'super_admin' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
@@ -262,7 +266,7 @@ SELECT is(
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'meet\_%' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
-  '{}'::text[], 'a signed-in user gets ERR_FEATURE_UNAVAILABLE from all 18 client stubs left');
+  '{}'::text[], 'a signed-in user gets ERR_FEATURE_UNAVAILABLE from all 13 client stubs left');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'admin\_meet\_%' AND outcome <> '42501 ERR_PERMISSION_DENIED'),
@@ -275,9 +279,9 @@ SELECT set_eq(
 SELECT pg_temp.act('b7222222-2222-4222-8222-727272727272', 'aal1');
 SET LOCAL ROLE authenticated;
 SELECT is(
-  pg_temp.error_detail($$SELECT public.meet_send_message('key-72-stub-0000001',
-    '7b3dc018-ca9d-4db6-a8a7-b7b081935da1', 'my number is 0803 123 4567', 'text')$$),
-  'meet_send_message(p_body, p_conversation_id, p_idempotency_key, p_kind) is not built yet',
+  pg_temp.error_detail($$SELECT public.meet_post_status('key-72-stub-0000001', 'text',
+    'my number is 0803 123 4567', 'g1', NULL, NULL, 'matches')$$),
+  'meet_post_status(p_audience, p_background_key, p_body, p_idempotency_key, p_inbox_path, p_kind, p_thumb_inbox_path) is not built yet',
   'the detail names the arguments and never their values: no message reaches a log');
 RESET ROLE;
 
