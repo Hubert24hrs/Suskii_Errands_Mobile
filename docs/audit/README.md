@@ -25,7 +25,7 @@ RB-01's post-incident write-ups live here as `INCIDENT-YYYY-MM-DD.md`.
 
 | Date | What | Severity | Status |
 |---|---|---|---|
-| [2026-11-30](INCIDENT-2026-11-30.md) | The health probe read all of pg_cron's history on every call and starved the Nano sandbox for about nine hours | SEV1 | Fixed in `20261126120250`; the sandbox's backlog is purged and the migration applied by hand by the owner |
+| [2026-11-30](INCIDENT-2026-11-30.md) | The health probe read all of pg_cron's history on every call and starved the Nano sandbox for about nine hours | SEV1 | Fix in PR #123 (`20261126120250`), not yet merged; sandbox purge and hand-apply pending (owner, follow-up 1) |
 
 ## Checklists
 

@@ -12,7 +12,8 @@
 -- Two changes:
 --   * `scheduled_jobs` reads the newest 5,000 runs through the primary key and filters those. Its
 --     cost is now fixed rather than proportional to history. The table belongs to `supabase_admin`,
---     so an index on `start_time` is not ours to create.
+--     so an index on `start_time` is not ours to create. It warns, with `window_covers_hour` false,
+--     when those runs no longer reach back an hour.
 --   * `private.prune_cron_history()` deletes runs older than `ops.cron_history_days` (7), hourly.
 --
 -- Every other check in the snapshot is restated unchanged from 20261026140000. A later migration
@@ -38,6 +39,7 @@ DECLARE
   v_ahead       integer;
   v_audit       private.health_checks%ROWTYPE;
   v_cron_failed bigint;
+  v_cron_covers boolean;
   v_status      text;
 BEGIN
   -- Outbox backlog. Skipped until a dispatcher exists and ops sets the threshold, otherwise
@@ -92,16 +94,21 @@ BEGIN
   -- The newest 5,000 runs by `runid`, which pg_cron allocates in start order: about twelve hours at
   -- the ~410 runs an hour of 2026-11-30, so the last hour is covered with room to spare. A failure
   -- behind them is not counted; that is the price of a probe that costs the same on day 400 as on
-  -- day 1. Dynamic because a database without pg_cron has no `cron` schema to parse.
+  -- day 1. Should the run rate ever pass 5,000 an hour, the window stops reaching back an hour and
+  -- the count would quietly under-report, so the check says so and warns instead of reporting `ok`.
+  -- Dynamic because a database without pg_cron has no `cron` schema to parse.
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'pg_cron') THEN
-    EXECUTE $q$SELECT count(*)
+    EXECUTE $q$SELECT count(*) FILTER (WHERE r.status = 'failed'
+                                         AND r.start_time > now() - interval '1 hour'),
+                      count(*) < 5000
+                        OR coalesce(min(r.start_time) <= now() - interval '1 hour', false)
                FROM (SELECT d.status, d.start_time FROM cron.job_run_details d
-                     ORDER BY d.runid DESC LIMIT 5000) r
-               WHERE r.status = 'failed' AND r.start_time > now() - interval '1 hour'$q$
-    INTO v_cron_failed;
+                     ORDER BY d.runid DESC LIMIT 5000) r$q$
+    INTO v_cron_failed, v_cron_covers;
     checks := checks || jsonb_build_object('scheduled_jobs', jsonb_build_object(
-      'status', CASE WHEN v_cron_failed > 0 THEN 'warn' ELSE 'ok' END,
-      'failed_last_hour', v_cron_failed));
+      'status', CASE WHEN v_cron_failed > 0 OR NOT v_cron_covers THEN 'warn' ELSE 'ok' END,
+      'failed_last_hour', v_cron_failed,
+      'window_covers_hour', v_cron_covers));
   END IF;
 
   SELECT CASE
@@ -150,7 +157,7 @@ ON CONFLICT DO NOTHING;
 
 -- Hourly, so after the first run each delete is about an hour of runs. That first run on a
 -- long-lived database deletes the whole backlog in one statement; on the testers' sandbox the owner
--- purged it by hand first (INCIDENT-2026-11-30).
+-- purges it by hand before applying this (INCIDENT-2026-11-30, follow-up 1).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN

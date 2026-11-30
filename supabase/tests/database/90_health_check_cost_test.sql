@@ -9,7 +9,7 @@
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(21);
+SELECT plan(23);
 
 CREATE FUNCTION pg_temp.has_cron() RETURNS boolean LANGUAGE sql AS
   $$SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'pg_cron')$$;
@@ -79,7 +79,8 @@ SELECT CASE WHEN NOT pg_temp.has_cron() THEN skip('pg_cron is not installed here
     'cron-history-prune runs prune_cron_history hourly at :51') END;
 SELECT CASE WHEN NOT pg_temp.has_cron() THEN skip('pg_cron is not installed here', 1)
   ELSE is(ARRAY(SELECT jsonb_object_keys(public.get_health() #> '{checks,scheduled_jobs}') ORDER BY 1),
-          ARRAY['failed_last_hour', 'status'], 'scheduled_jobs keeps its shape') END;
+          ARRAY['failed_last_hour', 'status', 'window_covers_hour'],
+          'scheduled_jobs reports its failures and whether its window covers the hour') END;
 
 -- The health check counts the last hour of the newest runs.
 DO $$
@@ -103,6 +104,9 @@ END $$;
 SELECT CASE WHEN NOT pg_temp.has_cron() THEN skip('pg_cron is not installed here', 1)
   ELSE is(pg_temp.failed_last_hour(), (SELECT baseline + 1 FROM t),
           'a run that failed two hours ago is not, however recent its runid') END;
+SELECT CASE WHEN NOT pg_temp.has_cron() THEN skip('pg_cron is not installed here', 1)
+  ELSE is(public.get_health() #>> '{checks,scheduled_jobs,window_covers_hour}', 'true',
+          'while the newest 5,000 runs reach back an hour, the check says so') END;
 
 DO $$
 BEGIN
@@ -113,6 +117,10 @@ END $$;
 SELECT CASE WHEN NOT pg_temp.has_cron() THEN skip('pg_cron is not installed here', 1)
   ELSE is(pg_temp.failed_last_hour(), 0::bigint,
           'a failure behind the newest 5,000 runs is not read: the probe''s cost does not grow with history') END;
+SELECT CASE WHEN NOT pg_temp.has_cron() THEN skip('pg_cron is not installed here', 1)
+  ELSE is((public.get_health() #> '{checks,scheduled_jobs}') - 'failed_last_hour'::text,
+          '{"status": "warn", "window_covers_hour": false}'::jsonb,
+          'but when 5,000 runs no longer reach back an hour, the check warns rather than say ok') END;
 
 -- The prune. The old runs sit below every real one; the last run is one being scheduled now.
 CREATE TEMP TABLE p (before bigint, n integer, after bigint);
