@@ -8896,7 +8896,9 @@
         }
       },
       "errors": [
+        "ERR_FEATURE_UNAVAILABLE",
         "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_RESTRICTED",
         "ERR_MEET_ROUND_CLOSED",
         "ERR_MEET_ROUND_NOT_FOUND"
       ],

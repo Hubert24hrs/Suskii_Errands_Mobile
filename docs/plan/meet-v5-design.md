@@ -1162,7 +1162,8 @@ Format below: **name(args) → returns** | key | feature/caller | errors (beyond
   - Errors: `ERR_MEET_CONVERSATION_CLOSED`, `ERR_MEET_DAILY_LIMIT`, `ERR_MEET_CARD_REQUIRED` (plus the M2 spend errors).
 - **`meet_answer_game(p_idempotency_key, p_round_id, p_answer jsonb)` → `{state, answers|null}`** | key.
   - Reveals the answers only once both have answered.
-  - Errors: `ERR_MEET_ROUND_NOT_FOUND`, `ERR_MEET_ROUND_CLOSED`, `ERR_MEET_CONTACT_NOT_ALLOWED`.
+  - An answer reaches the other member, so it passes a message's gates: `meet.chat` open to the caller (`ERR_FEATURE_UNAVAILABLE`), a live match (a pending one before its `expires_at`, else `ERR_MEET_ROUND_CLOSED`), and, for free text, no `messages` restriction (`ERR_MEET_RESTRICTED`; a choice is a curated label and is not held back).
+  - Errors: `ERR_MEET_ROUND_NOT_FOUND`, `ERR_MEET_ROUND_CLOSED`, `ERR_MEET_CONTACT_NOT_ALLOWED`, `ERR_MEET_RESTRICTED`, `ERR_FEATURE_UNAVAILABLE`.
 - **`meet_get_round(p_round_id)` → jsonb** | read.
 - **`meet_daily_question()` → `{prompt, options, my_answer, match_answers[]}`** | read.
 - **`meet_answer_daily_question(p_idempotency_key, p_answer jsonb)` → void** | key.

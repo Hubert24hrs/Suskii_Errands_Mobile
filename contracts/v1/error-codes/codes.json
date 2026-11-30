@@ -1556,7 +1556,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. From M1-PR6 a `messages` (or `all`) restriction refuses meet_send_message, and a `new_conversations` one refuses a first message in a conversation; the restriction is checked before the contact filter runs, so the refusal records nothing. The third contact-filter strike itself is answered as `{status: 'blocked', restricted_until}`, never raised.",
+      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. From M1-PR6 a `messages` (or `all`) restriction refuses meet_send_message, and a `new_conversations` one refuses a first message in a conversation; the restriction is checked before the contact filter runs, so the refusal records nothing. From M1-PR7 a `messages` restriction also refuses meet_start_game and a free-text meet_answer_game (a choice answer is a curated label and is not held back), again before anything is screened or written. The third contact-filter strike itself is answered as `{status: 'blocked', restricted_until}`, never raised.",
       "client_action": "Disable the action and show when it reopens (meet_get_state restrictions)."
     },
     {
@@ -1754,7 +1754,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The round takes no answer: already revealed, expired (also past its expires_at before the sweep reaches it), its conversation closed or the other member unreachable, or the caller has already answered it (an answer cannot be changed). From M1-PR7: meet_answer_game.",
+      "description": "The round takes no answer: already revealed, expired (also past its expires_at before the sweep reaches it), its conversation closed or the other member unreachable, or the caller has already answered it (an answer cannot be changed), or the conversation's match is no longer live (a pending match past its expires_at before the sweep reaches it). From M1-PR7: meet_answer_game.",
       "client_action": "Show the round's final state from meet_get_round."
     },
     {

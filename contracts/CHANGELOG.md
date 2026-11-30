@@ -389,8 +389,12 @@ and 1.4.0 calls nothing here.
     `{state: 'waiting'|'revealed', answers}`; `answers` is null until **both** have answered, then
     `[{from_me, choice, label, text, withheld}]`. `withheld: true` means the other member's text is
     not shown (it is under review, or was removed); show "answered" without the text. One answer
-    each (`ERR_MEET_ROUND_CLOSED` for a second, a revealed or expired round, or a closed
-    conversation); `ERR_MEET_ROUND_NOT_FOUND` for anybody else. **`meet_get_round(round_id)`**
+    each (`ERR_MEET_ROUND_CLOSED` for a second, a revealed or expired round, a closed
+    conversation, or a match no longer live); `ERR_MEET_ROUND_NOT_FOUND` for anybody else. An answer
+    passes a message's gates: `ERR_FEATURE_UNAVAILABLE` with Meet chat off for the caller, and
+    `ERR_MEET_RESTRICTED` for a free-text answer under a `messages` restriction (a choice is not
+    held back). `meet_answer_daily_question` answers a second, simultaneous call with the same
+    `ERR_INVALID_ARGUMENT` as a later one. **`meet_get_round(round_id)`**
     returns `{round_id, conversation_id, game_key, prompt, options, state, expires_at, started_by_me,
     my_answer, peer_answered, answers}`: `peer_answered` says the other member has answered, never
     what. Prompts and labels come in the reader's language (`profiles.language`: `pcm` or `en`), so

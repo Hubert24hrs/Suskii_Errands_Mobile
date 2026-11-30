@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(140);
+SELECT plan(146);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7911111-1111-4111-8111-797979797979', '2348000007901'),   -- A: posts statuses
@@ -739,7 +739,54 @@ SELECT throws_ok(format($$SELECT public.meet_start_game('key-79-game-q-000002', 
     pg_temp.id('conv_pq')), 'P0001', 'ERR_MEET_RESTRICTED',
   'somebody restricted from messaging cannot start a round either');
 RESET ROLE;
+-- An answer reaches the other member, so it passes a message's gates (review finding on PR #127).
+SELECT pg_temp.act(pg_temp.uid('p'));
+SET LOCAL ROLE authenticated;
+INSERT INTO ids SELECT 'round_4', (public.meet_start_game('key-79-game-p-000007', pg_temp.id('conv_pq'),
+  'light_truth_or_dare') ->> 'round_id')::uuid;
+INSERT INTO ids SELECT 'round_5', (public.meet_start_game('key-79-game-p-000008', pg_temp.id('conv_pq'),
+  'this_or_that') ->> 'round_id')::uuid;
+SELECT pg_temp.act(pg_temp.uid('q'));
+SELECT throws_ok(format($$SELECT public.meet_answer_game('key-79-ans-q-0000003', %L,
+    '{"text": "restricted but talking freely"}')$$, pg_temp.id('round_4')), 'P0001',
+  'ERR_MEET_RESTRICTED', 'nor answer one in words');
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM public.meet_game_answers WHERE round_id = pg_temp.id('round_4')), 0,
+  'and the refused answer is not written');
+SELECT pg_temp.act(pg_temp.uid('q'));
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_answer_game('key-79-ans-q-0000004', pg_temp.id('round_5'), '{"choice": 1}')
+            ->> 'state', 'waiting',
+  'a choice is a curated label, so a messages restriction does not hold it back');
+RESET ROLE;
 DELETE FROM public.meet_restrictions WHERE user_id = 'b7999999-9999-4999-8999-797979797979';
+UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.chat' AND country_code IS NULL;
+SELECT pg_temp.act(pg_temp.uid('q'));
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format($$SELECT public.meet_answer_game('key-79-ans-q-0000005', %L,
+    '{"text": "Dancing at my cousin''s wedding"}')$$, pg_temp.id('round_4')), 'P0001',
+  'ERR_FEATURE_UNAVAILABLE', 'with Meet chat switched off a round takes no answer');
+RESET ROLE;
+UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.chat' AND country_code IS NULL;
+CREATE TEMP TABLE pq_expiry AS
+SELECT m.id, m.expires_at FROM public.meet_matches m
+WHERE m.profile_low = least(pg_temp.id('p'), pg_temp.id('q'))
+  AND m.profile_high = greatest(pg_temp.id('p'), pg_temp.id('q'));
+UPDATE public.meet_matches m SET expires_at = now() - interval '1 minute'
+FROM pq_expiry e WHERE m.id = e.id;
+SELECT pg_temp.act(pg_temp.uid('q'));
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format($$SELECT public.meet_answer_game('key-79-ans-q-0000006', %L,
+    '{"text": "Dancing at my cousin''s wedding"}')$$, pg_temp.id('round_4')), 'P0001',
+  'ERR_MEET_ROUND_CLOSED', 'nor on a pending match past its time that the sweep has not reached');
+RESET ROLE;
+UPDATE public.meet_matches m SET expires_at = e.expires_at FROM pq_expiry e WHERE m.id = e.id;
+SELECT pg_temp.act(pg_temp.uid('q'));
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_answer_game('key-79-ans-q-0000007', pg_temp.id('round_4'),
+    '{"text": "Dancing at my cousin''s wedding"}') ->> 'state', 'waiting',
+  'with every gate open again the same answer is taken');
+RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- The daily question.

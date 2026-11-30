@@ -1074,7 +1074,10 @@ END $$;
 -- member sees the other's answer until both have answered; then the round is `revealed` and both
 -- apps are told on the channel. A held text is still an answer: the round can reveal, its text is
 -- withheld from the other member, and a `meet_game_answer` case opens that its author is never
--- told about (`review: hold`, as a held chat message).
+-- told about (`review: hold`, as a held chat message). An answer reaches the other member, so it
+-- passes the gates a message does: Meet chat open to the caller, a live match (a pending one before
+-- its `expires_at`), and, for free text, no `messages` restriction. A choice is a curated label and
+-- carries nothing a restriction exists to stop.
 CREATE OR REPLACE FUNCTION public.meet_answer_game(p_idempotency_key text, p_round_id uuid, p_answer jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1086,6 +1089,7 @@ DECLARE
   v_claim    jsonb;
   v_round    public.meet_game_rounds%ROWTYPE;
   v_conv     public.meet_conversations%ROWTYPE;
+  v_match    public.meet_matches%ROWTYPE;
   v_mine     public.meet_conversation_members%ROWTYPE;
   v_peer     uuid;
   v_country  char(2);
@@ -1103,6 +1107,10 @@ BEGIN
   IF p_round_id IS NULL OR p_answer IS NULL OR jsonb_typeof(p_answer) <> 'object' THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
+  -- As `meet_start_game`: with Meet chat closed to the caller the round's chat is too.
+  IF private.meet_access_refusal(v_uid, 'meet.chat', false) IS NOT NULL THEN
+    RAISE EXCEPTION 'ERR_FEATURE_UNAVAILABLE' USING ERRCODE = 'P0001';
+  END IF;
   v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'meet_answer_game',
     jsonb_build_object('round_id', p_round_id, 'answer', p_answer));
   IF v_claim IS NOT NULL THEN
@@ -1112,7 +1120,12 @@ BEGIN
   SELECT r.* INTO v_round FROM public.meet_game_rounds r WHERE r.id = p_round_id;
   SELECT * INTO v_mine FROM public.meet_conversation_members cm
   WHERE cm.conversation_id = v_round.conversation_id AND cm.user_id = v_uid;
-  -- Locks in the order a close takes them: the conversation, then the round.
+  -- Locks in the order every other path takes them: the match, then the conversation, then the
+  -- round.
+  SELECT c.* INTO v_conv FROM public.meet_conversations c WHERE c.id = v_round.conversation_id;
+  IF v_conv.match_id IS NOT NULL THEN
+    SELECT m.* INTO v_match FROM public.meet_matches m WHERE m.id = v_conv.match_id FOR SHARE;
+  END IF;
   SELECT c.* INTO v_conv FROM public.meet_conversations c
   WHERE c.id = v_round.conversation_id FOR SHARE;
   -- A round from before the conversation was last reopened belongs to the match that ended.
@@ -1123,6 +1136,9 @@ BEGIN
   SELECT cm.profile_id INTO v_peer FROM public.meet_conversation_members cm
   WHERE cm.conversation_id = v_round.conversation_id AND cm.profile_id <> v_mine.profile_id;
   IF v_conv.status <> 'open' OR v_peer IS NULL
+     OR (v_match.id IS NOT NULL
+         AND NOT (v_match.status = 'active'
+                  OR (v_match.status = 'pending' AND v_match.expires_at > now())))
      OR NOT private.meet_reachable(v_mine.profile_id, v_peer, false)
      OR NOT private.meet_reachable(v_peer, v_mine.profile_id, false)
      OR v_round.state <> 'waiting' OR v_round.expires_at <= now()
@@ -1146,6 +1162,10 @@ BEGIN
        OR jsonb_typeof(p_answer -> 'text') <> 'string'
        OR v_text IS NULL OR length(v_text) NOT BETWEEN 1 AND 150 THEN
       RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'answer';
+    END IF;
+    -- Before the screen, so a refusal records nothing (as `meet_send_message`).
+    IF private.meet_restricted_until(v_uid, 'messages') IS NOT NULL THEN
+      RAISE EXCEPTION 'ERR_MEET_RESTRICTED' USING ERRCODE = 'P0001';
     END IF;
     SELECT mp.country_code INTO v_country FROM public.meet_profiles mp
     WHERE mp.id = v_mine.profile_id;
@@ -1348,12 +1368,14 @@ BEGIN
      OR (p_answer ->> 'choice')::integer >= jsonb_array_length(v_options) THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'answer';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.meet_daily_question_answers a
-             WHERE a.user_id = v_uid AND a.day = v_day) THEN
+  -- The insert decides it, so two calls at once (a double tap, two devices) get the documented
+  -- answer rather than a raw unique violation; nothing has been recorded before it.
+  INSERT INTO public.meet_daily_question_answers (user_id, day, prompt_key, answer)
+  VALUES (v_uid, v_day, v_key, jsonb_build_object('choice', (p_answer ->> 'choice')::integer))
+  ON CONFLICT (user_id, day) DO NOTHING;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'already answered';
   END IF;
-  INSERT INTO public.meet_daily_question_answers (user_id, day, prompt_key, answer)
-  VALUES (v_uid, v_day, v_key, jsonb_build_object('choice', (p_answer ->> 'choice')::integer));
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, NULL);
 END $$;
 
