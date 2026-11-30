@@ -387,7 +387,10 @@ paths:
         into its own profile's evidence folder, `meet-media/<profile_id>/e/<report_id>/`, under
         the same file name; a source already gone with no copy made fails without retry
         (`ERR_SOURCE_MISSING`). A `meet-media` folder sweep leaves `e/` alone and first makes
-        every copy its `preserve` list names, so a deleted profile keeps what was reported.
+        every copy its `preserve` list names, so a deleted profile keeps what was reported; a
+        `storage.erase_object` of a reported photo carries the same `preserve` list (copies of
+        that object only), and a copy that fails with a retryable error fails the erasure, so
+        the photo is never erased before its evidence copy exists.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }

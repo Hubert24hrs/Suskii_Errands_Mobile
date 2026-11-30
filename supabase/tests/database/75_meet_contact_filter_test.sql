@@ -22,7 +22,7 @@ CREATE TEMP TABLE sequence_steps (id text, step integer, surface text, sender te
                                   PRIMARY KEY (id, step));
 
 -- BEGIN GENERATED VECTORS (python supabase/tools/meet_filter_vectors.py --write)
--- 380 vectors and 8 sequences from contracts/v1/fixtures/meet/contact_filter_cases.json (version 1).
+-- 406 vectors and 13 sequences from contracts/v1/fixtures/meet/contact_filter_cases.json (version 1).
 INSERT INTO vectors (id, surface, body, action, category) VALUES
   ('ng-phone-001', 'message', '08031234567', 'block', 'contact'),
   ('ng-phone-002', 'message', '0803 123 4567', 'block', 'contact'),
@@ -403,7 +403,33 @@ INSERT INTO vectors (id, surface, body, action, category) VALUES
   ('phrase-001', 'message', 'dm me later', 'allow', NULL),
   ('handle-unit-001', 'message', 'meet at 9pm on ig', 'allow', 'platform'),
   ('email-spaced-001', 'message', 'ada.obi @ gmail.com', 'block', 'contact'),
-  ('email-guard-001', 'message', 'Let''s meet at 6. Me? I''m free', 'allow', NULL);
+  ('email-guard-001', 'message', 'Let''s meet at 6. Me? I''m free', 'allow', NULL),
+  ('rule3-glue-001', 'message', '080a312b345c67', 'block', 'contact'),
+  ('rule3-glue-002', 'message', '0803xy1234z567', 'block', 'contact'),
+  ('rule3-chain-001', 'message', '080 and 312 and 345 and 67', 'block', 'contact'),
+  ('rule3-chain-002', 'message', '080abc312def345ghi67', 'block', 'contact'),
+  ('rule3-chain-003', 'message', '080 and then 312 and then 4567', 'allow', NULL),
+  ('rule3-chain-004', 'message', 'room 12 floor 3 block 4', 'allow', NULL),
+  ('rule3-price-004', 'message', U&'\20A6080 312 and 34567', 'block', 'contact'),
+  ('rule3-range-001', 'message', '10:30-11:30', 'allow', NULL),
+  ('rule3-range-002', 'message', '9:00 - 10:00', 'allow', NULL),
+  ('rule3-range-003', 'message', U&'\20A65,000-\20A610,000', 'allow', NULL),
+  ('rule3-range-004', 'message', 'free 10:30am-11:30am', 'allow', NULL),
+  ('rule3-range-005', 'message', '10:30-11:30-12:30', 'block', 'contact'),
+  ('rule3-range-006', 'message', U&'\20A60803-\20A6123-\20A64567', 'block', 'contact'),
+  ('rule3-time-004', 'message', '08:73 or 1234', 'block', 'contact'),
+  ('negative-069', 'message', 'flat 12b', 'allow', NULL),
+  ('negative-070', 'message', '3x4', 'allow', NULL),
+  ('handle-036', 'message', 'my ig is @adaobi', 'block', 'contact'),
+  ('handle-037', 'message', 'dm me @adaobi', 'block', 'contact'),
+  ('handle-038', 'message', '@adaobi on snap', 'block', 'contact'),
+  ('handle-039', 'message', '@adaobi', 'allow', NULL),
+  ('handle-unit-002', 'message', 'see you @9pm on ig', 'allow', 'platform'),
+  ('solicitation-026', 'message', 'sugardaddy wanted', 'block', 'solicitation'),
+  ('solicitation-027', 'message', 'looking for a sugarbaby', 'block', 'solicitation'),
+  ('solicitation-028', 'message', 'my sugarmummy', 'block', 'solicitation'),
+  ('fp-accepted-009', 'message', U&'\20A65,000-10,000', 'block', 'contact'),
+  ('fp-accepted-010', 'message', 'from 2015 to 2019', 'block', 'contact');
 INSERT INTO sequence_steps (id, step, surface, sender, after_minutes, body, action, category) VALUES
   ('seq-001', 1, 'message', 'a', 0, '0803', 'allow', NULL),
   ('seq-001', 2, 'message', 'a', 1, '123', 'block', 'contact'),
@@ -426,7 +452,20 @@ INSERT INTO sequence_steps (id, step, surface, sender, after_minutes, body, acti
   ('seq-007', 2, 'message', 'a', 1, '1234', 'allow', NULL),
   ('seq-008', 1, 'message', 'a', 0, '0803', 'allow', NULL),
   ('seq-008', 2, 'message', 'a', 1, 'my number is 08031234567', 'block', 'contact'),
-  ('seq-008', 3, 'message', 'a', 1, '123', 'allow', NULL);
+  ('seq-008', 3, 'message', 'a', 1, '123', 'allow', NULL),
+  ('seq-009', 1, 'message', 'a', 0, '0803', 'allow', NULL),
+  ('seq-009', 2, 'message', 'a', 1, 'and 123', 'block', 'contact'),
+  ('seq-009', 3, 'message', 'a', 1, 'and 4567', 'allow', NULL),
+  ('seq-010', 1, 'message', 'a', 0, '080', 'allow', NULL),
+  ('seq-010', 2, 'message', 'a', 1, 'and 312', 'allow', NULL),
+  ('seq-010', 3, 'message', 'a', 1, 'and 4567', 'block', 'contact'),
+  ('seq-011', 1, 'message', 'a', 0, U&'\20A620,000', 'allow', NULL),
+  ('seq-011', 2, 'message', 'a', 1, 'or 15k', 'allow', NULL),
+  ('seq-012', 1, 'message', 'a', 0, U&'\20A6080 312', 'allow', NULL),
+  ('seq-012', 2, 'message', 'a', 1, 'and 34567', 'block', 'contact'),
+  ('seq-013', 1, 'message', 'a', 0, '080', 'allow', NULL),
+  ('seq-013', 2, 'message', 'a', 1, '!!', 'allow', NULL),
+  ('seq-013', 3, 'message', 'a', 1, '3123', 'block', 'contact');
 -- END GENERATED VECTORS
 
 SELECT plan((SELECT count(*)::integer FROM vectors)

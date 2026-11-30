@@ -177,13 +177,41 @@ and 1.4.0 calls nothing here.
   exemption** ("12/05/1999" blocks; "12 May 1999" passes). A blocked message never becomes a
   digit tail. `fixtures/meet/contact_filter_cases.json` gains 13 vectors (380) and a sequence
   (8): the mocks should run them.
+  - **Review of M1-PR4**, before merge, the same migration: one or two letters glued between
+    digits separate them ("080a312b345c67" blocks); a run goes on across groups each one word
+    apart and ends only at two words in a row ("080 and 312 and 345 and 67" blocks), which widens
+    design §8.2 step 2's "at most one filler word"; the tail is the group before the next message's
+    first, so "080", "and 312", "and 4567" blocks on the third; the exemption belongs to a **lone**
+    time or price (a price with other digits glued to it joins, a time is h:mm with hours to 23 and
+    minutes to 59), and two of them joined only by a range mark are two ("10:30-11:30",
+    "N5,000-N10,000" pass; a third keeps them joined); an `@` before 3 to 30 characters is
+    handle-shaped, so "my ig is @adaobi" blocks while a bare "@adaobi" does not; and "sugardaddy",
+    "sugarmummy", "sugarmommy" and "sugarbaby" join the sugar-dating rule (`[A]`). The fixture
+    gains 26 vectors (406) and 5 sequences (13), two of them accepted false positives
+    ("N5,000-10,000" and "from 2015 to 2019").
 - **Errors**: `ERR_MEET_SUSPENDED`, `ERR_MEET_PROFILE_NOT_FOUND`, `ERR_MEET_REPORT_NOT_FOUND` and
   `ERR_MEET_SUSPENSION_NOT_FOUND` move from planned to implemented; `ERR_SOURCE_MISSING` is new
   (internal, `storage-worker`). `ERR_MEET_RESTRICTED` stays planned: the restrictions exist, and
   the functions they hold back raise it from M1-PR5 and M1-PR6.
 - **`storage-worker`** gains `storage.copy_object` (a Meet photo copied into its profile's
   `e/<report_id>/` evidence folder), and a `meet-media` folder sweep leaves `e/` alone and first
-  makes the copies its `preserve` list names. Worker key only; nothing an app calls.
+  makes the copies its `preserve` list names. Worker key only; nothing an app calls. Since the
+  review, a `storage.erase_object` of a reported photo carries `preserve` too, and a copy that
+  fails for a retryable reason fails the erasure, so no order the worker meets the events in can
+  erase a reported photo before its copy exists.
+- **Review of M1-PR4** (same migration, before merge), beyond the filter. **`held` in
+  `meet_get_state().profile` and the owner's profile object no longer includes the discovery hold
+  an `underage` or `child_safety` report puts on its subject**: it is a moderation hold or held
+  text only, so a report changes nothing its subject can see (D25); the profile is out of
+  discovery all the same. Editing held text, or any prompt answer, closes the open case about the
+  old words as superseded (overturned, no reviewer, no notice) instead of letting a later decision
+  act on the new ones. An escalated report is resolved only by a super admin
+  (`ERR_PERMISSION_DENIED` for a meet moderator), nobody decides a case or photo their own report
+  is about, a `meet_ban` approval is not read by the person it names, a permanent ban keeps every
+  phone of the person barred whatever happens to another suspension, and lifting a suspension
+  passes its phone bar to whichever suspension still running on that phone ends last. Every
+  `meet_safety_events` partition, the ones the daily job makes included, grants nothing to any
+  role, the service role included.
 ### Changed
 - **`meet_moderator` is refused by every "any admin" read**: the `countries`, `feature_flags`,
   `remote_config` and `config_changes` policies and `config_change_queue`, `country_pack_readiness`,

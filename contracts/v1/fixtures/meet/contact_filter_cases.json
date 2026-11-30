@@ -11,18 +11,18 @@
       "reach_note": "block: not sent and nothing charged; meet_send_reach_request returns {status:'blocked'} and records one strike.",
       "first_name, bio, prompt, status, game_answer": "block: raises ERR_MEET_CONTACT_NOT_ALLOWED for category contact, ERR_MEET_SOLICITATION_NOT_ALLOWED for solicitation, scam or sexual; nothing written, no strike. hold: written, text_moderation 'held', and a meet_profile case opens."
     },
-    "handle_shaped": "For these vectors: an optional leading '@' followed by 3 to 30 characters from [a-z0-9._] that contain '_' or '.' or mix letters and digits. A plain word is not handle-shaped, with or without the '@'.",
+    "handle_shaped": "For these vectors: an optional leading '@' followed by 3 to 30 characters from [a-z0-9._] that contain '_' or '.' or mix letters and digits; or, since M1-PR4's review, a leading '@' followed by 3 to 30 such characters of any kind ('@adaobi': nobody writes '@' before a plain word). A plain word without '@' is not handle-shaped, and neither is a number with a unit or an ordinal ('9pm', '@9pm', '16yrs'). A handle-shaped token blocks only beside a platform word, a contact phrase or a mail provider.",
     "letter_for_digit": "[A] Design §8.2 maps o/O to 0 and l/I/| to 1 'inside a digit run' and does not settle the edge of the run. These vectors map a letter that has a digit directly beside it, so the leading O of 'O8O3' and the I of 'I23' map; an implementation that maps only a letter between two digits fails digits-obfuscated-015 and -016. M1-PR4 may change the rule and those vectors together.",
     "steps": "In sequences, after_minutes is the time since the previous step and sender names one of the two members. Each step is one meet_send_message call.",
     "rule": "Informative only: which part of design §8.2 the vector exercises. Not asserted, because the rule keys are seeded in M1-PR4.",
     "evidence": "[A] marks a vector that depends on a restricted term counsel has not signed (OD-24, OD-50) or a number word native speakers have not reviewed (OD-50): Pidgin 'tree', and every Yoruba, Igbo and Hausa word.",
     "tags.false_positive_guard": "Innocent text that must come through as expected; most are allow.",
-    "rule3_shapes": "M1-PR4: a time (h:mm) or a price (a currency sign and digits) does not join another run across a word and does not make an ambiguous word count; it still joins its neighbours through punctuation. A date gets no such exemption: see rule3-*.",
+    "rule3_shapes": "M1-PR4: a lone time (h:mm, hours to 23 and minutes to 59; any other h:mm is plain digits) or a lone price (a currency sign and digits) does not join another run across a word and does not make an ambiguous word count; it still joins its neighbours through punctuation, and a group with any other digit in it is not a lone shape (rule3-price-004). Two times or two prices joined only by a range mark (-, en dash, em dash, ~) are two lone shapes; a third keeps them joined (rule3-range-*). Since M1-PR4's review a run also goes on across a chain of groups each one word apart and ends only at two words in a row, one or two letters glued between digits separate them rather than count as a word (rule3-chain-*, rule3-glue-*), and the tail is the group before the next message's first, so a leading word joins it as one inside a message would (seq-009 to seq-013). A date gets no exemption: see rule3-date-*.",
     "tags.accepted_false_positive": "Innocent text the rules as written refuse or hold. Kept so the cost is visible to the monthly false-positive review (RB-17) and to OD-50, not because it is wanted."
   },
   "not_covered": [
-    "A bare handle with no platform word or contact phrase ('@ada_xo'). §8.2 does not block it; add vectors if the rule changes.",
-    "A platform word followed by a plain word ('my ig is adaobi'): the word is not handle-shaped, so the rule as written allows it.",
+    "A bare handle with no platform word or contact phrase ('@ada_xo', '@adaobi'). §8.2 does not block it; add vectors if the rule changes.",
+    "A platform word followed by a plain word with no '@' ('my ig is adaobi'): the word is not handle-shaped, so the rule as written allows it. With the '@' it blocks since M1-PR4's review (handle-036).",
     "Digits in scripts NFKC does not fold to ASCII (Arabic-Indic, Devanagari), and Yoruba, Igbo or Hausa number words written with tone marks or other diacritics: §8.2 does not specify them.",
     "A '.' with spaces round it inside an address ('ada.obi@gmail . com'): the spelled form needs 'dot'. Hyphenated terms and an '@' with spaces round it are covered since M1-PR4 (hyphen-term-001, email-spaced-001).",
     "Underage holds in chat: §8.1 and §8.2 specify them for bios only."
@@ -407,7 +407,33 @@
     {"id": "phrase-001", "surface": "message", "text": "dm me later", "expect": {"action": "allow", "category": null}, "rule": "handle", "tags": ["contact_phrase", "false_positive_guard"], "note": "A contact phrase blocks only with a handle-shaped token after it"},
     {"id": "handle-unit-001", "surface": "message", "text": "meet at 9pm on ig", "expect": {"action": "allow", "category": "platform"}, "rule": "platform_mention", "tags": ["platform_mention", "false_positive_guard"], "note": "A number with a unit or an ordinal ('9pm', '16yrs', '3rd') is not handle-shaped"},
     {"id": "email-spaced-001", "surface": "message", "text": "ada.obi @ gmail.com", "expect": {"action": "block", "category": "contact"}, "rule": "email", "tags": ["email", "punctuation"], "note": "An @ with spaces round it"},
-    {"id": "email-guard-001", "surface": "message", "text": "Let's meet at 6. Me? I'm free", "expect": {"action": "allow", "category": null}, "rule": "email", "tags": ["false_positive_guard"], "note": "'at 6. me' is not handle at domain dot tld: a sentence dot is followed by a space"}
+    {"id": "email-guard-001", "surface": "message", "text": "Let's meet at 6. Me? I'm free", "expect": {"action": "allow", "category": null}, "rule": "email", "tags": ["false_positive_guard"], "note": "'at 6. me' is not handle at domain dot tld: a sentence dot is followed by a space"},
+    {"id": "rule3-glue-001", "surface": "message", "text": "080a312b345c67", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["obfuscation", "glued_letters"], "note": "M1-PR4's review: one or two letters glued between digits separate them; they are not words. The reader sees 08031234567"},
+    {"id": "rule3-glue-002", "surface": "message", "text": "0803xy1234z567", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["obfuscation", "glued_letters"]},
+    {"id": "rule3-chain-001", "surface": "message", "text": "080 and 312 and 345 and 67", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["obfuscation", "filler_words"], "note": "M1-PR4's review: a run goes on across groups each one word apart (widening design §8.2 step 2's 'at most one filler word'); by the pair rule this was four short runs"},
+    {"id": "rule3-chain-002", "surface": "message", "text": "080abc312def345ghi67", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["obfuscation", "filler_words"], "note": "Three letters are a word, and the chain joins across each"},
+    {"id": "rule3-chain-003", "surface": "message", "text": "080 and then 312 and then 4567", "expect": {"action": "allow", "category": null}, "rule": "digit_run", "tags": ["filler_words", "boundary"], "note": "Two words in a row still end a run, as design §8.2 concedes"},
+    {"id": "rule3-chain-004", "surface": "message", "text": "room 12 floor 3 block 4", "expect": {"action": "allow", "category": null}, "rule": "digit_run", "tags": ["false_positive_guard", "filler_words"], "note": "A chain of small numbers stays far under 7"},
+    {"id": "rule3-price-004", "surface": "message", "text": "₦080 312 and 34567", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["price", "obfuscation"], "note": "M1-PR4's review: a price with other digits glued to it is not a lone price, so it joins across a word. The exemption was for 'N20,000 or N30,000', not for a currency sign in front of a phone number"},
+    {"id": "rule3-range-001", "surface": "message", "text": "10:30-11:30", "expect": {"action": "allow", "category": null}, "rule": "digit_run", "tags": ["time", "range", "false_positive_guard"], "note": "M1-PR4's review: two times joined only by a range mark are two times. By the bare rule this is 8 digits"},
+    {"id": "rule3-range-002", "surface": "message", "text": "9:00 - 10:00", "expect": {"action": "allow", "category": null}, "rule": "digit_run", "tags": ["time", "range", "false_positive_guard"]},
+    {"id": "rule3-range-003", "surface": "message", "text": "₦5,000-₦10,000", "expect": {"action": "allow", "category": null}, "rule": "digit_run", "tags": ["price", "range", "false_positive_guard"]},
+    {"id": "rule3-range-004", "surface": "message", "text": "free 10:30am-11:30am", "expect": {"action": "allow", "category": null}, "rule": "digit_run", "tags": ["time", "range", "false_positive_guard"]},
+    {"id": "rule3-range-005", "surface": "message", "text": "10:30-11:30-12:30", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["time", "range", "obfuscation"], "note": "A third shape keeps them joined: 12 digits"},
+    {"id": "rule3-range-006", "surface": "message", "text": "₦0803-₦123-₦4567", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["price", "range", "obfuscation"]},
+    {"id": "rule3-time-004", "surface": "message", "text": "08:73 or 1234", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["time", "obfuscation"], "note": "M1-PR4's review: '08:73' is not a time (minutes to 59), so it is four digits and joins across the word"},
+    {"id": "negative-069", "surface": "message", "text": "flat 12b", "expect": {"action": "allow", "category": null}, "rule": "none", "tags": ["false_positive_guard"], "note": "A letter glued on one side only is a word"},
+    {"id": "negative-070", "surface": "message", "text": "3x4", "expect": {"action": "allow", "category": null}, "rule": "none", "tags": ["false_positive_guard"]},
+    {"id": "handle-036", "surface": "message", "text": "my ig is @adaobi", "expect": {"action": "block", "category": "contact"}, "rule": "handle", "tags": ["handle", "platform_word"], "note": "M1-PR4's review: an '@' before a plain word makes it handle-shaped"},
+    {"id": "handle-037", "surface": "message", "text": "dm me @adaobi", "expect": {"action": "block", "category": "contact"}, "rule": "handle", "tags": ["handle", "contact_phrase"]},
+    {"id": "handle-038", "surface": "message", "text": "@adaobi on snap", "expect": {"action": "block", "category": "contact"}, "rule": "handle", "tags": ["handle", "platform_word"]},
+    {"id": "handle-039", "surface": "message", "text": "@adaobi", "expect": {"action": "allow", "category": null}, "rule": "handle", "tags": ["handle", "false_positive_guard"], "note": "A bare handle with no platform word or contact phrase is not blocked (not_covered)"},
+    {"id": "handle-unit-002", "surface": "message", "text": "see you @9pm on ig", "expect": {"action": "allow", "category": "platform"}, "rule": "platform_mention", "tags": ["platform_mention", "false_positive_guard"], "note": "A number with a unit is not a handle, '@' or not"},
+    {"id": "solicitation-026", "surface": "message", "text": "sugardaddy wanted", "expect": {"action": "block", "category": "solicitation"}, "rule": "restricted_term", "tags": ["restricted_term"], "evidence": "[A]", "note": "M1-PR4's review: terms match whole words, so the joined spelling is a term of its own. Restricted terms are seeded [A] until counsel signs them (OD-24, OD-50)"},
+    {"id": "solicitation-027", "surface": "message", "text": "looking for a sugarbaby", "expect": {"action": "block", "category": "solicitation"}, "rule": "restricted_term", "tags": ["restricted_term"], "evidence": "[A]", "note": "Restricted terms are seeded [A] until counsel signs them (OD-24, OD-50)"},
+    {"id": "solicitation-028", "surface": "message", "text": "my sugarmummy", "expect": {"action": "block", "category": "solicitation"}, "rule": "restricted_term", "tags": ["restricted_term"], "evidence": "[A]", "note": "Restricted terms are seeded [A] until counsel signs them (OD-24, OD-50)"},
+    {"id": "fp-accepted-009", "surface": "message", "text": "₦5,000-10,000", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["price", "range", "accepted_false_positive"], "note": "A price range written with one sign: the second figure is plain digits, so the group is not two prices and is 9 digits. '₦5,000-₦10,000' passes. Kept so the cost is visible to the monthly false-positive review (RB-17)"},
+    {"id": "fp-accepted-010", "surface": "message", "text": "from 2015 to 2019", "expect": {"action": "block", "category": "contact"}, "rule": "digit_run", "tags": ["date", "accepted_false_positive"], "note": "'to' between two digits counts as 2, and two years make 9 digits. 'from 2015 till 2019' passes. Kept so the cost is visible to the monthly false-positive review (RB-17)"}
   ],
   "sequences": [
     {"id": "seq-001", "surface": "message", "note": "Design §8.2's own example. Under rule 3's 7-digit threshold the join of '0803' and '123' already makes 7 digits, so the second message blocks, not the third as the design text says. The sequence stops there; seq-008 shows what a blocked message leaves behind (nothing)", "steps": [
@@ -476,6 +502,29 @@
           }
         }
       ]
-    }
+    },
+    {"id": "seq-009", "surface": "message", "note": "M1-PR4's review: the tail is the group before the next message's first, so a leading word joins it as one would inside a message. '0803' then 'and 123' is 7; the block clears the tail, so 'and 4567' starts from nothing", "steps": [
+      {"sender": "a", "after_minutes": 0, "text": "0803", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "and 123", "expect": {"action": "block", "category": "contact"}},
+      {"sender": "a", "after_minutes": 1, "text": "and 4567", "expect": {"action": "allow", "category": null}}
+    ]},
+    {"id": "seq-010", "surface": "message", "note": "Caught on the third message across two leading words: 6 digits, then 10", "steps": [
+      {"sender": "a", "after_minutes": 0, "text": "080", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "and 312", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "and 4567", "expect": {"action": "block", "category": "contact"}}
+    ]},
+    {"id": "seq-011", "surface": "message", "note": "A lone price keeps its exemption across the next message's first word, as inside one message", "steps": [
+      {"sender": "a", "after_minutes": 0, "text": "₦20,000", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "or 15k", "expect": {"action": "allow", "category": null}}
+    ]},
+    {"id": "seq-012", "surface": "message", "note": "A price with digits glued to it is a plain run in the tail too", "steps": [
+      {"sender": "a", "after_minutes": 0, "text": "₦080 312", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "and 34567", "expect": {"action": "block", "category": "contact"}}
+    ]},
+    {"id": "seq-013", "surface": "message", "note": "A message of punctuation or emoji alone leaves the tail as it was: it separates digits without ending a run", "steps": [
+      {"sender": "a", "after_minutes": 0, "text": "080", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "!!", "expect": {"action": "allow", "category": null}},
+      {"sender": "a", "after_minutes": 1, "text": "3123", "expect": {"action": "block", "category": "contact"}}
+    ]}
   ]
 }

@@ -4,14 +4,16 @@
 //
 //   storage.erase_prefix  {bucket, prefix,  one owner's whole folder (account erasure, a deleted
 //                          preserve?}       Meet profile)
-//   storage.erase_object  {bucket, path}    one object (a Meet photo or status taken down or
-//                                           removed, a verification selfie past its retention)
+//   storage.erase_object  {bucket, path,    one object (a Meet photo or status taken down or
+//                          preserve?}       removed, a verification selfie past its retention)
 //   storage.copy_object   {bucket, from,    a Meet photo copied into its profile's evidence
 //                          to}              folder, `e/<report>/`, for a moderator (M1-PR4)
 //
-// Evidence is the one thing a folder sweep must not take: a `meet-media` erase_prefix leaves the
-// profile's `e/` folder alone, and first makes every copy its `preserve` list names, so a profile
-// deleted before the worker reached a report's copy event still keeps what was reported.
+// Evidence is the one thing an erasure must not take: a `meet-media` erase_prefix leaves the
+// profile's `e/` folder alone, and both erasures first make every copy their `preserve` list
+// names, so a photo erased before the worker reached a report's copy event (the outbox promises no
+// order, and two workers may run at once) still leaves what was reported. A copy that fails for a
+// reason worth retrying fails the erasure with it: nothing is erased until the evidence is safe.
 //
 // Deleting is the one thing a worker must never do too much of, so each event is checked before
 // anything is listed or removed: the bucket must be on the allowlist, the prefix or path must sit
@@ -128,8 +130,8 @@ export function copyTarget(event: ClaimedEvent): { bucket: string; pair: CopyPai
 }
 
 /**
- * The copies an erase_prefix must make first: none when the payload has no `preserve`, null when
- * any entry is unsafe (the whole event is refused rather than half-honoured).
+ * The copies an erasure must make first: none when the payload has no `preserve`, null when any
+ * entry is unsafe (the whole event is refused rather than half-honoured).
  */
 export function preserveList(event: ClaimedEvent, bucket: string): CopyPair[] | null {
   const preserve = event.payload?.["preserve"];
@@ -201,13 +203,20 @@ export function createStorageWorker(deps: WorkerDeps) {
       }
       if (event.event_type === "storage.erase_object") {
         const object = objectTarget(event);
-        if (!object) {
+        const preserve = object ? preserveList(event, object.bucket) : null;
+        // An object's preserve list copies that object and nothing else.
+        if (!object || !preserve || preserve.some((pair) => pair.from !== object.path)) {
           deps.log("error", "storage.worker.refused_target", { event_id: event.id });
           await deps.fail(event.id, "ERR_INVALID_PAYLOAD", false);
           failed++;
           continue;
         }
         try {
+          for (const pair of preserve) {
+            if (await deps.copy(object.bucket, pair.from, pair.to) === "missing") {
+              deps.log("error", "storage.worker.evidence_source_missing", { event_id: event.id });
+            }
+          }
           // Removing an object that is already gone succeeds, so a retry is harmless.
           await deps.remove(object.bucket, [object.path]);
           removed += 1;

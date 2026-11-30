@@ -8,11 +8,15 @@
 -- report hides its subject at once and a person releases the hold; a suspension is bounded by
 -- role, a permanent ban needs a second person and bars the phones; a Meet block is a block
 -- everywhere and never shows its blocker an auth uid; and the errands moderation tools keep their
--- behaviour while refusing Meet cases.
+-- behaviour while refusing Meet cases. From M1-PR4's review: a report's hold is invisible to its
+-- subject; a ban's phone bar survives another suspension being lifted; a case about content its
+-- owner replaced closes instead of acting on the replacement; an escalation is a super admin's;
+-- nobody decides content they reported or reads a ban request naming them; and every safety-event
+-- partition, now or later, grants nothing to anybody.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(134);
+SELECT plan(157);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7611111-1111-4111-8111-767676767676', '2348000007601'),   -- A: reporter
@@ -27,7 +31,10 @@ INSERT INTO auth.users (id, phone) VALUES
   ('b7683333-3333-4333-8333-767676767676', '2348000007683'),   -- S1: super admin
   ('b7684444-4444-4444-8444-767676767676', '2348000007684'),   -- S2: super admin
   ('b7685555-5555-4555-8555-767676767676', '2348000007685'),   -- SA: support agent, NG
-  ('b7686666-6666-4666-8666-767676767676', '2348000007686');   -- FO: finance officer, NG
+  ('b7686666-6666-4666-8666-767676767676', '2348000007686'),   -- FO: finance officer, NG
+  ('b7691111-1111-4111-8111-767676767676', '2348000007691'),   -- P: banned for good
+  ('b7692222-2222-4222-8222-767676767676', '2348000007692'),   -- Q: shares P's phone
+  ('b7693333-3333-4333-8333-767676767676', '2348000007693');   -- R: two suspensions on one phone
 UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'b76%-767676767676';
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   ('b7681111-1111-4111-8111-767676767676', ARRAY['meet_moderator']::public.admin_role[], ARRAY['NG']::char(2)[]),
@@ -41,7 +48,10 @@ INSERT INTO private.meet_testers (user_id)
 SELECT id FROM auth.users WHERE id::text LIKE 'b76%-767676767676';
 INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash) VALUES
   ('b7622222-2222-4222-8222-767676767676', 'android', '\xb76b76b7'),
-  ('b7655555-5555-4555-8555-767676767676', 'android', '\xb76b76b7');
+  ('b7655555-5555-4555-8555-767676767676', 'android', '\xb76b76b7'),
+  ('b7691111-1111-4111-8111-767676767676', 'android', '\xb76d1d1d'),
+  ('b7692222-2222-4222-8222-767676767676', 'android', '\xb76d1d1d'),
+  ('b7693333-3333-4333-8333-767676767676', 'android', '\xb76d2d2d');
 
 CREATE FUNCTION pg_temp.act(p_user text, p_aal text DEFAULT 'aal2', p_fresh boolean DEFAULT true)
 RETURNS void
@@ -139,6 +149,28 @@ SELECT ok(NOT EXISTS (SELECT 1 FROM pg_inherits i JOIN pg_class c ON c.oid = i.i
                         AND (has_table_privilege('authenticated', c.oid, 'SELECT')
                              OR has_table_privilege('anon', c.oid, 'SELECT'))),
   'and no client role reads a partition directly');
+SELECT private.meet_ensure_safety_partitions(6);
+SELECT ok((SELECT ph.months_ahead >= 6 FROM private.partition_health() ph
+           WHERE ph.parent = 'public.meet_safety_events'),
+  'the daily job''s own call makes the months it is asked for');
+SELECT is(
+  (SELECT coalesce(array_agg(c.relname || ':' || r || ':' || p ORDER BY 1), '{}')
+   FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid,
+        unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
+        unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES',
+                     'TRIGGER']) p
+   WHERE i.inhparent = 'public.meet_safety_events'::regclass
+     AND has_table_privilege(r, c.oid, p)),
+  '{}'::text[],
+  'and no partition it makes grants anything to anybody, the service role included: a partition takes the schema''s default privileges, not the parent''s');
+SELECT CASE WHEN to_regclass('cron.job') IS NULL THEN skip('pg_cron is not installed here', 1)
+  ELSE results_eq(
+    $$SELECT count(*)::int FROM cron.job
+      WHERE jobname = 'meet-safety-partitions' AND command ~ 'meet_ensure_safety_partitions'
+        AND command !~ 'ensure_monthly_partitions'$$,
+    $$VALUES (1)$$,
+    'meet-safety-partitions makes next month''s partitions through the call that revokes')
+  END;
 SELECT is((SELECT column_default FROM information_schema.columns
            WHERE table_schema = 'public' AND table_name = 'blocks' AND column_name = 'source'),
   '''errands''::text', 'an errands block is still written as before: source defaults to errands');
@@ -240,6 +272,58 @@ SELECT ok(EXISTS (SELECT 1 FROM public.notifications n
                     AND n.kind = 'meet_account' AND n.params = '{}'::jsonb),
   'the author is told by key, with nothing in the params');
 
+-- Held text its owner replaces before anybody decides it: the case closes as superseded, and a
+-- decision can no longer act on the clean text that replaced it.
+SELECT pg_temp.act('b7666666-6666-4666-8666-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.meet_save_profile('key-76-g-bio-000002', NULL,
+    'looking for a sponsor', NULL, NULL, NULL, NULL, NULL)$$,
+  'Gbemi saves a held bio again');
+RESET ROLE;
+INSERT INTO ids SELECT 'g_case2', c.id FROM public.moderation_cases c
+WHERE c.subject_kind = 'meet_profile' AND c.subject_id = (SELECT id FROM ids WHERE name = 'g')::text
+  AND c.status = 'open' AND c.labels @> '[{"review": "text"}]';
+INSERT INTO results SELECT 'g_notices', to_jsonb(count(*)) FROM public.notifications
+WHERE user_id = 'b7666666-6666-4666-8666-767676767676';
+SELECT pg_temp.act('b7666666-6666-4666-8666-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.meet_save_profile('key-76-g-bio-000003', NULL,
+    'I love hiking and jollof', NULL, NULL, NULL, NULL, NULL)$$,
+  'and replaces it with a clean one before anybody has decided it');
+RESET ROLE;
+SELECT ok((SELECT status = 'overturned' AND reviewer_id IS NULL AND labels @> '[{"superseded": true}]'
+           FROM public.moderation_cases WHERE id = (SELECT id FROM ids WHERE name = 'g_case2')),
+  'the case about the old text closes as superseded, decided by nobody');
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format('SELECT public.admin_meet_decide_case(%L, %L, true, NULL)',
+                        'key-76-m-decide-00002', (SELECT id FROM ids WHERE name = 'g_case2')),
+  'P0001', 'ERR_ILLEGAL_TRANSITION', 'so a moderator can no longer uphold it');
+RESET ROLE;
+SELECT ok((SELECT bio = 'I love hiking and jollof' AND text_moderation = 'clean'
+           FROM public.meet_profiles WHERE id = (SELECT id FROM ids WHERE name = 'g'))
+          AND (SELECT count(*) FROM public.notifications WHERE user_id = 'b7666666-6666-4666-8666-767676767676')
+              = (SELECT (r #>> '{}')::bigint FROM results WHERE name = 'g_notices'),
+  'the clean bio stands, and Gbemi is told nothing: there was no decision');
+SELECT pg_temp.act('b7666666-6666-4666-8666-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+INSERT INTO ids VALUES ('g_prompt', public.meet_save_prompt('key-76-g-prompt-0001', 'sunday',
+  'Church, then looking for a sponsor', 0));
+SELECT lives_ok($$SELECT public.meet_save_prompt('key-76-g-prompt-0002', 'sunday',
+    'Church, then jollof with my sisters', 0)$$,
+  'a held prompt answer is replaced with a clean one');
+RESET ROLE;
+SELECT ok((SELECT moderation = 'clean' FROM public.meet_prompts
+           WHERE id = (SELECT id FROM ids WHERE name = 'g_prompt'))
+          AND NOT EXISTS (SELECT 1 FROM public.moderation_cases
+                          WHERE subject_kind = 'meet_prompt' AND status = 'open'
+                            AND subject_id = (SELECT id FROM ids WHERE name = 'g_prompt')::text)
+          AND EXISTS (SELECT 1 FROM public.moderation_cases
+                      WHERE subject_kind = 'meet_prompt' AND status = 'overturned'
+                        AND reviewer_id IS NULL AND labels @> '[{"superseded": true}]'
+                        AND subject_id = (SELECT id FROM ids WHERE name = 'g_prompt')::text),
+  'its case closes as superseded too, so an upheld decision cannot remove the clean answer');
+
 -- ---------------------------------------------------------------------------
 -- Photos (OD-41): every photo waits for a person, and "appears under 18" starts a child-safety
 -- review with its evidence copied out of the profile's folder.
@@ -323,6 +407,11 @@ RESET ROLE;
 SELECT ok(private.meet_discoverable_to((SELECT id FROM ids WHERE name = 'e'),
                                        (SELECT id FROM ids WHERE name = 'h')),
   'before any report, Hauwa is discoverable to Efe');
+SELECT pg_temp.act('b7677777-7777-4777-8777-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+INSERT INTO results VALUES ('h_state', public.meet_get_state()),
+                           ('h_profile', public.meet_get_my_profile());
+RESET ROLE;
 SELECT pg_temp.act('b7611111-1111-4111-8111-767676767676', 'aal1');
 SET LOCAL ROLE authenticated;
 INSERT INTO results VALUES ('report_h', public.meet_report('key-76-a-report-h0001', 'meet_profile',
@@ -355,6 +444,13 @@ SELECT is((SELECT hold_reason FROM public.meet_profiles WHERE id = (SELECT id FR
 SELECT ok(NOT private.meet_discoverable_to((SELECT id FROM ids WHERE name = 'e'),
                                            (SELECT id FROM ids WHERE name = 'h')),
   'so Hauwa is no longer discoverable to anybody, Efe included');
+SELECT pg_temp.act('b7677777-7777-4777-8777-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state()::text, (SELECT r::text FROM results WHERE name = 'h_state'),
+  'yet her own meet_get_state is byte for byte what it was: a report''s hold is no report oracle (D25)');
+SELECT is(public.meet_get_my_profile()::text, (SELECT r::text FROM results WHERE name = 'h_profile'),
+  'and so is her own profile');
+RESET ROLE;
 SELECT ok(private.is_blocked_pair('b7611111-1111-4111-8111-767676767676',
                                   'b7677777-7777-4777-8777-767676767676')
           AND (SELECT source FROM public.blocks
@@ -799,6 +895,134 @@ SELECT ok((SELECT count(*) = 1 FROM public.admin_meet_moderation_queue() q
           AND private.meet_media_visible_to((SELECT r #>> '{}' FROM results WHERE name = 'm_evidence'),
                                             'b7683333-3333-4333-8333-767676767676'),
   'a super admin who is not the subject reads the case, the report, the block and the evidence');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- Nobody decides content they reported, staff included.
+-- ---------------------------------------------------------------------------
+INSERT INTO ids SELECT 'a_photo', ph.id FROM public.meet_photos ph
+WHERE ph.profile_id = (SELECT id FROM ids WHERE name = 'a') AND ph.status = 'approved';
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+INSERT INTO results SELECT 'm_reports_a', public.meet_report('key-76-m-rep-a-00001', 'meet_photo',
+  (SELECT id FROM ids WHERE name = 'a_photo')::text, 'sexual_content', NULL, false);
+RESET ROLE;
+INSERT INTO ids SELECT 'a_photo_case', r.case_id FROM public.meet_reports r
+WHERE r.id = (SELECT (r ->> 'report_id')::uuid FROM results WHERE name = 'm_reports_a');
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format('SELECT public.admin_meet_decide_case(%L, %L, true, %L)',
+                        'key-76-m-decide-own01', (SELECT id FROM ids WHERE name = 'a_photo_case'),
+                        'explicit'),
+  '42501', 'ERR_PERMISSION_DENIED', 'a meet moderator cannot decide the case their own report opened');
+SELECT throws_ok(format('SELECT public.admin_meet_decide_photo(%L, %L, false, %L)',
+                        'key-76-m-photo-own01', (SELECT id FROM ids WHERE name = 'a_photo'),
+                        'explicit'),
+  '42501', 'ERR_PERMISSION_DENIED', 'nor take down the photo they reported');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- An escalation is a super admin's to resolve (§8.8).
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.act('b7611111-1111-4111-8111-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+INSERT INTO results SELECT 'report_c_money', public.meet_report('key-76-a-report-cm001',
+  'meet_profile', (SELECT id FROM ids WHERE name = 'c')::text, 'scam_or_money_request', NULL, false);
+RESET ROLE;
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT is(public.admin_meet_resolve_report('key-76-m-escalate-c01',
+    (SELECT (r ->> 'report_id')::uuid FROM results WHERE name = 'report_c_money'), 'escalated',
+    'Second money report this month') ->> 'status', 'escalated',
+  'a meet moderator escalates a money report');
+SELECT throws_ok(format('SELECT public.admin_meet_resolve_report(%L, %L, %L, NULL)',
+    'key-76-m-dismiss-c001', (SELECT r ->> 'report_id' FROM results WHERE name = 'report_c_money'),
+    'dismissed'),
+  '42501', 'ERR_PERMISSION_DENIED', 'and cannot then close it themselves');
+RESET ROLE;
+SELECT pg_temp.act('b7683333-3333-4333-8333-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT is(public.admin_meet_resolve_report('key-76-s1-dismiss-c01',
+    (SELECT (r ->> 'report_id')::uuid FROM results WHERE name = 'report_c_money'), 'dismissed',
+    'Reviewed: a joke between friends') ->> 'status', 'dismissed',
+  'a super admin does');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- A permanent ban keeps its phone bar whatever happens to other suspensions.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+INSERT INTO results VALUES ('ban_p', public.admin_meet_suspend('key-76-m-ban-p000001',
+  'b7691111-1111-4111-8111-767676767676', NULL, 'ban_evasion', 'Back on a new number'));
+RESET ROLE;
+SELECT pg_temp.act('b7683333-3333-4333-8333-767676767676');
+SET LOCAL ROLE authenticated;
+INSERT INTO results VALUES ('s300_p', public.admin_meet_suspend('key-76-s1-susp-p00001',
+  'b7691111-1111-4111-8111-767676767676', now() + interval '300 days', 'other', NULL));
+RESET ROLE;
+SELECT is((SELECT suspension_id FROM public.meet_banned_devices
+           WHERE device_fingerprint_hash = '\xb76d1d1d'),
+  (SELECT (r ->> 'suspension_id')::uuid FROM results WHERE name = 's300_p'),
+  'a longer suspension takes over the phone bar while the ban waits for its signature');
+SELECT pg_temp.act('b7684444-4444-4444-8444-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT public.admin_meet_approve_ban('key-76-s2-approve-p01',
+  (SELECT (r ->> 'approval_id')::uuid FROM results WHERE name = 'ban_p'));
+RESET ROLE;
+SELECT ok((SELECT suspension_id = (SELECT (r ->> 'suspension_id')::uuid FROM results WHERE name = 'ban_p')
+                  AND expires_at IS NULL
+           FROM public.meet_banned_devices WHERE device_fingerprint_hash = '\xb76d1d1d'),
+  'signing the ban bars the phone for good under the ban itself');
+SELECT pg_temp.act('b7683333-3333-4333-8333-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT public.admin_meet_lift_suspension('key-76-s1-lift-p00001',
+  (SELECT (r ->> 'suspension_id')::uuid FROM results WHERE name = 's300_p'), 'Superseded by the ban');
+RESET ROLE;
+SELECT ok(private.meet_device_refused('b7692222-2222-4222-8222-767676767676'),
+  'so lifting the other suspension leaves the phone barred: a second account on it stays out');
+
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+INSERT INTO results VALUES ('s10_r', public.admin_meet_suspend('key-76-m-susp-r00001',
+  'b7693333-3333-4333-8333-767676767676', now() + interval '10 days', 'harassment', NULL));
+RESET ROLE;
+SELECT pg_temp.act('b7683333-3333-4333-8333-767676767676');
+SET LOCAL ROLE authenticated;
+INSERT INTO results VALUES ('s200_r', public.admin_meet_suspend('key-76-s1-susp-r00001',
+  'b7693333-3333-4333-8333-767676767676', now() + interval '200 days', 'harassment', NULL));
+SELECT public.admin_meet_lift_suspension('key-76-s1-lift-r00001',
+  (SELECT (r ->> 'suspension_id')::uuid FROM results WHERE name = 's200_r'), 'Appeal upheld');
+RESET ROLE;
+SELECT ok((SELECT suspension_id = (SELECT (r ->> 'suspension_id')::uuid FROM results WHERE name = 's10_r')
+                  AND expires_at = (SELECT ends_at FROM public.meet_suspensions
+                                    WHERE id = (SELECT (r ->> 'suspension_id')::uuid
+                                                FROM results WHERE name = 's10_r'))
+           FROM public.meet_banned_devices WHERE device_fingerprint_hash = '\xb76d2d2d'),
+  'lifting the suspension that held a phone bar passes it to the one still running');
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT public.admin_meet_lift_suspension('key-76-m-lift-r000001',
+  (SELECT (r ->> 'suspension_id')::uuid FROM results WHERE name = 's10_r'), NULL);
+RESET ROLE;
+SELECT ok(NOT EXISTS (SELECT 1 FROM public.meet_banned_devices
+                      WHERE device_fingerprint_hash = '\xb76d2d2d'),
+  'and lifting the last one frees the phone');
+
+-- ---------------------------------------------------------------------------
+-- A ban request is not read by the person it names, staff included.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.act('b7683333-3333-4333-8333-767676767676');
+SET LOCAL ROLE authenticated;
+INSERT INTO results VALUES ('ban_m', public.admin_meet_suspend('key-76-s1-ban-m000001',
+  'b7681111-1111-4111-8111-767676767676', NULL, 'child_safety', NULL));
+RESET ROLE;
+SELECT pg_temp.act('b7681111-1111-4111-8111-767676767676');
+SET LOCAL ROLE authenticated;
+SELECT ok((SELECT count(*) = 0 FROM public.approvals
+           WHERE subject_kind = 'meet_ban' AND payload ->> 'user_id' = 'b7681111-1111-4111-8111-767676767676')
+          AND (SELECT count(*) >= 2 FROM public.approvals WHERE subject_kind = 'meet_ban'),
+  'a meet moderator a ban request names cannot read it, and still reads the others in scope');
 RESET ROLE;
 
 SELECT * FROM finish();

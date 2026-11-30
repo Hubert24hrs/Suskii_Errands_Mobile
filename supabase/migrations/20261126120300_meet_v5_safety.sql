@@ -92,15 +92,17 @@ CREATE TABLE public.meet_number_words (
   active    boolean NOT NULL DEFAULT true
 );
 
--- One sender's trailing digits in one conversation (§8.2 step 4): at most twelve digits and when
--- they were sent, nothing else. The design puts these on `meet_conversation_members`, which is
--- M1-PR6's; this table keeps the filter whole now and needs no foreign key, so M1-PR6 can keep it
--- or move it without restating the filter. Rows are read only inside the tail window and swept
--- daily.
+-- One sender's trailing digits in one conversation (§8.2 step 4): at most twelve digits, whether
+-- they were a lone time or price (which keeps its exemption across the next message's first
+-- word), and when they were sent; nothing else. The design puts these on
+-- `meet_conversation_members`, which is M1-PR6's; this table keeps the filter whole now and needs
+-- no foreign key, so M1-PR6 can keep it or move it without restating the filter. Rows are read
+-- only inside the tail window and swept daily.
 CREATE TABLE private.meet_digit_tails (
   conversation_id   uuid NOT NULL,
   sender_profile_id uuid NOT NULL,
   digits            text NOT NULL CHECK (digits ~ '^[0-9]{1,12}$'),
+  shaped            boolean NOT NULL DEFAULT false,
   updated_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (conversation_id, sender_profile_id)
 );
@@ -121,10 +123,12 @@ REVOKE ALL ON public.meet_text_rules, public.meet_number_words, private.meet_dig
 -- `contracts/v1/fixtures/meet/contact_filter_cases.json` assigns, which is where the design left
 -- that choice. Blocked terms apply on every surface; the held lists on bios and prompts, which is
 -- the design's "held in bios" plus the prompt answers that sit beside a bio on the same card.
+-- A term matches whole words, so a spelling written as one word is a term of its own.
 INSERT INTO public.meet_text_rules (country_code, key, category, match_kind, match_terms, action, surfaces)
 VALUES
   (NULL, 'sugar_dating', 'solicitation', 'term',
-   ARRAY['sugar daddy', 'sugar mummy', 'sugar mommy', 'sugar baby'], 'block',
+   ARRAY['sugar daddy', 'sugar mummy', 'sugar mommy', 'sugar baby', 'sugardaddy', 'sugarmummy',
+         'sugarmommy', 'sugarbaby'], 'block',
    ARRAY['message', 'reach_note', 'bio', 'first_name', 'prompt', 'status', 'game_answer']),
   (NULL, 'asking_for_money', 'solicitation', 'term',
    ARRAY['pay me', 'send me money', 'send money first', 'transport fare', 'tf first', 'allowance',
@@ -224,31 +228,42 @@ $$;
 -- ---------------------------------------------------------------------------
 -- The digit stream (§8.2 steps 2 to 4). The text arrives normalised, with a letter mapped to the
 -- digit it imitates wherever a digit stands directly beside it (o for 0; i, l and | for 1).
--- Tokens: one digit, a number word, a time ("7:30"), a price ("N5,000" with the naira, dollar,
--- pound or euro sign), or any other word; everything that is none of these (spaces, punctuation,
--- emoji, letters of other scripts) separates digits without ending a run.
+-- Tokens: one digit, a number word, a time ("7:30", hours to 23 and minutes to 59; anything else
+-- is digits), a price ("N5,000" with the naira, dollar, pound or euro sign), a range mark (-, en
+-- dash, em dash, ~) or any other word; everything that is none of these (spaces, punctuation,
+-- emoji, letters of other scripts) separates digits without ending a run, and so does a range mark
+-- everywhere but between two times or two prices.
 --
+--   * One or two letters glued between digits with no space ("080a312b345c67") separate the
+--     digits rather than count as a word, unless they are a number word.
 --   * "double" and "triple" before a digit repeat it.
 --   * An ambiguous word (to, too, for, ate, won, o) counts only beside two unambiguous digits:
 --     one on each side, or two on the same side.
---   * A run is digits with at most one ordinary word inside it ("0803 and 123"); a second word
---     ends it.
---   * **A time or a price does not join across a word** (M1-PR4's answer to the question the
---     fixture left open). "10:30 or 11:00" and "N20,000 or N30,000" are eight and ten digits by
---     the bare rule, and are what people write when they arrange to meet. The exemption costs
---     nothing the rule did not already concede: two words already end a run, so "08031 and then
---     234567" passes either way, and a time or price still joins its neighbours through
---     punctuation ("N0803 N123 N4567" is eleven digits). A time or price does not make an
---     ambiguous word count either, or "8:30 to 10:30" would read as one number. **Dates get no
---     such exemption**: "12/05/1999" is eight digits joined by punctuation, the shape an eleven-
---     digit number can wear, so it blocks, and "12 May 1999" is the way to write it.
---   * The tail (the same sender's last digits, kept a few minutes) joins this message's leading
---     run, and only when the message starts with a digit or a number word.
+--   * A run is digits joined across single filler words ("0803 and 123 and 4567"): it goes on
+--     across as many groups as are each one word apart, and two words in a row end it (M1-PR4's
+--     review widened §8.2 step 2's "at most one filler word", which let "080 and 312 and 345 and
+--     67" through as four short runs).
+--   * **A lone time or a lone price does not join across a word** (M1-PR4's answer to the
+--     question the fixture left open). "10:30 or 11:00" and "N20,000 or N30,000" are eight and ten
+--     digits by the bare rule, and are what people write when they arrange to meet. The exemption
+--     concedes nothing the rule did not already: two words already end a run, so "08031 and then
+--     234567" passes either way. It belongs to a group that is one time or one price and nothing
+--     else: "N080 312 and 34567" is a price with a number glued to it, and joins. Two times or two
+--     prices joined only by a range mark ("10:30-11:30", "N5,000 - N10,000") are two lone shapes;
+--     a third keeps them joined ("N0803-N123-N4567"). A time or price does not make an ambiguous
+--     word count either, or "8:30 to 10:30" would read as one number. **Dates get no such
+--     exemption**: "12/05/1999" is eight digits joined by punctuation, the shape an eleven-digit
+--     number can wear, so it blocks, and "12 May 1999" is the way to write it.
+--   * The tail (the same sender's last run, kept a few minutes) is the group before this message's
+--     first: with no word between, they are one group; with one word, they join as above, and a
+--     tail that was a lone time or price keeps its exemption.
 --
--- Returns the longest run's length and digits, and the trailing run (the next tail).
+-- Returns the longest run's length and digits, and the trailing run (the next tail) with whether
+-- it is a lone time or price.
 -- ---------------------------------------------------------------------------
-CREATE FUNCTION private.meet_digit_runs(p_text text, p_tail text DEFAULT NULL)
-RETURNS TABLE (longest integer, longest_digits text, trailing_digits text)
+CREATE FUNCTION private.meet_digit_runs(p_text text, p_tail text DEFAULT NULL,
+                                        p_tail_shaped boolean DEFAULT false)
+RETURNS TABLE (longest integer, longest_digits text, trailing_digits text, trailing_shaped boolean)
 LANGUAGE plpgsql STABLE
 SET search_path = ''
 AS $$
@@ -256,38 +271,78 @@ DECLARE
   v_words    jsonb;
   v_tok      text;
   v_word     jsonb;
+  v_ch       text;
+  -- Tokens: kind (d digit, a ambiguous word, w word, m double/triple, t time, p price, q a tail
+  -- that was a lone time or price), digits, and whether a range mark stands just before.
   v_kind     text[] := ARRAY[]::text[];
   v_val      text[] := ARRAY[]::text[];
+  v_rng      boolean[] := ARRAY[]::boolean[];
+  v_range    boolean := false;
   v_k2       text[] := ARRAY[]::text[];
   v_v2       text[] := ARRAY[]::text[];
+  v_r2       boolean[] := ARRAY[]::boolean[];
   v_k3       text[];
   v_n        integer;
   i          integer;
   v_left     boolean;
   v_right    boolean;
-  -- The groups: consecutive digit tokens, the words before each, and whether a time or price
-  -- is inside.
+  -- The groups (tokens with no word between), the words before each, and whether each is a lone
+  -- time or price; the tokens of the group being built.
   v_gdig     text[] := ARRAY[]::text[];
   v_gwords   integer[] := ARRAY[]::integer[];
   v_gshaped  boolean[] := ARRAY[]::boolean[];
-  v_cur      text := NULL;
-  v_shaped   boolean := false;
+  v_tk       text[] := ARRAY[]::text[];
+  v_tv       text[] := ARRAY[]::text[];
+  v_tr       boolean[] := ARRAY[]::boolean[];
+  v_gstart   integer := 0;
   v_words_since integer := 0;
-  v_ends_in_digit boolean := false;
-  v_joined   text;
+  v_ends_in_digit boolean;
+  v_chain    text;
 BEGIN
   SELECT coalesce(jsonb_object_agg(w.word, jsonb_build_object('d', w.digit, 'a', w.ambiguous)),
                   '{}'::jsonb)
   INTO v_words
   FROM public.meet_number_words w WHERE w.active;
 
+  IF coalesce(p_tail, '') ~ '^[0-9]{1,12}$' THEN
+    v_kind := ARRAY[CASE WHEN p_tail_shaped THEN 'q' ELSE 'd' END];
+    v_val := ARRAY[p_tail];
+    v_rng := ARRAY[false];
+  END IF;
+
+  -- The glued-letters branch takes the digit after the letters with it: a longer match than the
+  -- letters alone, so the regex engine (leftmost-longest) prefers it without a lookahead.
   FOR v_tok IN
-    SELECT m[1] FROM regexp_matches(coalesce(p_text, ''),
-      '((?<![0-9])[0-9]{1,2}:[0-9]{2}(?![0-9])|[\u20A6$\u00A3\u20AC] ?[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])|[\u20A6$\u00A3\u20AC] ?[0-9]+|[a-z]+|[0-9])',
-      'g') m
+    SELECT t.m[1]
+    FROM regexp_matches(coalesce(p_text, ''),
+      '((?<![0-9])[0-9]{1,2}:[0-9]{2}(?![0-9])|[₦$£€] ?[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])|[₦$£€] ?[0-9]+|(?<=[0-9])[a-z]{1,2}[0-9]|[a-z]+|[0-9]|[-–—~])',
+      'g') WITH ORDINALITY t (m, n)
+    ORDER BY t.n
   LOOP
     IF v_tok ~ '^[0-9]$' THEN
       v_kind := v_kind || 'd'::text; v_val := v_val || v_tok;
+      v_rng := v_rng || v_range; v_range := false;
+    ELSIF v_tok ~ '^[-–—~]$' THEN
+      v_range := true;
+    ELSIF v_tok ~ '^[0-9]{1,2}:[0-9]{2}$' THEN
+      IF split_part(v_tok, ':', 1)::integer <= 23 AND split_part(v_tok, ':', 2)::integer <= 59 THEN
+        v_kind := v_kind || 't'::text; v_val := v_val || replace(v_tok, ':', '');
+        v_rng := v_rng || v_range; v_range := false;
+      ELSE
+        FOREACH v_ch IN ARRAY regexp_split_to_array(replace(v_tok, ':', ''), '') LOOP
+          v_kind := v_kind || 'd'::text; v_val := v_val || v_ch;
+          v_rng := v_rng || v_range; v_range := false;
+        END LOOP;
+      END IF;
+    ELSIF v_tok ~ '^[a-z]{1,2}[0-9]$' THEN
+      v_word := v_words -> left(v_tok, -1);
+      IF v_word IS NOT NULL THEN
+        v_kind := v_kind || CASE WHEN (v_word ->> 'a')::boolean THEN 'a' ELSE 'd' END;
+        v_val := v_val || (v_word ->> 'd');
+        v_rng := v_rng || v_range; v_range := false;
+      END IF;
+      v_kind := v_kind || 'd'::text; v_val := v_val || right(v_tok, 1);
+      v_rng := v_rng || v_range; v_range := false;
     ELSIF v_tok ~ '^[a-z]+$' THEN
       v_word := v_words -> v_tok;
       IF v_tok IN ('double', 'triple') THEN
@@ -299,18 +354,12 @@ BEGIN
         v_kind := v_kind || CASE WHEN (v_word ->> 'a')::boolean THEN 'a' ELSE 'd' END;
         v_val := v_val || (v_word ->> 'd');
       END IF;
+      v_rng := v_rng || v_range; v_range := false;
     ELSE
-      v_kind := v_kind || 's'::text; v_val := v_val || regexp_replace(v_tok, '[^0-9]', '', 'g');
+      v_kind := v_kind || 'p'::text; v_val := v_val || regexp_replace(v_tok, '[^0-9]', '', 'g');
+      v_rng := v_rng || v_range; v_range := false;
     END IF;
   END LOOP;
-
-  -- The tail joins only a message that starts with a digit (a number word counts, a word or an
-  -- ambiguous word does not).
-  IF coalesce(p_tail, '') ~ '^[0-9]{1,12}$' AND cardinality(v_kind) > 0
-     AND v_kind[1] IN ('d', 's') THEN
-    v_kind := ARRAY['d'] || v_kind;
-    v_val := ARRAY[p_tail] || v_val;
-  END IF;
 
   -- "double"/"triple" before a digit repeat it and vanish; anywhere else they are words.
   v_n := cardinality(v_kind);
@@ -320,6 +369,7 @@ BEGIN
       IF i < v_n AND v_kind[i + 1] = 'd' THEN
         v_k2 := v_k2 || 'd'::text;
         v_v2 := v_v2 || repeat(v_val[i + 1], v_val[i]::integer);
+        v_r2 := v_r2 || v_rng[i];
         i := i + 2;
         CONTINUE;
       END IF;
@@ -327,6 +377,7 @@ BEGIN
     ELSE
       v_k2 := v_k2 || v_kind[i]; v_v2 := v_v2 || v_val[i];
     END IF;
+    v_r2 := v_r2 || v_rng[i];
     i := i + 1;
   END LOOP;
 
@@ -344,46 +395,51 @@ BEGIN
                       THEN 'd' ELSE 'w' END;
     END IF;
   END LOOP;
+  v_ends_in_digit := v_n > 0 AND v_k3[v_n] <> 'w';
 
-  FOR j IN 1..v_n LOOP
-    IF v_k3[j] IN ('d', 's') THEN
-      IF v_cur IS NULL THEN
-        v_cur := ''; v_shaped := false;
-        v_gwords := v_gwords || v_words_since;
+  -- Groups. A closing word (the last element is one added to close the final group) ends a group;
+  -- a group that is two times or two prices joined only by a range mark becomes two lone shapes.
+  v_k3 := v_k3 || 'w'::text; v_v2 := v_v2 || ''::text; v_r2 := v_r2 || false;
+  FOR j IN 1..v_n + 1 LOOP
+    IF v_k3[j] <> 'w' THEN
+      IF cardinality(v_tk) = 0 THEN
+        v_gstart := v_words_since;
       END IF;
-      v_cur := v_cur || v_v2[j];
-      v_shaped := v_shaped OR v_k3[j] = 's';
-      v_ends_in_digit := true;
+      v_tk := v_tk || v_k3[j]; v_tv := v_tv || v_v2[j]; v_tr := v_tr || v_r2[j];
     ELSE
-      IF v_cur IS NOT NULL THEN
-        v_gdig := v_gdig || v_cur; v_gshaped := v_gshaped || v_shaped;
-        v_cur := NULL; v_words_since := 0;
+      IF cardinality(v_tk) = 2 AND v_tk[1] IN ('t', 'p') AND v_tk[2] = v_tk[1] AND v_tr[2] THEN
+        v_gdig := v_gdig || v_tv[1] || v_tv[2];
+        v_gwords := v_gwords || v_gstart || 1;
+        v_gshaped := v_gshaped || true || true;
+        v_words_since := 0;
+      ELSIF cardinality(v_tk) > 0 THEN
+        v_gdig := v_gdig || array_to_string(v_tv, '');
+        v_gwords := v_gwords || v_gstart;
+        v_gshaped := v_gshaped || (cardinality(v_tk) = 1 AND v_tk[1] IN ('t', 'p', 'q'));
+        v_words_since := 0;
       END IF;
+      v_tk := ARRAY[]::text[]; v_tv := ARRAY[]::text[]; v_tr := ARRAY[]::boolean[];
       v_words_since := v_words_since + 1;
-      v_ends_in_digit := false;
     END IF;
   END LOOP;
-  IF v_cur IS NOT NULL THEN
-    v_gdig := v_gdig || v_cur; v_gshaped := v_gshaped || v_shaped;
-  END IF;
 
-  longest := 0; longest_digits := ''; trailing_digits := NULL;
+  -- Runs: a group joins the one before when one word stands between them and neither is a lone
+  -- time or price.
+  longest := 0; longest_digits := ''; trailing_digits := NULL; trailing_shaped := false;
   v_n := cardinality(v_gdig);
   FOR j IN 1..v_n LOOP
-    v_joined := v_gdig[j];
-    IF j < v_n AND v_gwords[j + 1] = 1 AND NOT v_gshaped[j] AND NOT v_gshaped[j + 1] THEN
-      v_joined := v_joined || v_gdig[j + 1];
+    IF j > 1 AND v_gwords[j] = 1 AND NOT v_gshaped[j - 1] AND NOT v_gshaped[j] THEN
+      v_chain := v_chain || v_gdig[j];
+    ELSE
+      v_chain := v_gdig[j];
     END IF;
-    IF length(v_joined) > longest THEN
-      longest := length(v_joined); longest_digits := v_joined;
+    IF length(v_chain) > longest THEN
+      longest := length(v_chain); longest_digits := v_chain;
     END IF;
   END LOOP;
   IF v_ends_in_digit AND v_n > 0 THEN
-    trailing_digits := v_gdig[v_n];
-    IF v_n > 1 AND v_gwords[v_n] = 1 AND NOT v_gshaped[v_n] AND NOT v_gshaped[v_n - 1] THEN
-      trailing_digits := v_gdig[v_n - 1] || trailing_digits;
-    END IF;
-    trailing_digits := right(trailing_digits, 12);
+    trailing_digits := right(v_chain, 12);
+    trailing_shaped := v_gshaped[v_n];
   END IF;
   RETURN NEXT;
 END $$;
@@ -391,18 +447,19 @@ END $$;
 -- The tail store, behind two helpers so M1-PR6 can move it onto `meet_conversation_members`
 -- without touching the filter.
 CREATE FUNCTION private.meet_digit_tail(p_conversation_id uuid, p_sender uuid)
-RETURNS text
+RETURNS TABLE (digits text, shaped boolean)
 LANGUAGE sql STABLE
 SET search_path = ''
 AS $$
-  SELECT t.digits FROM private.meet_digit_tails t
+  SELECT t.digits, t.shaped FROM private.meet_digit_tails t
   WHERE t.conversation_id = p_conversation_id AND t.sender_profile_id = p_sender
     AND t.updated_at > now() - make_interval(mins => greatest(coalesce(
           (private.remote_config_json('meet.contact_filter') ->> 'tail_window_minutes')::integer,
           10), 1));
 $$;
 
-CREATE FUNCTION private.meet_set_digit_tail(p_conversation_id uuid, p_sender uuid, p_digits text)
+CREATE FUNCTION private.meet_set_digit_tail(p_conversation_id uuid, p_sender uuid, p_digits text,
+                                            p_shaped boolean DEFAULT false)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = ''
@@ -412,10 +469,12 @@ BEGIN
     DELETE FROM private.meet_digit_tails t
     WHERE t.conversation_id = p_conversation_id AND t.sender_profile_id = p_sender;
   ELSE
-    INSERT INTO private.meet_digit_tails (conversation_id, sender_profile_id, digits, updated_at)
-    VALUES (p_conversation_id, p_sender, right(p_digits, 12), now())
+    INSERT INTO private.meet_digit_tails (conversation_id, sender_profile_id, digits, shaped,
+                                          updated_at)
+    VALUES (p_conversation_id, p_sender, right(p_digits, 12), coalesce(p_shaped, false), now())
     ON CONFLICT (conversation_id, sender_profile_id)
-      DO UPDATE SET digits = EXCLUDED.digits, updated_at = EXCLUDED.updated_at;
+      DO UPDATE SET digits = EXCLUDED.digits, shaped = EXCLUDED.shaped,
+                    updated_at = EXCLUDED.updated_at;
   END IF;
 END $$;
 
@@ -430,9 +489,9 @@ END $$;
 -- then a platform word on its own, which is allowed with the category `platform` so the app can
 -- show a tip. Contact rules hold on every surface.
 --
--- With a conversation and a sender (a message), the sender's tail joins this message's leading
--- run, and the new tail is stored: the trailing run when the message is delivered (allow or
--- hold), nothing when it is blocked, because the other person never saw those digits.
+-- With a conversation and a sender (a message), the sender's tail is the group before this
+-- message's first, and the new tail is stored: the trailing run when the message is delivered
+-- (allow or hold), nothing when it is blocked, because the other person never saw those digits.
 --
 -- **Fail closed** (D2, OD-40): nothing here catches an exception. A rule table it cannot read, a
 -- config value it cannot parse or a text too long to screen raises, and whatever called it
@@ -454,6 +513,7 @@ DECLARE
   v_marked    text;
   v_runs      record;
   v_tail      text;
+  v_tail_shaped boolean;
   v_contact   text[] := ARRAY[]::text[];
   v_block     text[] := ARRAY[]::text[];
   v_hold      text[] := ARRAY[]::text[];
@@ -482,25 +542,29 @@ BEGIN
   -- Words only, single-spaced and padded, so a term is found as whole words with `position`.
   v_terms := ' ' || btrim(regexp_replace(v_norm, '[^a-z0-9]+', ' ', 'g')) || ' ';
   -- Tokens that keep @, dot and underscore, with every handle-shaped one written as #h#: "an
-  -- optional @ and 3 to 30 of [a-z0-9._] containing _ or . or both letters and digits", with
+  -- optional @ and 3 to 30 of [a-z0-9._] containing _ or . or both letters and digits", or an @
+  -- and 3 to 30 of them whatever they are ("@adaobi": nobody writes @ before a plain word), with
   -- sentence dots trimmed so "lol." is a word and not a handle, and a number with a unit or an
-  -- ordinal ("9pm", "16yrs", "3rd") not counted as one, or "meet at 9pm on ig" would block.
+  -- ordinal ("9pm", "@9pm", "16yrs", "3rd") not counted as one, or "meet at 9pm on ig" would
+  -- block. A handle-shaped token blocks only beside a platform word, a contact phrase or a mail
+  -- provider; on its own it is allowed.
   SELECT ' ' || coalesce(string_agg(CASE
            WHEN length(c.core) BETWEEN 3 AND 30
-                AND (c.core ~ '[._]' OR (c.core ~ '[a-z]' AND c.core ~ '[0-9]'))
+                AND (c.core ~ '[._]' OR (c.core ~ '[a-z]' AND c.core ~ '[0-9]') OR c.at)
                 AND c.core !~ '^[0-9]+(am|pm|st|nd|rd|th|s|k|m|cm|km|kg|yrs?|yo|hrs?|mins?)$'
            THEN '#h#'
            ELSE c.core END, ' ' ORDER BY c.n), '') || ' '
   INTO v_marked
-  FROM (SELECT ltrim(btrim(t.m[1], '.'), '@') AS core, t.n
+  FROM (SELECT ltrim(btrim(t.m[1], '.'), '@') AS core, t.m[1] ~ '^@' AS at, t.n
         FROM regexp_matches(v_norm, '(@?[a-z0-9._]+)', 'g') WITH ORDINALITY t (m, n)) c
   WHERE c.core <> '';
 
   -- Phone and account numbers (§8.2 steps 2-4).
   IF p_conversation_id IS NOT NULL THEN
-    v_tail := private.meet_digit_tail(p_conversation_id, p_sender);
+    SELECT t.digits, t.shaped INTO v_tail, v_tail_shaped
+    FROM private.meet_digit_tail(p_conversation_id, p_sender) t;
   END IF;
-  SELECT * INTO v_runs FROM private.meet_digit_runs(v_digits, v_tail);
+  SELECT * INTO v_runs FROM private.meet_digit_runs(v_digits, v_tail, coalesce(v_tail_shaped, false));
   IF v_runs.longest >= v_min THEN
     v_contact := v_contact || 'digit_run'::text;
   END IF;
@@ -587,7 +651,8 @@ BEGIN
 
   IF p_conversation_id IS NOT NULL THEN
     PERFORM private.meet_set_digit_tail(p_conversation_id, p_sender,
-      CASE WHEN v_result ->> 'action' = 'block' THEN NULL ELSE v_runs.trailing_digits END);
+      CASE WHEN v_result ->> 'action' = 'block' THEN NULL ELSE v_runs.trailing_digits END,
+      v_runs.trailing_shaped);
   END IF;
   RETURN v_result;
 END $$;
@@ -614,18 +679,31 @@ CREATE INDEX meet_safety_events_user ON public.meet_safety_events (user_id, crea
 ALTER TABLE public.meet_safety_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meet_safety_events FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.meet_safety_events FROM PUBLIC, anon, authenticated, service_role;
-SELECT private.ensure_monthly_partitions('public.meet_safety_events'::regclass, 3);
-DO $$
+
+-- A partition is a table of its own: it takes the schema's default privileges, not the parent's
+-- grants, and the service role bypasses RLS [S]. So every partition, the ones the daily job makes
+-- included, has every privilege revoked as it is made; partitions are created only through here.
+CREATE FUNCTION private.meet_ensure_safety_partitions(p_months_ahead integer DEFAULT 3)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
 DECLARE
-  v_part text;
+  v_created integer;
+  v_part    text;
 BEGIN
+  v_created := private.ensure_monthly_partitions('public.meet_safety_events'::regclass,
+                                                 p_months_ahead);
   FOR v_part IN
     SELECT c.relname FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
     WHERE i.inhparent = 'public.meet_safety_events'::regclass
   LOOP
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated, service_role', v_part);
   END LOOP;
+  RETURN v_created;
 END $$;
+
+SELECT private.meet_ensure_safety_partitions(3);
 
 -- Retention by partition, as for `location_samples`: a month goes only when all of it is older
 -- than the cutoff, so the promise is "at least", never less. The digit tails go here too: they
@@ -661,7 +739,7 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
     PERFORM cron.schedule('meet-safety-partitions', '33 3 * * *',
-      $cron$SELECT private.ensure_monthly_partitions('public.meet_safety_events'::regclass, 3),
+      $cron$SELECT private.meet_ensure_safety_partitions(3),
                    private.meet_drop_expired_safety_partitions()$cron$);
   END IF;
 END $$;
@@ -816,6 +894,8 @@ CREATE TABLE public.meet_report_evidence (
   CONSTRAINT meet_report_evidence_pairs
     CHECK (cardinality(media_sources) = cardinality(media_copies))
 );
+-- Erasing one photo's file asks which evidence was copied from it (`meet_erase_photo_files`).
+CREATE INDEX meet_report_evidence_sources ON public.meet_report_evidence USING gin (media_sources);
 
 ALTER TABLE public.meet_restrictions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meet_restrictions FORCE ROW LEVEL SECURITY;
@@ -1006,7 +1086,9 @@ END $$;
 -- branch: the subject is the interim suspension, the country its account's. The read policy is
 -- restated from the same migration so a `meet_ban` row is read by a meet moderator in scope (who
 -- may have asked for it) and a super admin, never by a finance officer, who reads the errands
--- kinds as before (D25: a ban request names a person and a child-safety reason).
+-- kinds as before (D25: a ban request names a person and a child-safety reason), and never by the
+-- person it names, staff included. The policy cannot read `meet_suspensions` as the invoker, so
+-- it reads the person from the payload `admin_meet_suspend` writes.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION private.approval_subject_country(p_kind text, p_id text)
 RETURNS char(2)
@@ -1039,6 +1121,7 @@ CREATE POLICY approvals_read_own_or_admin ON public.approvals FOR SELECT TO auth
                    private.approval_subject_country(approvals.subject_kind, approvals.subject_id),
                    ARRAY['finance_officer']::public.admin_role[])))
          OR (subject_kind = 'meet_ban'
+             AND (approvals.payload ->> 'user_id') IS DISTINCT FROM (SELECT auth.uid())::text
              AND (SELECT private.admin_may_read_country(
                    private.approval_subject_country(approvals.subject_kind, approvals.subject_id),
                    ARRAY['meet_moderator']::public.admin_role[]))));
@@ -1230,6 +1313,102 @@ AS $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- What the owner is shown of a hold (D25, M1-PR4's review). The discovery hold an `underage` or
+-- `child_safety` report puts on its subject (OD-49) is the one thing a report changes that its
+-- subject could see: `held` flipping from false to true on a profile with clean text and approved
+-- photos tells them they were reported for child safety, and often by whom. So the owner's `held`
+-- is a moderation hold or held text, never a report's hold; the profile is out of discovery all
+-- the same. `meet_own_profile_json` (behind `meet_get_my_profile`) and `meet_get_state` are
+-- restated whole from 20261126120200 with that one expression changed.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION private.meet_own_profile_json(p_profile_id uuid)
+RETURNS jsonb
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT jsonb_build_object(
+    'id', mp.id,
+    'first_name', mp.first_name,
+    'bio', mp.bio,
+    'intent', mp.intent,
+    'gender', mp.gender,
+    'show_gender', mp.show_gender,
+    'interests', to_jsonb(mp.interests),
+    'area', CASE WHEN mp.area_geohash IS NULL THEN NULL
+                 ELSE jsonb_build_object('label', c.name, 'city_code', mp.area_city_code,
+                                         'set_at', mp.area_set_at) END,
+    'status', mp.status,
+    'discoverable', mp.discoverable,
+    'paused', mp.paused_at IS NOT NULL,
+    'verified', mp.photo_verified_at IS NOT NULL,
+    'held', mp.text_moderation = 'held'
+            OR (mp.hold_reason IS NOT NULL
+                AND mp.hold_reason NOT IN ('child_safety_report', 'underage_report')),
+    'text_moderation', mp.text_moderation,
+    'completeness', private.meet_profile_completeness(mp.id),
+    'version', mp.version)
+  FROM public.meet_profiles mp
+  LEFT JOIN public.cities c ON c.country_code = mp.country_code AND c.code = mp.area_city_code
+  WHERE mp.id = p_profile_id;
+$$;
+
+CREATE OR REPLACE FUNCTION public.meet_get_state()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid      uuid := private.require_user();
+  v_country  char(2);
+  v_elig     public.meet_eligibility%ROWTYPE;
+  v_profile  public.meet_profiles%ROWTYPE;
+  v_required integer := private.meet_guidelines_version();
+  v_safety   jsonb;
+BEGIN
+  SELECT p.country_code INTO v_country FROM public.profiles p WHERE p.user_id = v_uid;
+  IF NOT private.meet_flag_on('meet.v5', v_uid, v_country) THEN
+    RETURN jsonb_build_object('v5', false, 'features', '[]'::jsonb, 'eligibility', NULL,
+      'guidelines', NULL, 'profile', NULL, 'restrictions', '[]'::jsonb, 'suspension', NULL,
+      'unread', NULL);
+  END IF;
+  IF v_country IS NULL THEN
+    RAISE EXCEPTION 'ERR_COUNTRY_NOT_SET' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT * INTO v_elig FROM public.meet_eligibility e WHERE e.user_id = v_uid;
+  SELECT * INTO v_profile FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
+  v_safety := private.meet_state_safety(v_uid);
+  RETURN jsonb_build_object(
+    'v5', true,
+    'features', (SELECT coalesce(jsonb_agg(f.name ORDER BY f.n), '[]'::jsonb)
+                 FROM unnest(ARRAY['discovery', 'nearby', 'chat', 'statuses', 'games',
+                                   'photo_verification']) WITH ORDINALITY f (name, n)
+                 WHERE private.meet_flag_on('meet.' || f.name, v_uid, v_country)),
+    'eligibility', CASE
+      WHEN v_elig.status = 'refused_minor' THEN 'refused'
+      WHEN v_elig.status = 'revoked' OR private.meet_device_refused(v_uid) THEN 'unavailable'
+      WHEN v_elig.status = 'eligible' THEN 'eligible'
+      ELSE 'none' END,
+    'guidelines', jsonb_build_object(
+      'required_version', v_required,
+      'accepted_version', v_elig.guidelines_version,
+      'url', (private.meet_guidelines_document(v_uid, v_country, v_required)).url),
+    'profile', CASE WHEN v_profile.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'id', v_profile.id,
+      'status', v_profile.status,
+      'discoverable', v_profile.discoverable,
+      'paused', v_profile.paused_at IS NOT NULL,
+      'verified', v_profile.photo_verified_at IS NOT NULL,
+      'held', v_profile.text_moderation = 'held'
+              OR (v_profile.hold_reason IS NOT NULL
+                  AND v_profile.hold_reason NOT IN ('child_safety_report', 'underage_report')),
+      'completeness', private.meet_profile_completeness(v_profile.id)) END,
+    'restrictions', coalesce(v_safety -> 'restrictions', '[]'::jsonb),
+    'suspension', v_safety -> 'suspension',
+    'unread', private.meet_state_unread(v_profile.id));
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- The send pipeline's first step (§4.2 meet_send_message step 1, §8.2 "Strikes"), for M1-PR6's
 -- chat and M2's reach notes. Screens the text with the sender's digit tail and records what a
 -- refusal costs: one strike (a safety event, rule keys only); three in `strike_window_hours`
@@ -1370,11 +1549,35 @@ BEGIN
   RETURN private.meet_screen_field_verdict(p_text, p_country, p_surface) ->> 'state';
 END $$;
 
+-- Closes the open cases about content its owner has since replaced (M1-PR4's review): a moderator
+-- would otherwise decide text that is no longer there, and the decision would act on what replaced
+-- it (an upheld case clearing a bio that is clean now). Overturned with no reviewer and a
+-- `superseded` label; nobody is told, and `meet_case_decided` passes such a case by, so the content
+-- is not touched. With `p_text_only`, only a text hold's case goes.
+CREATE FUNCTION private.meet_supersede_cases(p_subject_kind text, p_subject_id text,
+                                             p_text_only boolean)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  UPDATE public.moderation_cases c
+  SET status = 'overturned', reviewer_id = NULL, reviewed_at = now(),
+      labels = c.labels || '[{"superseded": true}]'::jsonb
+  WHERE c.subject_kind = p_subject_kind AND c.subject_id = p_subject_id AND c.status = 'open'
+    AND (NOT p_text_only OR c.labels @> '[{"review": "text"}]');
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END $$;
+
 -- Restated whole from 20261126120200: a held first name or bio now opens a `meet_profile` case
--- (one open text case per profile), which the subject-kind CHECK did not allow before. The rest is
--- unchanged: only changed fields are screened, a block raises before anything is written, and a
--- held profile whose changed fields are clean is re-screened in full and cleared only if nothing
--- holds any more.
+-- (one open text case per profile), which the subject-kind CHECK did not allow before. Only changed
+-- fields are screened, a block raises before anything is written, and a held profile whose changed
+-- fields are clean is re-screened in full and cleared only if nothing holds any more; clearing it
+-- closes its text case as superseded. A held edit while the case is open adds its labels to it, so
+-- the queue shows what the text is now and ranks it by the worst of it.
 CREATE OR REPLACE FUNCTION private.meet_profiles_screen()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -1395,9 +1598,10 @@ BEGIN
   END IF;
   IF jsonb_array_length(v_labels) > 0 THEN
     NEW.text_moderation := 'held';
-    IF NOT EXISTS (SELECT 1 FROM public.moderation_cases c
-                   WHERE c.subject_kind = 'meet_profile' AND c.subject_id = NEW.id::text
-                     AND c.status = 'open' AND c.labels @> '[{"review": "text"}]') THEN
+    UPDATE public.moderation_cases c SET labels = c.labels || v_labels
+    WHERE c.subject_kind = 'meet_profile' AND c.subject_id = NEW.id::text
+      AND c.status = 'open' AND c.labels @> '[{"review": "text"}]';
+    IF NOT FOUND THEN
       PERFORM private.open_moderation_case('meet_profile', NEW.id::text, NEW.user_id,
         jsonb_build_object('action', 'hold', 'labels', v_labels));
     END IF;
@@ -1409,12 +1613,16 @@ BEGIN
       RETURN NEW;
     END IF;
     NEW.text_moderation := 'clean';
+    PERFORM private.meet_supersede_cases('meet_profile', NEW.id::text, true);
   END IF;
   RETURN NEW;
 END $$;
 
 -- Restated whole from 20261126120200: a held answer opens a `meet_prompt` case. An answer that did
--- not change keeps the moderation it has, so re-saving the same words does not undo a decision.
+-- not change keeps the moderation it has, so re-saving the same words does not undo a decision. A
+-- changed answer closes every open case on the old one as superseded (a held answer's, or one a
+-- report opened: the reported words are in the report's evidence, and the report stays open), and
+-- a held new answer opens its own.
 CREATE OR REPLACE FUNCTION private.meet_prompts_screen()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -1433,6 +1641,9 @@ BEGIN
   FROM public.meet_profiles mp WHERE mp.id = NEW.profile_id;
   v_verdict := private.meet_screen_field_verdict(NEW.answer, v_country, 'prompt');
   NEW.moderation := v_verdict ->> 'state';
+  IF TG_OP = 'UPDATE' THEN
+    PERFORM private.meet_supersede_cases('meet_prompt', NEW.id::text, false);
+  END IF;
   IF NEW.moderation = 'held'
      AND NOT EXISTS (SELECT 1 FROM public.moderation_cases c
                      WHERE c.subject_kind = 'meet_prompt' AND c.subject_id = NEW.id::text
@@ -1824,6 +2035,47 @@ BEGIN
     jsonb_build_object('bucket', 'meet-inbox', 'prefix', p_user::text || '/'));
 END $$;
 
+-- What a photo's files are, restated whole from 20261126120200 with one addition: an erasure of a
+-- stored file a report's evidence was copied from carries those copies as `preserve`, which the
+-- storage worker makes before it erases (M1-PR4's review). The outbox promises no order between
+-- the report's own copy event and this erasure, and two workers may run at once, so without it an
+-- owner removing a reported photo, or a moderator taking it down, could erase the source first and
+-- leave the report without its photo. A photo rejected as appearing under 18 keeps its files, as
+-- before.
+CREATE OR REPLACE FUNCTION private.meet_erase_photo_files(p_photo_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_photo    public.meet_photos%ROWTYPE;
+  v_owner    uuid;
+  v_path     text;
+  v_preserve jsonb;
+BEGIN
+  SELECT ph.* INTO v_photo FROM public.meet_photos ph WHERE ph.id = p_photo_id;
+  IF v_photo.reason_code = 'underage_appearance' THEN
+    RETURN;
+  END IF;
+  SELECT mp.user_id INTO v_owner FROM public.meet_profiles mp WHERE mp.id = v_photo.profile_id;
+  FOREACH v_path IN ARRAY array_remove(ARRAY[v_photo.media_path, v_photo.thumb_path], NULL) LOOP
+    SELECT coalesce(jsonb_agg(jsonb_build_object('from', s.src, 'to', s.dst) ORDER BY s.dst),
+                    '[]'::jsonb)
+    INTO v_preserve
+    FROM public.meet_report_evidence ev,
+         unnest(ev.media_sources, ev.media_copies) s (src, dst)
+    WHERE ev.media_sources @> ARRAY[v_path] AND s.src = v_path;
+    PERFORM private.emit_event('storage', v_photo.profile_id::text, 'storage.erase_object',
+      jsonb_build_object('bucket', 'meet-media', 'path', v_path)
+      || CASE WHEN jsonb_array_length(v_preserve) > 0
+              THEN jsonb_build_object('preserve', v_preserve) ELSE '{}'::jsonb END);
+  END LOOP;
+  FOREACH v_path IN ARRAY array_remove(ARRAY[v_photo.inbox_path, v_photo.thumb_inbox_path], NULL) LOOP
+    PERFORM private.emit_event('storage', v_owner::text, 'storage.erase_object',
+      jsonb_build_object('bucket', 'meet-inbox', 'path', v_path));
+  END LOOP;
+END $$;
+
 -- What a block closes between two people (§4.2 meet_block): matches, conversations, games,
 -- statuses and, in M2, pending requests. None of those exists yet; M1-PR5, M1-PR6 and M1-PR7
 -- restate this whole to close their own, so `meet_block` and `meet_report` are not restated.
@@ -1851,7 +2103,8 @@ END $$;
 --            the text clean. Strike and risk reviews act on nothing: a person suspends, or not
 --   prompt   upheld removes the answer; overturned marks it clean
 --
--- Status, message and game-answer cases arrive with M1-PR6 and M1-PR7, which restate this whole.
+-- A case closed as superseded (its owner replaced the content) is passed by. Status, message and
+-- game-answer cases arrive with M1-PR6 and M1-PR7, which restate this whole.
 -- The reason a photo is rejected for comes from `admin_meet_decide_case` or
 -- `admin_meet_decide_photo` through the transaction-local setting `meet.case_reason`.
 --
@@ -1872,6 +2125,11 @@ DECLARE
   v_profile uuid;
   v_tell    boolean;
 BEGIN
+  -- Closed because its owner replaced the content (`meet_supersede_cases`, from inside the content
+  -- row's own trigger): nothing to act on, nobody to tell.
+  IF NEW.labels @> '[{"superseded": true}]' THEN
+    RETURN NULL;
+  END IF;
   IF NEW.subject_kind = 'meet_photo' THEN
     PERFORM private.meet_apply_photo_decision(private.try_uuid(NEW.subject_id), NOT v_uphold,
       CASE WHEN v_uphold THEN coalesce(v_reason, 'other') END, NEW.reviewer_id);
@@ -2272,7 +2530,7 @@ END $$;
 
 -- Decides a Meet case; `meet_case_decided` acts on the content. A photo upheld for a reason takes
 -- that reason (`not_a_person` ... `other`), and `underage_appearance` sets off the child-safety
--- review. Nobody decides a case about themselves.
+-- review. Nobody decides a case about themselves, or one a report of theirs opened or joined.
 CREATE OR REPLACE FUNCTION public.admin_meet_decide_case(
   p_idempotency_key text, p_case_id uuid, p_uphold boolean, p_reason_code text)
 RETURNS jsonb
@@ -2315,6 +2573,10 @@ BEGIN
   IF v_case.author_id = v_uid THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own content';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.meet_reports r
+             WHERE r.case_id = p_case_id AND r.reporter_user_id = v_uid) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own report';
+  END IF;
   IF v_case.subject_kind = 'meet_photo' AND p_uphold AND p_reason_code IS NOT NULL
      AND p_reason_code NOT IN ('not_a_person', 'not_you', 'explicit', 'underage_appearance',
                                'contact_details', 'violence', 'low_quality', 'reused', 'other') THEN
@@ -2337,7 +2599,8 @@ BEGIN
 END $$;
 
 -- The photo review (OD-41): approve a photo waiting for review, reject it with a reason, or take
--- down one already approved. Closes the photo's open case with the same decision.
+-- down one already approved. Closes the photo's open case with the same decision. Not a photo of
+-- the caller's own, and not one the caller reported.
 CREATE OR REPLACE FUNCTION public.admin_meet_decide_photo(
   p_idempotency_key text, p_photo_id uuid, p_approve boolean, p_reason_code text)
 RETURNS jsonb
@@ -2380,6 +2643,11 @@ BEGIN
   END IF;
   IF v_profile.user_id = v_uid THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own photo';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.meet_reports r
+             WHERE r.subject_kind = 'meet_photo' AND r.subject_id = p_photo_id::text
+               AND r.reporter_user_id = v_uid) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own report';
   END IF;
   IF (p_approve AND v_photo.status <> 'pending_review')
      OR (NOT p_approve AND v_photo.status NOT IN ('pending_review', 'approved')) THEN
@@ -2504,7 +2772,7 @@ END $$;
 --   warned           the subject gets a notice
 --   restricted       messages and new conversations, for `meet.moderation.restrict_hours`
 --   suspended        recorded against a suspension already made (`admin_meet_suspend`)
---   escalated        stays open for a super admin
+--   escalated        stays open for a super admin, and only a super admin resolves it
 -- Asking for money or gifts, or a scam, is not something to warn about: upheld means a suspension
 -- of at least 30 days (§8.8), and a second upheld one for the same person is a super admin's to
 -- decide, so a meet moderator escalates it. `[A]` OD-24: the policy is the owner's to change.
@@ -2552,6 +2820,11 @@ BEGIN
   END IF;
   IF v_report.subject_user_id = v_uid OR v_report.reporter_user_id = v_uid THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own report';
+  END IF;
+  -- An escalated report is a super admin's: the moderator who sent it up cannot bring it back.
+  IF v_report.status = 'escalated'
+     AND NOT private.has_admin_role(ARRAY['super_admin']::public.admin_role[]) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'escalated';
   END IF;
   IF (p_outcome = 'content_removed' AND v_report.case_id IS NULL)
      OR (p_outcome IN ('warned', 'restricted', 'suspended') AND v_report.subject_user_id IS NULL) THEN
@@ -2720,7 +2993,10 @@ END $$;
 
 -- The second signature on a permanent ban: a super admin who did not ask for it. The suspension
 -- becomes permanent and so does its device bar; `meet_suspensions_check_signed` refuses the change
--- unless the approval reads as approved by a second person.
+-- unless the approval reads as approved by a second person. Every phone the person has registered
+-- is barred under the ban itself, wherever its row stood: a longer suspension made meanwhile may
+-- have taken it, and lifting that one must not unbar a phone of somebody banned for good (M1-PR4's
+-- review). A phone already barred for good by another ban stays with that one.
 CREATE OR REPLACE FUNCTION public.admin_meet_approve_ban(p_idempotency_key text, p_approval_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -2770,6 +3046,12 @@ BEGIN
   WHERE a.id = p_approval_id;
   UPDATE public.meet_suspensions s SET ends_at = NULL WHERE s.id = v_suspension.id;
   UPDATE public.meet_banned_devices b SET expires_at = NULL WHERE b.suspension_id = v_suspension.id;
+  INSERT INTO public.meet_banned_devices (device_fingerprint_hash, suspension_id, expires_at)
+  SELECT DISTINCT d.device_fingerprint_hash, v_suspension.id, NULL::timestamptz
+  FROM public.user_devices d WHERE d.user_id = v_suspension.user_id
+  ON CONFLICT (device_fingerprint_hash) DO UPDATE
+    SET suspension_id = EXCLUDED.suspension_id, expires_at = NULL
+    WHERE public.meet_banned_devices.expires_at IS NOT NULL;
 
   v_result := jsonb_build_object('suspension_id', v_suspension.id, 'approval_id', p_approval_id,
                                  'permanent', true);
@@ -2778,8 +3060,11 @@ BEGIN
 END $$;
 
 -- Lifting a suspension: a super admin any in their sight; a meet moderator only one they made
--- themselves, of 30 days or less, with no permanent ban requested on it. Its device bar goes, and
--- a permanent ban still waiting for a signature is cancelled.
+-- themselves, of 30 days or less, with no permanent ban requested on it. A permanent ban still
+-- waiting for a signature is cancelled. Its device bar goes, except where another suspension still
+-- running belongs to somebody who registered the same phone: the bar passes to whichever of those
+-- ends last (a permanent ban first), so lifting one suspension never unbars a phone another still
+-- bars (M1-PR4's review).
 CREATE OR REPLACE FUNCTION public.admin_meet_lift_suspension(
   p_idempotency_key text, p_suspension_id uuid, p_note text)
 RETURNS jsonb
@@ -2826,6 +3111,18 @@ BEGIN
   UPDATE public.meet_suspensions s
   SET lifted_at = now(), lifted_by = v_uid, lift_note = v_note
   WHERE s.id = p_suspension_id;
+  UPDATE public.meet_banned_devices b
+  SET suspension_id = n.id, expires_at = n.ends_at
+  FROM (SELECT DISTINCT ON (held.device_fingerprint_hash) held.device_fingerprint_hash, s.id,
+               s.ends_at
+        FROM public.meet_banned_devices held
+        JOIN public.user_devices d ON d.device_fingerprint_hash = held.device_fingerprint_hash
+        JOIN public.meet_suspensions s ON s.user_id = d.user_id
+        WHERE held.suspension_id = p_suspension_id AND s.id <> p_suspension_id
+          AND s.lifted_at IS NULL AND s.starts_at <= now()
+          AND (s.ends_at IS NULL OR s.ends_at > now())
+        ORDER BY held.device_fingerprint_hash, s.ends_at DESC NULLS FIRST, s.id) n
+  WHERE b.device_fingerprint_hash = n.device_fingerprint_hash;
   DELETE FROM public.meet_banned_devices b WHERE b.suspension_id = p_suspension_id;
   UPDATE public.approvals a SET status = 'cancelled', decided_at = now()
   WHERE a.id = v_suspension.approval_id AND a.status = 'pending';
@@ -3156,9 +3453,10 @@ END $$;
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
   private.meet_normalise_text(text),
-  private.meet_digit_runs(text, text),
+  private.meet_digit_runs(text, text, boolean),
   private.meet_digit_tail(uuid, uuid),
-  private.meet_set_digit_tail(uuid, uuid, text),
+  private.meet_set_digit_tail(uuid, uuid, text, boolean),
+  private.meet_ensure_safety_partitions(integer),
   private.meet_drop_expired_safety_partitions(),
   private.meet_suspensions_check_signed(),
   private.meet_suspended_until(uuid),
@@ -3166,6 +3464,7 @@ REVOKE ALL ON FUNCTION
   private.meet_require_safety(uuid),
   private.meet_screen_outgoing(uuid, uuid, text, text),
   private.meet_screen_field_verdict(text, char, text),
+  private.meet_supersede_cases(text, text, boolean),
   private.meet_profiles_inherit_hold(),
   private.meet_case_priority(text, jsonb),
   private.meet_sla_due(smallint, timestamptz),

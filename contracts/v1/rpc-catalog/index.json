@@ -9391,7 +9391,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "meet_likes_summary",
