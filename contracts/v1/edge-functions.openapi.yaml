@@ -383,7 +383,11 @@ paths:
         acts only on an allowlisted bucket (`kyc-docs` is never one), only inside the event's own
         folder, and for an object only on a path of exactly the shape that bucket stores, so a
         traversal or a stray segment is refused; an unknown event fails without retry rather
-        than being completed unread.
+        than being completed unread. `storage.copy_object` (Meet v5 M1-PR4) copies a Meet photo
+        into its own profile's evidence folder, `meet-media/<profile_id>/e/<report_id>/`, under
+        the same file name; a source already gone with no copy made fails without retry
+        (`ERR_SOURCE_MISSING`). A `meet-media` folder sweep leaves `e/` alone and first makes
+        every copy its `preserve` list names, so a deleted profile keeps what was reported.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }

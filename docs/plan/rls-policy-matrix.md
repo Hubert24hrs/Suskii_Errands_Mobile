@@ -84,7 +84,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `profiles` | — | R:own, **U:own(`display_name`, `language`, `avatar_path`)** | R (public card fields via `get_provider_card()` only) | R:scope | R:scope | R:scope | R:scope | R |
 | `user_devices` | — | R:own, F (`register_device`) | — | R:scope | — | — | — | R |
 | `consents` | — | R:own, F (`record_consent`) — append-only | — | R:scope | R:scope | — | — | R |
-| `blocks` | — | R:own, I:own, delete own | — | R:scope | — | — | — | R |
+| `blocks` | — | R:own, I:own, delete own (errands blocks; rev. 2026-11-27, a Meet block is made, listed and lifted through `meet_block()`, `meet_blocked_profiles()`, `meet_unblock()` and never read from the table, whose `blocked_id` would be the auth uid behind a Meet profile) | — | R:scope (errands blocks only) | — | — | — | R |
 | `favorites` | — | R:own, I:own, delete own | — | — | — | — | — | R |
 | `trusted_contacts` | — | R:own (the number as `phone_masked`; the ciphertext opens for nobody but the export), I:own via F (`add_trusted_contact`, which seals the number; max 5 by trigger), **U:own(`name`)**, delete own | — | — | — | — | — | — |
 | `saved_places` | — | R:own, I:own via F (`add_saved_place`), **U:own(`label`, `point`, `landmark_note`)**, delete own via F (`remove_saved_place`); access note via F only (`set_saved_place_access_note`, `get_saved_place_access_note`), sealed at rest (ADR-0018) | access note via `reveal_access_note(request_id)` for the assigned provider **during an active job only** (`en_route`, `arrived`, `in_progress`; each read is a `job_events` row the customer sees). The customer sets a request's note with `set_request_access_note()`; it is deleted when the job leaves that window | — | — | — | — | — |
@@ -203,7 +203,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 | Object | Access |
 |---|---|
 | `private.idempotency_keys`, `private.outbox` | No role. Written only inside `SECURITY DEFINER` functions |
-| `approvals` | Requester R:own; approvers R:scope + F (`approve`); `CHECK (approved_by <> requested_by)` |
+| `approvals` | Requester R:own; approvers R:scope + F (`approve`); `CHECK (approved_by <> requested_by)`. (rev. 2026-11-27) A `meet_ban` row is read by a meet moderator in scope and a super admin, never a finance officer, and signed only through `admin_meet_approve_ban()` |
 | `ai_conversations`, `ai_messages` | User R:own (conversation list, redacted content); support R:scope (ticket-linked) |
 | `ai_usage`, `ai_usage_accounts` | No client role (rev. 2026-11-03). The person reads their own allowance through `my_ai_usage()`; the concierge reserves and settles through `concierge_begin_turn()`, `concierge_record_turn()` and `concierge_release_turn()`. Finance and super admin read the spend through `admin_ai_usage_summary()`; support, finance and super admin list people through `admin_ai_users()` (audited, country-scoped); support and super admin change one person's allowance, credits or suspension (`admin_set_ai_quota()`, `admin_grant_ai_credits()`, `admin_set_ai_suspension()`); super admin alone moves the budget, the tiers and the switch (`admin_set_ai_budget()`, `admin_set_ai_tier()`, `admin_set_ai_enabled()`) |
 | `audit.log`, `audit.kyc_access` | Super admin R via F (`audit_search`). **No role has `UPDATE` or `DELETE`, including `service_role`** — revoked explicitly, so the hash chain cannot be rewritten through the API |
@@ -211,6 +211,8 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 ## 11. Meet v5 (rev. 2026-11-26)
 
 Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet table is granted to a client role**: every read is a `SECURITY DEFINER` projection and every write a keyed verb (D15, D25), so a client cell here names functions, never a table. Each row lands in the PR that creates its objects. A function marked *stub* exists with its final signature, return shape and grants and raises `ERR_FEATURE_UNAVAILABLE` until the PR named builds it (`20261126120100_meet_v5_contract`); an admin stub already applies its roles and step-up. Every client function sits behind `private.meet_require_access` (the Meet flag, testers-only aware, then the caller's country, eligibility, guidelines, suspension and profile), and every admin function behind `has_admin_role` (aal2), with a TOTP code from the last five minutes for a change. Support has no Meet cell except the user summary's three fields.
+
+(rev. 2026-11-27, `20261126120300_meet_v5_safety`) **Meet moderation cases** live in the shared `moderation_cases` table under six `meet_*` subject kinds, and its read policy now splits on the kind: an errands case reads exactly as before (its author, support in scope, super admin), while a Meet case is read by a meet moderator in the subject's country and a super admin only. **Not its author**: a case on somebody's Meet content would tell them they were reported. That holds for an author who is staff: a meet moderator or super admin with a Meet profile reads no case, report, evidence copy or Meet block whose subject they are, through the table or the console, nor their own full `admin_meet_user_summary()`. `moderation_queue()` leaves Meet cases out and `decide_moderation_case()` answers `ERR_MODERATION_CASE_NOT_FOUND` for one; `admin_meet_moderation_queue()` and `admin_meet_decide_case()` are their door.
 
 | Table / function | anon | User | Support | Verification | Meet moderator | Super admin |
 |---|---|---|---|---|---|---|
@@ -228,11 +230,17 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_daily_set()`, `meet_get_profile()`, `meet_nearby()`, `meet_swipe()`, `meet_send_signal()`, `meet_likes_summary()`, `meet_matches()`, `meet_unmatch()` | — | F (stub until M1-PR5) | — | — | — | — |
 | `meet_conversations()`, `meet_messages()`, `meet_send_message()`, `meet_mark_read()`, `meet_react_to_message()` | — | F, members only (stub until M1-PR6) | — | — | — | — |
 | `meet_post_status()`, `meet_delete_status()`, `meet_status_ring()`, `meet_view_status()`, `meet_status_viewers()`, `meet_game_catalogue()`, `meet_start_game()`, `meet_answer_game()`, `meet_get_round()`, `meet_daily_question()`, `meet_answer_daily_question()` | — | F (stub until M1-PR7) | — | — | — | — |
-| `meet_report()`, `meet_block()`, `meet_unblock()`, `meet_blocked_profiles()` | — | F, also while suspended (stub until M1-PR4) | — | — | — | — |
+| `meet_report()`, `meet_block()`, `meet_unblock()`, `meet_blocked_profiles()` (rev. 2026-11-27, built in `20261126120300_meet_v5_safety`) | — | F, also while suspended or with outdated guidelines (`private.meet_require_safety`); a block is by Meet profile id and the list never shows an auth uid | — | — | — | — |
 | `meet_verification_pose()`, `meet_submit_verification()` | — | F, own (stub until M1-PR9) | — | — | — | — |
-| `admin_meet_moderation_queue()`, `admin_meet_decide_case()`, `admin_meet_decide_photo()`, `admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_resolve_report()`, `admin_meet_suspend()`, `admin_meet_lift_suspension()` | — | — | — | — | R:scope + F, suspensions up to 30 days (stub until M1-PR4) | R + F |
-| `admin_meet_approve_ban()`, `admin_meet_correct_birth_date()` | — | — | — | — | — | F, the ban as the second person (stub until M1-PR4) |
-| `admin_meet_user_summary()` | — | — | R:scope, three fields only (stub until M1-PR4) | — | R:scope | R |
+| `admin_meet_moderation_queue()`, `admin_meet_decide_case()`, `admin_meet_decide_photo()`, `admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_resolve_report()`, `admin_meet_suspend()`, `admin_meet_lift_suspension()` (rev. 2026-11-27, built) | — | — | — | — | R:scope + F, suspensions up to 30 days, lifting only their own; never a case or report about themselves | R + F, suspensions up to 365 days |
+| `admin_meet_approve_ban()`, `admin_meet_correct_birth_date()` (rev. 2026-11-27, built) | — | — | — | — | — | F, the ban as the second person (`meet_suspensions_check_signed` refuses a permanent row without it) |
+| `admin_meet_user_summary()` (rev. 2026-11-27, built) | — | — | R:scope, three fields only | — | R:scope (age and method, never the date, "show me" or text) | R |
+| `meet_text_rules`, `meet_number_words` (rev. 2026-11-27, M1-PR4) | — | — (read by `private.meet_screen_text` alone: a readable filter teaches evasion) | — | — | — | — (reference data `[A]`, changed by migration) |
+| `meet_digit_tails` (schema `private`; rev. 2026-11-27, M1-PR4) | — | — (one sender's last digits in one conversation, kept minutes, written by the filter) | — | — | — | — |
+| `meet_safety_events` (rev. 2026-11-27, M1-PR4; partitioned monthly, no content) | — | — (written by the filter and the 18+ gate) | — | — | — (counts by kind in `admin_meet_user_summary()`, in scope) | — (the same) |
+| `meet_restrictions` (rev. 2026-11-27, M1-PR4) | — | — (own, as `meet_get_state().restrictions`) | — | — | — (written by `admin_meet_resolve_report()`; listed in the user summary, in scope) | — (the same) |
+| `meet_suspensions`, `meet_banned_devices` (rev. 2026-11-27, M1-PR4) | — | — (own end, as `meet_get_state().suspension`) | — (`suspended_until` in the three-field summary) | — | — (F: `admin_meet_suspend()`, `admin_meet_lift_suspension()`, in scope) | — (F, and `admin_meet_approve_ban()`) |
+| `meet_reports`, `meet_report_evidence` (rev. 2026-11-27, M1-PR4) | — | — (F: `meet_report()`; the reporter cannot read reports back, theirs included, and the subject is never told) | — | — | — (`admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_resolve_report()`, in the subject's country) | — (the same) |
 | `admin_meet_verification_queue()`, `admin_meet_decide_verification()`, `admin_meet_verification_access()` | — | — | — | R:scope + F, never their own (stub until M1-PR9) | R:scope + F | R + F |
 
 ## Storage bucket policies
@@ -246,7 +254,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `receipts` | assigned provider, item-float jobs | participants | finance, dispute scope |
 | `kyc-docs` | **own path via signed upload URL** | **none — no client read policy exists** (spec) | Verification Officer via `request_document_access` and the `kyc-document-url` Edge Function, audited, TOTP code within 5 min |
 | `meet-inbox` (rev. 2026-11-27, Meet v5) | own `<uid>/<uuid>.(jpg\|png\|webp)`, Meet-eligible callers only, 8 MB, at most `2 × (meet.photos.max + 1)` files at a time; unsubmitted files erased after a day | **none**, the uploader included; read and deleted by `meet-media-worker` | none |
-| `meet-media` (rev. 2026-11-26, Meet v5) | **none**: written by `meet-media-worker` only, under `<profile_id>/` (no auth uid in any path) | `private.meet_media_visible_to`: the owner (pending and rejected too), and approved photos for a viewer `meet_may_view` admits who passes the Meet access check, per request through the authenticated endpoint; **never a signed URL** (Storage's sign operations are refused to both, rev. 2026-11-27) | `meet_moderator` and super admin in country scope, signed URLs of at most 300 s |
+| `meet-media` (rev. 2026-11-26, Meet v5) | **none**: written by `meet-media-worker` only, under `<profile_id>/` (no auth uid in any path) | `private.meet_media_visible_to`: the owner (pending and rejected too), and approved photos for a viewer `meet_may_view` admits who passes the Meet access check, per request through the authenticated endpoint; **never a signed URL** (Storage's sign operations are refused to both, rev. 2026-11-27) | `meet_moderator` and super admin in country scope, signed URLs of at most 300 s; report evidence under `<profile_id>/e/<report_id>/` (rev. 2026-11-27) to them alone, and only while a report's evidence names it |
 | `meet-verify` (rev. 2026-11-26, Meet v5) | own `<uid>/<uuid>.jpg`, Meet-eligible callers with `meet.photo_verification` on | **none** | through `kyc-document-url` (`subject: meet_verification`, M1-PR9) |
 
 All uploads: size and MIME limits per bucket, malware scan and image re-encode before the file becomes readable (spec).
@@ -293,6 +301,8 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-11-27** (Meet v5 M1-PR4, `20261126120300_meet_v5_safety`). §11 gains the safety tables (all functions-only) and the console functions are built. Three shared rows change: `blocks` hides a Meet block from its blocker (D15), from support and from a moderator it blocks; `approvals` gives a `meet_ban` row to a meet moderator in scope rather than a finance officer; `moderation_cases` splits its read policy by subject kind (prose under §11). The `meet-media` row gains the evidence folder.
 
 **2026-11-26** (Meet v5 M1-PR2, `20261126120100_meet_v5_contract`). §11 is new: the two gating tables (testers and the readiness checklist, both private and super-admin only) and every M1 client and admin function, most of them stubs. Nothing in §§1–10 changed.
 

@@ -48,7 +48,8 @@ LANGUAGE sql AS $fn$
 $fn$;
 
 -- Calls every stub with NULL arguments as the current role and records how each one ended. The
--- sixteen M1-PR3 built (20261126120200) have their own tests in 73 and 74.
+-- sixteen M1-PR3 built (20261126120200) have their own tests in 73 and 74, and the fifteen M1-PR4
+-- built (20261126120300) theirs in 75 and 76.
 CREATE FUNCTION pg_temp.stub_outcomes()
 RETURNS TABLE (fn text, outcome text)
 LANGUAGE plpgsql AS $fn$
@@ -72,7 +73,15 @@ BEGIN
                             'meet_get_my_profile', 'meet_submit_photo', 'meet_remove_photo',
                             'meet_reorder_photos', 'meet_save_prompt', 'meet_remove_prompt',
                             'meet_set_discoverable', 'meet_pause', 'meet_set_privacy',
-                            'meet_delete_profile')
+                            'meet_delete_profile',
+                            -- M1-PR4 (20261126120300), tested in 75 and 76.
+                            'meet_report', 'meet_block', 'meet_unblock', 'meet_blocked_profiles',
+                            'admin_meet_moderation_queue', 'admin_meet_decide_case',
+                            'admin_meet_decide_photo', 'admin_meet_report_queue',
+                            'admin_meet_report_detail', 'admin_meet_resolve_report',
+                            'admin_meet_suspend', 'admin_meet_approve_ban',
+                            'admin_meet_lift_suspension', 'admin_meet_correct_birth_date',
+                            'admin_meet_user_summary')
     ORDER BY 1
   LOOP
     BEGIN
@@ -122,15 +131,16 @@ SELECT is((SELECT count(*)::int FROM public.feature_flags
            WHERE key LIKE 'meet.%' AND NOT client_visible), 0,
   'all seven are client-visible (design 3.3)');
 SELECT is((SELECT count(*)::int FROM public.remote_config
-           WHERE key LIKE 'meet.%' AND country_code IS NULL), 32,
-  'the 32 M1 remote-config keys exist');
+           WHERE key LIKE 'meet.%' AND country_code IS NULL), 34,
+  'the 32 M1 remote-config keys exist, and the two M1-PR4 added');
 SELECT set_eq(
   $$SELECT key FROM public.remote_config WHERE key LIKE 'meet.%' AND NOT client_visible$$,
   ARRAY['meet.require_device_integrity', 'meet.limits.new_conversations_per_day',
         'meet.limits.messages_per_minute', 'meet.limits.reports_per_day',
         'meet.area.min_update_hours', 'meet.contact_filter', 'meet.retention',
-        'meet.notify.max_social_per_hour', 'meet.moderation.sla_hours'],
-  'exactly the nine the design marks "server" stay out of the apps');
+        'meet.notify.max_social_per_hour', 'meet.moderation.sla_hours',
+        'meet.moderation.restrict_hours', 'meet.risk'],
+  'exactly the nine the design marks "server", and M1-PR4''s two, stay out of the apps');
 SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
                   AND NOT b -> 'remote_config' ? 'meet.contact_filter'
                   AND (b -> 'feature_flags' ->> 'meet.v5')::boolean IS FALSE
@@ -239,8 +249,8 @@ SET LOCAL ROLE authenticated;
 INSERT INTO outcomes SELECT 'user', * FROM pg_temp.stub_outcomes();
 RESET ROLE;
 
-SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 44,
-  'forty-four of the functions are still stubs (sixteen were built by M1-PR3)');
+SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 29,
+  'twenty-nine of the functions are still stubs (M1-PR3 built sixteen, M1-PR4 fifteen)');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'super_admin' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
@@ -248,18 +258,15 @@ SELECT is(
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'meet\_%' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
-  '{}'::text[], 'a signed-in user gets ERR_FEATURE_UNAVAILABLE from all 30 client stubs left');
+  '{}'::text[], 'a signed-in user gets ERR_FEATURE_UNAVAILABLE from all 26 client stubs left');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'admin\_meet\_%' AND outcome <> '42501 ERR_PERMISSION_DENIED'),
-  '{}'::text[], 'and ERR_PERMISSION_DENIED from all 14 admin stubs');
+  '{}'::text[], 'and ERR_PERMISSION_DENIED from the 3 admin stubs left');
 SELECT set_eq(
   $$SELECT fn FROM outcomes WHERE who = 'super_admin_stale' AND outcome = 'P0001 ERR_REAUTH_REQUIRED'$$,
-  ARRAY['admin_meet_decide_case', 'admin_meet_decide_photo', 'admin_meet_resolve_report',
-        'admin_meet_suspend', 'admin_meet_approve_ban', 'admin_meet_lift_suspension',
-        'admin_meet_correct_birth_date', 'admin_meet_decide_verification',
-        'admin_meet_verification_access'],
-  'an hour-old TOTP code is asked again by the nine admin stubs that change something or open a selfie');
+  ARRAY['admin_meet_decide_verification', 'admin_meet_verification_access'],
+  'an hour-old TOTP code is asked again by the two admin stubs left that change something or open a selfie');
 
 SELECT pg_temp.act('b7222222-2222-4222-8222-727272727272', 'aal1');
 SET LOCAL ROLE authenticated;

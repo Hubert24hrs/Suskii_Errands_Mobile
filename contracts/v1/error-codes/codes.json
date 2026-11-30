@@ -1314,8 +1314,19 @@
       "sqlstate": null,
       "http_status": null,
       "retryable": true,
-      "description": "The Storage API refused or failed a list, remove, download or upload: during erasure (storage-worker, storage.erase_prefix and storage.erase_object) or while meet-media-worker moved a photo, or the database did not answer its report. Retried; nothing is erased or reported until it succeeds (audit 2026-09-27 Y.30).",
+      "description": "The Storage API refused or failed a list, remove, download or upload: during erasure or an evidence copy (storage-worker, storage.erase_prefix, storage.erase_object and storage.copy_object) or while meet-media-worker moved a photo, or the database did not answer its report. Retried; nothing is erased or reported until it succeeds (audit 2026-09-27 Y.30).",
       "client_action": "Ops, if retries exhaust: RB-12 and the storage-worker logs."
+    },
+    {
+      "code": "ERR_SOURCE_MISSING",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "internal",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": false,
+      "description": "storage-worker could not copy a Meet photo into its profile's evidence folder (storage.copy_object, M1-PR4) because the photo was already gone and no copy existed. Failed without retry: there is nothing left to copy. The report keeps its snapshot; the photo itself is lost to it.",
+      "client_action": "Ops: RB-17 (the report's evidence has no image); check why the photo was erased before the copy ran."
     },
     {
       "code": "ERR_SAVED_PLACE_LIMIT",
@@ -1528,13 +1539,13 @@
     },
     {
       "code": "ERR_MEET_SUSPENDED",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The caller is suspended from Meet. The safety functions (report, block, unblock, the blocked list) stay open.",
+      "description": "The caller is suspended from Meet (meet_access_refusal, from M1-PR4). The safety functions (report, block, unblock, the blocked list) and the ways out (pause, hide, privacy, remove a photo or prompt, delete the profile) stay open. A suspended person is shown to nobody, and their phones are barred for everybody else for as long as it runs.",
       "client_action": "Show the suspension screen with its end date from meet_get_state; keep the safety centre reachable."
     },
     {
@@ -1545,7 +1556,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban.",
+      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them); the functions they hold back raise this from M1-PR5 (likes) and M1-PR6 (messages, new conversations).",
       "client_action": "Disable the action and show when it reopens (meet_get_state restrictions)."
     },
     {
@@ -1572,13 +1583,13 @@
     },
     {
       "code": "ERR_MEET_PROFILE_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No Meet profile with that id is visible to the caller: missing, paused, held, suspended, or blocked either way. Indistinguishable on purpose, so there is no oracle.",
+      "description": "No Meet profile with that id is visible to the caller: missing, paused, held, suspended, or blocked either way. Indistinguishable on purpose, so there is no oracle. From M1-PR4: meet_report (an unknown, removed or unreportable subject), meet_block and meet_unblock.",
       "client_action": "Show not found and go back."
     },
     {
@@ -1622,7 +1633,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text (first name, bio, prompt, status, game answer) contains a phone number, email, link or social handle. Nothing is written. A chat refusal is a returned status instead, never this error. From M1-PR3 for first name, bio and prompt answers (table triggers on meet_profiles and meet_prompts, so on every write path); statuses and game answers from M1-PR7. Until M1-PR4 the screen catches digit runs of seven or more (any character that is not a letter or a digit may sit between the digits), emails and links, after removing every invisible (default-ignorable) character; handles and number words arrive with it.",
+      "description": "Profile text (first name, bio, prompt, status, game answer) contains a phone number, email, link or social handle. Nothing is written. A chat refusal is a returned status instead, never this error. Table triggers on meet_profiles and meet_prompts (every write path); statuses and game answers from M1-PR7. Since M1-PR4 the full filter (design §8.2): normalisation, number words in English, Pidgin, Yoruba, Igbo and Hausa, emails written or spelled, links, and a handle next to a platform word or contact phrase.",
       "client_action": "Keep the text and show the category message; never highlight the matched words."
     },
     {
@@ -1633,7 +1644,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Profile text asks for money or gifts, or offers paid company. Nothing is written. A chat refusal is a returned status instead. From M1-PR3 for first name, bio and prompt answers, against the terms design §8.2 blocks everywhere; M1-PR4 moves them into meet_text_rules.",
+      "description": "Profile text asks for money or gifts, offers paid company, or is a scam term (the solicitation, scam and sexual categories of meet_text_rules, all [A] until counsel signs them, OD-24 and OD-50). Nothing is written. A chat refusal is a returned status instead.",
       "client_action": "Keep the text and show the category message."
     },
     {
@@ -1748,24 +1759,24 @@
     },
     {
       "code": "ERR_MEET_REPORT_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Staff: no Meet report with that id is in the caller's scope.",
+      "description": "Staff: no Meet report with that id is in the caller's scope (admin_meet_report_detail, admin_meet_resolve_report; M1-PR4).",
       "client_action": "Refresh the report queue."
     },
     {
       "code": "ERR_MEET_SUSPENSION_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Staff: no Meet suspension with that id is in the caller's scope, or a meet moderator is lifting one they may not.",
+      "description": "Staff: no Meet suspension with that id is in the caller's scope, it is already lifted, or a meet moderator is lifting one they may not (only their own, of 30 days or less, with no permanent ban asked for). Also a permanent-ban approval that names no live suspension (admin_meet_approve_ban). M1-PR4.",
       "client_action": "Refresh the person's Meet summary."
     },
     {

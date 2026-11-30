@@ -56,7 +56,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20260922121400_matrix_gaps.sql"
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "chat_is_open",
@@ -154,7 +154,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "meet_upload_allowed",

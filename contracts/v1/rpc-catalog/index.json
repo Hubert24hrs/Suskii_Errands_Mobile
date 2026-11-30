@@ -684,7 +684,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_ILLEGAL_TRANSITION",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_SUSPENSION_NOT_FOUND",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
       ],
@@ -701,8 +703,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_correct_birth_date",
@@ -751,7 +752,7 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
       ],
@@ -768,8 +769,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_decide_case",
@@ -817,7 +817,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_ILLEGAL_TRANSITION",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MODERATION_CASE_NOT_FOUND",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
       ],
@@ -835,8 +837,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_decide_photo",
@@ -884,7 +885,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_ILLEGAL_TRANSITION",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_PHOTO_NOT_FOUND",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
       ],
@@ -902,8 +905,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_decide_verification",
@@ -1011,7 +1013,8 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_SUSPENSION_NOT_FOUND",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
       ],
@@ -1029,8 +1032,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_moderation_queue",
@@ -1122,7 +1124,7 @@
         ]
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
         "ERR_PERMISSION_DENIED"
       ],
       "idempotency_key": null,
@@ -1138,8 +1140,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_readiness",
@@ -1243,7 +1244,8 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_REPORT_NOT_FOUND",
         "ERR_PERMISSION_DENIED"
       ],
       "idempotency_key": null,
@@ -1259,8 +1261,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_report_queue",
@@ -1293,7 +1294,7 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
         "ERR_PERMISSION_DENIED"
       ],
       "idempotency_key": null,
@@ -1309,8 +1310,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_resolve_report",
@@ -1358,7 +1358,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_ILLEGAL_TRANSITION",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_REPORT_NOT_FOUND",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED"
       ],
@@ -1376,8 +1378,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_set_readiness",
@@ -1564,8 +1565,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
         "ERR_PERMISSION_DENIED",
+        "ERR_PROFILE_NOT_FOUND",
         "ERR_REAUTH_REQUIRED"
       ],
       "idempotency_key": "p_idempotency_key",
@@ -1582,8 +1584,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_testers",
@@ -1683,8 +1684,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE",
-        "ERR_PERMISSION_DENIED"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_PERMISSION_DENIED",
+        "ERR_PROFILE_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -1700,8 +1702,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "admin_meet_verification_access",
@@ -5595,7 +5596,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120200_moderation.sql"
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "decline_offer",
@@ -8936,7 +8937,8 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_PROFILE_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -8946,8 +8948,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "meet_blocked_profiles",
@@ -8979,9 +8980,7 @@
           }
         ]
       },
-      "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
-      ],
+      "errors": [],
       "idempotency_key": null,
       "security_definer": true,
       "executable_by": [
@@ -8990,8 +8989,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "meet_check_in",
@@ -10035,7 +10033,9 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_PROFILE_NOT_FOUND",
+        "ERR_MEET_RATE_LIMITED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10045,8 +10045,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "meet_save_profile",
@@ -10880,7 +10879,8 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_PROFILE_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10890,8 +10890,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "meet_unmatch",
@@ -11182,7 +11181,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260922121000_polymorphic_scope.sql"
+      "defined_in": "20261126120300_meet_v5_safety.sql"
     },
     {
       "name": "my_ai_usage",

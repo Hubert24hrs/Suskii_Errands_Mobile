@@ -124,6 +124,66 @@ and 1.4.0 calls nothing here.
     inside numbers, emails and links (`digits-obfuscated-027` … `-038`, `email-020`, `email-021`,
     `link-025`), commas and a look-alike letter inside a run (`-039`, `-040`), and one guard
     (`negative-068`). The mock ports should run them.
+- **Safety built** (`20261126120300_meet_v5_safety`, M1-PR4). Fifteen stubs now have bodies, with
+  the signatures, return shapes and grants unchanged, and lose `not_built`: `meet_report`,
+  `meet_block`, `meet_unblock`, `meet_blocked_profiles`, and the console's
+  `admin_meet_moderation_queue`, `admin_meet_decide_case`, `admin_meet_decide_photo`,
+  `admin_meet_report_queue`, `admin_meet_report_detail`, `admin_meet_resolve_report`,
+  `admin_meet_suspend`, `admin_meet_approve_ban`, `admin_meet_lift_suspension`,
+  `admin_meet_correct_birth_date` and `admin_meet_user_summary`. What to build against:
+  - **The safety verbs work for a suspended member** and one with outdated guidelines: report,
+    block, unblock and the blocked list are never refused for those. `meet_report(key, kind, id,
+    reason, details, block)` returns `{report_id}`; the subject is resolved on the server
+    (`meet_profile`, `meet_photo` and `meet_prompt` today; messages, statuses and game answers with
+    M1-PR6 and M1-PR7), and `none` with `child_safety` is the concern with no subject. Reports are
+    capped at `meet.limits.reports_per_day` (`ERR_MEET_RATE_LIMITED`). An unknown or removed
+    subject is `ERR_MEET_PROFILE_NOT_FOUND`; your own is `ERR_INVALID_ARGUMENT`. Nothing tells
+    the subject, and nothing lets the reporter read a report back: show the confirmation from
+    design §8.4 and stop.
+  - **`meet_blocked_profiles()`** lists Meet blocks by Meet profile id. A Meet block is a block in
+    errands too (OD-52), and the `blocks` table no longer shows its blocker a Meet block (below).
+  - **`meet_get_state`** now fills `restrictions` (`[{scope, ends_at}]`) and `suspension`
+    (`{ends_at}`, `ends_at` null for a permanent ban). `ERR_MEET_SUSPENDED` comes from every other
+    Meet function while a suspension runs; the ways out (pause, hide, privacy, remove a photo or
+    prompt, delete the profile) stay open, as for `ERR_MEET_UNAVAILABLE`.
+  - **The console**: `admin_meet_moderation_queue` returns rows ordered by priority (1 child
+    safety, 2 reports, 3 a first photo, 4 other photos, 5 text) and SLA, with `content` (`{bio,
+    first_name, text_moderation}`, `{prompt_key, text, moderation}` or `{media_path, thumb_path,
+    status, position}`) and `context`; `admin_meet_report_queue` and `admin_meet_report_detail`
+    return `jsonb` (fields in the migration's comments), the detail's `evidence.media` being
+    `meet-media` paths to sign for at most 300 s. `admin_meet_decide_photo` takes a reason from
+    the `meet_photos.reason_code` list to reject; `underage_appearance` holds the profile and opens
+    a priority-1 review. `admin_meet_resolve_report` outcomes: `dismissed`, `content_removed`,
+    `warned`, `restricted` (messages and new conversations for `meet.moderation.restrict_hours`),
+    `suspended` (against a suspension already made) and `escalated`; a report of asking for money
+    or a scam cannot be `warned`, `restricted` or `content_removed` (§8.8). `admin_meet_suspend`
+    returns `{suspension_id, approval_id}`; `p_until` null asks for a permanent ban, which
+    `admin_meet_approve_ban` by a second super admin completes. Nobody decides a case, photo or
+    report about themselves (`ERR_PERMISSION_DENIED`), and nobody reads one either: the queues
+    leave out the caller's own, `admin_meet_report_detail` answers `ERR_MEET_REPORT_NOT_FOUND`
+    for a report about the caller, and `admin_meet_user_summary` of oneself is
+    `ERR_PROFILE_NOT_FOUND` for a meet moderator or super admin (a support agent still gets the
+    three fields).
+- **Tables, all functions-only**: `meet_text_rules` and `meet_number_words` (the filter's
+  reference data, every row `[A]`), `meet_safety_events` (partitioned monthly, kept three
+  months, no content), `meet_restrictions`, `meet_suspensions`, `meet_banned_devices`,
+  `meet_reports` and `meet_report_evidence`. None is in `db-types/tables.json`.
+- **The contact filter in full** (design §8.2), the same for profile text and, from M1-PR6, for
+  chat: number words in English, Pidgin, Yoruba, Igbo and Hausa (`[A]`, OD-50), "double" and
+  "triple", letters for digits beside a digit, emails written or spelled, links, a handle next to
+  a platform word, mail provider or contact phrase, and the restricted terms by surface. Two
+  answers to the questions the fixture left open: **a time or a price does not join another run
+  across a word** ("10:30 or 11:00" and "N20,000 or N30,000" pass), and **a date gets no
+  exemption** ("12/05/1999" blocks; "12 May 1999" passes). A blocked message never becomes a
+  digit tail. `fixtures/meet/contact_filter_cases.json` gains 13 vectors (380) and a sequence
+  (8): the mocks should run them.
+- **Errors**: `ERR_MEET_SUSPENDED`, `ERR_MEET_PROFILE_NOT_FOUND`, `ERR_MEET_REPORT_NOT_FOUND` and
+  `ERR_MEET_SUSPENSION_NOT_FOUND` move from planned to implemented; `ERR_SOURCE_MISSING` is new
+  (internal, `storage-worker`). `ERR_MEET_RESTRICTED` stays planned: the restrictions exist, and
+  the functions they hold back raise it from M1-PR5 and M1-PR6.
+- **`storage-worker`** gains `storage.copy_object` (a Meet photo copied into its profile's
+  `e/<report_id>/` evidence folder), and a `meet-media` folder sweep leaves `e/` alone and first
+  makes the copies its `preserve` list names. Worker key only; nothing an app calls.
 ### Changed
 - **`meet_moderator` is refused by every "any admin" read**: the `countries`, `feature_flags`,
   `remote_config` and `config_changes` policies and `config_change_queue`, `country_pack_readiness`,
@@ -133,6 +193,20 @@ and 1.4.0 calls nothing here.
   shown only the super admin and finance roles its money columns test), `config_change_queue` and
   `country_pack_readiness`. A console must not offer the dashboard, config pages or the admin
   assistant to an account whose only role is `meet_moderator`.
+- **`public.blocks` gains `source`** (`errands` by default, or `meet`), and its read policy shows a
+  blocker only their errands blocks: a Meet block's `blocked_id` is the auth uid behind an opaque
+  Meet profile (D15). Support reads errands blocks in scope as before; Meet blocks are read by a
+  meet moderator in scope and a super admin. `is_blocked_pair` is unchanged, so a Meet block
+  hides two people from each other in errands too (OD-52). 1.4.0 reads its own errands blocks
+  exactly as before.
+- **`moderation_cases`** gains six `meet_*` subject kinds. Its read policy splits on the kind: an
+  errands case reads as before; a Meet case is read by a meet moderator in scope and a super
+  admin, **never by its author** (that would tell them they were reported; staff with a Meet
+  profile included) and never by support. A Meet block is not shown to a moderator it blocks.
+  `moderation_queue()` leaves Meet cases out, and `decide_moderation_case()` answers
+  `ERR_MODERATION_CASE_NOT_FOUND` for one. Errands cases behave exactly as before.
+- **`approvals`**: a `meet_ban` row is read by a meet moderator in scope and a super admin, not by
+  a finance officer; every other kind reads as before.
 - **`record_consent` refuses `meet_terms` and `meet_sensitive_data`**, granted or withdrawn, with
   `ERR_INVALID_ARGUMENT` (an error it already raised). Only the Meet RPCs record them: `meet_terms`
   stands for a passed 18+ check, so a client must not be able to write one for itself. Every other

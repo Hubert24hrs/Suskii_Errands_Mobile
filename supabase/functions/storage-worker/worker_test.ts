@@ -1,6 +1,7 @@
 import { assertEquals } from "@std/assert";
 import {
   type ClaimedEvent,
+  copyPair,
   createStorageWorker,
   erasureTarget,
   objectTarget,
@@ -45,7 +46,15 @@ function fakeStorage(files: string[]) {
     }
     return Promise.resolve();
   };
-  return { store, removed, list, remove };
+  const copied: string[] = [];
+  const copy = (_bucket: string, from: string, to: string): Promise<"copied" | "exists" | "missing"> => {
+    if (store.has(to)) return Promise.resolve("exists");
+    if (!store.has(from)) return Promise.resolve("missing");
+    store.add(to);
+    copied.push(to);
+    return Promise.resolve("copied");
+  };
+  return { store, removed, copied, list, remove, copy };
 }
 
 function deps(events: ClaimedEvent[], storage = fakeStorage([]), overrides: Partial<WorkerDeps> = {}) {
@@ -65,6 +74,7 @@ function deps(events: ClaimedEvent[], storage = fakeStorage([]), overrides: Part
     },
     list: storage.list,
     remove: storage.remove,
+    copy: storage.copy,
     log: () => {},
     ...overrides,
   };
@@ -238,4 +248,97 @@ Deno.test("an erase_object outage is retried", async () => {
   );
   await createStorageWorker(d)();
   assertEquals(calls.at(-1), "fail:7:ERR_STORAGE_UNAVAILABLE:true");
+});
+
+// ---------------------------------------------------------------------------
+// Meet evidence (M1-PR4): a photo copied into its profile's `e/<report>/` folder, which no
+// folder sweep removes, and an erasure that makes every pending copy before it empties a folder.
+// ---------------------------------------------------------------------------
+const REPORT = "66666666-6666-4666-8666-666666666666";
+const SOURCE = `${PROFILE}/p/${ITEM}.jpg`;
+const EVIDENCE = `${PROFILE}/e/${REPORT}/${ITEM}.jpg`;
+
+function copyObject(payload: Record<string, unknown>, aggregateId = PROFILE): ClaimedEvent {
+  return erase(payload, { event_type: "storage.copy_object", aggregate_id: aggregateId });
+}
+
+Deno.test("copy_object copies a Meet photo into its own profile's evidence folder", async () => {
+  const storage = fakeStorage([SOURCE]);
+  const { deps: d, calls } = deps([copyObject({ bucket: "meet-media", from: SOURCE, to: EVIDENCE })], storage);
+  const result = await createStorageWorker(d)();
+  assertEquals(storage.copied, [EVIDENCE]);
+  assertEquals(storage.store.has(SOURCE), true, "the original is untouched");
+  assertEquals(calls.at(-1), "complete:7");
+  assertEquals(result, { claimed: 1, completed: 1, failed: 0, removed: 0 });
+});
+
+Deno.test("copy_object is harmless twice, and a source already gone fails without retry", async () => {
+  const twice = fakeStorage([SOURCE, EVIDENCE]);
+  const a = deps([copyObject({ bucket: "meet-media", from: SOURCE, to: EVIDENCE })], twice);
+  await createStorageWorker(a.deps)();
+  assertEquals(a.calls.at(-1), "complete:7");
+  const gone = fakeStorage([]);
+  const b = deps([copyObject({ bucket: "meet-media", from: SOURCE, to: EVIDENCE })], gone);
+  await createStorageWorker(b.deps)();
+  assertEquals(b.calls.at(-1), "fail:7:ERR_SOURCE_MISSING:false");
+});
+
+Deno.test("copy_object refuses anything but a photo copied, unrenamed, within its own profile", async () => {
+  const other = "22222222-2222-4222-8222-222222222222";
+  const bad: [Record<string, unknown>, string][] = [
+    [{ bucket: "avatars", from: SOURCE, to: EVIDENCE }, "evidence lives in meet-media only"],
+    [{ bucket: "meet-media", from: `${other}/p/${ITEM}.jpg`, to: EVIDENCE }, "from somebody else's folder"],
+    [{ bucket: "meet-media", from: SOURCE, to: `${other}/e/${REPORT}/${ITEM}.jpg` }, "into somebody else's"],
+    [{ bucket: "meet-media", from: SOURCE, to: `${PROFILE}/e/${REPORT}/${REPORT}.jpg` }, "renamed"],
+    [{ bucket: "meet-media", from: SOURCE, to: `${PROFILE}/p/${REPORT}.jpg` }, "not into e/"],
+    [{ bucket: "meet-media", from: EVIDENCE, to: `${PROFILE}/e/${ITEM}/${ITEM}.jpg` }, "evidence is not a source"],
+    [{ bucket: "meet-media", from: SOURCE, to: `${PROFILE}/e/../p/${ITEM}.jpg` }, "traversal"],
+    [{ bucket: "meet-media", from: SOURCE }, "no destination"],
+  ];
+  for (const [payload, why] of bad) {
+    const storage = fakeStorage([SOURCE]);
+    const { deps: d, calls } = deps([copyObject(payload)], storage);
+    await createStorageWorker(d)();
+    assertEquals(storage.copied, [], why);
+    assertEquals(calls.at(-1), "fail:7:ERR_INVALID_PAYLOAD:false", why);
+  }
+  assertEquals(copyPair(PROFILE, { from: SOURCE, to: EVIDENCE }), { from: SOURCE, to: EVIDENCE });
+});
+
+Deno.test("a Meet profile's folder sweep leaves e/ alone and makes pending copies first", async () => {
+  const kept = `${PROFILE}/e/55555555-5555-4555-8555-555555555555/${ITEM}.png`;
+  const storage = fakeStorage([SOURCE, `${PROFILE}/pt/${ITEM}.jpg`, kept]);
+  const { deps: d, calls } = deps(
+    [erase({ bucket: "meet-media", prefix: `${PROFILE}/`, preserve: [{ from: SOURCE, to: EVIDENCE }] }, {
+      aggregate_id: PROFILE,
+    })],
+    storage,
+  );
+  const result = await createStorageWorker(d)();
+  assertEquals(storage.copied, [EVIDENCE], "the pending copy is made before anything is erased");
+  assertEquals([...storage.store].sort(), [EVIDENCE, kept].sort(), "only the evidence folder survives");
+  assertEquals(result.removed, 2);
+  assertEquals(calls.at(-1), "complete:7");
+});
+
+Deno.test("an erase_prefix with an unsafe preserve entry is refused whole", async () => {
+  const storage = fakeStorage([SOURCE]);
+  const { deps: d, calls } = deps(
+    [erase({
+      bucket: "meet-media",
+      prefix: `${PROFILE}/`,
+      preserve: [{ from: SOURCE, to: `22222222-2222-4222-8222-222222222222/e/${REPORT}/${ITEM}.jpg` }],
+    }, { aggregate_id: PROFILE })],
+    storage,
+  );
+  await createStorageWorker(d)();
+  assertEquals(storage.removed, []);
+  assertEquals(calls.at(-1), "fail:7:ERR_INVALID_PAYLOAD:false");
+});
+
+Deno.test("another bucket's folder sweep still takes everything, an e folder included", async () => {
+  const storage = fakeStorage([`${USER}/e/avatar.jpg`, `${USER}/avatar.jpg`]);
+  const { deps: d } = deps([erase({ bucket: "avatars", prefix: `${USER}/` })], storage);
+  const result = await createStorageWorker(d)();
+  assertEquals(result.removed, 2);
 });
