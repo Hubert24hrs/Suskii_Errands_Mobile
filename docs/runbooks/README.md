@@ -46,7 +46,7 @@ not exist yet and mark those steps inline: **RB-05** (`[VENDOR]`, no identity ve
 
 | # | Runbook | Phase | Trigger it covers |
 |---|---|---|---|
-| [RB-01](RB-01-incident-response.md) | Incident response and severity ladder | 2 | Any production incident; defines SEV levels, comms, roles. **Written** |
+| [RB-01](RB-01-incident-response.md) | Incident response and severity ladder | 2 | Any production incident; defines SEV levels, comms, roles. **Written**. Incident records go in `docs/audit/INCIDENT-<date>.md`; the first is [2026-11-30](../audit/INCIDENT-2026-11-30.md), the health probe that starved the sandbox, which added a diagnosis row here and a note to RB-06 that the SOS alarm also fires when the database is unreachable |
 | [RB-02](RB-02-payment-failures.md) | Payment failures and stuck jobs | 5 | Gateway outage, webhook gap, `payment_pending` pile-up. **Written** |
 | [RB-03](RB-03-reconciliation-mismatch.md) | Reconciliation mismatch | 5 | Daily ledger vs gateway settlement mismatch. **Written** |
 | [RB-04](RB-04-payout-failures.md) | Payout and withdrawal failures | 5 | Failed or reversed transfers, frozen balances. **Written** |

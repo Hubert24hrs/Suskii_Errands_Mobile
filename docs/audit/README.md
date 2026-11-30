@@ -19,6 +19,14 @@ Each audit is a dated file, `AUDIT-YYYY-MM-DD.md`, listing findings with severit
 |---|---|---|---|---|
 | [2026-09-17](AUDIT-2026-09-17.md) | Whole repository, at the user's request (Kimi Code mid-M3) | 0 | 2 — both **fixed**: M3.15 sign-in dead end (`e5c2f6f`), M3.18 frontend CI failing since M2 (`46cd262`) | Closed; Medium and Low items filed in `HANDOFF.md` |
 
+## Incident records
+
+RB-01's post-incident write-ups live here as `INCIDENT-YYYY-MM-DD.md`.
+
+| Date | What | Severity | Status |
+|---|---|---|---|
+| [2026-11-30](INCIDENT-2026-11-30.md) | The health probe read all of pg_cron's history on every call and starved the Nano sandbox for about nine hours | SEV1 | Fix in PR #123 (`20261126120250`), not yet merged; sandbox purge and hand-apply pending (owner, follow-up 1) |
+
 ## Checklists
 
 The frontend checklist and the backend self-audit checklist are defined in the spec (`audit_responsibilities.frontend_audit_checklist` and `.backend_self_audit`). Phase 0 adds these project-specific checks:

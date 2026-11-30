@@ -69,7 +69,8 @@ A small team will double up; the roles still need names in the incident channel.
 | Function errors | Sentry by `release` and `function`; `x-request-id` from user reports | No new issue groups |
 | Database load and locks | Supabase dashboard → Database → Query performance, active connections | No long-running locks, connections under pool size |
 | Advisors | `supabase db advisors --linked` from a trusted shell | No new security findings |
-| Scheduled jobs | Health `checks.scheduled_jobs`; `cron.job_run_details` | No failures in the last hour |
+| Scheduled jobs | Health `checks.scheduled_jobs`; `cron.job_run_details` | No failures in the last hour, and `window_covers_hour` true (false means more than 5,000 runs an hour, so the count is incomplete) |
+| Every call timing out at once | PostgREST logs: `57014 canceling statement due to statement timeout` on `get_health`, `get_safety_alarm` and `get_bootstrap`; `cron.job_run_details`: `job startup timeout`; `pg_stat_statements` ordered by `total_exec_time` | On Free/Nano this is the instance starved, not one query broken: find what has been eating the allowance (2026-11-30 it was the health probe itself, [INCIDENT-2026-11-30](../audit/INCIDENT-2026-11-30.md)) |
 | Vendors | Status pages of Supabase, GCP, Flutterwave, Paystack, Smile ID, LiveKit, SMS providers | Operational |
 | Costs | GCP billing, Supabase usage | No unexpected spike (e.g. SMS pumping, R-31) |
 
@@ -96,7 +97,7 @@ Message template for users: *"Some people can't [do X] right now. Your money is 
 
 ## After the incident
 
-- Blameless write-up within 48 h (SEV1, SEV2): timeline, impact, root cause, what went well, what didn't, follow-ups with owners.
+- Blameless write-up within 48 h (SEV1, SEV2): timeline, impact, root cause, what went well, what didn't, follow-ups with owners. It goes in `docs/audit/INCIDENT-YYYY-MM-DD.md`; the first is [2026-11-30](../audit/INCIDENT-2026-11-30.md).
 - Follow-up tasks filed; a missing test or alert is a follow-up by default.
 - The runbook used is corrected where it was wrong or missing.
 - SEV1 write-ups reviewed with the client.

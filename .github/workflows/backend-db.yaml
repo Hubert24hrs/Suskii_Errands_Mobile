@@ -85,6 +85,15 @@ jobs:
       - name: Apply every migration and the seed from zero
         run: supabase db reset --local
 
+      # The pg_cron halves of the pgTAP files (90 and others) skip without it, and pg_prove's
+      # summary shows a skip and a pass alike. Fail here instead, so a stack without pg_cron
+      # cannot pass them silently.
+      - name: pg_cron is installed
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -At -c \
+            "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN RAISE EXCEPTION 'pg_cron is not installed: the scheduled-job tests would skip'; END IF; END \$\$" \
+            -c "SELECT 'pg_cron ' || extversion FROM pg_extension WHERE extname = 'pg_cron'"
+
       - name: pgTAP
         run: supabase test db --local supabase/tests/database
 
