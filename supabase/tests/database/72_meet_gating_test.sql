@@ -50,7 +50,8 @@ $fn$;
 -- Calls every stub with NULL arguments as the current role and records how each one ended. The
 -- sixteen M1-PR3 built (20261126120200) have their own tests in 73 and 74, the fifteen M1-PR4
 -- built (20261126120300) theirs in 75 and 76, the eight M1-PR5 built (20261126120400) 77, the
--- five M1-PR6 built (20261126120500) 78, and the eleven M1-PR7 built (20261126120600) 79.
+-- five M1-PR6 built (20261126120500) 78, the eleven M1-PR7 built (20261126120600) 79, and the
+-- last five, M1-PR9's (20261126120800), 81. None is a stub any more.
 CREATE FUNCTION pg_temp.stub_outcomes()
 RETURNS TABLE (fn text, outcome text)
 LANGUAGE plpgsql AS $fn$
@@ -94,7 +95,11 @@ BEGIN
                             'meet_post_status', 'meet_delete_status', 'meet_status_ring',
                             'meet_view_status', 'meet_status_viewers', 'meet_game_catalogue',
                             'meet_start_game', 'meet_answer_game', 'meet_get_round',
-                            'meet_daily_question', 'meet_answer_daily_question')
+                            'meet_daily_question', 'meet_answer_daily_question',
+                            -- M1-PR9 (20261126120800), tested in 81.
+                            'meet_verification_pose', 'meet_submit_verification',
+                            'admin_meet_verification_queue', 'admin_meet_decide_verification',
+                            'admin_meet_verification_access')
     ORDER BY 1
   LOOP
     BEGIN
@@ -262,8 +267,8 @@ SET LOCAL ROLE authenticated;
 INSERT INTO outcomes SELECT 'user', * FROM pg_temp.stub_outcomes();
 RESET ROLE;
 
-SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 5,
-  'five of the functions are still stubs (M1-PR3 built sixteen, M1-PR4 fifteen, M1-PR5 eight, M1-PR6 five, M1-PR7 eleven)');
+SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 0,
+  'no function is a stub any more (M1-PR3 built sixteen, M1-PR4 fifteen, M1-PR5 eight, M1-PR6 five, M1-PR7 eleven, M1-PR9 five)');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'super_admin' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
@@ -276,19 +281,16 @@ SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'admin\_meet\_%' AND outcome <> '42501 ERR_PERMISSION_DENIED'),
   '{}'::text[], 'and ERR_PERMISSION_DENIED from the 3 admin stubs left');
-SELECT set_eq(
-  $$SELECT fn FROM outcomes WHERE who = 'super_admin_stale' AND outcome = 'P0001 ERR_REAUTH_REQUIRED'$$,
-  ARRAY['admin_meet_decide_verification', 'admin_meet_verification_access'],
-  'an hour-old TOTP code is asked again by the two admin stubs left that change something or open a selfie');
+SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin_stale'), 0,
+  'and a stale second factor meets no stub either (81 asks it of the verification verbs)');
 
-SELECT pg_temp.act('b7222222-2222-4222-8222-727272727272', 'aal1');
-SET LOCAL ROLE authenticated;
+-- `meet_not_built` stays for M2's skeleton; its detail still names arguments, never values.
 SELECT is(
-  pg_temp.error_detail($$SELECT public.meet_submit_verification('key-72-stub-0000001',
-    '6b1c2d3e-0000-4000-8000-000000000072', 'my number is 0803 123 4567')$$),
+  pg_temp.error_detail($$SELECT private.meet_not_built('meet_submit_verification', jsonb_build_object(
+    'p_idempotency_key', 'key-72-stub-0000001', 'p_verification_id', '6b1c2d3e-0000-4000-8000-000000000072',
+    'p_selfie_path', 'my number is 0803 123 4567'))$$),
   'meet_submit_verification(p_idempotency_key, p_selfie_path, p_verification_id) is not built yet',
   'the detail names the arguments and never their values: no message reaches a log');
-RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- Testers-only gating.
@@ -352,7 +354,7 @@ SELECT throws_ok(
 SELECT pg_temp.act('b7211111-1111-4111-8111-727272727272', 'aal1');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok($$SELECT public.meet_verification_pose('key-72-stub-0000002')$$, 'P0001', 'ERR_FEATURE_UNAVAILABLE',
-  'with meet.v5 on for them, a tester still gets ERR_FEATURE_UNAVAILABLE from a stub');
+  'with meet.v5 on for them, a tester still gets ERR_FEATURE_UNAVAILABLE while meet.photo_verification is off');
 RESET ROLE;
 
 SELECT pg_temp.act('b7244444-4444-4444-8444-727272727272');

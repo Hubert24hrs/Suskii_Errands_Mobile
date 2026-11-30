@@ -606,6 +606,10 @@ SELECT throws_ok(
   '42501', NULL, 'a selfie needs meet.photo_verification');
 RESET ROLE;
 UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.photo_verification' AND country_code IS NULL;
+-- Since M1-PR9 the file has to be one an issued pose is waiting for (81 tests the rest).
+INSERT INTO public.meet_verifications (id, user_id, pose_key, pose_expires_at)
+VALUES ('a0000000-0000-4000-8000-747474747498', 'b7411111-1111-4111-8111-747474747474', 'thumb_up',
+        now() + interval '10 minutes');
 SELECT pg_temp.act('b7411111-1111-4111-8111-747474747474');
 SET LOCAL ROLE authenticated;
 SELECT lives_ok(

@@ -125,33 +125,57 @@ paths:
       operationId: kycDocumentUrl
       security:
         - supabaseJwt: []
-      summary: A sixty-second link to one KYC document, for a verification officer.
+      summary: A short-lived link to one KYC document, or to one Meet verification selfie, for staff.
       description: >
-        `kyc-docs` is write-only for every client role, so an officer cannot sign a URL with their
-        own token. The function first calls `request_document_access` **as the officer** — the
-        database checks aal2, a TOTP code entered in the last five minutes, the role and that the
-        folder is not the officer's own, and writes `audit.kyc_access` — and only then signs that
-        one path with the service role. The answer is `no-store`: the URL is a capability, and a
-        cached copy would outlive its minute. A stale code is `401 ERR_REAUTH_REQUIRED`: verify a
-        fresh one on the same session and call again.
+        `kyc-docs` and `meet-verify` are write-only for every client role, so staff cannot sign a
+        URL with their own token. For a KYC document (no `subject`, or `subject: kyc_document`) the
+        function first calls `request_document_access` **as the officer** — the database checks
+        aal2, a TOTP code entered in the last five minutes, the role and that the folder is not the
+        officer's own, and writes `audit.kyc_access` — and only then signs that one path with the
+        service role, for sixty seconds. For a Meet verification selfie (`subject:
+        meet_verification`, Meet v5 M1-PR9) it calls `admin_meet_verification_access` the same way
+        (verification officer or meet moderator in country scope, or super admin; aal2 and a fresh
+        TOTP code; never the caller's own attempt), which writes `audit.kyc_access` and `audit.log`
+        before it returns `<uid>/<verification_id>.jpg`, and signs that from `meet-verify` for 300
+        seconds. The answer is `no-store`: the URL is a capability, and a cached copy would outlive
+        it. A stale code is `401 ERR_REAUTH_REQUIRED`: verify a fresh one on the same session and
+        call again. An attempt out of scope, not waiting or whose selfie has been erased is
+        `400 ERR_MEET_VERIFICATION_NOT_FOUND`.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [upload_ref, reason_code]
-              properties:
-                upload_ref:
-                  type: string
-                  description: '`<subject user id>/<file name>` inside `kyc-docs`, as the review queue lists it.'
-                  pattern: '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,200}$'
-                reason_code:
-                  type: string
-                  pattern: '^[a-z0-9_]{3,60}$'
+              oneOf:
+                - type: object
+                  required: [upload_ref, reason_code]
+                  properties:
+                    subject:
+                      type: string
+                      enum: [kyc_document]
+                    upload_ref:
+                      type: string
+                      description: '`<subject user id>/<file name>` inside `kyc-docs`, as the review queue lists it.'
+                      pattern: '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,200}$'
+                    reason_code:
+                      type: string
+                      pattern: '^[a-z0-9_]{3,60}$'
+                - type: object
+                  required: [subject, verification_id, reason_code]
+                  properties:
+                    subject:
+                      type: string
+                      enum: [meet_verification]
+                    verification_id:
+                      type: string
+                      format: uuid
+                      description: '`verification_id` from `admin_meet_verification_queue`.'
+                    reason_code:
+                      type: string
+                      pattern: '^[a-z0-9_]{3,60}$'
       responses:
         '200':
-          description: The signed URL and when it stops working.
+          description: The signed URL and when it stops working (60 s for a KYC document, 300 s for a Meet selfie).
           content:
             application/json:
               schema:
@@ -408,7 +432,9 @@ paths:
       summary: Strip, check and store the Meet photos waiting in the inbox.
       description: >
         Meet v5 (design §2.7, §8.5). Drains the `meet_media` outbox aggregate that
-        `meet_submit_photo` writes. For each photo it downloads the upload and its thumbnail from
+        `meet_submit_photo` writes, and `meet_post_status` for a photo status (M1-PR9: `kind:
+        status`, stored as `meet-media/<profile_id>/s/<status_id>.<ext>` with its thumbnail under
+        the payload's `thumb_id`). For each photo it downloads the upload and its thumbnail from
         `meet-inbox/<uid>/`, checks the magic bytes (JPEG, PNG or WebP; never animated) and the
         dimensions (320-4096 px a side, the thumbnail 160-480), strips metadata byte by byte
         (JPEG APP1-APP15 and COM, PNG text, eXIf and tIME chunks, WebP EXIF and XMP), writes

@@ -450,6 +450,50 @@ and 1.4.0 calls nothing here.
     suspension for `child_safety` or `underage` reads `reason_code: "other"` (OD-49).
   - **`meet-daily` also purges** expired under-18 refusal devices and ended phone bars, and
     restrictions that ended more than `meet.retention.safety_event_months` ago `[A]`.
+- **Photo verification and photo statuses** (`20261126120800_meet_v5_verification`, M1-PR9). The
+  last five M1 stubs get their bodies, signatures and grants unchanged, and lose `not_built`; no
+  Meet function is a stub any more. What to build against:
+  - **`meet_verification_pose(key)`** (needs `meet.photo_verification` and a Meet profile) returns
+    `{verification_id, pose_key, expires_at, status: 'issued'}`: show the pose
+    (`two_fingers_left`, `thumb_up`, `hand_on_chin`, `touch_ear`, `wave_right`, `point_up`) and take
+    one JPEG selfie within ten minutes. While an attempt waits for a person it returns that one,
+    `{verification_id, pose_key, expires_at: null, status: 'submitted'}`: show "in review". Five a
+    day (`ERR_MEET_RATE_LIMITED`); asking again lapses the previous unanswered pose.
+  - **Upload** the selfie to `meet-verify/<auth uid>/<verification_id>.jpg`. The bucket now admits
+    only that name, for an issued pose that has not expired; nothing reads it back.
+  - **`meet_submit_verification(key, verification_id, selfie_path)`** returns
+    `{verification_id, status: 'submitted'}`. Call `record_consent('biometric', true, ...)` first
+    (the VerifyPage's consent step): without it `ERR_CONSENT_REQUIRED`. A lapsed or foreign
+    attempt is `ERR_MEET_VERIFICATION_NOT_FOUND` (now `implemented`); no file is
+    `ERR_UPLOAD_NOT_FOUND`. Every refusal writes nothing.
+  - The person hears the outcome as a `meet_account` notification, title
+    `notification.meet.verification.title`, body `notification.meet.verification.approved` or
+    `.rejected` (never the reason), linking `/meet/me/verify`. Approval sets the profile's
+    `verified` (the blue tick every card already draws). The selfie is deleted 30 days after the
+    decision ("Deleted 30 days after review").
+  - **Console** (verification officer and meet moderator in country scope, super admin; aal2):
+    `admin_meet_verification_queue(p_limit)` returns jsonb rows `{verification_id, profile_id,
+    first_name, country_code, pose_key, submitted_at, already_verified, attempts_30d,
+    photos[{photo_id, position, status, media_path, thumb_path}]}`, oldest first, never the
+    caller's own and never the selfie's path. A verification officer may sign those `meet-media`
+    photos while the attempt waits. Open the selfie with `kyc-document-url`
+    `{subject: 'meet_verification', verification_id, reason_code}` (300 s, `no-store`; a stale
+    code is `401 ERR_REAUTH_REQUIRED`). `admin_meet_decide_verification(key, id, approve,
+    reason_code)` takes no reason to approve and one of `pose_mismatch`, `not_same_person`,
+    `not_clear`, `no_face`, `underage_appearance`, `other` to reject, needs a fresh TOTP code,
+    refuses the caller's own attempt (`ERR_PERMISSION_DENIED`) and a decided one
+    (`ERR_ILLEGAL_TRANSITION`), and returns `{verification_id, status}`. `underage_appearance`
+    holds the profile from discovery and opens a priority-1 child-safety report.
+  - **Photo statuses** (D13, OD-41): `meet_post_status(key, 'photo', caption or NULL, NULL,
+    inbox_path, thumb_inbox_path, audience)` from a photo-verified profile, with both files
+    uploaded to `meet-inbox/<auth uid>/<uuid>.<jpg|png|webp>` as for a profile photo, returns
+    `{status_id, state: 'processing'}`. It becomes `pending_review` once stored and `live` when a
+    person clears it (the poster is told either way); a photo the worker cannot use takes the
+    status down (`removed`). Its files are `media_path` and `thumb_path` under
+    `meet-media/<profile_id>/s/`, fetched through the authenticated endpoint like any Meet photo:
+    the poster and staff while it waits, its audience only once live. The 24 hours run from
+    posting. Show the photo option to verified profiles; `ERR_UPLOAD_NOT_FOUND` means an inbox file
+    is missing.
 ### Changed
 - **`private.may_join_topic`** gains the `meet:{conversation_id}` branch. Every topic that existed
   before (`user`, `request:*:customer`, `request:*:provider:*`, `job:*`, `ops:sos`) answers exactly
@@ -520,6 +564,16 @@ and 1.4.0 calls nothing here.
 - **`storage-worker`** gains `storage.erase_evidence` `{bucket: 'meet-media', report_id}` on the
   subject profile's folder: it removes `<profile_id>/e/<report_id>/` and nothing else, and only
   `meet-daily`'s retention purge emits it (`storage.erase_object` still refuses every `e/` path).
+- **`private.meet_upload_allowed`**, **`private.meet_sweep_inbox`**, **`private.meet_media_failed`**,
+  **`private.meet_media_ingested`**, **`private.meet_media_visible_to`**, **`public.meet_post_status`**,
+  **`private.meet_collect_personal_data`** and **`private.meet_erase_account`** (M1-PR9) are restated
+  from their latest definitions for verification and photo statuses (above); the export gains
+  `meet.verifications` (no reviewer, an under-18 rejection reads `other`), and an erasure deletes
+  the attempts and their selfies unless an open under-18 or child-safety report holds the person.
+- **`meet-media-worker`** ingests `kind: 'status'` events (`thumb_id` in the payload) to
+  `<profile_id>/s/`. **`kyc-document-url`** gains `subject: 'meet_verification'` (OpenAPI updated);
+  a body without `subject`, or with `subject: 'kyc_document'`, behaves as before. A new daily cron,
+  `meet-verify-purge` (02:20), erases selfies through `storage.erase_object` on `meet-verify`.
 
 **PATCH**: Meet v5 M0, authored ahead of the build (ADR-0026, ADR-0027, ADR-0028). Nothing an app
 can call changed: no function, table, enum value or error code was added.
