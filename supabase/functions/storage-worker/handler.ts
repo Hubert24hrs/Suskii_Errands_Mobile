@@ -1,11 +1,19 @@
 // The outbox's third reader. It claims the `storage` aggregate and removes objects through the
 // Storage API, because Storage refuses direct deletes from storage.objects (storage.protect_delete)
-// and erasure runs in SQL (audit 2026-09-27 Y.30). Two events:
+// and erasure runs in SQL (audit 2026-09-27 Y.30). Three events:
 //
-//   storage.erase_prefix  {bucket, prefix}  one owner's whole folder (account erasure, a deleted
-//                                           Meet profile)
-//   storage.erase_object  {bucket, path}    one object (a Meet photo or status taken down or
-//                                           removed, a verification selfie past its retention)
+//   storage.erase_prefix  {bucket, prefix,  one owner's whole folder (account erasure, a deleted
+//                          preserve?}       Meet profile)
+//   storage.erase_object  {bucket, path,    one object (a Meet photo or status taken down or
+//                          preserve?}       removed, a verification selfie past its retention)
+//   storage.copy_object   {bucket, from,    a Meet photo copied into its profile's evidence
+//                          to}              folder, `e/<report>/`, for a moderator (M1-PR4)
+//
+// Evidence is the one thing an erasure must not take: a `meet-media` erase_prefix leaves the
+// profile's `e/` folder alone, and both erasures first make every copy their `preserve` list
+// names, so a photo erased before the worker reached a report's copy event (the outbox promises no
+// order, and two workers may run at once) still leaves what was reported. A copy that fails for a
+// reason worth retrying fails the erasure with it: nothing is erased until the evidence is safe.
 //
 // Deleting is the one thing a worker must never do too much of, so each event is checked before
 // anything is listed or removed: the bucket must be on the allowlist, the prefix or path must sit
@@ -31,6 +39,11 @@ export type WorkerDeps = {
   /** One page of a folder's entries (names relative to the folder). */
   list(bucket: string, folder: string, limit: number, offset: number): Promise<StoredEntry[]>;
   remove(bucket: string, paths: string[]): Promise<void>;
+  /**
+   * Copies one object within a bucket. "exists" when the destination is already there (a retry),
+   * "missing" when the source is gone and the destination is not there either.
+   */
+  copy(bucket: string, from: string, to: string): Promise<"copied" | "exists" | "missing">;
   log(level: "info" | "warn" | "error", message: string, fields?: Record<string, unknown>): void;
 };
 
@@ -56,6 +69,12 @@ export const ERASABLE_OBJECTS: Readonly<Record<string, RegExp>> = {
   "meet-inbox": new RegExp(`^${UUID}/${UUID}\\.(jpg|png|webp)$`),
   "meet-verify": new RegExp(`^${UUID}/${UUID}\\.jpg$`),
 };
+
+/** Where a Meet photo is stored, and where its evidence copy goes (`<profile>/e/<report>/<file>`). */
+const MEET_SOURCE = new RegExp(`^(${UUID})/(p|pt|s)/(${UUID}\\.(jpg|png|webp))$`);
+const MEET_EVIDENCE = new RegExp(`^(${UUID})/e/${UUID}/(${UUID}\\.(jpg|png|webp))$`);
+
+export type CopyPair = { from: string; to: string };
 
 const PAGE = 1000;
 
@@ -86,13 +105,60 @@ export function objectTarget(
   return { bucket, path };
 }
 
-async function collect(deps: WorkerDeps, bucket: string, folder: string): Promise<string[]> {
+/**
+ * A copy from a stored Meet photo to its own profile's evidence folder, or null. Both paths sit in
+ * the event's folder and name the same file, so a copy can neither leave the profile nor rename.
+ */
+export function copyPair(aggregateId: string, value: unknown): CopyPair | null {
+  if (typeof value !== "object" || value === null) return null;
+  const from = (value as Record<string, unknown>)["from"];
+  const to = (value as Record<string, unknown>)["to"];
+  if (typeof from !== "string" || typeof to !== "string") return null;
+  const source = MEET_SOURCE.exec(from);
+  const evidence = MEET_EVIDENCE.exec(to);
+  if (!source || !evidence) return null;
+  if (source[1] !== aggregateId || evidence[1] !== aggregateId || source[3] !== evidence[2]) return null;
+  return { from, to };
+}
+
+/** The event's copy when it is safe to make, else null. Only `meet-media` holds evidence. */
+export function copyTarget(event: ClaimedEvent): { bucket: string; pair: CopyPair } | null {
+  const bucket = event.payload?.["bucket"];
+  if (bucket !== "meet-media") return null;
+  const pair = copyPair(event.aggregate_id, event.payload);
+  return pair ? { bucket, pair } : null;
+}
+
+/**
+ * The copies an erasure must make first: none when the payload has no `preserve`, null when any
+ * entry is unsafe (the whole event is refused rather than half-honoured).
+ */
+export function preserveList(event: ClaimedEvent, bucket: string): CopyPair[] | null {
+  const preserve = event.payload?.["preserve"];
+  if (preserve === undefined || preserve === null) return [];
+  if (!Array.isArray(preserve) || (preserve.length > 0 && bucket !== "meet-media")) return null;
+  const pairs: CopyPair[] = [];
+  for (const entry of preserve) {
+    const pair = copyPair(event.aggregate_id, entry);
+    if (!pair) return null;
+    pairs.push(pair);
+  }
+  return pairs;
+}
+
+async function collect(
+  deps: WorkerDeps,
+  bucket: string,
+  folder: string,
+  skip: (path: string) => boolean = () => false,
+): Promise<string[]> {
   const paths: string[] = [];
   for (let offset = 0;; offset += PAGE) {
     const page = await deps.list(bucket, folder, PAGE, offset);
     for (const entry of page) {
       const path = `${folder}/${entry.name}`;
-      if (entry.isFolder) paths.push(...await collect(deps, bucket, path));
+      if (skip(path)) continue;
+      if (entry.isFolder) paths.push(...await collect(deps, bucket, path, skip));
       else paths.push(path);
     }
     if (page.length < PAGE) return paths;
@@ -105,15 +171,52 @@ export function createStorageWorker(deps: WorkerDeps) {
     let completed = 0, failed = 0, removed = 0;
 
     for (const event of events) {
-      if (event.event_type === "storage.erase_object") {
-        const object = objectTarget(event);
-        if (!object) {
+      if (event.event_type === "storage.copy_object") {
+        const target = copyTarget(event);
+        if (!target) {
           deps.log("error", "storage.worker.refused_target", { event_id: event.id });
           await deps.fail(event.id, "ERR_INVALID_PAYLOAD", false);
           failed++;
           continue;
         }
         try {
+          const outcome = await deps.copy(target.bucket, target.pair.from, target.pair.to);
+          if (outcome === "missing") {
+            // Nothing left to copy and nothing to retry for: the report keeps its snapshot.
+            deps.log("error", "storage.worker.evidence_source_missing", { event_id: event.id });
+            await deps.fail(event.id, "ERR_SOURCE_MISSING", false);
+            failed++;
+            continue;
+          }
+          await deps.complete(event.id);
+          completed++;
+          deps.log("info", "storage.worker.copied", { event_id: event.id, outcome });
+        } catch (error) {
+          deps.log("warn", "storage.worker.retry", {
+            event_id: event.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          await deps.fail(event.id, "ERR_STORAGE_UNAVAILABLE", true);
+          failed++;
+        }
+        continue;
+      }
+      if (event.event_type === "storage.erase_object") {
+        const object = objectTarget(event);
+        const preserve = object ? preserveList(event, object.bucket) : null;
+        // An object's preserve list copies that object and nothing else.
+        if (!object || !preserve || preserve.some((pair) => pair.from !== object.path)) {
+          deps.log("error", "storage.worker.refused_target", { event_id: event.id });
+          await deps.fail(event.id, "ERR_INVALID_PAYLOAD", false);
+          failed++;
+          continue;
+        }
+        try {
+          for (const pair of preserve) {
+            if (await deps.copy(object.bucket, pair.from, pair.to) === "missing") {
+              deps.log("error", "storage.worker.evidence_source_missing", { event_id: event.id });
+            }
+          }
           // Removing an object that is already gone succeeds, so a retry is harmless.
           await deps.remove(object.bucket, [object.path]);
           removed += 1;
@@ -142,14 +245,26 @@ export function createStorageWorker(deps: WorkerDeps) {
         continue;
       }
       const target = erasureTarget(event);
-      if (!target) {
+      const preserve = target ? preserveList(event, target.bucket) : null;
+      if (!target || !preserve) {
         deps.log("error", "storage.worker.refused_target", { event_id: event.id });
         await deps.fail(event.id, "ERR_INVALID_PAYLOAD", false);
         failed++;
         continue;
       }
       try {
-        const paths = await collect(deps, target.bucket, target.prefix.slice(0, -1));
+        for (const pair of preserve) {
+          if (await deps.copy(target.bucket, pair.from, pair.to) === "missing") {
+            deps.log("error", "storage.worker.evidence_source_missing", { event_id: event.id });
+          }
+        }
+        const evidence = `${target.prefix}e`;
+        const paths = await collect(
+          deps,
+          target.bucket,
+          target.prefix.slice(0, -1),
+          (path) => target.bucket === "meet-media" && path === evidence,
+        );
         for (let i = 0; i < paths.length; i += PAGE) {
           await deps.remove(target.bucket, paths.slice(i, i + PAGE));
         }

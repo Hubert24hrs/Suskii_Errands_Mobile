@@ -172,7 +172,10 @@ SELECT is(
   '{}'::text[], 'no client role, and not the service role, holds any privilege on a Meet table');
 SELECT is(
   (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-   WHERE n.nspname = 'public' AND c.relname LIKE 'meet\_%' AND c.relkind = 'r'
+   WHERE n.nspname = 'public' AND c.relkind = 'r'
+     AND c.relname IN ('meet_interest_keys', 'meet_prompt_keys', 'meet_eligibility',
+                       'meet_age_refusal_devices', 'meet_profiles', 'meet_discovery_prefs',
+                       'meet_photos', 'meet_prompts')
      AND c.relrowsecurity AND c.relforcerowsecurity), 8,
   'all eight force row level security');
 SELECT set_eq(

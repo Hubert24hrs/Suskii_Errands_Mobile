@@ -85,6 +85,19 @@ BEGIN
              WHERE type IN ('meet_guidelines', 'meet_terms', 'meet_reward_rules', 'child_safety')) THEN
     RAISE EXCEPTION 'a Meet legal page is in the migrations before it is live';
   END IF;
+  -- Meet v5 M1-PR4 (20261126120300): the contact filter's rules and number words ship as
+  -- reference data (an empty rule table would still block numbers, emails and links, but not a
+  -- handle or a solicitation), and no report, sanction or strike comes with the migrations.
+  IF (SELECT count(*) FROM public.meet_text_rules WHERE active AND country_code IS NULL) <> 15
+     OR (SELECT count(*) FROM public.meet_number_words WHERE active) <> 49 THEN
+    RAISE EXCEPTION 'the Meet contact-filter rules or number words are missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.meet_reports) OR EXISTS (SELECT 1 FROM public.meet_suspensions)
+     OR EXISTS (SELECT 1 FROM public.meet_restrictions)
+     OR EXISTS (SELECT 1 FROM public.meet_safety_events)
+     OR EXISTS (SELECT 1 FROM public.blocks WHERE source = 'meet') THEN
+    RAISE EXCEPTION 'the migrations create Meet reports, sanctions or strikes';
+  END IF;
 
   -- Dev-only rows must not reach production.
   IF EXISTS (SELECT 1 FROM public.legal_documents WHERE url LIKE '%.invalid%') THEN

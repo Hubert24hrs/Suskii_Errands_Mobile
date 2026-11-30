@@ -641,6 +641,14 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "source",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": true
         }
       ],
       "privileges": {

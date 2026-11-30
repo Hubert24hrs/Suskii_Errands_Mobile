@@ -9,6 +9,7 @@ name: backend-db
 on:
   pull_request:
     paths: ['supabase/**', '.github/workflows/backend-db.yaml',
+            'contracts/v1/fixtures/meet/contact_filter_cases.json',
             'packages/suskii_data/lib/src/supabase/**', 'packages/suskii_data/test/integration/**',
             'apps/web-admin/**', 'packages/web-config/**', 'tests/web-admin-e2e/**',
             'apps/web-customer/src/lib/supabase/**', 'tests/web-customer-e2e/**']
@@ -57,6 +58,12 @@ jobs:
       # fixed or waived with a reason in supabase/tools/rls-matrix-waivers.json.
       - name: RLS matrix coverage
         run: python supabase/tools/check_rls_matrix.py .
+
+      # pgTAP 75 cannot read the contact-filter fixture at test time, so it carries a copy; this
+      # fails when the copy and contracts/v1/fixtures/meet/contact_filter_cases.json differ
+      # (python supabase/tools/meet_filter_vectors.py --write).
+      - name: Meet contact-filter vectors in step with the fixture
+        run: python -m unittest discover -s supabase/tools -p 'test_*.py'
 
       # db push refuses a migration older than one already applied, so two branches that merge
       # out of timestamp order leave main undeployable (three staging deploys, 2026-10-26).
