@@ -442,7 +442,12 @@ and 1.4.0 calls nothing here.
     (closure + `evidence_after_close_days`, 90) and then purged with its copied photos; a decided
     Meet case's text snapshot goes on the same clock. A console reading `admin_meet_report_detail`
     gets `evidence.snapshot: null` once evidence is purged, and `first_name: null` with
-    `pseudonymised: true` for an erased subject.
+    `pseudonymised: true` for an erased subject. A report still open at the erasure is
+    pseudonymised the same way by `meet-daily` once it closes.
+  - **The export never tells the person what Meet does not**: a match the other member closed
+    reads `status: "closed"` (never `closed_block`, `closed_moderation` or their `unmatched`; §8.8,
+    a block is never shown to the blocked person), a restriction carries no `source`, and a
+    suspension for `child_safety` or `underage` reads `reason_code: "other"` (OD-49).
   - **`meet-daily` also purges** expired under-18 refusal devices and ended phone bars, and
     restrictions that ended more than `meet.retention.safety_event_months` ago `[A]`.
 ### Changed

@@ -10,7 +10,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(69);
+SELECT plan(84);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b8011111-1111-4111-8111-808080808080', '2348000008001'),   -- A: exports
@@ -235,12 +235,53 @@ SELECT is((SELECT array_agg(x ->> 'kind') FROM jsonb_array_elements(pg_temp.m() 
   ARRAY['contact_blocked'], 'their strikes, without the silent platform signal');
 SELECT ok((SELECT doc::text FROM ex) !~ 'digits_run|platform_ig', 'and without the filter''s rule keys');
 SELECT is(jsonb_array_length(pg_temp.m() -> 'restrictions'), 1, 'their restrictions');
+SELECT ok(NOT (pg_temp.m() -> 'restrictions' -> 0) ? 'source',
+  'without saying whether a report was behind one (D25)');
 SELECT is((SELECT doc -> 'meet_tester' ->> 'tester' FROM ex), 'true',
   'M1-PR2''s tester entry is still there');
 SELECT is(pg_temp.export('b8088888-8888-4888-8888-808080808080') -> 'meet' -> 'profile', 'null'::jsonb,
   'somebody who never used Meet exports no profile');
 SELECT is(pg_temp.export('b8088888-8888-4888-8888-808080808080') -> 'meet' -> 'conversations',
   '[]'::jsonb, 'and empty lists');
+
+-- ---------------------------------------------------------------------------
+-- A match the other member closed never says how (§8.8: a block is never shown to the blocked).
+-- A unmatched C once; then C and A matched again and C blocked A. E unmatched A; A and D's match
+-- was closed by moderation. All later than A and B's, so that one stays first.
+-- ---------------------------------------------------------------------------
+INSERT INTO public.meet_matches (profile_low, profile_high, origin, matched_at, expires_at,
+                                 engaged_at, status, closed_at, closed_by_profile)
+SELECT least(pg_temp.id('a'), pg_temp.id(v.p)), greatest(pg_temp.id('a'), pg_temp.id(v.p)),
+       'mutual_like', now() + v.lag, now() + interval '2 days', now() + v.lag, v.status,
+       CASE WHEN v.status <> 'active' THEN now() + v.lag END, pg_temp.id(v.closer)
+FROM (VALUES ('c', 'unmatched', 'a', interval '1 minute'),
+             ('c', 'active', NULL, interval '2 minutes'),
+             ('e', 'unmatched', 'e', interval '3 minutes'),
+             ('d', 'closed_moderation', NULL, interval '4 minutes')) v (p, status, closer, lag);
+INSERT INTO public.blocks (blocker_id, blocked_id, source)
+VALUES ('b8033333-3333-4333-8333-808080808080', 'b8011111-1111-4111-8111-808080808080', 'meet');
+SELECT is((SELECT status FROM public.meet_matches
+           WHERE pg_temp.id('c') IN (profile_low, profile_high)
+             AND matched_at = now() + interval '2 minutes'), 'closed_block',
+  'C''s block closed the live match as closed_block');
+CREATE TEMP TABLE ex_matches AS
+SELECT x ->> 'partner_profile_id' AS partner, x ->> 'status' AS status,
+       (x ->> 'closed_by_me')::boolean AS by_me
+FROM jsonb_array_elements(pg_temp.export('b8011111-1111-4111-8111-808080808080') -> 'meet'
+                          -> 'matches') WITH ORDINALITY e (x, o)
+ORDER BY o;
+SELECT is((SELECT array_agg(status ORDER BY status) FROM ex_matches
+           WHERE partner = pg_temp.id('c')::text), ARRAY['closed', 'unmatched'],
+  'A''s export says A unmatched C, and that C''s later match merely closed');
+SELECT ok((SELECT bool_and(NOT by_me) FROM ex_matches
+           WHERE partner = pg_temp.id('c')::text AND status = 'closed'),
+  'closed by somebody else, without saying it was a block');
+SELECT is((SELECT status FROM ex_matches WHERE partner = pg_temp.id('e')::text), 'closed',
+  'E unmatching A reads as closed');
+SELECT is((SELECT status FROM ex_matches WHERE partner = pg_temp.id('d')::text), 'closed',
+  'and so does a match moderation closed, which is the other member''s moderation state');
+SELECT ok((SELECT string_agg(status, ',') FROM ex_matches) !~ 'closed_block|closed_moderation',
+  'no export ever names a block or a moderation closure it did not make');
 
 -- ---------------------------------------------------------------------------
 -- Erasure closes the conversation for both, then the daily job purges it for both.
@@ -375,6 +416,31 @@ SELECT is((SELECT count(*)::int FROM public.meet_restrictions
   'a restriction that ended past the strike window goes, a recent one stays');
 
 -- ---------------------------------------------------------------------------
+-- A report still open at an erasure is pseudonymised by the daily job once it closes.
+-- ---------------------------------------------------------------------------
+UPDATE public.meet_reports SET status = 'dismissed', outcome = 'dismissed', resolved_at = now()
+WHERE id IN ('b8000000-0000-4000-8000-0000000000c2', 'b8000000-0000-4000-8000-0000000000c3',
+             'b8000000-0000-4000-8000-0000000000c4', 'b8000000-0000-4000-8000-0000000000c6');
+SELECT is((private.meet_daily_maintenance() ->> 'reports_pseudonymised')::int, 4,
+  'the daily job takes B''s uid off the two reports about B and E''s ids off the two E filed');
+SELECT ok((SELECT subject_user_id IS NULL FROM public.meet_reports
+           WHERE id = 'b8000000-0000-4000-8000-0000000000c3'),
+  'a report about B, open when B was erased and resolved since, loses B''s uid');
+SELECT ok((SELECT details IS NULL AND reporter_user_id IS NULL AND reporter_profile_id IS NULL
+           FROM public.meet_reports WHERE id = 'b8000000-0000-4000-8000-0000000000c4'),
+  'one E filed, open when E was erased, loses E''s words once closed');
+SELECT ok((SELECT reporter_user_id IS NULL AND details IS NULL
+           FROM public.meet_reports WHERE id = 'b8000000-0000-4000-8000-0000000000c6'),
+  'E''s subject-less concern loses the uid it kept for the moderator''s scope, and the words');
+SELECT ok((SELECT reporter_user_id = 'b8033333-3333-4333-8333-808080808080'::uuid
+                  AND subject_user_id = 'b8011111-1111-4111-8111-808080808080'::uuid
+                  AND details IS NOT NULL
+           FROM public.meet_reports WHERE id = 'b8000000-0000-4000-8000-0000000000c2'),
+  'a closed report between two people still here is left alone');
+SELECT is((private.meet_daily_maintenance() ->> 'reports_pseudonymised')::int, 0,
+  'and the next run finds nothing more to do');
+
+-- ---------------------------------------------------------------------------
 -- An under-18 refusal survives the profile's deletion and the account's erasure.
 -- ---------------------------------------------------------------------------
 INSERT INTO ids VALUES ('m', pg_temp.member('b8066666-6666-4666-8666-808080808080', 'Mo', '1990-01-01'));
@@ -396,6 +462,17 @@ SELECT ok((SELECT status = 'refused_minor' AND birth_date IS NULL FROM public.me
   'and the refusal survives that too, still with no date');
 SELECT ok(private.meet_device_refused('b8077777-7777-4777-8777-808080808080'),
   'so the phone M used is still barred to the next account on it');
+
+-- ---------------------------------------------------------------------------
+-- A suspension exports as the app shows it: a child-safety review is not named (OD-49).
+-- ---------------------------------------------------------------------------
+INSERT INTO public.meet_suspensions (user_id, reason_code, ends_at, decided_by) VALUES
+  ('b8011111-1111-4111-8111-808080808080', 'child_safety', now() + interval '7 days',
+   'b8088888-8888-4888-8888-808080808080');
+SELECT is(pg_temp.export('b8011111-1111-4111-8111-808080808080') -> 'meet' -> 'suspensions' -> 0
+          ->> 'reason_code', 'other', 'a child-safety suspension exports as other');
+SELECT ok((pg_temp.export('b8011111-1111-4111-8111-808080808080') -> 'meet')::text
+          !~ 'child_safety|underage', 'and nothing in the export names it');
 
 SELECT * FROM finish();
 ROLLBACK;

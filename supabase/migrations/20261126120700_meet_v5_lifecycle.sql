@@ -32,9 +32,11 @@
 --              what lets a moderator still bar the phones of somebody who deleted their account
 --              before review, which matters most for a child-safety report. Evidence is then kept
 --              until `retain_until` (closure + `evidence_after_close_days`, 90), set by
---              `admin_meet_resolve_report` since M1-PR4, and purged by `meet-daily`.
+--              `admin_meet_resolve_report` since M1-PR4, and purged by `meet-daily`. A report
+--              still open at the erasure is pseudonymised by `meet-daily` once it closes, so "once
+--              closed" holds whenever the closing happens.
 --   Retention  `private.meet_daily_maintenance` restated whole from 20261126120600 with four
---              purges: report evidence past `retain_until` (the row, the report's `details`, and
+--              purges and the closed-report step above: report evidence past `retain_until` (the row, the report's `details`, and
 --              the copied files through `storage-worker`'s new `storage.erase_evidence`); the text a
 --              decided Meet case carries in its labels (`snapshot`, M1-PR6 and M1-PR7) after the
 --              same 90 days; under-18 refusal devices and ended device bars past their
@@ -115,15 +117,23 @@ AS $$
                                        'created_at', g.created_at)
                                      ORDER BY g.id), '[]'::jsonb)
                      FROM public.meet_signals g JOIN me m ON m.id = g.from_profile_id),
+    -- A match the other member closed is just `closed`: `closed_block` would tell the person they
+    -- were blocked (§8.8, never shown to the blocked person), `closed_moderation` that the other
+    -- member was suspended, `unmatched` that the other member walked away. Their own closing keeps
+    -- its status; their own suspension sets no `closed_by_profile` and so reads `closed` too.
     'matches', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                                   'id', x.id,
                                   'partner_profile_id', CASE WHEN x.profile_low = m.id
                                                              THEN x.profile_high
                                                              ELSE x.profile_low END,
-                                  'origin', x.origin, 'status', x.status,
+                                  'origin', x.origin,
+                                  'status', CASE WHEN x.status IN ('pending', 'active', 'expired')
+                                                   THEN x.status
+                                                 WHEN x.closed_by_profile = m.id THEN x.status
+                                                 ELSE 'closed' END,
                                   'matched_at', x.matched_at, 'expires_at', x.expires_at,
                                   'engaged_at', x.engaged_at, 'closed_at', x.closed_at,
-                                  'closed_by_me', x.closed_by_profile = m.id)
+                                  'closed_by_me', coalesce(x.closed_by_profile = m.id, false))
                                 ORDER BY x.matched_at, x.id), '[]'::jsonb)
                 FROM public.meet_matches x JOIN me m ON m.id IN (x.profile_low, x.profile_high)),
     -- The conversation's state, never why it closed (the reason may be the other member's
@@ -223,14 +233,22 @@ AS $$
                                       ORDER BY rp.created_at, rp.id), '[]'::jsonb)
                       FROM public.meet_reports rp
                       WHERE rp.reporter_user_id = p_user AND rp.origin = 'member'),
+    -- A restriction and a suspension as the app shows them (`meet_state_safety`): never the
+    -- restriction's `source`, which says whether a report was actioned (D25), and never a
+    -- suspension reason that names a child-safety or under-18 review (OD-49: naming it would tell
+    -- the person what was noticed); those read `other`.
     'restrictions', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                                       'scope', rs.scope, 'source', rs.source,
+                                       'scope', rs.scope,
                                        'starts_at', rs.starts_at, 'ends_at', rs.ends_at,
                                        'lifted_at', rs.lifted_at)
                                      ORDER BY rs.starts_at, rs.id), '[]'::jsonb)
                      FROM public.meet_restrictions rs WHERE rs.user_id = p_user),
     'suspensions', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                                      'reason_code', su.reason_code, 'starts_at', su.starts_at,
+                                      'reason_code', CASE WHEN su.reason_code IN ('underage',
+                                                                                  'child_safety')
+                                                          THEN 'other'
+                                                          ELSE su.reason_code END,
+                                      'starts_at', su.starts_at,
                                       'ends_at', su.ends_at, 'lifted_at', su.lifted_at)
                                     ORDER BY su.starts_at, su.id), '[]'::jsonb)
                     FROM public.meet_suspensions su WHERE su.user_id = p_user),
@@ -481,7 +499,7 @@ END $$;
 
 -- ---------------------------------------------------------------------------
 -- Retention. `meet_daily_maintenance` restated whole from 20261126120600 (its latest definition)
--- with four purges at the end:
+-- with five steps at the end:
 --   evidence       report evidence past `retain_until` (`meet_purge_evidence`, above);
 --   case text      the `snapshot` a decided Meet case carries in its labels (a held message's or
 --                  game answer's text, M1-PR6 and M1-PR7), once `evidence_after_close_days` (90)
@@ -490,7 +508,9 @@ END $$;
 --   devices        under-18 refusal devices and ended device bars past `expires_at`; both are
 --                  already ignored by `meet_device_refused`, so this only stops keeping them;
 --   restrictions   ended or lifted more than `safety_event_months` (3) ago, the window the strikes
---                  that caused them are kept for `[A]`.
+--                  that caused them are kept for `[A]`;
+--   reports        closed since an erasure that left them open: pseudonymised as the erasure would
+--                  have done had they been closed then (header, Evidence).
 -- Everything else is as it was.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION private.meet_daily_maintenance()
@@ -513,6 +533,8 @@ DECLARE
   v_devices      integer;
   v_bars         integer;
   v_restrictions integer;
+  v_reports      integer;
+  v_reporters    integer;
 BEGIN
   DELETE FROM public.meet_daily_sets s
   WHERE s.set_date < current_date - private.meet_retention_days('daily_set_days', 7);
@@ -574,6 +596,23 @@ BEGIN
           months => greatest(coalesce(
             (private.remote_config_json('meet.retention') ->> 'safety_event_months')::integer, 3), 1));
   GET DIAGNOSTICS v_restrictions = ROW_COUNT;
+  -- Reports still open when somebody was erased, closed since: what `meet_erase_account` would
+  -- have done had they been closed then. An erased subject's uid; an erased reporter's uid, profile
+  -- id and words. A member report with no reporter uid is one whose reporter was erased (every
+  -- member report is filed with one, and `auth.users` rows are never deleted).
+  UPDATE public.meet_reports r
+  SET subject_user_id = NULL
+  WHERE r.resolved_at IS NOT NULL AND r.subject_user_id IS NOT NULL
+    AND EXISTS (SELECT 1 FROM auth.users u
+                WHERE u.id = r.subject_user_id AND u.deleted_at IS NOT NULL);
+  GET DIAGNOSTICS v_reports = ROW_COUNT;
+  UPDATE public.meet_reports r
+  SET reporter_user_id = NULL, reporter_profile_id = NULL, details = NULL
+  WHERE r.resolved_at IS NOT NULL AND r.origin = 'member'
+    AND ((r.reporter_user_id IS NULL AND (r.details IS NOT NULL OR r.reporter_profile_id IS NOT NULL))
+         OR EXISTS (SELECT 1 FROM auth.users u
+                    WHERE u.id = r.reporter_user_id AND u.deleted_at IS NOT NULL));
+  GET DIAGNOSTICS v_reporters = ROW_COUNT;
 
   RETURN jsonb_build_object('daily_sets', v_sets, 'view_counts', v_views,
                             'counters', v_counters, 'signals', v_signals, 'messages', v_messages,
@@ -581,7 +620,8 @@ BEGIN
                             'daily_answers', v_answers, 'daily_questions', v_questions,
                             'evidence', v_evidence, 'case_text', v_case_text,
                             'refusal_devices', v_devices, 'device_bars', v_bars,
-                            'restrictions', v_restrictions);
+                            'restrictions', v_restrictions,
+                            'reports_pseudonymised', v_reports + v_reporters);
 END $$;
 
 -- ---------------------------------------------------------------------------
