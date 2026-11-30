@@ -291,7 +291,17 @@ final bootstrapProvider = FutureProvider<AppBootstrap>((ref) {
   return ref
       .watch(bootstrapRepositoryProvider)
       .getBootstrap(countryCode: ref.watch(selectedCountryProvider));
-});
+}, retry: _bootstrapRetry);
+
+/// Riverpod retries a failed provider up to ten times, and while it waits
+/// the provider reads as loading, so the router holds the splash. For a
+/// backend that never answers that is eleven bootstrap deadlines, over four
+/// minutes, before the startup error appears. A network failure (offline or
+/// no answer) goes there at once; its Retry button is the retry.
+Duration? _bootstrapRetry(int retryCount, Object error) =>
+    error is AppError && error.code == ErrorCodes.network
+    ? null
+    : ProviderContainer.defaultRetry(retryCount, error);
 
 /// Customer/Provider mode. Default Customer; Provider requires verification
 /// (enforced server-side later, enforced by the repository contract now).

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import 'supabase_error_mapping.dart';
 import 'supabase_gateway.dart';
 import 'supabase_mappers.dart';
 
@@ -9,12 +12,27 @@ import 'supabase_mappers.dart';
 /// notifications from the `notifications` table stream (RLS scopes rows to
 /// the signed-in user).
 class SupabaseBootstrapRepository implements BootstrapRepository {
-  SupabaseBootstrapRepository(this._gateway);
+  SupabaseBootstrapRepository(this._gateway, {this.timeout = defaultTimeout});
+
+  /// How long a cold start waits for the whole bootstrap before failing with
+  /// ERR_NETWORK, the offline path. No request below this has a deadline, so
+  /// a backend that takes the connection and never answers held the splash
+  /// indefinitely (2026-11-29/30).
+  static const Duration defaultTimeout = Duration(seconds: 20);
 
   final SupabaseGateway _gateway;
+  final Duration timeout;
 
   @override
   Future<AppBootstrap> getBootstrap({String? countryCode}) async {
+    try {
+      return await _load(countryCode).timeout(timeout);
+    } on TimeoutException catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  Future<AppBootstrap> _load(String? countryCode) async {
     var payload = await _fetch(countryCode);
     var packMap = payload['country_pack'] as Map<String, dynamic>?;
     if (packMap == null) {

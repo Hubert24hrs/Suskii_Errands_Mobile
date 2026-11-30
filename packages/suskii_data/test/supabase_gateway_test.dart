@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:supabase/supabase.dart';
@@ -64,6 +65,10 @@ void main() {
       );
       expect(
         mapSupabaseError(const SocketException('no route')).code,
+        ErrorCodes.network,
+      );
+      expect(
+        mapSupabaseError(TimeoutException('no answer')).code,
         ErrorCodes.network,
       );
     });
