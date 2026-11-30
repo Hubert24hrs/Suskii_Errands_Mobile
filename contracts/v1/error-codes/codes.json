@@ -1682,35 +1682,35 @@
     },
     {
       "code": "ERR_MEET_STATUS_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No status with that id is visible to the caller, or the caller is not its poster.",
+      "description": "No status with that id is visible to the caller: not in its audience (a live match, or an admirer when the poster chose `matches_and_admirers`), no longer live, past its time, or hidden by a block or a hold either way; or, for meet_status_viewers and meet_delete_status, the caller is not its poster. The same answer for every reason (no oracle). From M1-PR7: meet_view_status, meet_status_viewers, meet_delete_status.",
       "client_action": "Close the status viewer and refresh the ring."
     },
     {
       "code": "ERR_MEET_STATUS_LIMIT",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Too many statuses today (remote_config meet.status.max_per_day).",
+      "description": "Too many statuses today (remote_config meet.status.max_per_day, 3), counted in the caller's local day on meet_daily_counters: deleting one does not give it back. From M1-PR7: meet_post_status.",
       "client_action": "Show the limit and when it resets."
     },
     {
       "code": "ERR_MEET_VERIFICATION_REQUIRED",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The action needs a photo-verified profile, for example a photo status.",
+      "description": "The action needs a photo-verified profile. From M1-PR7: a photo status (meet_post_status with kind 'photo', D13; meet.status.photo_requires_verified can add the requirement and never remove it). Photo verification itself is M1-PR9; until then a verified profile posting a photo status gets ERR_FEATURE_UNAVAILABLE, because photo statuses ship with their review pipeline.",
       "client_action": "Offer photo verification."
     },
     {
@@ -1726,35 +1726,35 @@
     },
     {
       "code": "ERR_MEET_CARD_REQUIRED",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The action needs a higher card tier than the caller holds (remote_config meet.status.post_min_card, game and privacy perks).",
+      "description": "The action needs a higher card tier than the caller holds. M1 has no card ladder (everybody is a member), so in M1 it is raised only when an operator sets remote_config meet.status.post_min_card above 'member' (OD-48: 'silver' once meet.vip is on), or a game's min_card or min_level above a member's. From M1-PR7: meet_post_status, meet_start_game; M2 adds the privacy perks.",
       "client_action": "Explain what unlocks it."
     },
     {
       "code": "ERR_MEET_ROUND_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No game round with that id belongs to a conversation the caller is in.",
+      "description": "No game round with that id belongs to a conversation the caller is in and can still read (a block, an unmatch or a hold hides it), or the round belongs to an earlier match of a conversation since reopened. The same answer for every reason. From M1-PR7: meet_get_round, meet_answer_game.",
       "client_action": "Refresh the conversation."
     },
     {
       "code": "ERR_MEET_ROUND_CLOSED",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The game round has been revealed or has expired.",
+      "description": "The round takes no answer: already revealed, expired (also past its expires_at before the sweep reaches it), its conversation closed or the other member unreachable, or the caller has already answered it (an answer cannot be changed). From M1-PR7: meet_answer_game.",
       "client_action": "Show the round's final state from meet_get_round."
     },
     {

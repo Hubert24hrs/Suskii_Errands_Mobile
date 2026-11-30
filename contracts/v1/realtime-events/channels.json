@@ -12,6 +12,7 @@
     ],
     "meet:{id}": [
       "meet.closed",
+      "meet.game",
       "meet.message",
       "meet.reaction",
       "meet.read"
