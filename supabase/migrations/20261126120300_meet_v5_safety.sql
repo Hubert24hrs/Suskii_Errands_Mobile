@@ -334,25 +334,25 @@ BEGIN
   -- counted word never makes its neighbour count.
   v_n := cardinality(v_k2);
   v_k3 := v_k2;
-  FOR i IN 1..v_n LOOP
-    IF v_k2[i] = 'a' THEN
-      v_left := i > 1 AND v_k2[i - 1] = 'd';
-      v_right := i < v_n AND v_k2[i + 1] = 'd';
-      v_k3[i] := CASE WHEN (v_left AND v_right)
-                        OR (v_left AND i > 2 AND v_k2[i - 2] = 'd')
-                        OR (v_right AND i < v_n - 1 AND v_k2[i + 2] = 'd')
+  FOR j IN 1..v_n LOOP
+    IF v_k2[j] = 'a' THEN
+      v_left := j > 1 AND v_k2[j - 1] = 'd';
+      v_right := j < v_n AND v_k2[j + 1] = 'd';
+      v_k3[j] := CASE WHEN (v_left AND v_right)
+                        OR (v_left AND j > 2 AND v_k2[j - 2] = 'd')
+                        OR (v_right AND j < v_n - 1 AND v_k2[j + 2] = 'd')
                       THEN 'd' ELSE 'w' END;
     END IF;
   END LOOP;
 
-  FOR i IN 1..v_n LOOP
-    IF v_k3[i] IN ('d', 's') THEN
+  FOR j IN 1..v_n LOOP
+    IF v_k3[j] IN ('d', 's') THEN
       IF v_cur IS NULL THEN
         v_cur := ''; v_shaped := false;
         v_gwords := v_gwords || v_words_since;
       END IF;
-      v_cur := v_cur || v_v2[i];
-      v_shaped := v_shaped OR v_k3[i] = 's';
+      v_cur := v_cur || v_v2[j];
+      v_shaped := v_shaped OR v_k3[j] = 's';
       v_ends_in_digit := true;
     ELSE
       IF v_cur IS NOT NULL THEN
@@ -369,10 +369,10 @@ BEGIN
 
   longest := 0; longest_digits := ''; trailing_digits := NULL;
   v_n := cardinality(v_gdig);
-  FOR i IN 1..v_n LOOP
-    v_joined := v_gdig[i];
-    IF i < v_n AND v_gwords[i + 1] = 1 AND NOT v_gshaped[i] AND NOT v_gshaped[i + 1] THEN
-      v_joined := v_joined || v_gdig[i + 1];
+  FOR j IN 1..v_n LOOP
+    v_joined := v_gdig[j];
+    IF j < v_n AND v_gwords[j + 1] = 1 AND NOT v_gshaped[j] AND NOT v_gshaped[j + 1] THEN
+      v_joined := v_joined || v_gdig[j + 1];
     END IF;
     IF length(v_joined) > longest THEN
       longest := length(v_joined); longest_digits := v_joined;
