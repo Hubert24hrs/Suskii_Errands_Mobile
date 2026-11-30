@@ -138,7 +138,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20260918120600_chat_and_realtime.sql"
+      "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
       "name": "may_read_request_media",

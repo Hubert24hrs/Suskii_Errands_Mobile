@@ -1556,7 +1556,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. M1-PR6 adds messages and new conversations.",
+      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. From M1-PR6 a `messages` (or `all`) restriction refuses meet_send_message, and a `new_conversations` one refuses a first message in a conversation; the restriction is checked before the contact filter runs, so the refusal records nothing. The third contact-filter strike itself is answered as `{status: 'blocked', restricted_until}`, never raised.",
       "client_action": "Disable the action and show when it reopens (meet_get_state restrictions)."
     },
     {
@@ -1567,7 +1567,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": true,
-      "description": "Too many of one action in a short window: messages per minute, reports per day, or moving the Meet area more often than every 6 hours.",
+      "description": "Too many of one action in a short window: messages per minute (meet.limits.messages_per_minute, from M1-PR6; a message the filter blocks counts too), reports per day, or moving the Meet area more often than every 6 hours.",
       "client_action": "Ask the person to wait and try again later."
     },
     {
@@ -1578,7 +1578,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations and game rounds with M1-PR6 and M1-PR7. It resets at the caller's local midnight. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
+      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations (a first message in a conversation, meet.limits.new_conversations_per_day) from M1-PR6; game rounds with M1-PR7. It resets at the caller's local midnight. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
       "client_action": "Show the limit and when it resets."
     },
     {
@@ -1660,24 +1660,24 @@
     },
     {
       "code": "ERR_MEET_CONVERSATION_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No Meet conversation with that id includes the caller.",
+      "description": "No Meet conversation with that id includes the caller, or the other member is hidden from the caller now (a block either way, an unmatch, a hold, a suspension, lost Meet access). The same answer for every reason (no oracle). From M1-PR6: meet_messages, meet_mark_read, meet_react_to_message and meet_send_message.",
       "client_action": "Go back to the chat list and refresh it."
     },
     {
       "code": "ERR_MEET_CONVERSATION_CLOSED",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The conversation is closed: the match expired, somebody unmatched or blocked, or a moderation decision closed it. The reason is not given.",
+      "description": "The conversation is closed: the match expired (also before the five-minute sweep reaches it), somebody unmatched or blocked, or a moderation decision closed it; or the other member can no longer be reached. The reason is not given. From M1-PR6: meet_send_message and meet_react_to_message.",
       "client_action": "Show the conversation as closed and disable the composer."
     },
     {

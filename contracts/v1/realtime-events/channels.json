@@ -10,6 +10,12 @@
       "job.status",
       "sos.raised"
     ],
+    "meet:{id}": [
+      "meet.closed",
+      "meet.message",
+      "meet.reaction",
+      "meet.read"
+    ],
     "ops:sos": [
       "sos.escalated",
       "sos.raised",
