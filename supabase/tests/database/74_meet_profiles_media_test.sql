@@ -162,7 +162,7 @@ RESET ROLE;
 -- Structure: functions are the only door.
 -- ---------------------------------------------------------------------------
 SELECT is(
-  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY t || ':' || r || ':' || p), '{}')
    FROM unnest(ARRAY['meet_interest_keys', 'meet_prompt_keys', 'meet_eligibility',
                      'meet_age_refusal_devices', 'meet_profiles', 'meet_discovery_prefs',
                      'meet_photos', 'meet_prompts']) t,

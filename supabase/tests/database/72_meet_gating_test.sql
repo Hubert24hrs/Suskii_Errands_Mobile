@@ -198,13 +198,13 @@ SELECT set_eq(
     'admin_meet_set_tester'],
   'every M1 client and admin RPC in design 4.2 and 4.3 exists, and no other');
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND (p.proname LIKE 'meet\_%' OR p.proname LIKE 'admin\_meet\_%')
      AND has_function_privilege('anon', p.oid, 'EXECUTE')),
   '{}'::text[], 'anon can execute none of them');
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND (p.proname LIKE 'meet\_%' OR p.proname LIKE 'admin\_meet\_%')
      AND NOT (has_function_privilege('authenticated', p.oid, 'EXECUTE')
@@ -214,7 +214,7 @@ SELECT is(
 -- Two storage-policy helpers (20261126120200) are the exception: a policy runs as the requester,
 -- and each is a definer that answers only for auth.uid().
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'private' AND p.proname LIKE 'meet\_%'
      AND (has_function_privilege('authenticated', p.oid, 'EXECUTE')

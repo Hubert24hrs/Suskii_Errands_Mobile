@@ -86,8 +86,9 @@ $$;
 
 CREATE OR REPLACE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true)
 RETURNS void LANGUAGE sql AS $$
+  -- The hosted function adds an `id` to every payload it stores; tests must allow for it.
   INSERT INTO realtime.messages (payload, event, topic, private, extension)
-  VALUES (payload, event, topic, private, 'broadcast');
+  VALUES (payload || jsonb_build_object('id', gen_random_uuid()), event, topic, private, 'broadcast');
 $$;
 GRANT EXECUTE ON FUNCTION realtime.topic() TO authenticated;
 

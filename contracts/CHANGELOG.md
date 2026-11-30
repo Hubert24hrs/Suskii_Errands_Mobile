@@ -305,8 +305,9 @@ and 1.4.0 calls nothing here.
     or digits; `kind` is `text` or `emoji` (`ERR_INVALID_ARGUMENT` otherwise). The first message in a
     conversation engages the match (its timer is history; `meet_matches().engaged` turns true).
     Other refusals, all raised before anything is recorded: `ERR_MEET_CONVERSATION_NOT_FOUND` (not a
-    member), `ERR_MEET_CONVERSATION_CLOSED` (closed, a waiting match past `expires_at`, or the other
-    member no longer reachable; no reason), `ERR_MEET_RATE_LIMITED`
+    member), `ERR_MEET_CONVERSATION_CLOSED` (closed, a waiting match past `expires_at`, or the two
+    no longer reachable in either direction, a hold on the sender included; no reason),
+    `ERR_MEET_RATE_LIMITED`
     (`meet.limits.messages_per_minute`, refused sends included) and `ERR_MEET_DAILY_LIMIT`
     (`meet.limits.new_conversations_per_day`: a first message in a conversation). Digits split across
     a sender's messages are joined for `meet.contact_filter.tail_window_minutes`.
@@ -320,10 +321,13 @@ and 1.4.0 calls nothing here.
     peer_last_read_id}`. A removed message keeps its place with `removed: true` and no body.
     `peer_last_read_id` is null unless the other member has read receipts on. A closed conversation
     stays readable until its purge (`meet.retention.closed_conversation_days`), unless the other
-    member is hidden (a block or an unmatch makes it `ERR_MEET_CONVERSATION_NOT_FOUND`). Message ids
-    are bigints: keep them opaque.
+    member is hidden (a block or an unmatch makes it `ERR_MEET_CONVERSATION_NOT_FOUND`). When the
+    other member deletes their Meet profile the conversation closes (`meet.closed`) and stays
+    readable, and its messages reportable, to the one left until the purge. Message ids are
+    bigints: keep them opaque.
   - **`meet_mark_read(conversation_id, last_message_id)`** only ever moves forward and never past the
-    conversation's last message; no key. **`meet_react_to_message(key, conversation_id,
+    conversation's last message; no key. It answers `ERR_MEET_CONVERSATION_NOT_FOUND` wherever
+    `meet_messages` does. **`meet_react_to_message(key, conversation_id,
     message_id, emoji)`**: one of six free emoji (`U+2764 U+FE0F`, `U+1F602`, `U+1F525`, `U+1F62E`,
     `U+1F622`, `U+1F44D`), one per person per message; NULL removes it.
   - **`meet_get_state().unread.chats`** counts conversations with unread messages.
@@ -332,7 +336,10 @@ and 1.4.0 calls nothing here.
     shares receipts), `meet.reaction` `{message_id}` and `meet.closed` `{}`; refetch through the
     RPCs on each. Clients may send `meet.typing` `{profile_id}`
     (`realtime-events/client-events.json`). Only the two members may join, while the conversation
-    is open and `meet.chat` is on for them.
+    is open, `meet.chat` is on for them and they can still reach each other. **Render nothing from a
+    payload**: the server's carry ids only, but a member can broadcast on the topic with any payload,
+    so treat every event as "refetch" (and `meet.typing` as "the other member is typing", whatever
+    `profile_id` it names).
   - **Notifications**: `meet_message` (`notification.meet.message.title` / `.body`, params
     `{conversation_id}`, deep link `/meet/chats/<conversation_id>`), at most one per conversation
     in ten minutes, never while the recipient has muted the conversation, and subject to their push

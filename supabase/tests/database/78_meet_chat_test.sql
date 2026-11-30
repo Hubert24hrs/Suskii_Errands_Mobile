@@ -11,7 +11,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(176);
+SELECT plan(192);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7811111-1111-4111-8111-787878787878', '2348000007801'),   -- A: Ada
@@ -140,7 +140,7 @@ INSERT INTO ids VALUES
 -- Structure.
 -- ---------------------------------------------------------------------------
 SELECT is(
-  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(t || ':' || r || ':' || p ORDER BY t || ':' || r || ':' || p), '{}')
    FROM unnest(ARRAY['meet_conversations', 'meet_conversation_members', 'meet_messages',
                      'meet_message_reactions']) t,
         unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
@@ -160,7 +160,7 @@ SELECT ok(
   (SELECT h.months_ahead FROM private.partition_health() h WHERE h.parent = 'public.meet_messages') >= 2,
   'and partition_health sees them, months ahead');
 SELECT is(
-  (SELECT coalesce(array_agg(c.relname || ':' || r ORDER BY 1), '{}')
+  (SELECT coalesce(array_agg(c.relname || ':' || r ORDER BY c.relname || ':' || r), '{}')
    FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid,
         unnest(ARRAY['anon', 'authenticated', 'service_role']) r
    WHERE i.inhparent = 'public.meet_messages'::regclass
@@ -174,12 +174,12 @@ SELECT is(
                      WHERE a.attname = 'created_at')), 0,
   'every unique key on the partitioned messages carries the partition key');
 SELECT is(
-  (SELECT coalesce(array_agg(a.attname::text ORDER BY 1), '{}') FROM pg_attribute a
+  (SELECT coalesce(array_agg(a.attname::text ORDER BY a.attname::text), '{}') FROM pg_attribute a
    WHERE a.attrelid = 'public.meet_messages'::regclass AND a.attnum > 0 AND NOT a.attisdropped
      AND a.attname ~ '(path|media|url|attachment|image|audio)'),
   '{}'::text[], 'no media in Meet chat (D4): no column could hold a file');
 SELECT is(
-  (SELECT coalesce(array_agg(p.proname::text ORDER BY 1), '{}') FROM pg_proc p
+  (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname::text), '{}') FROM pg_proc p
    JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.prosrc ~ 'meet_not_built'
      AND p.proname IN ('meet_conversations', 'meet_messages', 'meet_send_message',
@@ -274,7 +274,7 @@ SELECT is((SELECT array_agg(m.event || ' ' || (m.payload ->> 'message_id') ORDER
           ARRAY['meet.message ' || pg_temp.mid('a1'), 'meet.message ' || pg_temp.mid('a2')],
   'each delivered message is broadcast on the conversation''s topic');
 SELECT is((SELECT array_agg(DISTINCT k ORDER BY k) FROM realtime.messages m,
-                LATERAL jsonb_object_keys(m.payload) k
+                LATERAL jsonb_object_keys(m.payload - 'id') k
            WHERE m.topic = 'meet:' || pg_temp.id('ab')),
           ARRAY['conversation_id', 'message_id'], 'and the broadcast carries ids only, never the text');
 
@@ -421,6 +421,9 @@ SELECT is((SELECT c.labels -> 0 ->> 'review' || ' ' || (c.labels -> 0 ->> 'categ
            FROM public.moderation_cases c
            WHERE c.subject_kind = 'meet_message' AND c.subject_id = pg_temp.mid('held')::text),
           'hold sexual ' || pg_temp.uid('j'), 'and a case is opened for a moderator, priority by category');
+SELECT is((SELECT c.labels -> 0 -> 'snapshot' ->> 'text' FROM public.moderation_cases c
+           WHERE c.subject_kind = 'meet_message' AND c.subject_id = pg_temp.mid('held')::text),
+          'velvetfox tonight?', 'the case keeps its own copy of the held text');
 
 -- ---------------------------------------------------------------------------
 -- Split digits, through the real pipeline: every sequence in
@@ -610,7 +613,7 @@ SELECT throws_ok(format($$SELECT public.meet_send_message('key-78-unmatch-r-0000
 RESET ROLE;
 SELECT ok((SELECT count(*) FROM realtime.messages m
            WHERE m.topic IN ('meet:' || pg_temp.id('ad'), 'meet:' || pg_temp.id('rt'), 'meet:' || pg_temp.id('ae'))
-             AND m.event = 'meet.closed' AND m.payload = '{}'::jsonb) = 3,
+             AND m.event = 'meet.closed' AND (m.payload - 'id') = '{}'::jsonb) = 3,
   'each closing is broadcast as an empty meet.closed: no reason reaches the other member');
 
 -- ---------------------------------------------------------------------------
@@ -778,6 +781,36 @@ SELECT is((SELECT count(*)::int FROM public.notifications n
   'and its author is never told a message of theirs was held');
 
 -- ---------------------------------------------------------------------------
+-- A hold on the sender, not only on the recipient: reachability is checked both ways (OD-49).
+-- ---------------------------------------------------------------------------
+INSERT INTO ids VALUES ('ce', pg_temp.pair('c', 'e'));
+INSERT INTO mids SELECT 'e1', (pg_temp.send('e', 'ce', 'key-78-held-e-0000001', 'Hi Chidi') ->> 'message_id')::bigint;
+UPDATE public.meet_profiles SET hold_reason = 'underage_report', hold_at = now() WHERE id = pg_temp.id('c');
+SELECT throws_ok(format($$SELECT pg_temp.send('c', 'ce', 'key-78-held-c-0000001', 'Hi Ese')$$),
+  'P0001', 'ERR_MEET_CONVERSATION_CLOSED', 'a sender on a discovery hold cannot write to a match');
+SELECT is((SELECT count(*)::int FROM public.notifications n
+           WHERE n.user_id = pg_temp.uid('e')::uuid AND n.kind = 'meet_message'
+             AND n.params ->> 'conversation_id' = pg_temp.id('ce')::text), 0,
+  'so the match is never pushed a message from a conversation they cannot open');
+SELECT pg_temp.act(pg_temp.uid('c'));
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format($$SELECT public.meet_react_to_message('key-78-held-c-0000002', %L, %s, %L)$$,
+                        pg_temp.id('ce'), pg_temp.mid('e1'), U&'\+01F44D'),
+  'P0001', 'ERR_MEET_CONVERSATION_CLOSED', 'nor react');
+SELECT ok(NOT (SELECT private.may_join_topic('meet:' || pg_temp.id('ce'))), 'nor join the topic');
+RESET ROLE;
+SELECT pg_temp.act(pg_temp.uid('e'));
+SET LOCAL ROLE authenticated;
+SELECT ok(NOT (SELECT private.may_join_topic('meet:' || pg_temp.id('ce'))),
+  'and the other member is off the topic too');
+SELECT throws_ok(format($$SELECT public.meet_mark_read(%L, %s)$$, pg_temp.id('ce'), pg_temp.mid('e1')),
+  'P0001', 'ERR_MEET_CONVERSATION_NOT_FOUND', 'mark_read answers as meet_messages does for a hidden member');
+RESET ROLE;
+UPDATE public.meet_profiles SET hold_reason = NULL, hold_at = NULL WHERE id = pg_temp.id('c');
+SELECT is(pg_temp.send('c', 'ce', 'key-78-held-c-0000003', 'Hi Ese') ->> 'status', 'sent',
+  'once the hold comes off, the conversation works again');
+
+-- ---------------------------------------------------------------------------
 -- Retention and a rematch.
 -- ---------------------------------------------------------------------------
 UPDATE public.meet_conversations SET purge_after = now() - interval '1 second' WHERE id = pg_temp.id('ad');
@@ -793,19 +826,49 @@ SELECT is((SELECT c.status || ' ' || coalesce(c.closed_reason, 'none') FROM publ
           'open none', 'open again, with no reason left on it');
 
 
--- Deleting a Meet profile takes its conversations with it, for both members (M1-PR8 adds the
--- export and the evidence rules; the cascade is this PR's).
+-- Deleting a Meet profile closes its conversations as `erased` for both members; it does not take
+-- them with it. The member left behind can still read and report what they were sent until the
+-- purge (M1-PR8 adds the export and the evidence rules).
 INSERT INTO public.meet_message_reactions (conversation_id, message_id, message_created_at, profile_id, emoji)
 SELECT m.conversation_id, m.id, m.created_at, pg_temp.id('a'), U&'\+01F44D'
 FROM public.meet_messages m WHERE m.conversation_id = pg_temp.id('ab') AND m.removed_at IS NULL
 ORDER BY m.id DESC LIMIT 1;
+INSERT INTO mids SELECT 'b1', (pg_temp.send('b', 'ab', 'key-78-erase-b-0000001', 'You will be sorry') ->> 'message_id')::bigint;
 SELECT lives_ok(format($$SELECT private.meet_erase_profile(%L)$$, pg_temp.uid('b')),
   'B deletes their Meet profile');
-SELECT is((SELECT count(*)::int FROM public.meet_conversations c WHERE c.id = pg_temp.id('ab')), 0,
-  'the conversation goes for A too');
-SELECT is((SELECT count(*)::int FROM public.meet_messages m WHERE m.conversation_id = pg_temp.id('ab'))
+SELECT is((SELECT c.status || ' ' || c.closed_reason FROM public.meet_conversations c WHERE c.id = pg_temp.id('ab')),
+          'closed erased', 'the conversation is closed as erased, not deleted');
+SELECT ok((SELECT count(*) FROM realtime.messages m
+           WHERE m.topic = 'meet:' || pg_temp.id('ab') AND m.event = 'meet.closed') = 1,
+  'and A is told on the channel');
+SELECT pg_temp.act(pg_temp.uid('a'));
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT m.body FROM public.meet_messages(pg_temp.id('ab')) m WHERE m.id = pg_temp.mid('b1')),
+          'You will be sorry', 'A can still read what B sent');
+SELECT lives_ok(format($$SELECT public.meet_mark_read(%L, %s)$$, pg_temp.id('ab'), pg_temp.mid('b1')),
+  'and mark it read');
+SELECT throws_ok(format($$SELECT public.meet_send_message('key-78-erase-a-0000001', %L, 'Hello?')$$, pg_temp.id('ab')),
+  'P0001', 'ERR_MEET_CONVERSATION_CLOSED', 'but not write into it');
+INSERT INTO ids SELECT 'erased_report', (public.meet_report('key-78-erase-a-0000002', 'meet_message',
+  pg_temp.mid('b1')::text, 'threat_or_violence', NULL, false) ->> 'report_id')::uuid;
+RESET ROLE;
+SELECT is((SELECT r.subject_user_id::text || ' ' || r.subject_profile_id::text FROM public.meet_reports r
+           WHERE r.id = pg_temp.id('erased_report')),
+          'b7822222-2222-4222-8222-787878787878 ' || pg_temp.id('b'),
+  'and report it: the subject is B''s account, though B''s profile is gone');
+UPDATE public.meet_conversations SET purge_after = now() - interval '1 second' WHERE id = pg_temp.id('ab');
+SELECT ok((private.meet_daily_maintenance() ->> 'messages')::int >= 1, 'the purge comes later');
+SELECT is((SELECT count(*)::int FROM public.meet_conversations c WHERE c.id = pg_temp.id('ab'))
+          + (SELECT count(*)::int FROM public.meet_conversation_members cm WHERE cm.conversation_id = pg_temp.id('ab'))
+          + (SELECT count(*)::int FROM public.meet_messages m WHERE m.conversation_id = pg_temp.id('ab'))
           + (SELECT count(*)::int FROM public.meet_message_reactions r WHERE r.conversation_id = pg_temp.id('ab')), 0,
-  'with every message and reaction in it');
+  'and then the conversation goes, members, messages and reactions with it');
+SELECT is(private.meet_case_content('meet_message', pg_temp.mid('b1')::text) ->> 'text', 'You will be sorry',
+  'the reported message''s case still shows its text, from the report''s evidence');
+DELETE FROM public.meet_messages m WHERE m.id = pg_temp.mid('held');
+SELECT is(private.meet_case_content('meet_message', pg_temp.mid('held')::text)
+            ->> 'text' || ' ' || (private.meet_case_content('meet_message', pg_temp.mid('held')::text) ->> 'purged'),
+          'velvetfox tonight? true', 'and a held message''s case answers from its own copy once the message is gone');
 
 SELECT * FROM finish();
 ROLLBACK;
