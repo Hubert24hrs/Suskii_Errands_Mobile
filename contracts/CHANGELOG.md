@@ -464,7 +464,8 @@ and 1.4.0 calls nothing here.
   - **`meet_submit_verification(key, verification_id, selfie_path)`** returns
     `{verification_id, status: 'submitted'}`. Call `record_consent('biometric', true, ...)` first
     (the VerifyPage's consent step): without it `ERR_CONSENT_REQUIRED`. A lapsed or foreign
-    attempt is `ERR_MEET_VERIFICATION_NOT_FOUND` (now `implemented`); no file is
+    attempt, or a second attempt while one is already in review, is
+    `ERR_MEET_VERIFICATION_NOT_FOUND` (now `implemented`); no file is
     `ERR_UPLOAD_NOT_FOUND`. Every refusal writes nothing.
   - The person hears the outcome as a `meet_account` notification, title
     `notification.meet.verification.title`, body `notification.meet.verification.approved` or
@@ -483,7 +484,9 @@ and 1.4.0 calls nothing here.
     `not_clear`, `no_face`, `underage_appearance`, `other` to reject, needs a fresh TOTP code,
     refuses the caller's own attempt (`ERR_PERMISSION_DENIED`) and a decided one
     (`ERR_ILLEGAL_TRANSITION`), and returns `{verification_id, status}`. `underage_appearance`
-    holds the profile from discovery and opens a priority-1 child-safety report.
+    holds the profile from discovery and opens a priority-1 child-safety report. A rejection as
+    `not_same_person` or `underage_appearance` also withdraws a tick the profile already had (its
+    card stops showing `verified`); the other four reasons leave it.
   - **Photo statuses** (D13, OD-41): `meet_post_status(key, 'photo', caption or NULL, NULL,
     inbox_path, thumb_inbox_path, audience)` from a photo-verified profile, with both files
     uploaded to `meet-inbox/<auth uid>/<uuid>.<jpg|png|webp>` as for a profile photo, returns

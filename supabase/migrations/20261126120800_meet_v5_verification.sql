@@ -21,7 +21,8 @@
 --                 officer may also read the profile's photos in `meet-media` while an attempt of
 --                 that profile waits (`meet_media_visible_to`), which is what the comparison needs
 --                 and nothing more. Approval sets `meet_profiles.photo_verified_at`: the blue tick
---                 every card already draws, and the key to photo statuses. A rejection for
+--                 every card already draws, and the key to photo statuses; a later rejection as
+--                 `not_same_person` or `underage_appearance` withdraws it. A rejection for
 --                 `underage_appearance` puts the profile on a discovery hold with a priority-1
 --                 child-safety review, as a photo rejected for the same reason does.
 --   Purge         `private.meet_purge_verifications` (cron `meet-verify-purge`, daily): an issued
@@ -74,6 +75,9 @@ CREATE TABLE public.meet_verifications (
   decided_at      timestamptz,
   purge_after     timestamptz,
   purged_at       timestamptz,
+  -- Set by an account erasure that an open under-18 or child-safety report held back: once the
+  -- purge has erased the selfie, the row itself goes, which is what the erasure would have done.
+  delete_on_purge boolean NOT NULL DEFAULT false,
   created_at      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT meet_verifications_path
     CHECK (selfie_path IS NULL OR selfie_path = user_id::text || '/' || id::text || '.jpg'),
@@ -97,6 +101,12 @@ CREATE INDEX meet_verifications_selfie ON public.meet_verifications (selfie_path
 ALTER TABLE public.meet_verifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meet_verifications FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.meet_verifications FROM PUBLIC, anon, authenticated, service_role;
+
+-- A photo status's held caption (M1-PR9 review): the labels its screen gave at posting, kept until
+-- the worker has stored the photo, when one case carries both reviews (`meet_media_ingested`). A
+-- case opened at posting could be decided before there was a photo to look at.
+ALTER TABLE public.meet_statuses ADD COLUMN caption_labels jsonb
+  CHECK (caption_labels IS NULL OR jsonb_typeof(caption_labels) = 'array');
 
 -- ---------------------------------------------------------------------------
 -- Helpers.
@@ -147,7 +157,8 @@ $$;
 -- A pose to copy in the selfie, valid ten minutes. A person with an attempt already waiting for a
 -- person gets that one back (`status: 'submitted'`, no new pose), so the app can say "in review";
 -- otherwise any earlier unanswered pose lapses. Five poses a day (`ERR_MEET_RATE_LIMITED`). A
--- verified person may verify again (after changing their photos, say); the tick stays meanwhile.
+-- verified person may verify again (after changing their photos, say); the tick stays meanwhile,
+-- and goes if a person rejects the new attempt as not the same person or as appearing under 18.
 CREATE OR REPLACE FUNCTION public.meet_verification_pose(p_idempotency_key text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -206,8 +217,8 @@ END $$;
 
 -- Submits the selfie the app uploaded to `meet-verify/<uid>/<verification_id>.jpg`. Every refusal
 -- raises before anything is written: no biometric consent (`ERR_CONSENT_REQUIRED`), not the
--- caller's issued attempt or its pose expired (`ERR_MEET_VERIFICATION_NOT_FOUND`), no file
--- (`ERR_UPLOAD_NOT_FOUND`).
+-- caller's issued attempt, its pose expired or another attempt already in review
+-- (`ERR_MEET_VERIFICATION_NOT_FOUND`), no file (`ERR_UPLOAD_NOT_FOUND`).
 CREATE OR REPLACE FUNCTION public.meet_submit_verification(
   p_idempotency_key text, p_verification_id uuid, p_selfie_path text)
 RETURNS jsonb
@@ -242,10 +253,16 @@ BEGIN
     RAISE EXCEPTION 'ERR_CONSENT_REQUIRED' USING ERRCODE = 'P0001';
   END IF;
 
+  -- The lock `meet_verification_pose` takes, in the same order (profile, then attempt): a pose
+  -- issued while this submission was in flight cannot be submitted alongside it, so one person has
+  -- at most one attempt in front of a person (M1-PR9 review).
+  PERFORM 1 FROM public.meet_profiles mp WHERE mp.user_id = v_uid FOR UPDATE;
   SELECT * INTO v_row FROM public.meet_verifications v
   WHERE v.id = p_verification_id AND v.user_id = v_uid
   FOR UPDATE;
-  IF v_row.id IS NULL OR v_row.status <> 'issued' OR v_row.pose_expires_at <= now() THEN
+  IF v_row.id IS NULL OR v_row.status <> 'issued' OR v_row.pose_expires_at <= now()
+     OR EXISTS (SELECT 1 FROM public.meet_verifications o
+                WHERE o.user_id = v_uid AND o.status = 'submitted') THEN
     RAISE EXCEPTION 'ERR_MEET_VERIFICATION_NOT_FOUND' USING ERRCODE = 'P0001';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM storage.objects o
@@ -313,7 +330,10 @@ END $$;
 
 -- A person's decision on a waiting attempt. Approval gives the profile its tick; a rejection says
 -- why (`pose_mismatch`, `not_same_person`, `not_clear`, `no_face`, `underage_appearance`,
--- `other`) and leaves an earlier tick alone. `underage_appearance` holds the profile from
+-- `other`). An earlier tick survives a rejection for the picture (`pose_mismatch`, `not_clear`,
+-- `no_face`, `other`) and is withdrawn by one about the person (`not_same_person`,
+-- `underage_appearance`): the tick says the face in the photos is the account's, and a person
+-- has just said otherwise (M1-PR9 review). `underage_appearance` holds the profile from
 -- discovery and opens a priority-1 child-safety review, as for a photo (§8.3). The person is told
 -- the outcome by key, never the reason. Not one's own attempt. The selfie is erased
 -- `verification_selfie_days` later (`meet_purge_verifications`).
@@ -379,7 +399,11 @@ BEGIN
 
   IF p_approve THEN
     UPDATE public.meet_profiles mp SET photo_verified_at = now() WHERE mp.id = v_profile.id;
-  ELSIF p_reason_code = 'underage_appearance' THEN
+  ELSIF p_reason_code IN ('not_same_person', 'underage_appearance') THEN
+    UPDATE public.meet_profiles mp SET photo_verified_at = NULL
+    WHERE mp.id = v_profile.id AND mp.photo_verified_at IS NOT NULL;
+  END IF;
+  IF p_reason_code = 'underage_appearance' THEN
     UPDATE public.meet_profiles mp
     SET hold_reason = coalesce(mp.hold_reason, 'underage_report'),
         hold_at = coalesce(mp.hold_at, now())
@@ -475,7 +499,7 @@ BEGIN
   -- Decided and past its days, or waiting for a profile that is gone; never while an open
   -- under-18 or child-safety report holds the person.
   FOR v_due IN
-    SELECT v.id, v.selfie_path
+    SELECT v.id, v.selfie_path, v.delete_on_purge
     FROM public.meet_verifications v
     WHERE v.selfie_path IS NOT NULL
       AND (v.purge_after <= now()
@@ -488,10 +512,15 @@ BEGIN
     FOR UPDATE SKIP LOCKED
   LOOP
     PERFORM private.meet_erase_selfie(v_due.selfie_path);
-    UPDATE public.meet_verifications v
-    SET selfie_path = NULL, purged_at = now(),
-        status = CASE WHEN v.status = 'submitted' THEN 'expired' ELSE v.status END
-    WHERE v.id = v_due.id;
+    -- An erased account's attempt, held back by a report that has now closed, goes whole.
+    IF v_due.delete_on_purge THEN
+      DELETE FROM public.meet_verifications v WHERE v.id = v_due.id;
+    ELSE
+      UPDATE public.meet_verifications v
+      SET selfie_path = NULL, purged_at = now(),
+          status = CASE WHEN v.status = 'submitted' THEN 'expired' ELSE v.status END
+      WHERE v.id = v_due.id;
+    END IF;
     v_purged := v_purged + 1;
   END LOOP;
 
@@ -683,15 +712,23 @@ BEGIN
     END IF;
     UPDATE public.meet_statuses s
     SET state = 'pending_review', media_path = p_media_path, thumb_path = p_thumb_path,
-        inbox_path = NULL, thumb_inbox_path = NULL
+        inbox_path = NULL, thumb_inbox_path = NULL, caption_labels = NULL
     WHERE s.id = p_id;
     SELECT mp.user_id INTO v_owner FROM public.meet_profiles mp WHERE mp.id = v_status.profile_id;
+    -- One case for the photo and a held caption together (M1-PR9 review): the caption's labels
+    -- were kept at posting, so its priority (a child-safety caption's 1) travels with the photo.
     IF NOT EXISTS (SELECT 1 FROM public.moderation_cases c
                    WHERE c.subject_kind = 'meet_status' AND c.subject_id = p_id::text
                      AND c.status = 'open') THEN
       PERFORM private.open_moderation_case('meet_status', p_id::text, v_owner,
-        jsonb_build_object('action', 'hold', 'labels', jsonb_build_array(jsonb_build_object(
-          'review', 'photo'))));
+        jsonb_build_object('action', 'hold', 'labels',
+          jsonb_build_array(jsonb_build_object('review', 'photo'))
+          || coalesce(v_status.caption_labels, '[]'::jsonb)));
+    ELSE
+      UPDATE public.moderation_cases c
+      SET labels = c.labels || jsonb_build_array(jsonb_build_object('review', 'photo'))
+      WHERE c.subject_kind = 'meet_status' AND c.subject_id = p_id::text AND c.status = 'open'
+        AND NOT c.labels @> '[{"review": "photo"}]';
     END IF;
     RETURN jsonb_build_object('accepted', true);
   END IF;
@@ -952,9 +989,11 @@ BEGIN
   v_ttl := least(greatest(coalesce(private.remote_config_int('meet.status.ttl_hours'), 24), 1), 48);
 
   INSERT INTO public.meet_statuses (profile_id, kind, body, background_key, inbox_path,
-                                    thumb_inbox_path, audience, state, expires_at)
+                                    thumb_inbox_path, audience, state, expires_at, caption_labels)
   VALUES (v_me.id, p_kind, v_body, p_background_key, p_inbox_path, p_thumb_inbox_path,
-          v_audience, v_state, now() + make_interval(hours => v_ttl))
+          v_audience, v_state, now() + make_interval(hours => v_ttl),
+          CASE WHEN p_kind = 'photo' AND v_verdict ->> 'state' = 'held'
+               THEN v_verdict -> 'labels' END)
   RETURNING id INTO v_status;
   UPDATE public.meet_daily_counters c SET statuses_posted = c.statuses_posted + 1
   WHERE c.user_id = v_uid AND c.day = v_day;
@@ -963,13 +1002,10 @@ BEGIN
       jsonb_build_object('action', 'hold', 'labels', v_verdict -> 'labels'));
   END IF;
   -- M1-PR9: the worker takes the files from here, and a person sees the photo before anybody else
-  -- does (`meet_media_ingested`). A held caption is decided with it: the photo's case puts the
+  -- does (`meet_media_ingested`). A held caption is decided with it: its labels wait on the row
+  -- (`caption_labels`) and join the photo's case once there is a photo to look at, which puts the
   -- status live or takes it down, caption and all.
   IF p_kind = 'photo' THEN
-    IF v_verdict ->> 'state' = 'held' THEN
-      PERFORM private.open_moderation_case('meet_status', v_status::text, v_uid,
-        jsonb_build_object('action', 'hold', 'labels', v_verdict -> 'labels'));
-    END IF;
     PERFORM private.emit_event('meet_media', v_me.id::text, 'meet.media.ingest',
       jsonb_build_object('kind', 'status', 'id', v_status, 'profile_id', v_me.id,
                          'inbox_path', p_inbox_path, 'thumb_inbox_path', p_thumb_inbox_path,
@@ -1252,8 +1288,8 @@ BEGIN
   DELETE FROM public.meet_safety_events se WHERE se.user_id = p_user;
   -- M1-PR9: verification attempts and their selfies, unless an open under-18 or child-safety
   -- report holds the person: then the attempts with a selfie stay, due at once, and
-  -- `meet_purge_verifications` erases them when the report closes. A file never submitted is the
-  -- purge's too.
+  -- `meet_purge_verifications` erases each selfie and then deletes its row when the report closes.
+  -- A file never submitted is the purge's too.
   IF NOT private.meet_verification_held(p_user) THEN
     PERFORM private.meet_erase_selfie(v.selfie_path)
     FROM public.meet_verifications v
@@ -1261,6 +1297,7 @@ BEGIN
     DELETE FROM public.meet_verifications v WHERE v.user_id = p_user;
   ELSE
     DELETE FROM public.meet_verifications v WHERE v.user_id = p_user AND v.selfie_path IS NULL;
-    UPDATE public.meet_verifications v SET purge_after = now() WHERE v.user_id = p_user;
+    UPDATE public.meet_verifications v SET purge_after = now(), delete_on_purge = true
+    WHERE v.user_id = p_user;
   END IF;
 END $$;

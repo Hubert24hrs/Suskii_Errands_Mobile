@@ -11,7 +11,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(79);
+SELECT plan(94);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b8111111-1111-4111-8111-818181818181', '2348000008101'),   -- V: verifies
@@ -236,6 +236,30 @@ SELECT is((SELECT r ->> 'status' || ':' || (r ->> 'verification_id')
   'submitted:' || pg_temp.id('pose2'),
   'asking for a pose while one waits answers that one: the app shows "in review"');
 RESET ROLE;
+-- The interleaving the profile lock now prevents (M1-PR9 review): a pose issued while a submission
+-- was in flight. Staged directly, since one session cannot race itself.
+WITH v AS (
+  INSERT INTO public.meet_verifications (user_id, pose_key, pose_expires_at)
+  VALUES ('b8111111-1111-4111-8111-818181818181', 'thumb_up', now() + interval '10 minutes')
+  RETURNING id)
+INSERT INTO ids SELECT 'pose_race', v.id FROM v;
+INSERT INTO storage.objects (bucket_id, name)
+VALUES ('meet-verify', 'b8111111-1111-4111-8111-818181818181/' || pg_temp.id('pose_race') || '.jpg');
+SELECT pg_temp.act('b8111111-1111-4111-8111-818181818181');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format($$SELECT public.meet_submit_verification('key-81-submit-000008', %L, %L)$$,
+                        pg_temp.id('pose_race'),
+                        'b8111111-1111-4111-8111-818181818181/' || pg_temp.id('pose_race') || '.jpg'),
+  'P0001', 'ERR_MEET_VERIFICATION_NOT_FOUND',
+  'a second pose cannot be submitted while an attempt is in review: one attempt per person in the queue');
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM public.meet_verifications
+           WHERE user_id = 'b8111111-1111-4111-8111-818181818181' AND status = 'submitted'), 1,
+  'and only one of V''s attempts waits for a person');
+DELETE FROM storage.objects
+WHERE bucket_id = 'meet-verify'
+  AND name = 'b8111111-1111-4111-8111-818181818181/' || pg_temp.id('pose_race') || '.jpg';
+UPDATE public.meet_verifications SET status = 'expired' WHERE id = pg_temp.id('pose_race');
 
 -- W (rejected later), X (an officer's own attempt) and R (deletes the profile meanwhile) submit.
 CREATE FUNCTION pg_temp.submit(p_user text, p_key text) RETURNS uuid LANGUAGE plpgsql AS $fn$
@@ -509,6 +533,57 @@ SELECT is((SELECT count(*)::int FROM private.outbox o
              AND o.payload ->> 'path' = 'b8133333-3333-4333-8333-818181818181/' || pg_temp.id('att_x') || '.jpg'),
   1, 'and erases the selfie that was waiting');
 
+-- A verified person re-verifies and is rejected as not the same person (M1-PR9 review): the tick
+-- goes. A rejection for the picture leaves it.
+INSERT INTO ids VALUES ('att_v2', pg_temp.submit('b8111111-1111-4111-8111-818181818181', 'v0000002'));
+SELECT pg_temp.act('b8166666-6666-4666-8666-818181818181', 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(public.admin_meet_decide_verification('key-81-decide-000008', pg_temp.id('att_v2'), false,
+            'not_clear') ->> 'status',
+  'rejected', 'V''s second attempt is rejected as not clear');
+RESET ROLE;
+SELECT is(private.meet_card(pg_temp.id('b'), pg_temp.id('v'), 'lite') ->> 'verified', 'true',
+  'a rejection for the picture leaves the tick');
+INSERT INTO ids VALUES ('att_e', pg_temp.submit('b8155555-5555-4555-8555-818181818181', 'e0000002'));
+SELECT pg_temp.act('b8166666-6666-4666-8666-818181818181', 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(public.admin_meet_decide_verification('key-81-decide-000009', pg_temp.id('att_e'), true,
+            NULL) ->> 'status', 'approved', 'E is verified');
+RESET ROLE;
+INSERT INTO ids VALUES ('att_e2', pg_temp.submit('b8155555-5555-4555-8555-818181818181', 'e0000003'));
+SELECT pg_temp.act('b8166666-6666-4666-8666-818181818181', 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT q ->> 'already_verified' FROM public.admin_meet_verification_queue() q
+           WHERE q ->> 'verification_id' = pg_temp.id('att_e2')::text), 'true',
+  'E re-verifies, and the queue says E already has a tick');
+SELECT is(public.admin_meet_decide_verification('key-81-decide-000010', pg_temp.id('att_e2'), false,
+            'not_same_person') ->> 'status',
+  'rejected', 'and the officer rejects the new attempt as not the same person');
+RESET ROLE;
+SELECT is(private.meet_card(pg_temp.id('b'), pg_temp.id('e'), 'lite') ->> 'verified', 'false',
+  'which takes the tick off E''s card: a tick cannot outlive a person saying the face is not theirs');
+
+-- An erasure an under-18 report holds back: the selfie waits, and then the row goes with it.
+UPDATE public.meet_verifications SET status = 'expired'
+WHERE user_id = 'b8155555-5555-4555-8555-818181818181' AND status = 'issued';
+INSERT INTO public.meet_reports (origin, subject_user_id, subject_profile_id, subject_kind,
+                                 subject_id, reason_code, priority, held_subject, sla_due_at)
+VALUES ('system', 'b8155555-5555-4555-8555-818181818181', pg_temp.id('e'), 'meet_profile',
+        pg_temp.id('e')::text, 'underage', 1, false, now() + interval '2 hours');
+SELECT private.meet_erase_account('b8155555-5555-4555-8555-818181818181');
+SELECT is((SELECT count(*)::int || ':' || bool_and(delete_on_purge) FROM public.meet_verifications
+           WHERE user_id = 'b8155555-5555-4555-8555-818181818181'), '2:true',
+  'held by the report, E''s two attempts with a selfie stay, marked to go with it');
+SELECT is(private.meet_purge_verifications() ->> 'selfies_purged', '0',
+  'and the purge leaves them while the report is open');
+UPDATE public.meet_reports SET status = 'dismissed', outcome = 'dismissed', resolved_at = now()
+WHERE subject_user_id = 'b8155555-5555-4555-8555-818181818181' AND resolved_at IS NULL;
+SELECT is(private.meet_purge_verifications() ->> 'selfies_purged', '2',
+  'once it closes, both selfies are erased');
+SELECT is((SELECT count(*)::int FROM public.meet_verifications
+           WHERE user_id = 'b8155555-5555-4555-8555-818181818181'), 0,
+  'and no attempt row of the erased account is left behind (§8.7)');
+
 -- ---------------------------------------------------------------------------
 -- Photo statuses (D13, OD-41): V is verified now.
 -- ---------------------------------------------------------------------------
@@ -618,6 +693,39 @@ SELECT is(public.gateway_meet_media_failed('status', pg_temp.id('st2'), 'bad_dim
 RESET ROLE;
 SELECT is((SELECT state || ':' || (removed_at IS NOT NULL) FROM public.meet_statuses WHERE id = pg_temp.id('st2')),
   'removed:true', 'and that status comes down');
+
+-- A photo status whose caption the underage rules hold (M1-PR9 review): no case until there is a
+-- photo, then one case that carries both reviews at the caption's priority.
+SELECT pg_temp.act('b8111111-1111-4111-8111-818181818181');
+SET LOCAL ROLE authenticated;
+INSERT INTO storage.objects (bucket_id, name) VALUES
+  ('meet-inbox', 'b8111111-1111-4111-8111-818181818181/c8100000-0000-4000-8000-818181818105.jpg'),
+  ('meet-inbox', 'b8111111-1111-4111-8111-818181818181/c8100000-0000-4000-8000-818181818106.jpg');
+INSERT INTO ids
+SELECT 'st3', (public.meet_post_status('key-81-status-000004', 'photo', 'Back to jss2 on Monday', NULL,
+                'b8111111-1111-4111-8111-818181818181/c8100000-0000-4000-8000-818181818105.jpg',
+                'b8111111-1111-4111-8111-818181818181/c8100000-0000-4000-8000-818181818106.jpg',
+                'matches') ->> 'status_id')::uuid;
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM public.moderation_cases c
+           WHERE c.subject_kind = 'meet_status' AND c.subject_id = pg_temp.id('st3')::text), 0,
+  'a held caption opens no case while the photo is still with the worker');
+SET LOCAL ROLE service_role;
+SELECT is(public.gateway_meet_media_ingested('status', pg_temp.id('st3'),
+    pg_temp.id('v') || '/s/' || pg_temp.id('st3') || '.jpg',
+    pg_temp.id('v') || '/s/' || md5(pg_temp.id('st3')::text || ':thumb')::uuid || '.jpg',
+    repeat('b', 64), 1080, 1920, 'image/jpeg'),
+  '{"accepted": true}'::jsonb, 'the worker stores the photo');
+RESET ROLE;
+SELECT results_eq(
+  format($$SELECT count(*)::int, bool_and(c.labels @> '[{"review": "photo"}]'),
+                  bool_and(c.labels @> '[{"review": "text"}]'),
+                  min(private.meet_case_priority(c.subject_kind, c.labels))::int,
+                  bool_and(s.caption_labels IS NULL)
+           FROM public.moderation_cases c JOIN public.meet_statuses s ON s.id::text = c.subject_id
+           WHERE c.subject_kind = 'meet_status' AND c.subject_id = %L$$, pg_temp.id('st3')),
+  $$VALUES (1, true, true, 1, true)$$,
+  'then one case reviews photo and caption together, at the caption''s child-safety priority');
 
 SELECT * FROM finish();
 ROLLBACK;
