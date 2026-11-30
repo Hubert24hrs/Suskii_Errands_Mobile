@@ -88,7 +88,7 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `favorites` | — | R:own, I:own, delete own | — | — | — | — | — | R |
 | `trusted_contacts` | — | R:own (the number as `phone_masked`; the ciphertext opens for nobody but the export), I:own via F (`add_trusted_contact`, which seals the number; max 5 by trigger), **U:own(`name`)**, delete own | — | — | — | — | — | — |
 | `saved_places` | — | R:own, I:own via F (`add_saved_place`), **U:own(`label`, `point`, `landmark_note`)**, delete own via F (`remove_saved_place`); access note via F only (`set_saved_place_access_note`, `get_saved_place_access_note`), sealed at rest (ADR-0018) | access note via `reveal_access_note(request_id)` for the assigned provider **during an active job only** (`en_route`, `arrived`, `in_progress`; each read is a `job_events` row the customer sees). The customer sets a request's note with `set_request_access_note()`; it is deleted when the job leaves that window | — | — | — | — | — |
-| `notification_preferences` | — | R:own, I:own, **U:own(`enabled`, `quiet_start`, `quiet_end`)** | — | R:scope | — | — | — | R |
+| `notification_preferences` | — | R:own, I:own, **U:own(`enabled`, `quiet_start`, `quiet_end`)** (rev. 2026-11-30, `20261126120400`: `category` may also be `social` or `social_nudges`, the Meet categories `private.notification_category()` maps each kind to; who may read or write a row did not change) | — | R:scope | — | — | — | R |
 | `account_deletion_requests` | — | R:own, F (`request_account_deletion`, `cancel_account_deletion`) | — | R:scope | — | — | — | R |
 | `data_export_requests` | — | R:own, F (`request_data_export`) | — | R:scope | — | — | — | R |
 | `admin_users` | — | — | — | — | — | — | — | R + F (four-eyes) |
@@ -227,7 +227,9 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_prompts` (rev. 2026-11-26, M1-PR3) | — | — (F, own: `meet_save_prompt()`, `meet_remove_prompt()`, `meet_get_my_profile()`) | — | — | — (the text queue, M1-PR4, in scope) | — (the same) |
 | `meet_interest_keys`, `meet_prompt_keys` (rev. 2026-11-26, M1-PR3) | — | — (the active keys in `meet_get_my_profile().catalogue`) | — | — | — | — (reference data, changed by migration) |
 | `gateway_meet_media_ingested()`, `gateway_meet_media_failed()` (rev. 2026-11-26, M1-PR3) | — | — | — | — | — | — (`service_role` only: the `meet-media-worker` reports) |
-| `meet_daily_set()`, `meet_get_profile()`, `meet_nearby()`, `meet_swipe()`, `meet_send_signal()`, `meet_likes_summary()`, `meet_matches()`, `meet_unmatch()` | — | F (stub until M1-PR5) | — | — | — | — |
+| `meet_daily_set()`, `meet_get_profile()`, `meet_nearby()`, `meet_swipe()`, `meet_send_signal()`, `meet_likes_summary()`, `meet_matches()`, `meet_unmatch()` (rev. 2026-11-30, built in `20261126120400_meet_v5_discovery`) | — | F: another member is reached only through `private.meet_may_view` (discoverable, a live match, or today's lists) and `private.meet_reachable`, which re-check blocks either way, holds, an unmatch, and **both** people's Meet access on every read; one `ERR_MEET_PROFILE_NOT_FOUND` for every reason. Cards carry a distance band, never a distance or a point. `meet_unmatch()` is a way out (`meet_require_exit`) | — | — | — | — |
+| `meet_daily_sets`, `meet_swipes`, `meet_signals`, `meet_daily_counters`, `meet_matches`, `meet_profile_view_counts` (rev. 2026-11-30, M1-PR5) | — | — (F, own: today's set, Nearby, swipes, signals, the Likes tab and matches through the functions above; a view count is a number per profile per day with no viewer, D14) | — | — | — | — |
+| `dispatch_push_targets_for_kind()` (rev. 2026-11-30, M1-PR5) | — | — | — | — | — | — (`service_role` only: `notifications-worker`. A `meet_*` kind reaches devices on `meet.min_client_version`, never below 1.5.0) |
 | `meet_conversations()`, `meet_messages()`, `meet_send_message()`, `meet_mark_read()`, `meet_react_to_message()` | — | F, members only (stub until M1-PR6) | — | — | — | — |
 | `meet_post_status()`, `meet_delete_status()`, `meet_status_ring()`, `meet_view_status()`, `meet_status_viewers()`, `meet_game_catalogue()`, `meet_start_game()`, `meet_answer_game()`, `meet_get_round()`, `meet_daily_question()`, `meet_answer_daily_question()` | — | F (stub until M1-PR7) | — | — | — | — |
 | `meet_report()`, `meet_block()`, `meet_unblock()`, `meet_blocked_profiles()` (rev. 2026-11-27, built in `20261126120300_meet_v5_safety`) | — | F, also while suspended or with outdated guidelines (`private.meet_require_safety`); a block is by Meet profile id and the list never shows an auth uid | — | — | — | — |
@@ -301,6 +303,8 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-11-30** (Meet v5 M1-PR5, `20261126120400_meet_v5_discovery`). §11 gains the discovery and match tables (all functions-only), the eight discovery and match functions are built, and `dispatch_push_targets_for_kind()` (service role) is new. One shared row changes: `notification_preferences.category` widens to `social` and `social_nudges`; nobody gains or loses access.
 
 **2026-11-27** (Meet v5 M1-PR4, `20261126120300_meet_v5_safety`). §11 gains the safety tables (all functions-only) and the console functions are built. Three shared rows change: `blocks` hides a Meet block from its blocker (D15), from support and from a moderator it blocks; `approvals` gives a `meet_ban` row to a meet moderator in scope rather than a finance officer; `moderation_cases` splits its read policy by subject kind (prose under §11). The `meet-media` row gains the evidence folder.
 

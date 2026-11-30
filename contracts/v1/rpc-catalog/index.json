@@ -9169,9 +9169,7 @@
           "type": "object"
         }
       },
-      "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
-      ],
+      "errors": [],
       "idempotency_key": null,
       "security_definer": true,
       "executable_by": [
@@ -9180,8 +9178,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_delete_profile",
@@ -9321,7 +9318,8 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_PROFILE_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9331,8 +9329,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_get_round",
@@ -9405,7 +9402,7 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_MEET_PROFILE_INCOMPLETE"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9415,8 +9412,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_mark_read",
@@ -9507,9 +9503,7 @@
           }
         ]
       },
-      "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
-      ],
+      "errors": [],
       "idempotency_key": null,
       "security_definer": true,
       "executable_by": [
@@ -9518,8 +9512,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_messages",
@@ -9659,7 +9652,7 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9669,8 +9662,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_pause",
@@ -10306,7 +10298,10 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_DAILY_LIMIT",
+        "ERR_MEET_PROFILE_NOT_FOUND",
+        "ERR_MEET_RESTRICTED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10316,8 +10311,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_set_area",
@@ -10839,7 +10833,10 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_DAILY_LIMIT",
+        "ERR_MEET_PROFILE_NOT_FOUND",
+        "ERR_MEET_RESTRICTED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10849,8 +10846,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_unblock",
@@ -10919,7 +10915,8 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_MATCH_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10929,8 +10926,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120400_meet_v5_discovery.sql"
     },
     {
       "name": "meet_verification_pose",

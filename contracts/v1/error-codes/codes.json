@@ -1550,13 +1550,13 @@
     },
     {
       "code": "ERR_MEET_RESTRICTED",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them); the functions they hold back raise this from M1-PR5 (likes) and M1-PR6 (messages, new conversations).",
+      "description": "A temporary restriction on one scope (messages, new conversations, likes, statuses), for example after three contact-filter strikes in 24 hours. A rate limit, not a ban. The restrictions exist from M1-PR4 (meet_get_state lists them). From M1-PR5 a `likes` (or `all`) restriction holds back meet_swipe likes and super interest and meet_send_signal winks and pokes; a pass is never held back. M1-PR6 adds messages and new conversations.",
       "client_action": "Disable the action and show when it reopens (meet_get_state restrictions)."
     },
     {
@@ -1572,13 +1572,13 @@
     },
     {
       "code": "ERR_MEET_DAILY_LIMIT",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Today's allowance for this action is used up (likes, winks, pokes, new conversations, game rounds). It resets at the caller's local midnight.",
+      "description": "Today's allowance for this action is used up: likes (meet.limits.likes_per_day), the free super interest (meet.limits.super_interest_free_per_day), winks and pokes from M1-PR5; new conversations and game rounds with M1-PR6 and M1-PR7. It resets at the caller's local midnight. A repeat of something already done today (a second like of the same person, a second wink to them) is answered without counting.",
       "client_action": "Show the limit and when it resets."
     },
     {
@@ -1649,13 +1649,13 @@
     },
     {
       "code": "ERR_MEET_MATCH_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No open match with that id includes the caller: expired, unmatched, closed by a block or a moderation decision, or never theirs.",
+      "description": "No open match with that id includes the caller: expired (including a pending match past its expires_at that the sweep has not reached yet), unmatched, closed by a block or a moderation decision, or never theirs. Indistinguishable on purpose.",
       "client_action": "Remove the match from the list and refresh meet_matches."
     },
     {

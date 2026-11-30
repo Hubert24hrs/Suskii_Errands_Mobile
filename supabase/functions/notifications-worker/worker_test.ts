@@ -5,7 +5,13 @@ import {
   payloadIsSafe,
   pushPayload,
 } from "../_shared/notifications/sender.ts";
-import { type ClaimedEvent, createNotificationsWorker, type WorkerDeps } from "./handler.ts";
+import {
+  type ClaimedEvent,
+  createNotificationsWorker,
+  targetsForKind,
+  versionAtLeast,
+  type WorkerDeps,
+} from "./handler.ts";
 
 function senders(environment = "development"): Map<string, NotificationSender> {
   return new Map(
@@ -226,4 +232,112 @@ Deno.test("a notification with no request keeps a payload that is still safe", (
     kind: "system",
     title_key: "notification.account.suspended.title",
   });
+});
+
+// ---------------------------------------------------------------------------
+// Meet v5 (design §2.8, §2.10): never a Meet push on the public 1.4.0, never a name on a lock screen.
+// ---------------------------------------------------------------------------
+function meetLike(): ClaimedEvent {
+  return notification(["push"], {
+    kind: "meet_like",
+    title_key: "notification.meet.like.title",
+    body_key: "notification.meet.like.body",
+    params: { coalesce: "like" },
+    deep_link: "/meet/likes",
+    urgent: false,
+  });
+}
+
+Deno.test("targets are asked for by kind, so the database can leave old apps out of Meet", async () => {
+  const asked: string[] = [];
+  const { deps: d } = deps([meetLike()], {
+    pushTargets: (userId, kind) => {
+      asked.push(`${userId}:${kind}`);
+      return Promise.resolve([]);
+    },
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(asked, ["11111111-1111-4111-8111-111111111111:meet_like"]);
+});
+
+Deno.test("a Meet push never reaches a device below 1.5.0, whatever the target list says", async () => {
+  const reached: string[] = [];
+  const s = senders();
+  s.set("push", {
+    name: "spy",
+    channel: "push",
+    send: (_m, targets) => {
+      reached.push(...targets.map((t) => t.deviceId));
+      return Promise.resolve({ ok: true, provider: "spy" });
+    },
+  });
+  const devices = [
+    { deviceId: "public-1.4.0", platform: "android" as const, pushToken: "a", appVersion: "1.4.0" },
+    { deviceId: "unknown", platform: "android" as const, pushToken: "b", appVersion: null },
+    { deviceId: "meet-1.5.0", platform: "android" as const, pushToken: "c", appVersion: "1.5.0" },
+    { deviceId: "meet-1.6.2", platform: "android" as const, pushToken: "d", appVersion: "1.6.2+30" },
+  ];
+  const { deps: d } = deps([meetLike(), { ...notification(["push"]), id: 2 }], {
+    senders: s,
+    pushTargets: () => Promise.resolve(devices),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(reached, [
+    "meet-1.5.0",
+    "meet-1.6.2",
+    // The errands push that follows reaches every device, as it always has.
+    "public-1.4.0",
+    "unknown",
+    "meet-1.5.0",
+    "meet-1.6.2",
+  ]);
+});
+
+Deno.test("a Meet push to a person with only the public app is skipped, not failed", async () => {
+  const { deps: d, calls } = deps([meetLike()], {
+    pushTargets: () =>
+      Promise.resolve([{ deviceId: "old", platform: "android" as const, pushToken: "a", appVersion: "1.4.0" }]),
+  });
+  await createNotificationsWorker(d)();
+  assertEquals(calls, ["push:skipped:console:no_registered_device", "complete:1"]);
+});
+
+Deno.test("versions compare by their first three numbers; an unknown one is never new enough", () => {
+  assertEquals(versionAtLeast("1.5.0", "1.5.0"), true);
+  assertEquals(versionAtLeast("1.10.0", "1.5.0"), true);
+  assertEquals(versionAtLeast("2.0.0+1", "1.5.0"), true);
+  assertEquals(versionAtLeast("1.4.9", "1.5.0"), false);
+  assertEquals(versionAtLeast("1.5", "1.5.0"), false);
+  assertEquals(versionAtLeast(null, "1.5.0"), false);
+  assertEquals(targetsForKind("job_status", [{ deviceId: "x", platform: "ios" }]).length, 1);
+  assertEquals(targetsForKind("meetup_reminder", [{ deviceId: "x", platform: "ios" }]).length, 1);
+});
+
+Deno.test("a Meet push payload names nobody and carries no amount or gift", () => {
+  const payload = pushPayload({
+    notificationId: 77,
+    userId: "u",
+    kind: "meet_match",
+    titleKey: "notification.meet.match.title",
+    bodyKey: "notification.meet.match.body",
+    params: {
+      match_id: "7b3dc018-ca9d-4db6-a8a7-b7b081935da1",
+      first_name: "Ada",
+      cowries: 20,
+      units: 20,
+      gift_key: "rose",
+    },
+    deepLink: "/meet/matches/7b3dc018-ca9d-4db6-a8a7-b7b081935da1",
+    urgent: false,
+  });
+  assertEquals(payloadIsSafe(payload), true);
+  assertEquals(payload, {
+    notification_id: 77,
+    kind: "meet_match",
+    title_key: "notification.meet.match.title",
+    deep_link: "/meet/matches/7b3dc018-ca9d-4db6-a8a7-b7b081935da1",
+  });
+  for (const key of ["first_name", "cowries", "units", "gift_key"]) {
+    assertEquals(payloadIsSafe({ notification_id: 1, [key]: "x" }), false, key);
+  }
 });

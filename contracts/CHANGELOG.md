@@ -212,7 +212,87 @@ and 1.4.0 calls nothing here.
   passes its phone bar to whichever suspension still running on that phone ends last. Every
   `meet_safety_events` partition, the ones the daily job makes included, grants nothing to any
   role, the service role included.
+- **Discovery, Nearby and matches built** (`20261126120400_meet_v5_discovery`, M1-PR5). Eight
+  stubs now have bodies, with the signatures, return shapes and grants unchanged, and lose
+  `not_built`: `meet_daily_set`, `meet_get_profile`, `meet_nearby`, `meet_swipe`,
+  `meet_send_signal`, `meet_likes_summary`, `meet_matches` and `meet_unmatch`. What to build
+  against:
+  - **`meet_daily_set()`** returns today's cards in order, as in `fixtures/meet/daily-set.json`,
+    plus `gender` (null unless its owner shows it) and `bio`; `daily_answer` is null until M1-PR7
+    and `tags` is a subset of `verified` and `new_here` (`popular` is M2's). The set is built once
+    on the first call of the caller's local day and shrinks as the caller acts; an empty answer
+    means "that's today's faces". It needs an active profile: `ERR_MEET_PROFILE_INCOMPLETE` means
+    no approved photo or no area yet (no profile, no set).
+  - **Distances are bands**: `distance_band` is `under_5`, `5_10`, `10_25`, `25_50` or `over_50`
+    (from `meet.discovery.distance_bands_km`, whose first band is never below the 5 km cell), with
+    `area_label` (a city name). There is never a distance, a position or "online now"; `active` is
+    `today`, `this_week` or null.
+  - **`meet_nearby(p_band, p_limit)`** returns small cards (`profile_id`, `first_name`, `age`,
+    `verified`, `photo {photo_id, thumb_path}`, `distance_band`, `area_label`, `active`), nearest
+    band first and then by activity, people active in the last seven days only. Each call returns
+    people not yet shown today, so keep earlier pages; at `meet.nearby.max_per_day` the only row is
+    `{refreshes_at}`. A band that is not one of the labels is `ERR_INVALID_ARGUMENT`. Needs
+    `meet.nearby`.
+  - **`meet_get_profile(p_profile_id)`** returns the full card and counts a view (a number, never
+    the viewer). Blocked either way, paused, held, suspended, unmatched, far, oneself or missing
+    are all `ERR_MEET_PROFILE_NOT_FOUND`: there is no oracle.
+  - **`meet_swipe(key, profile_id, 'like'|'pass', 'like'|'super_interest', 0)`** returns
+    `{matched, match_id, conversation_id, expires_at, wallet}`, as in
+    `fixtures/meet/expiring-match.json`. **`conversation_id` is null until M1-PR6** builds
+    conversations, and `wallet` is null until M2. The target must be in today's set or Nearby
+    list, or have sent the caller a super interest or (in the last week) a wink, else
+    `ERR_MEET_PROFILE_NOT_FOUND`. `p_expected_cost` must be 0 (`ERR_INVALID_ARGUMENT`): nothing
+    costs anything in M1. Limits: `meet.limits.likes_per_day` likes and
+    `meet.limits.super_interest_free_per_day` super interest (`ERR_MEET_DAILY_LIMIT`); a like
+    while a `likes` restriction runs is `ERR_MEET_RESTRICTED`, a pass never is. A pass hides the
+    person for `meet.discovery.pass_cooldown_days`. Two people liking each other make one pending
+    match with `meet.match.ttl_hours` to say hello, and both get a `meet_match` notification
+    (`/meet/matches/<id>`).
+  - **`meet_send_signal(key, profile_id, 'wink'|'poke', 0)`** returns `{remaining, wallet}`. A
+    wink goes to anybody the caller may view, a poke to a match; one of each per person per day
+    (a repeat is answered and not counted); limits as for likes, and a `likes` restriction holds
+    both back.
+  - **`meet_likes_summary()`** returns `{likes_count, super_interests[], winks[], views_today}`
+    (small cards; the people who liked the caller are counted, never named, until M2's reveal).
+    Reading it marks the likes seen, which clears `meet_get_state().unread.likes`.
+  - **`meet_matches()`** lists live matches, waiting ones first (soonest to end first); a pending
+    match past its `expires_at` is gone even before the five-minute sweep expires it. Draw the
+    timer from `expires_at`; once `engaged` is true it is history.
+  - **`meet_unmatch(key, match_id)`** is permanent: neither person is shown the other again,
+    anywhere. It is a way out, so it works while suspended or shut out. A match that is not live
+    is `ERR_MEET_MATCH_NOT_FOUND`.
+  - **`meet_get_state().unread`** now carries `likes` (unseen, unanswered) and `matches` (waiting
+    for a first message); `chats` arrives with M1-PR6.
+  - A block (either way, including `meet_report` with `p_block` and an errands `block_user`)
+    closes the pair's match as `closed_block`; a suspension or ban closes the person's matches as `closed_moderation`; an
+    unblock or a lifted suspension restores nothing (`state-machines/meet_match.json`).
+- **Notifications**: the Meet kinds are in use: `meet_like` (likes, super interest, winks and
+  pokes, coalesced per person for three hours), `meet_match` and `meet_reminder` (once,
+  `meet.match.reminder_hours_before` before a waiting match ends). Title keys:
+  `notification.meet.like.title`, `notification.meet.super_interest.title`,
+  `notification.meet.wink.title`, `notification.meet.poke.title`,
+  `notification.meet.match.title`, `notification.meet.match_reminder.title`, each with a
+  `.body`. Params are ids only (`match_id`, and `coalesce`, which the app ignores). A Meet push
+  goes only to devices registered on `meet.min_client_version` (never below 1.5.0), so register
+  `app_version` with the device. More than `meet.notify.max_social_per_hour` social
+  notifications in an hour still reach the inbox, without a push.
+- **`notification_preferences.category`** accepts `social` (likes, matches, messages; M2 gifts
+  and requests; M3 calls) and `social_nudges` (reminders; M2 progress) beside `transactional` and
+  `marketing`. A Meet category with no row of its own follows the channel's `transactional` row
+  (its switch and quiet hours), so somebody who turned push off gets no Meet push either; with
+  neither row, push is on. Quiet hours apply to every Meet kind.
+- **Tables, all functions-only**: `meet_daily_sets`, `meet_swipes`, `meet_signals`,
+  `meet_daily_counters`, `meet_matches` and `meet_profile_view_counts`. None is in
+  `db-types/tables.json`.
+- **Errors**: `ERR_MEET_RESTRICTED`, `ERR_MEET_DAILY_LIMIT` and `ERR_MEET_MATCH_NOT_FOUND` move
+  from planned to implemented.
 ### Changed
+- **`notifications-worker` asks for push targets by kind** (`dispatch_push_targets_for_kind`,
+  service role only). For `meet_*` kinds it also refuses a device whose integrity verdict, where
+  `device-integrity` writes it (`status`), is `fail`. Errands pushes keep exactly the filter
+  `dispatch_push_targets` had (a `verdict` key nothing writes) and so reach the same devices as
+  before; whether they should honour the real verdict is an owner decision, not part of Meet. `FORBIDDEN_IN_PUSH` gains `cowries`, `units`,
+  `first_name` and `gift_key`.
 - **`meet_moderator` is refused by every "any admin" read**: the `countries`, `feature_flags`,
   `remote_config` and `config_changes` policies and `config_change_queue`, `country_pack_readiness`,
   `admin_overview`, `kpi_jobs_by_state`, `kpi_funnel` and `kpi_supply_demand`, which admitted every
