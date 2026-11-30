@@ -68,8 +68,9 @@ CREATE TABLE IF NOT EXISTS auth.mfa_factors (
 CREATE SCHEMA IF NOT EXISTS realtime;
 GRANT USAGE ON SCHEMA realtime TO anon, authenticated, service_role;
 
+-- The hosted id is a uuid, so it gives broadcasts no order; tests must not sort by it.
 CREATE TABLE IF NOT EXISTS realtime.messages (
-  id          bigserial PRIMARY KEY,
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   topic       text NOT NULL,
   extension   text NOT NULL DEFAULT 'broadcast',
   payload     jsonb,

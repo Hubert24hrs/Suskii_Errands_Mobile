@@ -269,7 +269,7 @@ SELECT ok((SELECT o.payload -> 'channels' ? 'push' FROM private.outbox o
            WHERE o.event_type = 'notification.created' AND o.aggregate_id = pg_temp.uid('b')
              AND o.payload ->> 'kind' = 'meet_message'),
   'outside quiet hours the message notification pushes');
-SELECT is((SELECT array_agg(m.event || ' ' || (m.payload ->> 'message_id') ORDER BY m.id)
+SELECT is((SELECT array_agg(m.event || ' ' || (m.payload ->> 'message_id') ORDER BY (m.payload ->> 'message_id')::bigint)
            FROM realtime.messages m WHERE m.topic = 'meet:' || pg_temp.id('ab')),
           ARRAY['meet.message ' || pg_temp.mid('a1'), 'meet.message ' || pg_temp.mid('a2')],
   'each delivered message is broadcast on the conversation''s topic');
