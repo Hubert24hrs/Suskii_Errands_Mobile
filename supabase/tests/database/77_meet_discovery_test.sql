@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(114);
+SELECT plan(127);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7711111-1111-4111-8111-777777777777', '2348000007701'),   -- A: the viewer, a woman
@@ -497,6 +497,52 @@ SELECT public.meet_unblock('key-77-r-unblock-a-0001', pg_temp.id('a'));
 SELECT is((SELECT status FROM public.meet_matches WHERE id = pg_temp.id('m_ar')), 'closed_block',
   'and an unblock restores nothing');
 
+-- An errands block (block_user) closes the match too, so its unblock cannot hand it back.
+WITH x AS (
+  INSERT INTO public.meet_matches (profile_low, profile_high, origin, expires_at)
+  VALUES (least(pg_temp.id('b'), pg_temp.id('e')), greatest(pg_temp.id('b'), pg_temp.id('e')),
+          'mutual_like', now() + interval '1 day')
+  RETURNING id)
+INSERT INTO ids SELECT 'm_be', id FROM x;
+SELECT pg_temp.act('b7722222-2222-4222-8222-777777777777');
+SELECT public.block_user('b7755555-5555-4555-8555-777777777777');
+SELECT ok((SELECT status = 'closed_block' AND closed_by_profile = pg_temp.id('b')
+           FROM public.meet_matches WHERE id = pg_temp.id('m_be')),
+  'B blocks E from the errands app: the Meet match closes as closed_block');
+SELECT public.unblock_user('b7755555-5555-4555-8555-777777777777');
+SELECT is((SELECT status FROM public.meet_matches WHERE id = pg_temp.id('m_be')), 'closed_block',
+  'and the errands unblock restores nothing');
+
+-- A badge never counts somebody the list would hide.
+INSERT INTO public.meet_swipes (from_profile_id, to_profile_id, action, like_kind, source)
+VALUES (pg_temp.id('p'), pg_temp.id('e'), 'like', 'like', 'set');
+WITH x AS (
+  INSERT INTO public.meet_matches (profile_low, profile_high, origin, expires_at)
+  VALUES (least(pg_temp.id('k'), pg_temp.id('e')), greatest(pg_temp.id('k'), pg_temp.id('e')),
+          'mutual_like', now() + interval '1 day')
+  RETURNING id)
+INSERT INTO ids SELECT 'm_ek', id FROM x;
+SELECT is(private.meet_state_unread(pg_temp.id('e')) - 'chats' - 'requests',
+  '{"likes": 1, "matches": 1}'::jsonb, 'E''s badge: P''s like and the waiting match with K');
+UPDATE public.meet_eligibility SET status = 'revoked', birth_date = NULL
+WHERE user_id IN ('b77ddddd-dddd-4ddd-8ddd-777777777777', 'b77aaaaa-aaaa-4aaa-8aaa-777777777777');
+SELECT is(private.meet_state_unread(pg_temp.id('e')) - 'chats' - 'requests',
+  '{"likes": 0, "matches": 0}'::jsonb,
+  'once P and K lose Meet access, neither is counted, though their profiles are still active');
+SELECT pg_temp.act('b7755555-5555-4555-8555-777777777777');
+SELECT is((public.meet_likes_summary() ->> 'likes_count')::int, 0, 'nor on the Likes tab');
+UPDATE public.meet_eligibility SET status = 'eligible',
+  birth_date = CASE user_id WHEN 'b77ddddd-dddd-4ddd-8ddd-777777777777' THEN date '1994-04-04'
+                            ELSE date '1993-11-11' END
+WHERE user_id IN ('b77ddddd-dddd-4ddd-8ddd-777777777777', 'b77aaaaa-aaaa-4aaa-8aaa-777777777777');
+DELETE FROM public.meet_swipes WHERE from_profile_id = pg_temp.id('p') AND to_profile_id = pg_temp.id('e');
+
+-- A mistyped daily size falls back to the default rather than breaking everybody's set.
+UPDATE public.remote_config SET value = '{"member": "fifteen"}'
+WHERE key = 'meet.discovery.daily_size' AND country_code IS NULL;
+SELECT pg_temp.new_day('e');
+SELECT lives_ok($$SELECT pg_temp.set_of('e')$$, 'a non-numeric meet.discovery.daily_size is ignored');
+
 SELECT pg_temp.act(pg_temp.uid('s'));
 SELECT ok(pg_temp.id('a') = ANY (pg_temp.set_of('s')), 'A is in S''s set');
 SELECT pg_temp.act(pg_temp.uid('s'));
@@ -613,9 +659,39 @@ SELECT is((SELECT array_agg(push_token ORDER BY push_token) FROM public.dispatch
   'and cannot lower it below 1.5.0');
 UPDATE public.remote_config SET value = '"1.5.0"' WHERE key = 'meet.min_client_version' AND country_code IS NULL;
 UPDATE public.user_devices SET integrity_verdict = '{"status": "fail"}' WHERE push_token = 'tok-162';
+SELECT is((SELECT array_agg(push_token ORDER BY push_token) FROM public.dispatch_push_targets_for_kind(
+             'b77a3333-3333-4333-8333-777777777777', 'meet_like')), ARRAY['tok-150'],
+  'a device that failed integrity, as device-integrity records it (status), gets no Meet push');
 SELECT is((SELECT count(*)::int FROM public.dispatch_push_targets_for_kind(
-             'b77a3333-3333-4333-8333-777777777777', 'job_status')), 3,
-  'a device that failed integrity, as device-integrity records it (status), gets no push');
+             'b77a3333-3333-4333-8333-777777777777', 'job_status')), 4,
+  'but an errands push, a job-critical one included, still reaches it: the public app is unchanged');
+SELECT is((SELECT count(*)::int FROM public.dispatch_push_targets_for_kind(
+             'b77a3333-3333-4333-8333-777777777777', 'offer_received')), 4,
+  'and so does a routine errands push');
+
+-- The apps write only `transactional` and `marketing` rows: a Meet kind with no row of its own
+-- answers to the transactional one (T has no preference rows yet).
+SELECT is(private.notification_channels('b77a2222-2222-4222-8222-777777777777', 'meet_like'), ARRAY['push'],
+  'with no preference rows at all, a like pushes');
+INSERT INTO public.notification_preferences (user_id, channel, category, enabled)
+VALUES ('b77a2222-2222-4222-8222-777777777777', 'push', 'transactional', false);
+SELECT is(ARRAY[private.notification_channels('b77a2222-2222-4222-8222-777777777777', 'meet_like'),
+                private.notification_channels('b77a2222-2222-4222-8222-777777777777', 'meet_reminder')],
+  ARRAY['{}'::text[], '{}'::text[]],
+  'somebody who turned push off gets no Meet push, social or nudge, though no social row exists');
+UPDATE public.notification_preferences
+SET enabled = true,
+    quiet_start = ((now() AT TIME ZONE private.user_timezone('b77a2222-2222-4222-8222-777777777777'))::time - interval '1 hour')::time,
+    quiet_end = ((now() AT TIME ZONE private.user_timezone('b77a2222-2222-4222-8222-777777777777'))::time + interval '1 hour')::time
+WHERE user_id = 'b77a2222-2222-4222-8222-777777777777' AND channel = 'push' AND category = 'transactional';
+SELECT is(private.notification_channels('b77a2222-2222-4222-8222-777777777777', 'meet_match'), '{}'::text[],
+  'and somebody inside their quiet hours gets no Meet push');
+SELECT is(private.notification_channels('b77a2222-2222-4222-8222-777777777777', 'job_status'), ARRAY['push'],
+  'while an urgent errands push still goes through them, as before');
+INSERT INTO public.notification_preferences (user_id, channel, category, enabled)
+VALUES ('b77a2222-2222-4222-8222-777777777777', 'push', 'social', true);
+SELECT is(private.notification_channels('b77a2222-2222-4222-8222-777777777777', 'meet_like'), ARRAY['push'],
+  'a social row of its own, when the app writes one, decides instead');
 
 SELECT throws_ok($$SELECT private.meet_notify('b77a4444-4444-4444-8444-777777777777', 'meet_like',
                      'notification.meet.like.title', 'notification.meet.like.body',

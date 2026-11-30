@@ -263,8 +263,8 @@ and 1.4.0 calls nothing here.
     is `ERR_MEET_MATCH_NOT_FOUND`.
   - **`meet_get_state().unread`** now carries `likes` (unseen, unanswered) and `matches` (waiting
     for a first message); `chats` arrives with M1-PR6.
-  - A block (either way, including `meet_report` with `p_block`) closes the pair's match as
-    `closed_block`; a suspension or ban closes the person's matches as `closed_moderation`; an
+  - A block (either way, including `meet_report` with `p_block` and an errands `block_user`)
+    closes the pair's match as `closed_block`; a suspension or ban closes the person's matches as `closed_moderation`; an
     unblock or a lifted suspension restores nothing (`state-machines/meet_match.json`).
 - **Notifications**: the Meet kinds are in use: `meet_like` (likes, super interest, winks and
   pokes, coalesced per person for three hours), `meet_match` and `meet_reminder` (once,
@@ -278,8 +278,9 @@ and 1.4.0 calls nothing here.
   notifications in an hour still reach the inbox, without a push.
 - **`notification_preferences.category`** accepts `social` (likes, matches, messages; M2 gifts
   and requests; M3 calls) and `social_nudges` (reminders; M2 progress) beside `transactional` and
-  `marketing`. Without a row a category pushes, as `transactional` always has. Quiet hours apply
-  to every Meet kind.
+  `marketing`. A Meet category with no row of its own follows the channel's `transactional` row
+  (its switch and quiet hours), so somebody who turned push off gets no Meet push either; with
+  neither row, push is on. Quiet hours apply to every Meet kind.
 - **Tables, all functions-only**: `meet_daily_sets`, `meet_swipes`, `meet_signals`,
   `meet_daily_counters`, `meet_matches` and `meet_profile_view_counts`. None is in
   `db-types/tables.json`.
@@ -287,10 +288,10 @@ and 1.4.0 calls nothing here.
   from planned to implemented.
 ### Changed
 - **`notifications-worker` asks for push targets by kind** (`dispatch_push_targets_for_kind`,
-  service role only), which also reads the device-integrity verdict where `device-integrity`
-  writes it (`status`): `dispatch_push_targets`, still there and unchanged, read a `verdict` key
-  nothing writes, so a device that failed integrity kept receiving pushes. Errands pushes
-  otherwise reach the same devices as before. `FORBIDDEN_IN_PUSH` gains `cowries`, `units`,
+  service role only). For `meet_*` kinds it also refuses a device whose integrity verdict, where
+  `device-integrity` writes it (`status`), is `fail`. Errands pushes keep exactly the filter
+  `dispatch_push_targets` had (a `verdict` key nothing writes) and so reach the same devices as
+  before; whether they should honour the real verdict is an owner decision, not part of Meet. `FORBIDDEN_IN_PUSH` gains `cowries`, `units`,
   `first_name` and `gift_key`.
 - **`meet_moderator` is refused by every "any admin" read**: the `countries`, `feature_flags`,
   `remote_config` and `config_changes` policies and `config_change_queue`, `country_pack_readiness`,

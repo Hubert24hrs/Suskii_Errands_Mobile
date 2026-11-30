@@ -581,6 +581,29 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Every block closes the pair's match, whichever path wrote it: `meet_block` and `meet_report`
+-- call `meet_after_block` themselves, but an errands block (`block_user`) did not, so an unblock
+-- there handed back a match the block should have ended (meet_match.json: an unblock never
+-- restores one). A trigger covers today's paths and any later one; a second call for the same
+-- pair finds no live match and does nothing. Definer rights because the service role, which may
+-- write a block, holds no grant on `meet_matches`.
+CREATE FUNCTION private.meet_blocks_close_matches()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM private.meet_after_block(NEW.blocker_id, NEW.blocked_id);
+  RETURN NULL;
+END $$;
+
+REVOKE ALL ON FUNCTION private.meet_blocks_close_matches() FROM PUBLIC;
+
+CREATE TRIGGER meet_blocks_close_matches
+  AFTER INSERT ON public.blocks
+  FOR EACH ROW EXECUTE FUNCTION private.meet_blocks_close_matches();
+
 -- ---------------------------------------------------------------------------
 -- Notifications (§2.8).
 -- ---------------------------------------------------------------------------
@@ -606,8 +629,9 @@ $$;
 
 -- Restated whole from 20260921120600 with one change: the preference row is the kind's category
 -- (`notification_category`) rather than always `transactional`. For every existing kind that is
--- `transactional`, so the answer for them is what it was. Quiet hours apply to every Meet kind:
--- none is urgent (§2.8).
+-- `transactional`, so the answer for them is what it was. A Meet category with no row of its own
+-- falls back to the channel's `transactional` row (its switch and its quiet hours), and only with
+-- neither is push on by default. Quiet hours apply to every Meet kind: none is urgent (§2.8).
 CREATE OR REPLACE FUNCTION private.notification_channels(p_user uuid, p_kind public.notification_kind)
 RETURNS text[]
 LANGUAGE plpgsql STABLE
@@ -626,6 +650,14 @@ BEGIN
   FOREACH v_ch IN ARRAY ARRAY['push', 'sms', 'email', 'whatsapp'] LOOP
     SELECT * INTO v_pref FROM public.notification_preferences np
     WHERE np.user_id = p_user AND np.channel = v_ch AND np.category = v_category;
+    -- The apps write only `transactional` and `marketing` rows, and the transactional one is
+    -- where somebody's "push off" and quiet hours live. A social category with no row of its own
+    -- answers to that, or a Meet like would reach a lock screen at 3am for somebody who turned
+    -- push off.
+    IF NOT FOUND AND v_category <> 'transactional' THEN
+      SELECT * INTO v_pref FROM public.notification_preferences np
+      WHERE np.user_id = p_user AND np.channel = v_ch AND np.category = 'transactional';
+    END IF;
 
     IF NOT FOUND THEN
       IF v_ch = 'push' THEN v_out := v_out || v_ch; END IF;
@@ -743,9 +775,13 @@ $$;
 -- is still written; 1.4.0 may show its title key raw, which RB-17 accepts.
 --
 -- `app_version` is returned so the worker can hold the same floor itself, as a second line.
--- It also reads the device-integrity verdict where `device-integrity` writes it (`status`), as
--- well as the `verdict` key the old function reads: the old filter never matched a real verdict
--- (M1-PR3's hand-over). `dispatch_push_targets` itself is unchanged and no longer called.
+-- For a Meet kind it also refuses a device whose verdict, where `device-integrity` writes it
+-- (`status`), is `fail`. Every other kind keeps the old `verdict` filter unchanged, although that
+-- key is never written and so never removes a device (M1-PR3's hand-over): turning a real
+-- integrity filter on for errands pushes would silently stop job-critical pushes on the public
+-- app for every debug-signed or transiently unverifiable device, which is the owner's call and
+-- not this PR's (OD filed in the PR hand-over). `dispatch_push_targets` itself is unchanged and
+-- no longer called.
 CREATE FUNCTION public.dispatch_push_targets_for_kind(p_user_id uuid, p_kind public.notification_kind)
 RETURNS TABLE (device_id uuid, platform public.device_platform, push_token text,
                voip_token text, app_version text)
@@ -757,8 +793,12 @@ AS $$
   FROM public.user_devices d
   WHERE d.user_id = p_user_id
     AND (d.push_token IS NOT NULL OR d.voip_token IS NOT NULL)
-    AND coalesce(d.integrity_verdict ->> 'status', d.integrity_verdict ->> 'verdict',
-                 'unevaluated') <> 'fail'
+    -- Every kind keeps exactly the predicate `dispatch_push_targets` had, so the errands app's
+    -- pushes (job-critical ones included, SH-16) go where they went before. Only Meet kinds also
+    -- read the key `device-integrity` really writes, as `meet_integrity_failed` does for access.
+    AND coalesce(d.integrity_verdict ->> 'verdict', 'unevaluated') <> 'fail'
+    AND (p_kind::text NOT LIKE 'meet\_%'
+         OR coalesce(d.integrity_verdict ->> 'status', 'unevaluated') <> 'fail')
     AND (p_kind::text NOT LIKE 'meet\_%'
          OR (private.app_version_at_least(d.app_version, '1.5.0')
              AND private.app_version_at_least(d.app_version, coalesce(
@@ -775,7 +815,9 @@ GRANT EXECUTE ON FUNCTION public.dispatch_push_targets_for_kind(uuid, public.not
 -- ---------------------------------------------------------------------------
 -- `meet_get_state.unread`, restated whole from 20261126120200, which answered zeros. Likes the
 -- person has not seen and has not answered, and matches still waiting for a first message, each
--- leaving out anybody blocked either way. `chats` is M1-PR6's and `requests` M2's.
+-- through `meet_reachable` as `meet_matches` is, so a badge never counts somebody the list would
+-- hide (a block, a hold, a suspension, a minor or anybody else who lost access, an unmatch), and
+-- so never reveals that such a person exists. `chats` is M1-PR6's and `requests` M2's.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION private.meet_state_unread(p_profile_id uuid)
 RETURNS jsonb
@@ -788,8 +830,8 @@ AS $$
               FROM public.meet_swipes s
               JOIN public.meet_profiles f ON f.id = s.from_profile_id
               WHERE s.to_profile_id = me.id AND s.action = 'like' AND s.seen_by_target_at IS NULL
-                AND f.status = 'active' AND f.hold_reason IS NULL
-                AND NOT private.is_blocked_pair(me.user_id, f.user_id)
+                AND f.status = 'active'
+                AND private.meet_reachable(me.id, f.id, false)
                 AND NOT EXISTS (SELECT 1 FROM public.meet_swipes r
                                 WHERE r.from_profile_id = me.id
                                   AND r.to_profile_id = s.from_profile_id)),
@@ -799,7 +841,7 @@ AS $$
                   ON o.id = CASE WHEN m.profile_low = me.id THEN m.profile_high ELSE m.profile_low END
                 WHERE (m.profile_low = me.id OR m.profile_high = me.id)
                   AND m.status = 'pending' AND m.expires_at > now()
-                  AND NOT private.is_blocked_pair(me.user_id, o.user_id)),
+                  AND private.meet_reachable(me.id, o.id, false)),
     'requests', 0)
   FROM public.meet_profiles me
   WHERE me.id = p_profile_id;
@@ -886,8 +928,13 @@ BEGIN
 
   SELECT mp.hide_from_errand_contacts INTO v_hide
   FROM public.meet_profiles mp WHERE mp.user_id = p_user;
+  -- Parsed only when it is a number, so a mistyped config value falls back to 15 rather than
+  -- breaking today's set for everybody.
   v_size := least(40, greatest(1, coalesce(
-    (private.remote_config_json('meet.discovery.daily_size') ->> 'member')::integer, 15)));
+    (SELECT (c.v ->> 'member')::integer
+     FROM (SELECT private.remote_config_json('meet.discovery.daily_size') AS v) c
+     WHERE jsonb_typeof(c.v -> 'member') = 'number'
+       AND (c.v ->> 'member') ~ '^[0-9]{1,6}$'), 15)));
   v_admirers := least(v_size, greatest(0, coalesce(
     private.remote_config_int('meet.discovery.admirer_slots'), 3)));
   v_reshow := greatest(0, coalesce(private.remote_config_int('meet.discovery.reshow_after_days'), 14));
@@ -1018,7 +1065,8 @@ BEGIN
   WHERE s.user_id = v_uid AND s.set_date = v_day
   FOR UPDATE;
   v_counter := private.meet_lock_counters(v_uid, v_day);
-  v_room := greatest(0, coalesce(private.remote_config_int('meet.nearby.max_per_day'), 72))
+  -- At most 500: `meet_daily_sets.nearby` holds no more, and past it the append would fail.
+  v_room := least(500, greatest(0, coalesce(private.remote_config_int('meet.nearby.max_per_day'), 72)))
             - v_counter.nearby_seen;
   IF v_room <= 0 THEN
     RETURN NEXT jsonb_build_object('refreshes_at', private.meet_next_local_midnight(v_uid));
@@ -1325,8 +1373,8 @@ BEGIN
                     FROM public.meet_swipes s
                     JOIN public.meet_profiles f ON f.id = s.from_profile_id
                     WHERE s.to_profile_id = v_me AND s.action = 'like'
-                      AND f.status = 'active' AND f.hold_reason IS NULL
-                      AND NOT private.is_blocked_pair(v_uid, f.user_id)
+                      AND f.status = 'active'
+                      AND private.meet_reachable(v_me, f.id, false)
                       AND NOT EXISTS (SELECT 1 FROM public.meet_swipes r
                                       WHERE r.from_profile_id = v_me
                                         AND r.to_profile_id = s.from_profile_id)),
