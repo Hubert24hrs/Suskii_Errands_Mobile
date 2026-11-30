@@ -36,6 +36,8 @@ export interface PushTarget {
   platform: "android" | "ios" | "web";
   pushToken?: string | null;
   voipToken?: string | null;
+  /** As the app registered it (`user_devices.app_version`); Meet pushes need 1.5.0 or later. */
+  appVersion?: string | null;
 }
 
 export interface NotificationSender {
@@ -74,7 +76,11 @@ export function pushPayload(message: NotificationMessage): Record<string, unknow
   };
 }
 
-/** Never in a payload, whatever a future caller puts in `params`. */
+/**
+ * Never in a payload, whatever a future caller puts in `params`. The Meet keys (design §2.8): a
+ * lock screen never shows a name, a Cowrie amount or a gift, because who is courting whom is
+ * exactly what somebody holding the phone should not learn.
+ */
 const FORBIDDEN_IN_PUSH = [
   "amount_minor",
   "currency",
@@ -84,6 +90,10 @@ const FORBIDDEN_IN_PUSH = [
   "params",
   "pin",
   "token",
+  "cowries",
+  "units",
+  "first_name",
+  "gift_key",
 ];
 
 /** Used by the test, and by anybody adding a sender: the rule is checkable, so check it. */

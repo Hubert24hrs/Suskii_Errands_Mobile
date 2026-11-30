@@ -63,16 +63,26 @@ const run = createNotificationsWorker({
     });
     if (error) throw new Error(error.message);
   },
-  async pushTargets(userId) {
-    const { data, error } = await admin.rpc("dispatch_push_targets", { p_user_id: userId });
+  async pushTargets(userId, kind) {
+    const { data, error } = await admin.rpc("dispatch_push_targets_for_kind", {
+      p_user_id: userId,
+      p_kind: kind,
+    });
     if (error) throw new Error(error.message);
     return ((data ?? []) as Array<
-      { device_id: string; platform: string; push_token: string | null; voip_token: string | null }
+      {
+        device_id: string;
+        platform: string;
+        push_token: string | null;
+        voip_token: string | null;
+        app_version: string | null;
+      }
     >).map((r): PushTarget => ({
       deviceId: r.device_id,
       platform: r.platform as PushTarget["platform"],
       pushToken: r.push_token,
       voipToken: r.voip_token,
+      appVersion: r.app_version,
     }));
   },
   async recordDelivery(notificationId, userId, channel, provider, status, reasonKey) {

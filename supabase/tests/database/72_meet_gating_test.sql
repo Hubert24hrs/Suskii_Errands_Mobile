@@ -48,8 +48,8 @@ LANGUAGE sql AS $fn$
 $fn$;
 
 -- Calls every stub with NULL arguments as the current role and records how each one ended. The
--- sixteen M1-PR3 built (20261126120200) have their own tests in 73 and 74, and the fifteen M1-PR4
--- built (20261126120300) theirs in 75 and 76.
+-- sixteen M1-PR3 built (20261126120200) have their own tests in 73 and 74, the fifteen M1-PR4
+-- built (20261126120300) theirs in 75 and 76, and the eight M1-PR5 built (20261126120400) 77.
 CREATE FUNCTION pg_temp.stub_outcomes()
 RETURNS TABLE (fn text, outcome text)
 LANGUAGE plpgsql AS $fn$
@@ -81,7 +81,11 @@ BEGIN
                             'admin_meet_report_detail', 'admin_meet_resolve_report',
                             'admin_meet_suspend', 'admin_meet_approve_ban',
                             'admin_meet_lift_suspension', 'admin_meet_correct_birth_date',
-                            'admin_meet_user_summary')
+                            'admin_meet_user_summary',
+                            -- M1-PR5 (20261126120400), tested in 77.
+                            'meet_daily_set', 'meet_get_profile', 'meet_nearby', 'meet_swipe',
+                            'meet_send_signal', 'meet_likes_summary', 'meet_matches',
+                            'meet_unmatch')
     ORDER BY 1
   LOOP
     BEGIN
@@ -249,8 +253,8 @@ SET LOCAL ROLE authenticated;
 INSERT INTO outcomes SELECT 'user', * FROM pg_temp.stub_outcomes();
 RESET ROLE;
 
-SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 29,
-  'twenty-nine of the functions are still stubs (M1-PR3 built sixteen, M1-PR4 fifteen)');
+SELECT is((SELECT count(*)::int FROM outcomes WHERE who = 'super_admin'), 21,
+  'twenty-one of the functions are still stubs (M1-PR3 built sixteen, M1-PR4 fifteen, M1-PR5 eight)');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'super_admin' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
@@ -258,7 +262,7 @@ SELECT is(
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'meet\_%' AND outcome <> 'P0001 ERR_FEATURE_UNAVAILABLE'),
-  '{}'::text[], 'a signed-in user gets ERR_FEATURE_UNAVAILABLE from all 26 client stubs left');
+  '{}'::text[], 'a signed-in user gets ERR_FEATURE_UNAVAILABLE from all 18 client stubs left');
 SELECT is(
   (SELECT coalesce(array_agg(fn || ': ' || outcome ORDER BY fn), '{}') FROM outcomes
    WHERE who = 'user' AND fn LIKE 'admin\_meet\_%' AND outcome <> '42501 ERR_PERMISSION_DENIED'),
@@ -338,7 +342,7 @@ SELECT throws_ok(
 
 SELECT pg_temp.act('b7211111-1111-4111-8111-727272727272', 'aal1');
 SET LOCAL ROLE authenticated;
-SELECT throws_ok($$SELECT public.meet_daily_set()$$, 'P0001', 'ERR_FEATURE_UNAVAILABLE',
+SELECT throws_ok($$SELECT public.meet_status_ring()$$, 'P0001', 'ERR_FEATURE_UNAVAILABLE',
   'with meet.v5 on for them, a tester still gets ERR_FEATURE_UNAVAILABLE from a stub');
 RESET ROLE;
 

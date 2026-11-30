@@ -110,7 +110,8 @@ jobs:
 
       # Proves what revocation means to a signed-in app: pgTAP can only show rows vanish.
       # Also the Ask Suskii allowance under concurrency: one transaction cannot race itself, and
-      # the Meet buckets, whose "no shareable URL" rests on Storage naming its sign operation.
+      # the Meet buckets, whose "no shareable URL" rests on Storage naming its sign operation, and
+      # two people liking each other at the same moment, which must make exactly one match.
       - name: Sessions, storage and the AI allowance end to end (real GoTrue, Storage and PostgREST)
         run: |
           set -euo pipefail
@@ -119,6 +120,7 @@ jobs:
           bash supabase/tests/e2e/sessions_e2e.sh
           bash supabase/tests/e2e/storage_e2e.sh
           bash supabase/tests/e2e/meet_storage_e2e.sh
+          bash supabase/tests/e2e/meet_swipe_e2e.sh
           bash supabase/tests/e2e/ai_quota_e2e.sh
 
       # The app's own Supabase repositories against the real stack: sign-in, request to offer

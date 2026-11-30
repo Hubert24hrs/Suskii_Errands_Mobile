@@ -36,7 +36,8 @@ export interface WorkerDeps {
   claim(aggregates: string[], limit: number): Promise<ClaimedEvent[]>;
   complete(id: number): Promise<void>;
   fail(id: number, reasonKey: string, retry: boolean): Promise<void>;
-  pushTargets(userId: string): Promise<PushTarget[]>;
+  /** `dispatch_push_targets_for_kind`: a `meet_*` kind only reaches devices on 1.5.0 or later. */
+  pushTargets(userId: string, kind: string): Promise<PushTarget[]>;
   recordDelivery(
     notificationId: number,
     userId: string,
@@ -96,7 +97,9 @@ export function createNotificationsWorker(deps: WorkerDeps) {
           continue;
         }
 
-        const targets = channels.includes("push") ? await deps.pushTargets(message.userId) : [];
+        const targets = channels.includes("push")
+          ? targetsForKind(message.kind, await deps.pushTargets(message.userId, message.kind))
+          : [];
         let anySent = false;
         let anyFailed = false;
 
@@ -170,6 +173,34 @@ export function createNotificationsWorker(deps: WorkerDeps) {
 }
 
 const CHANNELS = ["push", "sms", "email", "whatsapp"];
+
+/**
+ * The first app version that knows Meet v5 (design §2.8, §2.10). The database already leaves
+ * older devices out of a `meet_*` kind's targets and can raise this floor through
+ * `meet.min_client_version`; the worker holds the floor itself as well, so a target list from
+ * anywhere else can never put a Meet push on the public 1.4.0, which would show its title key raw.
+ */
+export const MEET_MIN_PUSH_VERSION = "1.5.0";
+
+/** The targets a kind may reach: every one, except a Meet kind on a device older than the floor. */
+export function targetsForKind(kind: string, targets: PushTarget[]): PushTarget[] {
+  if (!kind.startsWith("meet_")) return targets;
+  return targets.filter((t) => versionAtLeast(t.appVersion, MEET_MIN_PUSH_VERSION));
+}
+
+/** The first three numbers of a version at least another's; an unknown version never is. */
+export function versionAtLeast(version: string | null | undefined, min: string): boolean {
+  const parse = (v: string | null | undefined) => {
+    const m = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})/.exec(v ?? "");
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const a = parse(version), b = parse(min);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return true;
+}
 
 function readChannels(payload: Record<string, unknown>): string[] {
   const raw = payload.channels;

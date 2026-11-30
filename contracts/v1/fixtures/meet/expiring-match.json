@@ -1,5 +1,5 @@
 {
-  "$comment": "Matches and their 24-hour timer (design §3.2.4, §4.2; contracts/v1/state-machines/meet_match.json). A pending match expires if nobody writes before expires_at; the first delivered message makes it active and stops the timer. The countdown is drawn from expires_at; never extend it on the client. M1-PR5 implements it.",
+  "$comment": "Matches and their 24-hour timer (design §3.2.4, §4.2; contracts/v1/state-machines/meet_match.json). A pending match expires if nobody writes before expires_at; the first delivered message makes it active and stops the timer. The countdown is drawn from expires_at; never extend it on the client. Implemented by M1-PR5 (20261126120400); conversation_id is null until M1-PR6 builds conversations.",
   "meet_swipe_mutual_like": {
     "request": {
       "p_profile_id": "47e03ee3-9bb7-4521-aef3-c4bc4da674f5",
@@ -60,14 +60,14 @@
   "reminder": {
     "inbox_row": {
       "kind": "meet_reminder",
-      "title_key": "notifMeetMatchReminderTitle",
-      "body_key": "notifMeetMatchReminderBody",
+      "title_key": "notification.meet.match_reminder.title",
+      "body_key": "notification.meet.match_reminder.body",
       "params": {
         "match_id": "7b3dc018-ca9d-4db6-a8a7-b7b081935da1"
       },
       "deep_link": "/meet/matches/7b3dc018-ca9d-4db6-a8a7-b7b081935da1"
     },
-    "note": "Sent once, 3 hours before expiry (meet.match.reminder_hours_before). The push carries ids only: no name, photo or amount reaches a lock screen. The key names here are illustrative; M1-PR5 fixes them."
+    "note": "Sent once, 3 hours before expiry (meet.match.reminder_hours_before), to both members, and only while each can still see the other. The push carries ids only: no name, photo or amount reaches a lock screen, and it goes only to devices on meet.min_client_version or later."
   },
   "after_expiry": {
     "meet_send_message_error": "ERR_MEET_CONVERSATION_CLOSED",
