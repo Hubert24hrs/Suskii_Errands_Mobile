@@ -256,9 +256,8 @@ RESET ROLE;
 SELECT is((SELECT count(*)::int FROM public.meet_verifications
            WHERE user_id = 'b8111111-1111-4111-8111-818181818181' AND status = 'submitted'), 1,
   'and only one of V''s attempts waits for a person');
-DELETE FROM storage.objects
-WHERE bucket_id = 'meet-verify'
-  AND name = 'b8111111-1111-4111-8111-818181818181/' || pg_temp.id('pose_race') || '.jpg';
+-- Its file stays (storage forbids a direct delete); under a day old, the purge's orphan sweep
+-- leaves it alone in this test.
 UPDATE public.meet_verifications SET status = 'expired' WHERE id = pg_temp.id('pose_race');
 
 -- W (rejected later), X (an officer's own attempt) and R (deletes the profile meanwhile) submit.
