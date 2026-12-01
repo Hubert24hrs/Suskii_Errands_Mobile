@@ -26,6 +26,7 @@ const DIAL_CODES: Record<(typeof SERVED_COUNTRIES)[number], string> = {
   GH: '233',
   ZA: '27',
   UG: '256',
+  RW: '250',
 };
 
 /** `80*******5`: the first two national digits and the last. Email accounts keep the first letter and the domain. */

@@ -16,6 +16,13 @@ void main() {
       expect(countryFromSignals(network: '', timeZone: 'Africa/Kampala'), 'UG');
     });
 
+    test('Rwanda is served: a phone in Kigali is not put in Nigeria', () {
+      expect(countryFromSignals(network: 'rw', sim: 'rw'), 'RW');
+      expect(countryFromSignals(timeZone: 'Africa/Kigali'), 'RW');
+      expect(countryFromSignals(localeRegions: <String?>['RW']), 'RW');
+      expect(countryDialCodes['RW'], '250');
+    });
+
     test('then the region the person set, first served one', () {
       expect(
         countryFromSignals(

@@ -199,6 +199,7 @@
   "countryGh": "Ghana",
   "countryZa": "South Africa",
   "countryUg": "Uganda",
+  "countryRw": "Rwanda",
   "countryStatusBeta": "Beta",
   "countryStatusSoon": "E dey come",
 
@@ -312,6 +313,9 @@
   "emergencyPolice": "Police",
   "emergencyAmbulance": "Ambulance",
   "emergencyGeneral": "Emergency",
+  "emergencyFire": "Fire",
+  "emergencyGbv": "Gender-based violence helpline",
+  "emergencyChildHelpline": "Child helpline",
 
   "createTitle": "New request",
   "createDescriptionLabel": "Wetin you wan make dem do?",

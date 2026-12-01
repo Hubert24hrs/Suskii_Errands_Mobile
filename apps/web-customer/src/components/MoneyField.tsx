@@ -1,17 +1,17 @@
 'use client';
 
 import { useId } from 'react';
+import { exponentOf } from '@/lib/money';
 
-// Standalone exponent table — intentionally duplicated from the
-// (concurrently built) @/lib/money so this component compiles on its own.
-const EXPONENTS: Record<string, number> = {
-  NGN: 2,
-  KES: 2,
-  GHS: 2,
-  ZAR: 2,
-  UGX: 0,
-  USD: 2,
-};
+// The one exponent table (@/lib/money). A local copy here missed RWF, so every Rwandan amount
+// typed on the web went to the server 100x too large. An unknown code still renders, at 2.
+function fieldExponent(currency: string): number {
+  try {
+    return exponentOf(currency);
+  } catch {
+    return 2;
+  }
+}
 
 // Parse a user-typed major-units string into integer minor units without
 // ever doing float arithmetic on the result.
@@ -48,7 +48,7 @@ export function MoneyField({
   hint?: string;
 }) {
   const id = useId();
-  const exponent = EXPONENTS[currency] ?? 2;
+  const exponent = fieldExponent(currency);
   const display = valueMinor === null ? '' : minorToMajor(valueMinor, exponent);
 
   return (

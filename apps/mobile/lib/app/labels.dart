@@ -257,6 +257,9 @@ String offerStatusLabel(AppLocalizations l10n, OfferStatus status) =>
 String emergencyNumberLabel(AppLocalizations l10n, String key) => switch (key) {
   'emergencyPolice' => l10n.emergencyPolice,
   'emergencyAmbulance' => l10n.emergencyAmbulance,
+  'emergencyFire' => l10n.emergencyFire,
+  'emergencyGbv' => l10n.emergencyGbv,
+  'emergencyChildHelpline' => l10n.emergencyChildHelpline,
   _ => l10n.emergencyGeneral,
 };
 

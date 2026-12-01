@@ -13,6 +13,7 @@ export const COUNTRY_CURRENCY: Record<string, string> = {
   GH: 'GHS',
   ZA: 'ZAR',
   UG: 'UGX',
+  RW: 'RWF',
 };
 
 export const COUNTRIES = Object.keys(COUNTRY_CURRENCY);

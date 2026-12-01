@@ -1,0 +1,170 @@
+# Country pack — Rwanda. Owner, 2026-12-01: "make it available for the people of Rwanda".
+# Research: C:/Users/HP/suskii-launch/rwanda-research-2026-11-30.json (three passes: country facts,
+# law and Play, the codebase). Built as migration 20261201120000_rwanda_country_pack (ADR-0029).
+# Evidence tags inline: [V] primary source, [S] secondary, [A] assumption. Nothing [A] is a fact.
+# NOTE: RWF has ISO 4217 exponent 0 — minor units == francs.
+country_code: RW
+status: disabled        # migration value; beta then live are the admins' four-eyes approval (RB-08)
+launch:
+  # All 30 districts, as Nigeria's 37 states (OD-56). Centres are the district seats, approximate,
+  # from OpenStreetMap and Wikipedia [S]. Four seats are disputed between sources; the centre used:
+  #   gasabo   — Remera (Gishushu complex); Kacyiru until about 2019
+  #   kicukiro — Kicukiro Centre (Kagarama sector per Wikipedia)
+  #   rulindo  — Tare (Bushoki sector); some sources say Kinini
+  #   karongi  — Kibuye (Bwishyura), the main town and Western Province seat; the district seat
+  #              is Rubengera (-2.0528, 29.4134)
+  timezone: Africa/Kigali   # [V] tz zone.tab "RW -0157+03004"; a link to Africa/Maputo, UTC+2, no DST
+  cities:
+    # City of Kigali
+    - { code: gasabo,     name: Gasabo (Kigali),     lat: -1.9563, lng: 30.1221 }
+    - { code: kicukiro,   name: Kicukiro (Kigali),   lat: -1.9854, lng: 30.1036 }
+    - { code: nyarugenge, name: Nyarugenge (Kigali), lat: -1.9509, lng: 30.0589 }
+    # Northern Province
+    - { code: burera,     name: Burera,     lat: -1.4609, lng: 29.8327 }
+    - { code: gakenke,    name: Gakenke,    lat: -1.6718, lng: 29.7859 }
+    - { code: gicumbi,    name: Gicumbi,    lat: -1.5759, lng: 30.0555 }
+    - { code: musanze,    name: Musanze,    lat: -1.5000, lng: 29.6333 }
+    - { code: rulindo,    name: Rulindo,    lat: -1.7155, lng: 29.9178 }
+    # Southern Province
+    - { code: gisagara,   name: Gisagara,   lat: -2.5978, lng: 29.8220 }
+    - { code: huye,       name: Huye,       lat: -2.6053, lng: 29.7402 }
+    - { code: kamonyi,    name: Kamonyi,    lat: -2.0025, lng: 29.9047 }
+    - { code: muhanga,    name: Muhanga,    lat: -2.0845, lng: 29.7529 }
+    - { code: nyamagabe,  name: Nyamagabe,  lat: -2.4721, lng: 29.5828 }
+    - { code: nyanza,     name: Nyanza,     lat: -2.3525, lng: 29.7505 }
+    - { code: nyaruguru,  name: Nyaruguru,  lat: -2.6464, lng: 29.5531 }
+    - { code: ruhango,    name: Ruhango,    lat: -2.2309, lng: 29.7875 }
+    # Eastern Province
+    - { code: bugesera,   name: Bugesera,   lat: -2.1493, lng: 30.1226 }
+    - { code: gatsibo,    name: Gatsibo,    lat: -1.5734, lng: 30.3426 }
+    - { code: kayonza,    name: Kayonza,    lat: -1.9050, lng: 30.5102 }
+    - { code: kirehe,     name: Kirehe,     lat: -2.2740, lng: 30.6756 }
+    - { code: ngoma,      name: Ngoma,      lat: -2.1401, lng: 30.5549 }
+    - { code: nyagatare,  name: Nyagatare,  lat: -1.2986, lng: 30.3295 }
+    - { code: rwamagana,  name: Rwamagana,  lat: -1.9512, lng: 30.4349 }
+    # Western Province
+    - { code: karongi,    name: Karongi,    lat: -2.0604, lng: 29.3486 }
+    - { code: ngororero,  name: Ngororero,  lat: -1.8547, lng: 29.6325 }
+    - { code: nyabihu,    name: Nyabihu,    lat: -1.6150, lng: 29.5011 }
+    - { code: nyamasheke, name: Nyamasheke, lat: -2.3461, lng: 29.1113 }
+    - { code: rubavu,     name: Rubavu,     lat: -1.6935, lng: 29.2599 }
+    - { code: rusizi,     name: Rusizi,     lat: -2.4888, lng: 28.8958 }
+    - { code: rutsiro,    name: Rutsiro,    lat: -1.9599, lng: 29.3798 }
+  zones: []   # no motorcycle restriction polygons; Kigali registers only electric moto-taxis since 2025-01-01 [S]
+currency:
+  code: RWF                 # [V] ISO 4217 list one (2026-09-17): numeric 646, CcyMnrUnts 0
+  minor_unit_exponent: 0
+  display_prefix: "RWF "    # [A] "FRw" is also common; which form BNR prints on notes is VERIFY-IN-RESEARCH
+commercial:
+  commission_rate: "0.125"  # OD-06; under direct payment nothing is collected, so it is recorded only
+  referral_rate: "0.025"
+  referral_max_duration_months: null
+  promo_referral_stacking: false
+tax:
+  vat_rate: "0.18"          # [S] PwC tax summaries
+  vat_components: [{ name: VAT, rate: "0.18" }]
+  platform_vat_collection_agent: counsel_required   # Ministerial Order 004/26/10/TC (29 Apr 2026) brings non-resident digital suppliers into VAT [S]
+  withholding_on_referral_payouts: counsel_required
+payments:
+  mode: direct              # ADR-0025, as Nigeria: the customer pays the provider; the platform holds nothing
+  enabled_methods: [mobile_money_momo, mobile_money_airtel, cash, bank_transfer]   # [A] off-platform
+  notes: >-
+    Mobile money: 86% of adults own or have used it (FinScope 2024) [V]; MTN ~64%, Airtel ~36% of
+    active lines [S]. eKash links MoMo, Airtel Money and banks at most RWF 20 per transfer [S].
+    Number portability since 11 May 2026 [S]: never infer the wallet from the prefix. For a future
+    gateway, Flutterwave mobile money is noted for RW in REPORT.md.
+  collection_routing: []    # none under direct payment
+  payout_rails: []
+kyc:
+  vendor_routing: { primary: smile_id, fallback: null }   # [S] Smile ID verifies the Rwandan NID document; no confirmed government-database check
+  customer:
+    accepted_id_types: [NATIONAL_ID, PASSPORT]            # [A] built as ["national_id", "passport"] (OD-59)
+    facial_verification: on_device_liveness
+  provider:
+    accepted_id_types: [NATIONAL_ID, PASSPORT]            # [A]
+    national_id_shape: '^[123]\d{15}$'                    # [S] 16 digits; check digits are secret, so shape only
+    national_id_caveats: >-
+      [S] NIDA often issues a new NIN on correction or replacement (Auditor General 2025), so one
+      person can hold several. [S] The Single Digital ID replaces it: numbers issued from Oct 2026,
+      old cards invalid from June 2027; format VERIFY-IN-RESEARCH.
+    police_clearance:
+      document_name: Criminal Record Certificate          # [V] or the RIB Criminal Investigation Clearance Certificate
+      issuer: National Public Prosecution Authority (NPPA), via IremboGov
+      portal: https://irembo.gov.rw
+      fee_note: RWF 1,200; 21 days; electronic and verifiable on IremboGov [V]
+      validity_months: null      # [A] the RIB certificate is valid 3 months [V]
+      accept_issued_within_months: 6   # [A] OD-09 default
+      verification_channel: manual_officer_review
+vehicles:
+  types_allowed_default: [walking, bicycle, motorcycle, car, van, truck]   # [A]
+phone:
+  e164_prefix: "+250"       # [V] RURA national numbering plan, June 2023
+  trunk_prefix: "0"         # [V] at home 07X XXX XXXX
+  nsn_length: 9             # [V]
+  indicative_mobile_regex: '^\+2507[237-9]\d{7}$'   # [V] libphonenumber RW mobile 7[237-9]\d{7}; 72/73 Airtel, 78/79 MTN, 77 KTRN
+  normalisation: "07XXXXXXXX -> +2507XXXXXXXX; 7XXXXXXXX, 2507…, 002507…, 0002507… -> +2507…"   # built in the app's normalizePhone
+  otp_routing: none         # sign-in is email and Google; no SMS vendor (config.client.sign_in_methods)
+languages:
+  supported: [en]           # owner, 2026-12-01: English only. 2022 census literacy: Kinyarwanda 78.3%, English 21.2% (Kigali 41%) [S]
+  default: en
+legal:
+  documents:
+    - { type: terms,   version: 1, url: https://suskiierrand.com/en/legal/terms }     # owner: the same pages as Nigeria (OD-54)
+    - { type: privacy, version: 1, url: https://suskiierrand.com/en/legal/privacy }
+data_protection:
+  law: Law N° 058/2021 of 13/10/2021 relating to the protection of personal data and privacy   # [V] Official Gazette, special of 15/10/2021
+  regulator: National Cyber Security Authority (NCSA), Data Protection Office                # [V] Art. 3(23)
+  registration: required before processing, including for controllers outside Rwanda (Arts 2, 29) [V]; owner filing in parallel (OD-55)
+  breach_notice_hours: 48   # [V] Art. 43; written report within 72 hours, Art. 44
+  residency: localisation_unless_certificate   # [V] Art. 50: stored in Rwanda unless NCSA certifies storage abroad; collides with OD-15 (Supabase London)
+  dpo: required             # [S] OD-55
+safety:
+  emergency_numbers:        # [V] gov.rw/emergency, rib.gov.rw/contact-us; built as config.client.emergency_numbers
+    general: "112"
+    ambulance: "912"        # SAMU
+    fire: "111"
+    gbv: "3512"
+    child_helpline: "116"
+    traffic_accident: "113" # not shown in the app
+    isange_one_stop: "3029" # not shown in the app
+    rib: "166"              # not shown in the app
+  sos_partners: []          # none contracted (client action 12)
+restricted:
+  prohibited_items: [firearms_ammunition, explosives, illegal_drugs, counterfeit_goods, stolen_goods, government_ids_of_others]   # [A]
+  notes: Law N° 17/2019 on plastic carry bags and single-use plastics is a candidate country rule [A], counsel per OD-24
+meet:
+  v5_enabled: false         # meet.v5 RW row holds the v5 social layer off until counsel clears it (OD-58)
+  meetups_enabled: true     # today's group meet-ups have no country gate; Rwandans can use them (OD-58)
+pricing:
+  # Nigeria's placeholders scaled by the exchange rate [A]: about RWF 1,474–1,484 per USD (3 Nov 2026,
+  # commercial bank) [S] against roughly NGN 1,500 [A], so a franc and a naira are near parity and
+  # RWF = NGN minor / 100. In the dev seed only, as Nigeria's are (OD-23).
+  guardrails:   # RWF, exponent 0
+    - { category: errands_delivery, soft_min_minor: 1000,  soft_max_minor: 50000,  hard_max_minor: 500000 }
+    - { category: shopping,         soft_min_minor: 1000,  soft_max_minor: 50000,  hard_max_minor: 500000 }
+    - { category: cleaning_laundry, soft_min_minor: 3000,  soft_max_minor: 100000, hard_max_minor: 1000000 }
+    - { category: moving,           soft_min_minor: 10000, soft_max_minor: 500000, hard_max_minor: 5000000 }
+    - { category: repairs,          soft_min_minor: 3000,  soft_max_minor: 200000, hard_max_minor: 2000000 }
+  offer_ttl_seconds_default: 600
+  max_counter_rounds: 5
+_status:
+  launch.cities: secondary            # coordinates approximate; four seats disputed
+  launch.timezone: verified
+  currency: verified
+  currency.display_prefix: assumption
+  commercial: verified
+  tax: secondary
+  payments.mode: verified             # owner decision, ADR-0025 / ADR-0029
+  payments.enabled_methods: assumption
+  kyc.customer.accepted_id_types: assumption
+  kyc.provider.police_clearance: verified
+  vehicles: assumption
+  phone: verified
+  phone.normalisation: assumption
+  languages: verified                 # owner decision
+  legal: assumption                   # pages are written for Nigeria (OD-54)
+  data_protection: verified
+  safety.emergency_numbers: verified
+  safety.sos_partners: assumption
+  restricted: assumption
+  pricing: placeholder
