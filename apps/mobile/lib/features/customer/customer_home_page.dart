@@ -12,6 +12,7 @@ import '../../app/labels.dart';
 import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../provider/provider_verify_reminder.dart';
 import '../shared/job_card.dart';
 import '../shared/service_picker.dart';
 
@@ -84,6 +85,7 @@ class CustomerHomePage extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: SSpacing.xl),
+                const ProviderVerifyReminder(),
                 SGlass(
                   padding: const EdgeInsets.all(SSpacing.xl),
                   child: Column(

@@ -6553,6 +6553,14 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "is_home",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
         }
       ],
       "privileges": {
@@ -6561,6 +6569,7 @@
             "created_at",
             "has_access_note",
             "id",
+            "is_home",
             "label",
             "landmark_note",
             "point",

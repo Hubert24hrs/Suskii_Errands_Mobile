@@ -9,32 +9,25 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/lib/i18n/en';
 import { googleMapsApiKey, loadGoogleMaps } from '@/lib/maps';
+import { lookUpMyAddress } from '@/lib/addressLookup';
 import type { GeoPoint, NearbyArea } from '@/mocks/types';
 
 /** Lagos Island: where the map opens when nothing better is known. */
 const DEFAULT_CENTRE: GeoPoint = { latitude: 6.455, longitude: 3.3941 };
-
-function currentPosition(): Promise<GeoPoint | undefined> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined);
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => resolve(undefined),
-      { timeout: 10_000, maximumAge: 120_000 },
-    );
-  });
-}
 
 export function PickupMap({
   dict,
   point,
   areas,
   onChange,
+  onAddress,
 }: {
   dict: Dictionary;
   point?: GeoPoint;
   areas: NearbyArea[];
   onChange: (point: GeoPoint) => void;
+  /** When set, "Use my location" also turns the position into an address. */
+  onAddress?: (label: string) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
@@ -42,7 +35,7 @@ export function PickupMap({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const [locating, setLocating] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'denied' | 'unavailable' | false>(false);
   const [mapError, setMapError] = useState(false);
 
   useEffect(() => {
@@ -93,16 +86,27 @@ export function PickupMap({
     );
   }, [areas]);
 
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !point) return;
+    const c = m.getCenter();
+    if (c && Math.abs(c.lat() - point.latitude) < 1e-5 && Math.abs(c.lng() - point.longitude) < 1e-5) return;
+    m.panTo({ lat: point.latitude, lng: point.longitude });
+    m.setZoom(16);
+  }, [point]);
+
   async function useMyLocation() {
     setLocating(true);
     setFailed(false);
-    const p = await currentPosition();
+    const lookup = await lookUpMyAddress(document.documentElement.lang || undefined);
     setLocating(false);
+    const p = lookup.point;
     if (!p) {
-      setFailed(true);
+      setFailed(lookup.denied ? 'denied' : 'unavailable');
       return;
     }
     onChange(p);
+    if (lookup.label) onAddress?.(lookup.label);
     map.current?.panTo({ lat: p.latitude, lng: p.longitude });
     map.current?.setZoom(16);
   }
@@ -131,8 +135,8 @@ export function PickupMap({
         <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.map.unavailable}</p>
         {locate}
         {failed ? (
-          <p role="alert" className="text-body-small text-error dark:text-error-dark">
-            {dict.map.locationFailed}
+          <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
+            {failed === 'denied' ? dict.address.denied : dict.map.locationFailed}
           </p>
         ) : null}
       </div>
@@ -154,8 +158,8 @@ export function PickupMap({
       <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.map.pickupHint}</p>
       {locate}
       {failed ? (
-        <p role="alert" className="text-body-small text-error dark:text-error-dark">
-          {dict.map.locationFailed}
+        <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
+          {failed === 'denied' ? dict.address.denied : dict.map.locationFailed}
         </p>
       ) : null}
     </div>

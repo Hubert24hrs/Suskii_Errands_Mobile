@@ -21,7 +21,15 @@ abstract interface class DeviceLocation {
   /// once. The app explains why before it asks.
   Future<bool> canAsk();
 
-  Future<LocationReading> current();
+  /// One fresh fix. [allowLastKnown] lets a slow fix fall back to the
+  /// phone's last known position, which may be minutes or hours old: only
+  /// for a point the person then checks (an address to start from), never
+  /// for one the server treats as live (the arrival geofence, tracking).
+  Future<LocationReading> current({bool allowLastKnown = false});
+
+  /// Opens this app's page in the phone's settings, where a refused
+  /// location permission can be allowed again. False when it cannot.
+  Future<bool> openSettings();
 
   /// Positions while the app is in the foreground, one per [distanceFilter]
   /// metres moved. Empty (not an error) when location is off or refused:
@@ -42,7 +50,7 @@ class GeolocatorDeviceLocation implements DeviceLocation {
   }
 
   @override
-  Future<LocationReading> current() async {
+  Future<LocationReading> current({bool allowLastKnown = false}) async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
         return const LocationReading.missing('location_off');
@@ -57,11 +65,24 @@ class GeolocatorDeviceLocation implements DeviceLocation {
           permission == LocationPermission.deniedForever) {
         return const LocationReading.missing('location_denied');
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      Position position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 20),
+          ),
+        );
+      } on Object {
+        // Indoors a fresh fix can take longer than anybody waits for a
+        // button. The last known position is close enough to start an
+        // address from, but it is not where the phone is now, so a caller
+        // that reports a live position never gets it.
+        if (!allowLastKnown) rethrow;
+        final last = await Geolocator.getLastKnownPosition();
+        if (last == null) rethrow;
+        position = last;
+      }
       // A mocked fix must not satisfy the geofence (threat model: GPS
       // spoofing to fake arrival); it becomes a manual arrival on the record.
       if (position.isMocked) {
@@ -72,6 +93,15 @@ class GeolocatorDeviceLocation implements DeviceLocation {
       );
     } on Object {
       return const LocationReading.missing('location_unavailable');
+    }
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    try {
+      return await Geolocator.openAppSettings();
+    } on Object {
+      return false;
     }
   }
 

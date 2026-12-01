@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +9,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import 'address_lookup.dart';
 import 'device_location.dart';
 import 'providers.dart';
 
@@ -31,10 +34,16 @@ class PickupMap extends ConsumerStatefulWidget {
     this.point,
     this.areas = const <NearbyArea>[],
     this.height = 240,
+    this.onAddress,
   });
 
   final GeoPoint? point;
   final ValueChanged<GeoPoint> onChanged;
+
+  /// When set, "Use my location" also turns the position into an address
+  /// (the `geocode` function) and hands it here, so the address field fills
+  /// in. Not called when there is no address for the spot.
+  final ValueChanged<String>? onAddress;
   final List<NearbyArea> areas;
   final double height;
 
@@ -54,22 +63,89 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(PickupMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A point set from outside (the saved home address arriving after the
+    // map was built) moves the camera; one the camera reported does not.
+    final point = widget.point;
+    final target = _target;
+    if (point != null &&
+        point != oldWidget.point &&
+        (target == null ||
+            (point.latitude - target.latitude).abs() > 1e-5 ||
+            (point.longitude - target.longitude).abs() > 1e-5)) {
+      _target = point;
+      unawaited(
+        _controller?.animateCamera(
+          gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
+        ),
+      );
+    }
+  }
+
   Future<void> _useMyLocation() async {
     setState(() {
       _locating = true;
       _locationError = null;
     });
-    final reading = await ref.read(deviceLocationProvider).current();
+    final onAddress = widget.onAddress;
+    final lookup = onAddress == null
+        ? null
+        : await lookUpMyAddress(
+            ref.read(deviceLocationProvider),
+            ref.read(placesRepositoryProvider),
+            language: Localizations.localeOf(context).languageCode,
+          );
+    final reading = lookup == null
+        ? await ref.read(deviceLocationProvider).current(allowLastKnown: true)
+        : null;
     if (!mounted) return;
     setState(() => _locating = false);
-    final point = reading.point;
+    final point = lookup?.point ?? reading?.point;
     if (point == null) {
-      setState(() => _locationError = reading.missingReason);
+      setState(
+        () => _locationError =
+            lookup?.missingReason ?? reading?.missingReason ?? 'unavailable',
+      );
       return;
     }
+    _target = point;
     widget.onChanged(point);
+    final label = lookup?.label;
+    if (label != null) onAddress?.call(label);
     await _controller?.animateCamera(
       gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
+    );
+  }
+
+  /// Why the last "Use my location" failed, with the way out: a refused
+  /// permission is fixed in the phone's settings, anything else by trying
+  /// again. Shown under the map and on the no map card alike. It used to
+  /// show only on the card, so on a real phone a failure looked like a
+  /// button that did nothing.
+  Widget? _locationProblem(AppLocalizations l10n, ThemeData theme) {
+    final reason = _locationError;
+    if (reason == null) return null;
+    final denied = reason == 'location_denied';
+    return Row(
+      key: const ValueKey<String>('map.locationError'),
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            denied ? l10n.addressDenied : l10n.errLocationUnavailable,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ),
+        if (denied)
+          TextButton(
+            onPressed: () =>
+                unawaited(ref.read(deviceLocationProvider).openSettings()),
+            child: Text(l10n.addressOpenSettings),
+          ),
+      ],
     );
   }
 
@@ -126,12 +202,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
             locateButton,
             if (_locationError != null) ...<Widget>[
               const SizedBox(height: SSpacing.xs),
-              Text(
-                l10n.errLocationUnavailable,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
+              ?_locationProblem(l10n, theme),
             ],
           ],
         ),
@@ -207,6 +278,10 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ),
         const SizedBox(height: SSpacing.xs),
         Align(alignment: AlignmentDirectional.centerStart, child: locateButton),
+        if (_locationError != null) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          ?_locationProblem(l10n, theme),
+        ],
       ],
     );
   }

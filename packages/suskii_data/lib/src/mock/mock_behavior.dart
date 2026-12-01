@@ -15,6 +15,10 @@ class MockBehavior {
 
   Duration latency;
 
+  /// When false, reverse geocoding answers `ERR_FEATURE_UNAVAILABLE`, as the
+  /// `geocode` function does without its key.
+  bool geocodingAvailable = true;
+
   /// Mirrors `customer_verification_required` (remote config, default off):
   /// verification is for service providers only unless a country turns it on.
   bool customerVerificationRequired = false;
@@ -45,6 +49,10 @@ class MockBehavior {
   /// When true, the next initialized payment confirms as FAILED (gateway
   /// decline) instead of HELD — demos the payment-failure path.
   bool failNextPayment = false;
+
+  /// When true, the next `updatePassword` fails after the reset code has
+  /// signed the person in: demos the new password not being saved.
+  bool failNextPasswordUpdate = false;
 
   /// Simulated ops-review delay before an open/in-review dispute resolves
   /// with a partial refund (M5 dispute-center demo).

@@ -272,6 +272,12 @@ const providerPcm = {
     },
   },
   kyc: {
+    firstRunIntro:
+      'Upload your ID and the other checks make customers fit trust you. You fit do am now or later from your profile.',
+    skip: 'Skip am for now',
+    reminderTitle: 'Finish your provider verification',
+    reminderBody: 'Add your documents make you start to get jobs.',
+    reminderAction: 'Continue',
     title: 'Verification',
     intro: 'Finish each step. Our team go check your documents before you fit go online.',
     submit: 'Submit make dem check am',

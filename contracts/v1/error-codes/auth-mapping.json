@@ -4,6 +4,11 @@
   "source": "https://supabase.com/docs/guides/auth/debugging/error-codes (checked 2026-09-17). Supabase Auth returns its code in the error `code` property (Dart: AuthApiException.code).",
   "mapping": {
     "otp_expired": "ERR_OTP_INVALID",
+    "invalid_credentials": "ERR_INVALID_CREDENTIALS",
+    "email_not_confirmed": "ERR_EMAIL_NOT_CONFIRMED",
+    "weak_password": "ERR_WEAK_PASSWORD",
+    "same_password": "ERR_WEAK_PASSWORD",
+    "over_email_send_rate_limit": "ERR_OTP_RATE_LIMITED",
     "over_sms_send_rate_limit": "ERR_OTP_RATE_LIMITED",
     "sms_send_failed": "ERR_NETWORK",
     "hook_timeout": "ERR_NETWORK",

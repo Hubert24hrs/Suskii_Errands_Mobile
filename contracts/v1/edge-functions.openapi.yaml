@@ -323,6 +323,49 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
+  /geocode:
+    post:
+      tags: [customer]
+      operationId: geocode
+      security:
+        - supabaseJwt: []
+      summary: Turn the device's position into an address the customer confirms (Google Geocoding API).
+      description: >
+        Reverse geocoding with a server-side key, for the address step after sign-in and "Use my
+        location" on the request form, in the app and on the website (CORS open: the token is a
+        bearer header, never a cookie). The most specific result that is not a bare plus code, without
+        the country. `label` is null where Google has no address. Nothing is stored or logged but the
+        outcome; the customer keeps the address with `set_home_place`. `503 ERR_FEATURE_UNAVAILABLE`
+        when no key is configured or Google refuses it, `502` when Google cannot be reached, `429
+        ERR_RATE_LIMITED` past the account's hourly allowance (`geocode.hourly_per_user`, default 30):
+        in every case the client asks the customer to type the address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+                language: { type: string, description: 'BCP 47 language, e.g. en or pcm; anything else is en' }
+      responses:
+        '200':
+          description: The address, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [label]
+                properties:
+                  label: { type: [string, 'null'], maxLength: 200 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
   /auth-send-sms:
     post:
       tags: [platform]

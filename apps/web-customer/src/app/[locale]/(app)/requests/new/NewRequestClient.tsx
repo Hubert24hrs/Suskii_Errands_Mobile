@@ -11,6 +11,7 @@ import {
   bootstrapRepository,
   catalogRepository,
   isAppError,
+  placesRepository,
   requestRepository,
 } from '@/lib/repositories';
 import type { CreateRequestInput, GeoPoint, Urgency } from '@/mocks/types';
@@ -75,6 +76,29 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   // Where the pickup is on the map: matching finds the nearest providers to
   // this point, and without it a request reaches nobody (ADR-0022).
   const [pickupPoint, setPickupPoint] = useState<GeoPoint | undefined>();
+  // The text the home address or "Use my location" last put in the pickup
+  // field: filled again only while it still says that, so typing is never lost.
+  const autoPickupLabel = useRef<string | undefined>(undefined);
+  const fillPickupLabel = (label: string) => {
+    setPickupLabel((current) => {
+      if (current.trim() !== '' && current.trim() !== autoPickupLabel.current) return current;
+      autoPickupLabel.current = label;
+      return label;
+    });
+  };
+  // The saved home address is the default pickup (2026-12-01), applied once
+  // while nothing has been set by hand: a typed address with the home's
+  // coordinates would send the request to the wrong place, because matching
+  // uses the point. Mirrors _applyHome in create_request_page.dart.
+  const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
+  useEffect(() => {
+    const home = homeQuery.data;
+    if (!home || pickupPoint !== undefined || pickupLabel.trim() !== '') return;
+    setPickupPoint(home.point);
+    fillPickupLabel(home.label);
+    // Only when the saved address arrives, read against what the form holds then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeQuery.data]);
   const [landmark, setLandmark] = useState('');
   const [destinationLabel, setDestinationLabel] = useState('');
   const [urgency, setUrgency] = useState<Urgency>('standard');
@@ -311,6 +335,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             point={pickupPoint}
             areas={nearbyQuery.data?.areas ?? []}
             onChange={setPickupPoint}
+            onAddress={fillPickupLabel}
           />
           {nearbyQuery.data ? (
             <p data-testid="create-nearby" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">

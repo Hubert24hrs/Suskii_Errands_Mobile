@@ -17,6 +17,7 @@ final sharedPreferencesProvider = Provider<SharedPreferences>(
 
 abstract final class _Keys {
   static const String welcomeSeen = 'welcome_seen';
+  static const String addressPromptSeen = 'address_prompt_seen';
   static const String country = 'country_code';
   static const String locale = 'locale';
   static const String themeMode = 'theme_mode';
@@ -40,6 +41,30 @@ class WelcomeSeenController extends Notifier<bool> {
 final welcomeSeenProvider = NotifierProvider<WelcomeSeenController, bool>(
   WelcomeSeenController.new,
 );
+
+/// The home address step after sign in (2026-12-01) was answered on this
+/// device: saved, typed or put off. Asked once; the profile keeps the way
+/// back to it.
+class AddressPromptSeenController extends Notifier<bool> {
+  @override
+  bool build() =>
+      ref.watch(sharedPreferencesProvider).getBool(_Keys.addressPromptSeen) ??
+      false;
+
+  void set(bool value) {
+    state = value;
+    unawaited(
+      ref
+          .read(sharedPreferencesProvider)
+          .setBool(_Keys.addressPromptSeen, value),
+    );
+  }
+}
+
+final addressPromptSeenProvider =
+    NotifierProvider<AddressPromptSeenController, bool>(
+      AddressPromptSeenController.new,
+    );
 
 /// The country the device is in, detected once per launch
 /// (`detectDeviceCountry`); null when no signal names a served country.

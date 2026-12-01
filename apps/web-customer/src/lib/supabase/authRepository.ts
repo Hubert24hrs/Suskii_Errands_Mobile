@@ -1,5 +1,5 @@
 // AuthRepository over Supabase Auth (GoTrue) + the `profiles` row (own row
-// only — RLS). Phone/email OTP are GoTrue's; Google and Apple are GoTrue's
+// only — RLS). Email and password are GoTrue's; Google and Apple are GoTrue's
 // OAuth redirect flow (the provider must be enabled with the web client and
 // its secret, supabase/deploy/write-remote-config.sh). Mirrors
 // packages/suskii_data/lib/src/supabase/supabase_auth_repository.dart.
@@ -64,10 +64,25 @@ export class SupabaseAuthRepository {
     return fetchMyProfile(this.gateway);
   }
 
-  async requestPhoneOtp(phoneE164: string, options?: SignUpOptions): Promise<void> {
+  /** Email and password (2026-12-01). A wrong password and an email with no
+   * account are the same ERR_INVALID_CREDENTIALS, so nobody learns which. */
+  async signInWithPassword(email: string, password: string): Promise<AppUser> {
     try {
-      const { error } = await this.gateway.auth.signInWithOtp({
-        phone: phoneE164,
+      const { error } = await this.gateway.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw error;
+    } catch (error) {
+      throw mapSupabaseError(error);
+    }
+    return fetchMyProfile(this.gateway);
+  }
+
+  /** GoTrue answers an email that already has an account as it answers a new
+   * one (confirmations on) and sends nothing, so the page never says which. */
+  async signUpWithPassword(email: string, password: string, options?: SignUpOptions): Promise<void> {
+    try {
+      const { error } = await this.gateway.auth.signUp({
+        email: email.trim(),
+        password,
         options: { data: signUpMetadata(options) },
       });
       if (error) throw error;
@@ -76,13 +91,9 @@ export class SupabaseAuthRepository {
     }
   }
 
-  async verifyPhoneOtp(phoneE164: string, code: string): Promise<AppUser> {
+  async confirmSignUp(email: string, code: string): Promise<AppUser> {
     try {
-      const { error } = await this.gateway.auth.verifyOtp({
-        type: 'sms',
-        phone: phoneE164,
-        token: code,
-      });
+      const { error } = await this.gateway.auth.verifyOtp({ type: 'signup', email: email.trim(), token: code });
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
@@ -90,32 +101,43 @@ export class SupabaseAuthRepository {
     return fetchMyProfile(this.gateway);
   }
 
-  /** Without a country an email sign-up has no profile country at all (there
-   * is no phone for the server to read one from), and could never post. */
-  async requestEmailOtp(email: string, options?: SignUpOptions): Promise<void> {
+  async resendSignUpCode(email: string): Promise<void> {
     try {
-      const { error } = await this.gateway.auth.signInWithOtp({
-        email,
-        options: { data: signUpMetadata(options) },
-      });
+      const { error } = await this.gateway.auth.resend({ type: 'signup', email: email.trim() });
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
     }
   }
 
-  async verifyEmailOtp(email: string, code: string): Promise<AppUser> {
+  /** Emails a six digit code whether or not the email has an account. It is
+   * also how an account made by email code sets its first password. */
+  async requestPasswordReset(email: string): Promise<void> {
     try {
-      const { error } = await this.gateway.auth.verifyOtp({
-        type: 'email',
-        email,
-        token: code,
-      });
+      const { error } = await this.gateway.auth.resetPasswordForEmail(email.trim());
+      if (error) throw error;
+    } catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  async verifyPasswordReset(email: string, code: string): Promise<AppUser> {
+    try {
+      const { error } = await this.gateway.auth.verifyOtp({ type: 'recovery', email: email.trim(), token: code });
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
     }
     return fetchMyProfile(this.gateway);
+  }
+
+  async updatePassword(password: string): Promise<void> {
+    try {
+      const { error } = await this.gateway.auth.updateUser({ password });
+      if (error) throw error;
+    } catch (error) {
+      throw mapSupabaseError(error);
+    }
   }
 
   /** Leaves the page for Google or Apple; the session arrives when the

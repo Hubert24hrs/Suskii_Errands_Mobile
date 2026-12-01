@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
@@ -50,6 +50,9 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
   const reviewKey = useRef<string>(undefined);
+  // From onboarding at sign up: the documents can wait (owner brief 2026-12-01).
+  const [firstRun, setFirstRun] = useState(false);
+  useEffect(() => setFirstRun(new URLSearchParams(window.location.search).get('firstRun') === '1'), []);
 
   async function submitForReview() {
     setBusy(true);
@@ -75,6 +78,11 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
           <StatusChip label={t.overall[profile.data.overallStatus]} tone={tone(profile.data.overallStatus)} />
         ) : null}
       </div>
+      {firstRun ? (
+        <p data-testid="kyc-first-run" className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+          {t.firstRunIntro}
+        </p>
+      ) : null}
       <p className={mutedText}>{t.intro}</p>
       <Link href={`/${locale}/provider/onboarding`} className="text-label-large text-brand-primary hover:underline dark:text-brand-secondary">
         {t.editServices}
@@ -128,6 +136,11 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
           ) : null}
         </>
       )}
+      {firstRun ? (
+        <Link href={`/${locale}`} data-testid="kyc-skip" className={btnSecondary}>
+          {t.skip}
+        </Link>
+      ) : null}
     </ProviderPage>
   );
 }

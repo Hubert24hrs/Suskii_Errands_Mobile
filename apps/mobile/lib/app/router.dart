@@ -51,6 +51,7 @@ import '../features/meet/shell/meet_entry_page.dart';
 import '../features/meet/shell/meet_shell.dart';
 import '../features/meet/statuses/status_composer_page.dart';
 import '../features/meet/statuses/status_viewer_page.dart';
+import '../features/onboarding/address_setup_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/onboarding/role_selection_page.dart';
 import '../features/provider/earnings_page.dart';
@@ -88,6 +89,10 @@ abstract final class AppRoutes {
   /// First run after sign-up: "How would you like to use Suskii Errands?"
   static const String chooseRole = '/role';
   static const String auth = '/auth';
+
+  /// Right after sign in: the home address from the device's position
+  /// (2026-12-01). `?from=profile` when opened from the profile.
+  static const String setupAddress = '/setup/address';
 
   /// Shown after signing back in to an account scheduled for deletion.
   static const String deletionPending = '/account/deletion-pending';
@@ -210,6 +215,12 @@ final deletionPromptDismissedProvider = NotifierProvider<BoolFlag, bool>(
   BoolFlag.new,
 );
 
+/// A reset code has been sent for checking and the new password is not saved
+/// yet. The code signs the person in, and without this the redirect would
+/// leave the sign in page before the password is set, so a failure to save it
+/// would have nowhere to show. Only the sign in page sets and clears it.
+final passwordRecoveryProvider = NotifierProvider<BoolFlag, bool>(BoolFlag.new);
+
 /// The role screen was answered in this session. The profile the router
 /// reads still says otherwise until it is fetched again, and without this the
 /// redirect would send the person straight back. A new session starts unset.
@@ -236,7 +247,9 @@ final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
     ..listen(bootstrapProvider, (_, _) => notifier.value++)
     ..listen(welcomeSeenProvider, (_, _) => notifier.value++)
     ..listen(deletionPromptDismissedProvider, (_, _) => notifier.value++)
-    ..listen(roleAnsweredProvider, (_, _) => notifier.value++);
+    ..listen(roleAnsweredProvider, (_, _) => notifier.value++)
+    ..listen(passwordRecoveryProvider, (_, _) => notifier.value++)
+    ..listen(addressPromptSeenProvider, (_, _) => notifier.value++);
   ref.onDispose(notifier.dispose);
   return notifier;
 });
@@ -310,6 +323,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         return isPublicRoute ? null : AppRoutes.auth;
       }
 
+      // 3b. Signed in by a reset code, new password not saved yet: stay on
+      // the page that can say whether it was.
+      if (ref.read(passwordRecoveryProvider)) {
+        return loc == AppRoutes.auth ? null : AppRoutes.auth;
+      }
+
       // 4. An account scheduled for deletion: offer to keep it before
       // anything else, once per session.
       final deletionDue =
@@ -325,6 +344,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       final me = auth?.user ?? boot.value?.user;
       if (me != null && !me.roleSelected && !ref.read(roleAnsweredProvider)) {
         return loc == AppRoutes.chooseRole ? null : AppRoutes.chooseRole;
+      }
+      // 4c. Then the home address, asked once on this device, in customer
+      // mode. A provider finishing onboarding is not interrupted; they see
+      // it when they arrive home.
+      if (!ref.read(addressPromptSeenProvider) &&
+          ref.read(modeControllerProvider) == UserMode.customer &&
+          !_isKycFlowRoute(loc)) {
+        return loc == AppRoutes.setupAddress ? null : AppRoutes.setupAddress;
       }
       final isPublicRoute =
           loc == AppRoutes.auth ||
@@ -389,6 +416,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RoleSelectionPage(),
       ),
       GoRoute(
+        path: AppRoutes.setupAddress,
+        builder: (context, state) => AddressSetupPage(
+          fromProfile: state.uri.queryParameters['from'] == 'profile',
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.auth,
         builder: (context, state) => const AuthPage(),
       ),
@@ -407,8 +440,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.providerKyc,
-        builder: (context, state) =>
-            const SecureScreen(child: ProviderKycPage()),
+        builder: (context, state) => SecureScreen(
+          child: ProviderKycPage(
+            firstRun: state.uri.queryParameters['firstRun'] == '1',
+          ),
+        ),
       ),
       // M3: create-request, concierge and request detail. Declared before the
       // shells so `/customer/requests/new` wins over `/customer/requests/:id`.

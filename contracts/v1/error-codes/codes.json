@@ -174,6 +174,17 @@
       "client_action": "App bug."
     },
     {
+      "code": "ERR_RATE_LIMITED",
+      "status": "implemented",
+      "category": "request",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": 429,
+      "retryable": true,
+      "description": "An Edge Function's per-account allowance is spent for this window. Today only `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota).",
+      "client_action": "Carry on without it: for geocode, let the customer type the address."
+    },
+    {
       "code": "ERR_PROFILE_NOT_FOUND",
       "status": "implemented",
       "category": "account",
@@ -579,6 +590,39 @@
       "retryable": false,
       "description": "Mapped from Supabase Auth (auth-error-mapping.json).",
       "client_action": "Show the retry-after time."
+    },
+    {
+      "code": "ERR_INVALID_CREDENTIALS",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": false,
+      "description": "Mapped from Supabase Auth invalid_credentials (auth-mapping.json). Covers a wrong password and an email with no account alike, so a sign-in never says which.",
+      "client_action": "Say the email or password is not right and offer Forgot password."
+    },
+    {
+      "code": "ERR_EMAIL_NOT_CONFIRMED",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": false,
+      "description": "Mapped from Supabase Auth email_not_confirmed: the password was right and the email has not been confirmed.",
+      "client_action": "Ask for the confirmation code and offer to send it again."
+    },
+    {
+      "code": "ERR_WEAK_PASSWORD",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": false,
+      "description": "Mapped from Supabase Auth weak_password and same_password.",
+      "client_action": "Show the password rule: 8 or more characters with letters and numbers."
     },
     {
       "code": "ERR_UNKNOWN",

@@ -12,6 +12,7 @@ import {
   userRepository,
 } from '@/lib/repositories';
 import type { NotificationPreferences } from '@/mocks/types';
+import { HomeAddressCard } from '@/components/HomeAddressCard';
 import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
 
@@ -688,6 +689,7 @@ export function SettingsClient({ dict }: { dict: Dictionary }) {
       </h1>
       <div className="mt-xxl flex flex-col gap-xxl">
         <ProfileSection dict={dict} />
+        <HomeAddressCard dict={dict} />
         <NotificationsSection dict={dict} />
         <TrustedContactsSection dict={dict} />
         <DataSection dict={dict} />

@@ -53,6 +53,27 @@ export class SupabaseGateway {
     return session?.user.id;
   }
 
+  /** Calls an Edge Function with the session's bearer token and a JSON body.
+   * A non-2xx answer leaves as an AppError carrying the function's
+   * `{error: {code}}` when it has one. */
+  async invokeFunction(name: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { data, error } = await this.client.functions.invoke(name, { body });
+    if (error) {
+      let code: string | undefined;
+      const context = (error as { context?: unknown }).context;
+      if (context instanceof Response) {
+        try {
+          const payload = (await context.clone().json()) as { error?: { code?: unknown } };
+          if (typeof payload?.error?.code === 'string') code = payload.error.code;
+        } catch {
+          // Not JSON: the code stays unknown.
+        }
+      }
+      throw mapSupabaseError({ message: code ?? '', code: undefined });
+    }
+    return (data ?? {}) as Record<string, unknown>;
+  }
+
   /** Calls an RPC with named arguments, omitting null-valued ones. */
   async rpc(fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
     try {

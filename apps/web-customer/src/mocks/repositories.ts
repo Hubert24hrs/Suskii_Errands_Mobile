@@ -9,7 +9,13 @@
 
 import { mockBehavior } from './behavior';
 import { db } from './fixtures';
-import { MockBootstrapRepository, MockAuthRepository, MockUserRepository, MockCatalogRepository } from './repos/core';
+import {
+  MockBootstrapRepository,
+  MockAuthRepository,
+  MockUserRepository,
+  MockCatalogRepository,
+  MockPlacesRepository,
+} from './repos/core';
 import { MockRequestRepository, MockOfferRepository } from './repos/requests';
 import {
   MockPaymentRepository,
@@ -53,6 +59,7 @@ export {
   MockBootstrapRepository,
   MockAuthRepository,
   MockUserRepository,
+  MockPlacesRepository,
   MockCatalogRepository,
   MockRequestRepository,
   MockOfferRepository,
@@ -76,6 +83,7 @@ export {
 // with createMockDatabase() for isolated tests or demo resets.
 export const bootstrapRepository = new MockBootstrapRepository(db, mockBehavior);
 export const authRepository = new MockAuthRepository(db, mockBehavior);
+export const placesRepository = new MockPlacesRepository(db, mockBehavior);
 export const userRepository = new MockUserRepository(db, mockBehavior);
 export const catalogRepository = new MockCatalogRepository(db, mockBehavior);
 export const requestRepository = new MockRequestRepository(db, mockBehavior);

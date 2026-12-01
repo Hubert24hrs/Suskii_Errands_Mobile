@@ -251,6 +251,23 @@ class ProfilePage extends ConsumerWidget {
             const SizedBox(height: SSpacing.lg),
           ],
 
+          // The home address (2026-12-01): the default pickup, from GPS.
+          ListTile(
+            key: const ValueKey<String>('profile.homeAddress'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.home_outlined),
+            title: Text(l10n.profileHomeAddress),
+            subtitle: Text(
+              ref.watch(homePlaceProvider).value?.label ??
+                  l10n.profileHomeAddressNone,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('${AppRoutes.setupAddress}?from=profile'),
+          ),
+          const SizedBox(height: SSpacing.lg),
+
           // M5: account surfaces
           if (!paysDirectly) ...<Widget>[
             ListTile(

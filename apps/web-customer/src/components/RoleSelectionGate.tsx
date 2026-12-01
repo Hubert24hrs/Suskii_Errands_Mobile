@@ -14,6 +14,7 @@ import type { UserMode } from '@/mocks/types';
 import { bootstrapRepository, userRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { errorText } from '@/app/[locale]/(app)/requests/_shared';
+import { addressPromptSeen } from '@/lib/addressLookup';
 
 export function RoleSelectionGate({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.roleSelection;
@@ -49,6 +50,7 @@ export function RoleSelectionGate({ locale, dict }: { locale: Locale; dict: Dict
       setAnswered(true);
       await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
       if (choice === 'provider') router.push(`/${locale}/provider/onboarding`);
+      else if (!addressPromptSeen()) router.push(`/${locale}/address`);
     } catch (e) {
       setError(errorText(dict, e));
     } finally {

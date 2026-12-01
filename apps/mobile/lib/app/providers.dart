@@ -166,6 +166,22 @@ final referralRepositoryProvider = Provider<ReferralRepository>((ref) {
   );
 });
 
+final placesRepositoryProvider = Provider<PlacesRepository>((ref) {
+  ref.watch(sessionUserIdProvider);
+  final gateway = ref.watch(supabaseGatewayProvider);
+  if (gateway != null) return SupabasePlacesRepository(gateway);
+  return MockPlacesRepository(
+    ref.watch(mockDatabaseProvider),
+    ref.watch(mockBehaviorProvider),
+  );
+});
+
+/// The signed-in customer's home address, or null. Refreshed after a save.
+final homePlaceProvider = FutureProvider<HomePlace?>((ref) {
+  ref.watch(sessionUserIdProvider);
+  return ref.watch(placesRepositoryProvider).getHomePlace();
+});
+
 final conciergeRepositoryProvider = Provider<ConciergeRepository>((ref) {
   ref.watch(sessionUserIdProvider);
   final gateway = ref.watch(supabaseGatewayProvider);

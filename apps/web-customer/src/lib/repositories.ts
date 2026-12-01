@@ -31,6 +31,7 @@ import {
   meetSafetyRepository as mockMeetSafetyRepository,
   walletRepository as mockWalletRepository,
   authRepository as mockAuthRepository,
+  placesRepository as mockPlacesRepository,
   userRepository as mockUserRepository,
   providerRepository as mockProviderRepository,
   providerJobRepository as mockProviderJobRepository,
@@ -54,6 +55,7 @@ import {
   SupabaseMeetSafetyRepository,
 } from './supabase/meetV5Repositories';
 import { SupabaseOfferRepository } from './supabase/offerRepository';
+import { SupabasePlacesRepository } from './supabase/placesRepository';
 import { SupabasePaymentRepository } from './supabase/paymentRepository';
 import {
   SupabaseConciergeRepository,
@@ -88,6 +90,10 @@ export const supabaseGateway = SupabaseGateway.fromEnv();
 export const authRepository = supabaseGateway
   ? new SupabaseAuthRepository(supabaseGateway)
   : mockAuthRepository;
+// The home address and reverse geocoding (2026-12-01).
+export const placesRepository = supabaseGateway
+  ? new SupabasePlacesRepository(supabaseGateway)
+  : mockPlacesRepository;
 export const userRepository = supabaseGateway
   ? new SupabaseUserRepository(supabaseGateway)
   : mockUserRepository;

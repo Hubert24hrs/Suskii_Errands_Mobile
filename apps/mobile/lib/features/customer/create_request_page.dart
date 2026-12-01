@@ -73,6 +73,15 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   @override
   void initState() {
     super.initState();
+    final home = ref.read(homePlaceProvider);
+    if (home.hasValue) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyHome(home.value);
+      });
+    }
+    ref.listenManual<AsyncValue<HomePlace?>>(homePlaceProvider, (_, next) {
+      if (next.hasValue && mounted) _applyHome(next.value);
+    });
     final prefill = widget.prefill;
     if (prefill != null) {
       _categoryId = prefill.categoryId;
@@ -96,6 +105,34 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
             : '$whole.${fraction.toString().padLeft(exponent, '0')}';
       }
     }
+  }
+
+  /// The text "Use my location" or the home address last put in the pickup
+  /// field. The field is filled again only while it still says that (or
+  /// nothing), so a typed address is never overwritten.
+  String? _autoPickupLabel;
+
+  /// The saved home address is the default pickup (2026-12-01): applied
+  /// once, and only while the person has not set a pickup themselves.
+  void _applyHome(HomePlace? home) {
+    if (home == null || _pickupPoint != null) return;
+    if (_pickupController.text.trim().isNotEmpty) return;
+    setState(() {
+      _pickupPoint = home.point;
+      _pickupController.text = home.label;
+      _autoPickupLabel = home.label;
+    });
+  }
+
+  void _fillPickupLabel(String label) {
+    final current = _pickupController.text.trim();
+    if (current.isNotEmpty && current != _autoPickupLabel) return;
+    setState(() {
+      _pickupController.text = label;
+      _autoPickupLabel = label;
+      _createKey = null;
+    });
+    showSToast(context, AppLocalizations.of(context).mapAddressFilled);
   }
 
   @override
@@ -302,6 +339,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
         _PickupWithNearby(
           point: _pickupPoint,
           categoryId: _isCustom ? null : _categoryId,
+          onAddress: _fillPickupLabel,
           onChanged: (GeoPoint p) => setState(() {
             _pickupPoint = p;
             // A moved pin is a different request: a fresh key, not a replay.
@@ -472,11 +510,13 @@ class _PickupWithNearby extends ConsumerWidget {
     required this.point,
     required this.categoryId,
     required this.onChanged,
+    required this.onAddress,
   });
 
   final GeoPoint? point;
   final String? categoryId;
   final ValueChanged<GeoPoint> onChanged;
+  final ValueChanged<String> onAddress;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -501,6 +541,7 @@ class _PickupWithNearby extends ConsumerWidget {
           point: p,
           areas: summary?.areas ?? const <NearbyArea>[],
           onChanged: onChanged,
+          onAddress: onAddress,
         ),
         if (summary != null) ...<Widget>[
           const SizedBox(height: SSpacing.sm),

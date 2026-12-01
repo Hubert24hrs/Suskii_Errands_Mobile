@@ -62,7 +62,8 @@ test('a provider picks a service and a state, by code', async ({ browser }) => {
   await page.getByTestId('onboarding-service-plumbing').check();
   await page.getByTestId('onboarding-state').selectOption('lagos');
   await page.getByTestId('onboarding-save').click();
-  await expect(page).toHaveURL(/\/en\/provider\/verification$/);
+  // The documents open with their first run "Skip for now" (2026-12-01).
+  await expect(page).toHaveURL(/\/en\/provider\/verification\?firstRun=1$/);
   await expect(page.getByTestId('kyc-steps')).toBeVisible();
 
   const { provider } = seed();

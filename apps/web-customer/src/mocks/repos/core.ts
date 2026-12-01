@@ -13,6 +13,7 @@ import {
   type AuthState,
   type CountryPack,
   type GeoPoint,
+  type HomePlace,
   type NearbyProviders,
   type PriceBand,
   type PriceBandBasis,
@@ -98,30 +99,70 @@ export class MockAuthRepository extends MockRepo {
     this.stateEvents.emit(state);
   }
 
-  async requestPhoneOtp(phoneE164: string, _options?: { countryCode?: string; language?: string }): Promise<void> {
-    await this.gate();
+  /** Passwords set in this session, by email. An email without one signs the
+   * demo user in with any password of 8 or more characters. */
+  private readonly passwords = new Map<string, string>();
+  private resetEmail: string | undefined;
+
+  private static strong(password: string): boolean {
+    return password.length >= 8 && /[A-Za-z]/.test(password) && /[0-9]/.test(password);
   }
 
-  async verifyPhoneOtp(phoneE164: string, code: string): Promise<AppUser> {
-    await this.gate();
-    if (!/^\d{6}$/.test(code)) throw new AppError(ErrorCodes.otpInvalid);
-    const user = this.currentUser;
-    this.setState({ status: 'signed_in', user });
-    return user;
-  }
-
-  async requestEmailOtp(email: string, _options?: { countryCode?: string; language?: string }): Promise<void> {
-    await this.gate();
-  }
-
-  async verifyEmailOtp(email: string, code: string): Promise<AppUser> {
-    await this.gate();
-    if (!/^\d{6}$/.test(code)) throw new AppError(ErrorCodes.otpInvalid);
+  private signInAs(email: string): AppUser {
     const user = this.currentUser;
     const updated: AppUser = { ...user, email: user.email ?? email };
     this.db.users[user.id] = updated;
     this.setState({ status: 'signed_in', user: updated });
     return updated;
+  }
+
+  async signInWithPassword(email: string, password: string): Promise<AppUser> {
+    await this.gate();
+    const key = email.trim().toLowerCase();
+    const known = this.passwords.get(key);
+    if (password.length < 8 || (known !== undefined && known !== password)) {
+      throw new AppError(ErrorCodes.invalidCredentials);
+    }
+    return this.signInAs(key);
+  }
+
+  async signUpWithPassword(
+    email: string,
+    password: string,
+    _options?: { countryCode?: string; language?: string },
+  ): Promise<void> {
+    await this.gate();
+    if (!MockAuthRepository.strong(password)) throw new AppError(ErrorCodes.weakPassword);
+    const key = email.trim().toLowerCase();
+    if (!this.passwords.has(key)) this.passwords.set(key, password);
+  }
+
+  async confirmSignUp(email: string, code: string): Promise<AppUser> {
+    await this.gate();
+    if (!/^\d{6}$/.test(code)) throw new AppError(ErrorCodes.otpInvalid);
+    return this.signInAs(email.trim().toLowerCase());
+  }
+
+  async resendSignUpCode(_email: string): Promise<void> {
+    await this.gate();
+  }
+
+  async requestPasswordReset(_email: string): Promise<void> {
+    await this.gate();
+  }
+
+  async verifyPasswordReset(email: string, code: string): Promise<AppUser> {
+    await this.gate();
+    if (!/^\d{6}$/.test(code)) throw new AppError(ErrorCodes.otpInvalid);
+    this.resetEmail = email.trim().toLowerCase();
+    return this.signInAs(this.resetEmail);
+  }
+
+  async updatePassword(password: string): Promise<void> {
+    await this.gate();
+    if (!MockAuthRepository.strong(password)) throw new AppError(ErrorCodes.weakPassword);
+    const email = this.resetEmail ?? (this.state.status === 'signed_in' ? this.state.user?.email : undefined);
+    if (email) this.passwords.set(email.toLowerCase(), password);
   }
 
   /** The mock has no provider to leave for: it signs the demo user in. */
@@ -274,5 +315,35 @@ export class MockCatalogRepository extends MockRepo {
       confidence,
       basis,
     };
+  }
+}
+
+/** The home address in memory, and a geocoder that names one Lagos street (or
+ * Kigali's centre) for any position. Mirrors MockPlacesRepository in Dart. */
+export class MockPlacesRepository extends MockRepo {
+  private readonly homes = new Map<string, HomePlace>();
+  geocodingAvailable = true;
+
+  async getHomePlace(): Promise<HomePlace | null> {
+    await this.gate();
+    return this.homes.get(this.behavior.currentUserId) ?? null;
+  }
+
+  async setHomePlace(label: string, point: GeoPoint, _idempotencyKey: string): Promise<HomePlace> {
+    await this.gate();
+    if (label.trim().length < 2) throw new AppError(ErrorCodes.invalidArgument);
+    const place: HomePlace = {
+      id: this.homes.get(this.behavior.currentUserId)?.id ?? `place-${this.behavior.currentUserId}`,
+      label: label.trim(),
+      point,
+    };
+    this.homes.set(this.behavior.currentUserId, place);
+    return place;
+  }
+
+  async reverseGeocode(point: GeoPoint, _language?: string): Promise<string | null> {
+    await this.gate();
+    if (!this.geocodingAvailable) throw new AppError(ErrorCodes.featureUnavailable);
+    return point.latitude < 0 ? 'KN 3 Rd, Kigali' : '12 Admiralty Way, Lekki Phase 1, Lagos';
   }
 }
