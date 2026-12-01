@@ -294,9 +294,8 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-  v_uid uuid := private.require_user();
 BEGIN
+  PERFORM private.require_user();
   IF NOT private.has_admin_role(ARRAY['verification_officer', 'meet_moderator',
        'super_admin']::public.admin_role[]) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
