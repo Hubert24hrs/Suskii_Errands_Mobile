@@ -6,7 +6,7 @@ in a string file fails, and so does a hyphen with a space on each side inside a 
 inside a word ("e-mail", "drop-off", "18+") is fine, and so is a list bullet at the start of a
 line in a store changelog.
 
-The files checked are the ones a person reads: the app's ARB files (English and Pidgin), the
+The files checked are the ones a person reads: the app's ARB files, the
 three websites' dictionaries, and the Play and App Store metadata. Copy is also hard-coded in
 widgets and pages (a range separator, an aria-label), so the app's Dart and the two public
 websites' TSX are checked as well: an em or en dash fails in a string literal or in JSX text, and

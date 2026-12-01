@@ -8,7 +8,7 @@ INSERT INTO auth.users (id, phone) VALUES
   ('c0c00000-0000-4000-8000-000000000001', '2348000006701'),   -- verified customer
   ('c0c00000-0000-4000-8000-000000000002', '2348000006702'),   -- somebody else
   ('c0c00000-0000-4000-8000-000000000003', '2348000006703');   -- unverified
-UPDATE public.profiles SET country_code = 'NG', customer_verification = 'verified', language = 'pcm'
+UPDATE public.profiles SET country_code = 'NG', customer_verification = 'verified', language = 'en'
 WHERE user_id = 'c0c00000-0000-4000-8000-000000000001';
 UPDATE public.profiles SET country_code = 'NG'
 WHERE user_id IN ('c0c00000-0000-4000-8000-000000000002', 'c0c00000-0000-4000-8000-000000000003');
@@ -39,7 +39,7 @@ SELECT ok((SELECT id FROM cv WHERE name = 'c') IS NOT NULL, 'with it on, one ope
 SELECT is((SELECT id FROM public.concierge_start('key-cv-start-00000000002')),
   (SELECT id FROM cv WHERE name = 'c'), 'and the same key opens the same one again');
 SELECT is((SELECT language FROM public.ai_conversations WHERE id = (SELECT id FROM cv WHERE name = 'c')),
-  'pcm', 'in the language the person uses');
+  'en', 'in the language the person uses');
 
 CREATE TEMP TABLE bt AS SELECT public.concierge_begin_turn((SELECT id FROM cv WHERE name = 'c'),
   'key-cv-turn-000000000001') AS b;

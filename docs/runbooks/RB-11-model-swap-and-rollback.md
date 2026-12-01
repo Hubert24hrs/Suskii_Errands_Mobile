@@ -100,9 +100,9 @@ marketing. A candidate that has not been evaluated on this product's own prompts
 
 `[BLOCKED: needs the eval harness, which needs GCP billing — client action 1]`
 
-For Pidgin specifically, OD-17 gates voice on the S-08 eval, and OD-20 (the client recruiting and
-paying native speakers, with consent) is unanswered. A Pidgin model swap without that data is not
-evaluable at all, not merely unevaluated.
+Pidgin is out of scope since ADR-0032 (2026-12-01): the platform is English only, and OD-17 and
+OD-20 are moot. If Pidgin returns, OD-20's native-speaker data comes first: a Pidgin model swap
+without it is not evaluable at all, not merely unevaluated.
 
 ### 3. Change the config, with two signatures
 

@@ -36,12 +36,11 @@ import type {
 } from './types';
 
 /**
- * Per-language voice-concierge availability for the mock backend (OD-17:
- * Pidgin ships text-only until the voice gate passes).
+ * Per-language voice-concierge availability for the mock backend. The
+ * platform is English only for now.
  */
 export const kMockVoiceLanguages: Record<string, boolean> = {
   en: true,
-  pcm: false,
 };
 
 function minutesFrom(base: number, minutes: number): Date {
@@ -155,7 +154,7 @@ export class MockDatabase {
         displayName: 'Chidi Eze',
         phoneE164: '+2348098765432',
         countryCode: 'NG',
-        preferredLanguage: 'pcm',
+        preferredLanguage: 'en',
         activeMode: 'customer',
         customerVerification: 'unverified',
         providerVerification: 'unverified',
@@ -276,7 +275,7 @@ export class MockDatabase {
         countryCode: 'NG',
         status: 'live',
         currencyCode: 'NGN',
-        supportedLanguages: ['en', 'pcm'],
+        supportedLanguages: ['en'],
         defaultLanguage: 'en',
         launchCities: ['Lagos', 'Abuja', 'Port Harcourt'],
         emergencyNumbers: [

@@ -66,7 +66,7 @@ export function DeletionPendingNotice({ locale, dict }: { locale: Locale; dict: 
     );
   }
 
-  // en-NG for both locales, as settings does: pcm has no Intl locale data.
+  // Dates in en-NG, as settings does.
   const date = new Intl.DateTimeFormat('en-NG', { dateStyle: 'long' }).format(when);
   return (
     <div className="mx-auto w-full max-w-5xl px-lg pt-lg">

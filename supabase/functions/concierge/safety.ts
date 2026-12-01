@@ -18,51 +18,36 @@ export function looksLikeDistress(text: string): boolean {
   return DISTRESS.some((rule) => rule.test(text));
 }
 
-export function sosReply(language: "en" | "pcm"): string {
-  return language === "pcm"
-    ? "Your safety first. Press the SOS button for here now, or call the emergency number wey dey below. I don stop the errand."
-    : "Your safety comes first. Press SOS here now, or call the emergency number below. I have paused the errand.";
+// English only (ADR-0032): every fixed reply is in English, including to somebody who writes in
+// Pidgin, whose distress phrases above are still recognised.
+export function sosReply(): string {
+  return "Your safety comes first. Press SOS here now, or call the emergency number below. I have paused the errand.";
 }
 
-export function unavailableReply(language: "en" | "pcm"): string {
-  return language === "pcm"
-    ? "Ask Suskii no dey available now. You fit still post your errand: tap “Use the form”."
-    : "Ask Suskii isn't available right now. You can still post your errand: tap “Use the form”.";
+export function unavailableReply(): string {
+  return "Ask Suskii isn't available right now. You can still post your errand: tap “Use the form”.";
 }
 
 // Why Ask Suskii is not answering this message, from concierge_begin_turn (20261103120200). Each
 // says when it comes back, and every one leaves the form working, so the assistant never looks
 // broken when it is only rationed.
-export function limitReply(language: "en" | "pcm", reason: string): string {
-  const pcm = language === "pcm";
-  const form = pcm
-    ? " Wetin we don get go dey for the form: tap “Use the form” to finish am."
-    : " What we have so far is on the form: tap “Use the form” to finish.";
+export function limitReply(reason: string): string {
+  const form = " What we have so far is on the form: tap “Use the form” to finish.";
   switch (reason) {
     case "day":
-      return (pcm
-        ? "You don use all your Suskii AI messages for today. Abeg come back tomorrow."
-        : "You have reached your daily Suskii AI usage limit. Please come back tomorrow.") + form;
+      return "You have reached your daily Suskii AI usage limit. Please come back tomorrow." + form;
     case "month":
-      return (pcm
-        ? "You don use all your Suskii AI messages for this month. E go start again for the beginning of next month."
-        : "You have used your monthly AI allowance. Your allowance will reset at the beginning of next month.") +
+      return "You have used your monthly AI allowance. Your allowance will reset at the beginning of next month." +
         form;
     case "budget":
-      return (pcm
-        ? "Suskii AI dey rest small now. Abeg try again later."
-        : "Suskii AI is taking a short break. Please try again later.") + form;
+      return "Suskii AI is taking a short break. Please try again later." + form;
     case "suspended":
-      return (pcm
-        ? "Suskii AI no dey available for your account now. Contact support if you think say na mistake."
-        : "Suskii AI isn't available on your account right now. Contact support if you think this is a mistake.") +
+      return "Suskii AI isn't available on your account right now. Contact support if you think this is a mistake." +
         form;
     case "minute":
     case "cooldown":
-      return pcm
-        ? "You dey send message too fast. Abeg wait small, then send am again."
-        : "You're sending messages a little fast. Please wait a moment and send it again.";
+      return "You're sending messages a little fast. Please wait a moment and send it again.";
     default:
-      return (pcm ? "This conversation don reach im limit." : "This conversation has reached its limit.") + form;
+      return "This conversation has reached its limit." + form;
   }
 }

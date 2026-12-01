@@ -115,8 +115,8 @@ string past the grep. A whole page is exempt only when it is a legal page counse
 
 `contracts/tools/check_preview.py` gains a grep in M0-PR2 (design §9). It reads:
 
-- `meet*` keys and their values in `packages/suskii_l10n/lib/l10n/app_en.arb` and `app_pcm.arb`;
-- the website's Meet dictionaries, `meet.en.ts` and `meet.pcm.ts`, which the M1 web pages create;
+- `meet*` keys and their values in `packages/suskii_l10n/lib/l10n/app_en.arb` (`app_pcm.arb` was removed with Pidgin, ADR-0032);
+- the website's Meet dictionary, `meet.en.ts` (`meet.pcm.ts` was removed with Pidgin, ADR-0032);
 - the web-marketing Meet copy;
 
 and fails CI on any forbidden term outside the exception list. It does not read errands copy, where

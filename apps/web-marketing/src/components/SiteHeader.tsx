@@ -2,7 +2,6 @@ import Link from 'next/link';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { Container } from './Container';
-import { LocaleSwitcher } from './LocaleSwitcher';
 import Image from 'next/image';
 
 export function SiteHeader({ locale, dict }: { locale: Locale; dict: Dictionary }) {
@@ -37,7 +36,6 @@ export function SiteHeader({ locale, dict }: { locale: Locale; dict: Dictionary 
           ))}
         </nav>
         <div className="flex items-center gap-md">
-          <LocaleSwitcher locale={locale} />
           <Link
             href={`${base}#download`}
             className="hidden rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong sm:inline-block"

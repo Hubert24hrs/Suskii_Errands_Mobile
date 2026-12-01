@@ -6,8 +6,8 @@ SET LOCAL search_path = extensions, public;
 SELECT plan(28);
 
 INSERT INTO public.countries (code, name, status, currency_code, calling_code, default_language, supported_languages)
-VALUES ('NG', 'Nigeria', 'live', 'NGN', '234', 'en', ARRAY['en', 'pcm'])
-ON CONFLICT (code) DO UPDATE SET status = 'live', supported_languages = ARRAY['en', 'pcm'];
+VALUES ('NG', 'Nigeria', 'live', 'NGN', '234', 'en', ARRAY['en'])
+ON CONFLICT (code) DO UPDATE SET status = 'live', supported_languages = ARRAY['en'];
 
 INSERT INTO auth.users (id, phone, raw_user_meta_data) VALUES
   ('11111111-1111-4111-8111-111111111111', '2348000000001', '{"country_code": "ng", "language": "pcm"}'),
@@ -17,9 +17,9 @@ INSERT INTO public.admin_users (user_id, roles) VALUES
   ('33333333-3333-4333-8333-333333333333', ARRAY['support_agent']::public.admin_role[]);
 
 SELECT ok(
-  (SELECT country_code = 'NG' AND language = 'pcm' AND active_mode = 'customer' AND trust_level = 'new'
+  (SELECT country_code = 'NG' AND language = 'en' AND active_mode = 'customer' AND trust_level = 'new'
    FROM public.profiles WHERE user_id = '11111111-1111-4111-8111-111111111111'),
-  'a profile is created on sign-up from validated metadata');
+  'a profile is created on sign-up from validated metadata, in English when it asks for Pidgin');
 
 -- The metadata's country is not trusted; the number's calling code decides instead
 -- (20260927120100_signup_country), and the unsupported language falls back to the default.

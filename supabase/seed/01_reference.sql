@@ -6,7 +6,7 @@
 INSERT INTO public.countries
   (code, name, status, currency_code, calling_code, default_language, supported_languages, config)
 VALUES
-  ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en', 'pcm'],
+  ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"]},
      "server": {"sms_providers": ["console"]}}'),
   ('KE', 'Kenya',        'beta', 'KES', '254', 'en', ARRAY['en'],
@@ -52,8 +52,8 @@ ON CONFLICT (key, country_code) DO UPDATE SET enabled = EXCLUDED.enabled, rollou
 
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
   ('min_supported_app_version', NULL, '{"android": "0.1.0", "ios": "0.1.0", "web": "0.1.0"}', true),
-  -- OD-17: Pidgin voice stays off until the S-08 gate passes (review M3.4).
-  ('voice_languages', NULL, '{"en": true, "pcm": false}', true)
+  -- English only (ADR-0032, 2026-12-01).
+  ('voice_languages', NULL, '{"en": true}', true)
 ON CONFLICT DO NOTHING;
 
 -- Matching weights and the heartbeat gate, as remote config so ops can tune them without a

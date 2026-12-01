@@ -150,7 +150,7 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
               </span>
               <span className={mutedText} data-testid="dashboard-goal-resets">
                 {fill(t.goalResets, {
-                  date: goalPeriodEnd(g.period, new Date()).toLocaleDateString(locale === 'pcm' ? 'en-NG' : 'en-GB', {
+                  date: goalPeriodEnd(g.period, new Date()).toLocaleDateString('en-GB', {
                     day: 'numeric',
                     month: 'short',
                   }),

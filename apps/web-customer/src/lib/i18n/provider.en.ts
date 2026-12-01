@@ -1,6 +1,5 @@
 // Provider mode strings (English). The same screens and wording as the mobile
-// app's provider side (packages/suskii_l10n app_en.arb), kept in their own file
-// so the Pidgin copy can be checked against it key for key.
+// app's provider side (packages/suskii_l10n app_en.arb), kept in their own file.
 
 const providerEn = {
   modeCustomer: 'Customer mode',

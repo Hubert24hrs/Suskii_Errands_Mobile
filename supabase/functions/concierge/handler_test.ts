@@ -260,8 +260,14 @@ Deno.test("each limit says why, and when the assistant is back", async () => {
     assertEquals(body.reset_at, "2026-11-04T00:00:00+01:00");
     assertEquals(h.llm.requests.length, 0);
   }
+  // A conversation an older build began in Pidgin is answered in English (ADR-0032).
   const pcm = harness([], { limited: "day", language: "pcm" });
-  assertMatch((await (await pcm.send("Abeg")).json()).reply, /come back tomorrow/);
+  const pcmBody = await (await pcm.send("Abeg")).json();
+  assertEquals(
+    pcmBody.reply,
+    "You have reached your daily Suskii AI usage limit. Please come back tomorrow. " +
+      "What we have so far is on the form: tap “Use the form” to finish.",
+  );
 });
 
 Deno.test("a message already being answered is not answered twice", async () => {

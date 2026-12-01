@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:suskii_l10n/suskii_l10n.dart';
 
 /// Device preferences that survive a restart: the first-run flag, the
 /// country and language before sign-in, and the theme. None of it is
@@ -95,12 +96,16 @@ final selectedCountryProvider =
       SelectedCountryController.new,
     );
 
-/// null = follow system / country default.
+/// null = follow system / country default. A stored code the app no longer
+/// ships (`pcm`, removed 2026-12-01) reads as null, so English shows.
 class LocaleController extends Notifier<Locale?> {
   @override
   Locale? build() {
     final code = ref.watch(sharedPreferencesProvider).getString(_Keys.locale);
-    return code == null ? null : Locale(code);
+    final supported = AppLocalizations.supportedLocales.any(
+      (Locale l) => l.languageCode == code,
+    );
+    return code == null || !supported ? null : Locale(code);
   }
 
   void setLocale(Locale? locale) {

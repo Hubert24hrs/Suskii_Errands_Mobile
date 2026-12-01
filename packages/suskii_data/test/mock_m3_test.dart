@@ -627,13 +627,16 @@ void main() {
   });
 
   group('voice concierge (OD-17)', () {
-    test('pcm is rejected so the UI falls back to text', () async {
-      final adapter = MockVoiceConciergeAdapter(db, behavior);
-      expect(
-        () => adapter.startSession('conv-1', language: 'pcm'),
-        throwsA(expectCode(ErrorCodes.unsupportedLanguage)),
-      );
-    });
+    test(
+      'a language without voice is rejected so the UI falls back to text',
+      () async {
+        final adapter = MockVoiceConciergeAdapter(db, behavior);
+        expect(
+          () => adapter.startSession('conv-1', language: 'pcm'),
+          throwsA(expectCode(ErrorCodes.unsupportedLanguage)),
+        );
+      },
+    );
 
     test('english session connects and starts listening', () async {
       final adapter = MockVoiceConciergeAdapter(db, behavior);

@@ -10,6 +10,15 @@ const nextConfig: NextConfig = {
   // (Next otherwise picks up a stray package-lock.json above the workspace).
   outputFileTracingRoot: path.join(dirname, '../..'),
   poweredByHeader: false,
+  // Nigerian Pidgin (/pcm) was retired on 2026-12-01: the platform is English
+  // only. Old links and bookmarks keep working, permanently moved to /en with
+  // the rest of the path and the query string carried over.
+  async redirects() {
+    return [
+      { source: '/pcm', destination: '/en', permanent: true },
+      { source: '/pcm/:path*', destination: '/en/:path*', permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

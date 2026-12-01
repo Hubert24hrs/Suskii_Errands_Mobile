@@ -33,7 +33,7 @@ A country row overrides the global row for the same key. Every change to these t
 |---|---|---|---|
 | `concierge.text` | flag | **Enforced on the server** (2026-10-26): `concierge_start` refuses a new conversation with `ERR_FEATURE_UNAVAILABLE`, and a conversation already open answers every turn by handing off to the form. Works on every app build, flag reader or not | AI outage, cost runaway, harmful output |
 | `concierge.voice` | flag | Voice entry hidden; text concierge remains | Voice vendor outage, cost |
-| `voice_languages` | remote config `{"en": true, "pcm": false}` | Per-language voice availability (OD-17) | Pidgin voice gate |
+| `voice_languages` | remote config `{"en": true}` | Per-language voice availability; English only since ADR-0032 (2026-12-01) | Turning English voice off |
 | `calls.pstn_fallback` | flag | No masked phone-call fallback | Telephony vendor problems or cost |
 | `min_supported_app_version` | remote config | Blocks versions below it | Broken or insecure app release |
 | `ops.outbox_max_age_seconds` | remote config (server only) | Health outbox check skipped when absent | Health tuning |

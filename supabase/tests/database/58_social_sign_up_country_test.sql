@@ -32,8 +32,8 @@ SELECT throws_ok($$SELECT public.set_initial_country('KE')$$, 'P0001', 'ERR_COUN
   'and it cannot be changed afterwards');
 RESET ROLE;
 SELECT is((SELECT country_code || ':' || language FROM public.profiles
-           WHERE user_id = 'a1111111-1111-4111-8111-585858585858'), 'NG:pcm',
-  'the country and a language it supports are stored');
+           WHERE user_id = 'a1111111-1111-4111-8111-585858585858'), 'NG:en',
+  'the country is stored, and Pidgin, which Nigeria no longer offers, falls back to English');
 
 SELECT pg_temp.act('a2222222-2222-4222-8222-585858585858');
 SET LOCAL ROLE authenticated;

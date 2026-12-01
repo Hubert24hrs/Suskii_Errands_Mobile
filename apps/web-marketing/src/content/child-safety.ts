@@ -25,8 +25,8 @@
  * single super_admin can suspend for up to a year and bar the devices (`admin_meet_suspend`), while
  * a permanent ban needs a second admin (`admin_meet_approve_ban`), so the page says "suspend" until
  * two admins exist. The integrity line names no emulators, because an `unevaluated` verdict (no Play
- * Integrity credentials) passes `private.meet_integrity_failed`. English only: the pcm
- * locale shows the same text. No dashes as punctuation in this copy (owner rule, 2026-12-01).
+ * Integrity credentials) passes `private.meet_integrity_failed`. English only, like the
+ * whole site. No dashes as punctuation in this copy (owner rule, 2026-12-01).
  */
 
 import type { PolicySection } from './privacy-policy';

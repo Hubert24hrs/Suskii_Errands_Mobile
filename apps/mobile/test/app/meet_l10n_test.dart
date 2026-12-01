@@ -12,20 +12,22 @@ import 'package:suskii_mobile/app/meet_labels.dart';
 
 /// Meet v5 M1-PR10: every ERR_MEET_* code in the contract has its own
 /// message, and every key the server or the catalogue sends has a label,
-/// in English and Pidgin.
+/// in English.
 void main() {
   final codes =
       (jsonDecode(
-            File('../../contracts/v1/error-codes/codes.json')
-                .readAsStringSync(),
-          ) as Map<String, dynamic>)['codes']
+                File(
+                  '../../contracts/v1/error-codes/codes.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>)['codes']
           as List<dynamic>;
   final meetCodes = <String>[
     for (final c in codes.cast<Map<String, dynamic>>())
       if ((c['code'] as String).startsWith('ERR_MEET_')) c['code'] as String,
   ]..sort();
 
-  for (final locale in <String>['en', 'pcm']) {
+  for (final locale in <String>['en']) {
     final l10n = lookupAppLocalizations(Locale(locale));
 
     test('$locale: every ERR_MEET_* code has a message of its own', () {

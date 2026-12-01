@@ -892,9 +892,8 @@ class VoiceEvent {
 /// Vendor-neutral voice concierge adapter (Gemini Live / LiveKit arrive
 /// later behind this). OD-17: per-language availability comes from the
 /// bootstrap (`AppBootstrap.voiceLanguages`); adapters throw
-/// AppError(ERR_UNSUPPORTED_LANGUAGE) for unavailable languages (e.g. `pcm`
-/// if the Pidgin voice gate fails) so the UI falls back to the text
-/// concierge.
+/// AppError(ERR_UNSUPPORTED_LANGUAGE) for unavailable languages so the UI
+/// falls back to the text concierge.
 abstract interface class VoiceConciergeAdapter {
   Future<VoiceSession> startSession(String conversationId, {String language});
 

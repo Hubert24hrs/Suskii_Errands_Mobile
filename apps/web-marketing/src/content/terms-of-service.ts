@@ -3,8 +3,7 @@
  * afterwards). Written for direct payment (ADR-0025): customers pay providers themselves and Suskii
  * holds no money. The working copy with the points counsel still has to confirm is the shared
  * "Suskii Errands — Terms of Service (draft)" doc; when in-app payments return, the payment,
- * cancellation, dispute and referral sections change with them. English only: the pcm locale shows
- * the same text.
+ * cancellation, dispute and referral sections change with them. English only, like the whole site.
  */
 
 import type { PolicySection } from './privacy-policy';

@@ -12,7 +12,6 @@ const routes: Record<keyof typeof apps, string[]> = {
   customer: [
     '/',
     '/en',
-    '/pcm',
     '/en/auth',
     '/en/address',
     '/en/requests',
@@ -42,12 +41,10 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/en/provider/business',
     '/en/provider/onboarding',
     '/en/provider/verification',
-    '/pcm/provider',
   ],
   marketing: [
     '/',
     '/en',
-    '/pcm',
     '/en/services',
     '/en/how-it-works',
     '/en/become-a-provider',
@@ -61,9 +58,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/en/legal/privacy',
     '/en/legal/meet-guidelines',
     '/en/legal/child-safety',
-    '/pcm/legal/child-safety',
     '/en/delete-account',
-    '/pcm/delete-account',
   ],
   admin: [
     '/sign-in',
@@ -150,6 +145,33 @@ for (const [app, { port }] of Object.entries(apps)) {
     }
   });
 }
+
+// 2026-12-01: English only. Nigerian Pidgin (/pcm) is retired, and its old links move permanently
+// to the same page under /en, query string and all.
+test.describe('retired /pcm locale', () => {
+  const cases: Array<[keyof typeof apps, string, string]> = [
+    ['customer', '/pcm', '/en'],
+    ['customer', '/pcm/provider', '/en/provider'],
+    ['marketing', '/pcm', '/en'],
+    ['marketing', '/pcm/legal/child-safety', '/en/legal/child-safety'],
+    ['marketing', '/pcm/delete-account?from=app', '/en/delete-account?from=app'],
+  ];
+
+  for (const [app, from, to] of cases) {
+    test(`${app} ${from} redirects permanently to ${to}`, async ({ request, page }) => {
+      const base = `http://127.0.0.1:${apps[app].port}`;
+      const response = await request.get(`${base}${from}`, { maxRedirects: 0 });
+      expect([301, 308]).toContain(response.status());
+      const location = new URL(response.headers()['location'], base);
+      expect(location.pathname + location.search).toBe(to);
+
+      await page.goto(`${base}${from}`);
+      const landed = new URL(page.url());
+      expect(landed.pathname + landed.search).toBe(to);
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    });
+  }
+});
 
 test.describe('marketing app-link files', () => {
   const base = `http://127.0.0.1:${apps.marketing.port}`;

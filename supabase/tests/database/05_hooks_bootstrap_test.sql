@@ -6,7 +6,7 @@ SELECT plan(21);
 
 INSERT INTO public.countries (code, name, status, currency_code, calling_code, default_language, supported_languages, config)
 VALUES
-  ('NG', 'Nigeria', 'live', 'NGN', '234', 'en', ARRAY['en', 'pcm'],
+  ('NG', 'Nigeria', 'live', 'NGN', '234', 'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["nin"]}, "server": {"sms_route": "server-only-value"}}'),
   ('GH', 'Ghana', 'disabled', 'GHS', '233', 'en', ARRAY['en'], '{"client": {}, "server": {}}'),
   ('UG', 'Uganda', 'beta', 'UGX', '256', 'en', ARRAY['en'], '{"client": {}, "server": {}}')
