@@ -60,6 +60,36 @@ class CheckCopyDashesTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("terms.ts:3", problems[0])
 
+    def test_dart_string_literals_fail_but_comments_and_arithmetic_pass(self):
+        write(self.root, "apps/mobile/lib/features/request/create_request_page.dart",
+              "// a range – in a comment\n"
+              "/// docs — too\n"
+              "final a = '${min} – ${max}';\n"
+              "final b = 'Step 2 - tap Post';\n"
+              "final c = '${n - 1} left';\n"
+              "final d = \"${'*' * (digits.length - 3)}\";\n"
+              "final e = '''\nLine one\nLine — two''';\n"
+              "final f = x - 1;\n")
+        problems = self.problems()
+        self.assertEqual(len(problems), 3, problems)
+        self.assertIn("create_request_page.dart:3", problems[0])
+        self.assertIn("create_request_page.dart:4", problems[1])
+        self.assertIn("create_request_page.dart:9", problems[2])
+
+    def test_tsx_strings_and_jsx_text_fail_but_comments_pass(self):
+        write(self.root, "apps/web-customer/src/app/[locale]/NewRequestClient.tsx",
+              "{/* the band — a comment */}\n"
+              "<span>{min} – {max}</span>\n"
+              "<p>Don't worry, see https://suskiierrand.com</p>\n"
+              "<b aria-label={`${a} — ${b}`} />\n"
+              "const n = `${count - 1} left`;\n")
+        write(self.root, "apps/web-marketing/src/components/Hero.tsx", "<h1>Errands, done</h1>\n")
+        write(self.root, "apps/web-admin/src/app/page.tsx", "<td>—</td>\n")
+        problems = self.problems()
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("NewRequestClient.tsx:2", problems[0])
+        self.assertIn("NewRequestClient.tsx:4", problems[1])
+
 
 if __name__ == "__main__":
     unittest.main()

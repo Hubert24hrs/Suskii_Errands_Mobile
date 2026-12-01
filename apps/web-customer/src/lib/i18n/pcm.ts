@@ -515,10 +515,10 @@ const pcm = {
     failureBody: 'Dem decline your payment. No money comot for your account, so try another method.',
     tryAgain: 'Try again',
     heldNote: 'Suskii dey hold am until you confirm say e complete.',
-    ttlExpired: 'Payment time don pass, so the job don go back to negotiation.',
+    ttlExpired: 'Payment time don pass. The job still dey for the price wey una agree, so you fit try again.',
     failureReasons: {
       paymentDeclined: 'Dem decline your payment. You fit try another method.',
-      paymentTtlExpired: 'Payment time don pass, so the job don go back to negotiation.',
+      paymentTtlExpired: 'Payment time don pass. The job still dey for the price wey una agree, so you fit try again.',
     },
   },
   deletionPending: {

@@ -44,7 +44,18 @@ export function filterReply(reply: string, allowedAmounts: string[]): Filtered {
   };
 }
 
-const RANGE_DASH = /(\d)\s*[–—]\s*(?=(?:₦|NGN|N|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|ZAR|R)?\s?\d)/g;
+// A range, whichever dash the model used for it: "₦2,000 - ₦5,000", "2 – 3 hours", "9am–5pm",
+// "Mon – Fri". The left side may carry a unit ("9am", "50%"); the right side starts with an
+// amount, a number or another day or month. A spaced ASCII hyphen counts, an unspaced one ("2-3")
+// is left alone. This runs before the clause rules, which would otherwise turn a price band into
+// two separate prices ("₦2,000, ₦5,000").
+const NAMES = "Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec";
+const DAY_OR_MONTH = String.raw`(?:${NAMES})\p{Ll}*\.?`;
+const RANGE_DASH = new RegExp(
+  String.raw`(\d[\p{L}%]*|\b${DAY_OR_MONTH})(?:\s*[–—]\s*|\s+-\s+)` +
+    String.raw`(?=(?:₦|NGN|N|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|ZAR|R)?\s?\d|${DAY_OR_MONTH}(?!\p{L}))`,
+  "gu",
+);
 
 // Suskii's copy uses no dashes as punctuation (owner brief 2026-12-01). Version 2 of the prompt
 // asks for that; this makes it true for both versions, so the public app's version 1 replies

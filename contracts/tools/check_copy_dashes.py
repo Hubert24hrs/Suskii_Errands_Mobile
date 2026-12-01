@@ -7,8 +7,12 @@ inside a word ("e-mail", "drop-off", "18+") is fine, and so is a list bullet at 
 line in a store changelog.
 
 The files checked are the ones a person reads: the app's ARB files (English and Pidgin), the
-three websites' dictionaries, and the Play and App Store metadata. Code, comments in code and
-documentation are not copy and are not checked.
+three websites' dictionaries, and the Play and App Store metadata. Copy is also hard-coded in
+widgets and pages (a range separator, an aria-label), so the app's Dart and the two public
+websites' TSX are checked as well: an em or en dash fails in a string literal or in JSX text, and
+a spaced hyphen fails in a string literal. Comments are not copy and are skipped, and so are the
+few literals in CODE_ALLOWED, which are developer messages or patterns rather than words for a
+person. Documentation is not checked.
 
 Usage: check_copy_dashes.py <repo root>
 """
@@ -33,6 +37,18 @@ DICTIONARY_GLOBS = (
 STORE_GLOBS = ("apps/mobile/fastlane/metadata/**/*.txt",)
 # Long-form pages (the legal pages) whose comments cite documents by title: strings only.
 CONTENT_GLOBS = ("apps/web-marketing/src/content/*.ts",)
+# Dart in the app and TSX in the two public websites. web-admin is Kimi's internal console and
+# still uses "—" as an empty-cell placeholder; that is listed for Kimi in PR 139's HANDOFF entry.
+CODE_GLOBS = (
+    "apps/mobile/lib/**/*.dart",
+    "apps/web-customer/src/app/**/*.tsx",
+    "apps/web-customer/src/components/**/*.tsx",
+    "apps/web-marketing/src/app/**/*.tsx",
+    "apps/web-marketing/src/components/**/*.tsx",
+)
+# (path suffix, a fragment of the literal): not words for a person, so a dash is not punctuation.
+CODE_ALLOWED: tuple[tuple[str, str], ...] = ()
+TRIPLE_QUOTES = ("'''", '"""')
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 LINE_COMMENT = re.compile(r"^[ \t]*//.*$", re.M)
 
@@ -90,6 +106,98 @@ def check_content(path: Path, text: str) -> list[str]:
     return problems
 
 
+def _skip_braces(text: str, i: int) -> int:
+    """Index just past the "}" that closes the "{" at i (an interpolation's code)."""
+    depth = 0
+    for j in range(i, len(text)):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+    return len(text)
+
+
+def _without_interpolation(literal: str) -> str:
+    out, i = [], 0
+    while i < len(literal):
+        if literal.startswith("${", i):
+            i = _skip_braces(literal, i + 1)
+            out.append("x")
+            continue
+        out.append(literal[i])
+        i += 1
+    return "".join(out)
+
+
+def _code_tokens(text: str):
+    """Yield (kind, start, token) for each string literal ("string") and each stretch of code or
+    JSX text outside strings and comments ("code"), in Dart or TSX.
+
+    A deliberately small lexer. Triple-quoted Dart strings and template literals may span lines;
+    other strings end at the line, so an apostrophe in JSX text cannot swallow the rest of the
+    file. "//" right after a colon is a URL in JSX text, not a comment."""
+    i, n, code_start = 0, len(text), 0
+    while i < n:
+        if text.startswith("//", i) and not (i > 0 and text[i - 1] == ":"):
+            if code_start < i:
+                yield "code", code_start, text[code_start:i]
+            j = text.find("\n", i)
+            i = code_start = n if j < 0 else j
+            continue
+        if text.startswith("/*", i):
+            if code_start < i:
+                yield "code", code_start, text[code_start:i]
+            j = text.find("*/", i + 2)
+            i = code_start = n if j < 0 else j + 2
+            continue
+        quote = text[i]
+        if quote in "'\"`":
+            if code_start < i:
+                yield "code", code_start, text[code_start:i]
+            close = text[i : i + 3] if text[i : i + 3] in TRIPLE_QUOTES else quote
+            multiline = len(close) == 3 or quote == "`"
+            j = i + len(close)
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text.startswith("${", j):
+                    j = _skip_braces(text, j + 1)
+                    continue
+                if text.startswith(close, j):
+                    j += len(close)
+                    break
+                if text[j] == "\n" and not multiline:
+                    break
+                j += 1
+            yield "string", i, text[i:j]
+            i = code_start = j
+            continue
+        i += 1
+    if code_start < n:
+        yield "code", code_start, text[code_start:]
+
+
+def check_code(path: Path, text: str) -> list[str]:
+    problems = []
+    posix = path.as_posix()
+    lines = text.split("\n")
+    for kind, start, token in _code_tokens(text):
+        # A spaced hyphen inside an interpolation is arithmetic ("${n - 1}"), not punctuation.
+        dash = DASHES.search(token)
+        if not dash and not (
+            kind == "string" and SPACED_HYPHEN.search(_without_interpolation(token))
+        ):
+            continue
+        if any(posix.endswith(suffix) and fragment in token for suffix, fragment in CODE_ALLOWED):
+            continue
+        number = text.count("\n", 0, start + (dash.start() if dash else 0)) + 1
+        problems.append(f"{path}:{number}: {lines[number - 1].strip()[:120]}")
+    return problems
+
+
 def find_problems(root: Path) -> list[str]:
     problems: list[str] = []
     for globs, check in (
@@ -97,6 +205,7 @@ def find_problems(root: Path) -> list[str]:
         (DICTIONARY_GLOBS, check_dictionary),
         (STORE_GLOBS, check_store),
         (CONTENT_GLOBS, check_content),
+        (CODE_GLOBS, check_code),
     ):
         for pattern in globs:
             for path in sorted(root.glob(pattern)):

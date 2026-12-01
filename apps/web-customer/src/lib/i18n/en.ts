@@ -516,10 +516,10 @@ const en = {
     failureBody: 'Your payment was declined. No money left your account, so you can try another method.',
     tryAgain: 'Try again',
     heldNote: 'Held by Suskii until you confirm completion.',
-    ttlExpired: 'The payment window has closed, so the job is back in negotiation.',
+    ttlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
     failureReasons: {
       paymentDeclined: 'Your payment was declined. You can try another method.',
-      paymentTtlExpired: 'The payment window has closed, so the job is back in negotiation.',
+      paymentTtlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
     },
   },
   deletionPending: {
