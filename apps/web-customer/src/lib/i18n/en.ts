@@ -352,7 +352,7 @@ const en = {
     descriptionLabel: 'What do you need done?',
     descriptionHint: 'Describe the errand in your own words…',
     pickupLabel: 'Pickup / service location',
-    pickupHint: 'e.g. Spar Lekki, gate code 4521',
+    pickupHint: 'e.g. the shop name, street and gate number',
     landmarkLabel: 'Landmark notes (optional)',
     destinationLabel: 'Destination (optional)',
     urgencyLabel: 'Urgency',

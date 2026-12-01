@@ -38,7 +38,7 @@ class CustomerHomePage extends ConsumerWidget {
     final user =
         ref.watch(authStateProvider).value?.user ??
         ref.watch(bootstrapProvider).value?.user;
-    final firstName = user?.displayName.split(' ').first ?? '';
+    final firstName = user?.displayName.trim().split(' ').first ?? '';
     final jobs = ref.watch(activeJobsProvider);
     final categories = ref.watch(categoriesProvider);
 
@@ -80,7 +80,9 @@ class CustomerHomePage extends ConsumerWidget {
                 Semantics(
                   header: true,
                   child: Text(
-                    l10n.homeGreeting(firstName),
+                    firstName.isEmpty
+                        ? l10n.homeGreetingNoName
+                        : l10n.homeGreeting(firstName),
                     style: theme.textTheme.displaySmall,
                   ),
                 ),

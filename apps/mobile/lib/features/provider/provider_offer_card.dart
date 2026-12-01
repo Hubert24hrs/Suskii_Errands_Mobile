@@ -36,13 +36,18 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
   String _keyFor(String intent) =>
       _actionKeys.putIfAbsent('$intent:${widget.offer.id}', newIdempotencyKey);
 
-  Future<void> _run(String intent, Future<void> Function(String key) f) async {
+  Future<void> _run(
+    String intent,
+    Future<void> Function(String key) f, {
+    String? done,
+  }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
       await f(_keyFor(intent));
       _actionKeys.remove('$intent:${widget.offer.id}');
       ref.invalidate(myOffersProvider);
+      if (done != null && mounted) showSToast(context, done);
     } on Object catch (error) {
       if (mounted) {
         showSToast(
@@ -64,12 +69,22 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
   );
 
   /// Accepting the customer's counter agrees the job at the counter's amount.
-  Future<void> _accept() => _run(
-    'accept',
-    (String key) => ref
-        .read(offerRepositoryProvider)
-        .acceptOffer(widget.offer.id, idempotencyKey: key),
-  );
+  /// Direct-payment countries (ADR-0025) pay nothing in the app, so the
+  /// toast says what happens instead.
+  Future<void> _accept() {
+    final l10n = AppLocalizations.of(context);
+    final direct =
+        ref.read(bootstrapProvider).value?.countryPack.paysDirectly ?? false;
+    return _run(
+      'accept',
+      (String key) => ref
+          .read(offerRepositoryProvider)
+          .acceptOffer(widget.offer.id, idempotencyKey: key),
+      done: direct
+          ? l10n.providerOfferAcceptedDirect
+          : l10n.providerOfferAcceptedHeld,
+    );
+  }
 
   Future<void> _decline() => _run(
     'decline',

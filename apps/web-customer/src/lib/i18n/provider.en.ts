@@ -83,6 +83,8 @@ const providerEn = {
     counterAmount: 'Your new price',
     counterSend: 'Send counter',
     accepted: 'Accepted. The customer pays next.',
+    // Direct-payment countries (ADR-0025): nothing is paid in the app.
+    acceptedDirect: 'Accepted. The customer confirms the hire next, then pays you directly when the job is done.',
     statuses: {
       pending: 'Waiting for the customer',
       countered: 'Customer countered',
