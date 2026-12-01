@@ -30,6 +30,11 @@ import {
 import { MockConciergeRepository, MockVerificationRepository } from './repos/concierge';
 import { MockMeetupRepository } from './repos/meet';
 import {
+  MockMeetAccessRepository,
+  MockMeetProfileRepository,
+  MockMeetSafetyRepository,
+} from './repos/meetV5';
+import {
   MockMediaUploadRepository,
   MockOrganizationRepository,
   MockProviderJobRepository,
@@ -90,6 +95,9 @@ export const settingsRepository = new MockSettingsRepository(db, mockBehavior);
 export const conciergeRepository = new MockConciergeRepository(db, mockBehavior);
 export const verificationRepository = new MockVerificationRepository(db, mockBehavior);
 export const meetupRepository = new MockMeetupRepository(db, mockBehavior);
+export const meetAccessRepository = new MockMeetAccessRepository(db, mockBehavior);
+export const meetProfileRepository = new MockMeetProfileRepository(db, mockBehavior);
+export const meetSafetyRepository = new MockMeetSafetyRepository(db, mockBehavior);
 export const providerRepository = new MockProviderRepository(db, mockBehavior);
 export const providerJobRepository = new MockProviderJobRepository(db, mockBehavior);
 export const mediaUploadRepository = new MockMediaUploadRepository(db, mockBehavior);

@@ -2472,6 +2472,9 @@ class MockVerificationRepository extends _MockRepo
   }) async {
     await gate();
     return idempotent('giveBiometricConsent', idempotencyKey, () async {
+      // One `biometric` consent row on the server covers Meet's photo
+      // verification too (M1-PR9).
+      db.meet.biometricConsent.add(behavior.currentUserId);
       final now = clock.now();
       final session = VerificationSession(
         id: 'vs-${behavior.currentUserId}',

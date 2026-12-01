@@ -74,7 +74,8 @@ class CheckScreenParityTest(unittest.TestCase):
 
     def test_without_the_entry_the_same_calls_are_gaps(self):
         self.app("f(ref) => ref.read(meetChatRepositoryProvider).sendMessage(m);\n", "b")
-        code, lines = self.run_cli()
+        with mock.patch.dict(check_screen_parity.PLATFORM_REPOSITORIES, clear=True):
+            code, lines = self.run_cli()
         self.assertEqual(code, 1)
         self.assertIn("::error::app only: meetChat.sendMessage — a feature one app has and the other lacks", lines)
 
@@ -110,6 +111,16 @@ class CheckScreenParityTest(unittest.TestCase):
             with self.subTest(repository=repository):
                 self.assertEqual(repository, check_screen_parity._norm(repository))
                 self.assertTrue(reason.strip())
+
+
+    def test_meet_v5_lists_the_m1_app_only_repositories_and_account_methods(self):
+        self.assertEqual(set(check_screen_parity.PLATFORM_REPOSITORIES),
+                         {"meetDiscovery", "meetMatch", "meetChat", "meetStatus", "meetGame"})
+        self.assertIn(("meetAccess", "checkIn"), check_screen_parity.PLATFORM)
+        # The account controls the website keeps (design §7.1) are not exempt.
+        for key in (("meetAccess", "getState"), ("meetProfile", "setPrivacy"),
+                    ("meetSafety", "unblock")):
+            self.assertNotIn(key, check_screen_parity.PLATFORM)
 
 
 if __name__ == "__main__":

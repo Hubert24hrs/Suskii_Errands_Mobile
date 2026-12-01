@@ -95,6 +95,35 @@ final pushMessagingProvider = Provider<PushMessaging?>((ref) => null);
 /// Server links name the thing (`/jobs/<request id>`), not a screen, so the
 /// same push opens the customer or the provider view by the current mode.
 /// Anything unrecognised opens the home screen rather than a dead end.
+/// A Meet push (design §6.9). The server writes only these shapes; ids are
+/// checked, and anything else opens Meet itself, which decides between
+/// today's meet-ups page and the Meet shell. A legacy `/meet/<uuid>` is a
+/// meet-up.
+String _meetRoute(List<String> parts) {
+  bool isId(String s) => RegExp(r'^[0-9a-fA-F-]{8,64}$').hasMatch(s);
+  final second = parts.length > 1 ? parts[1] : null;
+  final third = parts.length > 2 ? parts[2] : null;
+  switch (second) {
+    case 'chats' when third != null && isId(third):
+      return AppRoutes.meetChatPath(third);
+    case 'matches' when third != null && isId(third):
+      return AppRoutes.meetMatchPath(third);
+    case 'statuses' when third != null && isId(third):
+      return AppRoutes.meetStatusPath(third);
+    case 'events' when third != null && isId(third):
+      return AppRoutes.meetDetailPath(third);
+    case 'likes':
+      return AppRoutes.meetLikes;
+    case 'me' when third == 'photos':
+      return AppRoutes.meetMePhotos;
+    case 'me':
+      return AppRoutes.meetMe;
+    case final String id when parts.length == 2 && isId(id):
+      return AppRoutes.meetDetailPath(id);
+  }
+  return AppRoutes.meet;
+}
+
 String routeForPushLink(String? link, UserMode mode, {String? requestId}) {
   final provider = mode == UserMode.provider;
   final home = provider ? AppRoutes.providerFeed : AppRoutes.customerHome;
@@ -136,7 +165,7 @@ String routeForPushLink(String? link, UserMode mode, {String? requestId}) {
       }
       return AppRoutes.providerFeed;
     case 'meet':
-      return validId ? '/meet/$id' : AppRoutes.meet;
+      return _meetRoute(parts);
     case 'support':
       return validId ? '/customer/support/$id' : AppRoutes.customerSupport;
     case 'disputes':

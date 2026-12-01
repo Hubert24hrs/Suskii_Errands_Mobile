@@ -61,6 +61,14 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'the service picker finds a service by search': _servicePickerSearch,
   'Ask Suskii shows what is left of the allowance': _conciergeUsage,
   'the home dropdown starts a request with the service chosen': _homeService,
+  "Meet off: today's meet-ups page, and old meet-up links still open":
+      _meetOffKeepsMeetups,
+  'Meet: Discover, like to a match, say hi, a phone number is refused':
+      _meetLikeToMatchToChat,
+  'Meet: report a profile, blocking it too': _meetReportAndBlock,
+  'Meet: Nearby by distance band, and meet-ups as Events': _meetNearbyBands,
+  "Meet: a match's status opens in the viewer": _meetStatusView,
+  'Meet: deleting the Meet profile returns to onboarding': _meetDeleteProfile,
 };
 
 // ---------------------------------------------------------------------------
@@ -855,5 +863,150 @@ Future<void> _homeService(WidgetTester tester) async {
   expect(find.text(l10n.createTitle), findsOneWidget);
   expect(find.text(l10n.servicePickerPlaceholder), findsNothing);
   expect(find.byKey(const Key('service-picker-remove')), findsOneWidget);
+  await app.dispose(tester);
+}
+
+// ---------------------------------------------------------------------------
+// Suskii Meet v5 (M1-PR11). Meet is off in the mock by default, as it is for
+// everybody who is not a tester; these flows turn it on.
+// ---------------------------------------------------------------------------
+
+String _path(TestApp app) => app.container.read(routerProvider).state.uri.path;
+
+Future<TestApp> _meetApp(WidgetTester tester) async {
+  final app = await _signedInApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FixedLocation()),
+    ],
+  );
+  app.database.meet.v5 = true;
+  return app;
+}
+
+/// Entering Meet lands straight on Discover's photo cards. Liking someone
+/// who already likes you is a match; the quick reply opens the chat; a phone
+/// number is refused inline and the draft stays.
+Future<void> _meetLikeToMatchToChat(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  expect(_path(app), AppRoutes.meetDiscover);
+  expect(find.byKey(const ValueKey<String>('meet.deck')), findsOneWidget);
+  expect(find.byTooltip(l10n.meetLike), findsWidgets);
+  expect(find.byTooltip(l10n.meetPass), findsWidgets);
+
+  for (var i = 0; i < 15 && !_path(app).startsWith('/meet/matches/'); i++) {
+    await tester.tap(find.byKey(const ValueKey<String>('meet.like')));
+    await settle(tester);
+  }
+  expect(_path(app), startsWith('/meet/matches/'));
+  expect(find.text(l10n.meetMatchHeadline), findsOneWidget);
+
+  await tester.enterText(
+    find.byKey(const ValueKey<String>('meet.composer.field')),
+    'Hi there!',
+  );
+  await tester.tap(find.byKey(const ValueKey<String>('meet.composer.send')));
+  await settle(tester);
+  expect(_path(app), startsWith('/meet/chats/'));
+  expect(find.text('Hi there!'), findsOneWidget);
+
+  const contact = 'call me on 08031234567';
+  await tester.enterText(
+    find.byKey(const ValueKey<String>('meet.composer.field')),
+    contact,
+  );
+  await tester.tap(find.byKey(const ValueKey<String>('meet.composer.send')));
+  await settle(tester);
+  expect(
+    find.byKey(const ValueKey<String>('meet.chat.blocked')),
+    findsOneWidget,
+  );
+  expect(find.text(l10n.meetBlockedReasonContact), findsOneWidget);
+  // No bubble, and the draft is still in the composer.
+  expect(
+    find.descendant(
+      of: find.byKey(const ValueKey<String>('meet.composer.field')),
+      matching: find.text(contact),
+    ),
+    findsOneWidget,
+  );
+  await app.dispose(tester);
+}
+
+/// With Meet v5 off, /meet is today's meet-ups page and a v5 route leads
+/// back to it.
+Future<void> _meetOffKeepsMeetups(WidgetTester tester) async {
+  final app = await _signedInApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FixedLocation()),
+    ],
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  expect(find.text(l10n.meetSafetyTitle), findsOneWidget);
+  await _go(tester, app, AppRoutes.meetDiscover);
+  expect(_path(app), AppRoutes.meet);
+  // The 1.4.0 address of a meet-up opens it under Events.
+  await _go(tester, app, '/meet/6f1c2a9e-1b2c-4d3e-8f90-123456789abc');
+  expect(_path(app), '/meet/events/6f1c2a9e-1b2c-4d3e-8f90-123456789abc');
+  await app.dispose(tester);
+}
+
+/// Report from a profile in two taps, blocking too by default.
+Future<void> _meetReportAndBlock(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-tobi'));
+  await tester.tap(find.byKey(const ValueKey<String>('meet.menu.meet-p-tobi')));
+  await settle(tester);
+  await tester.tap(find.byKey(const ValueKey<String>('meet.menu.report')));
+  await settle(tester);
+  await tester.tap(find.byKey(const ValueKey<String>('meet.report.spam')));
+  await settle(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.report.send')));
+  await settle(tester);
+  _expectToast(l10n.meetReportConfirm);
+  expect(app.database.meet.isBlockedPair('meet-p-ada', 'meet-p-tobi'), isTrue);
+  await app.dispose(tester);
+}
+
+/// Nearby groups people by distance band (never metres); Events are the
+/// meet-ups as tickets.
+Future<void> _meetNearbyBands(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _go(tester, app, AppRoutes.meetNearby);
+  expect(find.text(l10n.meetBandUnder5), findsWidgets);
+  await _tapText(tester, l10n.meetEvents);
+  expect(
+    find.byKey(const ValueKey<String>('meet.card.meet-1')),
+    findsOneWidget,
+  );
+  await app.dispose(tester);
+}
+
+/// A match's status opens in the viewer.
+Future<void> _meetStatusView(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _go(tester, app, AppRoutes.meetChats);
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('meet.status.meet-p-chidi')),
+  );
+  expect(
+    find.text('Who else is at the Lekki food fair this weekend?'),
+    findsOneWidget,
+  );
+  await app.dispose(tester);
+}
+
+/// Deleting the Meet profile sends the person back to onboarding.
+Future<void> _meetDeleteProfile(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _go(tester, app, AppRoutes.meetMe);
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.me.delete')));
+  await tester.tap(find.byKey(const ValueKey<String>('meet.delete.confirm')));
+  await settle(tester);
+  expect(_path(app), AppRoutes.meetOnboarding);
   await app.dispose(tester);
 }

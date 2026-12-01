@@ -1,7 +1,9 @@
 'use client';
 
-// Suskii Meet: discover meet-ups near you, the ones you host or joined, and
-// a form to host one in a public place. Mirrors apps/mobile/lib/features/meet.
+// Suskii Meet's Events: meet-ups near you, the ones you host or joined, and
+// a form to host one in a public place. With Meet v5 off this is still what
+// /meet shows, unchanged; with it on it lives at /meet/events (design §7.1).
+// Mirrors apps/mobile/lib/features/meet.
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -14,7 +16,7 @@ import { meetupRepository } from '@/lib/repositories';
 import { MEETUP_TOPICS, type GeoPoint, type Meetup, type MeetupTopic } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { errorText } from '../requests/_shared';
+import { errorText } from '../../requests/_shared';
 import {
   badge,
   card,
@@ -24,7 +26,7 @@ import {
   meetupWhen,
   primaryButton,
   secondaryButton,
-} from './_shared';
+} from '../_shared';
 
 type Tab = 'discover' | 'mine';
 
@@ -32,7 +34,7 @@ function MeetupCard({ locale, dict, m }: { locale: Locale; dict: Dictionary; m: 
   return (
     <li>
       <Link
-        href={`/${locale}/meet/${m.id}`}
+        href={`/${locale}/meet/events/${m.id}`}
         data-testid={`meet-card-${m.id}`}
         className={`block ${card} transition-colors duration-normal ease-standard hover:border-brand-primary dark:hover:border-brand-secondary`}
       >
@@ -73,7 +75,7 @@ function defaultStart(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
@@ -113,7 +115,7 @@ function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary }) {
     },
     onSuccess: (id) => {
       void queryClient.invalidateQueries({ queryKey: ['meetups'] });
-      router.push(`/${locale}/meet/${id}`);
+      router.push(`/${locale}/meet/events/${id}`);
     },
     onError: (e) => setError(errorText(dict, e)),
   });
@@ -266,7 +268,7 @@ function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   );
 }
 
-export function MeetClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const [tab, setTab] = useState<Tab>('discover');
   const [creating, setCreating] = useState(false);
 

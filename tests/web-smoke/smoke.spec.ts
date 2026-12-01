@@ -20,6 +20,10 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/en/settings',
     '/en/verify',
     '/en/meet',
+    '/en/meet/events',
+    '/en/meet/events/meet-1',
+    '/en/meet/events/new',
+    '/en/meet/account',
     '/en/meet/meet-1',
     '/en/provider',
     '/en/provider/offers',
@@ -196,6 +200,18 @@ test.describe('customer: sign-in, home and Suskii Meet', () => {
     await page.getByTestId('meet-publish').click();
     await expect(page.getByRole('heading', { name: 'Sunday picnic' })).toBeVisible();
     await expect(page.getByTestId('meet-cancel')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // Meet v5 (M1-PR11): the 1.4.0 address of a meet-up redirects to Events, and the account page
+  // says plainly when Meet is not on (the mock has it off, as for every non-tester).
+  test('a legacy meet-up link opens it under Events; the Meet account page answers', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/meet/meet-1`);
+    await page.waitForURL(`${base}/en/meet/events/meet-1`);
+    await expect(page.getByTestId('meet-join')).toBeVisible();
+    await page.goto(`${base}/en/meet/account`);
+    await expect(page.getByTestId('meet-account-off')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

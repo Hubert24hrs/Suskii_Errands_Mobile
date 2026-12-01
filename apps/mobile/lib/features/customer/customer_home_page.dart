@@ -9,6 +9,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
+import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/job_card.dart';
@@ -100,7 +101,13 @@ class CustomerHomePage extends ConsumerWidget {
                         label: l10n.homeSuskiiMeet,
                         icon: Icons.groups_rounded,
                         variant: SButtonVariant.secondary,
-                        onPressed: () => context.push(AppRoutes.meet),
+                        // Meet v5 is its own shell, entered with go; with
+                        // Meet off (or not known yet) /meet is today's
+                        // meet-ups page, pushed as in 1.4.0.
+                        onPressed: () =>
+                            (ref.read(meetAccessProvider).value?.v5 ?? false)
+                            ? context.go(AppRoutes.meet)
+                            : context.push(AppRoutes.meet),
                       ),
                       const SizedBox(height: SSpacing.sm),
                       SButton(

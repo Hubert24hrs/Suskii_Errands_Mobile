@@ -1,3 +1,4 @@
+import meetEn from './meet.en';
 import providerEn from './provider.en';
 
 const en = {
@@ -807,6 +808,7 @@ const en = {
     cta: 'Back to dashboard',
   },
   provider: providerEn,
+  meetV5: meetEn,
 };
 
 export default en;

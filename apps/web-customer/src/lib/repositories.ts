@@ -26,6 +26,9 @@ import {
   trackingRepository as mockTrackingRepository,
   verificationRepository as mockVerificationRepository,
   meetupRepository as mockMeetupRepository,
+  meetAccessRepository as mockMeetAccessRepository,
+  meetProfileRepository as mockMeetProfileRepository,
+  meetSafetyRepository as mockMeetSafetyRepository,
   walletRepository as mockWalletRepository,
   authRepository as mockAuthRepository,
   userRepository as mockUserRepository,
@@ -45,6 +48,11 @@ import { SupabaseDisputeRepository } from './supabase/disputeRepository';
 import { SupabaseGateway } from './supabase/gateway';
 import { SupabaseJobProgressRepository } from './supabase/jobProgressRepository';
 import { SupabaseMeetupRepository } from './supabase/meetupRepository';
+import {
+  SupabaseMeetAccessRepository,
+  SupabaseMeetProfileRepository,
+  SupabaseMeetSafetyRepository,
+} from './supabase/meetV5Repositories';
 import { SupabaseOfferRepository } from './supabase/offerRepository';
 import { SupabasePaymentRepository } from './supabase/paymentRepository';
 import {
@@ -157,6 +165,18 @@ export const conciergeRepository = supabaseGateway
 export const meetupRepository = supabaseGateway
   ? new SupabaseMeetupRepository(supabaseGateway)
   : mockMeetupRepository;
+
+// Suskii Meet v5 account controls (design §7.1). Discovery, chat, statuses
+// and games are app-only (OD-39) and have no website repository.
+export const meetAccessRepository = supabaseGateway
+  ? new SupabaseMeetAccessRepository(supabaseGateway)
+  : mockMeetAccessRepository;
+export const meetProfileRepository = supabaseGateway
+  ? new SupabaseMeetProfileRepository(supabaseGateway)
+  : mockMeetProfileRepository;
+export const meetSafetyRepository = supabaseGateway
+  ? new SupabaseMeetSafetyRepository(supabaseGateway)
+  : mockMeetSafetyRepository;
 
 // Provider mode (2026-10-24): the website does what the app's provider side does.
 export const providerRepository = supabaseGateway

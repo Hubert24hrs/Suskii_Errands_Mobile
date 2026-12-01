@@ -1,4 +1,5 @@
 import type { Dictionary } from './en';
+import meetPcm from './meet.pcm';
 import providerPcm from './provider.pcm';
 
 const pcm = {
@@ -807,6 +808,7 @@ const pcm = {
     cta: 'Back to dashboard',
   },
   provider: providerPcm,
+  meetV5: meetPcm,
 } satisfies Dictionary;
 
 export default pcm;

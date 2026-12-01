@@ -113,7 +113,42 @@ void main() {
         routeForPushLink('/provider/documents', UserMode.provider),
         AppRoutes.providerKyc,
       );
-      expect(routeForPushLink('/meet/$id', UserMode.customer), '/meet/$id');
+      // A legacy meet-up push now opens the meet-up under Meet's Events.
+      expect(
+        routeForPushLink('/meet/$id', UserMode.customer),
+        '/meet/events/$id',
+      );
+    });
+
+    test('Meet v5 links open the screen they name (design §6.9)', () {
+      for (final UserMode mode in UserMode.values) {
+        expect(routeForPushLink('/meet/chats/$id', mode), '/meet/chats/$id');
+        expect(
+          routeForPushLink('/meet/matches/$id', mode),
+          '/meet/matches/$id',
+        );
+        expect(routeForPushLink('/meet/likes', mode), AppRoutes.meetLikes);
+        expect(
+          routeForPushLink('/meet/likes?tab=requests', mode),
+          AppRoutes.meetLikes,
+        );
+        expect(
+          routeForPushLink('/meet/statuses/$id', mode),
+          '/meet/statuses/$id',
+        );
+        expect(routeForPushLink('/meet/me', mode), AppRoutes.meetMe);
+        expect(
+          routeForPushLink('/meet/me/photos', mode),
+          AppRoutes.meetMePhotos,
+        );
+        expect(routeForPushLink('/meet/events/$id', mode), '/meet/events/$id');
+        // M2/M3 links and anything else open Meet, which decides.
+        expect(routeForPushLink('/meet/cowries', mode), AppRoutes.meet);
+        expect(routeForPushLink('/meet/calls/$id', mode), AppRoutes.meet);
+        expect(routeForPushLink('/meet', mode), AppRoutes.meet);
+        expect(routeForPushLink('/meet/chats/../x', mode), AppRoutes.meet);
+        expect(routeForPushLink('/meet/chats', mode), AppRoutes.meet);
+      }
     });
 
     test('anything unknown or malformed opens home, never a dead end', () {

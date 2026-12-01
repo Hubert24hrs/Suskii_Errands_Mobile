@@ -574,6 +574,12 @@ export interface NotificationPreferences {
   /** Quiet hours as minutes since midnight, local time. Undefined = off. */
   quietStartMinutes?: number;
   quietEndMinutes?: number;
+  /**
+   * Suskii Meet pushes (`social`) and reminders (`social_nudges`). Undefined
+   * until set, which the server reads as following the push setting.
+   */
+  meetSocial?: boolean;
+  meetNudges?: boolean;
 }
 
 /** A trusted contact (up to 5 per user) — notified on SOS. */
@@ -1072,4 +1078,46 @@ export interface Vehicle {
   plate: string;
   assignedWorkerId?: string;
   documentExpiry?: Date;
+}
+
+// ---------------------------------------------------------------------------
+// Suskii Meet v5 account controls (design §7.1, OD-39). The website keeps
+// these only: discovery, photos, chat, statuses and games are in the app.
+// ---------------------------------------------------------------------------
+
+export type MeetEligibility = 'none' | 'eligible' | 'refused' | 'unavailable';
+export type MeetProfileStatus = 'draft' | 'pending_review' | 'active' | 'removed';
+
+export interface MeetProfileSummary {
+  id: string;
+  status: MeetProfileStatus;
+  discoverable: boolean;
+  paused: boolean;
+  verified: boolean;
+}
+
+export interface MeetState {
+  /** Meet v5 on for this account; false means today's meet-ups page. */
+  v5: boolean;
+  eligibility?: MeetEligibility;
+  profile?: MeetProfileSummary;
+  suspended: boolean;
+}
+
+export interface MeetPrivacy {
+  hideFromErrandContacts: boolean;
+  showGender: boolean;
+  readReceipts: boolean;
+}
+
+export interface MeetMyProfile {
+  profile?: MeetProfileSummary & { firstName?: string };
+  approvedPhotos: number;
+  privacy: MeetPrivacy;
+}
+
+export interface MeetBlockedProfile {
+  profileId: string;
+  firstName?: string;
+  blockedAt: string;
 }

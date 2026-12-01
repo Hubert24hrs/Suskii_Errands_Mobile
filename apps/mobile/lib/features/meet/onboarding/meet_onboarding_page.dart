@@ -1,0 +1,350 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_design/suskii_design.dart';
+import 'package:suskii_domain/suskii_domain.dart';
+import 'package:suskii_l10n/suskii_l10n.dart';
+
+import '../../../app/idempotency_keys.dart';
+import '../../../app/meet_labels.dart';
+import '../../../app/meet_providers.dart';
+import '../../../app/router.dart';
+import '../common/meet_common.dart';
+import '../me/photos_page.dart';
+import '../me/profile_fields.dart';
+
+/// Building a Meet profile, a step at a time with a progress bar (design
+/// §6.3 item 2): first name, photos, what you are here for and interests,
+/// gender (optional, hidden by default), your approximate area, privacy,
+/// then a review. Each step saves as it goes, so leaving halfway keeps what
+/// was done.
+class MeetOnboardingPage extends ConsumerStatefulWidget {
+  const MeetOnboardingPage({super.key});
+
+  @override
+  ConsumerState<MeetOnboardingPage> createState() => _MeetOnboardingPageState();
+}
+
+enum _Step { name, photos, intent, you, area, privacy, review }
+
+class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
+  _Step _step = _Step.name;
+  final TextEditingController _name = TextEditingController();
+  MeetIntent? _intent;
+  Set<String> _interests = <String>{};
+  MeetGender? _gender;
+  bool _showGender = false;
+  bool _consent = false;
+  bool _hideFromErrands = true;
+  bool _busy = false;
+  bool _seeded = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _seed(MeetMyProfile p) {
+    if (_seeded) return;
+    _seeded = true;
+    final own = p.profile;
+    _name.text = own?.firstName ?? '';
+    _intent = own?.intent;
+    _interests = <String>{...?own?.interests};
+    _gender = own?.gender;
+    _showGender = own?.showGender ?? false;
+    _hideFromErrands = p.privacy.hideFromErrandContacts;
+  }
+
+  Future<bool> _saveProfile(MeetProfileDraft draft) async {
+    final done = await runMeetIntent<MeetOwnProfile>(
+      context,
+      ref,
+      MeetIntents.saveProfile,
+      (key) => ref
+          .read(meetProfileRepositoryProvider)
+          .saveProfile(draft, idempotencyKey: key),
+    );
+    if (done != null) ref.invalidate(meetMyProfileProvider);
+    return done != null;
+  }
+
+  Future<void> _next() async {
+    setState(() => _busy = true);
+    var ok = true;
+    switch (_step) {
+      case _Step.name:
+        ok = await _saveProfile(MeetProfileDraft(firstName: _name.text.trim()));
+      case _Step.intent:
+        ok = await _saveProfile(
+          MeetProfileDraft(intent: _intent, interests: _interests.toList()),
+        );
+      case _Step.you:
+        if (_gender != null) {
+          ok = await _saveProfile(
+            MeetProfileDraft(
+              gender: _gender,
+              showGender: _showGender,
+              sensitiveConsent: _consent,
+            ),
+          );
+        }
+      case _Step.privacy:
+        final current =
+            ref.read(meetMyProfileProvider).value?.privacy ??
+            const MeetPrivacy();
+        ok =
+            await runMeetIntent<MeetPrivacy>(
+              context,
+              ref,
+              MeetIntents.setPrivacy,
+              (key) => ref
+                  .read(meetProfileRepositoryProvider)
+                  .setPrivacy(
+                    current.copyWith(hideFromErrandContacts: _hideFromErrands),
+                    idempotencyKey: key,
+                  ),
+            ) !=
+            null;
+      case _Step.review:
+        await _finish();
+        return;
+      case _Step.photos:
+      case _Step.area:
+        break;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (ok) _step = _Step.values[_step.index + 1];
+    });
+  }
+
+  Future<void> _finish() async {
+    // Visible straight away when the profile is already complete; a profile
+    // waiting for review turns visible from Nearby or Privacy later.
+    final access = ref.read(meetAccessProvider).value;
+    if (access?.profile?.status == MeetProfileStatus.active) {
+      try {
+        await ref
+            .read(meetProfileRepositoryProvider)
+            .setDiscoverable(
+              true,
+              idempotencyKey: ref
+                  .read(idempotencyKeysProvider)
+                  .forIntent(MeetIntents.setDiscoverable),
+            );
+        ref.read(idempotencyKeysProvider).done(MeetIntents.setDiscoverable);
+      } on Object {
+        // Not complete yet: nothing to do, the toggle is there later.
+      }
+    }
+    ref
+      ..invalidate(meetAccessProvider)
+      ..invalidate(meetMyProfileProvider);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    context.go(AppRoutes.meetDiscover);
+  }
+
+  bool _canContinue(MeetMyProfile p) => switch (_step) {
+    _Step.name => _name.text.trim().isNotEmpty,
+    _Step.photos => p.photos.any(
+      (ph) =>
+          ph.status != MeetPhotoStatus.removed &&
+          ph.status != MeetPhotoStatus.rejected &&
+          ph.status != MeetPhotoStatus.failed,
+    ),
+    _Step.intent => _intent != null,
+    _Step.you => _gender == null || _consent,
+    _Step.area => p.profile?.area?.label != null,
+    _Step.privacy || _Step.review => true,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final me = ref.watch(meetMyProfileProvider);
+    final steps = _Step.values.length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.meetOnboardingTitle),
+        leading: _step == _Step.name
+            ? null
+            : BackButton(
+                onPressed: () =>
+                    setState(() => _step = _Step.values[_step.index - 1]),
+              ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(4),
+          child: LinearProgressIndicator(value: (_step.index + 1) / steps),
+        ),
+      ),
+      body: MeetAsync<MeetMyProfile>(
+        value: me,
+        onRetry: () => ref.invalidate(meetMyProfileProvider),
+        data: (p) {
+          _seed(p);
+          return Column(
+            children: <Widget>[
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(SSpacing.gutter),
+                  children: <Widget>[_body(context, l10n, p)],
+                ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(SSpacing.gutter),
+                  child: SButton(
+                    key: const ValueKey<String>('meet.onboarding.next'),
+                    label: _step == _Step.review
+                        ? l10n.meetOnboardingFinish
+                        : l10n.actionContinue,
+                    loading: _busy,
+                    onPressed: _canContinue(p) ? _next : null,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, AppLocalizations l10n, MeetMyProfile p) {
+    final theme = Theme.of(context);
+    Widget title(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: SSpacing.md),
+      child: Text(text, style: theme.textTheme.headlineSmall),
+    );
+    switch (_step) {
+      case _Step.name:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetOnboardingName),
+            TextField(
+              key: const ValueKey<String>('meet.onboarding.name'),
+              controller: _name,
+              maxLength: 30,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(labelText: l10n.meetFirstName),
+              onChanged: (_) => setState(() {}),
+            ),
+            Text(l10n.meetOnboardingNameNote),
+          ],
+        );
+      case _Step.photos:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetOnboardingPhotos),
+            Text(l10n.meetPhotosNote),
+            const SizedBox(height: SSpacing.lg),
+            MeetPhotoGrid(photos: p.photos),
+          ],
+        );
+      case _Step.intent:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetOnboardingIntent),
+            MeetIntentPicker(
+              value: _intent,
+              onChanged: (i) => setState(() => _intent = i),
+            ),
+            const SizedBox(height: SSpacing.xl),
+            Text(l10n.meetInterestsTitle, style: theme.textTheme.titleMedium),
+            const SizedBox(height: SSpacing.sm),
+            MeetInterestPicker(
+              catalogue: p.catalogue.interests,
+              selected: _interests,
+              onChanged: (s) => setState(() => _interests = s),
+            ),
+          ],
+        );
+      case _Step.you:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetYouTitle),
+            MeetGenderPicker(
+              gender: _gender,
+              show: _showGender,
+              consent: _consent,
+              onGender: (g) => setState(() => _gender = g),
+              onShow: (v) => setState(() => _showGender = v),
+              onConsent: (v) => setState(() => _consent = v),
+            ),
+          ],
+        );
+      case _Step.area:
+        final area = p.profile?.area?.label;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetAreaTitle),
+            Text(l10n.meetAreaDisclosure, style: theme.textTheme.bodyLarge),
+            const SizedBox(height: SSpacing.lg),
+            if (area != null)
+              ListTile(
+                key: const ValueKey<String>('meet.onboarding.areaSet'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.place_outlined),
+                title: Text(area),
+              ),
+            SButton(
+              key: const ValueKey<String>('meet.onboarding.area'),
+              label: area == null ? l10n.meetAreaUseMine : l10n.meetEdit,
+              icon: Icons.my_location_rounded,
+              variant: SButtonVariant.secondary,
+              onPressed: () => unawaited(updateMeetArea(context, ref)),
+            ),
+          ],
+        );
+      case _Step.privacy:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetPrivacy),
+            SwitchListTile(
+              key: const ValueKey<String>('meet.onboarding.hideErrands'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.meetHideFromErrandContacts),
+              subtitle: Text(l10n.meetHideFromErrandContactsBody),
+              value: _hideFromErrands,
+              onChanged: (v) => setState(() => _hideFromErrands = v),
+            ),
+          ],
+        );
+      case _Step.review:
+        final own = p.profile;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            title(l10n.meetOnboardingReview),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(own?.firstName ?? ''),
+              subtitle: Text(
+                <String>[
+                  if (own?.intent != null)
+                    MeetLabels.intent(l10n, own!.intent!),
+                  ?own?.area?.label,
+                ].join(' · '),
+              ),
+            ),
+            Text(l10n.meetPhotosReviewNote),
+          ],
+        );
+    }
+  }
+}

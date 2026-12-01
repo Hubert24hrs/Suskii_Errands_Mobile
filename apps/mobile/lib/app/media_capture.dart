@@ -19,37 +19,43 @@ class CapturedMedia {
 Future<CapturedMedia?> captureImage(
   BuildContext context, {
   ImagePicker? picker,
+  double maxDimension = 2048,
+  bool cameraOnly = false,
 }) async {
   final l10n = AppLocalizations.of(context);
-  final source = await showModalBottomSheet<ImageSource>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: SSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: Text(l10n.captureFromCamera),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+  final source = cameraOnly
+      ? ImageSource.camera
+      : await showModalBottomSheet<ImageSource>(
+          context: context,
+          showDragHandle: true,
+          builder: (sheetContext) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: SSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.photo_camera_outlined),
+                    title: Text(l10n.captureFromCamera),
+                    onTap: () =>
+                        Navigator.of(sheetContext).pop(ImageSource.camera),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: Text(l10n.captureFromLibrary),
+                    onTap: () =>
+                        Navigator.of(sheetContext).pop(ImageSource.gallery),
+                  ),
+                ],
+              ),
             ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: Text(l10n.captureFromLibrary),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+          ),
+        );
   if (source == null) return null;
   final file = await (picker ?? ImagePicker()).pickImage(
     source: source,
-    maxWidth: 2048,
-    maxHeight: 2048,
+    maxWidth: maxDimension,
+    maxHeight: maxDimension,
     imageQuality: 80,
   );
   if (file == null) return null;

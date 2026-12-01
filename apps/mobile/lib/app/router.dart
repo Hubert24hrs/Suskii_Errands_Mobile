@@ -25,9 +25,32 @@ import '../features/customer/support_ticket_page.dart';
 import '../features/customer/tracking_page.dart';
 import '../features/customer/voice_concierge_page.dart';
 import '../features/customer/wallet_page.dart';
+import '../features/meet/chat/meet_chat_page.dart';
+import '../features/meet/chats/chats_page.dart';
+import '../features/meet/common/meet_common.dart';
 import '../features/meet/create_meet_page.dart';
+import '../features/meet/discover/discover_page.dart';
+import '../features/meet/discover/filters_page.dart';
+import '../features/meet/games/game_round_page.dart';
+import '../features/meet/gate/meet_gate_page.dart';
+import '../features/meet/likes/likes_page.dart';
+import '../features/meet/match/match_page.dart';
+import '../features/meet/me/blocked_page.dart';
+import '../features/meet/me/edit_profile_page.dart';
+import '../features/meet/me/me_page.dart';
+import '../features/meet/me/notifications_page.dart';
+import '../features/meet/me/photos_page.dart';
+import '../features/meet/me/privacy_page.dart';
+import '../features/meet/me/verify_page.dart';
 import '../features/meet/meet_detail_page.dart';
-import '../features/meet/meet_page.dart';
+import '../features/meet/nearby/nearby_page.dart';
+import '../features/meet/onboarding/meet_onboarding_page.dart';
+import '../features/meet/profile/meet_profile_page.dart';
+import '../features/meet/safety/safety_centre_page.dart';
+import '../features/meet/shell/meet_entry_page.dart';
+import '../features/meet/shell/meet_shell.dart';
+import '../features/meet/statuses/status_composer_page.dart';
+import '../features/meet/statuses/status_viewer_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/onboarding/role_selection_page.dart';
 import '../features/provider/earnings_page.dart';
@@ -45,6 +68,7 @@ import '../features/startup/route_not_found_page.dart';
 import '../features/startup/startup_error_page.dart';
 import '../features/verification/customer_verification_page.dart';
 import '../features/welcome/welcome_page.dart';
+import 'meet_providers.dart';
 import 'providers.dart';
 import 'secure_screen.dart';
 
@@ -98,11 +122,47 @@ abstract final class AppRoutes {
   static const String customerSupportTicket = '/customer/support/:id';
   static const String customerSettings = '/customer/settings';
 
-  // Suskii Meet: either mode, so not under /customer or /provider.
+  // Suskii Meet: either mode, so not under /customer or /provider. `/meet`
+  // decides between today's meet-ups page (Meet v5 off) and the Meet shell.
   static const String meet = '/meet';
-  static const String meetNew = '/meet/new';
-  static const String meetDetail = '/meet/:id';
-  static String meetDetailPath(String id) => '/meet/$id';
+
+  // Meet-ups, now Meet's Events (design §6.2). The 1.4.0 paths `/meet/new`
+  // and `/meet/<uuid>` redirect here (step 0b).
+  static const String meetNew = '/meet/events/new';
+  static const String meetDetail = '/meet/events/:id';
+  static String meetDetailPath(String id) => '/meet/events/$id';
+
+  // Meet v5 shell tabs.
+  static const String meetDiscover = '/meet/discover';
+  static const String meetChats = '/meet/chats';
+  static const String meetNearby = '/meet/nearby';
+  static const String meetLikes = '/meet/likes';
+  static const String meetMe = '/meet/me';
+
+  // Meet v5 pushed routes (M1).
+  static const String meetWelcome = '/meet/welcome';
+  static const String meetOnboarding = '/meet/onboarding';
+  static const String meetFilters = '/meet/filters';
+  static const String meetSafety = '/meet/safety';
+  static const String meetProfile = '/meet/profile/:profileId';
+  static const String meetMatch = '/meet/matches/:matchId';
+  static const String meetChat = '/meet/chats/:conversationId';
+  static const String meetStatusNew = '/meet/statuses/new';
+  static const String meetStatusView = '/meet/statuses/:profileId';
+  static const String meetGame = '/meet/games/:roundId';
+  static const String meetMeEdit = '/meet/me/edit';
+  static const String meetMePhotos = '/meet/me/photos';
+  static const String meetMePrivacy = '/meet/me/privacy';
+  static const String meetMeNotifications = '/meet/me/notifications';
+  static const String meetMeBlocked = '/meet/me/blocked';
+  static const String meetMeVerify = '/meet/me/verify';
+
+  static String meetProfilePath(String id) => '/meet/profile/$id';
+  static String meetMatchPath(String id) => '/meet/matches/$id';
+  static String meetChatPath(String id, {bool game = false}) =>
+      game ? '/meet/chats/$id?game=1' : '/meet/chats/$id';
+  static String meetStatusPath(String profileId) => '/meet/statuses/$profileId';
+  static String meetGamePath(String roundId) => '/meet/games/$roundId';
 
   static String customerSupportTicketPath(String id) => '/customer/support/$id';
 
@@ -190,7 +250,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     // watch, not read: nothing else depends on _routerRefreshProvider, and a provider with no
     // dependants keeps its ref.listen subscriptions paused, so authStateProvider was never
     // subscribed and redirect kept seeing signedOut: sign-in never left /auth (M3.15).
-    refreshListenable: ref.watch(_routerRefreshProvider),
+    refreshListenable: Listenable.merge(<Listenable>[
+      ref.watch(_routerRefreshProvider),
+      ref.watch(meetRouterRefreshProvider),
+    ]),
     // A deep link to nothing lands on a branded, localized page with a way
     // home, never on go_router's default error screen.
     errorBuilder: (context, state) => const RouteNotFoundPage(),
@@ -207,6 +270,15 @@ final routerProvider = Provider<GoRouter>((ref) {
           query: state.uri.query.isEmpty ? null : state.uri.query,
         ).toString();
       }
+
+      // 0b. The 1.4.0 meet-up paths (old pushes, App Links, bookmarks) now
+      // live under Meet's Events.
+      final legacyMeetup = RegExp(r'^/meet/([0-9a-fA-F-]{36})$')
+          .firstMatch(path);
+      if (legacyMeetup != null) {
+        return AppRoutes.meetDetailPath(legacyMeetup.group(1)!);
+      }
+      if (path == '/meet/new') return AppRoutes.meetNew;
 
       final loc = state.matchedLocation;
       final boot = ref.read(bootstrapProvider);
@@ -282,6 +354,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
       if (loc.startsWith('/customer') && mode == UserMode.provider) {
         return AppRoutes.providerFeed;
+      }
+
+      // 6. Suskii Meet: either mode.
+      if (loc == AppRoutes.meet || loc.startsWith('/meet/')) {
+        return meetRedirect(loc, ref.read(meetAccessProvider).value);
       }
       return null;
     },
@@ -386,7 +463,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.meet,
-        builder: (context, state) => const MeetPage(),
+        builder: (context, state) => const MeetEntryPage(),
       ),
       // `new` before `:id`, or it would be read as an id.
       GoRoute(
@@ -397,6 +474,101 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.meetDetail,
         builder: (context, state) =>
             MeetDetailPage(meetupId: state.pathParameters['id']!),
+      ),
+      // Meet v5 pushed routes: static segments before parameters.
+      GoRoute(
+        path: AppRoutes.meetWelcome,
+        builder: (context, state) => const MeetFrame(child: MeetGatePage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetOnboarding,
+        builder: (context, state) =>
+            const MeetFrame(child: MeetOnboardingPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetFilters,
+        builder: (context, state) => const MeetFrame(child: MeetFiltersPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetSafety,
+        builder: (context, state) => MeetFrame(
+          child: MeetSafetyCentrePage(
+            suspended: state.uri.queryParameters['suspended'] == '1',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetProfile,
+        builder: (context, state) => MeetFrame(
+          secure: true,
+          child: MeetProfilePage(profileId: state.pathParameters['profileId']!),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMatch,
+        builder: (context, state) => MeetFrame(
+          secure: true,
+          child: MeetMatchPage(matchId: state.pathParameters['matchId']!),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetChat,
+        builder: (context, state) => MeetFrame(
+          secure: true,
+          child: MeetChatPage(
+            conversationId: state.pathParameters['conversationId']!,
+            openGames: state.uri.queryParameters['game'] == '1',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetStatusNew,
+        builder: (context, state) =>
+            const MeetFrame(child: MeetStatusComposerPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetStatusView,
+        builder: (context, state) => MeetFrame(
+          secure: true,
+          child: MeetStatusViewerPage(
+            profileId: state.pathParameters['profileId']!,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetGame,
+        builder: (context, state) => MeetFrame(
+          secure: true,
+          child: MeetGameRoundPage(roundId: state.pathParameters['roundId']!),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMeEdit,
+        builder: (context, state) =>
+            const MeetFrame(child: MeetEditProfilePage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMePhotos,
+        builder: (context, state) =>
+            const MeetFrame(secure: true, child: MeetPhotosPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMePrivacy,
+        builder: (context, state) => const MeetFrame(child: MeetPrivacyPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMeNotifications,
+        builder: (context, state) =>
+            const MeetFrame(child: MeetNotificationsPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMeBlocked,
+        builder: (context, state) => const MeetFrame(child: MeetBlockedPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMeVerify,
+        builder: (context, state) =>
+            const MeetFrame(secure: true, child: MeetVerifyPage()),
       ),
       // M5 routes — declared before the shells like the M3/M4 routes.
       GoRoute(
@@ -462,6 +634,54 @@ final routerProvider = Provider<GoRouter>((ref) {
             state.pathParameters['id']!,
           ),
         ),
+      ),
+      // Suskii Meet v5: Discover, Chats, Nearby, Likes, Me.
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            MeetShell(navigationShell: navigationShell),
+        branches: <StatefulShellBranch>[
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: AppRoutes.meetDiscover,
+                builder: (context, state) =>
+                    const SecureScreen(child: DiscoverPage()),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: AppRoutes.meetChats,
+                builder: (context, state) => const MeetChatsPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: AppRoutes.meetNearby,
+                builder: (context, state) => const MeetNearbyPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: AppRoutes.meetLikes,
+                builder: (context, state) => const MeetLikesPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: AppRoutes.meetMe,
+                builder: (context, state) => const MeetMePage(),
+              ),
+            ],
+          ),
+        ],
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
@@ -543,3 +763,55 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+/// Where Meet sends somebody, from `meet_get_state` (design §6.2): the gate
+/// until they are in and on the current guidelines, onboarding until they
+/// have a profile, the safety centre while suspended, else Discover.
+String meetLanding(MeetState state) {
+  final guidelinesOk = !(state.guidelines?.outdated ?? true);
+  if (state.eligibility != MeetEligibility.eligible || !guidelinesOk) {
+    return AppRoutes.meetWelcome;
+  }
+  final profile = state.profile;
+  if (profile == null ||
+      profile.status == MeetProfileStatus.draft ||
+      profile.status == MeetProfileStatus.removed) {
+    return AppRoutes.meetOnboarding;
+  }
+  if (state.suspended) return '${AppRoutes.meetSafety}?suspended=1';
+  return AppRoutes.meetDiscover;
+}
+
+/// The Meet redirect for [loc], given the access state (null while it is
+/// still on its way: nothing moves until it answers, and the router runs
+/// this again when it does). Meet-ups (Events) stay reachable whatever the
+/// state, because they are the 1.4.0 feature.
+String? meetRedirect(String loc, MeetState? access) {
+  if (loc.startsWith('/meet/events')) return null;
+  if (access == null) return null;
+  if (!access.v5) return loc == AppRoutes.meet ? null : AppRoutes.meet;
+  final landing = meetLanding(access);
+  if (loc == AppRoutes.meet) return landing;
+  // The safety centre works for everybody in Meet, suspended included.
+  if (loc == AppRoutes.meetSafety) return null;
+  if (landing == AppRoutes.meetWelcome) {
+    return loc == AppRoutes.meetWelcome ? null : AppRoutes.meetWelcome;
+  }
+  if (loc == AppRoutes.meetWelcome) return landing;
+  // Onboarding stays open while it is under way: the first photo already
+  // moves the profile to pending review.
+  if (loc == AppRoutes.meetOnboarding) return null;
+  if (landing == AppRoutes.meetOnboarding) return landing;
+  if (access.suspended) {
+    return loc == AppRoutes.meetMeBlocked ? null : landing;
+  }
+  final MeetFeature? needs = switch (loc) {
+    _ when loc.startsWith('/meet/statuses') => MeetFeature.statuses,
+    _ when loc.startsWith('/meet/games') => MeetFeature.games,
+    _ when loc.startsWith('/meet/chats/') => MeetFeature.chat,
+    AppRoutes.meetMeVerify => MeetFeature.photoVerification,
+    _ => null,
+  };
+  if (needs != null && !access.has(needs)) return AppRoutes.meetDiscover;
+  return null;
+}

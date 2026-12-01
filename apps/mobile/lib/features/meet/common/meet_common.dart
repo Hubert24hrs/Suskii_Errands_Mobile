@@ -1,0 +1,539 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_design/suskii_design.dart';
+import 'package:suskii_domain/suskii_domain.dart';
+import 'package:suskii_l10n/suskii_l10n.dart';
+
+import '../../../app/device_location.dart';
+import '../../../app/error_l10n.dart';
+import '../../../app/idempotency_keys.dart';
+import '../../../app/meet_labels.dart';
+import '../../../app/meet_providers.dart';
+import '../../../app/providers.dart';
+import '../../../app/router.dart';
+import '../../../app/secure_screen.dart';
+
+/// Every Meet screen sits in this frame: always dark (design §6.2), with the
+/// photo loader for `SNetworkPhoto`, and FLAG_SECURE where a screen shows
+/// other people's photos or messages (§8.5).
+class MeetFrame extends ConsumerWidget {
+  const MeetFrame({required this.child, this.secure = false, super.key});
+
+  final Widget child;
+  final bool secure;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final framed = Theme(
+      data: SAppTheme.dark(),
+      child: MeetPhotoScope(
+        loader: ref.watch(meetPhotoLoaderProvider),
+        session: ref.watch(sessionUserIdProvider) ?? '',
+        dataSaver: ref.watch(meetDataSaverProvider),
+        child: child,
+      ),
+    );
+    return secure ? SecureScreen(child: framed) : framed;
+  }
+}
+
+/// Loading, error and data for one async value, the way every Meet screen
+/// shows them: a skeleton shaped like the list, the localised error with a
+/// retry, then the content.
+class MeetAsync<T> extends StatelessWidget {
+  const MeetAsync({
+    required this.value,
+    required this.data,
+    required this.onRetry,
+    this.loading,
+    super.key,
+  });
+
+  final AsyncValue<T> value;
+  final Widget Function(T data) data;
+  final VoidCallback onRetry;
+  final Widget? loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (value.hasValue) return data(value.requireValue);
+    if (value.hasError) {
+      return SErrorState(
+        title: l10n.stateErrorGeneric,
+        message: localizedError(l10n, value.error!),
+        retryLabel: l10n.actionRetry,
+        onRetry: onRetry,
+      );
+    }
+    return loading ??
+        ListView(
+          padding: const EdgeInsets.all(SSpacing.gutter),
+          children: const <Widget>[
+            SSkeletonListTile(),
+            SSkeletonListTile(),
+            SSkeletonListTile(),
+          ],
+        );
+  }
+}
+
+void showMeetMessage(BuildContext context, String message) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// Runs one keyed action: the key is held for [intent] until it succeeds, so
+/// a retry after a failure is the same operation to the server. A failure is
+/// shown, localised, and returns null.
+Future<T?> runMeetIntent<T>(
+  BuildContext context,
+  WidgetRef ref,
+  String intent,
+  Future<T> Function(String key) action,
+) async {
+  final keys = ref.read(idempotencyKeysProvider);
+  final l10n = AppLocalizations.of(context);
+  try {
+    final result = await action(keys.forIntent(intent));
+    keys.done(intent);
+    return result;
+  } on Object catch (error) {
+    if (context.mounted) showMeetMessage(context, localizedError(l10n, error));
+    return null;
+  }
+}
+
+/// The local profile id the server knows the caller by in Meet.
+String? meetMyProfileId(WidgetRef ref) =>
+    ref.read(meetAccessProvider).value?.profile?.id;
+
+/// Report and block, reachable in two taps wherever another person appears
+/// (design §8.4): an overflow button with both.
+class MeetPersonMenu extends ConsumerWidget {
+  const MeetPersonMenu({
+    required this.profileId,
+    required this.name,
+    this.subjectKind = MeetSubjectKind.profile,
+    this.subjectId,
+    this.extra = const <PopupMenuEntry<String>>[],
+    this.onExtra,
+    this.onBlocked,
+    this.color,
+    super.key,
+  });
+
+  final String profileId;
+  final String name;
+
+  /// What a report is about: the profile, or one message, status or answer.
+  final MeetSubjectKind subjectKind;
+  final String? subjectId;
+  final List<PopupMenuEntry<String>> extra;
+  final ValueChanged<String>? onExtra;
+
+  /// After a block (or a report that also blocked) succeeded.
+  final VoidCallback? onBlocked;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    return PopupMenuButton<String>(
+      key: ValueKey<String>('meet.menu.$profileId'),
+      tooltip: l10n.meetMore,
+      icon: Icon(Icons.more_vert_rounded, color: color),
+      onSelected: (String value) async {
+        switch (value) {
+          case 'report':
+            final blocked = await showMeetReportSheet(
+              context,
+              subjectKind: subjectKind,
+              subjectId: subjectId ?? profileId,
+              profileId: profileId,
+              name: name,
+            );
+            if (blocked) onBlocked?.call();
+          case 'block':
+            final done = await blockMeetProfile(context, ref, profileId, name);
+            if (done) onBlocked?.call();
+          default:
+            onExtra?.call(value);
+        }
+      },
+      itemBuilder: (_) => <PopupMenuEntry<String>>[
+        ...extra,
+        PopupMenuItem<String>(
+          key: const ValueKey<String>('meet.menu.report'),
+          value: 'report',
+          child: Text(l10n.meetReport),
+        ),
+        PopupMenuItem<String>(
+          key: const ValueKey<String>('meet.menu.block'),
+          value: 'block',
+          child: Text(l10n.meetBlock),
+        ),
+      ],
+    );
+  }
+}
+
+/// Blocks after a confirmation. True when the block went through. Blocking
+/// is immediate, symmetric and never shown to the other person.
+Future<bool> blockMeetProfile(
+  BuildContext context,
+  WidgetRef ref,
+  String profileId,
+  String name,
+) async {
+  final l10n = AppLocalizations.of(context);
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(l10n.meetBlockTitle(name)),
+      content: Text(l10n.meetBlockBody),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: Text(l10n.actionCancel),
+        ),
+        TextButton(
+          key: const ValueKey<String>('meet.block.confirm'),
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: Text(l10n.meetBlock),
+        ),
+      ],
+    ),
+  );
+  if (yes != true || !context.mounted) return false;
+  final done = await runMeetIntent<bool>(
+    context,
+    ref,
+    MeetIntents.block(profileId),
+    (key) async {
+      await ref
+          .read(meetSafetyRepositoryProvider)
+          .block(profileId, idempotencyKey: key);
+      return true;
+    },
+  );
+  if (done != true) return false;
+  _afterBlock(ref);
+  if (context.mounted) showMeetMessage(context, l10n.meetBlockedDone(name));
+  return true;
+}
+
+void _afterBlock(WidgetRef ref) {
+  ref
+    ..invalidate(meetDailySetProvider)
+    ..invalidate(meetMatchesProvider)
+    ..invalidate(meetConversationsProvider)
+    ..invalidate(meetLikesProvider)
+    ..invalidate(meetStatusRingProvider)
+    ..invalidate(meetBlockedProvider)
+    ..invalidate(meetAccessProvider);
+}
+
+/// The report sheet. Reasons start with the four that matter most; "Also
+/// block" is on by default. True when the person ended up blocked.
+Future<bool> showMeetReportSheet(
+  BuildContext context, {
+  required MeetSubjectKind subjectKind,
+  required String? subjectId,
+  String? profileId,
+  String? name,
+}) async {
+  final blocked = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => MeetFrame(
+      child: _ReportSheet(
+        subjectKind: subjectKind,
+        subjectId: subjectId,
+        profileId: profileId,
+        name: name,
+      ),
+    ),
+  );
+  return blocked ?? false;
+}
+
+class _ReportSheet extends ConsumerStatefulWidget {
+  const _ReportSheet({
+    required this.subjectKind,
+    required this.subjectId,
+    required this.profileId,
+    required this.name,
+  });
+
+  final MeetSubjectKind subjectKind;
+  final String? subjectId;
+  final String? profileId;
+  final String? name;
+
+  @override
+  ConsumerState<_ReportSheet> createState() => _ReportSheetState();
+}
+
+class _ReportSheetState extends ConsumerState<_ReportSheet> {
+  MeetReportReason? _reason;
+  bool _block = true;
+  bool _busy = false;
+  final TextEditingController _details = TextEditingController();
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
+
+  bool get _canBlock =>
+      widget.profileId != null && widget.subjectKind != MeetSubjectKind.none;
+
+  Future<void> _send() async {
+    final reason = _reason;
+    if (reason == null) return;
+    setState(() => _busy = true);
+    final l10n = AppLocalizations.of(context);
+    final block = _block && _canBlock;
+    final receipt = await runMeetIntent<MeetReportReceipt>(
+      context,
+      ref,
+      MeetIntents.report(widget.subjectKind.wire, widget.subjectId),
+      (key) => ref
+          .read(meetSafetyRepositoryProvider)
+          .report(
+            subjectKind: widget.subjectKind,
+            subjectId: widget.subjectKind == MeetSubjectKind.none
+                ? null
+                : widget.subjectId,
+            reason: reason,
+            details: _details.text.trim().isEmpty ? null : _details.text.trim(),
+            block: block,
+            idempotencyKey: key,
+          ),
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (receipt == null) return;
+    if (block) _afterBlock(ref);
+    showMeetMessage(context, l10n.meetReportConfirm);
+    Navigator.of(context).pop(block);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final name = widget.name;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(
+            SSpacing.gutter,
+            0,
+            SSpacing.gutter,
+            SSpacing.lg,
+          ),
+          children: <Widget>[
+            Text(
+              name == null
+                  ? l10n.meetChildSafetyConcern
+                  : l10n.meetReportTitle(name),
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: SSpacing.sm),
+            Wrap(
+              spacing: SSpacing.sm,
+              runSpacing: SSpacing.sm,
+              children: <Widget>[
+                for (final r in MeetReportReason.values)
+                  ChoiceChip(
+                    key: ValueKey<String>('meet.report.${r.wire}'),
+                    label: Text(MeetLabels.reportReason(l10n, r)),
+                    selected: _reason == r,
+                    onSelected: (_) => setState(() => _reason = r),
+                  ),
+              ],
+            ),
+            const SizedBox(height: SSpacing.md),
+            TextField(
+              controller: _details,
+              maxLength: 2000,
+              maxLines: 3,
+              minLines: 1,
+              decoration: InputDecoration(hintText: l10n.meetReportDetailsHint),
+            ),
+            if (_canBlock)
+              SwitchListTile(
+                key: const ValueKey<String>('meet.report.block'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.meetReportAlsoBlock),
+                value: _block,
+                onChanged: (bool v) => setState(() => _block = v),
+              ),
+            Text(
+              l10n.meetReportConfirm,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: SSpacing.md),
+            SButton(
+              key: const ValueKey<String>('meet.report.send'),
+              label: l10n.meetReportSend,
+              loading: _busy,
+              onPressed: _reason == null ? null : _send,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Under 5 km", or the area name when a band is hidden. Never a number of
+/// metres, never "online now" (copy rules).
+String? meetCardLine(AppLocalizations l10n, DiscoveryCard card) {
+  final parts = <String>[
+    if (card.distanceBand != null) MeetLabels.band(l10n, card.distanceBand!),
+    if (card.intent != null) MeetLabels.intent(l10n, card.intent!),
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
+String meetTitle(AppLocalizations l10n, String name, int? age) =>
+    age == null ? name : l10n.meetNameAge(name, age);
+
+/// The card overflow: view the profile, report, block. Two taps from any
+/// card to a report (design §8.4).
+Future<void> showMeetPersonActions(
+  BuildContext context, {
+  required String profileId,
+  required String name,
+  bool viewProfile = true,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  builder: (sheetContext) => MeetFrame(
+    child: Consumer(
+      builder: (context, ref, _) {
+        final l10n = AppLocalizations.of(context);
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (viewProfile)
+                ListTile(
+                  leading: const Icon(Icons.person_outline_rounded),
+                  title: Text(l10n.meetViewProfile),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      GoRouter.of(context)
+                          .push(AppRoutes.meetProfilePath(profileId)),
+                    );
+                  },
+                ),
+              ListTile(
+                key: const ValueKey<String>('meet.actions.report'),
+                leading: const Icon(Icons.flag_outlined),
+                title: Text(l10n.meetReport),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(
+                    showMeetReportSheet(
+                      context,
+                      subjectKind: MeetSubjectKind.profile,
+                      subjectId: profileId,
+                      profileId: profileId,
+                      name: name,
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                key: const ValueKey<String>('meet.actions.block'),
+                leading: const Icon(Icons.block_rounded),
+                title: Text(l10n.meetBlock),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(blockMeetProfile(context, ref, profileId, name));
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  ),
+);
+
+final Random _draftRandom = Random();
+
+/// A fresh id for one draft (a message, a status): the intent's key is held
+/// for this id until the send succeeds, so two identical messages in a row
+/// are two intents and a retry of one is the same.
+String newMeetDraftId() =>
+    '${_draftRandom.nextInt(1 << 30).toRadixString(36)}'
+    '${_draftRandom.nextInt(1 << 30).toRadixString(36)}';
+
+/// Sets the approximate area from the device, after saying plainly what is
+/// kept (about 5 km, never the exact spot). True when it was saved.
+Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
+  final l10n = AppLocalizations.of(context);
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(l10n.meetAreaTitle),
+      content: Text(l10n.meetAreaDisclosure),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(d).pop(false),
+          child: Text(l10n.actionCancel),
+        ),
+        TextButton(
+          key: const ValueKey<String>('meet.area.continue'),
+          onPressed: () => Navigator.of(d).pop(true),
+          child: Text(l10n.actionContinue),
+        ),
+      ],
+    ),
+  );
+  if (go != true || !context.mounted) return false;
+  final reading = await ref.read(deviceLocationProvider).current();
+  final point = reading.point;
+  if (!context.mounted) return false;
+  if (point == null) {
+    showMeetMessage(context, l10n.meetAreaUnavailable);
+    return false;
+  }
+  final result = await runMeetIntent<MeetAreaResult>(
+    context,
+    ref,
+    MeetIntents.setArea,
+    (key) => ref
+        .read(meetProfileRepositoryProvider)
+        .setArea(
+          lat: point.latitude,
+          lng: point.longitude,
+          idempotencyKey: key,
+        ),
+  );
+  if (result == null) return false;
+  ref
+    ..invalidate(meetMyProfileProvider)
+    ..invalidate(meetAccessProvider);
+  return true;
+}
