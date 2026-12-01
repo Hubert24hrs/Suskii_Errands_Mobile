@@ -23,6 +23,7 @@ function vars(theme) {
   const brand = theme === 'dark' ? c.brand.dark : c.brand;
   const surface = c.surface[theme];
   const gradient = c.brand.gradient[theme];
+  const meet = c.meet[theme];
   return [
     `--sk-brand-primary: ${rgb(brand.primary)};`,
     `--sk-brand-primary-strong: ${rgb(brand.primaryStrong)};`,
@@ -35,6 +36,18 @@ function vars(theme) {
     `--sk-glass: ${surface.glass};`,
     `--sk-glass-border: ${surface.glassBorder};`,
     `--sk-blur-glass: ${tokens.blur.glass}px;`,
+    // Suskii Meet (design 6.4): the website shows Meet settings, never photos.
+    `--sk-meet-background: ${meet.background};`,
+    `--sk-meet-surface: ${meet.surface};`,
+    `--sk-meet-love: ${meet.love};`,
+    `--sk-meet-love-gradient: linear-gradient(135deg, ${meet.loveGradient.join(', ')});`,
+    `--sk-meet-on-love: ${meet.onLove};`,
+    `--sk-meet-love-text: ${meet.loveText};`,
+    `--sk-meet-badge: ${meet.badge};`,
+    `--sk-meet-on-badge: ${meet.onBadge};`,
+    `--sk-meet-verified: ${meet.verified};`,
+    `--sk-meet-bubble-theirs: ${meet.bubbleTheirs};`,
+    `--sk-meet-on-bubble-theirs: ${meet.onBubbleTheirs};`,
   ]
     .map((line) => `  ${line}`)
     .join('\n');

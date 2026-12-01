@@ -892,6 +892,15 @@ enum UploadBucket {
 
   /// `avatars/<user id>/…`.
   avatars,
+
+  /// `meet-inbox/<user id>/<uuid>.jpg` — Meet photos (and photo statuses)
+  /// before the media worker strips and stores them. At most
+  /// `2 × (meet.photos.max + 1)` live files per person; reuse a path on retry.
+  meetInbox,
+
+  /// `meet-verify/<user id>/<verification id>.jpg` — one verification selfie,
+  /// write-only, erased 30 days after review.
+  meetVerify,
 }
 
 /// Uploads a file into a private bucket and returns the object path, which
@@ -901,11 +910,15 @@ enum UploadBucket {
 abstract interface class MediaUploadRepository {
   /// [requestId] is required for [UploadBucket.jobProofs] and
   /// [UploadBucket.receipts]. [contentType] must be one the bucket allows.
+  /// [objectName] fixes the file name (without extension) where the policy
+  /// requires one: a Meet verification selfie must be named after its
+  /// verification id. Otherwise the name is random.
   Future<String> upload({
     required UploadBucket bucket,
     required List<int> bytes,
     required String contentType,
     String? requestId,
+    String? objectName,
   });
 }
 

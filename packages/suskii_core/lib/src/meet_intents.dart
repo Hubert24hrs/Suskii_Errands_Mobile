@@ -1,0 +1,56 @@
+/// The `IdempotencyKeys` intent names for Suskii Meet (design §6.7), in one
+/// place so every screen names the same intent the same way.
+///
+/// An intent must be exactly one user intention: specific enough that two
+/// genuine actions never share a key (a like of Ada and a like of Tobi), and
+/// stable enough that a retry of one action reuses it. Call
+/// `IdempotencyKeys.done(intent)` after success, never after a failure.
+abstract final class MeetIntents {
+  static const String checkIn = 'meet.checkin';
+  static const String acceptGuidelines = 'meet.guidelines.accept';
+  static const String saveProfile = 'meet.profile.save';
+  static const String setArea = 'meet.area';
+  static const String setPrefs = 'meet.prefs';
+  static const String setPrivacy = 'meet.privacy';
+  static const String setDiscoverable = 'meet.discoverable';
+  static const String setPaused = 'meet.pause';
+  static const String deleteProfile = 'meet.profile.delete';
+  static const String reorderPhotos = 'meet.photo.reorder';
+  static const String verificationPose = 'meet.verify.pose';
+
+  static String submitPhoto(int position) => 'meet.photo.submit:$position';
+  static String removePhoto(String photoId) => 'meet.photo.remove:$photoId';
+  static String savePrompt(int position) => 'meet.prompt.save:$position';
+  static String removePrompt(String promptId) => 'meet.prompt.remove:$promptId';
+  static String swipe(String profileId) => 'meet.swipe:$profileId';
+
+  /// One wink (or poke) to one person per local day.
+  static String signal(String kind, String profileId, String localDate) =>
+      'meet.signal:$kind:$profileId:$localDate';
+  static String unmatch(String matchId) => 'meet.unmatch:$matchId';
+
+  /// [draftId] is a State field minted per draft and reset on success, so
+  /// two identical messages in a row are two intents.
+  static String send(String conversationId, String draftId) =>
+      'meet.send:$conversationId:$draftId';
+  static String react(String conversationId, int messageId) =>
+      'meet.react:$conversationId:$messageId';
+  static String report(String subjectKind, String? subjectId) =>
+      'meet.report:$subjectKind:${subjectId ?? '-'}';
+  static String block(String profileId) => 'meet.block:$profileId';
+  static String unblock(String profileId) => 'meet.unblock:$profileId';
+  static String postStatus(String draftId) => 'meet.status.post:$draftId';
+  static String deleteStatus(String statusId) => 'meet.status.delete:$statusId';
+
+  /// [nonce] distinguishes a second round of the same game in the same chat.
+  static String startGame(
+    String conversationId,
+    String gameKey,
+    String nonce,
+  ) => 'meet.game.start:$conversationId:$gameKey:$nonce';
+  static String answerGame(String roundId) => 'meet.game.answer:$roundId';
+  static String answerDailyQuestion(String localDate) =>
+      'meet.daily_question:$localDate';
+  static String submitVerification(String verificationId) =>
+      'meet.verify.submit:$verificationId';
+}

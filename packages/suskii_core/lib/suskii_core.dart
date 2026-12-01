@@ -6,5 +6,6 @@ export 'src/connectivity.dart';
 export 'src/errors.dart';
 export 'src/idempotency.dart';
 export 'src/logging.dart';
+export 'src/meet_intents.dart';
 export 'src/result.dart';
 export 'src/server_clock.dart';

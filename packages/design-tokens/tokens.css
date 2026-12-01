@@ -12,6 +12,17 @@
   --sk-glass: rgba(16, 26, 46, 0.72);
   --sk-glass-border: rgba(255, 255, 255, 0.20);
   --sk-blur-glass: 24px;
+  --sk-meet-background: #050B18;
+  --sk-meet-surface: #0A1222;
+  --sk-meet-love: #FF4D2E;
+  --sk-meet-love-gradient: linear-gradient(135deg, #FF4D2E, #FF7F1F);
+  --sk-meet-on-love: #1A0500;
+  --sk-meet-love-text: #FF7A45;
+  --sk-meet-badge: #C41A0A;
+  --sk-meet-on-badge: #FFFFFF;
+  --sk-meet-verified: #3D8BFF;
+  --sk-meet-bubble-theirs: #1F2B45;
+  --sk-meet-on-bubble-theirs: #F2F3F8;
 }
 
 @media (prefers-color-scheme: light) {
@@ -27,6 +38,17 @@
     --sk-glass: rgba(255, 255, 255, 0.80);
     --sk-glass-border: rgba(11, 22, 54, 0.10);
     --sk-blur-glass: 24px;
+    --sk-meet-background: #FBF7F5;
+    --sk-meet-surface: #FFFFFF;
+    --sk-meet-love: #C41A0A;
+    --sk-meet-love-gradient: linear-gradient(135deg, #B81506, #C24400);
+    --sk-meet-on-love: #FFFFFF;
+    --sk-meet-love-text: #C41A0A;
+    --sk-meet-badge: #C41A0A;
+    --sk-meet-on-badge: #FFFFFF;
+    --sk-meet-verified: #1760C4;
+    --sk-meet-bubble-theirs: #EFE4DF;
+    --sk-meet-on-bubble-theirs: #0B1636;
   }
 }
 
@@ -43,6 +65,17 @@
   --sk-glass: rgba(255, 255, 255, 0.80);
   --sk-glass-border: rgba(11, 22, 54, 0.10);
   --sk-blur-glass: 24px;
+  --sk-meet-background: #FBF7F5;
+  --sk-meet-surface: #FFFFFF;
+  --sk-meet-love: #C41A0A;
+  --sk-meet-love-gradient: linear-gradient(135deg, #B81506, #C24400);
+  --sk-meet-on-love: #FFFFFF;
+  --sk-meet-love-text: #C41A0A;
+  --sk-meet-badge: #C41A0A;
+  --sk-meet-on-badge: #FFFFFF;
+  --sk-meet-verified: #1760C4;
+  --sk-meet-bubble-theirs: #EFE4DF;
+  --sk-meet-on-bubble-theirs: #0B1636;
 }
 
 :root.dark {

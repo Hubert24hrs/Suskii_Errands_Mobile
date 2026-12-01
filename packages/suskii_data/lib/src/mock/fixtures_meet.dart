@@ -1,0 +1,651 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
+import 'package:suskii_domain/suskii_domain.dart';
+
+import 'meet_contact_filter.dart';
+
+/// The Suskii Meet v5 mock world (design §6.6), held by
+/// `MockDatabase.meet`. Names are first names only and recognisably
+/// fictional; photos are object paths that the design system draws as
+/// abstract illustrated placeholders, never photographs of people.
+///
+/// Situations seeded for the screens and the flows:
+/// * Ada (the default mock user) is eligible with an active profile, one
+///   photo of three still in review (a held photo);
+/// * a pending match with Chidi expiring in 2 hours, with an empty chat;
+/// * an active match with Kofi, with messages and an icebreaker round;
+/// * Zainab, Femi and Ngozi already like Ada (so a like matches), Tobi sent a
+///   super interest and Amaka a wink;
+/// * Chidi has a live text status; Emeka (user-emeka) is a restricted sender.
+class MockMeetDatabase {
+  MockMeetDatabase() {
+    _seed();
+  }
+
+  /// `meet.v5` for everybody in the mock; false shows the legacy page.
+  bool v5 = true;
+
+  /// The M1 feature flags that are on.
+  final Set<MeetFeature> features = MeetFeature.values.toSet();
+
+  int guidelinesVersion = 1;
+  static const String guidelinesUrl =
+      'https://suskiierrand.com/legal/meet-guidelines';
+
+  final Map<String, MeetEligibility> eligibility = <String, MeetEligibility>{};
+  final Map<String, int> acceptedGuidelines = <String, int>{};
+
+  /// Ages by user id (the birth date never leaves the server; neither does
+  /// it leave this map).
+  final Map<String, int> ages = <String, int>{};
+
+  final Map<String, MockMeetPerson> people = <String, MockMeetPerson>{};
+
+  /// Meet profile id by auth user id.
+  final Map<String, String> profileOf = <String, String>{};
+
+  /// `from|to` → the swipe.
+  final Map<String, MockMeetSwipe> swipes = <String, MockMeetSwipe>{};
+
+  /// Today's remaining set per viewer profile, generated on first read.
+  final Map<String, List<String>> dailySets = <String, List<String>>{};
+
+  /// Nearby ids already shown today, per viewer.
+  final Map<String, Set<String>> nearbySeen = <String, Set<String>>{};
+  int nearbyMaxPerDay = 60;
+
+  final Map<String, MockMeetMatch> matches = <String, MockMeetMatch>{};
+  final Map<String, MockMeetConversation> conversations =
+      <String, MockMeetConversation>{};
+  int messageSeq = 100;
+
+  /// Winks and pokes sent today, by `profile|kind`.
+  final Map<String, int> signalsToday = <String, int>{};
+  final List<(String from, String to, SignalKind kind)> signals =
+      <(String, String, SignalKind)>[];
+
+  /// Profiles whose received likes were read (clears the badge).
+  final Set<String> likesSeen = <String>{};
+  final Map<String, int> viewsToday = <String, int>{};
+
+  final List<MockMeetStatus> statuses = <MockMeetStatus>[];
+  final Map<String, MockMeetRound> rounds = <String, MockMeetRound>{};
+  final Map<String, int> dailyAnswers = <String, int>{};
+
+  /// blocker profile → blocked profile → when.
+  final Map<String, Map<String, DateTime>> blocks =
+      <String, Map<String, DateTime>>{};
+  final List<Map<String, Object?>> reports = <Map<String, Object?>>[];
+
+  /// Running restrictions and strike times by user id.
+  final Map<String, List<MeetRestriction>> restrictions =
+      <String, List<MeetRestriction>>{};
+  final Map<String, List<DateTime>> strikes = <String, List<DateTime>>{};
+  final Map<String, DateTime?> suspensions = <String, DateTime?>{};
+
+  final Map<String, VerificationPose> poses = <String, VerificationPose>{};
+  final Set<String> biometricConsent = <String>{};
+
+  final MeetContactFilter filter = MeetContactFilter();
+
+  /// Ticks whenever chat state changes, so the watch streams re-read.
+  final StreamController<String> changes = StreamController<String>.broadcast();
+
+  /// Typing events by conversation id.
+  final StreamController<(String, MeetTyping)> typing =
+      StreamController<(String, MeetTyping)>.broadcast();
+
+  int _seq = 0;
+  String nextId(String prefix) => '$prefix-${++_seq}';
+
+  bool isBlockedPair(String a, String b) =>
+      (blocks[a]?.containsKey(b) ?? false) ||
+      (blocks[b]?.containsKey(a) ?? false);
+
+  static const List<(String, String, List<String>)> _dailyQuestions =
+      <(String, String, List<String>)>[
+        (
+          'dq_pepper',
+          'How spicy?',
+          <String>['Very spicy', 'A little', 'No pepper'],
+        ),
+      ];
+
+  (String key, String prompt, List<String> options) get dailyQuestion =>
+      _dailyQuestions.first;
+
+  void _seed() {
+    final now = clock.now().toUtc();
+
+    MockMeetPerson person(
+      String name,
+      String userId, {
+      required int age,
+      required MeetIntent intent,
+      required List<String> interests,
+      required DistanceBand band,
+      String area = 'Lekki, Lagos',
+      ActivityBand? active = ActivityBand.today,
+      bool verified = false,
+      bool newHere = false,
+      String? bio,
+      int photos = 2,
+      List<MeetOwnPrompt> prompts = const <MeetOwnPrompt>[],
+    }) {
+      final id = 'meet-p-${name.toLowerCase()}';
+      final p = MockMeetPerson(
+        profileId: id,
+        userId: userId,
+        firstName: name,
+        age: age,
+        intent: intent,
+        interests: interests,
+        band: band,
+        areaLabel: area,
+        active: active,
+        verified: verified,
+        newHere: newHere,
+        bio: bio,
+        photos: <MeetOwnPhoto>[
+          for (var i = 0; i < photos; i++)
+            MeetOwnPhoto(
+              id: '$id-ph-${i + 1}',
+              position: i,
+              status: MeetPhotoStatus.approved,
+              mediaPath: '$id/p/$id-ph-${i + 1}.jpg',
+              thumbPath: '$id/pt/$id-ph-${i + 1}.jpg',
+            ),
+        ],
+        prompts: prompts,
+      );
+      people[id] = p;
+      profileOf[userId] = id;
+      eligibility[userId] = MeetEligibility.eligible;
+      acceptedGuidelines[userId] = guidelinesVersion;
+      ages[userId] = age;
+      return p;
+    }
+
+    final ada = person(
+      'Ada',
+      'user-ada',
+      age: 27,
+      intent: MeetIntent.friendship,
+      interests: <String>['afrobeats', 'cooking', 'travel'],
+      band: DistanceBand.under5,
+      bio: 'Suya, long walks and old Nollywood films.',
+      prompts: const <MeetOwnPrompt>[
+        MeetOwnPrompt(
+          id: 'meet-pr-ada-1',
+          promptKey: 'sunday',
+          answer: 'Suya, a long walk and an old Nollywood film',
+          position: 0,
+          moderation: 'clean',
+        ),
+      ],
+    );
+    // The held photo: submitted, waiting for a person.
+    ada.photos.add(
+      const MeetOwnPhoto(
+        id: 'meet-p-ada-ph-3',
+        position: 2,
+        status: MeetPhotoStatus.pendingReview,
+        mediaPath: 'meet-p-ada/p/meet-p-ada-ph-3.jpg',
+        thumbPath: 'meet-p-ada/pt/meet-p-ada-ph-3.jpg',
+      ),
+    );
+
+    final chidi = person(
+      'Chidi',
+      'user-chidi',
+      age: 30,
+      intent: MeetIntent.love,
+      interests: <String>['football', 'afrobeats', 'tech'],
+      band: DistanceBand.fiveToTen,
+      area: 'Yaba, Lagos',
+      verified: true,
+    );
+    final kofi = person(
+      'Kofi',
+      'user-kofi',
+      age: 29,
+      intent: MeetIntent.hangout,
+      interests: <String>['cooking', 'reading'],
+      band: DistanceBand.under5,
+      active: ActivityBand.thisWeek,
+    );
+    person(
+      'Emeka',
+      'user-emeka',
+      age: 31,
+      intent: MeetIntent.friendship,
+      interests: <String>['business', 'travel'],
+      band: DistanceBand.tenToTwentyFive,
+      area: 'Ikeja, Lagos',
+    );
+    person(
+      'Tobi',
+      'meet-user-tobi',
+      age: 31,
+      intent: MeetIntent.love,
+      interests: <String>['football', 'tech', 'reading'],
+      band: DistanceBand.tenToTwentyFive,
+      area: 'Ikeja, Lagos',
+      active: ActivityBand.thisWeek,
+      photos: 1,
+    );
+    person(
+      'Kemi',
+      'meet-user-kemi',
+      age: 24,
+      intent: MeetIntent.open,
+      interests: <String>['dancing', 'photography'],
+      band: DistanceBand.over50,
+      area: 'Ibadan, Oyo',
+      verified: true,
+      prompts: const <MeetOwnPrompt>[
+        MeetOwnPrompt(
+          id: 'meet-pr-kemi-1',
+          promptKey: 'green_flag',
+          answer: 'Remembers what I said last week',
+          position: 0,
+          moderation: 'clean',
+        ),
+      ],
+    );
+    final zainab = person(
+      'Zainab',
+      'meet-user-zainab',
+      age: 26,
+      intent: MeetIntent.friendship,
+      interests: <String>['afrobeats', 'art', 'coffee'],
+      band: DistanceBand.under5,
+      verified: true,
+      newHere: true,
+      bio: 'Painting Lagos street scenes, mostly in acrylic.',
+    );
+    final femi = person(
+      'Femi',
+      'meet-user-femi',
+      age: 28,
+      intent: MeetIntent.hangout,
+      interests: <String>['basketball', 'movies'],
+      band: DistanceBand.fiveToTen,
+      area: 'Surulere, Lagos',
+    );
+    final ngozi = person(
+      'Ngozi',
+      'meet-user-ngozi',
+      age: 33,
+      intent: MeetIntent.love,
+      interests: <String>['faith', 'cooking', 'travel'],
+      band: DistanceBand.twentyFiveToFifty,
+      area: 'Ikorodu, Lagos',
+      active: null,
+    );
+    final tobi = people['meet-p-tobi']!;
+    final amaka = person(
+      'Amaka',
+      'meet-user-amaka',
+      age: 25,
+      intent: MeetIntent.open,
+      interests: <String>['fashion', 'nollywood'],
+      band: DistanceBand.under5,
+      newHere: true,
+    );
+
+    for (final liker in <MockMeetPerson>[zainab, femi, ngozi]) {
+      swipes['${liker.profileId}|${ada.profileId}'] = MockMeetSwipe(
+        action: SwipeAction.like,
+        kind: LikeKind.like,
+        at: now.subtract(const Duration(hours: 5)),
+      );
+    }
+    swipes['${tobi.profileId}|${ada.profileId}'] = MockMeetSwipe(
+      action: SwipeAction.like,
+      kind: LikeKind.superInterest,
+      at: now.subtract(const Duration(hours: 2)),
+    );
+    signals.add((amaka.profileId, ada.profileId, SignalKind.wink));
+    viewsToday[ada.profileId] = 4;
+
+    // A pending match with Chidi, two hours left, nobody has written yet.
+    _match(
+      'meet-m-1',
+      'meet-c-1',
+      ada,
+      chidi,
+      status: MeetMatchStatus.pending,
+      matchedAt: now.subtract(const Duration(hours: 22)),
+      expiresAt: now.add(const Duration(hours: 2)),
+    );
+    // An active match with Kofi, with a conversation and a game round.
+    final kofiConv = _match(
+      'meet-m-2',
+      'meet-c-2',
+      ada,
+      kofi,
+      status: MeetMatchStatus.active,
+      matchedAt: now.subtract(const Duration(days: 1)),
+      expiresAt: now,
+    );
+    MockMeetMessage say(MockMeetPerson from, String body, Duration ago) =>
+        MockMeetMessage(
+          id: ++messageSeq,
+          sender: from.profileId,
+          kind: MeetMessageKind.text,
+          body: body,
+          at: now.subtract(ago),
+        );
+    kofiConv.messages.addAll(<MockMeetMessage>[
+      say(
+        kofi,
+        'Hi! I saw you like cooking too. What do you make?',
+        const Duration(hours: 3),
+      ),
+      say(
+        ada,
+        'Mostly jollof, and a pepper soup when it rains.',
+        const Duration(hours: 2, minutes: 50),
+      ),
+    ]);
+    rounds['meet-r-1'] = MockMeetRound(
+      id: 'meet-r-1',
+      conversationId: kofiConv.id,
+      gameKey: 'this_or_that',
+      prompt: 'Jollof rice or fried rice?',
+      options: const <String>['Jollof rice', 'Fried rice'],
+      startedBy: kofi.profileId,
+      createdAt: now.subtract(const Duration(hours: 2, minutes: 40)),
+    );
+    kofiConv.messages.add(
+      MockMeetMessage(
+        id: ++messageSeq,
+        sender: kofi.profileId,
+        kind: MeetMessageKind.game,
+        payload: const <String, dynamic>{'round_id': 'meet-r-1'},
+        at: now.subtract(const Duration(hours: 2, minutes: 40)),
+      ),
+    );
+    kofiConv.messages.add(
+      say(
+        kofi,
+        'Haha, your turn on the game!',
+        const Duration(hours: 2, minutes: 39),
+      ),
+    );
+    kofiConv.lastRead[ada.profileId] = kofiConv.messages[1].id;
+    kofiConv.lastRead[kofi.profileId] = kofiConv.messages[1].id;
+
+    statuses.add(
+      MockMeetStatus(
+        id: 'meet-s-1',
+        profileId: chidi.profileId,
+        kind: StatusKind.text,
+        body: 'Who else is at the Lekki food fair this weekend?',
+        backgroundKey: 'g3',
+        createdAt: now.subtract(const Duration(hours: 3)),
+        audience: StatusAudience.matches,
+        state: StatusState.live,
+      ),
+    );
+
+    // A restricted sender: three blocked messages earlier today.
+    restrictions['user-emeka'] = <MeetRestriction>[
+      MeetRestriction(
+        scope: MeetRestrictionScope.messages,
+        endsAt: now.add(const Duration(hours: 20)),
+      ),
+      MeetRestriction(
+        scope: MeetRestrictionScope.newConversations,
+        endsAt: now.add(const Duration(hours: 20)),
+      ),
+    ];
+  }
+
+  MockMeetConversation _match(
+    String matchId,
+    String conversationId,
+    MockMeetPerson a,
+    MockMeetPerson b, {
+    required MeetMatchStatus status,
+    required DateTime matchedAt,
+    required DateTime expiresAt,
+  }) {
+    swipes['${a.profileId}|${b.profileId}'] = MockMeetSwipe(
+      action: SwipeAction.like,
+      kind: LikeKind.like,
+      at: matchedAt,
+    );
+    swipes['${b.profileId}|${a.profileId}'] = MockMeetSwipe(
+      action: SwipeAction.like,
+      kind: LikeKind.like,
+      at: matchedAt,
+    );
+    matches[matchId] = MockMeetMatch(
+      id: matchId,
+      a: a.profileId,
+      b: b.profileId,
+      status: status,
+      matchedAt: matchedAt,
+      expiresAt: expiresAt,
+      conversationId: conversationId,
+    );
+    return conversations[conversationId] = MockMeetConversation(
+      id: conversationId,
+      a: a.profileId,
+      b: b.profileId,
+      matchId: matchId,
+      openedAt: matchedAt,
+    );
+  }
+}
+
+/// A Meet profile in the mock, mutable as the server's row is.
+class MockMeetPerson {
+  MockMeetPerson({
+    required this.profileId,
+    required this.userId,
+    required this.firstName,
+    required this.age,
+    required this.intent,
+    required this.interests,
+    required this.band,
+    required this.areaLabel,
+    required this.active,
+    required this.verified,
+    required this.newHere,
+    required this.bio,
+    required List<MeetOwnPhoto> photos,
+    required List<MeetOwnPrompt> prompts,
+  }) : photos = List<MeetOwnPhoto>.of(photos),
+       prompts = List<MeetOwnPrompt>.of(prompts);
+
+  final String profileId;
+  final String userId;
+  String? firstName;
+  final int age;
+  MeetIntent? intent;
+  MeetGender? gender;
+  bool showGender = false;
+  List<String> interests;
+
+  /// The band from the default viewer (the mock has no geometry).
+  DistanceBand band;
+  String? areaLabel;
+  String? cityCode = 'LOS';
+  ActivityBand? active;
+  bool verified;
+  bool newHere;
+  String? bio;
+  bool discoverable = true;
+  bool paused = false;
+  bool held = false;
+  final List<MeetOwnPhoto> photos;
+  final List<MeetOwnPrompt> prompts;
+  MeetPrivacy privacy = const MeetPrivacy();
+  MeetDiscoveryPrefs prefs = const MeetDiscoveryPrefs();
+  bool sensitiveConsent = false;
+
+  List<MeetOwnPhoto> get approvedPhotos =>
+      photos.where((p) => p.status == MeetPhotoStatus.approved).toList()
+        ..sort((a, b) => a.position.compareTo(b.position));
+
+  MeetProfileStatus get status {
+    final named = (firstName ?? '').trim().isNotEmpty;
+    if (named && approvedPhotos.isNotEmpty && areaLabel != null) {
+      return MeetProfileStatus.active;
+    }
+    if (photos.any((p) => p.status != MeetPhotoStatus.removed)) {
+      return MeetProfileStatus.pendingReview;
+    }
+    return MeetProfileStatus.draft;
+  }
+
+  List<MeetCompletenessStep> get completeness => <MeetCompletenessStep>[
+    if (approvedPhotos.isEmpty) MeetCompletenessStep.photo,
+    if (areaLabel == null) MeetCompletenessStep.area,
+    if (bio == null) MeetCompletenessStep.bio,
+    if (interests.isEmpty) MeetCompletenessStep.interests,
+    if (prompts.isEmpty) MeetCompletenessStep.prompt,
+  ];
+
+  bool get visible =>
+      status == MeetProfileStatus.active && discoverable && !paused && !held;
+}
+
+class MockMeetSwipe {
+  MockMeetSwipe({required this.action, required this.kind, required this.at});
+
+  final SwipeAction action;
+  final LikeKind kind;
+  final DateTime at;
+}
+
+class MockMeetMatch {
+  MockMeetMatch({
+    required this.id,
+    required this.a,
+    required this.b,
+    required this.status,
+    required this.matchedAt,
+    required this.expiresAt,
+    required this.conversationId,
+  });
+
+  final String id;
+  final String a;
+  final String b;
+  MeetMatchStatus status;
+  final DateTime matchedAt;
+  final DateTime expiresAt;
+  final String conversationId;
+  bool closed = false;
+
+  String other(String me) => me == a ? b : a;
+
+  bool liveAt(DateTime now) =>
+      !closed &&
+      (status == MeetMatchStatus.active ||
+          (status == MeetMatchStatus.pending && expiresAt.isAfter(now)));
+}
+
+class MockMeetConversation {
+  MockMeetConversation({
+    required this.id,
+    required this.a,
+    required this.b,
+    required this.matchId,
+    required this.openedAt,
+  });
+
+  final String id;
+  final String a;
+  final String b;
+  final String? matchId;
+  final DateTime openedAt;
+  MeetConversationStatus status = MeetConversationStatus.open;
+  final List<MockMeetMessage> messages = <MockMeetMessage>[];
+  final Map<String, int> lastRead = <String, int>{};
+
+  String other(String me) => me == a ? b : a;
+  bool has(String profileId) => profileId == a || profileId == b;
+}
+
+class MockMeetMessage {
+  MockMeetMessage({
+    required this.id,
+    required this.sender,
+    required this.kind,
+    required this.at,
+    this.body,
+    this.payload = const <String, dynamic>{},
+  });
+
+  final int id;
+  final String sender;
+  final MeetMessageKind kind;
+  final String? body;
+  final Map<String, dynamic> payload;
+  final DateTime at;
+  bool removed = false;
+
+  /// reacting profile → emoji.
+  final Map<String, String> reactions = <String, String>{};
+}
+
+class MockMeetStatus {
+  MockMeetStatus({
+    required this.id,
+    required this.profileId,
+    required this.kind,
+    required this.createdAt,
+    required this.audience,
+    required this.state,
+    this.body,
+    this.backgroundKey,
+  });
+
+  final String id;
+  final String profileId;
+  final StatusKind kind;
+  final String? body;
+  final String? backgroundKey;
+  final DateTime createdAt;
+  final StatusAudience audience;
+  StatusState state;
+  final Set<String> viewers = <String>{};
+  final Map<String, DateTime> viewedAt = <String, DateTime>{};
+
+  DateTime get expiresAt => createdAt.add(const Duration(hours: 24));
+}
+
+class MockMeetRound {
+  MockMeetRound({
+    required this.id,
+    required this.conversationId,
+    required this.gameKey,
+    required this.prompt,
+    required this.options,
+    required this.startedBy,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String conversationId;
+  final String gameKey;
+  final String prompt;
+  final List<String>? options;
+  final String startedBy;
+  final DateTime createdAt;
+  final Map<String, GameAnswerInput> answers = <String, GameAnswerInput>{};
+
+  DateTime get expiresAt => createdAt.add(const Duration(hours: 24));
+
+  GameRoundState stateAt(DateTime now) => answers.length >= 2
+      ? GameRoundState.revealed
+      : (expiresAt.isAfter(now)
+            ? GameRoundState.waiting
+            : GameRoundState.expired);
+}

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import 'fixtures_meet.dart';
 import 'server_sim.dart';
 
 /// Per-language voice-concierge availability for the mock backend, mirroring
@@ -31,6 +32,9 @@ class MockDatabase {
 
   /// Scheduled account deletions by user id (grace period running).
   final Map<String, DateTime> deletionScheduled = <String, DateTime>{};
+
+  /// Suskii Meet v5: profiles, swipes, matches, chats, statuses, safety.
+  final MockMeetDatabase meet = MockMeetDatabase();
 
   /// Objects "uploaded" to the private buckets, by path.
   final Map<String, int> uploadedObjects = <String, int>{};

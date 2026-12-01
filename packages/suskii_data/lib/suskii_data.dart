@@ -3,6 +3,9 @@
 library;
 
 export 'src/mock/fixtures.dart';
+export 'src/mock/fixtures_meet.dart';
+export 'src/mock/meet_contact_filter.dart'
+    show MeetContactFilter, MeetScreenVerdict;
 export 'src/mock/mock_behavior.dart';
 export 'src/mock/mock_repositories.dart';
 export 'src/mock/server_sim.dart';
@@ -17,6 +20,7 @@ export 'src/supabase/supabase_gateway.dart';
 export 'src/supabase/supabase_job_progress_repository.dart';
 export 'src/supabase/supabase_mappers.dart';
 export 'src/supabase/supabase_media_upload_repository.dart';
+export 'src/supabase/supabase_meet_repositories.dart';
 export 'src/supabase/supabase_meetup_repository.dart';
 export 'src/supabase/supabase_offer_repository.dart';
 export 'src/supabase/supabase_organization_repository.dart';

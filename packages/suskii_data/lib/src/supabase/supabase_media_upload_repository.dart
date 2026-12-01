@@ -24,6 +24,7 @@ class SupabaseMediaUploadRepository implements MediaUploadRepository {
     required List<int> bytes,
     required String contentType,
     String? requestId,
+    String? objectName,
   }) async {
     if (bytes.isEmpty) throw const AppError(ErrorCodes.invalidArgument);
     final uid = _gateway.currentAuthUserId;
@@ -33,10 +34,16 @@ class SupabaseMediaUploadRepository implements MediaUploadRepository {
         requestId ?? (throw const AppError(ErrorCodes.invalidArgument)),
       _ => uid,
     };
-    final name = List<String>.generate(
-      16,
-      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
+    if (objectName != null &&
+        !RegExp(r'^[A-Za-z0-9-]{1,64}$').hasMatch(objectName)) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    final name =
+        objectName ??
+        List<String>.generate(
+          16,
+          (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+        ).join();
     final path = '$folder/$name.${mediaExtensionFor(contentType)}';
     await _gateway.uploadBinary(
       bucketIdFor(bucket),
@@ -55,5 +62,7 @@ class SupabaseMediaUploadRepository implements MediaUploadRepository {
     UploadBucket.kycDocuments => 'kyc-docs',
     UploadBucket.requestMedia => 'request-media',
     UploadBucket.avatars => 'avatars',
+    UploadBucket.meetInbox => 'meet-inbox',
+    UploadBucket.meetVerify => 'meet-verify',
   };
 }

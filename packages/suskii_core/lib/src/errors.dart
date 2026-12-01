@@ -71,6 +71,50 @@ abstract final class ErrorCodes {
   static const String featureUnavailable = 'ERR_FEATURE_UNAVAILABLE';
   static const String unsupportedLanguage = 'ERR_UNSUPPORTED_LANGUAGE';
   static const String promoInvalid = 'ERR_PROMO_INVALID';
+
+  // Suskii Meet v5 (M1). `contracts/v1/error-codes/codes.json`.
+  static const String meetEligibilityRequired = 'ERR_MEET_ELIGIBILITY_REQUIRED';
+
+  /// Never raised by the server: the app produces it from `meet_check_in`'s
+  /// `{status: 'refused'}` (the refusal is returned so its record survives).
+  static const String meetUnderAge = 'ERR_MEET_UNDER_AGE';
+  static const String meetUnavailable = 'ERR_MEET_UNAVAILABLE';
+  static const String meetAgeAlreadySet = 'ERR_MEET_AGE_ALREADY_SET';
+  static const String meetGuidelinesOutdated = 'ERR_MEET_GUIDELINES_OUTDATED';
+  static const String meetSuspended = 'ERR_MEET_SUSPENDED';
+  static const String meetRestricted = 'ERR_MEET_RESTRICTED';
+  static const String meetRateLimited = 'ERR_MEET_RATE_LIMITED';
+  static const String meetDailyLimit = 'ERR_MEET_DAILY_LIMIT';
+
+  /// Covers blocked, paused, held, suspended, far and missing alike. Never
+  /// explain which: there is no oracle.
+  static const String meetProfileNotFound = 'ERR_MEET_PROFILE_NOT_FOUND';
+  static const String meetProfileIncomplete = 'ERR_MEET_PROFILE_INCOMPLETE';
+  static const String meetPhotoLimit = 'ERR_MEET_PHOTO_LIMIT';
+  static const String meetPhotoNotFound = 'ERR_MEET_PHOTO_NOT_FOUND';
+  static const String meetContactNotAllowed = 'ERR_MEET_CONTACT_NOT_ALLOWED';
+  static const String meetSolicitationNotAllowed =
+      'ERR_MEET_SOLICITATION_NOT_ALLOWED';
+  static const String meetMatchNotFound = 'ERR_MEET_MATCH_NOT_FOUND';
+  static const String meetConversationNotFound =
+      'ERR_MEET_CONVERSATION_NOT_FOUND';
+  static const String meetConversationClosed = 'ERR_MEET_CONVERSATION_CLOSED';
+  static const String meetStatusNotFound = 'ERR_MEET_STATUS_NOT_FOUND';
+  static const String meetStatusLimit = 'ERR_MEET_STATUS_LIMIT';
+  static const String meetVerificationRequired =
+      'ERR_MEET_VERIFICATION_REQUIRED';
+  static const String meetVerificationNotFound =
+      'ERR_MEET_VERIFICATION_NOT_FOUND';
+  static const String meetCardRequired = 'ERR_MEET_CARD_REQUIRED';
+  static const String meetRoundNotFound = 'ERR_MEET_ROUND_NOT_FOUND';
+  static const String meetRoundClosed = 'ERR_MEET_ROUND_CLOSED';
+
+  /// Staff only (the console); listed so every M1 code has a constant.
+  static const String meetReportNotFound = 'ERR_MEET_REPORT_NOT_FOUND';
+  static const String meetSuspensionNotFound = 'ERR_MEET_SUSPENSION_NOT_FOUND';
+  static const String meetNotReady = 'ERR_MEET_NOT_READY';
+  static const String contentNotAllowed = 'ERR_CONTENT_NOT_ALLOWED';
+  static const String locationUnavailable = 'ERR_LOCATION_UNAVAILABLE';
 }
 
 /// Error type surfaced to the app. [messageKey] is a localization key.

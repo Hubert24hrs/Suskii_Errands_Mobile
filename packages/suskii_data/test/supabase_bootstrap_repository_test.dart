@@ -20,6 +20,7 @@ class _Gateway implements SupabaseGateway {
   Future<dynamic> rpc(
     String function, [
     Map<String, Object?> args = const <String, Object?>{},
+    bool keepNulls = false,
   ]) async {
     if (!rpcAnswers) return Completer<dynamic>().future;
     return <String, dynamic>{

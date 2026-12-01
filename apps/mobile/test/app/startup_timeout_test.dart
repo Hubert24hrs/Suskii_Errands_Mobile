@@ -22,6 +22,7 @@ class _SilentGateway implements SupabaseGateway {
   Future<dynamic> rpc(
     String function, [
     Map<String, Object?> args = const <String, Object?>{},
+    bool keepNulls = false,
   ]) => Completer<dynamic>().future;
 
   @override

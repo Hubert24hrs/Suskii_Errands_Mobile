@@ -160,4 +160,106 @@ void main() {
       expect(radius['xl'], SRadius.xl);
     });
   });
+
+  // Suskii Meet (design 6.4). Text pairs need 4.5:1; graphics (the heart on
+  // the white disc, the verified tick) need 3:1 (WCAG 1.4.11).
+  for (final (String name, MeetColors m) in <(String, MeetColors)>[
+    ('dark', MeetColors.dark),
+    ('light', MeetColors.light),
+  ]) {
+    group('Meet $name contrast (WCAG AA)', () {
+      test('text on the love gradient >= 4.5 at every stop', () {
+        for (final stop in m.loveGradient) {
+          expect(contrast(m.onLove, stop), greaterThanOrEqualTo(4.5));
+        }
+      });
+      test('text pairs >= 4.5', () {
+        expect(contrast(m.onBadge, m.badge), greaterThanOrEqualTo(4.5));
+        expect(
+          contrast(m.onBubbleTheirs, m.bubbleTheirs),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(contrast(m.loveText, m.background), greaterThanOrEqualTo(4.5));
+        expect(
+          contrast(m.onBubbleTheirs, m.background),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          contrast(m.onBubbleTheirs, m.surface),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
+      test('graphics >= 3', () {
+        expect(contrast(m.love, Colors.white), greaterThanOrEqualTo(3));
+        expect(contrast(m.verified, m.background), greaterThanOrEqualTo(3));
+        expect(contrast(m.verified, Colors.white), greaterThanOrEqualTo(3));
+      });
+    });
+  }
+
+  test('Meet photo text sits on the scrim at AA', () {
+    // The darkest third of the scrim is where names are drawn; composite it
+    // over white, the worst photo there is.
+    final scrim = MeetColors.dark.photoScrim.last;
+    final over = Color.alphaBlend(scrim, Colors.white);
+    expect(contrast(MeetColors.dark.onPhoto, over), greaterThanOrEqualTo(4.5));
+    expect(
+      contrast(MeetColors.dark.onPhotoMuted, over),
+      greaterThanOrEqualTo(4.5),
+    );
+  });
+
+  test('every text-status background carries white text at AA', () {
+    for (final pair in MeetColors.dark.statusBackgrounds) {
+      for (final stop in pair) {
+        expect(contrast(Colors.white, stop), greaterThanOrEqualTo(4.5));
+      }
+    }
+    expect(MeetColors.dark.statusBackgrounds, hasLength(8));
+  });
+
+  test('tokens.json color.meet mirrors MeetColors', () {
+    final json = jsonDecode(
+      File('../design-tokens/tokens.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final meet =
+        (json['color'] as Map<String, dynamic>)['meet'] as Map<String, dynamic>;
+    for (final (String name, MeetColors m) in <(String, MeetColors)>[
+      ('dark', MeetColors.dark),
+      ('light', MeetColors.light),
+    ]) {
+      final j = meet[name] as Map<String, dynamic>;
+      final pairs = <String, Color>{
+        'background': m.background,
+        'surface': m.surface,
+        'love': m.love,
+        'onLove': m.onLove,
+        'loveText': m.loveText,
+        'badge': m.badge,
+        'onBadge': m.onBadge,
+        'verified': m.verified,
+        'likeStamp': m.likeStamp,
+        'passStamp': m.passStamp,
+        'bubbleTheirs': m.bubbleTheirs,
+        'onBubbleTheirs': m.onBubbleTheirs,
+        'cowrieGold': m.cowrieGold,
+      };
+      for (final e in pairs.entries) {
+        expect(hex(j[e.key] as String), e.value, reason: 'meet.$name.${e.key}');
+      }
+      expect(
+        (j['loveGradient'] as List<dynamic>).map((v) => hex(v as String)),
+        m.loveGradient,
+        reason: 'meet.$name.loveGradient',
+      );
+    }
+    final backgrounds = meet['statusBackgrounds'] as List<dynamic>;
+    for (var i = 0; i < backgrounds.length; i++) {
+      expect(
+        (backgrounds[i] as List<dynamic>).map((v) => hex(v as String)),
+        MeetColors.dark.statusBackgrounds[i],
+        reason: 'meet.statusBackgrounds[$i]',
+      );
+    }
+  });
 }
