@@ -16,11 +16,9 @@ import 'package:suskii_mobile/app/meet_labels.dart';
 void main() {
   final codes =
       (jsonDecode(
-                File(
-                  '../../contracts/v1/error-codes/codes.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>)['codes']
+            File('../../contracts/v1/error-codes/codes.json')
+                .readAsStringSync(),
+          ) as Map<String, dynamic>)['codes']
           as List<dynamic>;
   final meetCodes = <String>[
     for (final c in codes.cast<Map<String, dynamic>>())
