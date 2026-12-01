@@ -15,6 +15,7 @@ export 'src/components/inputs.dart';
 export 'src/components/meet/meet_card.dart';
 export 'src/components/meet/meet_chat.dart';
 export 'src/components/meet/meet_deck.dart';
+export 'src/components/meet/meet_illustration.dart';
 export 'src/components/meet/meet_lists.dart';
 export 'src/components/meet/meet_match.dart';
 export 'src/components/meet/meet_photo.dart';

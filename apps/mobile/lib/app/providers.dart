@@ -41,7 +41,14 @@ final supabaseGatewayProvider = Provider<SupabaseGateway?>((ref) {
 
 final mockBehaviorProvider = Provider<MockBehavior>((ref) => MockBehavior());
 
-final mockDatabaseProvider = Provider<MockDatabase>((ref) => MockDatabase());
+/// The demo world of a build without a backend (no SUPABASE dart-defines).
+/// Meet v5 is on in it, and the demo user (Ada) is an eligible tester with
+/// a profile, so "Suskii Meet" on the home lands on the swipe deck. A
+/// release build always has a backend and never reads this; tests pass
+/// their own database.
+final mockDatabaseProvider = Provider<MockDatabase>(
+  (ref) => MockDatabase()..meet.v5 = true,
+);
 
 final bootstrapRepositoryProvider = Provider<BootstrapRepository>((ref) {
   final gateway = ref.watch(supabaseGatewayProvider);

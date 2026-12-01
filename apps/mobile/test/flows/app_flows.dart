@@ -67,6 +67,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _meetLikeToMatchToChat,
   'Meet: a refused super interest leaves the card in the deck':
       _meetRefusedSwipeKeepsCard,
+  'Meet: swipe right likes, left passes, a mutual like is a match':
+      _meetSwipeDeck,
   'Meet: report a profile, blocking it too': _meetReportAndBlock,
   'Meet: Nearby by distance band, and meet-ups as Events': _meetNearbyBands,
   "Meet: a match's status opens in the viewer": _meetStatusView,
@@ -945,20 +947,128 @@ String _topCard(WidgetTester tester) => tester
     .first
     .profileId;
 
+/// Drags the top card of the Discover deck by [by] and lets it settle.
+Future<void> _swipeTop(WidgetTester tester, Offset by) async {
+  await tester.drag(
+    find.byKey(ValueKey<String>('meet.card.${_topCard(tester)}')),
+    by,
+  );
+  // The fly-out, then the swipe call, then whatever it opens.
+  for (var i = 0; i < 3; i++) {
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// The photo the top card shows now.
+String? _topPhoto(WidgetTester tester) => tester
+    .widget<SNetworkPhoto>(
+      find
+          .descendant(
+            of: find.byKey(ValueKey<String>('meet.card.${_topCard(tester)}')),
+            matching: find.byType(SNetworkPhoto),
+          )
+          .first,
+    )
+    .path;
+
+/// The demo deck, as the owner swipes it: Suskii Meet on the home lands on
+/// Discover; the quick filters narrow the deck; tapping the right of a card
+/// shows the next photo; a swipe right is a like and a swipe left a pass,
+/// both recorded; a swipe right on somebody who already likes you is a
+/// match.
+Future<void> _meetSwipeDeck(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  expect(_path(app), AppRoutes.meetDiscover);
+  expect(find.text(l10n.meetDiscoverTitle), findsOneWidget);
+  // Ada's photo is not verified yet.
+  expect(find.byKey(const ValueKey<String>('meet.verifyBanner')), findsOne);
+  for (final key in <String>['meet.chat', 'meet.like', 'meet.pass']) {
+    expect(find.byKey(ValueKey<String>(key)), findsOneWidget);
+  }
+  // Never presence, never a distance.
+  expect(find.textContaining(RegExp('[Oo]nline')), findsNothing);
+  expect(find.textContaining(RegExp(r'\d km away')), findsNothing);
+
+  SCardDeck<DiscoveryCard> deck() => tester.widget<SCardDeck<DiscoveryCard>>(
+    find.byKey(const ValueKey<String>('meet.deck')),
+  );
+  final everyone = deck().items.length;
+  expect(everyone, greaterThanOrEqualTo(12));
+  await tester.tap(find.byKey(const ValueKey<String>('meet.chip.verified')));
+  await settle(tester);
+  expect(
+    deck().items,
+    everyElement(predicate<DiscoveryCard>((c) => c.verified)),
+  );
+  expect(deck().items.length, lessThan(everyone));
+  await tester.tap(find.byKey(const ValueKey<String>('meet.chip.verified')));
+  await settle(tester);
+  expect(deck().items.length, everyone);
+
+  // Photos are painted portraits, and the right of the card moves on.
+  final first = _topPhoto(tester);
+  expect(first, startsWith(SMeetIllustrationSpec.prefix));
+  await tester.tap(
+    find.descendant(
+      of: find.byKey(ValueKey<String>('meet.card.${_topCard(tester)}')),
+      matching: find.byKey(const ValueKey<String>('meet.card.next')),
+    ),
+  );
+  await settle(tester);
+  expect(_topPhoto(tester), isNot(first));
+
+  final meet = app.database.meet;
+  String me() => meet.profileOf[app.behavior.currentUserId]!;
+  const likesAda = <String>{
+    'meet-p-zainab',
+    'meet-p-femi',
+    'meet-p-ngozi',
+    'meet-p-tobi',
+  };
+
+  // Right on somebody who has not liked Ada: a like, and no match.
+  while (likesAda.contains(_topCard(tester))) {
+    await _swipeTop(tester, const Offset(-600, 0));
+  }
+  final liked = _topCard(tester);
+  await _swipeTop(tester, const Offset(600, 0));
+  expect(meet.swipes['${me()}|$liked']?.action, SwipeAction.like);
+  expect(_path(app), AppRoutes.meetDiscover);
+  expect(find.byKey(ValueKey<String>('meet.card.$liked')), findsNothing);
+
+  // Left: a pass.
+  final passed = _topCard(tester);
+  await _swipeTop(tester, const Offset(-600, 0));
+  expect(meet.swipes['${me()}|$passed']?.action, SwipeAction.pass);
+  expect(_path(app), AppRoutes.meetDiscover);
+
+  // Right on somebody who already likes Ada: the match screen.
+  while (!likesAda.contains(_topCard(tester))) {
+    await _swipeTop(tester, const Offset(-600, 0));
+  }
+  final mutual = _topCard(tester);
+  await _swipeTop(tester, const Offset(600, 0));
+  expect(meet.swipes['${me()}|$mutual']?.action, SwipeAction.like);
+  expect(_path(app), startsWith('/meet/matches/'));
+  expect(find.text(l10n.meetMatchHeadline), findsOneWidget);
+  await app.dispose(tester);
+}
+
 /// The second super interest of the day is refused by the daily limit. The
 /// server recorded nothing, so the person stays in the deck to like or pass.
 Future<void> _meetRefusedSwipeKeepsCard(WidgetTester tester) async {
   final app = await _meetApp(tester);
   await _go(tester, app, AppRoutes.meetDiscover);
-  await tester.tap(find.byKey(const ValueKey<String>('meet.superInterest')));
-  await settle(tester);
+  await _swipeTop(tester, const Offset(0, -700));
   // The first may be a match; Discover is where the second one is sent from.
   if (_path(app) != AppRoutes.meetDiscover) {
     await _go(tester, app, AppRoutes.meetDiscover);
   }
   final refused = _topCard(tester);
-  await tester.tap(find.byKey(const ValueKey<String>('meet.superInterest')));
-  await settle(tester);
+  await _swipeTop(tester, const Offset(0, -700));
   expect(_path(app), AppRoutes.meetDiscover);
   expect(_topCard(tester), refused);
   expect(find.byKey(ValueKey<String>('meet.card.$refused')), findsOneWidget);

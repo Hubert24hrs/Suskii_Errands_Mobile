@@ -1334,5 +1334,22 @@
   "meetOnboardingNameNote": "Na only your first name go show. No surname, number or handle.",
   "meetOnboardingPhotos": "Add your photos",
   "meetOnboardingIntent": "Wetin you come find?",
-  "meetOnboardingReview": "E don near"
+  "meetOnboardingReview": "E don near",
+  "meetDiscoverTitle": "Suskii Meet",
+  "meetChipEvents": "Events",
+  "meetChipNearYou": "Near you",
+  "meetChipNew": "New",
+  "meetChipVerified": "Verified",
+  "meetChipPopular": "Popular",
+  "meetChipNobody": "Nobody wey match dis one today.",
+  "meetChipShowEveryone": "Show everybody",
+  "meetVerifyBannerTitle": "You never verify yet",
+  "meetVerifyBannerBody": "Verify yourself make you get the blue tick for discovery.",
+  "meetVerifyBannerAction": "Verify",
+  "meetStatusLove": "Dey find love",
+  "meetStatusFriendship": "Dey find friends",
+  "meetStatusHangout": "Ready to hang out",
+  "meetStatusOpen": "Ready to gist",
+  "meetChatOrWink": "Chat or wink",
+  "meetOpenProfile": "Open profile"
 }
