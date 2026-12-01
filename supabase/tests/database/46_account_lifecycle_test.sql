@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(32);
+SELECT plan(37);
 
 INSERT INTO auth.users (id, phone, email) VALUES
   ('e1111111-1111-4111-8111-111111111111', '2348000000461', 'leaving@example.test'),
@@ -18,6 +18,14 @@ INSERT INTO auth.sessions (id, user_id, created_at) VALUES
   ('e1111111-0000-4000-8000-000000000002', 'e1111111-1111-4111-8111-111111111111', now());
 INSERT INTO public.trusted_contacts (user_id, name, phone_ciphertext, phone_blind_index)
 VALUES ('e1111111-1111-4111-8111-111111111111', 'Mum', '\x01'::bytea, '\x02'::bytea);
+-- Meet v5 (M1-PR8): the leaving account also has a Meet profile and an adult's birth date.
+INSERT INTO public.meet_eligibility (user_id, status, birth_date, guidelines_version)
+VALUES ('e1111111-1111-4111-8111-111111111111', 'eligible', '1990-05-05', 1);
+INSERT INTO public.meet_profiles (user_id, country_code, first_name)
+VALUES ('e1111111-1111-4111-8111-111111111111', 'NG', 'Ada');
+SELECT is((SELECT count(*)::int FROM public.meet_profiles
+           WHERE user_id = 'e1111111-1111-4111-8111-111111111111'), 1,
+  'the leaving account has a Meet profile to begin with');
 
 CREATE TEMP TABLE al (name text PRIMARY KEY, v text);
 GRANT ALL ON al TO authenticated, service_role;
@@ -144,6 +152,11 @@ SELECT is((SELECT count(*)::int FROM public.requests
 SELECT is((SELECT display_name FROM public.profiles
            WHERE user_id = 'e2222222-2222-4222-8222-222222222222'), 'Bola Staying',
   'and nobody else is touched');
+SELECT is((SELECT count(*)::int FROM public.meet_profiles
+           WHERE user_id = 'e1111111-1111-4111-8111-111111111111')
+        + (SELECT count(*)::int FROM public.meet_eligibility
+           WHERE user_id = 'e1111111-1111-4111-8111-111111111111'), 0,
+  'the sweep erases the Meet profile and the birth date with the account (Meet v5 M1-PR8)');
 
 -- ---------------------------------------------------------------------------
 -- Data export.
@@ -160,6 +173,13 @@ RESET ROLE;
 
 SELECT is(private.collect_personal_data('e2222222-2222-4222-8222-222222222222') -> 'profile' ->> 'display_name',
   'Bola Staying', 'the export document carries the profile');
+SELECT is(private.collect_personal_data('e2222222-2222-4222-8222-222222222222') -> 'meet' -> 'profile',
+  'null'::jsonb, 'and a Meet section, empty for somebody who never used Meet (Meet v5 M1-PR8)');
+SELECT ok(private.collect_personal_data('e2222222-2222-4222-8222-222222222222') ? 'meet_tester',
+  'the tester entry is still in it');
+SELECT is((SELECT count(*)::int FROM jsonb_object_keys(
+             private.collect_personal_data('e2222222-2222-4222-8222-222222222222'))), 16,
+  'and every earlier section is too');
 
 SELECT * FROM finish();
 ROLLBACK;
