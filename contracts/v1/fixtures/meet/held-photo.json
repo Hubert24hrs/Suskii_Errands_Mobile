@@ -1,5 +1,5 @@
 {
-  "$comment": "A new member's photos waiting for a person (design §2.7, §8.5; ADR-0026 D3; OD-41, decided: every photo is approved by a person before anyone else sees it). The owner sees every state; nobody else sees anything but approved photos, and the storage policy enforces it, not the client. M1-PR3 (photos and the storage policy) and M1-PR4 (the moderator's queue) implement it.",
+  "$comment": "A member's photos in every review state, and the moderator's queue row (design §2.7, §8.5; ADR-0026 D3). Since ADR-0031 (owner, 2026-12-01) a photo in Nigeria or Rwanda is approved automatically once the media worker has processed it (`meet.photos.auto_approve`), so `pending_review` appears only where that key is off for the owner's country and a person decides (OD-41's flow, kept for switching back). The owner sees every state; nobody else sees anything but approved photos, and the storage policy enforces it, not the client.",
   "meet_get_my_profile": {
     "profile": {
       "id": "ac98cb56-429f-47c0-a8a2-04681d1b0974",
@@ -47,17 +47,41 @@
   },
   "states": {
     "processing": "Uploaded to meet-inbox; the media worker has not yet stripped metadata, checked the bytes and moved it. No path yet.",
-    "pending_review": "In the moderation queue. Visible to its owner only.",
-    "approved": "Visible to anyone meet_may_view admits.",
+    "pending_review": "Only where meet.photos.auto_approve is off for the owner's country: in the moderation queue, visible to its owner only. In NG and RW a processed photo goes straight to approved.",
+    "approved": "Visible to anyone meet_may_view admits. In NG and RW this is what a processed photo becomes at once (ADR-0031).",
     "rejected": "Visible to its owner with the reason, so they can replace it. Reasons: not_a_person, not_you, explicit, contact_details, violence, low_quality, reused, other.",
     "removed": "Taken down after an upheld case or deleted by the owner; its files are erased. Not returned.",
     "failed": "The worker could not process it (wrong type, too small, corrupt). Ask for another photo."
   },
-  "quick_win": "While the first photo waits: 'Your photos are in review, usually within 12 hours.' Browsing needs an active profile, so show today's question and the ladder until then.",
+  "quick_win": "Where photos are approved automatically (NG, RW), show the photo as live as soon as its status is approved: there is no waiting state to explain. Where a person reviews (the key off): 'Your photos are in review, usually within 12 hours.' Browsing needs an active profile, so show today's question and the ladder until then.",
   "meet_submit_photo": {
     "response": {
       "photo_id": "fd8840ca-f31c-4275-a8f3-05c9704fc251",
       "status": "processing"
+    }
+  },
+  "auto_approved_ng_rw": {
+    "note": "ADR-0031. A new member's first photo: after meet_submit_photo answers processing, the next meet_get_my_profile shows the photo approved as soon as the worker has stripped its metadata and made the thumbnail: seconds, not hours. No case is opened and the owner is told nothing, because there is nothing to tell.",
+    "meet_get_my_profile": {
+      "profile": {
+        "id": "ac98cb56-429f-47c0-a8a2-04681d1b0974",
+        "first_name": "Ifeoma",
+        "status": "active",
+        "discoverable": false,
+        "paused": false,
+        "verified": false,
+        "held": false
+      },
+      "photos": [
+        {
+          "id": "fd8840ca-f31c-4275-a8f3-05c9704fc251",
+          "position": 0,
+          "status": "approved",
+          "reason_code": null,
+          "media_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/p/fd8840ca-f31c-4275-a8f3-05c9704fc251.jpg",
+          "thumb_path": "ac98cb56-429f-47c0-a8a2-04681d1b0974/pt/fd8840ca-f31c-4275-a8f3-05c9704fc251.jpg"
+        }
+      ]
     }
   },
   "meet_set_discoverable_too_early": {
@@ -71,7 +95,7 @@
         "state": "processing"
       }
     },
-    "note": "A photo status needs photo verification and goes through the same review; a text status goes live after screening."
+    "note": "A photo status needs photo verification, which still needs a person (ADR-0031 leaves the tick untouched). Once posted, in NG and RW it goes live as soon as the worker has processed it, unless its caption was held, when it waits for a person with the caption. A text status goes live after screening."
   },
   "admin_meet_moderation_queue_row": {
     "case_id": "28bef23a-daf3-42eb-a2b8-e536925a0d18",

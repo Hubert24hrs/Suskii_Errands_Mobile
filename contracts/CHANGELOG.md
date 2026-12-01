@@ -6,6 +6,26 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Meet for everyone (ADR-0031, `20261202120000_meet_public_auto_approve`). No function
+signature, grant or return shape changes; behaviour does.
+
+### Changed
+- **Photos are approved automatically in Nigeria and Rwanda.** A photo that `meet_submit_photo`
+  answered as `processing` reads `approved` in `meet_get_my_profile` as soon as the media worker
+  has processed it, with no `pending_review` step and no case. A photo status goes `live` the same
+  way unless its caption was held. `pending_review` remains a valid state wherever
+  `meet.photos.auto_approve` is off. Fixture: `fixtures/meet/held-photo.json`
+  (`auto_approved_ng_rw`).
+- **A held profile's own `held` flag ignores the new `report_threshold` hold**, as it already
+  ignored a child-safety report's hold (`meet_get_state().profile.held`,
+  `meet_get_my_profile().profile.held`).
+- `meet_get_state` is restated (`defined_in` moves in `rpc-catalog/index.json`); its shape is the same.
+
+### Added
+- **Remote config** `meet.photos.auto_approve` (client-visible boolean: global `false`, NG and RW
+  `true`) and `meet.reports.auto_hold` (server only). An app may read the first to choose copy; it
+  must never decide anything on it, since the server already has.
+
 **MINOR**: Meet v5 M1 (planned 2.7.0). Additive, and dark: nothing an app reads today changed shape,
 and 1.4.0 calls nothing here.
 
