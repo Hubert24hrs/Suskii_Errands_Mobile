@@ -49,12 +49,33 @@ class SupabaseGateway {
   }
 
   /// Calls an RPC with named arguments, omitting null-valued ones.
+  ///
+  /// [keepNulls] sends them instead, for functions whose arguments have no
+  /// default and take NULL to mean "leave this alone" (`meet_save_profile`):
+  /// omitting a required argument makes PostgREST look for a function with
+  /// fewer parameters, and find none.
   Future<dynamic> rpc(
     String function, [
     Map<String, Object?> args = const <String, Object?>{},
+    bool keepNulls = false,
   ]) async {
     try {
-      return await _client.rpc(function, params: rpcParams(args));
+      return await _client.rpc(
+        function,
+        params: keepNulls ? Map<String, dynamic>.from(args) : rpcParams(args),
+      );
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  /// The bytes of a private object, read per request with the session's
+  /// bearer, so the storage policy decides on every fetch and nothing
+  /// shareable exists (Meet media: design §2.7; never a signed URL, which
+  /// Storage refuses to anybody but staff for `meet-media`).
+  Future<Uint8List> authenticatedObject(String bucket, String path) async {
+    try {
+      return await _client.storage.from(bucket).download(path);
     } on Object catch (error) {
       throw mapSupabaseError(error);
     }

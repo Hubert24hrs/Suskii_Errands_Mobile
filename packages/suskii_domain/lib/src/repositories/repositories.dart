@@ -892,6 +892,20 @@ enum UploadBucket {
 
   /// `avatars/<user id>/…`.
   avatars,
+
+  /// `meet-inbox/<user id>/<uuid>.<jpg|png|webp>` — Meet photos (and photo
+  /// statuses) before the media worker strips and stores them. The storage
+  /// policy accepts only a dashed lowercase UUID as the name, which
+  /// [MediaUploadRepository.upload] mints when no `objectName` is given. At
+  /// most `2 × (meet.photos.max + 1)` live files per person, abandoned ones
+  /// included until the daily sweep: keep the returned path and, when only
+  /// the filing RPC (`meet_submit_photo`, `meet_post_status`) failed, retry
+  /// that call with the same path instead of uploading again.
+  meetInbox,
+
+  /// `meet-verify/<user id>/<verification id>.jpg` — one verification selfie,
+  /// write-only, erased 30 days after review.
+  meetVerify,
 }
 
 /// Uploads a file into a private bucket and returns the object path, which
@@ -901,11 +915,18 @@ enum UploadBucket {
 abstract interface class MediaUploadRepository {
   /// [requestId] is required for [UploadBucket.jobProofs] and
   /// [UploadBucket.receipts]. [contentType] must be one the bucket allows.
+  /// [objectName] fixes the file name (without extension) where the policy
+  /// requires one: a Meet verification selfie must be named after its
+  /// verification id. Otherwise the name is random — a dashed UUID in the
+  /// Meet buckets, whose policy accepts nothing else. A name, or a content
+  /// type, the bucket's policy would refuse throws `ERR_INVALID_ARGUMENT`
+  /// before anything is sent (meet-verify takes `image/jpeg` only).
   Future<String> upload({
     required UploadBucket bucket,
     required List<int> bytes,
     required String contentType,
     String? requestId,
+    String? objectName,
   });
 }
 

@@ -5,9 +5,13 @@ import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import '../media_object_names.dart';
 import 'fixtures.dart';
+import 'fixtures_meet.dart';
 import 'mock_behavior.dart';
 import 'server_sim.dart';
+
+part 'mock_meet_repositories.dart';
 
 /// Mock record ids. The millisecond clock alone is not unique: two records
 /// minted in the same millisecond collide, and because these ids key the
@@ -3702,7 +3706,7 @@ class MockMediaUploadRepository extends _MockRepo
     implements MediaUploadRepository {
   MockMediaUploadRepository(super.db, super.behavior);
 
-  int _seq = 0;
+  final math.Random _random = math.Random();
 
   @override
   Future<String> upload({
@@ -3710,6 +3714,7 @@ class MockMediaUploadRepository extends _MockRepo
     required List<int> bytes,
     required String contentType,
     String? requestId,
+    String? objectName,
   }) async {
     await gate();
     if (bytes.isEmpty) throw const AppError(ErrorCodes.invalidArgument);
@@ -3718,7 +3723,15 @@ class MockMediaUploadRepository extends _MockRepo
         requestId ?? (throw const AppError(ErrorCodes.invalidArgument)),
       _ => behavior.currentUserId,
     };
-    final path = '$folder/mock-${++_seq}.${mediaExtensionFor(contentType)}';
+    // The same naming rules as the real buckets' policies, so a name the
+    // server would refuse fails here too.
+    final name = uploadObjectName(
+      bucket: bucket,
+      contentType: contentType,
+      objectName: objectName,
+      random: _random,
+    );
+    final path = '$folder/$name.${mediaExtensionFor(contentType)}';
     db.uploadedObjects[path] = bytes.length;
     return path;
   }
