@@ -67,9 +67,9 @@ BEGIN
   IF private.country_pack_gaps('RW') IS DISTINCT FROM '{}'::text[] THEN
     RAISE EXCEPTION 'unexpected go-live gaps for RW: %', private.country_pack_gaps('RW');
   END IF;
-  IF (SELECT enabled FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW')
-       IS DISTINCT FROM false THEN
-    RAISE EXCEPTION 'Meet is not held off in Rwanda';
+  -- Rwanda follows the global Meet rollout like Nigeria (owner 2026-12-01, ADR-0030).
+  IF EXISTS (SELECT 1 FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW') THEN
+    RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
 
   -- The other four still take payment in the app, so they still need every provider.
