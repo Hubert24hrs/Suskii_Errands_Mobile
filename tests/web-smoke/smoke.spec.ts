@@ -339,7 +339,8 @@ test.describe('provider mode', () => {
     await go(page, '/en/provider/onboarding');
     await page.getByTestId('onboarding-state').selectOption('kano');
     await page.getByTestId('onboarding-save').click();
-    await page.waitForURL('**/en/provider/verification');
+    // From onboarding the documents open with their first run "Skip for now" (2026-12-01).
+    await page.waitForURL('**/en/provider/verification?firstRun=1');
     await expect(page.getByTestId('kyc-steps')).toBeVisible();
     expect(errors).toEqual([]);
   });
