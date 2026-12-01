@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import '../media_object_names.dart';
 import '../mock/mock_repositories.dart' show mediaExtensionFor;
 import 'supabase_gateway.dart';
 
@@ -10,7 +11,9 @@ import 'supabase_gateway.dart';
 /// the first folder of the path — the request id for job-scoped buckets, the
 /// uploader's own id otherwise — so the path is built here, once, the way
 /// the policies read it. The file name is random: it is never shown, and a
-/// guessable name would only help someone who already has access.
+/// guessable name would only help someone who already has access. The Meet
+/// buckets accept only a dashed UUID (`private.meet_upload_allowed`), so a
+/// Meet upload is named by one.
 class SupabaseMediaUploadRepository implements MediaUploadRepository {
   SupabaseMediaUploadRepository(this._gateway, {Random? random})
     : _random = random ?? Random.secure();
@@ -34,16 +37,12 @@ class SupabaseMediaUploadRepository implements MediaUploadRepository {
         requestId ?? (throw const AppError(ErrorCodes.invalidArgument)),
       _ => uid,
     };
-    if (objectName != null &&
-        !RegExp(r'^[A-Za-z0-9-]{1,64}$').hasMatch(objectName)) {
-      throw const AppError(ErrorCodes.invalidArgument);
-    }
-    final name =
-        objectName ??
-        List<String>.generate(
-          16,
-          (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-        ).join();
+    final name = uploadObjectName(
+      bucket: bucket,
+      contentType: contentType,
+      objectName: objectName,
+      random: _random,
+    );
     final path = '$folder/$name.${mediaExtensionFor(contentType)}';
     await _gateway.uploadBinary(
       bucketIdFor(bucket),

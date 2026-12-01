@@ -85,7 +85,7 @@ void main() {
 
     test('$locale: every catalogue interest and prompt has a label', () async {
       final mine = await MockMeetProfileRepository(
-        MockDatabase(),
+        MockDatabase()..meet.v5 = true,
         MockBehavior(latency: Duration.zero),
       ).getMyProfile();
       expect(mine.catalogue.interests, hasLength(30));

@@ -23,7 +23,8 @@ void main() {
   String key() => 'key-${++n}';
 
   setUp(() {
-    db = MockDatabase();
+    // Meet v5 is off in the mock by default, as it is for non-testers.
+    db = MockDatabase()..meet.v5 = true;
     behavior = MockBehavior(latency: Duration.zero);
     access = MockMeetAccessRepository(db, behavior);
     profile = MockMeetProfileRepository(db, behavior);
@@ -45,6 +46,15 @@ void main() {
       expect(state.has(MeetFeature.discovery), isTrue);
       expect(state.unread!.matches, 1);
       expect(state.unread!.likes, greaterThan(0));
+    });
+
+    test('a fresh mock has Meet v5 off, like 1.4.0', () async {
+      final fresh = MockDatabase();
+      expect(fresh.meet.v5, isFalse);
+      expect(
+        (await MockMeetAccessRepository(fresh, behavior).getState()).v5,
+        isFalse,
+      );
     });
 
     test('Meet off answers v5 false and every call is unavailable', () async {
@@ -151,6 +161,55 @@ void main() {
       expect(
         photos.where((p) => p.status == MeetPhotoStatus.pendingReview),
         hasLength(2),
+      );
+    });
+
+    test('an inbox upload is named the way the storage policy reads it, '
+        'and that path files', () async {
+      final upload = MockMediaUploadRepository(db, behavior);
+      final photo = await upload.upload(
+        bucket: UploadBucket.meetInbox,
+        bytes: <int>[1, 2, 3],
+        contentType: 'image/jpeg',
+      );
+      final thumb = await upload.upload(
+        bucket: UploadBucket.meetInbox,
+        bytes: <int>[1],
+        contentType: 'image/webp',
+      );
+      // private.meet_upload_allowed: '^<uid>/[0-9a-f-]{36}\.(jpg|png|webp)$'
+      final policy = RegExp(r'^user-ada/[0-9a-f-]{36}\.(jpg|png|webp)$');
+      expect(policy.hasMatch(photo), isTrue, reason: photo);
+      expect(policy.hasMatch(thumb), isTrue, reason: thumb);
+      expect(photo, isNot(thumb));
+      final submitted = await profile.submitPhoto(
+        inboxPath: photo,
+        thumbInboxPath: thumb,
+        position: 3,
+        idempotencyKey: key(),
+      );
+      expect(submitted.status, MeetPhotoStatus.processing);
+    });
+
+    test('names and types the Meet policies refuse fail before upload', () {
+      final upload = MockMediaUploadRepository(db, behavior);
+      expect(
+        upload.upload(
+          bucket: UploadBucket.meetInbox,
+          bytes: <int>[1],
+          contentType: 'image/jpeg',
+          objectName: 'deadbeefdeadbeefdeadbeefdeadbeef',
+        ),
+        throwsA(_code(ErrorCodes.invalidArgument)),
+      );
+      expect(
+        upload.upload(
+          bucket: UploadBucket.meetVerify,
+          bytes: <int>[1],
+          contentType: 'image/png',
+          objectName: '0b6f4c1e-8a4f-4d7e-9c1a-2f3b4c5d6e7f',
+        ),
+        throwsA(_code(ErrorCodes.invalidArgument)),
       );
     });
 

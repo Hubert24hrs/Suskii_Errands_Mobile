@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import '../media_object_names.dart';
 import 'fixtures.dart';
 import 'fixtures_meet.dart';
 import 'mock_behavior.dart';
@@ -3705,7 +3706,7 @@ class MockMediaUploadRepository extends _MockRepo
     implements MediaUploadRepository {
   MockMediaUploadRepository(super.db, super.behavior);
 
-  int _seq = 0;
+  final math.Random _random = math.Random();
 
   @override
   Future<String> upload({
@@ -3722,7 +3723,14 @@ class MockMediaUploadRepository extends _MockRepo
         requestId ?? (throw const AppError(ErrorCodes.invalidArgument)),
       _ => behavior.currentUserId,
     };
-    final name = objectName ?? 'mock-${++_seq}';
+    // The same naming rules as the real buckets' policies, so a name the
+    // server would refuse fails here too.
+    final name = uploadObjectName(
+      bucket: bucket,
+      contentType: contentType,
+      objectName: objectName,
+      random: _random,
+    );
     final path = '$folder/$name.${mediaExtensionFor(contentType)}';
     db.uploadedObjects[path] = bytes.length;
     return path;

@@ -51,6 +51,14 @@ enum MeetProfileStatus {
   pendingReview,
   @JsonValue('active')
   active,
+
+  /// Allowed by the `meet_profiles.status` CHECK and handled by the
+  /// close-matches trigger, though no function writes it yet. Also what a
+  /// status this build does not know parses as: not active, so the profile
+  /// is treated as unusable rather than failing the whole of
+  /// `meet_get_state`.
+  @JsonValue('removed')
+  removed,
 }
 
 /// What the profile still lacks, in the order the server lists it.
@@ -109,6 +117,7 @@ abstract class MeetProfileSummary with _$MeetProfileSummary {
   @JsonSerializable(fieldRename: FieldRename.snake)
   const factory MeetProfileSummary({
     required String id,
+    @JsonKey(unknownEnumValue: MeetProfileStatus.removed)
     required MeetProfileStatus status,
     required bool discoverable,
     required bool paused,

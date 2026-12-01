@@ -68,6 +68,31 @@ void main() {
     expect(state.has(MeetFeature.discovery), isFalse);
   });
 
+  test('a removed or unknown profile status parses instead of throwing', () {
+    MeetState parse(String status) => MeetState.fromJson(<String, dynamic>{
+      'v5': true,
+      'features': <dynamic>['discovery'],
+      'eligibility': 'eligible',
+      'guidelines': null,
+      'profile': <String, dynamic>{
+        'id': 'p1',
+        'status': status,
+        'discoverable': false,
+        'paused': false,
+        'verified': false,
+        'held': false,
+      },
+      'restrictions': <dynamic>[],
+      'suspension': null,
+      'unread': null,
+    });
+    expect(parse('removed').profile!.status, MeetProfileStatus.removed);
+    expect(
+      parse('a_status_from_the_future').profile!.status,
+      MeetProfileStatus.removed,
+    );
+  });
+
   test('meet_get_state names features, restrictions and a permanent ban', () {
     final now = DateTime.utc(2026, 12, 3, 12);
     final state = MeetState.fromJson(<String, dynamic>{

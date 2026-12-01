@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +65,23 @@ void main() {
       expect(swiped, <(String, SDeckSwipe)>[
         ('Ada, 27', SDeckSwipe.pass),
         ('Tobi, 31', SDeckSwipe.superInterest),
+      ]);
+    });
+
+    testWidgets('a button tapped while a card is flying is not dropped', (
+      tester,
+    ) async {
+      final controller = SCardDeckController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(deck(controller: controller));
+      controller.like();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      controller.pass();
+      await tester.pumpAndSettle();
+      expect(swiped, <(String, SDeckSwipe)>[
+        ('Ada, 27', SDeckSwipe.like),
+        ('Tobi, 31', SDeckSwipe.pass),
       ]);
     });
 
@@ -208,6 +227,50 @@ void main() {
     expect(find.text('Seen'), findsOneWidget);
   });
 
+  testWidgets('a card with several photos is navigable by assistive tech', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(
+        const SPhotoCard(
+          photoPaths: <String>['a/p/1.jpg', 'a/p/2.jpg', 'a/p/3.jpg'],
+          title: 'Ada, 27',
+          nextPhotoLabel: 'Next photo',
+          previousPhotoLabel: 'Previous photo',
+        ),
+      ),
+    );
+    final card = find.byType(SPhotoCard);
+    expect(
+      tester.getSemantics(card),
+      isSemantics(
+        value: '1 / 3',
+        hasIncreaseAction: true,
+        hasDecreaseAction: false,
+        customActions: <CustomSemanticsAction>[
+          const CustomSemanticsAction(label: 'Next photo'),
+        ],
+      ),
+    );
+    final owner = tester.binding.renderViews.first.owner!.semanticsOwner!;
+    owner.performAction(tester.getSemantics(card).id, SemanticsAction.increase);
+    await tester.pump();
+    expect(
+      tester.getSemantics(card),
+      isSemantics(
+        value: '2 / 3',
+        hasIncreaseAction: true,
+        hasDecreaseAction: true,
+        customActions: <CustomSemanticsAction>[
+          const CustomSemanticsAction(label: 'Next photo'),
+          const CustomSemanticsAction(label: 'Previous photo'),
+        ],
+      ),
+    );
+    handle.dispose();
+  });
+
   testWidgets('photos without a loader draw the illustration, never a URL', (
     tester,
   ) async {
@@ -229,6 +292,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         MeetPhotoScope(
+          session: 'user-ada',
           loader: (path) async {
             asked.add(path);
             return <int>[];
@@ -245,5 +309,31 @@ void main() {
     expect(asked, <String>['meet-p-ada/p/1.jpg']);
     // Until (and unless) the bytes decode, the illustration stands in.
     expect(find.byType(SMeetPlaceholder), findsOneWidget);
+  });
+
+  test('cached photos are keyed by session and evictable', () {
+    Future<List<int>> loader(String path) async => <int>[];
+    const path = 'meet-p-ada/p/1.jpg';
+    final ada = MeetPhotoImage(path, loader, session: 'user-ada');
+    expect(
+      ada,
+      MeetPhotoImage(path, (_) async => <int>[1], session: 'user-ada'),
+    );
+    expect(ada, isNot(MeetPhotoImage(path, loader, session: 'user-bo')));
+
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final cache = PaintingBinding.instance.imageCache..clear();
+    final completer = OneFrameImageStreamCompleter(
+      Completer<ImageInfo>().future,
+    );
+    cache.putIfAbsent(ada, () => completer);
+    expect(cache.containsKey(ada), isTrue);
+    MeetPhotoImage.evictPaths('user-bo', <String>[path]);
+    expect(cache.containsKey(ada), isTrue);
+    MeetPhotoImage.evictPaths('user-ada', <String>[path]);
+    expect(cache.containsKey(ada), isFalse);
+    cache.putIfAbsent(ada, () => completer);
+    MeetPhotoImage.clearCache();
+    expect(cache.containsKey(ada), isFalse);
   });
 }

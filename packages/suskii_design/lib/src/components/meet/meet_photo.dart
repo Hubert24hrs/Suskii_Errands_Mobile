@@ -10,8 +10,11 @@ import '../../tokens/motion.dart';
 /// Reads the bytes of one Meet media object (`meet-media/<path>`). In the app
 /// this is the gateway's authenticated object fetch, per request, so a block
 /// takes effect on the next fetch and no shareable link exists (design
-/// §2.7). Null means "draw the illustrated placeholder": the mocks, the
-/// goldens and data saver.
+/// §2.7). A photo already decoded is served from Flutter's image cache
+/// without a fetch, so the app evicts it: [MeetPhotoImage.evictPaths] when a
+/// block or unmatch succeeds, [MeetPhotoImage.clearCache] on sign-out. Null
+/// means "draw the illustrated placeholder": the mocks, the goldens and data
+/// saver.
 typedef MeetPhotoLoader = Future<List<int>> Function(String path);
 
 /// Provides the [MeetPhotoLoader] to every [SNetworkPhoto] below it, and
@@ -20,11 +23,16 @@ class MeetPhotoScope extends InheritedWidget {
   const MeetPhotoScope({
     super.key,
     required this.loader,
+    required this.session,
     this.dataSaver = false,
     required super.child,
   });
 
   final MeetPhotoLoader? loader;
+
+  /// The signed-in user's id. Part of every cached photo's key, so what one
+  /// account decoded is never served to the next on the same handset.
+  final String session;
   final bool dataSaver;
 
   static MeetPhotoScope? maybeOf(BuildContext context) =>
@@ -32,18 +40,45 @@ class MeetPhotoScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(MeetPhotoScope oldWidget) =>
-      loader != oldWidget.loader || dataSaver != oldWidget.dataSaver;
+      loader != oldWidget.loader ||
+      session != oldWidget.session ||
+      dataSaver != oldWidget.dataSaver;
 }
 
-/// An image keyed by its object path, so Flutter's image cache (an LRU) holds
-/// each photo once per session. Clear it on sign-out with
-/// `PaintingBinding.instance.imageCache.clear()`.
+/// An image keyed by the session and its object path, so Flutter's image
+/// cache (an LRU) holds each photo once per signed-in account and never hands
+/// one account's photos to another. Evict on block or unmatch
+/// ([evictPaths]) and clear on sign-out ([clearCache]).
 @immutable
 class MeetPhotoImage extends ImageProvider<MeetPhotoImage> {
-  const MeetPhotoImage(this.path, this.loader);
+  const MeetPhotoImage(this.path, this.loader, {required this.session});
+
+  /// A key only, for eviction: equality ignores the loader.
+  MeetPhotoImage._key(this.path, this.session) : loader = _noLoader;
 
   final String path;
   final MeetPhotoLoader loader;
+  final String session;
+
+  static Future<List<int>> _noLoader(String path) =>
+      throw StateError('eviction key only');
+
+  /// Drops [paths] decoded for [session] from the image cache, so a blocked
+  /// or unmatched person's photos are fetched again (and refused by the
+  /// policy) rather than drawn from memory.
+  static void evictPaths(String session, Iterable<String> paths) {
+    final cache = PaintingBinding.instance.imageCache;
+    for (final path in paths) {
+      cache.evict(MeetPhotoImage._key(path, session));
+    }
+  }
+
+  /// Empties the image cache, live images included. Call on sign-out.
+  static void clearCache() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+  }
 
   @override
   Future<MeetPhotoImage> obtainKey(ImageConfiguration configuration) =>
@@ -69,10 +104,10 @@ class MeetPhotoImage extends ImageProvider<MeetPhotoImage> {
 
   @override
   bool operator ==(Object other) =>
-      other is MeetPhotoImage && other.path == path;
+      other is MeetPhotoImage && other.path == path && other.session == session;
 
   @override
-  int get hashCode => path.hashCode;
+  int get hashCode => Object.hash(session, path);
 }
 
 /// A Meet photo by object path: the authenticated fetch when a loader is in
@@ -98,11 +133,12 @@ class SNetworkPhoto extends StatelessWidget {
     final placeholder = SMeetPlaceholder(seed: path ?? '');
     Widget child;
     final p = path;
-    if (p == null || scope?.loader == null) {
+    final loader = scope?.loader;
+    if (p == null || scope == null || loader == null) {
       child = placeholder;
     } else {
       child = Image(
-        image: MeetPhotoImage(p, scope!.loader!),
+        image: MeetPhotoImage(p, loader, session: scope.session),
         fit: fit,
         gaplessPlayback: true,
         excludeFromSemantics: true,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../tokens/meet_colors.dart';
 import '../../tokens/motion.dart';
@@ -118,6 +119,8 @@ class SPhotoCard extends StatefulWidget {
     this.onMore,
     this.moreLabel,
     this.semanticLabel,
+    this.nextPhotoLabel,
+    this.previousPhotoLabel,
     this.bottomInset = 0,
   });
 
@@ -145,6 +148,13 @@ class SPhotoCard extends StatefulWidget {
   final String? moreLabel;
   final String? semanticLabel;
 
+  /// "Next photo" / "Previous photo": semantics actions for the tap zones,
+  /// so a screen reader reaches every photo. With more than one photo the
+  /// card is also adjustable (increase / decrease) whether or not these are
+  /// given.
+  final String? nextPhotoLabel;
+  final String? previousPhotoLabel;
+
   /// Room left at the bottom for an action rail or nav.
   final double bottomInset;
 
@@ -168,9 +178,25 @@ class _SPhotoCardState extends State<SPhotoCard> {
     final path = paths.isEmpty
         ? null
         : paths[_index.clamp(0, paths.length - 1)];
+    final n = paths.length;
+    final i = _index.clamp(0, n < 1 ? 0 : n - 1);
+    final canNext = n > 1 && i < n - 1;
+    final canPrevious = n > 1 && i > 0;
     return Semantics(
       container: true,
       label: widget.semanticLabel ?? widget.title,
+      value: n > 1 ? '${i + 1} / $n' : null,
+      increasedValue: canNext ? '${i + 2} / $n' : null,
+      decreasedValue: canPrevious ? '$i / $n' : null,
+      onIncrease: canNext ? () => _step(1) : null,
+      onDecrease: canPrevious ? () => _step(-1) : null,
+      customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+        if (canNext && widget.nextPhotoLabel != null)
+          CustomSemanticsAction(label: widget.nextPhotoLabel!): () => _step(1),
+        if (canPrevious && widget.previousPhotoLabel != null)
+          CustomSemanticsAction(label: widget.previousPhotoLabel!): () =>
+              _step(-1),
+      },
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(30)),
         child: Stack(

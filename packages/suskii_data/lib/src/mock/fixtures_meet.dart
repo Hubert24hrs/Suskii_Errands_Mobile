@@ -23,8 +23,10 @@ class MockMeetDatabase {
     _seed();
   }
 
-  /// `meet.v5` for everybody in the mock; false shows the legacy page.
-  bool v5 = true;
+  /// `meet.v5` in the mock. Off by default, as in 1.4.0 for everybody who
+  /// is not a tester, so a mock build (web previews, demos) shows today's
+  /// meet-ups page; tests and a dev or tester switch turn it on.
+  bool v5 = false;
 
   /// The M1 feature flags that are on.
   final Set<MeetFeature> features = MeetFeature.values.toSet();

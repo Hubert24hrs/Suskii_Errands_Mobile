@@ -1891,7 +1891,7 @@ class MockMeetSafetyRepository extends _MockMeetRepo
           return waiting.copyWith(expiresAt: null);
         }
         final pose = VerificationPose(
-          verificationId: meet.nextId('meet-v'),
+          verificationId: randomUuidV4(math.Random()),
           poseKey: 'thumb_up',
           expiresAt: _now.add(const Duration(minutes: 10)),
         );

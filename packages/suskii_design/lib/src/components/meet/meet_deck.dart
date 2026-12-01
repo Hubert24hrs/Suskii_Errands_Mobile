@@ -81,6 +81,11 @@ class _SCardDeckState<T extends Object> extends State<SCardDeck<T>>
   bool _thresholdBuzzed = false;
   bool _busy = false;
 
+  /// A Like/Pass asked for (by a semantics action) while a card was still
+  /// flying; played once the deck has moved on. Button requests wait in the
+  /// controller instead.
+  SDeckSwipe? _queued;
+
   @override
   void initState() {
     super.initState();
@@ -104,8 +109,32 @@ class _SCardDeckState<T extends Object> extends State<SCardDeck<T>>
   }
 
   void _onController() {
+    // Leave the request in the controller while a card is flying: taking it
+    // now would drop it, and a tapped button would look dead.
+    if (_busy) return;
     final swipe = widget.controller?.takePending();
     if (swipe != null) unawaited(_commit(swipe, MediaQuery.sizeOf(context)));
+  }
+
+  void _request(SDeckSwipe swipe, Size size) {
+    if (_busy) {
+      _queued = swipe;
+      return;
+    }
+    unawaited(_commit(swipe, size));
+  }
+
+  /// After a card has left and the caller has rebuilt without it, plays what
+  /// arrived meanwhile.
+  void _replayAfterFrame() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted || _busy) return;
+        final next = _queued ?? widget.controller?.takePending();
+        _queued = null;
+        if (next != null) unawaited(_commit(next, MediaQuery.sizeOf(context)));
+      })
+      ..ensureVisualUpdate();
   }
 
   Offset get _offset => _fly.isAnimating || _fly.value > 0
@@ -113,7 +142,12 @@ class _SCardDeckState<T extends Object> extends State<SCardDeck<T>>
       : _drag;
 
   Future<void> _commit(SDeckSwipe swipe, Size size) async {
-    if (_busy || widget.items.isEmpty) return;
+    if (_busy) return;
+    if (widget.items.isEmpty) {
+      _queued = null;
+      widget.controller?.takePending();
+      return;
+    }
     _busy = true;
     final item = widget.items.first;
     unawaited(HapticFeedback.mediumImpact());
@@ -136,6 +170,7 @@ class _SCardDeckState<T extends Object> extends State<SCardDeck<T>>
       _busy = false;
     });
     widget.onSwipe(item, swipe);
+    _replayAfterFrame();
   }
 
   void _onPanUpdate(DragUpdateDetails d, Size size) {
@@ -207,14 +242,14 @@ class _SCardDeckState<T extends Object> extends State<SCardDeck<T>>
               container: true,
               customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
                 CustomSemanticsAction(label: widget.likeLabel): () =>
-                    unawaited(_commit(SDeckSwipe.like, size)),
+                    _request(SDeckSwipe.like, size),
                 CustomSemanticsAction(label: widget.passLabel): () =>
-                    unawaited(_commit(SDeckSwipe.pass, size)),
+                    _request(SDeckSwipe.pass, size),
                 if (widget.superInterestLabel != null)
                   CustomSemanticsAction(
                     label: widget.superInterestLabel!,
                   ): () =>
-                      unawaited(_commit(SDeckSwipe.superInterest, size)),
+                      _request(SDeckSwipe.superInterest, size),
               },
               child: GestureDetector(
                 onPanUpdate: (d) => _onPanUpdate(d, size),
