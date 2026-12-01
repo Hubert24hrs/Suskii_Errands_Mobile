@@ -35,6 +35,21 @@ class _CachedOnlyPlatform extends GeolocatorPlatform {
 
 class TimeoutException implements Exception {}
 
+/// Never asked: asking would show the system prompt.
+class _NotAskedPlatform extends _CachedOnlyPlatform {
+  int requests = 0;
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.denied;
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    requests++;
+    return LocationPermission.whileInUse;
+  }
+}
+
 void main() {
   late GeolocatorPlatform original;
   setUp(() {
@@ -57,5 +72,18 @@ void main() {
     );
     expect(reading.point?.latitude, 6.45);
     expect(reading.missingReason, isNull);
+  });
+
+  test('a map start uses the cached position when already allowed', () async {
+    final point = await const GeolocatorDeviceLocation().lastKnownIfGranted();
+    expect(point?.latitude, 6.45);
+  });
+
+  test('a map start never asks for permission', () async {
+    final platform = _NotAskedPlatform();
+    GeolocatorPlatform.instance = platform;
+    final point = await const GeolocatorDeviceLocation().lastKnownIfGranted();
+    expect(point, isNull);
+    expect(platform.requests, 0);
   });
 }

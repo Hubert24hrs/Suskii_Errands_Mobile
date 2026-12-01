@@ -89,12 +89,14 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   // while nothing has been set by hand: a typed address with the home's
   // coordinates would send the request to the wrong place, because matching
   // uses the point. Mirrors _applyHome in create_request_page.dart.
+  // A pickup already named (Ask Suskii's, handed to the form) keeps its name
+  // and starts its pin at home: without that the map sat on its default centre.
   const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
   useEffect(() => {
     const home = homeQuery.data;
-    if (!home || pickupPoint !== undefined || pickupLabel.trim() !== '') return;
+    if (!home || pickupPoint !== undefined) return;
     setPickupPoint(home.point);
-    fillPickupLabel(home.label);
+    if (pickupLabel.trim() === '') fillPickupLabel(home.label);
     // Only when the saved address arrives, read against what the form holds then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeQuery.data]);
@@ -374,6 +376,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             areas={nearbyQuery.data?.areas ?? []}
             onChange={setPickupPoint}
             onAddress={fillPickupLabel}
+            startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null}
           />
           {nearbyQuery.data ? (
             <p data-testid="create-nearby" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">

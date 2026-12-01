@@ -27,6 +27,11 @@ abstract interface class DeviceLocation {
   /// for one the server treats as live (the arrival geofence, tracking).
   Future<LocationReading> current({bool allowLastKnown = false});
 
+  /// The phone's last known position, only when location permission is
+  /// already granted: never shows the system prompt, never waits for a fix.
+  /// Null otherwise. For where a map starts, which the person then checks.
+  Future<GeoPoint?> lastKnownIfGranted();
+
   /// Opens this app's page in the phone's settings, where a refused
   /// location permission can be allowed again. False when it cannot.
   Future<bool> openSettings();
@@ -97,6 +102,22 @@ class GeolocatorDeviceLocation implements DeviceLocation {
       );
     } on Object {
       return const LocationReading.missing('location_unavailable');
+    }
+  }
+
+  @override
+  Future<GeoPoint?> lastKnownIfGranted() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return null;
+      }
+      final last = await Geolocator.getLastKnownPosition();
+      if (last == null || last.isMocked) return null;
+      return GeoPoint(latitude: last.latitude, longitude: last.longitude);
+    } on Object {
+      return null;
     }
   }
 
