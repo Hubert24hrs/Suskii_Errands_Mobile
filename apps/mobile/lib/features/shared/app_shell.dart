@@ -13,11 +13,16 @@ class ShellDestination {
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.badgeCount,
   });
 
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+
+  /// A count on the icon (Meet's unread chats and new likes). Null or zero
+  /// shows nothing, so the errands shells are unchanged.
+  final int? badgeCount;
 }
 
 /// The frame both mode shells share: the offline banner above every tab and
@@ -63,8 +68,8 @@ class AppShellScaffold extends ConsumerWidget {
           destinations: <NavigationDestination>[
             for (final ShellDestination d in destinations)
               NavigationDestination(
-                icon: Icon(d.icon),
-                selectedIcon: Icon(d.selectedIcon),
+                icon: _badged(d, Icon(d.icon)),
+                selectedIcon: _badged(d, Icon(d.selectedIcon)),
                 label: d.label,
                 tooltip: d.label,
               ),
@@ -73,4 +78,10 @@ class AppShellScaffold extends ConsumerWidget {
       ),
     );
   }
+}
+
+Widget _badged(ShellDestination d, Widget icon) {
+  final count = d.badgeCount ?? 0;
+  if (count <= 0) return icon;
+  return Badge(label: Text(count > 9 ? '9+' : '$count'), child: icon);
 }

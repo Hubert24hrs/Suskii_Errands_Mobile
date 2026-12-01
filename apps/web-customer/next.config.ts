@@ -14,12 +14,16 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/:path*',
-        headers: securityHeaders({
-          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-          production: process.env.NODE_ENV === 'production',
-          allowGeolocation: true,
-          googleMaps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
-        }),
+        headers: [
+          ...securityHeaders({
+            supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+            production: process.env.NODE_ENV === 'production',
+            allowGeolocation: true,
+            googleMaps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
+          }),
+          // Nothing in the signed-in app, Suskii Meet above all, is for search engines.
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
       },
     ];
   },

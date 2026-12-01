@@ -939,6 +939,15 @@ NotificationPreferences notificationPreferencesFromRows(
     quietEnd ??= quietMinutesFromWire(row['quiet_end']);
   }
 
+  bool? setFor(String channel, String category) {
+    for (final row in rows) {
+      if (row['channel'] == channel && row['category'] == category) {
+        return row['enabled'] as bool? ?? true;
+      }
+    }
+    return null;
+  }
+
   return NotificationPreferences(
     push: enabledFor('push', 'transactional'),
     sms: enabledFor('sms', 'transactional'),
@@ -946,6 +955,8 @@ NotificationPreferences notificationPreferencesFromRows(
     marketing: enabledFor('push', 'marketing'),
     quietStartMinutes: quietStart,
     quietEndMinutes: quietEnd,
+    meetSocial: setFor('push', 'social'),
+    meetNudges: setFor('push', 'social_nudges'),
   );
 }
 
@@ -972,6 +983,11 @@ List<Map<String, Object?>> notificationPreferenceRows(
     row('sms', 'transactional', prefs.sms),
     row('email', 'transactional', prefs.email),
     row('push', 'marketing', prefs.marketing),
+    // Meet's categories only once somebody has set them, so saving errands
+    // settings writes exactly the rows it always wrote.
+    if (prefs.meetSocial != null) row('push', 'social', prefs.meetSocial!),
+    if (prefs.meetNudges != null)
+      row('push', 'social_nudges', prefs.meetNudges!),
   ];
 }
 

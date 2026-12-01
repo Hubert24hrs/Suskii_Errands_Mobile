@@ -981,6 +981,16 @@ export function notificationPreferencesFromRows(
     }
     return true;
   };
+  // Meet's categories have no row until somebody sets them (they then
+  // follow the push setting on the server).
+  const setFor = (channel: string, category: string): boolean | undefined => {
+    for (const row of rows) {
+      if (row['channel'] === channel && row['category'] === category) {
+        return (row['enabled'] as boolean | null) ?? true;
+      }
+    }
+    return undefined;
+  };
   let quietStart: number | undefined;
   let quietEnd: number | undefined;
   for (const row of rows) {
@@ -994,6 +1004,8 @@ export function notificationPreferencesFromRows(
     marketing: enabledFor('push', 'marketing'),
     quietStartMinutes: quietStart,
     quietEndMinutes: quietEnd,
+    meetSocial: setFor('push', 'social'),
+    meetNudges: setFor('push', 'social_nudges'),
   };
 }
 
@@ -1019,6 +1031,12 @@ export function notificationPreferenceRows(
     row('sms', 'transactional', prefs.sms),
     row('email', 'transactional', prefs.email),
     row('push', 'marketing', prefs.marketing),
+    // Meet's categories only once set, so errands settings write what they
+    // always wrote.
+    ...(prefs.meetSocial === undefined ? [] : [row('push', 'social', prefs.meetSocial)]),
+    ...(prefs.meetNudges === undefined
+      ? []
+      : [row('push', 'social_nudges', prefs.meetNudges)]),
   ];
 }
 

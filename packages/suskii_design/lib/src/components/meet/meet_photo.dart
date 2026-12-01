@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../tokens/meet_colors.dart';
 import '../../tokens/motion.dart';
+import 'meet_illustration.dart';
 
 /// Reads the bytes of one Meet media object (`meet-media/<path>`). In the app
 /// this is the gateway's authenticated object fetch, per request, so a block
@@ -134,7 +135,11 @@ class SNetworkPhoto extends StatelessWidget {
     Widget child;
     final p = path;
     final loader = scope?.loader;
-    if (p == null || scope == null || loader == null) {
+    final art = p == null ? null : SMeetIllustrationSpec.tryParse(p);
+    if (art != null) {
+      // The demo world's painted portraits: nothing to fetch.
+      child = SMeetIllustration(spec: art);
+    } else if (p == null || scope == null || loader == null) {
       child = placeholder;
     } else {
       child = Image(

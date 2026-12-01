@@ -18,6 +18,13 @@ abstract class NotificationPreferences with _$NotificationPreferences {
     /// Quiet hours as minutes since midnight, local time. Null = off.
     int? quietStartMinutes,
     int? quietEndMinutes,
+
+    /// Suskii Meet pushes (likes, matches, messages: category `social`) and
+    /// Meet nudges (reminders: `social_nudges`), on the push channel. Null
+    /// means "not set", which the server reads as following the
+    /// transactional push setting; an errands-only account never writes them.
+    bool? meetSocial,
+    bool? meetNudges,
   }) = _NotificationPreferences;
 
   factory NotificationPreferences.fromJson(Map<String, dynamic> json) =>

@@ -149,6 +149,7 @@ abstract class _MockMeetRepo extends _MockRepo {
       tags: <String>[
         if (p.verified) MeetCardTag.verified.wire,
         if (p.newHere) MeetCardTag.newHere.wire,
+        if (p.popular) MeetCardTag.popular.wire,
       ],
       superInterestFromThem:
           viewer != null &&

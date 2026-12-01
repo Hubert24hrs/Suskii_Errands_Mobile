@@ -11,8 +11,8 @@ import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { meetupRepository } from '@/lib/repositories';
 import { StateBlock } from '@/components/StateBlock';
-import { errorText } from '../../requests/_shared';
-import { card, fill, meetupWhen, primaryButton, secondaryButton, spotsLeft } from '../_shared';
+import { errorText } from '../../../requests/_shared';
+import { card, fill, meetupWhen, primaryButton, secondaryButton, spotsLeft } from '../../_shared';
 
 export function MeetDetailClient({
   locale,
@@ -72,7 +72,7 @@ export function MeetDetailClient({
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
-      <Link href={`/${locale}/meet`} className="text-label-large text-brand-primary hover:underline">
+      <Link href={`/${locale}/meet/events`} className="text-label-large text-brand-primary hover:underline">
         ← {dict.meet.back}
       </Link>
       <div className="mt-lg">

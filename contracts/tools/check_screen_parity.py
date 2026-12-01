@@ -47,11 +47,35 @@ PLATFORM = {
     ("user", "watchProfile"): "the app streams the profile; the website reads it (getProfile)",
 }
 
+# Suskii Meet v5 (design §7.2, OD-39): profile building and in-Meet safety actions happen where the
+# content is, in the Android app. The website keeps the account controls (state, own profile
+# summary, visibility, pause, privacy, delete, blocked list and unblock).
+_MEET_IN_APP = ("profile building and in-Meet safety actions happen where the content is, in the "
+                "app (OD-39)")
+PLATFORM.update({
+    ("meetAccess", "checkIn"): _MEET_IN_APP,
+    ("meetAccess", "acceptGuidelines"): _MEET_IN_APP,
+    **{("meetProfile", m): _MEET_IN_APP for m in (
+        "saveProfile", "setArea", "setDiscoveryPrefs", "submitPhoto", "removePhoto",
+        "reorderPhotos", "savePrompt", "removePrompt", "getProfile")},
+    **{("meetSafety", m): _MEET_IN_APP for m in (
+        "report", "block", "verificationPose", "submitVerification")},
+})
+
 # Whole repositories that are app-only by an owner decision, not by a screen nobody built yet:
-# repository (as _norm leaves it) -> the decision and its reason. Empty until Meet v5 M1, which
-# lists the 18+ repositories here under OD-39 (decided 2026-11-26: discovery, chat, statuses,
-# games, Cowries and calls are Android-app-only).
-PLATFORM_REPOSITORIES: dict[str, str] = {}
+# repository (as _norm leaves it) -> the decision and its reason. Meet v5's 18+ repositories,
+# under OD-39 (decided 2026-11-26: discovery, chat, statuses, games, Cowries and calls are
+# Android-app-only). M2 and M3 add cowrie, meetEconomy, meetProgress and meetCall when they exist.
+_MEET_APP_ONLY = ("18+ discovery, chat, statuses and games are Android-only: Play Restrict Minor "
+                  "Access and FLAG_SECURE cannot apply on the web; spec §3/§13 'never web' "
+                  "(ADR-0026 D1, OD-39)")
+PLATFORM_REPOSITORIES: dict[str, str] = {
+    "meetDiscovery": _MEET_APP_ONLY,
+    "meetMatch": _MEET_APP_ONLY,
+    "meetChat": _MEET_APP_ONLY,
+    "meetStatus": _MEET_APP_ONLY,
+    "meetGame": _MEET_APP_ONLY,
+}
 
 
 def _norm(repo: str) -> str:

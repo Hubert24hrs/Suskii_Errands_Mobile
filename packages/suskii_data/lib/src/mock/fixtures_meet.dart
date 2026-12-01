@@ -7,8 +7,9 @@ import 'meet_contact_filter.dart';
 
 /// The Suskii Meet v5 mock world (design §6.6), held by
 /// `MockDatabase.meet`. Names are first names only and recognisably
-/// fictional; photos are object paths that the design system draws as
-/// abstract illustrated placeholders, never photographs of people.
+/// fictional. Photos are `illustration:` paths that the design system paints
+/// as flat portraits (`SMeetIllustration`): the same person in two or three
+/// scenes, never a photograph of anybody.
 ///
 /// Situations seeded for the screens and the flows:
 /// * Ada (the default mock user) is eligible with an active profile, one
@@ -24,8 +25,9 @@ class MockMeetDatabase {
   }
 
   /// `meet.v5` in the mock. Off by default, as in 1.4.0 for everybody who
-  /// is not a tester, so a mock build (web previews, demos) shows today's
-  /// meet-ups page; tests and a dev or tester switch turn it on.
+  /// is not a tester, and tests opt in. The mobile app's
+  /// `mockDatabaseProvider` turns it on for builds without a backend, so the
+  /// demo lands on Discover; the web mocks keep it off.
   bool v5 = false;
 
   /// The M1 feature flags that are on.
@@ -132,10 +134,26 @@ class MockMeetDatabase {
       bool verified = false,
       bool newHere = false,
       String? bio,
-      int photos = 2,
+      int photos = 3,
+      bool popular = false,
       List<MeetOwnPrompt> prompts = const <MeetOwnPrompt>[],
+      required (
+        int skin,
+        int hair,
+        int hairColour,
+        int outfit,
+        int scene,
+        int extra,
+      )
+      art,
     }) {
       final id = 'meet-p-${name.toLowerCase()}';
+      final (skin, hair, hairColour, outfit, scene, extra) = art;
+      // The design system's portrait format: skin.hair.hairColour.outfit.
+      // scene.pose.accessory. Traits stay; scene, pose and accessory change.
+      String drawn(int i) =>
+          'illustration:$skin.$hair.$hairColour.$outfit.${scene + i}.$i.'
+          '${(extra + i) % 3}';
       final p = MockMeetPerson(
         profileId: id,
         userId: userId,
@@ -148,6 +166,7 @@ class MockMeetDatabase {
         active: active,
         verified: verified,
         newHere: newHere,
+        popular: popular,
         bio: bio,
         photos: <MeetOwnPhoto>[
           for (var i = 0; i < photos; i++)
@@ -155,8 +174,8 @@ class MockMeetDatabase {
               id: '$id-ph-${i + 1}',
               position: i,
               status: MeetPhotoStatus.approved,
-              mediaPath: '$id/p/$id-ph-${i + 1}.jpg',
-              thumbPath: '$id/pt/$id-ph-${i + 1}.jpg',
+              mediaPath: drawn(i),
+              thumbPath: drawn(i),
             ),
         ],
         prompts: prompts,
@@ -186,6 +205,8 @@ class MockMeetDatabase {
           moderation: 'clean',
         ),
       ],
+      photos: 2,
+      art: (5, 7, 1, 2, 0, 1),
     );
     // The held photo: submitted, waiting for a person.
     ada.photos.add(
@@ -193,8 +214,8 @@ class MockMeetDatabase {
         id: 'meet-p-ada-ph-3',
         position: 2,
         status: MeetPhotoStatus.pendingReview,
-        mediaPath: 'meet-p-ada/p/meet-p-ada-ph-3.jpg',
-        thumbPath: 'meet-p-ada/pt/meet-p-ada-ph-3.jpg',
+        mediaPath: 'illustration:5.7.1.2.4.2.1',
+        thumbPath: 'illustration:5.7.1.2.4.2.1',
       ),
     );
 
@@ -207,6 +228,8 @@ class MockMeetDatabase {
       band: DistanceBand.fiveToTen,
       area: 'Yaba, Lagos',
       verified: true,
+      bio: 'Weekend five-a-side and a good playlist on the drive.',
+      art: (2, 0, 0, 1, 1, 0),
     );
     final kofi = person(
       'Kofi',
@@ -216,6 +239,8 @@ class MockMeetDatabase {
       interests: <String>['cooking', 'reading'],
       band: DistanceBand.under5,
       active: ActivityBand.thisWeek,
+      bio: 'I cook too much on Sundays. Help me finish it.',
+      art: (1, 5, 0, 3, 3, 2),
     );
     person(
       'Emeka',
@@ -225,6 +250,8 @@ class MockMeetDatabase {
       interests: <String>['business', 'travel'],
       band: DistanceBand.tenToTwentyFive,
       area: 'Ikeja, Lagos',
+      bio: 'Small business owner. Always planning the next trip.',
+      art: (3, 6, 0, 6, 4, 0),
     );
     person(
       'Tobi',
@@ -235,7 +262,9 @@ class MockMeetDatabase {
       band: DistanceBand.tenToTwentyFive,
       area: 'Ikeja, Lagos',
       active: ActivityBand.thisWeek,
-      photos: 1,
+      photos: 2,
+      bio: 'Arsenal through and through. Reading on the BRT.',
+      art: (4, 0, 1, 4, 2, 0),
     );
     person(
       'Kemi',
@@ -246,6 +275,8 @@ class MockMeetDatabase {
       band: DistanceBand.over50,
       area: 'Ibadan, Oyo',
       verified: true,
+      popular: true,
+      bio: 'Dancer by night, photographer by day.',
       prompts: const <MeetOwnPrompt>[
         MeetOwnPrompt(
           id: 'meet-pr-kemi-1',
@@ -255,6 +286,7 @@ class MockMeetDatabase {
           moderation: 'clean',
         ),
       ],
+      art: (6, 2, 2, 7, 5, 1),
     );
     final zainab = person(
       'Zainab',
@@ -266,6 +298,7 @@ class MockMeetDatabase {
       verified: true,
       newHere: true,
       bio: 'Painting Lagos street scenes, mostly in acrylic.',
+      art: (3, 4, 0, 3, 2, 1),
     );
     final femi = person(
       'Femi',
@@ -275,6 +308,9 @@ class MockMeetDatabase {
       interests: <String>['basketball', 'movies'],
       band: DistanceBand.fiveToTen,
       area: 'Surulere, Lagos',
+      popular: true,
+      bio: 'Pickup basketball and too many films on a Friday.',
+      art: (2, 6, 0, 0, 1, 2),
     );
     final ngozi = person(
       'Ngozi',
@@ -285,6 +321,8 @@ class MockMeetDatabase {
       band: DistanceBand.twentyFiveToFifty,
       area: 'Ikorodu, Lagos',
       active: null,
+      bio: 'Choir on Sundays, pepper soup after.',
+      art: (1, 3, 1, 4, 0, 1),
     );
     final tobi = people['meet-p-tobi']!;
     final amaka = person(
@@ -295,6 +333,106 @@ class MockMeetDatabase {
       interests: <String>['fashion', 'nollywood'],
       band: DistanceBand.under5,
       newHere: true,
+      bio: 'Thrift finds and Nollywood marathons.',
+      art: (5, 1, 2, 7, 3, 1),
+    );
+    // More of the demo deck, so a build without a backend has a day's worth
+    // of people to swipe (owner request, 2026-12-01).
+    person(
+      'Ifeoma',
+      'meet-user-ifeoma',
+      age: 29,
+      intent: MeetIntent.love,
+      interests: <String>['reading', 'coffee', 'travel'],
+      band: DistanceBand.fiveToTen,
+      area: 'Victoria Island, Lagos',
+      verified: true,
+      popular: true,
+      bio: 'Good food, good company, no stress.',
+      art: (4, 2, 0, 4, 2, 1),
+    );
+    person(
+      'Seyi',
+      'meet-user-seyi',
+      age: 26,
+      intent: MeetIntent.hangout,
+      interests: <String>['afrobeats', 'dancing', 'movies'],
+      band: DistanceBand.under5,
+      newHere: true,
+      bio: 'Owambe ready. Show me the best amala spot.',
+      art: (3, 6, 1, 2, 5, 0),
+    );
+    person(
+      'Aisha',
+      'meet-user-aisha',
+      age: 24,
+      intent: MeetIntent.friendship,
+      interests: <String>['art', 'photography', 'fashion'],
+      band: DistanceBand.tenToTwentyFive,
+      area: 'Ikoyi, Lagos',
+      verified: true,
+      bio: 'Sketchbook always in my bag.',
+      art: (6, 4, 0, 7, 1, 1),
+    );
+    person(
+      'Tunde',
+      'meet-user-tunde',
+      age: 32,
+      intent: MeetIntent.love,
+      interests: <String>['tech', 'business', 'football'],
+      band: DistanceBand.fiveToTen,
+      area: 'Gbagada, Lagos',
+      active: ActivityBand.thisWeek,
+      bio: 'Software by day, suya critic by night.',
+      art: (2, 5, 0, 1, 4, 2),
+    );
+    person(
+      'Bisi',
+      'meet-user-bisi',
+      age: 30,
+      intent: MeetIntent.open,
+      interests: <String>['cooking', 'faith', 'reading'],
+      band: DistanceBand.twentyFiveToFifty,
+      area: 'Ajah, Lagos',
+      popular: true,
+      bio: 'Looking for my next favourite bookshop.',
+      art: (5, 3, 2, 5, 0, 1),
+    );
+    person(
+      'Uche',
+      'meet-user-uche',
+      age: 27,
+      intent: MeetIntent.friendship,
+      interests: <String>['basketball', 'travel', 'afrobeats'],
+      band: DistanceBand.under5,
+      verified: true,
+      bio: 'New to Lekki. Who knows a good court?',
+      art: (1, 1, 0, 6, 3, 2),
+    );
+    person(
+      'Halima',
+      'meet-user-halima',
+      age: 28,
+      intent: MeetIntent.love,
+      interests: <String>['coffee', 'fashion', 'travel'],
+      band: DistanceBand.over50,
+      area: 'Abuja, FCT',
+      newHere: true,
+      bio: 'In Lagos for work most weeks.',
+      art: (4, 4, 0, 0, 2, 1),
+    );
+    person(
+      'Dayo',
+      'meet-user-dayo',
+      age: 34,
+      intent: MeetIntent.hangout,
+      interests: <String>['movies', 'cooking', 'football'],
+      band: DistanceBand.fiveToTen,
+      area: 'Yaba, Lagos',
+      verified: true,
+      popular: true,
+      bio: 'Calm guy, loud laugh.',
+      art: (0, 0, 0, 3, 5, 2),
     );
 
     for (final liker in <MockMeetPerson>[zainab, femi, ngozi]) {
@@ -458,6 +596,7 @@ class MockMeetPerson {
     required this.active,
     required this.verified,
     required this.newHere,
+    this.popular = false,
     required this.bio,
     required List<MeetOwnPhoto> photos,
     required List<MeetOwnPrompt> prompts,
@@ -480,6 +619,9 @@ class MockMeetPerson {
   ActivityBand? active;
   bool verified;
   bool newHere;
+
+  /// The `popular` card tag (the server's is computed from activity).
+  bool popular;
   String? bio;
   bool discoverable = true;
   bool paused = false;

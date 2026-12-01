@@ -53,6 +53,29 @@ const List<String> providerRoutes = <String>[
   AppRoutes.providerOrg,
 ];
 
+/// Suskii Meet v5 (design §6.10), with `meet.v5` on in the mock. Always
+/// dark, whatever the app theme.
+const List<String> meetRoutes = <String>[
+  AppRoutes.meetWelcome,
+  AppRoutes.meetOnboarding,
+  AppRoutes.meetDiscover,
+  '/meet/profile/meet-p-zainab',
+  '/meet/matches/meet-m-1',
+  AppRoutes.meetLikes,
+  AppRoutes.meetChats,
+  '/meet/chats/meet-c-1',
+  AppRoutes.meetStatusNew,
+  '/meet/statuses/meet-p-chidi',
+  AppRoutes.meetNearby,
+  '/meet/events/meet-1',
+  AppRoutes.meetNew,
+  AppRoutes.meetMe,
+  AppRoutes.meetMePhotos,
+  AppRoutes.meetMePrivacy,
+  AppRoutes.meetSafety,
+  AppRoutes.meetFilters,
+];
+
 final Clock recordedAt = Clock.fixed(DateTime.utc(2026, 9, 27, 12));
 
 String _slug(String route) =>
@@ -117,6 +140,14 @@ void main() {
         }
         await app.dispose(tester);
       });
+      testWidgets('meet screens render ($label)', (tester) async {
+        final app = await _signedIn(tester, mode: mode, textScale: scale);
+        app.database.meet.v5 = true;
+        for (final route in meetRoutes) {
+          await _visit(tester, app, route);
+        }
+        await app.dispose(tester);
+      });
       testWidgets('first-run role screen renders ($label)', (tester) async {
         final app = await TestApp.pump(
           tester,
@@ -160,6 +191,24 @@ void main() {
       (tester) => withClock(recordedAt, () async {
         final app = await _signedIn(tester, mode: mode);
         for (final route in customerRoutes) {
+          await _visit(tester, app, route);
+          await expectLater(
+            find.byType(SuskiiApp),
+            matchesGoldenFile(
+              '../goldens/catalog/${mode.name}/${_slug(route)}.png',
+            ),
+          );
+        }
+        await app.dispose(tester);
+      }),
+    );
+    testWidgets(
+      'catalog goldens: meet (${mode.name})',
+      tags: 'golden',
+      (tester) => withClock(recordedAt, () async {
+        final app = await _signedIn(tester, mode: mode);
+        app.database.meet.v5 = true;
+        for (final route in meetRoutes) {
           await _visit(tester, app, route);
           await expectLater(
             find.byType(SuskiiApp),

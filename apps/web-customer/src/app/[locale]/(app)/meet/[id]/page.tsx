@@ -1,14 +1,14 @@
-import { notFound } from 'next/navigation';
-import { getDictionary, isLocale, type Locale } from '@/lib/i18n';
-import { MeetDetailClient } from './MeetDetailClient';
+import { notFound, redirect } from 'next/navigation';
+import { isLocale } from '@/lib/i18n';
 
-export default async function MeetDetailPage({
+// The 1.4.0 meet-up address, /meet/<id>, now lives under Events. Static
+// segments (events, account) win over this one.
+export default async function LegacyMeetupPage({
   params,
 }: {
   params: Promise<{ locale: string; id: string }>;
 }) {
   const { locale, id } = await params;
-  if (!isLocale(locale)) notFound();
-  const dict = await getDictionary(locale as Locale);
-  return <MeetDetailClient locale={locale as Locale} meetupId={id} dict={dict} />;
+  if (!isLocale(locale) || !/^[A-Za-z0-9-]{1,64}$/.test(id)) notFound();
+  redirect(`/${locale}/meet/events/${id}`);
 }

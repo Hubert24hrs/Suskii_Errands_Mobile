@@ -4,7 +4,13 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { ErrorCodes, isAppError, settingsRepository, userRepository } from '@/lib/repositories';
+import {
+  ErrorCodes,
+  isAppError,
+  meetAccessRepository,
+  settingsRepository,
+  userRepository,
+} from '@/lib/repositories';
 import type { NotificationPreferences } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
@@ -99,6 +105,13 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
   const [intent, setIntent] = useState<{ key: string; fingerprint: string } | null>(null);
 
   const quietEnabled = prefs?.quietStartMinutes !== undefined;
+  // Meet's categories, shown only to accounts Meet v5 is on for (as in the app's
+  // Meet notification settings). Until set they follow the push setting.
+  const meet = useQuery({
+    queryKey: ['meetV5', 'state'],
+    queryFn: () => meetAccessRepository.getState(),
+    retry: false,
+  });
 
   const update = (patch: Partial<NotificationPreferences>) => {
     setPrefs((current) => (current ? { ...current, ...patch } : current));
@@ -167,6 +180,28 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
             checked={prefs.marketing}
             onChange={(marketing) => update({ marketing })}
           />
+          {meet.data?.v5 ? (
+            <div className="flex flex-col gap-lg border-t border-outline pt-lg dark:border-outline-dark">
+              <span className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
+                {dict.meetV5.notificationsTitle}
+              </span>
+              <Toggle
+                id="prefs-meet-social"
+                label={dict.meetV5.notifSocial}
+                checked={prefs.meetSocial ?? prefs.push}
+                onChange={(meetSocial) => update({ meetSocial })}
+              />
+              <Toggle
+                id="prefs-meet-nudges"
+                label={dict.meetV5.notifNudges}
+                checked={prefs.meetNudges ?? prefs.push}
+                onChange={(meetNudges) => update({ meetNudges })}
+              />
+              <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                {dict.meetV5.notifNote}
+              </span>
+            </div>
+          ) : null}
 
           <div className="flex flex-col gap-sm border-t border-outline pt-lg dark:border-outline-dark">
             <Toggle
