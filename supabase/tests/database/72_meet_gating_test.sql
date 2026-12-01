@@ -175,7 +175,7 @@ SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
 SELECT is(
   (SELECT array_agg(milestone || ':' || n ORDER BY milestone)
    FROM (SELECT milestone, count(*) n FROM private.meet_readiness GROUP BY 1) x),
-  ARRAY['m1:14', 'm2:4', 'm2_testers:4'], 'the checklist has 14 m1, 4 m2_testers and 4 m2 items');
+  ARRAY['m1:15', 'm2:4', 'm2_testers:4'], 'the checklist has 15 m1, 4 m2_testers and 4 m2 items');
 SELECT set_eq(
   $$SELECT item FROM private.meet_readiness WHERE milestone = 'm1' AND 'm2' = ANY (gates)$$,
   ARRAY['supabase_plan_upgraded', 'backups_running'],
@@ -185,8 +185,8 @@ SELECT is(
   ARRAY['owner_od39_od40_od41'], 'only the owner''s three decided ODs start done');
 SELECT set_eq($$SELECT item FROM private.meet_readiness WHERE auto$$,
   ARRAY['meet_moderators_staffed', 'rtdn_test_received', 'meet_auto_holds_configured',
-        'csae_page_live', 'meet_guidelines_page_live'],
-  'five items are set automatically (ADR-0031 added three)');
+        'meet_child_safety_responder'],
+  'four items are set automatically (ADR-0031 added two)');
 
 -- ---------------------------------------------------------------------------
 -- The surface: 64 functions, authenticated only; the private half unreachable.
@@ -456,33 +456,35 @@ SELECT is((SELECT count(*)::int FROM public.approvals
 SELECT is((SELECT payload ->> 'testers_only' FROM public.feature_flags
            WHERE key = 'meet.v5' AND country_code IS NULL), 'true', 'and the flag untouched');
 
--- Completing the checklist: the nine items a person ticks, then the automatic ones. The two
--- legal pages are answered by their published rows (ADR-0031).
+-- Completing the checklist: the eleven items a person ticks, then the automatic ones. The two
+-- legal pages also need their published rows (ADR-0031).
 SELECT pg_temp.act('b7244444-4444-4444-8444-727272727272');
 SET LOCAL ROLE authenticated;
 SELECT is(
   (SELECT count(*)::int
    FROM unnest(ARRAY['play_restrict_minor_access', 'play_child_safety_standards',
                      'play_content_rating', 'play_data_safety', 'play_listing_meet_copy',
-                     'childsafety_contact_live',
+                     'csae_page_live', 'childsafety_contact_live', 'meet_guidelines_page_live',
                      'supabase_plan_upgraded', 'backups_running', 'counsel_od37_od38_od42'])
           WITH ORDINALITY i(item, n),
         LATERAL public.admin_meet_set_readiness('key-72-ready-' || lpad(i.n::text, 8, '0'),
                                                 i.item, true, 'done in test 72') r
-   WHERE (r ->> 'done')::boolean), 9, 'a super admin ticks the nine m1 items a person completes');
+   WHERE (r ->> 'done')::boolean), 11, 'a super admin ticks the eleven m1 items a person completes');
 SELECT throws_ok($$SELECT public.admin_meet_set_readiness('key-72-ready-auto0001',
     'meet_moderators_staffed', true, NULL)$$,
   '22023', 'ERR_INVALID_ARGUMENT', 'but cannot tick the automatic one');
 RESET ROLE;
 SELECT is(private.meet_readiness_missing('m1'),
-  ARRAY['csae_page_live', 'meet_guidelines_page_live', 'meet_moderators_staffed'],
-  'the automatic ones are all that is left');
+  ARRAY['csae_page_live', 'meet_child_safety_responder', 'meet_guidelines_page_live',
+        'meet_moderators_staffed'],
+  'ticked pages with no published rows stay open, with the automatic ones');
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at)
 SELECT c.code, t.type, 1, 'en', 'https://suskiierrand.com/en/meet/' || t.type, now()
 FROM unnest(ARRAY['NG', 'RW']) c (code), unnest(ARRAY['child_safety', 'meet_guidelines']) t (type)
 ON CONFLICT (country_code, type, version, locale)
   DO UPDATE SET url = EXCLUDED.url, published_at = EXCLUDED.published_at;
-SELECT is(private.meet_readiness_missing('m1'), ARRAY['meet_moderators_staffed'],
+SELECT is(private.meet_readiness_missing('m1'),
+  ARRAY['meet_child_safety_responder', 'meet_moderators_staffed'],
   'with both pages published in Nigeria and Rwanda, staffing is all that is left');
 
 INSERT INTO auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at,
@@ -560,11 +562,11 @@ SELECT lives_ok(
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('b7244444-4444-4444-8444-727272727272');
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.admin_meet_readiness()), 22,
+SELECT is((SELECT count(*)::int FROM public.admin_meet_readiness()), 23,
   'a super admin reads the whole checklist');
 SELECT is(
   (SELECT array_agg(DISTINCT milestone) FROM (
-     SELECT milestone FROM public.admin_meet_readiness() LIMIT 14) x),
+     SELECT milestone FROM public.admin_meet_readiness() LIMIT 15) x),
   ARRAY['m1'], 'm1 first');
 SELECT is(
   (SELECT done FROM public.admin_meet_readiness() WHERE item = 'meet_moderators_staffed'), true,

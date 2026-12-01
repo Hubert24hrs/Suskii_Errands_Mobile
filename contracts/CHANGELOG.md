@@ -20,10 +20,18 @@ signature, grant or return shape changes; behaviour does.
   ignored a child-safety report's hold (`meet_get_state().profile.held`,
   `meet_get_my_profile().profile.held`).
 - `meet_get_state` is restated (`defined_in` moves in `rpc-catalog/index.json`); its shape is the same.
+- **`meet_get_state().v5` is `false` in a country that is not ready** while `meet.v5` is general
+  (not testers-only): photos there are neither approved automatically nor reviewed by staffed
+  moderators, or its child-safety and guidelines pages are not published. The bootstrap's
+  `feature_flags["meet.v5"]` still reports the raw flag, so an app must decide on
+  `meet_get_state`, as it already does.
+- `get_safety_alarm()` (service role only) gains `meet_child_safety_open` and
+  `meet_child_safety_oldest_seconds`, and fails while either SOS or Meet child-safety work waits.
 
 ### Added
 - **Remote config** `meet.photos.auto_approve` (client-visible boolean: global `false`, NG and RW
-  `true`) and `meet.reports.auto_hold` (server only). An app may read the first to choose copy; it
+  `true`) and `meet.reports.auto_hold` (server only: `distinct_reporters`, `window_days`,
+  `min_reporter_age_days`). An app may read the first to choose copy; it
   must never decide anything on it, since the server already has.
 
 **MINOR**: Meet v5 M1 (planned 2.7.0). Additive, and dark: nothing an app reads today changed shape,

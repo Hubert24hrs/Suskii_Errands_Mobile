@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-01 |
-| Deciders | Owner, for the client; Claude Code |
+| Deciders | Owner, for the client (decisions 1 to 3 below, in their words); Claude Code (how they are built, including the hold numbers, which are `[A]` and open as OD-60) |
 | Supersedes | OD-41's "every photo is human-approved" and its staffing rule (ADR-0026 D3 and the staffing half of D25, design §8.3 "Staffing"). ADR-0026 otherwise stands |
 | Related | ADR-0026 (D3, D13, D16, D23, D25), ADR-0030, OD-25, OD-41, OD-49, RB-17, migration `20261202120000_meet_public_auto_approve`, pgTAP 92 |
 
@@ -45,27 +45,62 @@ row over the global one), decides who approves an ingested photo:
   unavailable until a verification officer exists, and `meet.photo_verification` should stay off
   until then so that nobody submits a selfie no one will review.
 
-**Automatic holds replace the first line of human moderation.**
+**Automatic holds replace the first line of human moderation.** The owner's words cover automatic
+photo approval and Meet for everyone; the threshold hold below is Claude Code's implementation of
+"no admin required", so that a person many members report does not stay visible for ever while no
+moderator exists. Its numbers and its stickiness are `[A]` and wait for the owner's confirmation
+(OD-60).
 
-- A member report for `underage` or `child_safety` holds its subject at once, as OD-49 already did.
-- New: when `distinct_reporters` (3) different members report the same person within `window_days`
-  (30), with dismissed reports not counted, the person is held (`hold_reason = 'report_threshold'`).
+- A member report for `underage` or `child_safety` holds its subject at once, as OD-49 proposed
+  and M1-PR4 built.
+- New: when `distinct_reporters` (3) reporters report the same person within `window_days` (30),
+  with dismissed reports not counted, the person is held (`hold_reason = 'report_threshold'`).
   `meet.reports.auto_hold` holds the numbers, clamped to at least two reporters so one person can
   never hide another alone.
+- **Who counts as a reporter.** Only a member in good standing: eligible, not suspended in Meet,
+  not held, not refused by device, and eligible for at least `min_reporter_age_days` (7). Accounts
+  that have shared a handset (`user_devices`, the signal the risk engine and `meet_device_refused`
+  already use) count as one reporter, however many there are. This is what stops three throwaway
+  or colluding accounts on one phone from removing somebody.
 - A hold of any kind hides the person from discovery, likes, matches, chat and statuses, and their
   photos from everybody but themselves, through `private.meet_reachable`.
 - The held person is not told, and their own `held` flag does not move (D25: a visible hold is a
   report oracle). Nobody else is notified either.
 - Holds are sticky. They lift only when a person resolves every report that holds them
   (`admin_meet_resolve_report`); a reporter leaving, or a new profile, does not lift one.
+- **A hold follows the handset.** A new Meet profile on an account that shares a device with a held
+  person starts held, and raises a `meet_hold_evasion` fraud flag (opaque ids only). Resolving the
+  reports lifts both.
+
+**A child-safety report reaches a person.** Google Play's child-safety standards expect the
+developer to act on child sexual abuse material and report it. An automatic hold contains the harm;
+it does not act. So:
+
+- `public.get_safety_alarm()`, which the `health?scope=safety` uptime check already pages on for an
+  unacknowledged SOS, also fails while a priority-1 Meet report (child safety or underage) is
+  `open`, that is, nobody has picked it up. It returns a count and an age, never a person or a
+  report id, as before.
+- A new automatic readiness item, `meet_child_safety_responder`, needs at least one super admin or
+  `meet_moderator` with a verified second factor. This is one person, not the two moderators OD-41
+  asked for: the owner can be that person, and the only work that waits on them is a child-safety
+  report and the bans and escalations RB-17 §4 describes.
 
 **Readiness.** The guard (D23) stays. `meet_moderators_staffed` is now answered by two moderators
 with a verified factor *or* automatic approval in every launch country (live countries plus NG and
-RW). A new automatic item, `meet_auto_holds_configured`, checks the hold rule. `csae_page_live` and
-`meet_guidelines_page_live` become automatic: a published `child_safety` and current
-`meet_guidelines` legal-documents row with a real https address in every launch country. The other
-m1 items are the owner's to tick. The migration does not switch `meet.v5` on; the owner runs the
-release SQL in the PR once the pages are live.
+RW). New automatic items: `meet_auto_holds_configured` (the hold rule is valid) and
+`meet_child_safety_responder` (above). `csae_page_live` and `meet_guidelines_page_live` stay the
+owner's to tick after opening each page, **and** count only while a published `child_safety` row
+and a current `meet_guidelines` row with a real https address exist in every launch country: a
+migration cannot see a website, and a tick cannot see a missing row. The other m1 items are the
+owner's to tick. The migration does not switch `meet.v5` on; the owner runs the release SQL in the
+PR once everything is true.
+
+**Countries.** The gate is checked when a flag is written and covers the launch countries. Sign-up
+also accepts `beta` countries, and a country can be made live after the release, so a general
+`meet.v5` row (not testers-only) now admits a person only in a country that can run Meet with
+nobody watching it: photos approved automatically or two moderators staffed, and that country's
+child-safety and guidelines pages published (`private.meet_country_ready`, checked in
+`private.meet_flag_on` on every call). Elsewhere `meet_get_state` answers `v5: false`.
 
 ## Consequences
 
@@ -76,14 +111,28 @@ release SQL in the PR once the pages are live.
   storage reads. This is the risk the owner accepted. [A] Whether Google Play's dating-app reviewers
   accept user reporting alone as the moderation for photos is not known; Play's published policy
   asks for in-app reporting and a way to act on reports, both of which exist.
-- **Nothing acts on a report except a hold, until someone does.** Reports, cases and evidence keep
-  accumulating, and `meet_moderation_sla` will go to warn and then fail as they age. That is the
-  correct signal: the moment the owner adds a `meet_moderator` or super admin, RB-17's queues are
+- **Nothing acts on an ordinary report except a hold, until someone does.** Reports, cases and
+  evidence keep accumulating, and `meet_moderation_sla` will go to warn and then fail as they age.
+  That is the correct signal: the moment the owner adds a `meet_moderator`, RB-17's queues are
   waiting with everything in order.
-- **Child-safety obligations still need people.** RB-17 section 4 (preserve, ban, report through
-  the counsel-confirmed route, OD-42) still needs a super admin to carry out a ban and the
-  escalation. A child-safety report hides its subject at once, so the harm is contained while that
-  waits; the contact address on the child-safety page is what Play requires to be monitored.
+- **Child-safety obligations need one person, and the alarm finds them.** RB-17 section 4
+  (preserve, ban, report through the counsel-confirmed route, OD-42) needs a super admin. A
+  child-safety report hides its subject at once and pages through the safety alarm until somebody
+  picks it up. That only reaches a person if the `?scope=safety` uptime check is set up for the
+  environment and sends to somebody who reads it, which is an owner step, not a migration. The
+  `childsafety@` address on the child-safety page is what Play requires to be monitored; it is not
+  connected to reports.
+- **Residual abuse of the threshold hold.** Three members in good standing on three different
+  handsets can still hide somebody until a person reviews it, and the hold is silent and has no
+  appeal path of its own. Members who coordinate across real phones, or a member who has used
+  several handsets that were never shared, are not caught by the handset rule. The age rule only
+  slows a ring of new accounts down by a week. Until somebody works the report queue, every hold
+  is effectively permanent. This is the price of "no
+  admin required" and is why the numbers are open (OD-60).
+- **The handset rule is only as good as `user_devices`.** A held person who signs up again on a
+  different phone, or whose device rows were removed with an erased account, starts clean. A family
+  phone shared with a held person starts a new profile held, silently; resolving the reports lifts
+  it.
 - Kinyarwanda text passes the automated checks (ADR-0030 Consequences), so in Rwanda reports are the
   only line for text as well as photos.
 - Turning `meet.photos.auto_approve` off for a country restores OD-41 there with no release, and
