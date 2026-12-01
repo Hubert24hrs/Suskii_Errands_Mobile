@@ -38,7 +38,8 @@ track.** The exact console answers, with the Child Safety Standards, content rat
 audience changes that go with them, are in
 [play-console-meet-declarations.md](play-console-meet-declarations.md) §4. In short:
 
-- **Personal info → Other info** gains the date of birth (required to enter Meet; the age is
+- **Personal info → Other info** gains the date of birth, answered **Optional** because Meet
+  itself is optional (it is required only to enter Meet; the age is
   computed on the server and no date is kept for anyone under 18) and the optional gender.
 - **Personal info → Sexual orientation: collected, optional**, app functionality only: the optional
   "show me" preference, declared conservatively because it can imply orientation (OD-38). Read only

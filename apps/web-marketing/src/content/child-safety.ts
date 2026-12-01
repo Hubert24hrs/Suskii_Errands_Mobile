@@ -20,7 +20,12 @@
  *
  * The page names the app exactly as Google Play does: "Suskii Errands". It describes the system as
  * built on 2026-12-01: photos go live after automatic checks only (owner decision of 2026-12-01,
- * superseding OD-41), so nothing here says a person looks at a photo first. English only: the pcm
+ * superseding OD-41; ADR-0031, which must be merged and applied before this page is deployed), so
+ * nothing here says a person looks at a photo first. It promises only what one admin can do: a
+ * single super_admin can suspend for up to a year and bar the devices (`admin_meet_suspend`), while
+ * a permanent ban needs a second admin (`admin_meet_approve_ban`), so the page says "suspend" until
+ * two admins exist. The integrity line names no emulators, because an `unevaluated` verdict (no Play
+ * Integrity credentials) passes `private.meet_integrity_failed`. English only: the pcm
  * locale shows the same text. No dashes as punctuation in this copy (owner rule, 2026-12-01).
  */
 
@@ -72,7 +77,7 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
             'Our Google Play listing is for adults only, and Google can stop people it knows are under 18 from finding and installing the app.',
             'Suskii Meet asks for your date of birth once, the first time you open it. Our server works out your age where you live. Anyone under 18 is turned away, we do not keep the date they gave, and the phone they used cannot enter Meet again for a year, from any account.',
             'Your date of birth cannot be changed in the app. A correction needs proof of identity sent to support.',
-            'Meet does not open on a phone that fails Google Play\'s integrity check, which stops copies of the app running on emulators.',
+            'Meet does not open on a phone that fails Google Play\'s integrity check.',
             'A report that someone may be under 18 takes their Meet profile out of discovery straight away, before anyone has looked at the report.',
           ],
         },
@@ -105,8 +110,8 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
           items: [
             'Hide first. A child-safety or under-18 report takes the reported profile out of Meet discovery at once, automatically.',
             'Remove. We remove child sexual abuse material and any content that breaks this standard as soon as we know about it.',
-            'Preserve. We keep the evidence in restricted storage that only our safety team can open, every access is logged, and we never copy or forward it except to the authorities.',
-            'Ban. We permanently ban the accounts involved and block the phones they used from Suskii Meet, so a new account on the same phone cannot come back.',
+            'Preserve. We keep the evidence in restricted storage that only our safety team can open, and we never copy or forward it except to the authorities.',
+            'Suspend. We suspend the accounts involved from Suskii Meet and block the phones they used, so a new account on the same phone cannot come back.',
             'Report. We report confirmed child sexual abuse material to NCMEC and to the relevant authorities in Nigeria or Rwanda, and we cooperate with law enforcement investigations.',
           ],
         },

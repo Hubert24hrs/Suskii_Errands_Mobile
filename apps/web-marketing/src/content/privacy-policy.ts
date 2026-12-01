@@ -7,8 +7,10 @@
  * terms as the rest (OD-34: publish the draft now, counsel reviews afterwards). It describes Meet
  * as built (migrations 20261126120000 to 20261201120100) and photos approved by automatic checks
  * only (owner decision of 2026-12-01, superseding OD-41). Counsel has still to confirm: the
- * lawful basis for the optional "show me" preference and gender (OD-38), the age check (OD-37), and
- * evidence retention when an authority asks (OD-42). No dashes as punctuation in new copy.
+ * lawful basis for the optional "show me" preference and gender (OD-38), the age check and its
+ * lawful basis (OD-37: stated as legitimate interests and contract, not legal obligation, until
+ * counsel names a statute), and evidence retention when an authority asks (OD-42). Photos are
+ * approved automatically only once ADR-0031 is merged and applied; deploy this page after it. No dashes as punctuation in new copy.
  */
 
 export type PolicyBlock =
@@ -84,7 +86,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Safety features: SOS, trip sharing, trusted contacts', 'Contract; vital interests in an emergency'],
             ['Preventing fraud and abuse, and moderating content', 'Legitimate interests'],
             ['Suskii Meet: your profile, matching, chat and statuses', 'Contract'],
-            ['Suskii Meet: checking you are 18 or older, and keeping under-18s out', 'Legal obligation; legitimate interests in protecting children'],
+            ['Suskii Meet: checking you are 18 or older, and keeping under-18s out', 'Legitimate interests in protecting children, and our contract with you (Meet is for adults only)'],
             ['Suskii Meet: your optional gender and "show me" preference', 'Explicit consent, which you can withdraw by clearing them'],
             ['Suskii Meet: the optional verification selfie', 'Explicit consent'],
             ['Support, disputes and complaints', 'Contract; legitimate interests'],

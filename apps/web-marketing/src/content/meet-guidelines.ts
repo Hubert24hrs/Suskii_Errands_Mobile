@@ -8,7 +8,11 @@
  * counsel has not confirmed: the prohibited-conduct list (OD-24, OD-50) and the ban rules (RB-17).
  * It describes the system as built on 2026-12-01: the contact and money filter (design §8.2), the
  * automatic holds a report places (OD-49), and photos that go live after automatic checks only
- * (owner decision of 2026-12-01, superseding OD-41).
+ * (owner decision of 2026-12-01, superseding OD-41; ADR-0031, which adds the three-reporter hold
+ * and must be merged and applied before this page is deployed). It names no safety tool Meet lacks:
+ * trip sharing exists only for errand requests (`trip_share_links.request_id`), and the Meet Safety
+ * centre has reporting and emergency numbers but no SOS button. It says "suspension", not
+ * "permanent ban", because a permanent ban needs two admins (`admin_meet_approve_ban`).
  *
  * docs/store/meet-copy-rules.md applies, and this file is inside the CI grep. The guidelines forbid
  * paid company without naming it in the words that list forbids, so no exemption is needed. No
@@ -99,9 +103,9 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
           kind: 'list',
           items: [
             'Meet in a busy public place, in daylight if you can, and never at someone\'s home on a first meeting.',
-            'Tell a friend where you are going and who you are meeting, and share your trip with them from the app.',
+            'Tell a friend where you are going, who you are meeting and when you expect to be back.',
             'Arrange your own transport there and back.',
-            'If you feel unsafe, leave. In an emergency use the SOS button in the Safety centre, or call 112.',
+            'If you feel unsafe, leave. In an emergency call 112; the Safety centre in Meet lists the local emergency numbers.',
           ],
         },
       ],
@@ -125,7 +129,8 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
             'A report keeps a copy of what you reported, and for a message the ten messages before it, so the evidence survives even if the other person deletes their account.',
             'Blocking is immediate. You disappear from each other everywhere in Suskii, any match and chat between you closes, and they are not told.',
             'A report that someone may be under 18, or a child-safety report, takes that profile out of discovery straight away, automatically.',
-            'Reports are read by the Suskii safety team, child-safety reports first.',
+            'Reports go to the Suskii safety team, child-safety reports first.',
+            'If several different members report the same person, that person is held out of discovery automatically until the safety team has looked at the reports.',
           ],
         },
       ],
@@ -135,11 +140,11 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: 'Depending on what happened, we may remove the content, limit what you can do on Meet for a while, suspend your Meet profile, or ban you from Meet. Anything involving a child, anyone under 18, or coming back after a ban means a permanent ban and a block on the phones you used. We report child sexual abuse material to the authorities.',
+          text: 'Depending on what happened, we may remove the content, limit what you can do on Meet for a while, suspend your Meet profile, or ban you from Meet. Anything involving a child, anyone under 18, or coming back after a ban means a suspension from Meet and a block on the phones you used. We report child sexual abuse material to the authorities.',
         },
         {
           kind: 'p',
-          text: 'If you think we got it wrong, write to support@suskiierrand.com from the email on your account and we will look again.',
+          text: 'If you think we got it wrong, write to support@suskiierrand.com with the phone number on your account and we will look again.',
         },
       ],
     },

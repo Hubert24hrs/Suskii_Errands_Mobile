@@ -14,8 +14,10 @@
 --
 -- Same replay rule as 20261121120100: a row already holding a real URL is never touched, so a
 -- later correction made by hand is not undone; only a placeholder `.invalid` URL is replaced.
--- The two readiness items these pages satisfy (`meet_guidelines_page_live`, `csae_page_live`)
--- stay the owner's to tick once the deploy is confirmed, because a migration cannot see a website.
+-- From 20261202120000 (ADR-0031) the readiness items `csae_page_live` and
+-- `meet_guidelines_page_live` are answered from these rows, so a row here *is* the claim that the
+-- page is live: deploy the website first. The pages also describe ADR-0031's automatic photo
+-- approval, so they and this migration follow that one, never precede it.
 
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at) VALUES
   ('NG', 'meet_guidelines', 1, 'en', 'https://suskiierrand.com/en/legal/meet-guidelines', now()),
