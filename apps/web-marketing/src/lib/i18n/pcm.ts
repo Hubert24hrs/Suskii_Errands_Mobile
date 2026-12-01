@@ -25,6 +25,8 @@ const pcm = {
     legalTitle: 'Legal',
     privacy: 'Privacy policy',
     terms: 'Terms of service',
+    meetGuidelines: 'Suskii Meet guidelines',
+    childSafety: 'Child safety standards',
     deleteAccount: 'Delete your account',
     cities: 'Cities',
     rights: 'Suskii Errands. All rights reserved.',
@@ -264,6 +266,10 @@ const pcm = {
     placeholderNote: 'Placeholder text wey dey wait for legal review.',
     privacyTitle: 'Privacy policy',
     termsTitle: 'Terms of service',
+    meetGuidelinesTitle: 'Suskii Meet guidelines',
+    childSafetyTitle: 'Child safety standards',
+    childSafetyDescription:
+      'Suskii Errands no dey tolerate child sexual abuse and exploitation at all. How to report wetin worry you, and wetin we go do about am.',
     termsBody: [
       'This placeholder summarise the terms wey we intend: Suskii Errands na marketplace wey dey connect customers with independent providers; price dey show upfront; disputes dey handled through the in-app process.',
       'Binding terms — including liability, cancellation and refund — go dey published here before launch.',
@@ -307,6 +313,8 @@ const pcm = {
       'After 30 days, we go erase your name, phone number, email address, trusted contacts and favourites, and nobody fit sign in to the account again.',
       'Records of jobs wey you do — payments, refunds, payouts, messages and proofs — go stay with those jobs as long as law and dispute rules require, without your contact details.',
       'Any job wey never finish, dispute wey still open, or money wey remain for your wallet, you must settle am first; the app go tell you if one dey block am.',
+      'Your Suskii Meet profile go comot too: we go erase your photos, prompts, preferences, likes, matches and statuses. Anybody wey you dey chat with go keep their own copy of that chat for 30 days so dem fit still report am, then we go delete am for both of una.',
+      'You fit delete only your Suskii Meet profile, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
     contact: 'You no get your phone number or email again? Contact support and we go confirm say na you.',
   },

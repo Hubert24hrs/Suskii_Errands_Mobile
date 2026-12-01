@@ -117,7 +117,7 @@ The system has already, at report time:
 **This is SEV1.** Wake the owner if it is not the owner reviewing.
 
 1. **If a child may be in immediate danger, call the police** through the national emergency number
-   (112 in Nigeria `[S]`), with what you know. Do not wait for anything below.
+   (112 in Nigeria `[S]` and in Rwanda `[V: gov.rw]`), with what you know. Do not wait for anything below.
 2. **Do not download, copy, forward, screenshot or re-share** the material, not even to a colleague
    or to counsel. It stays in the console and in the evidence store, where access is logged.
 3. **Preserve.** The evidence snapshot is already copied. Make sure the report is not closed: an open
@@ -125,13 +125,17 @@ The system has already, at report time:
 4. **Remove and ban.** Uphold the case (the content comes down and its files are erased, except the
    evidence copies), suspend with reason `child_safety`, and have a `super_admin` request the
    permanent ban (section 5).
-5. **Report through the confirmed route.** `[PENDING OD-42]` Counsel has not yet confirmed which
+5. **Report to NCMEC.** File a CyberTipline report at `report.cybertip.org` [V: missingkids.org,
+   2026-12-01], which Google Play's Child Safety Standards policy names as the route for confirmed
+   CSAM [V], and which the published CSAE page (`/legal/child-safety`) promises. Describe where the
+   material is and the report id; do not attach it unless the form asks for it.
+6. **Report through the national route.** `[PENDING OD-42]` Counsel has not yet confirmed which
    Nigerian authority receives CSAM reports from a platform like this one, what evidence to send, or
    how long the law requires it kept. Until counsel answers: the owner contacts counsel **the same
    day**, with the report id only, and asks for the route. Write the answer into this section when it
    comes. Do not report through an unconfirmed channel, and do not let the open question delay steps
-   1 to 4.
-6. Record the timeline (RB-01) and keep it out of general channels.
+   1 to 5. Rwanda (open from 2026-12-01, ADR-0029/0030) needs the same answer for its authority.
+7. Record the timeline (RB-01) and keep it out of general channels.
 
 **Stop conditions.**
 

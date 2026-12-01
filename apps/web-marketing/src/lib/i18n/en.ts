@@ -23,6 +23,8 @@ const en = {
     legalTitle: 'Legal',
     privacy: 'Privacy policy',
     terms: 'Terms of service',
+    meetGuidelines: 'Suskii Meet guidelines',
+    childSafety: 'Child safety standards',
     deleteAccount: 'Delete your account',
     cities: 'Cities',
     rights: 'Suskii Errands. All rights reserved.',
@@ -262,6 +264,10 @@ const en = {
     placeholderNote: 'Placeholder text pending legal review.',
     privacyTitle: 'Privacy policy',
     termsTitle: 'Terms of service',
+    meetGuidelinesTitle: 'Suskii Meet guidelines',
+    childSafetyTitle: 'Child safety standards',
+    childSafetyDescription:
+      'Suskii Errands has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
     termsBody: [
       'This placeholder summarises the intended terms: Suskii Errands is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
       'Binding terms — including liability, cancellations and refunds — will be published here before launch.',
@@ -310,6 +316,8 @@ const en = {
       'After a 30-day grace period your name, phone number, email address, trusted contacts and favourites are erased, and the account can no longer be signed in to.',
       'Records of jobs you took part in — payments, refunds, payouts, messages and proofs — stay with those jobs for as long as the law and dispute rules require, without your contact details.',
       'Open jobs, open disputes or money left in your wallet must be settled first; the app tells you if one is in the way.',
+      'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
+      'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
     contact: 'No longer have access to your phone number or email? Contact support and we will verify it is you.',
   },
