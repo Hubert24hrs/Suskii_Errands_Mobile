@@ -11,7 +11,7 @@ import { redact } from "../_shared/ai/redact.ts";
 const URL = /\b(?:https?:\/\/|www\.)[^\s)]+/gi;
 const ALLOWED_HOST = /^(?:https?:\/\/)?(?:www\.|app\.)?suskiierrand\.com(?:[/?#]|$)/i;
 const AMOUNT =
-  /(?:₦|NGN|N(?=\d)|KSh|KES|GH₵|GHS|USh|UGX|ZAR|\bR(?=\s?\d))\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:naira|shillings?|cedis?|rand)\b/gi;
+  /(?:₦|NGN|N(?=\d)|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|ZAR|\bR(?=\s?\d))\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:naira|shillings?|cedis?|rand|francs?)\b/gi;
 
 export interface Filtered {
   reply: string;

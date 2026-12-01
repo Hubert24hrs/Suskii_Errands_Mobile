@@ -7,7 +7,7 @@
 import { catalogRepository } from './repositories';
 
 /** The countries with a country pack. Whether one is open is the server's answer. */
-export const SERVED_COUNTRIES = ['NG', 'KE', 'GH', 'ZA', 'UG'] as const;
+export const SERVED_COUNTRIES = ['NG', 'KE', 'GH', 'ZA', 'UG', 'RW'] as const;
 
 /** The launch country, used when nothing names a served one. */
 export const FALLBACK_COUNTRY = 'NG';
@@ -18,6 +18,7 @@ const ZONE_COUNTRIES: Record<string, string> = {
   'Africa/Accra': 'GH',
   'Africa/Johannesburg': 'ZA',
   'Africa/Kampala': 'UG',
+  'Africa/Kigali': 'RW',
 };
 
 function served(code: string | null | undefined): string | null {

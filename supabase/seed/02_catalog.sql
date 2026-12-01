@@ -16,3 +16,18 @@ FROM (VALUES
 ) AS g(key, soft_min, soft_max, hard_max)
 JOIN public.service_categories sc ON sc.key = g.key
 ON CONFLICT DO NOTHING;
+
+-- Rwanda: Nigeria's placeholders scaled by the exchange rate [A]. RWF has exponent 0, so these are
+-- francs; at roughly RWF 1,480 and NGN 1,500 to the dollar (late 2026) a naira and a franc are near
+-- enough equal that NG minor units / 100 is the RWF amount. Calibrate with pilot data (OD-23).
+INSERT INTO public.pricing_guardrails (country_code, category_id, soft_min_minor, soft_max_minor, hard_max_minor)
+SELECT 'RW', sc.id, g.soft_min, g.soft_max, g.hard_max
+FROM (VALUES
+  ('errands_delivery',  1000::bigint,  50000::bigint,  500000::bigint),
+  ('shopping',          1000,          50000,          500000),
+  ('cleaning_laundry',  3000,         100000,         1000000),
+  ('moving',           10000,         500000,         5000000),
+  ('repairs',           3000,         200000,         2000000)
+) AS g(key, soft_min, soft_max, hard_max)
+JOIN public.service_categories sc ON sc.key = g.key
+ON CONFLICT DO NOTHING;

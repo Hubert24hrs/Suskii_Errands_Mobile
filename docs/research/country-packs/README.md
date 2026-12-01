@@ -9,10 +9,11 @@ These are **research drafts** of the per-country configuration from `master_spec
 | [GH.yaml](GH.yaml) | Ghana | `beta` |
 | [ZA.yaml](ZA.yaml) | South Africa | `beta` (blocked on POPIA prior authorisation and TPPP) |
 | [UG.yaml](UG.yaml) | Uganda | `beta` (single payment vendor) |
+| [RW.yaml](RW.yaml) | Rwanda | `disabled` in the migration, then `beta` → `live` by the admins (2026-12-01, ADR-0029). Direct payment, email and Google, English, RWF (exponent 0). Built, not a draft |
 
 ## Conventions
 
-- **Money** is always integer minor units + ISO 4217 code. `minor_unit_exponent` comes from ISO 4217. **UGX has exponent 0**, so `min_withdrawal_minor: 5000` means USh 5,000.
+- **Money** is always integer minor units + ISO 4217 code. `minor_unit_exponent` comes from ISO 4217. **UGX and RWF have exponent 0**, so `min_withdrawal_minor: 5000` means USh 5,000.
 - **Rates** are decimal strings (`"0.125"`) so they are never parsed as floats by accident.
 - **Every field carries a status.** The `_status` map at the end of each file gives one of:
 
