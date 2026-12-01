@@ -105,9 +105,20 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.meet_photos) THEN
     RAISE EXCEPTION 'the migrations create Meet people';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.legal_documents
-             WHERE type IN ('meet_guidelines', 'meet_terms', 'meet_reward_rules', 'child_safety')) THEN
+  -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
+  -- (20261202120100, M1-PR13); the Cowrie terms and the daily reward rules are M2's and must not
+  -- appear before their pages do.
+  IF EXISTS (SELECT 1 FROM public.legal_documents WHERE type IN ('meet_terms', 'meet_reward_rules')) THEN
     RAISE EXCEPTION 'a Meet legal page is in the migrations before it is live';
+  END IF;
+  IF (SELECT count(*) FROM public.legal_documents
+      WHERE type IN ('meet_guidelines', 'child_safety') AND version = 1 AND locale = 'en'
+        AND country_code IN ('NG', 'RW') AND published_at IS NOT NULL
+        AND url = 'https://suskiierrand.com/en/legal/'
+                  || CASE type WHEN 'child_safety' THEN 'child-safety' ELSE 'meet-guidelines' END) <> 4
+     OR EXISTS (SELECT 1 FROM public.legal_documents
+                WHERE type IN ('meet_guidelines', 'child_safety') AND country_code NOT IN ('NG', 'RW')) THEN
+    RAISE EXCEPTION 'the Meet guidelines and child-safety pages are not published for NG and RW only';
   END IF;
   -- Meet v5 M1-PR4 (20261126120300): the contact filter's rules and number words ship as
   -- reference data (an empty rule table would still block numbers, emails and links, but not a

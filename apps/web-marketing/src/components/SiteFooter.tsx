@@ -85,6 +85,22 @@ export function SiteFooter({ locale, dict }: { locale: Locale; dict: Dictionary 
             </li>
             <li>
               <Link
+                href={`${base}/legal/meet-guidelines`}
+                className="text-body-medium text-ink-secondary hover:text-ink-primary dark:text-ink-dark-secondary dark:hover:text-ink-dark-primary"
+              >
+                {dict.footer.meetGuidelines}
+              </Link>
+            </li>
+            <li>
+              <Link
+                href={`${base}/legal/child-safety`}
+                className="text-body-medium text-ink-secondary hover:text-ink-primary dark:text-ink-dark-secondary dark:hover:text-ink-dark-primary"
+              >
+                {dict.footer.childSafety}
+              </Link>
+            </li>
+            <li>
+              <Link
                 href={`${base}/delete-account`}
                 className="text-body-medium text-ink-secondary hover:text-ink-primary dark:text-ink-dark-secondary dark:hover:text-ink-dark-primary"
               >

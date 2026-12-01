@@ -9,6 +9,7 @@ hold the account holder responsible for them (RB-15, client action 26).
 | [play-data-safety.md](play-data-safety.md) | Play Console → App content → Data safety |
 | [app-privacy.md](app-privacy.md) | App Store Connect → App Privacy (must agree with `ios/Runner/PrivacyInfo.xcprivacy`) |
 | [meet-copy-rules.md](meet-copy-rules.md) | Suskii Meet v5: the words Meet copy, the listing and push titles must never use, and why (2026-11-26) |
+| [play-console-meet-declarations.md](play-console-meet-declarations.md) | Suskii Meet v5: the exact Play Console answers for Child Safety Standards, target audience, the content rating retake (and why the "Cash rewards" descriptor goes) and Data safety (2026-12-01) |
 
 When the app starts collecting something new — push tokens, microphone audio, a biometric check
 through the identity vendor — these two files, the privacy manifest and the privacy policy change

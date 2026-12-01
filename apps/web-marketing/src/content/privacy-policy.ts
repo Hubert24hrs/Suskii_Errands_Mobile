@@ -2,6 +2,15 @@
  * The published privacy policy (owner, 2026-10-25). The working copy, with the points counsel still
  * has to confirm, is the shared "Suskii Errands — Privacy Policy (draft)" doc; change the policy there
  * first and copy it here. English only: the pcm locale shows the same text.
+ *
+ * 1 December 2026: the Suskii Meet section (Meet v5 design §9 M1-PR13), published on the same
+ * terms as the rest (OD-34: publish the draft now, counsel reviews afterwards). It describes Meet
+ * as built (migrations 20261126120000 to 20261201120100) and photos approved by automatic checks
+ * only (owner decision of 2026-12-01, superseding OD-41). Counsel has still to confirm: the
+ * lawful basis for the optional "show me" preference and gender (OD-38), the age check and its
+ * lawful basis (OD-37: stated as legitimate interests and contract, not legal obligation, until
+ * counsel names a statute), and evidence retention when an authority asks (OD-42). Photos are
+ * approved automatically only once ADR-0031 is merged and applied; deploy this page after it. No dashes as punctuation in new copy.
  */
 
 export type PolicyBlock =
@@ -12,7 +21,7 @@ export type PolicyBlock =
 export type PolicySection = { heading: string; blocks: PolicyBlock[] };
 
 export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
-  updated: '26 October 2026',
+  updated: '1 December 2026',
   sections: [
     {
       heading: 'Who we are',
@@ -47,7 +56,8 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Payments', "Amounts, payment references, refunds, tips and promo codes. Card and bank details are entered on the payment provider's own page; we never receive your card number", 'When you pay'],
             ['Payouts', "Providers' bank account details for withdrawals, stored encrypted", 'When a provider adds a payout account'],
             ['Safety', 'Up to five trusted contacts (names and phone numbers, stored encrypted), SOS alerts and trip-share links you create', 'When you use safety features'],
-            ['Suskii Meet', 'Meet-ups you create or join, and the venue you choose. Others see your first name only', 'When you use Suskii Meet'],
+            ['Suskii Meet', 'Your date of birth, Meet profile, photos, approximate area, likes, matches, chats and statuses. See the Suskii Meet section below', 'When you use Suskii Meet'],
+            ['Meet-ups', 'Meet-ups you create or join, and the venue you choose. Others see your first name only', 'When you use meet-ups'],
             ['Ask Suskii', 'What you type to the assistant and its replies, stored with phone numbers, email addresses and ID, card and account numbers removed', 'When you use Ask Suskii'],
             ['Ratings, reports and support', 'Ratings and reviews, reports about users or content, support tickets and disputes', 'When you send them'],
             ['Referrals', 'Your referral code, who you referred or were referred by, and referral earnings', 'When you use the referral programme'],
@@ -75,6 +85,10 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ["Live location during an active job, and an online provider's position for matching", 'Contract'],
             ['Safety features: SOS, trip sharing, trusted contacts', 'Contract; vital interests in an emergency'],
             ['Preventing fraud and abuse, and moderating content', 'Legitimate interests'],
+            ['Suskii Meet: your profile, matching, chat and statuses', 'Contract'],
+            ['Suskii Meet: checking you are 18 or older, and keeping under-18s out', 'Legitimate interests in protecting children, and our contract with you (Meet is for adults only)'],
+            ['Suskii Meet: your optional gender and "show me" preference', 'Explicit consent, which you can withdraw by clearing them'],
+            ['Suskii Meet: the optional verification selfie', 'Explicit consent'],
             ['Support, disputes and complaints', 'Contract; legitimate interests'],
             ['Service messages about your errands and account', 'Contract'],
             ['Marketing messages, if we send any', 'Consent, which you can withdraw at any time'],
@@ -101,11 +115,56 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['You tap "use my location" for a pickup', "Your current position, saved as the errand's pickup point", 'The provider assigned to the errand', "With the errand's record"],
             ['A provider is online, with the app open', 'Their position, refreshed about every 45 seconds, to find nearby errands', 'No other user; used only for matching', 'Overwritten by the next update'],
             ['A provider is on an active job', 'Their live position, and their position when they mark arrival', 'The customer on that job, live; afterwards, a dispute officer only if a dispute names that job', '90 days, then deleted, unless a dispute needs it'],
-            ['You browse Suskii Meet', 'Your position, to sort meet-ups by distance', 'Nobody', 'Not stored'],
+            ['You browse meet-ups', 'Your position, to sort meet-ups by distance', 'Nobody', 'Not stored'],
+            ['You set your Suskii Meet area', 'Your approximate area only: your position is turned into a square about 5 km across and the nearest city, and the exact point is thrown away', 'Other Meet members see a distance band such as "Under 5 km" and an area name, never your position', 'Until you change it (at most every 6 hours) or delete your Meet profile'],
             ['You create an account', 'Your country only, worked out on your phone from the mobile network, SIM, time zone or region setting, without location permission', 'Not shown to other users', 'With your account'],
           ],
         },
         { kind: 'p', text: 'Support staff never see location history.' },
+      ],
+    },
+    {
+      heading: 'Suskii Meet',
+      blocks: [
+        {
+          kind: 'p',
+          text: 'Suskii Meet is the part of the app for meeting new people nearby. It is for adults only and you choose whether to use it. Nothing below is collected until you open Meet.',
+        },
+        {
+          kind: 'table',
+          head: ['What', 'Why', 'Who sees it'],
+          rows: [
+            ['Your date of birth, asked once', 'To check you are 18 or older. Your age is worked out on our server', 'Others see your age, never the date. If you are under 18 we keep no date at all, only a record that the phone you used may not enter Meet for a year'],
+            ['Your first name, bio, prompts and interests', 'Your profile', 'Other Meet members'],
+            ['Your photos and statuses', 'Your profile and statuses', 'Other Meet members your settings allow. Photos are shown only inside the app, with no download or share button'],
+            ['Gender, optional', 'Your profile', 'Only you, unless you choose to show it'],
+            ['Who you want to see ("show me"), optional', 'Choosing whose profiles you see', 'Only you. It is never shown to anyone, and never appears in our staff tools, our analytics or a data export about anyone else'],
+            ['Your approximate area', 'Showing people nearby', 'A distance band and an area name. See Location above'],
+            ['Likes, matches, chats, reactions and game answers', 'Matching and chatting', 'The person you matched or chatted with'],
+            ['A selfie, if you ask for a verified badge', 'Checking your photos are of you', 'Our verification staff only. Deleted 30 days after the decision'],
+            ['Reports, blocks and safety records', 'Keeping Meet safe', 'Our safety team only. The person you report or block is never told'],
+          ],
+        },
+        {
+          kind: 'p',
+          text: 'Photos are approved automatically. When you upload a photo our systems check that it is a real image of a supported size, remove hidden data such as the place it was taken, and compare it with photos on other profiles to catch exact copies. No person looks at it before it appears. Anyone can report a photo, and we act on reports.',
+        },
+        {
+          kind: 'p',
+          text: 'Messages that contain a phone number, an email address, a link, a social media handle or a request for money are not delivered. We keep a record that the rule was triggered, never the message itself.',
+        },
+        {
+          kind: 'p',
+          text: 'When you report something, we keep a copy of it, and for a message the ten messages before it, so the evidence survives if the other person deletes their account. That copy is kept for 90 days after the report is closed, longer if the law or an authority requires it, and only our safety team can open it.',
+        },
+        {
+          kind: 'p',
+          text: "The other person's copy: when you delete your Meet profile or your account, anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it. Then it is deleted for both of you. Your data export contains what you sent and received, never anyone else's settings.",
+        },
+        {
+          kind: 'p',
+          text: 'You can delete your Meet profile at any time inside Meet and keep your Suskii account. That erases your profile, photos, prompts, preferences, likes, matches, statuses and game answers. A suspension or ban, the phones it covers, and reports about you are kept without your name, so that deleting a profile cannot be used to escape a ban.',
+        },
       ],
     },
     {
@@ -119,6 +178,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'table',
           head: ['Recipient', 'What they receive', 'Why'],
           rows: [
+            ['Other Suskii Meet members', 'Your Meet profile (first name, age, photos, bio, prompts, interests, your area name and a distance band), your statuses, and the messages you send them', 'You chose to show your profile and to chat'],
             ['The other person on an errand', "Name, rating, pickup and drop-off, messages, and the provider's live position during the job", 'To carry out the errand you asked for'],
             ['Supabase', 'Account, profile, errands, messages, payment records and files', 'Hosts our database, sign-in and file storage'],
             ['Google Cloud', 'Encrypted backups, monitoring data and security keys', 'Backups, monitoring and key storage'],
@@ -174,6 +234,11 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Proof-of-delivery photos', '24 months', "The job's closing"],
             ['Chat messages, images and call records', '12 months', "The job's closing, or the call's end"],
             ['Ask Suskii messages', '90 days', 'The message'],
+            ['Suskii Meet chats', '30 days', 'The chat closing (an unmatch, a block, or either person deleting their Meet profile)'],
+            ['Evidence attached to a Suskii Meet report', '90 days, or longer when the law or an authority requires it', 'The report being closed'],
+            ['Suskii Meet verification selfie', '30 days', 'The verification decision'],
+            ['Suskii Meet safety records (blocked messages and warnings)', '3 months', 'The event'],
+            ['A refused under-18 check-in: the phone, never the date of birth', '1 year', 'The refusal'],
             ['Job location trail', '90 days', "The job's closing"],
             ['Marketing consent records', 'The life of the consent, plus 3 years', 'Withdrawal'],
           ],
@@ -245,6 +310,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             'You are signed out on every device straight away.',
             'For 30 days you can change your mind by signing in again and choosing Keep my account.',
             'After 30 days your name, phone number, email address, trusted contacts and favourites are erased, and the account can no longer be signed in to.',
+            'Your Suskii Meet profile is erased with it, as described in the Suskii Meet section.',
             'Records of jobs you took part in, such as payments, refunds, payouts, messages and proofs, stay with those jobs for the periods in How long we keep it, without your contact details.',
           ],
         },
