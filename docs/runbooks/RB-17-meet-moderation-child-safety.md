@@ -10,6 +10,21 @@
 
 ## Read this first
 
+- **Superseded in part on 2026-12-01 ([ADR-0031](../adr/0031-meet-public-photos-auto-approved.md)).**
+  In Nigeria and Rwanda photos are approved automatically once processed
+  (`meet.photos.auto_approve`), so the photo queues (priorities 3 and 4) stay empty there, and
+  Meet can go general with no moderator, but not with nobody: one super admin or moderator with a
+  second factor must exist (`meet_child_safety_responder`). A person reported by three members in
+  good standing in 30 days (accounts on one handset count once), or once for child safety, is held
+  automatically and stays held until someone resolves every report behind the hold; the hold
+  follows the handset to a new account. An open child-safety report fails the safety alarm
+  (`health?scope=safety`) until somebody picks it up: setting the report to `reviewing` clears the
+  page, and resolving it is section 4. Everything below about reports, child safety and bans still
+  applies, and still needs a person: until a `meet_moderator` exists, ordinary reports wait and
+  `meet_moderation_sla` will warn and then fail. To return a country to human review:
+  `update public.remote_config set value = 'false' where key = 'meet.photos.auto_approve' and
+  country_code = '<CC>';` (two moderators with a second factor are then needed again before the
+  rollout can widen).
 - **Every Meet photo is approved by a person before anyone else sees it** (OD-41, decided
   2026-11-26). There is no image-moderation vendor and no CSAM hash-matching vendor. The reviewer
   *is* the control.
