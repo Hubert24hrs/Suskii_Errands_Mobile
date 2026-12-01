@@ -23,6 +23,10 @@ abstract interface class DeviceLocation {
 
   Future<LocationReading> current();
 
+  /// Opens this app's page in the phone's settings, where a refused
+  /// location permission can be allowed again. False when it cannot.
+  Future<bool> openSettings();
+
   /// Positions while the app is in the foreground, one per [distanceFilter]
   /// metres moved. Empty (not an error) when location is off or refused:
   /// the job goes on without a live map rather than failing.
@@ -57,11 +61,23 @@ class GeolocatorDeviceLocation implements DeviceLocation {
           permission == LocationPermission.deniedForever) {
         return const LocationReading.missing('location_denied');
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      Position position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 20),
+          ),
+        );
+      } on Object {
+        // Indoors a fresh fix can take longer than anybody waits for a
+        // button. The phone's last known position is usually minutes old
+        // and metres away, which is close enough to start from: every
+        // caller shows the point for the person to check.
+        final last = await Geolocator.getLastKnownPosition();
+        if (last == null) rethrow;
+        position = last;
+      }
       // A mocked fix must not satisfy the geofence (threat model: GPS
       // spoofing to fake arrival); it becomes a manual arrival on the record.
       if (position.isMocked) {
@@ -72,6 +88,15 @@ class GeolocatorDeviceLocation implements DeviceLocation {
       );
     } on Object {
       return const LocationReading.missing('location_unavailable');
+    }
+  }
+
+  @override
+  Future<bool> openSettings() async {
+    try {
+      return await Geolocator.openAppSettings();
+    } on Object {
+      return false;
     }
   }
 

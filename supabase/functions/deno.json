@@ -4,6 +4,7 @@
     "./call-token",
     "./concierge",
     "./device-integrity",
+    "./geocode",
     "./health",
     "./kyc-document-url",
     "./meet-media-worker",

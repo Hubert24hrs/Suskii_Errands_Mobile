@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -14,85 +15,108 @@ import '../../app/external_links.dart';
 import '../../app/providers.dart';
 import '../../app/social_sign_in.dart';
 
-enum _AuthMethod { phone, email }
+/// Which part of signing in the page is showing.
+enum AuthStep {
+  /// Email and password, Google and Apple.
+  signIn,
 
-/// Normalises what a person types into E.164: a leading `+` is taken as
-/// international, a leading trunk `0` is replaced by the country's code, and
-/// anything else is assumed to be a national number. Null when it cannot be
-/// a phone number.
-String? normalizePhone(String raw, String countryCode) {
-  final digits = raw.replaceAll(RegExp(r'[^0-9+]'), '');
-  final dial = countryDialCodes[countryCode] ?? '';
-  String candidate;
-  if (digits.startsWith('+')) {
-    candidate = digits;
-  } else if (digits.startsWith('000')) {
-    // Rwanda's numbering plan uses 000 as its international prefix.
-    candidate = '+${digits.substring(3)}';
-  } else if (digits.startsWith('00')) {
-    candidate = '+${digits.substring(2)}';
-  } else if (digits.startsWith('0')) {
-    candidate = '+$dial${digits.substring(1)}';
-  } else if (dial.isNotEmpty && digits.startsWith(dial)) {
-    candidate = '+$digits';
-  } else {
-    candidate = '+$dial$digits';
-  }
-  return RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(candidate) ? candidate : null;
+  /// A new account: email, password twice.
+  create,
+
+  /// The code GoTrue emailed to confirm a new account.
+  confirm,
+
+  /// "Forgot password": the email to send a reset code to.
+  resetRequest,
+
+  /// The reset code and the new password.
+  resetVerify,
 }
 
-/// Phone/email + OTP, Google and Apple sign-in. On success the router redirect takes over —
-/// this page never navigates itself.
+/// Email and password, Google and Apple (2026-12-01). Phone sign in has
+/// ended in the app; the backend still answers the 1.4 builds that use it.
+///
+/// On success the router redirect takes over: this page never navigates
+/// itself. Every message about an email is worded so it never says whether
+/// the email has an account.
 class AuthPage extends ConsumerStatefulWidget {
-  const AuthPage({super.key});
+  const AuthPage({super.key, this.initialStep = AuthStep.signIn});
+
+  final AuthStep initialStep;
 
   @override
   ConsumerState<AuthPage> createState() => _AuthPageState();
 }
 
+final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+/// The password rule the server enforces (`supabase/config.toml`): 8 or
+/// more characters with letters and digits. Checked here only to say so
+/// before a round trip.
+bool isStrongPassword(String value) =>
+    value.length >= 8 &&
+    RegExp('[A-Za-z]').hasMatch(value) &&
+    RegExp('[0-9]').hasMatch(value);
+
 class _AuthPageState extends ConsumerState<AuthPage> {
   static const Duration _resendCooldown = Duration(seconds: 30);
 
-  final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _emailController = TextEditingController();
-  final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _email = TextEditingController();
+  final TextEditingController _password = TextEditingController();
+  final TextEditingController _passwordAgain = TextEditingController();
+  final TextEditingController _code = TextEditingController();
 
-  _AuthMethod _method = _AuthMethod.phone;
-  bool _codeSent = false;
+  late AuthStep _step = widget.initialStep;
   bool _busy = false;
+  bool _obscure = true;
+  bool _emailInvalid = false;
+  bool _passwordInvalid = false;
+  bool _mismatch = false;
   Object? _error;
-  bool _identityInvalid = false;
-
-  /// The identity the code was sent to — verified against, not re-read from
-  /// the field, so editing the field after sending cannot desynchronise.
-  String? _sentTo;
   Timer? _cooldownTimer;
   int _cooldownLeft = 0;
 
   @override
   void dispose() {
     _cooldownTimer?.cancel();
-    _phoneController.dispose();
-    _emailController.dispose();
-    _codeController.dispose();
+    _email.dispose();
+    _password.dispose();
+    _passwordAgain.dispose();
+    _code.dispose();
     super.dispose();
   }
 
   /// The country a new account is created in: the one the server serves for
-  /// this device (the detected country while it is open, else the live one),
-  /// so the profile and the screens before sign-in agree.
+  /// this device, so the profile and the screens before sign in agree.
   String get _country =>
       ref.read(bootstrapProvider).value?.countryPack.countryCode ??
       ref.read(selectedCountryProvider) ??
       fallbackCountryCode;
 
-  /// The identity to send a code to, or null when the input is not valid.
-  String? _identity() {
-    if (_method == _AuthMethod.phone) {
-      return normalizePhone(_phoneController.text, _country);
-    }
-    final email = _emailController.text.trim();
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email) ? email : null;
+  String get _language => Localizations.localeOf(context).languageCode;
+
+  String? _validEmail() {
+    final email = _email.text.trim();
+    if (_emailPattern.hasMatch(email)) return email;
+    setState(() => _emailInvalid = true);
+    return null;
+  }
+
+  void _go(AuthStep step) {
+    _cooldownTimer?.cancel();
+    setState(() {
+      _step = step;
+      _error = null;
+      _emailInvalid = false;
+      _passwordInvalid = false;
+      _mismatch = false;
+      _cooldownLeft = 0;
+      _code.clear();
+      if (step == AuthStep.signIn || step == AuthStep.create) {
+        _passwordAgain.clear();
+      }
+      if (step == AuthStep.resetVerify) _password.clear();
+    });
   }
 
   void _startCooldown() {
@@ -105,40 +129,14 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     });
   }
 
-  Future<void> _sendCode() async {
-    final identity = _identity();
-    if (identity == null) {
-      setState(() => _identityInvalid = true);
-      return;
-    }
+  /// Runs [action] with the page busy; an error stays on the page.
+  Future<void> _run(Future<void> Function() action) async {
     setState(() {
       _busy = true;
       _error = null;
-      _identityInvalid = false;
     });
     try {
-      final auth = ref.read(authRepositoryProvider);
-      final language = Localizations.localeOf(context).languageCode;
-      if (_method == _AuthMethod.phone) {
-        await auth.requestPhoneOtp(
-          identity,
-          countryCode: _country,
-          language: language,
-        );
-      } else {
-        await auth.requestEmailOtp(
-          identity,
-          countryCode: _country,
-          language: language,
-        );
-      }
-      if (mounted) {
-        setState(() {
-          _codeSent = true;
-          _sentTo = identity;
-        });
-        _startCooldown();
-      }
+      await action();
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -146,36 +144,108 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     }
   }
 
-  Future<void> _verify() async {
-    final identity = _sentTo;
-    if (identity == null) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final auth = ref.read(authRepositoryProvider);
-      if (_method == _AuthMethod.phone) {
-        await auth.verifyPhoneOtp(identity, _codeController.text);
-      } else {
-        await auth.verifyEmailOtp(identity, _codeController.text);
-      }
-      // Signed in — the router redirect moves us on.
-      unawaited(HapticFeedback.mediumImpact());
-    } on Object catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<void> _signIn() async {
+    final email = _validEmail();
+    if (email == null) return;
+    if (_password.text.isEmpty) {
+      setState(() => _passwordInvalid = true);
+      return;
     }
+    await _run(() async {
+      final auth = ref.read(authRepositoryProvider);
+      try {
+        await auth.signInWithPassword(email, _password.text);
+        unawaited(HapticFeedback.mediumImpact());
+      } on AppError catch (error) {
+        // The password was right and the email is not confirmed yet: send
+        // the code again and ask for it, rather than leave them stuck.
+        if (error.code != ErrorCodes.emailNotConfirmed) rethrow;
+        await auth.resendSignUpCode(email);
+        if (!mounted) return;
+        _go(AuthStep.confirm);
+        _startCooldown();
+      }
+    });
+  }
+
+  Future<void> _create() async {
+    final email = _validEmail();
+    if (email == null) return;
+    if (!isStrongPassword(_password.text)) {
+      setState(() => _passwordInvalid = true);
+      return;
+    }
+    if (_password.text != _passwordAgain.text) {
+      setState(() => _mismatch = true);
+      return;
+    }
+    await _run(() async {
+      await ref
+          .read(authRepositoryProvider)
+          .signUpWithPassword(
+            email,
+            _password.text,
+            countryCode: _country,
+            language: _language,
+          );
+      if (!mounted) return;
+      _go(AuthStep.confirm);
+      _startCooldown();
+    });
+  }
+
+  Future<void> _confirm() async {
+    final email = _email.text.trim();
+    await _run(() async {
+      await ref.read(authRepositoryProvider).confirmSignUp(email, _code.text);
+      unawaited(HapticFeedback.mediumImpact());
+    });
+  }
+
+  Future<void> _resendConfirm() => _run(() async {
+    await ref.read(authRepositoryProvider).resendSignUpCode(_email.text.trim());
+    _startCooldown();
+  });
+
+  Future<void> _sendReset() async {
+    final email = _validEmail();
+    if (email == null) return;
+    await _run(() async {
+      await ref.read(authRepositoryProvider).requestPasswordReset(email);
+      if (!mounted) return;
+      _go(AuthStep.resetVerify);
+      _startCooldown();
+    });
+  }
+
+  Future<void> _resendReset() => _run(() async {
+    await ref
+        .read(authRepositoryProvider)
+        .requestPasswordReset(_email.text.trim());
+    _startCooldown();
+  });
+
+  /// Checks the code, which signs in, then sets the password. The router
+  /// may leave this page as soon as the session exists, so both calls run on
+  /// the repository taken before the first one.
+  Future<void> _savePassword() async {
+    if (!isStrongPassword(_password.text)) {
+      setState(() => _passwordInvalid = true);
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    await _run(() async {
+      final auth = ref.read(authRepositoryProvider);
+      await auth.verifyPasswordReset(_email.text.trim(), _code.text);
+      await auth.updatePassword(_password.text);
+      unawaited(HapticFeedback.mediumImpact());
+      if (mounted) showSToast(context, l10n.authPasswordSaved);
+    });
   }
 
   /// Google or Apple: the device's SDK issues an ID token and the backend
   /// turns it into a session, taking the device's country for a new account.
-  Future<void> _social(SocialProvider provider) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+  Future<void> _social(SocialProvider provider) => _run(() async {
     try {
       final credential = await ref.read(socialSignInProvider).obtain(provider);
       if (!mounted) return;
@@ -186,278 +256,401 @@ class _AuthPageState extends ConsumerState<AuthPage> {
             idToken: credential.idToken,
             rawNonce: credential.rawNonce,
             countryCode: _country,
-            language: Localizations.localeOf(context).languageCode,
+            language: _language,
           );
       unawaited(HapticFeedback.mediumImpact());
     } on SocialSignInCancelled {
       // Closing the sheet is a choice, not a failure.
-    } on Object catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
-  }
-
-  void _changeIdentity() {
-    _cooldownTimer?.cancel();
-    setState(() {
-      _codeSent = false;
-      _sentTo = null;
-      _error = null;
-      _cooldownLeft = 0;
-      _codeController.clear();
-    });
-  }
-
-  void _selectMethod(_AuthMethod method) {
-    _changeIdentity();
-    setState(() {
-      _method = method;
-      _identityInvalid = false;
-    });
-  }
+  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final config = ref.watch(appConfigProvider);
-    final error = _error;
-    // Phone sign-in needs an SMS provider; a country without one signs people
-    // in by email and Google only (OD-31).
-    final phoneOffered =
-        ref.watch(bootstrapProvider).value?.countryPack.offersSignIn('phone') ??
-        true;
-    if (!phoneOffered && _method == _AuthMethod.phone) {
-      _method = _AuthMethod.email;
-    }
-    final dial =
-        countryDialCodes[ref
-                .watch(bootstrapProvider)
-                .value
-                ?.countryPack
-                .countryCode ??
-            ref.watch(selectedCountryProvider) ??
-            fallbackCountryCode];
+    final muted = theme.textTheme.bodyLarge?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
-    return Scaffold(
-      body: SAuroraBackground(
-        intensity: 0.7,
-        child: SafeArea(
-          child: AutofillGroup(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: SSpacing.gutter,
-                vertical: SSpacing.xl,
-              ),
-              children: <Widget>[
-                const SizedBox(height: SSpacing.lg),
-                const Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SBrandMark(size: 96),
+    final (String title, String subtitle) = switch (_step) {
+      AuthStep.signIn => (l10n.authTitle, l10n.authPasswordSubtitle),
+      AuthStep.create => (l10n.authCreateTitle, l10n.authCreateSubtitle),
+      AuthStep.confirm => (
+        l10n.authConfirmTitle,
+        l10n.authConfirmSentNote(_email.text.trim()),
+      ),
+      AuthStep.resetRequest => (l10n.authResetTitle, l10n.authResetSubtitle),
+      AuthStep.resetVerify => (
+        l10n.authResetTitle,
+        l10n.authResetSentNote(_email.text.trim()),
+      ),
+    };
+
+    return PopScope(
+      canPop: _step == AuthStep.signIn,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) _go(AuthStep.signIn);
+      },
+      child: Scaffold(
+        body: SAuroraBackground(
+          intensity: 0.7,
+          child: SafeArea(
+            child: AutofillGroup(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SSpacing.gutter,
+                  vertical: SSpacing.xl,
                 ),
-                const SizedBox(height: SSpacing.xl),
-                Text(l10n.authTitle, style: theme.textTheme.displaySmall),
-                const SizedBox(height: SSpacing.sm),
-                Text(
-                  l10n.authSubtitle,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: SSpacing.xl),
-                if (phoneOffered)
-                  SegmentedButton<_AuthMethod>(
-                    segments: <ButtonSegment<_AuthMethod>>[
-                      ButtonSegment<_AuthMethod>(
-                        value: _AuthMethod.phone,
-                        label: Text(l10n.authMethodPhone),
-                        icon: const Icon(Icons.phone_outlined),
-                      ),
-                      ButtonSegment<_AuthMethod>(
-                        value: _AuthMethod.email,
-                        label: Text(l10n.authMethodEmail),
-                        icon: const Icon(Icons.mail_outline),
-                      ),
-                    ],
-                    selected: <_AuthMethod>{_method},
-                    onSelectionChanged: _busy
-                        ? null
-                        : (Set<_AuthMethod> selection) =>
-                              _selectMethod(selection.first),
-                  ),
-                const SizedBox(height: SSpacing.lg),
-                TextField(
-                  key: const ValueKey<String>('auth.identity'),
-                  controller: _method == _AuthMethod.phone
-                      ? _phoneController
-                      : _emailController,
-                  enabled: !_codeSent,
-                  keyboardType: _method == _AuthMethod.phone
-                      ? TextInputType.phone
-                      : TextInputType.emailAddress,
-                  autofillHints: <String>[
-                    if (_method == _AuthMethod.phone)
-                      AutofillHints.telephoneNumber
-                    else
-                      AutofillHints.email,
-                  ],
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) => setState(() {
-                    _error = null;
-                    _identityInvalid = false;
-                  }),
-                  onSubmitted: (_) => _busy ? null : _sendCode(),
-                  decoration: InputDecoration(
-                    labelText: _method == _AuthMethod.phone
-                        ? l10n.authPhoneLabel
-                        : l10n.authEmailLabel,
-                    prefixText: _method == _AuthMethod.phone && dial != null
-                        ? '+$dial '
-                        : null,
-                    errorText: _identityInvalid
-                        ? (_method == _AuthMethod.phone
-                              ? l10n.authPhoneInvalid
-                              : l10n.authEmailInvalid)
-                        : null,
-                    suffixIcon: _codeSent
-                        ? IconButton(
-                            tooltip: l10n.authChangeIdentity,
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: _busy ? null : _changeIdentity,
-                          )
-                        : null,
-                  ),
-                ),
-                if (_codeSent) ...<Widget>[
+                children: <Widget>[
                   const SizedBox(height: SSpacing.lg),
-                  TextField(
-                    key: const ValueKey<String>('auth.code'),
-                    controller: _codeController,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const <String>[AutofillHints.oneTimeCode],
-                    maxLength: 6,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      letterSpacing: 8,
-                    ),
-                    onChanged: (String value) {
-                      setState(() => _error = null);
-                      if (value.length == 6 && !_busy) unawaited(_verify());
-                    },
-                    decoration: InputDecoration(
-                      labelText: l10n.authOtpLabel,
-                      helperText: l10n.authCodeSentTo(_sentTo ?? ''),
-                      counterText: '',
-                    ),
+                  const Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: SBrandMark(size: 96),
                   ),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(
-                      onPressed: _busy || _cooldownLeft > 0 ? null : _sendCode,
+                  const SizedBox(height: SSpacing.xl),
+                  Text(title, style: theme.textTheme.displaySmall),
+                  const SizedBox(height: SSpacing.sm),
+                  Text(
+                    subtitle,
+                    key: const ValueKey<String>('auth.subtitle'),
+                    style: muted,
+                  ),
+                  const SizedBox(height: SSpacing.xl),
+                  ..._fields(l10n, theme),
+                  if (_error != null) ...<Widget>[
+                    const SizedBox(height: SSpacing.md),
+                    Semantics(
+                      liveRegion: true,
                       child: Text(
-                        _cooldownLeft > 0
-                            ? l10n.authResendIn(_cooldownLeft)
-                            : l10n.authResendCode,
+                        localizedError(l10n, _error!),
+                        key: const ValueKey<String>('auth.error'),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
                       ),
                     ),
-                  ),
-                  if (config.usesMockBackend)
+                  ],
+                  const SizedBox(height: SSpacing.xl),
+                  ..._actions(l10n, theme),
+                  if (config.usesMockBackend &&
+                      (_step == AuthStep.confirm ||
+                          _step == AuthStep.resetVerify)) ...<Widget>[
+                    const SizedBox(height: SSpacing.sm),
                     Text(
                       l10n.authDemoHint,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                ],
-                if (error != null) ...<Widget>[
-                  const SizedBox(height: SSpacing.md),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      localizedError(l10n, error),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: SSpacing.xl),
-                if (!_codeSent)
-                  SButton(
-                    key: const ValueKey<String>('auth.send'),
-                    label: l10n.authSendCode,
-                    loading: _busy,
-                    onPressed: _busy ? null : _sendCode,
-                  )
-                else
-                  SButton(
-                    key: const ValueKey<String>('auth.verify'),
-                    label: l10n.authVerify,
-                    loading: _busy,
-                    onPressed: _codeController.text.length == 6 && !_busy
-                        ? _verify
-                        : null,
-                  ),
-                if (!_codeSent) ...<Widget>[
-                  const SizedBox(height: SSpacing.xl),
-                  Row(
-                    children: <Widget>[
-                      const Expanded(child: Divider()),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: SSpacing.md,
-                        ),
-                        child: Text(
-                          l10n.authOrContinueWith,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      const Expanded(child: Divider()),
-                    ],
-                  ),
-                  const SizedBox(height: SSpacing.lg),
-                  SButton(
-                    key: const ValueKey<String>('auth.google'),
-                    label: l10n.authContinueWithGoogle,
-                    icon: Icons.g_mobiledata_rounded,
-                    variant: SButtonVariant.secondary,
-                    onPressed: _busy
-                        ? null
-                        : () => _social(SocialProvider.google),
-                  ),
-                  if (ref
-                      .watch(socialSignInProvider)
-                      .appleAvailable) ...<Widget>[
-                    const SizedBox(height: SSpacing.sm),
-                    SButton(
-                      key: const ValueKey<String>('auth.apple'),
-                      label: l10n.authContinueWithApple,
-                      icon: Icons.apple_rounded,
-                      variant: SButtonVariant.secondary,
-                      onPressed: _busy
-                          ? null
-                          : () => _social(SocialProvider.apple),
-                    ),
                   ],
+                  const SizedBox(height: SSpacing.xl),
+                  _LegalNotice(
+                    privacyUrl: config.privacyPolicyUrl,
+                    termsUrl: config.termsUrl,
+                  ),
                 ],
-                const SizedBox(height: SSpacing.xl),
-                _LegalNotice(
-                  privacyUrl: config.privacyPolicyUrl,
-                  termsUrl: config.termsUrl,
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _emailField(AppLocalizations l10n, {bool enabled = true}) => TextField(
+    key: const ValueKey<String>('auth.email'),
+    controller: _email,
+    enabled: enabled && !_busy,
+    keyboardType: TextInputType.emailAddress,
+    autofillHints: const <String>[AutofillHints.email],
+    textInputAction: TextInputAction.next,
+    onChanged: (_) => setState(() {
+      _error = null;
+      _emailInvalid = false;
+    }),
+    decoration: InputDecoration(
+      labelText: l10n.authEmailLabel,
+      prefixIcon: const Icon(Icons.mail_outline),
+      errorText: _emailInvalid ? l10n.authEmailInvalid : null,
+    ),
+  );
+
+  Widget _passwordField(
+    AppLocalizations l10n, {
+    required Key key,
+    required TextEditingController controller,
+    required String label,
+    required bool newPassword,
+    String? helper,
+    String? error,
+    VoidCallback? onSubmitted,
+  }) => TextField(
+    key: key,
+    controller: controller,
+    enabled: !_busy,
+    obscureText: _obscure,
+    enableSuggestions: false,
+    autocorrect: false,
+    autofillHints: <String>[
+      if (newPassword) AutofillHints.newPassword else AutofillHints.password,
+    ],
+    textInputAction: onSubmitted == null
+        ? TextInputAction.next
+        : TextInputAction.done,
+    onSubmitted: onSubmitted == null ? null : (_) => onSubmitted(),
+    onChanged: (_) => setState(() {
+      _error = null;
+      _passwordInvalid = false;
+      _mismatch = false;
+    }),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: helper,
+      helperMaxLines: 2,
+      errorText: error,
+      prefixIcon: const Icon(Icons.lock_outline),
+      suffixIcon: IconButton(
+        tooltip: _obscure ? l10n.authShowPassword : l10n.authHidePassword,
+        icon: Icon(
+          _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+        ),
+        onPressed: () => setState(() => _obscure = !_obscure),
+      ),
+    ),
+  );
+
+  Widget _codeField(AppLocalizations l10n, ThemeData theme) => TextField(
+    key: const ValueKey<String>('auth.code'),
+    controller: _code,
+    autofocus: true,
+    enabled: !_busy,
+    keyboardType: TextInputType.number,
+    textInputAction: TextInputAction.next,
+    autofillHints: const <String>[AutofillHints.oneTimeCode],
+    maxLength: 6,
+    inputFormatters: <TextInputFormatter>[
+      FilteringTextInputFormatter.digitsOnly,
+    ],
+    style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 8),
+    onChanged: (_) => setState(() => _error = null),
+    decoration: InputDecoration(labelText: l10n.authCodeLabel, counterText: ''),
+  );
+
+  List<Widget> _fields(AppLocalizations l10n, ThemeData theme) {
+    final passwordRuleError = _passwordInvalid ? l10n.errWeakPassword : null;
+    switch (_step) {
+      case AuthStep.signIn:
+        return <Widget>[
+          _emailField(l10n),
+          const SizedBox(height: SSpacing.md),
+          _passwordField(
+            l10n,
+            key: const ValueKey<String>('auth.password'),
+            controller: _password,
+            label: l10n.authPasswordLabel,
+            newPassword: false,
+            error: _passwordInvalid ? l10n.authPasswordRule : null,
+            onSubmitted: _busy ? null : _signIn,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              key: const ValueKey<String>('auth.forgot'),
+              onPressed: _busy ? null : () => _go(AuthStep.resetRequest),
+              child: Text(l10n.authForgotPassword),
+            ),
+          ),
+        ];
+      case AuthStep.create:
+        return <Widget>[
+          _emailField(l10n),
+          const SizedBox(height: SSpacing.md),
+          _passwordField(
+            l10n,
+            key: const ValueKey<String>('auth.password'),
+            controller: _password,
+            label: l10n.authPasswordLabel,
+            newPassword: true,
+            helper: l10n.authPasswordRule,
+            error: passwordRuleError,
+          ),
+          const SizedBox(height: SSpacing.md),
+          _passwordField(
+            l10n,
+            key: const ValueKey<String>('auth.passwordAgain'),
+            controller: _passwordAgain,
+            label: l10n.authPasswordConfirmLabel,
+            newPassword: true,
+            error: _mismatch ? l10n.authPasswordMismatch : null,
+            onSubmitted: _busy ? null : _create,
+          ),
+        ];
+      case AuthStep.confirm:
+        return <Widget>[_codeField(l10n, theme)];
+      case AuthStep.resetRequest:
+        return <Widget>[_emailField(l10n)];
+      case AuthStep.resetVerify:
+        return <Widget>[
+          _codeField(l10n, theme),
+          const SizedBox(height: SSpacing.md),
+          _passwordField(
+            l10n,
+            key: const ValueKey<String>('auth.newPassword'),
+            controller: _password,
+            label: l10n.authNewPasswordLabel,
+            newPassword: true,
+            helper: l10n.authPasswordRule,
+            error: passwordRuleError,
+            onSubmitted: _busy ? null : _savePassword,
+          ),
+        ];
+    }
+  }
+
+  Widget _resend(AppLocalizations l10n, Future<void> Function() resend) =>
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: TextButton(
+          key: const ValueKey<String>('auth.resend'),
+          onPressed: _busy || _cooldownLeft > 0 ? null : resend,
+          child: Text(
+            _cooldownLeft > 0
+                ? l10n.authResendIn(_cooldownLeft)
+                : l10n.authResendCode,
+          ),
+        ),
+      );
+
+  Widget _back(AppLocalizations l10n) => Center(
+    child: TextButton(
+      key: const ValueKey<String>('auth.back'),
+      onPressed: _busy ? null : () => _go(AuthStep.signIn),
+      child: Text(l10n.authBackToSignIn),
+    ),
+  );
+
+  List<Widget> _actions(AppLocalizations l10n, ThemeData theme) {
+    final small = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    switch (_step) {
+      case AuthStep.signIn:
+        return <Widget>[
+          SButton(
+            key: const ValueKey<String>('auth.signIn'),
+            label: l10n.authSignIn,
+            loading: _busy,
+            onPressed: _busy ? null : _signIn,
+          ),
+          const SizedBox(height: SSpacing.sm),
+          Center(
+            child: TextButton(
+              key: const ValueKey<String>('auth.toCreate'),
+              onPressed: _busy ? null : () => _go(AuthStep.create),
+              child: Text(l10n.authNoAccount),
+            ),
+          ),
+          const SizedBox(height: SSpacing.md),
+          Row(
+            children: <Widget>[
+              const Expanded(child: Divider()),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: SSpacing.md),
+                child: Text(l10n.authOrContinueWith, style: small),
+              ),
+              const Expanded(child: Divider()),
+            ],
+          ),
+          const SizedBox(height: SSpacing.lg),
+          SButton(
+            key: const ValueKey<String>('auth.google'),
+            label: l10n.authContinueWithGoogle,
+            icon: Icons.g_mobiledata_rounded,
+            variant: SButtonVariant.secondary,
+            onPressed: _busy ? null : () => _social(SocialProvider.google),
+          ),
+          if (ref.watch(socialSignInProvider).appleAvailable) ...<Widget>[
+            const SizedBox(height: SSpacing.sm),
+            SButton(
+              key: const ValueKey<String>('auth.apple'),
+              label: l10n.authContinueWithApple,
+              icon: Icons.apple_rounded,
+              variant: SButtonVariant.secondary,
+              onPressed: _busy ? null : () => _social(SocialProvider.apple),
+            ),
+          ],
+          const SizedBox(height: SSpacing.lg),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(
+                Icons.info_outline,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: SSpacing.xs),
+              Expanded(
+                child: Text(
+                  l10n.authPhoneEnded,
+                  key: const ValueKey<String>('auth.phoneEnded'),
+                  style: small,
+                ),
+              ),
+            ],
+          ),
+        ];
+      case AuthStep.create:
+        return <Widget>[
+          SButton(
+            key: const ValueKey<String>('auth.create'),
+            label: l10n.authCreateAccount,
+            loading: _busy,
+            onPressed: _busy ? null : _create,
+          ),
+          const SizedBox(height: SSpacing.sm),
+          Center(
+            child: TextButton(
+              key: const ValueKey<String>('auth.toSignIn'),
+              onPressed: _busy ? null : () => _go(AuthStep.signIn),
+              child: Text(l10n.authHaveAccount),
+            ),
+          ),
+        ];
+      case AuthStep.confirm:
+        return <Widget>[
+          SButton(
+            key: const ValueKey<String>('auth.confirm'),
+            label: l10n.authVerify,
+            loading: _busy,
+            onPressed: _code.text.length == 6 && !_busy ? _confirm : null,
+          ),
+          _resend(l10n, _resendConfirm),
+          _back(l10n),
+        ];
+      case AuthStep.resetRequest:
+        return <Widget>[
+          SButton(
+            key: const ValueKey<String>('auth.sendReset'),
+            label: l10n.authResetSendCode,
+            loading: _busy,
+            onPressed: _busy ? null : _sendReset,
+          ),
+          const SizedBox(height: SSpacing.sm),
+          _back(l10n),
+        ];
+      case AuthStep.resetVerify:
+        return <Widget>[
+          SButton(
+            key: const ValueKey<String>('auth.savePassword'),
+            label: l10n.authSavePassword,
+            loading: _busy,
+            onPressed: _code.text.length == 6 && !_busy ? _savePassword : null,
+          ),
+          _resend(l10n, _resendReset),
+          _back(l10n),
+        ];
+    }
   }
 }
 

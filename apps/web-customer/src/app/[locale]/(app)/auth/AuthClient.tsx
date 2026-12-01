@@ -1,19 +1,21 @@
 'use client';
 
-// Sign-in (W9.2). Phone or email OTP, or Google / Apple, via authRepository —
-// Supabase GoTrue when the gateway is configured, the mock persona otherwise
-// (demo hint is shown only in the mock case). No passwords. Google and Apple
-// leave the page and come back here signed in. A new account takes the
-// country the browser is in (owner, 2026-10-24: nobody picks one), once.
+// Sign in (2026-12-01): email and password, or Google / Apple, via
+// authRepository: Supabase GoTrue when the gateway is configured, the mock
+// persona otherwise (the demo hint shows only then). Phone sign in has ended.
+// Google and Apple leave the page and come back here signed in. A new account
+// takes the country the browser is in, once. Every message about an email is
+// worded so it never says whether the email has an account. Mirrors
+// apps/mobile/lib/features/auth/auth_page.dart.
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { resolveSignUpCountry } from '@/lib/deviceCountry';
-import { authRepository, bootstrapRepository, supabaseGateway } from '@/lib/repositories';
-import { offersSignIn } from '@/mocks/types';
+import { addressPromptSeen } from '@/lib/addressLookup';
+import { authRepository, supabaseGateway } from '@/lib/repositories';
+import { isAppError, ErrorCodes } from '@/mocks/errors';
 import type { AuthState, SocialProvider } from '@/mocks/types';
 import { errorText } from '../requests/_shared';
 
@@ -23,36 +25,35 @@ const inputClasses =
 const primaryButton =
   'w-full rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50';
 
-type Method = 'phone' | 'email';
-
 const secondaryButton =
   'flex w-full items-center justify-center gap-sm rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted';
 
-export function AuthClient({
-  locale,
-  dict,
-}: {
-  locale: Locale;
-  dict: Dictionary;
-}) {
+const linkButton = 'text-label-large text-brand-primary hover:underline disabled:opacity-50 dark:text-brand-secondary';
+
+type Step = 'signIn' | 'create' | 'confirm' | 'resetRequest' | 'resetVerify';
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** The rule the server enforces (supabase/config.toml), checked here only to say so sooner. */
+export function isStrongPassword(value: string): boolean {
+  return value.length >= 8 && /[A-Za-z]/.test(value) && /[0-9]/.test(value);
+}
+
+export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+  const t = dict.auth;
   const router = useRouter();
   const [auth, setAuth] = useState<AuthState>({ status: 'unknown' });
-  const [chosenMethod, setMethod] = useState<Method>('phone');
-  // Phone sign-in needs an SMS provider; a country without one signs people
-  // in by email and Google only (OD-31).
-  const bootstrap = useQuery({
-    queryKey: ['bootstrap'],
-    queryFn: () => bootstrapRepository.getBootstrap(),
-  });
-  const phoneOffered = offersSignIn(bootstrap.data?.countryPack, 'phone');
-  const method: Method = phoneOffered ? chosenMethod : 'email';
-  const [destination, setDestination] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
+  const [step, setStep] = useState<Step>('signIn');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [passwordAgain, setPasswordAgain] = useState('');
   const [code, setCode] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const country = useRef<Promise<string> | null>(null);
-  // Started on load and awaited on send, so a quick tap cannot beat it.
+  // Started on load and awaited on sign up, so a quick tap cannot beat it.
   const signUpCountry = () => (country.current ??= resolveSignUpCountry());
 
   useEffect(() => authRepository.authStateChanges(setAuth), []);
@@ -60,17 +61,26 @@ export function AuthClient({
     void signUpCountry();
   }, []);
 
-  async function sendCode() {
+  function go(next: Step) {
+    setStep(next);
+    setError(null);
+    setNotice(null);
+    setCode('');
+    if (next === 'signIn' || next === 'create') setPasswordAgain('');
+    if (next === 'resetVerify') setPassword('');
+  }
+
+  /** Signed in: the address step once per browser, then home. */
+  function onSignedIn() {
+    router.push(addressPromptSeen() ? `/${locale}` : `/${locale}/address`);
+    router.refresh();
+  }
+
+  async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
-      const signUp = { countryCode: await signUpCountry(), language: locale };
-      if (method === 'phone') {
-        await authRepository.requestPhoneOtp(destination.trim(), signUp);
-      } else {
-        await authRepository.requestEmailOtp(destination.trim(), signUp);
-      }
-      setCodeSent(true);
+      await action();
     } catch (e) {
       setError(errorText(dict, e));
     } finally {
@@ -78,22 +88,75 @@ export function AuthClient({
     }
   }
 
-  async function verify() {
-    setBusy(true);
-    setError(null);
-    try {
-      if (method === 'phone') {
-        await authRepository.verifyPhoneOtp(destination.trim(), code.trim());
-      } else {
-        await authRepository.verifyEmailOtp(destination.trim(), code.trim());
+  function validEmail(): string | null {
+    const value = email.trim();
+    if (EMAIL.test(value)) return value;
+    setError(t.emailInvalid);
+    return null;
+  }
+
+  async function signIn() {
+    const value = validEmail();
+    if (!value) return;
+    await run(async () => {
+      try {
+        await authRepository.signInWithPassword(value, password);
+        onSignedIn();
+      } catch (e) {
+        // The password was right and the email is not confirmed: send the
+        // code again and ask for it, rather than leave them stuck.
+        if (!isAppError(e, ErrorCodes.emailNotConfirmed)) throw e;
+        await authRepository.resendSignUpCode(value);
+        go('confirm');
       }
-      router.push(`/${locale}`);
-      router.refresh();
-    } catch (e) {
-      setError(errorText(dict, e));
-    } finally {
-      setBusy(false);
-    }
+    });
+  }
+
+  async function create() {
+    const value = validEmail();
+    if (!value) return;
+    if (!isStrongPassword(password)) return setError(dict.errors.ERR_WEAK_PASSWORD);
+    if (password !== passwordAgain) return setError(t.passwordMismatch);
+    await run(async () => {
+      await authRepository.signUpWithPassword(value, password, {
+        countryCode: await signUpCountry(),
+        language: locale,
+      });
+      go('confirm');
+    });
+  }
+
+  async function confirm() {
+    await run(async () => {
+      await authRepository.confirmSignUp(email.trim(), code.trim());
+      onSignedIn();
+    });
+  }
+
+  async function sendReset() {
+    const value = validEmail();
+    if (!value) return;
+    await run(async () => {
+      await authRepository.requestPasswordReset(value);
+      go('resetVerify');
+    });
+  }
+
+  async function savePassword() {
+    if (!isStrongPassword(password)) return setError(dict.errors.ERR_WEAK_PASSWORD);
+    await run(async () => {
+      await authRepository.verifyPasswordReset(email.trim(), code.trim());
+      await authRepository.updatePassword(password);
+      setNotice(t.passwordSaved);
+      onSignedIn();
+    });
+  }
+
+  async function resend() {
+    await run(async () => {
+      if (step === 'confirm') await authRepository.resendSignUpCode(email.trim());
+      else await authRepository.requestPasswordReset(email.trim());
+    });
   }
 
   async function social(provider: SocialProvider) {
@@ -106,10 +169,7 @@ export function AuthClient({
       });
       // With Supabase the browser is on its way to the provider; the mock
       // signs in on the spot.
-      if (!supabaseGateway) {
-        router.push(`/${locale}`);
-        router.refresh();
-      }
+      if (!supabaseGateway) onSignedIn();
     } catch (e) {
       setError(errorText(dict, e));
       setBusy(false);
@@ -119,143 +179,186 @@ export function AuthClient({
   if (auth.status === 'signed_in' && auth.user) {
     return (
       <div className="mx-auto mt-xxl w-full max-w-sm rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-        <h1 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-          {dict.auth.title}
-        </h1>
+        <h1 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.title}</h1>
         <p className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-          {dict.auth.signedInAs}{' '}
+          {t.signedInAs}{' '}
           <span className="font-semibold text-ink-primary dark:text-ink-dark-primary">
-            {auth.user.displayName || auth.user.phoneE164 || auth.user.email}
+            {auth.user.displayName || auth.user.email || auth.user.phoneE164}
           </span>
         </p>
-        <button
-          type="button"
-          className={`mt-lg ${primaryButton}`}
-          onClick={() => router.push(`/${locale}`)}
-        >
-          {dict.auth.continue}
+        {notice ? (
+          <p role="status" className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {notice}
+          </p>
+        ) : null}
+        <button type="button" className={`mt-lg ${primaryButton}`} onClick={onSignedIn}>
+          {t.continue}
         </button>
       </div>
     );
   }
 
+  const heading: Record<Step, [string, string]> = {
+    signIn: [t.title, t.subtitle],
+    create: [t.createTitle, t.createSubtitle],
+    confirm: [t.confirmTitle, t.confirmSent.replace('{email}', email.trim())],
+    resetRequest: [t.resetTitle, t.resetSubtitle],
+    resetVerify: [t.resetTitle, t.resetSent.replace('{email}', email.trim())],
+  };
+  const [title, subtitle] = heading[step];
+
+  const emailField = (
+    <label className="flex flex-col gap-xs">
+      <span className="text-label-large text-ink-primary dark:text-ink-dark-primary">{t.emailLabel}</span>
+      <input
+        className={inputClasses}
+        type="email"
+        data-testid="auth-email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        placeholder={t.emailHint}
+        autoComplete="email"
+        required
+        disabled={busy}
+      />
+    </label>
+  );
+
+  const passwordField = (testId: string, label: string, value: string, set: (v: string) => void, isNew: boolean) => (
+    <label className="flex flex-col gap-xs">
+      <span className="text-label-large text-ink-primary dark:text-ink-dark-primary">{label}</span>
+      <input
+        className={inputClasses}
+        type={showPassword ? 'text' : 'password'}
+        data-testid={testId}
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        autoComplete={isNew ? 'new-password' : 'current-password'}
+        required
+        disabled={busy}
+      />
+    </label>
+  );
+
+  const codeField = (
+    <label className="flex flex-col gap-xs">
+      <span className="text-label-large text-ink-primary dark:text-ink-dark-primary">{t.codeLabel}</span>
+      <input
+        className={`${inputClasses} tracking-widest`}
+        type="text"
+        inputMode="numeric"
+        data-testid="auth-code"
+        maxLength={6}
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+        autoComplete="one-time-code"
+        required
+        disabled={busy}
+      />
+    </label>
+  );
+
+  const showToggle = (
+    <button type="button" className={`self-end ${linkButton}`} onClick={() => setShowPassword((v) => !v)}>
+      {showPassword ? t.hidePassword : t.showPassword}
+    </button>
+  );
+
+  const submit: Record<Step, [() => Promise<void>, string, string]> = {
+    signIn: [signIn, t.signIn, t.signingIn],
+    create: [create, t.createAccount, t.signingIn],
+    confirm: [confirm, t.verify, t.verifying],
+    resetRequest: [sendReset, t.resetSend, t.verifying],
+    resetVerify: [savePassword, t.savePassword, t.verifying],
+  };
+  const [onSubmit, label, busyLabel] = submit[step];
+
   return (
     <div className="mx-auto mt-xxl w-full max-w-sm rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-      <h1 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-        {dict.auth.title}
-      </h1>
-      <p className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-        {dict.auth.subtitle}
+      <h1 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{title}</h1>
+      <p data-testid="auth-subtitle" className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+        {subtitle}
       </p>
-
-      {!codeSent && phoneOffered && (
-        <div className="mt-md flex rounded-md border border-outline p-xs dark:border-outline-dark">
-          {(['phone', 'email'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMethod(m)}
-              className={`flex-1 rounded-sm px-md py-xs text-label-large ${
-                method === m
-                  ? 'bg-brand-primary text-brand-on-primary'
-                  : 'text-ink-secondary hover:text-ink-primary dark:text-ink-dark-secondary dark:hover:text-ink-dark-primary'
-              }`}
-            >
-              {m === 'phone' ? dict.auth.phoneTab : dict.auth.emailTab}
-            </button>
-          ))}
-        </div>
-      )}
 
       <form
         className="mt-lg flex flex-col gap-md"
         onSubmit={(e) => {
           e.preventDefault();
-          if (busy) return;
-          void (codeSent ? verify() : sendCode());
+          if (!busy) void onSubmit();
         }}
       >
-        {!codeSent ? (
-          <label className="flex flex-col gap-xs">
-            <span className="text-label-large text-ink-primary dark:text-ink-dark-primary">
-              {method === 'phone' ? dict.auth.phoneLabel : dict.auth.emailLabel}
-            </span>
-            <input
-              className={inputClasses}
-              type={method === 'phone' ? 'tel' : 'email'}
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              placeholder={
-                method === 'phone' ? dict.auth.phoneHint : dict.auth.emailHint
-              }
-              autoComplete={method === 'phone' ? 'tel' : 'email'}
-              required
-              disabled={busy}
-            />
-          </label>
-        ) : (
+        {step === 'signIn' ? (
           <>
-            <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.auth.codeSentTo}{' '}
-              <span className="font-semibold text-ink-primary dark:text-ink-dark-primary">
-                {destination}
-              </span>
-            </p>
-            <label className="flex flex-col gap-xs">
-              <span className="text-label-large text-ink-primary dark:text-ink-dark-primary">
-                {dict.auth.codeLabel}
-              </span>
-              <input
-                className={`${inputClasses} tracking-widest`}
-                type="text"
-                inputMode="numeric"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                autoComplete="one-time-code"
-                required
-                disabled={busy}
-              />
-            </label>
+            {emailField}
+            {passwordField('auth-password', t.passwordLabel, password, setPassword, false)}
+            <div className="flex items-center justify-between">
+              {showToggle}
+              <button type="button" data-testid="auth-forgot" className={linkButton} onClick={() => go('resetRequest')}>
+                {t.forgotPassword}
+              </button>
+            </div>
           </>
-        )}
+        ) : null}
+        {step === 'create' ? (
+          <>
+            {emailField}
+            {passwordField('auth-password', t.passwordLabel, password, setPassword, true)}
+            <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.passwordRule}</p>
+            {passwordField('auth-password-again', t.passwordAgainLabel, passwordAgain, setPasswordAgain, true)}
+            {showToggle}
+          </>
+        ) : null}
+        {step === 'confirm' ? codeField : null}
+        {step === 'resetRequest' ? emailField : null}
+        {step === 'resetVerify' ? (
+          <>
+            {codeField}
+            {passwordField('auth-new-password', t.newPasswordLabel, password, setPassword, true)}
+            <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.passwordRule}</p>
+            {showToggle}
+          </>
+        ) : null}
 
-        {error && (
-          <p role="alert" className="text-body-medium text-error dark:text-error-dark">
+        {error ? (
+          <p role="alert" data-testid="auth-error" className="text-body-medium text-error dark:text-error-dark">
             {error}
           </p>
-        )}
+        ) : null}
 
-        <button type="submit" className={primaryButton} disabled={busy}>
-          {codeSent
-            ? busy
-              ? dict.auth.verifying
-              : dict.auth.verify
-            : busy
-              ? dict.auth.sending
-              : dict.auth.sendCode}
+        <button
+          type="submit"
+          data-testid="auth-submit"
+          className={primaryButton}
+          disabled={busy || ((step === 'confirm' || step === 'resetVerify') && code.length !== 6)}
+        >
+          {busy ? busyLabel : label}
         </button>
 
-        {codeSent && (
-          <button
-            type="button"
-            className="text-label-large text-brand-primary hover:underline"
-            onClick={() => {
-              setCodeSent(false);
-              setCode('');
-              setError(null);
-            }}
-            disabled={busy}
-          >
-            {dict.auth.changeDestination}
+        {step === 'confirm' || step === 'resetVerify' ? (
+          <button type="button" className={linkButton} onClick={() => void resend()} disabled={busy}>
+            {t.resend}
+          </button>
+        ) : null}
+        {step === 'signIn' ? (
+          <button type="button" data-testid="auth-to-create" className={linkButton} onClick={() => go('create')}>
+            {t.noAccount}
+          </button>
+        ) : step === 'create' ? (
+          <button type="button" className={linkButton} onClick={() => go('signIn')}>
+            {t.haveAccount}
+          </button>
+        ) : (
+          <button type="button" data-testid="auth-back" className={linkButton} onClick={() => go('signIn')}>
+            {t.backToSignIn}
           </button>
         )}
       </form>
 
-      {!codeSent && (
+      {step === 'signIn' ? (
         <div className="mt-lg flex flex-col gap-sm">
           <div className="flex items-center gap-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">
             <span className="h-px flex-1 bg-outline dark:bg-outline-dark" />
-            {dict.auth.orContinueWith}
+            {t.orContinueWith}
             <span className="h-px flex-1 bg-outline dark:bg-outline-dark" />
           </div>
           <button
@@ -266,7 +369,7 @@ export function AuthClient({
             data-testid="auth-google"
           >
             <span aria-hidden className="font-display font-bold">G</span>
-            {dict.auth.continueWithGoogle}
+            {t.continueWithGoogle}
           </button>
           <button
             type="button"
@@ -276,16 +379,17 @@ export function AuthClient({
             data-testid="auth-apple"
           >
             <span aria-hidden></span>
-            {dict.auth.continueWithApple}
+            {t.continueWithApple}
           </button>
+          <p data-testid="auth-phone-ended" className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+            {t.phoneEnded}
+          </p>
         </div>
-      )}
+      ) : null}
 
-      {!supabaseGateway && (
-        <p className="mt-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {dict.auth.demoHint}
-        </p>
-      )}
+      {!supabaseGateway ? (
+        <p className="mt-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.demoHint}</p>
+      ) : null}
     </div>
   );
 }

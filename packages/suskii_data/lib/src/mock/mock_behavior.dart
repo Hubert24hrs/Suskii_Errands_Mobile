@@ -15,6 +15,10 @@ class MockBehavior {
 
   Duration latency;
 
+  /// When false, reverse geocoding answers `ERR_FEATURE_UNAVAILABLE`, as the
+  /// `geocode` function does without its key.
+  bool geocodingAvailable = true;
+
   /// Mirrors `customer_verification_required` (remote config, default off):
   /// verification is for service providers only unless a country turns it on.
   bool customerVerificationRequired = false;

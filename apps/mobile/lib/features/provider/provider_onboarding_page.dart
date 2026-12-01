@@ -74,7 +74,7 @@ class _ProviderOnboardingPageState
             idempotencyKey: _saveKey!,
           );
       _saveKey = null;
-      if (mounted) context.go(AppRoutes.providerKyc);
+      if (mounted) context.go('${AppRoutes.providerKyc}?firstRun=1');
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {

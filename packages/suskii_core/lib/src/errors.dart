@@ -53,6 +53,12 @@ abstract final class ErrorCodes {
   // Verification
   static const String otpInvalid = 'ERR_OTP_INVALID';
   static const String otpRateLimited = 'ERR_OTP_RATE_LIMITED';
+
+  /// Email and password sign-in (2026-12-01). A wrong password and an email
+  /// with no account are the same answer, so a sign-in never says which.
+  static const String invalidCredentials = 'ERR_INVALID_CREDENTIALS';
+  static const String emailNotConfirmed = 'ERR_EMAIL_NOT_CONFIRMED';
+  static const String weakPassword = 'ERR_WEAK_PASSWORD';
   static const String verificationFailed = 'ERR_VERIFICATION_FAILED';
   static const String verificationRequired = 'ERR_VERIFICATION_REQUIRED';
   static const String countryNotSet = 'ERR_COUNTRY_NOT_SET';

@@ -20,7 +20,7 @@ test('a new account is asked how it will use Suskii Errands, once', async ({ bro
   await page.goto('/en');
   const gate = page.getByTestId('role-selection');
   await expect(gate).toBeVisible();
-  await expect(gate.getByText('How would you like to use Suskii Errands?')).toBeVisible();
+  await expect(gate.getByText('How will you use Suskii?')).toBeVisible();
   await page.getByTestId('role-provider').click();
   await page.getByTestId('role-continue').click();
   await expect(page).toHaveURL(/\/en\/provider\/onboarding$/);

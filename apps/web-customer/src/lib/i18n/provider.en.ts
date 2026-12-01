@@ -272,6 +272,12 @@ const providerEn = {
     },
   },
   kyc: {
+    firstRunIntro:
+      'Upload your ID document and the other checks so customers can trust you. You can do it now or later from your profile.',
+    skip: 'Skip for now',
+    reminderTitle: 'Finish your provider verification',
+    reminderBody: 'Add your documents to start getting jobs.',
+    reminderAction: 'Continue',
     title: 'Verification',
     intro: 'Complete each step. Our team reviews your documents before you can go online.',
     submit: 'Submit for review',

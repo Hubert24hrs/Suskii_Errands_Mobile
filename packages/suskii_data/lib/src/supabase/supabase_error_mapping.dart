@@ -67,6 +67,10 @@ AppError _mapAuth(AuthException e) {
   if (wire != null) return AppError(wire);
   return switch (e.code) {
     'otp_expired' || 'otp_disabled' => const AppError(ErrorCodes.otpInvalid),
+    'invalid_credentials' => const AppError(ErrorCodes.invalidCredentials),
+    'email_not_confirmed' => const AppError(ErrorCodes.emailNotConfirmed),
+    'weak_password' ||
+    'same_password' => const AppError(ErrorCodes.weakPassword),
     'over_sms_send_rate_limit' ||
     'over_email_send_rate_limit' ||
     'over_request_rate_limit' ||

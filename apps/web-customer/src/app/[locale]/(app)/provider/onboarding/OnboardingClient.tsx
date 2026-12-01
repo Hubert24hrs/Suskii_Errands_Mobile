@@ -71,7 +71,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
       key.current = undefined;
       setNotice({ text: t.saved, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'kyc'] });
-      router.push(`/${locale}/provider/verification`);
+      router.push(`/${locale}/provider/verification?firstRun=1`);
     } catch (error) {
       setNotice({ text: errorText(dict, error), tone: 'error' });
     } finally {

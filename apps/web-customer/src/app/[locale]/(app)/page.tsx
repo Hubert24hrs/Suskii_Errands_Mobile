@@ -1,5 +1,6 @@
 import { getDictionary, isLocale, type Locale } from '@/lib/i18n';
 import { DashboardCards } from '@/components/DashboardCards';
+import { ProviderVerifyReminder } from '@/components/ProviderVerifyReminder';
 import { HomeServicePicker } from './HomeServicePicker';
 import { ProviderModeCard } from './ProviderModeCard';
 
@@ -30,6 +31,7 @@ export default async function DashboardPage({ params }: Props) {
       <p className="mt-md text-body-large text-ink-secondary dark:text-ink-dark-secondary">
         {dict.dashboard.subtitle}
       </p>
+      <ProviderVerifyReminder locale={locale as Locale} dict={dict} />
       <HomeServicePicker locale={locale as Locale} dict={dict} />
       <div className="mt-xxl grid gap-xl sm:grid-cols-2">
         <DashboardCards

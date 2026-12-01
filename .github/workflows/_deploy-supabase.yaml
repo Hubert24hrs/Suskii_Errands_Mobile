@@ -157,6 +157,9 @@ jobs:
           vertex_sa_raw="$(optional_secret vertex-service-account)"
           # {"url", "api_key", "api_secret"}. Without it the call-token function answers 503.
           livekit_raw="$(optional_secret livekit-credentials)"
+          # Server-side Geocoding API key. Without it the geocode function answers 503 and the apps
+          # ask the customer to type their address.
+          geocoding_key="$(optional_secret google-geocoding-api-key)"
           livekit_url=""; livekit_key=""; livekit_secret=""
           if [ -n "$livekit_raw" ]; then
             livekit_url="$(printf '%s' "$livekit_raw" | jq -r .url)"
@@ -171,7 +174,7 @@ jobs:
           if [ -n "$fcm_sa_raw" ]; then fcm_sa="$(printf '%s' "$fcm_sa_raw" | jq -c .)"; fi
           vertex_sa=""
           if [ -n "$vertex_sa_raw" ]; then vertex_sa="$(printf '%s' "$vertex_sa_raw" | jq -c .)"; fi
-          for value in "$sentry_dsn" "$play_sa" "$fcm_sa" "$vertex_sa" "$livekit_secret"; do
+          for value in "$sentry_dsn" "$play_sa" "$fcm_sa" "$vertex_sa" "$livekit_secret" "$geocoding_key"; do
             if [ -n "$value" ]; then echo "::add-mask::$value"; fi
           done
           {
@@ -187,6 +190,7 @@ jobs:
               printf "LIVEKIT_URL='%s'\nLIVEKIT_API_KEY='%s'\nLIVEKIT_API_SECRET='%s'\n" \
                 "$livekit_url" "$livekit_key" "$livekit_secret"
             fi
+            if [ -n "$geocoding_key" ]; then printf "GOOGLE_GEOCODING_API_KEY='%s'\n" "$geocoding_key"; fi
             printf "IOS_APP_ID='%s'\n" "$IOS_APP_ID"
             printf "APP_ATTEST_ENVIRONMENT='%s'\n" "${APP_ATTEST_ENVIRONMENT:-production}"
             if [ -n "$APP_ATTEST_VALIDATION_CATEGORIES" ]; then

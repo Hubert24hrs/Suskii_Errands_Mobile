@@ -2,12 +2,19 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { apps } from './playwright.config';
 
+// Signing in goes on to the home address step once per browser (2026-12-01). Every journey but
+// the one that tests that step starts past it.
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => window.localStorage.setItem('suskii.addressPromptSeen', '1'));
+});
+
 const routes: Record<keyof typeof apps, string[]> = {
   customer: [
     '/',
     '/en',
     '/pcm',
     '/en/auth',
+    '/en/address',
     '/en/requests',
     '/en/requests/new',
     '/en/messages',
@@ -390,6 +397,72 @@ test.describe('customer: SOS, name and theme', () => {
     await page.getByTestId('deletion-keep').click();
     await expect(page.getByTestId('deletion-kept')).toHaveText('Your account is no longer scheduled for deletion.');
     await expect(page.getByTestId('deletion-pending')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+// 2026-12-01: email and password replace phone sign in; the role question and the home address
+// from the browser's position follow. On the mock backend, which takes any password of 8 or more
+// characters and any six digit code.
+test.describe('customer: email and password, role and address', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test.beforeEach(async ({ context }) => {
+    // After the file-wide script: this journey is the one that sees the address step.
+    await context.addInitScript(() => window.localStorage.removeItem('suskii.addressPromptSeen'));
+  });
+
+  test('no phone; a short password is refused; a reset sets a new one', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await expect(page.getByText('Phone number')).toHaveCount(0);
+    await expect(page.getByTestId('auth-phone-ended')).toBeVisible();
+    await expect(page.getByTestId('auth-google')).toBeVisible();
+    await page.getByTestId('auth-email').fill('ada@example.com');
+    await page.getByTestId('auth-password').fill('short');
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-error')).toHaveText(
+      'That email or password is not right. Try again or use Forgot password.',
+    );
+    await page.getByTestId('auth-forgot').click();
+    await page.getByTestId('auth-email').fill('ada@example.com');
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-subtitle')).toContainText('If ada@example.com has a Suskii account');
+    await page.getByTestId('auth-code').fill('123456');
+    await page.getByTestId('auth-new-password').fill('newpass2026');
+    await page.getByTestId('auth-submit').click();
+    await page.waitForURL(`${base}/en/address`);
+    expect(errors).toEqual([]);
+  });
+
+  test('the address comes from the browser, is confirmed, and prefills a request', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.4459, longitude: 3.475 });
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-email').fill('ada@example.com');
+    await page.getByTestId('auth-password').fill('errands2026');
+    await page.getByTestId('auth-submit').click();
+    await page.waitForURL(`${base}/en/address`);
+    await page.getByTestId('address-allow').click();
+    await expect(page.getByTestId('address-label')).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
+    await page.getByTestId('address-save').click();
+    await page.waitForURL(`${base}/en`);
+    await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/requests/new'));
+    await page.waitForURL('**/en/requests/new');
+    await expect(page.getByTestId('map-fallback')).toContainText('Pickup point set');
+    expect(errors).toEqual([]);
+  });
+
+  test('a refused location still lets the customer in, and says why', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en/address`);
+    await page.getByTestId('address-allow').click();
+    await expect(page.getByTestId('address-denied')).toBeVisible();
+    await page.getByTestId('address-skip').click();
+    await page.waitForURL(`${base}/en`);
     expect(errors).toEqual([]);
   });
 });

@@ -113,6 +113,94 @@ class SupabaseAuthRepository implements AuthRepository {
     return _fetchProfile();
   }
 
+  @override
+  Future<AppUser> signInWithPassword(String email, String password) async {
+    try {
+      await _gateway.auth.signInWithPassword(
+        email: email.trim(),
+        password: password,
+      );
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+    return _fetchProfile();
+  }
+
+  /// GoTrue answers an email that already has an account exactly as it
+  /// answers a new one (with confirmations on), and sends nothing.
+  @override
+  Future<void> signUpWithPassword(
+    String email,
+    String password, {
+    String? countryCode,
+    String? language,
+  }) async {
+    try {
+      await _gateway.auth.signUp(
+        email: email.trim(),
+        password: password,
+        data: signUpMetadata(countryCode: countryCode, language: language),
+      );
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  @override
+  Future<AppUser> confirmSignUp(String email, String code) async {
+    try {
+      await _gateway.auth.verifyOTP(
+        type: OtpType.signup,
+        email: email.trim(),
+        token: code,
+      );
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+    return _fetchProfile();
+  }
+
+  @override
+  Future<void> resendSignUpCode(String email) async {
+    try {
+      await _gateway.auth.resend(type: OtpType.signup, email: email.trim());
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  @override
+  Future<void> requestPasswordReset(String email) async {
+    try {
+      await _gateway.auth.resetPasswordForEmail(email.trim());
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  @override
+  Future<AppUser> verifyPasswordReset(String email, String code) async {
+    try {
+      await _gateway.auth.verifyOTP(
+        type: OtpType.recovery,
+        email: email.trim(),
+        token: code,
+      );
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+    return _fetchProfile();
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    try {
+      await _gateway.auth.updateUser(UserAttributes(password: newPassword));
+    } on Object catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
   /// `signInWithIdToken` against GoTrue (the Google or Apple provider must
   /// be enabled with the app's client IDs, `supabase/deploy/
   /// write-remote-config.sh`). The token carries no sign-up metadata, so a

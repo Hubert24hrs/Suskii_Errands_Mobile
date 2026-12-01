@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -10,6 +11,7 @@ import '../../app/error_l10n.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 import 'provider_kyc_step_forms.dart';
 
 final _kycProfileProvider = StreamProvider<ProviderKycProfile>(
@@ -19,8 +21,15 @@ final _kycProfileProvider = StreamProvider<ProviderKycProfile>(
 /// Provider KYC checklist: every step with its server-owned status, per-step
 /// forms in modal sheets, and final submission for Verification Officer
 /// review. Step states flip live via [ProviderKycRepository.watchKycProfile].
+///
+/// Reached from provider onboarding with [firstRun] (the sign up path, owner
+/// brief 2026-12-01): the documents can wait, so the page says why they
+/// matter and offers "Skip for now", which goes home, where a reminder
+/// stays until they are sent.
 class ProviderKycPage extends ConsumerWidget {
-  const ProviderKycPage({super.key});
+  const ProviderKycPage({super.key, this.firstRun = false});
+
+  final bool firstRun;
 
   Future<void> _openStep(BuildContext context, KycStep step) async {
     await showModalBottomSheet<void>(
@@ -81,6 +90,14 @@ class ProviderKycPage extends ConsumerWidget {
           data: (ProviderKycProfile data) => ListView(
             padding: const EdgeInsets.all(SSpacing.lg),
             children: <Widget>[
+              if (firstRun) ...<Widget>[
+                Text(
+                  l10n.providerDocsIntro,
+                  key: const ValueKey<String>('kyc.firstRunIntro'),
+                  style: theme.textTheme.bodyLarge,
+                ),
+                const SizedBox(height: SSpacing.md),
+              ],
               Text(
                 l10n.kycChecklistIntro,
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -109,6 +126,17 @@ class ProviderKycPage extends ConsumerWidget {
                     ? null
                     : () => unawaited(_submitForReview(context, ref)),
               ),
+              if (firstRun) ...<Widget>[
+                const SizedBox(height: SSpacing.sm),
+                SButton(
+                  key: const ValueKey<String>('kyc.skip'),
+                  label: data.submittedForReviewAt != null
+                      ? l10n.actionContinue
+                      : l10n.providerSkipForNow,
+                  variant: SButtonVariant.ghost,
+                  onPressed: () => context.go(AppRoutes.customerHome),
+                ),
+              ],
             ],
           ),
         ),

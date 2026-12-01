@@ -26,7 +26,19 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 
 /// Every flow, by name.
 final Map<String, Flow> appFlows = <String, Flow>{
-  'phone OTP sign-in lands on home': _signIn,
+  'email and password sign in lands on home': _signIn,
+  'sign in has no phone, says why, and a wrong password names nobody':
+      _passwordSignInRules,
+  'create an account with a password and confirm the emailed code':
+      _createAccount,
+  'forgot password: a code, a new password, signed in': _resetPassword,
+  'role choice: customer goes to the address step, then home': _chooseCustomer,
+  'role choice: provider picks services, skips documents, is reminded':
+      _chooseProviderSkipDocs,
+  'address from GPS: allowed, confirmed, saved, and prefills a request':
+      _addressAllowed,
+  'address from GPS: refused, the app goes on and offers typing':
+      _addressDenied,
   'an App Link opens the screen it names': _appLink,
   'first run: welcome, onboarding, sign-in': _firstRun,
   'identity verification: consent, liveness, ID lookup': _verifyIdentity,
@@ -190,7 +202,7 @@ Future<void> _firstRun(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey<String>('onboarding.next')));
     await settle(tester);
   }
-  expect(find.byKey(const ValueKey<String>('auth.identity')), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('auth.email')), findsOneWidget);
   await signInThroughUi(tester);
   expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
   await app.dispose(tester);
@@ -429,6 +441,9 @@ class _FakeLocation implements DeviceLocation {
   @override
   Future<LocationReading> current() async =>
       const LocationReading.missing('location_denied');
+
+  @override
+  Future<bool> openSettings() async => false;
 
   @override
   Stream<LiveFix> watch({int distanceFilter = 20}) => Stream<LiveFix>.value(
@@ -1174,5 +1189,303 @@ Future<void> _meetDeleteProfile(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey<String>('meet.delete.confirm')));
   await settle(tester);
   expect(_path(app), AppRoutes.meetOnboarding);
+  await app.dispose(tester);
+}
+
+// ---------------------------------------------------------------------------
+// Sign in with email and password, the role choice and the address step
+// (2026-12-01)
+// ---------------------------------------------------------------------------
+
+Future<TestApp> _atSignIn(
+  WidgetTester tester, {
+  Map<String, Object> prefs = const <String, Object>{},
+  List<Override> overrides = const <Override>[],
+}) => TestApp.pump(
+  tester,
+  prefs: <String, Object>{'welcome_seen': true, ...prefs},
+  overrides: overrides,
+);
+
+Future<void> _type(WidgetTester tester, String key, String value) async {
+  await tester.enterText(find.byKey(ValueKey<String>(key)), value);
+  await settle(tester);
+}
+
+Future<void> _passwordSignInRules(WidgetTester tester) async {
+  final app = await _atSignIn(tester);
+  expect(find.text(l10n.authMethodPhone), findsNothing);
+  expect(find.text(l10n.authPhoneLabel), findsNothing);
+  expect(find.byKey(const ValueKey<String>('auth.google')), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('auth.forgot')), findsOneWidget);
+  expect(find.text(l10n.authPhoneEnded), findsOneWidget);
+
+  // An email that is not one: said before any round trip.
+  await _type(tester, 'auth.email', 'not-an-email');
+  await _type(tester, 'auth.password', 'errands2026');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.signIn')));
+  expect(find.text(l10n.authEmailInvalid), findsOneWidget);
+
+  // A wrong password: the same words whether or not the email has an
+  // account, so the screen never tells anybody which emails are registered.
+  await _type(tester, 'auth.email', 'someone@example.com');
+  await _type(tester, 'auth.password', 'short');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.signIn')));
+  expect(find.text(l10n.errInvalidCredentials), findsOneWidget);
+  expect(app.container.read(routerProvider).state.uri.path, AppRoutes.auth);
+  await app.dispose(tester);
+}
+
+Future<void> _createAccount(WidgetTester tester) async {
+  final app = await _atSignIn(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.toCreate')));
+  expect(find.text(l10n.authCreateTitle), findsOneWidget);
+  await _type(tester, 'auth.email', 'new.customer@example.com');
+
+  await _type(tester, 'auth.password', 'letters');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.create')));
+  expect(find.text(l10n.errWeakPassword), findsOneWidget);
+
+  await _type(tester, 'auth.password', 'errands2026');
+  await _type(tester, 'auth.passwordAgain', 'errands2025');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.create')));
+  expect(find.text(l10n.authPasswordMismatch), findsOneWidget);
+
+  await _type(tester, 'auth.passwordAgain', 'errands2026');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.create')));
+  expect(find.text(l10n.authConfirmTitle), findsOneWidget);
+  expect(
+    find.text(l10n.authConfirmSentNote('new.customer@example.com')),
+    findsOneWidget,
+  );
+  await _type(tester, 'auth.code', '123456');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.confirm')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+
+  // The password the account was made with is the one that signs in.
+  await _signOutThroughRepository(tester, app);
+  await _type(tester, 'auth.email', 'new.customer@example.com');
+  await _type(tester, 'auth.password', 'errands2025');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.signIn')));
+  expect(find.text(l10n.errInvalidCredentials), findsOneWidget);
+  await _type(tester, 'auth.password', 'errands2026');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.signIn')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  await app.dispose(tester);
+}
+
+Future<void> _signOutThroughRepository(WidgetTester tester, TestApp app) async {
+  await app.run(
+    tester,
+    () => app.container.read(authRepositoryProvider).signOut(),
+  );
+  await settle(tester);
+  expect(find.byKey(const ValueKey<String>('auth.email')), findsOneWidget);
+}
+
+Future<void> _resetPassword(WidgetTester tester) async {
+  final app = await _atSignIn(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.forgot')));
+  expect(find.text(l10n.authResetSubtitle), findsOneWidget);
+  await _type(tester, 'auth.email', 'ada@example.com');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.sendReset')));
+  // Worded for an email with or without an account.
+  expect(find.text(l10n.authResetSentNote('ada@example.com')), findsOneWidget);
+  await _type(tester, 'auth.code', '123456');
+  await _type(tester, 'auth.newPassword', 'weak');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.savePassword')));
+  expect(find.text(l10n.errWeakPassword), findsOneWidget);
+  await _type(tester, 'auth.newPassword', 'newpass2026');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.savePassword')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+
+  await _signOutThroughRepository(tester, app);
+  await _type(tester, 'auth.email', 'ada@example.com');
+  await _type(tester, 'auth.password', 'newpass2026');
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.signIn')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  await app.dispose(tester);
+}
+
+Future<void> _chooseCustomer(WidgetTester tester) async {
+  final app = await _atSignIn(
+    tester,
+    prefs: const <String, Object>{'address_prompt_seen': false},
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FakeLocation()),
+    ],
+  );
+  final me = app.behavior.currentUserId;
+  app.database.users[me] = app.database.users[me]!.copyWith(
+    roleSelected: false,
+  );
+  await signInThroughUi(tester);
+  expect(find.text(l10n.roleTitle), findsOneWidget);
+  await _tap(tester, find.byKey(const Key('role-customer')));
+  await _tap(tester, find.byKey(const Key('role-continue')));
+  // Straight to the address step, which never blocks the way home.
+  expect(find.text(l10n.addressTitle), findsOneWidget);
+  await _tap(tester, find.byKey(const ValueKey<String>('address.skip')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  expect(app.database.users[me]!.signupRole, UserMode.customer);
+  expect(
+    find.byKey(const ValueKey<String>('home.providerReminder')),
+    findsNothing,
+  );
+  // Asked once.
+  await _go(tester, app, AppRoutes.customerRequests);
+  await _go(tester, app, AppRoutes.customerHome);
+  expect(find.text(l10n.addressTitle), findsNothing);
+  await app.dispose(tester);
+}
+
+Future<void> _chooseProviderSkipDocs(WidgetTester tester) async {
+  final app = await _atSignIn(tester);
+  final me = app.behavior.currentUserId;
+  // A new account: no role chosen, no provider verification.
+  app.database.users[me] = app.database.users[me]!.copyWith(
+    roleSelected: false,
+    providerVerification: VerificationStatus.unverified,
+  );
+  await signInThroughUi(tester);
+  await _tap(tester, find.byKey(const Key('role-provider')));
+  await _tap(tester, find.byKey(const Key('role-continue')));
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.providerOnboarding,
+  );
+  // The services, from the searchable list of every service.
+  await _tap(tester, find.byKey(const Key('service-picker-field')));
+  await _tap(tester, find.byKey(const Key('service-option-errands_delivery')));
+  await _tap(tester, find.byKey(const Key('service-option-shopping')));
+  await _tap(tester, find.byKey(const Key('service-picker-done')));
+  expect(find.text(l10n.servicePickerSelectedCount(2)), findsOneWidget);
+  final state = find.byKey(const ValueKey<String>('onboarding.state'));
+  await _reveal(tester, state);
+  await tester.tap(state);
+  await settle(tester);
+  await tester.enterText(
+    find.descendant(of: state, matching: find.byType(TextField)),
+    'Lag',
+  );
+  await settle(tester);
+  await tester.tap(find.widgetWithText(MenuItemButton, 'Lagos').last);
+  await settle(tester);
+  await _tapText(tester, l10n.actionContinue);
+  await settle(tester, timeout: const Duration(seconds: 5));
+  // The documents, with a way past them.
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.providerKyc,
+  );
+  expect(
+    find.byKey(const ValueKey<String>('kyc.firstRunIntro')),
+    findsOneWidget,
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('kyc.skip')));
+  // In, as a customer for now, and reminded.
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  expect(
+    find.byKey(const ValueKey<String>('home.providerReminder')),
+    findsOneWidget,
+  );
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('home.providerReminder.open')),
+  );
+  // Back into the provider set up: onboarding or the documents, whichever
+  // the server says comes next.
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    anyOf(AppRoutes.providerOnboarding, AppRoutes.providerKyc),
+  );
+  await app.dispose(tester);
+}
+
+class _LekkiLocation extends _FakeLocation {
+  const _LekkiLocation();
+
+  @override
+  Future<LocationReading> current() async =>
+      const LocationReading.fix(GeoPoint(latitude: 6.4459, longitude: 3.4750));
+}
+
+Future<void> _addressAllowed(WidgetTester tester) async {
+  final app = await _atSignIn(
+    tester,
+    prefs: const <String, Object>{'address_prompt_seen': false},
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _LekkiLocation()),
+    ],
+  );
+  await signInThroughUi(tester);
+  expect(find.text(l10n.addressTitle), findsOneWidget);
+  await _tap(tester, find.byKey(const ValueKey<String>('address.allow')));
+  // Shown for confirmation, already filled in from Google's geocoder.
+  expect(find.text(l10n.addressConfirmTitle), findsOneWidget);
+  expect(find.text('12 Admiralty Way, Lekki Phase 1, Lagos'), findsOneWidget);
+  // The customer corrects it before saving.
+  await _type(
+    tester,
+    'address.label',
+    '12 Admiralty Way, Lekki Phase 1, Lagos, blue gate',
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('address.save')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  final saved = app.database.homePlaces[app.behavior.currentUserId]!;
+  expect(saved.label, '12 Admiralty Way, Lekki Phase 1, Lagos, blue gate');
+  expect(saved.point.latitude, 6.4459);
+
+  // The request form starts from it.
+  await tester.tap(find.byKey(const ValueKey<String>('home.newRequest')));
+  await settle(tester);
+  expect(
+    find.text('12 Admiralty Way, Lekki Phase 1, Lagos, blue gate'),
+    findsOneWidget,
+  );
+  expect(find.text(l10n.mapPickupSet), findsOneWidget);
+
+  // And the profile shows it, with the way back to change it.
+  await _go(tester, app, AppRoutes.customerProfile);
+  await _reveal(
+    tester,
+    find.byKey(const ValueKey<String>('profile.homeAddress')),
+  );
+  expect(
+    find.text('12 Admiralty Way, Lekki Phase 1, Lagos, blue gate'),
+    findsOneWidget,
+  );
+  await app.dispose(tester);
+}
+
+Future<void> _addressDenied(WidgetTester tester) async {
+  final app = await _atSignIn(
+    tester,
+    prefs: const <String, Object>{'address_prompt_seen': false},
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FakeLocation()),
+    ],
+  );
+  await signInThroughUi(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('address.allow')));
+  expect(find.byKey(const ValueKey<String>('address.denied')), findsOneWidget);
+  expect(find.text(l10n.addressOpenSettings), findsOneWidget);
+  // Typing is offered; without a point on the map there is nothing to save
+  // yet, and the app goes on regardless.
+  expect(find.byKey(const ValueKey<String>('address.label')), findsOneWidget);
+  await _tap(tester, find.byKey(const ValueKey<String>('address.skip')));
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  expect(app.database.homePlaces, isEmpty);
+
+  // "Use my location" on the request form says why it did not work, under
+  // the map too, instead of doing nothing.
+  await tester.tap(find.byKey(const ValueKey<String>('home.newRequest')));
+  await settle(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+  expect(
+    find.byKey(const ValueKey<String>('map.locationError')),
+    findsOneWidget,
+  );
+  expect(find.text(l10n.addressDenied), findsOneWidget);
   await app.dispose(tester);
 }

@@ -92,6 +92,9 @@ class TestApp {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'theme_mode': themeMode.name,
       'locale': ?locale?.languageCode,
+      // The home address step after sign in has its own tests; every other
+      // journey starts past it.
+      'address_prompt_seen': true,
       ...prefs,
     });
     final sharedPreferences = await SharedPreferences.getInstance();
@@ -168,18 +171,18 @@ Future<void> settle(
   }
 }
 
-/// Signs in through the real auth screen, as a person would.
+/// Signs in through the real auth screen, as a person would: email and
+/// password (phone sign in has ended in the app).
 Future<void> signInThroughUi(WidgetTester tester) async {
   await tester.enterText(
-    find.byKey(const ValueKey<String>('auth.identity')),
-    '08031234567',
+    find.byKey(const ValueKey<String>('auth.email')),
+    'ada@example.com',
   );
-  await tester.tap(find.byKey(const ValueKey<String>('auth.send')));
-  await settle(tester);
   await tester.enterText(
-    find.byKey(const ValueKey<String>('auth.code')),
-    '123456',
+    find.byKey(const ValueKey<String>('auth.password')),
+    'errands2026',
   );
+  await tester.tap(find.byKey(const ValueKey<String>('auth.signIn')));
   await settle(tester);
 }
 

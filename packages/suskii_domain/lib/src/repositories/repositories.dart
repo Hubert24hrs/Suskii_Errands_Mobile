@@ -110,6 +110,33 @@ abstract interface class AuthRepository {
   });
   Future<AppUser> verifyEmailOtp(String email, String code);
 
+  /// Email and password (2026-12-01; phone sign-in has ended in the app).
+  /// A wrong password and an email with no account are the same
+  /// [ErrorCodes.invalidCredentials], so a sign-in never says which.
+  Future<AppUser> signInWithPassword(String email, String password);
+
+  /// Creates an account and emails a six digit code to confirm it
+  /// ([confirmSignUp]). Completes normally for an email that already has an
+  /// account too (no account enumeration): no code is sent then, and the
+  /// screen points to sign-in and "Forgot password".
+  Future<void> signUpWithPassword(
+    String email,
+    String password, {
+    String? countryCode,
+    String? language,
+  });
+  Future<AppUser> confirmSignUp(String email, String code);
+  Future<void> resendSignUpCode(String email);
+
+  /// Emails a six digit code that lets the person choose a password, whether
+  /// or not the email has an account. It is also how an account made by
+  /// email code, before passwords, sets its first one.
+  Future<void> requestPasswordReset(String email);
+
+  /// Checks the reset code and signs in, so [updatePassword] can follow.
+  Future<AppUser> verifyPasswordReset(String email, String code);
+  Future<void> updatePassword(String newPassword);
+
   /// Exchanges an OpenID Connect ID token from Google or Apple for a session
   /// (the native SDK on the device obtains it). [rawNonce] is the unhashed
   /// nonce whose SHA-256 the provider embedded in the token (Apple).

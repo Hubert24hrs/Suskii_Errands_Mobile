@@ -36,6 +36,9 @@ class MockDatabase {
   /// Suskii Meet v5: profiles, swipes, matches, chats, statuses, safety.
   final MockMeetDatabase meet = MockMeetDatabase();
 
+  /// Home addresses by user id (`set_home_place`).
+  final Map<String, HomePlace> homePlaces = <String, HomePlace>{};
+
   /// Objects "uploaded" to the private buckets, by path.
   final Map<String, int> uploadedObjects = <String, int>{};
   late final Map<String, ProviderProfile> providers;

@@ -40,6 +40,13 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'otp_expired':
     case 'otp_disabled':
       return new AppError(ErrorCodes.otpInvalid);
+    case 'invalid_credentials':
+      return new AppError(ErrorCodes.invalidCredentials);
+    case 'email_not_confirmed':
+      return new AppError(ErrorCodes.emailNotConfirmed);
+    case 'weak_password':
+    case 'same_password':
+      return new AppError(ErrorCodes.weakPassword);
     case 'over_sms_send_rate_limit':
     case 'over_email_send_rate_limit':
     case 'over_request_rate_limit':

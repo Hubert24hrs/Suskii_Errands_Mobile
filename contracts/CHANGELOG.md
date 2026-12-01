@@ -6,6 +6,17 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: the home place and reverse geocoding (sign-in redesign, 2026-12-01). Additive.
+
+### Added
+- **`set_home_place(p_idempotency_key, p_label, p_lat, p_lng)`** and **`my_home_place()`**
+  (`20261201130000_home_place`): the customer's home address is a saved place marked
+  `is_home` (one per account, partial unique index). Setting it again moves the same row, so its
+  access note survives. `saved_places.is_home` is readable, not client-writable.
+- **Edge Function `/geocode`** (`edge-functions.openapi.yaml`): reverse geocoding through the
+  Google Geocoding API with a server-side key, for the app and the website. `503
+  ERR_FEATURE_UNAVAILABLE` until `GOOGLE_GEOCODING_API_KEY` is set; clients fall back to typing.
+
 **MINOR**: Meet v5 M1 (planned 2.7.0). Additive, and dark: nothing an app reads today changed shape,
 and 1.4.0 calls nothing here.
 

@@ -1,7 +1,7 @@
 // A new account takes the country the browser is in: nobody picks one any more (owner,
-// 2026-10-24). A browser in Nairobi signs up by email from the sign-in page, and the profile
-// the server creates is Kenyan. Before this, the site sent no sign-up country at all, so an
-// email sign-up had a profile with no country and could never post a request.
+// 2026-10-24). A browser in Nairobi creates an account with an email and a password (2026-12-01:
+// phone sign in has ended) and the profile the server creates is Kenyan. The account waits for
+// its emailed code; the profile exists from the sign up.
 
 import { expect, test } from '@playwright/test';
 
@@ -19,7 +19,7 @@ async function profileCountry(email: string): Promise<string | null | undefined>
   return (row.data as { country_code: string | null } | null)?.country_code;
 }
 
-test('an email sign-up from Nairobi lands in Kenya, with no country to pick', async ({ browser }) => {
+test('an email and password sign up from Nairobi lands in Kenya, with no country to pick', async ({ browser }) => {
   const email = `e2e-web-signup-${Date.now().toString(36)}@suskii.test`;
   const context = await browser.newContext({ timezoneId: 'Africa/Nairobi', locale: 'en-KE' });
   const page = await context.newPage();
@@ -28,10 +28,15 @@ test('an email sign-up from Nairobi lands in Kenya, with no country to pick', as
 
   await page.goto('/en/auth');
   await expect(page.getByRole('combobox')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Email', exact: true }).click();
-  await page.getByLabel('Email').fill(email);
-  await page.getByRole('button', { name: 'Send code' }).click();
-  await expect(page.getByText(email)).toBeVisible();
+  // No phone anywhere on the page.
+  await expect(page.getByRole('button', { name: 'Phone', exact: true })).toHaveCount(0);
+  await page.getByTestId('auth-to-create').click();
+  await page.getByTestId('auth-email').fill(email);
+  await page.getByTestId('auth-password').fill('errands2026');
+  await page.getByTestId('auth-password-again').fill('errands2026');
+  await page.getByTestId('auth-submit').click();
+  await expect(page.getByTestId('auth-subtitle')).toContainText(email);
+  await expect(page.getByTestId('auth-code')).toBeVisible();
 
   await expect.poll(() => profileCountry(email)).toBe('KE');
   expect(errors).toEqual([]);

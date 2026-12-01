@@ -12,6 +12,13 @@ export interface GeoPoint {
   longitude: number;
 }
 
+/** The customer's home address (`my_home_place`), the default pickup. */
+export interface HomePlace {
+  id: string;
+  label: string;
+  point: GeoPoint;
+}
+
 // ---------------------------------------------------------------------------
 // Enums (wire values)
 // ---------------------------------------------------------------------------

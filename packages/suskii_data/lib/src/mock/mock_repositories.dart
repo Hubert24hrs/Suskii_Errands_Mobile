@@ -207,6 +207,77 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
     return updated;
   }
 
+  /// Passwords set in this session, by email. An email without one signs
+  /// the demo user in with any password of 8 or more characters.
+  final Map<String, String> _passwords = <String, String>{};
+  String? _resetEmail;
+
+  static bool _strong(String password) =>
+      password.length >= 8 &&
+      RegExp('[A-Za-z]').hasMatch(password) &&
+      RegExp('[0-9]').hasMatch(password);
+
+  AppUser _signInAs(String email) {
+    final user = db.users[behavior.currentUserId]!;
+    final updated = user.copyWith(email: user.email ?? email);
+    db.users[user.id] = updated;
+    _state = AuthState(status: AuthStatus.signedIn, user: updated);
+    _controller.add(_state);
+    return updated;
+  }
+
+  @override
+  Future<AppUser> signInWithPassword(String email, String password) async {
+    await gate();
+    final key = email.trim().toLowerCase();
+    final known = _passwords[key];
+    if (password.length < 8 || (known != null && known != password)) {
+      throw const AppError(ErrorCodes.invalidCredentials);
+    }
+    return _signInAs(key);
+  }
+
+  @override
+  Future<void> signUpWithPassword(
+    String email,
+    String password, {
+    String? countryCode,
+    String? language,
+  }) async {
+    await gate();
+    if (!_strong(password)) throw const AppError(ErrorCodes.weakPassword);
+    _passwords.putIfAbsent(email.trim().toLowerCase(), () => password);
+  }
+
+  @override
+  Future<AppUser> confirmSignUp(String email, String code) async {
+    await gate();
+    if (code.length != 6) throw const AppError(ErrorCodes.otpInvalid);
+    return _signInAs(email.trim().toLowerCase());
+  }
+
+  @override
+  Future<void> resendSignUpCode(String email) => gate();
+
+  @override
+  Future<void> requestPasswordReset(String email) => gate();
+
+  @override
+  Future<AppUser> verifyPasswordReset(String email, String code) async {
+    await gate();
+    if (code.length != 6) throw const AppError(ErrorCodes.otpInvalid);
+    _resetEmail = email.trim().toLowerCase();
+    return _signInAs(_resetEmail!);
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    await gate();
+    if (!_strong(newPassword)) throw const AppError(ErrorCodes.weakPassword);
+    final email = _resetEmail ?? _state.user?.email;
+    if (email != null) _passwords[email.toLowerCase()] = newPassword;
+  }
+
   /// Any non-empty token signs the demo user in: the mock has no provider to
   /// verify it against. A profile without a country takes [countryCode].
   @override
@@ -3961,5 +4032,52 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
           joinedAt: entry.value,
         ),
     ];
+  }
+}
+
+/// The home address in memory, and a geocoder that names one Lagos street
+/// (or Kigali's centre) for any position.
+class MockPlacesRepository extends _MockRepo implements PlacesRepository {
+  MockPlacesRepository(super.db, super.behavior);
+
+  @override
+  Future<HomePlace?> getHomePlace() async {
+    await gate();
+    return db.homePlaces[behavior.currentUserId];
+  }
+
+  @override
+  Future<HomePlace> setHomePlace(
+    String label,
+    GeoPoint point, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    if (label.trim().length < 2) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    return idempotent('set_home_place', idempotencyKey, () async {
+      final place = HomePlace(
+        id:
+            db.homePlaces[behavior.currentUserId]?.id ??
+            'place-${behavior.currentUserId}',
+        label: label.trim(),
+        point: point,
+      );
+      db.homePlaces[behavior.currentUserId] = place;
+      return place;
+    }, argsHash: '${label.trim()}|${point.latitude}|${point.longitude}');
+  }
+
+  @override
+  Future<String?> reverseGeocode(GeoPoint point, {String? language}) async {
+    await gate();
+    if (!behavior.geocodingAvailable) {
+      throw const AppError(ErrorCodes.featureUnavailable);
+    }
+    // Rwanda sits south of the equator and east of 28°E; Nigeria north of it.
+    return point.latitude < 0
+        ? 'KN 3 Rd, Kigali'
+        : '12 Admiralty Way, Lekki Phase 1, Lagos';
   }
 }

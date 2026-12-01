@@ -43,6 +43,9 @@ export const ErrorCodes = {
   // Verification
   otpInvalid: 'ERR_OTP_INVALID',
   otpRateLimited: 'ERR_OTP_RATE_LIMITED',
+  invalidCredentials: 'ERR_INVALID_CREDENTIALS',
+  emailNotConfirmed: 'ERR_EMAIL_NOT_CONFIRMED',
+  weakPassword: 'ERR_WEAK_PASSWORD',
   verificationFailed: 'ERR_VERIFICATION_FAILED',
   verificationRequired: 'ERR_VERIFICATION_REQUIRED',
   countryNotSet: 'ERR_COUNTRY_NOT_SET',
