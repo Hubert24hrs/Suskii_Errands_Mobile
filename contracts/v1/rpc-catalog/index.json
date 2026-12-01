@@ -9382,7 +9382,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120300_meet_v5_safety.sql"
+      "defined_in": "20261202120000_meet_public_auto_approve.sql"
     },
     {
       "name": "meet_likes_summary",
@@ -11343,7 +11343,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261201130000_home_place.sql"
+      "defined_in": "20261202130000_home_place.sql"
     },
     {
       "name": "my_meetups",
@@ -14930,7 +14930,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261201130000_home_place.sql"
+      "defined_in": "20261202130000_home_place.sql"
     },
     {
       "name": "set_initial_country",

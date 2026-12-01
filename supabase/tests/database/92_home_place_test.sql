@@ -1,4 +1,4 @@
--- The home place (20261201130000): one per account, set only through `set_home_place`, read back as
+-- The home place (20261202130000): one per account, set only through `set_home_place`, read back as
 -- coordinates through `my_home_place`, and nobody else's business.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;

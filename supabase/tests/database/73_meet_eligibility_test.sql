@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(82);
+SELECT plan(85);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7311111-1111-4111-8111-737373737373', '2348000007301'),   -- A: adult, tester
@@ -114,8 +114,9 @@ SELECT pg_temp.act('b7311111-1111-4111-8111-737373737373');
 SET LOCAL ROLE authenticated;
 SELECT is(public.meet_get_state() - 'features' - 'restrictions' - 'suspension' - 'unread',
   '{"v5": true, "eligibility": "none", "profile": null,
-    "guidelines": {"required_version": 1, "accepted_version": null, "url": null}}'::jsonb,
-  'before checking in: eligibility none, guidelines v1 required, no profile');
+    "guidelines": {"required_version": 1, "accepted_version": null,
+                   "url": "https://suskiierrand.com/en/legal/meet-guidelines"}}'::jsonb,
+  'before checking in: eligibility none, guidelines v1 required at the published page, no profile');
 SELECT throws_ok($$SELECT public.meet_check_in('key-73-a-0000000001', NULL, 1)$$,
   '22023', 'ERR_INVALID_ARGUMENT', 'a missing date is refused');
 SELECT throws_ok(
@@ -149,6 +150,11 @@ SELECT is(
   (SELECT count(*)::int FROM public.consents
    WHERE user_id = 'b7311111-1111-4111-8111-737373737373' AND kind = 'meet_terms' AND granted),
   1, 'and a meet_terms consent recorded server-side');
+SELECT is(
+  (SELECT d.url FROM public.consents c JOIN public.legal_documents d ON d.id = c.legal_document_id
+   WHERE c.user_id = 'b7311111-1111-4111-8111-737373737373' AND c.kind = 'meet_terms'),
+  'https://suskiierrand.com/en/legal/meet-guidelines',
+  'linked to the published v1 guidelines page the person was shown (20261202120100)');
 
 SELECT pg_temp.act('b7311111-1111-4111-8111-737373737373');
 SET LOCAL ROLE authenticated;
@@ -364,6 +370,19 @@ UPDATE public.remote_config SET value = '18' WHERE key = 'meet.min_age' AND coun
 -- ---------------------------------------------------------------------------
 -- The guidelines version.
 -- ---------------------------------------------------------------------------
+-- 20261202120100 publishes v1 of the guidelines and the CSAE standards page for Nigeria and
+-- Rwanda at their live URLs (Meet v5 design §8.10, §8.11).
+SELECT results_eq(
+  $$SELECT country_code::text, type, version, locale, url FROM public.legal_documents
+    WHERE type IN ('meet_guidelines', 'child_safety') AND published_at <= now()
+    ORDER BY country_code, type$$,
+  $$VALUES ('NG', 'child_safety', 1, 'en', 'https://suskiierrand.com/en/legal/child-safety'),
+           ('NG', 'meet_guidelines', 1, 'en', 'https://suskiierrand.com/en/legal/meet-guidelines'),
+           ('RW', 'child_safety', 1, 'en', 'https://suskiierrand.com/en/legal/child-safety'),
+           ('RW', 'meet_guidelines', 1, 'en', 'https://suskiierrand.com/en/legal/meet-guidelines')$$,
+  'the Meet guidelines and child-safety pages are published for NG and RW, v1, at their live URLs');
+SELECT is((SELECT count(*)::int FROM public.legal_documents WHERE type IN ('meet_terms', 'meet_reward_rules')),
+  0, 'the M2 Cowrie terms and reward rules are not published before their pages exist');
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at)
 VALUES ('NG', 'meet_guidelines', 2, 'en', 'https://suskiierrand.com/en/legal/meet-guidelines',
         now() - interval '1 minute');
@@ -393,7 +412,7 @@ SELECT is(
   (SELECT array_agg(d.version ORDER BY c.id) FROM public.consents c
    LEFT JOIN public.legal_documents d ON d.id = c.legal_document_id
    WHERE c.user_id = 'b7311111-1111-4111-8111-737373737373' AND c.kind = 'meet_terms'),
-  ARRAY[NULL, 2]::integer[],
+  ARRAY[1, 2]::integer[],
   'a second meet_terms consent, linked to the v2 page; the replay recorded nothing');
 SELECT pg_temp.act('b7355555-5555-4555-8555-737373737373');
 SET LOCAL ROLE authenticated;

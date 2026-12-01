@@ -33,6 +33,31 @@ before that build goes to any track:**
 - Still **not shared**: LiveKit and Google's Vertex AI process on Suskii's behalf (service
   providers), and the privacy policy names both.
 
+**From app 1.5.0 (Suskii Meet v5, M1; 2026-12-01), change the form before that build goes to any
+track.** The exact console answers, with the Child Safety Standards, content rating and target
+audience changes that go with them, are in
+[play-console-meet-declarations.md](play-console-meet-declarations.md) §4. In short:
+
+- **Personal info → Other info** gains the date of birth, answered **Optional** because Meet
+  itself is optional (it is required only to enter Meet; the age is
+  computed on the server and no date is kept for anyone under 18) and the optional gender.
+- **Personal info → Sexual orientation: collected, optional**, app functionality only: the optional
+  "show me" preference, declared conservatively because it can imply orientation (OD-38). Read only
+  by the person's own functions; never in staff tools, analytics or anyone else's export.
+- **Photos** gain Meet profile and status photos and the optional verification selfie (deleted 30
+  days after the decision). Photos are approved by automatic checks only (owner decision,
+  2026-12-01, superseding OD-41): file type, size and dimensions, metadata stripped, exact copies
+  flagged. That changes no Data safety answer, and the privacy policy says it.
+- **Messages** gain Meet chat; **App activity → App interactions** (likes, winks, matches,
+  reactions, game answers) is newly collected; **Other user-generated content** gains bio, prompts
+  and statuses.
+- **Approximate location** gains the Meet area: one position is sent, reduced on the server to a
+  geohash cell about 5 km across and the nearest city, and the exact point is not stored. Others see
+  only a distance band and an area name.
+- **Deletion**: partial deletion becomes **yes** (delete just the Meet profile, in the app); the
+  delete-account page names Meet.
+- Still **nothing shared**: what another member sees is what the person chose to show.
+
 Unchanged: nothing is shared, nothing else is ephemeral, data is encrypted in transit, and deletion is
 at `https://suskiierrand.com/en/delete-account` (no partial deletion offered). The listing shows "No
 data shared with third parties" and links the privacy policy at `/en/legal/privacy`.
@@ -75,7 +100,7 @@ the user asked for it to be sent (which Play also excludes):
 | Personal info → Other info | Yes (government ID number, for identity verification) | Required for providers; for customers only when a limit requires it | Fraud prevention, security and compliance | `submit_id_lookup`, `kyc` schema |
 | Financial info → Purchase history | Yes (jobs, payments, refunds, tips) | Required | App functionality | `payments`, ledger |
 | Financial info → Other financial info | Yes (payout bank account, for providers) | Required for providers to be paid | App functionality | `payout_accounts` (encrypted) |
-| Location → Precise location | Yes: a customer's pickup point when they tap "use my location"; an online provider's position every 45 s while the app is open (matching, `heartbeat`); the provider's position when marking arrival and the live trail during an active job; Suskii Meet's distance sort (not stored) | Optional — the pickup can be set on the map by hand, a provider may refuse and confirm arrival manually | App functionality; Fraud prevention, security and compliance | `create_request`, `heartbeat`, `set_job_status`, `location_samples` |
+| Location → Precise location | Yes: a customer's pickup point when they tap "use my location"; an online provider's position every 45 s while the app is open (matching, `heartbeat`); the provider's position when marking arrival and the live trail during an active job; meet-ups' distance sort (not stored); from 1.5.0 the one position the Meet area is computed from (`meet_set_area`; reduced to a cell, the point is not stored) | Optional — the pickup can be set on the map by hand, a provider may refuse and confirm arrival manually | App functionality; Fraud prevention, security and compliance | `create_request`, `heartbeat`, `set_job_status`, `location_samples` |
 | Location → Approximate location | Yes (2026-10-24): the **country** a new account is created in, inferred on the device from the mobile network, the SIM, the time zone or the region setting, with no permission, and sent once at sign-up. `VERIFY-IN-RESEARCH` whether a country-level inference counts as approximate location in Play's definition; declaring it is the conservative answer, and costs nothing because precise location is declared anyway | Required (it decides which country's rules apply) | App functionality | `lib/app/device_country.dart`, `profiles.country_code` |
 | Messages → Other in-app messages | Yes (job chat; Ask Suskii, redacted) | Optional | App functionality | `messages`, `ai_messages` |
 | Audio → Voice or sound recordings | Yes, **processed ephemerally**: the audio of an in-app call, never stored | Optional | App functionality | `call-token`, LiveKit; `calls` holds metadata only |

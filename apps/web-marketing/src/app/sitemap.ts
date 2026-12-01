@@ -16,6 +16,8 @@ const staticRoutes = [
   '/contact',
   '/legal/privacy',
   '/legal/terms',
+  '/legal/meet-guidelines',
+  '/legal/child-safety',
   '/delete-account',
 ];
 

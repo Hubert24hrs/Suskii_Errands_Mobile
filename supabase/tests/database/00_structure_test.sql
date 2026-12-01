@@ -88,7 +88,7 @@ SELECT is(
        -- delete own, "access note via F only", and `reveal_access_note` for the provider).
        'public.add_saved_place', 'public.set_saved_place_access_note',
        'public.get_saved_place_access_note', 'public.remove_saved_place',
-       -- The home place (20261201130000).
+       -- The home place (20261202130000).
        'public.set_home_place', 'public.my_home_place',
        'public.set_request_access_note', 'public.reveal_access_note',
        'public.raise_sos', 'public.update_sos_incident',
