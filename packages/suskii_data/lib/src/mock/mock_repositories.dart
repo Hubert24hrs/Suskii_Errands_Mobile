@@ -2407,9 +2407,8 @@ class MockConciergeRepository extends _MockRepo implements ConciergeRepository {
 /// Voice concierge placeholder. Gemini Live / LiveKit plug in behind
 /// [VoiceConciergeAdapter] later. OD-17: per-language availability comes from
 /// [_voiceLanguages] — the same fixture the mock bootstrap serves as
-/// `AppBootstrap.voiceLanguages`. Unavailable languages (e.g. `pcm` until the
-/// Pidgin voice gate passes) throw ERR_UNSUPPORTED_LANGUAGE so the UI falls
-/// back to the text concierge.
+/// `AppBootstrap.voiceLanguages`. A language without voice throws
+/// ERR_UNSUPPORTED_LANGUAGE so the UI falls back to the text concierge.
 class MockVoiceConciergeAdapter extends _MockRepo
     implements VoiceConciergeAdapter {
   MockVoiceConciergeAdapter(

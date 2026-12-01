@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(146);
+SELECT plan(147);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7911111-1111-4111-8111-797979797979', '2348000007901'),   -- A: posts statuses
@@ -597,16 +597,19 @@ SELECT ok(EXISTS (SELECT 1 FROM realtime.messages rm
                     AND rm.payload - 'round_id' - 'id' = '{}'::jsonb),
   'the channel is told by round id and nothing else');
 
--- Two languages in one round.
-UPDATE public.profiles SET language = 'pcm' WHERE user_id = 'b7999999-9999-4999-8999-797979797979';
-CREATE TEMP TABLE pcm_prompt AS
+-- English only since 2026-12-01 (ADR-0032): nobody's profile can hold Pidgin, so the Pidgin rows
+-- are kept but never served, and Q reads the English question.
+CREATE TEMP TABLE en_prompt AS
 SELECT gp.prompt FROM public.meet_game_prompts gp JOIN public.meet_game_rounds r
-  ON r.prompt_key = gp.prompt_key AND gp.locale = 'pcm' WHERE r.id = pg_temp.id('round_1');
-GRANT SELECT ON pcm_prompt TO authenticated;
+  ON r.prompt_key = gp.prompt_key AND gp.locale = 'en' WHERE r.id = pg_temp.id('round_1');
+GRANT SELECT ON en_prompt TO authenticated;
+SELECT throws_ok($$UPDATE public.profiles SET language = 'pcm'
+                   WHERE user_id = 'b7999999-9999-4999-8999-797979797979'$$,
+  '22023', 'ERR_LANGUAGE_NOT_SUPPORTED', 'Pidgin is no longer a language a profile can hold');
 SELECT pg_temp.act(pg_temp.uid('q'));
 SET LOCAL ROLE authenticated;
-SELECT is(public.meet_get_round(pg_temp.id('round_1')) ->> 'prompt', (SELECT prompt FROM pcm_prompt),
-  'Q, who reads Pidgin, reads the same question in Pidgin');
+SELECT is(public.meet_get_round(pg_temp.id('round_1')) ->> 'prompt', (SELECT prompt FROM en_prompt),
+  'Q reads the question in English');
 RESET ROLE;
 
 -- Free text: screened, held text withheld, reports and decisions.

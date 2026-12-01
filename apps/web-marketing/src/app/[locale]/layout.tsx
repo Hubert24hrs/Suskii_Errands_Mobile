@@ -25,8 +25,7 @@ export async function generateMetadata({
     description: dict.meta.description,
     alternates: {
       canonical: `/${locale}`,
-      // 'pcm' (Nigerian Pidgin) is valid hreflang but not in Next's Locale union type.
-      languages: { en: '/en', pcm: '/pcm', 'x-default': '/en' } as Record<string, string>,
+      languages: { en: '/en', 'x-default': '/en' },
     },
   };
 }

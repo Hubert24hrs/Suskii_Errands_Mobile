@@ -34,7 +34,7 @@ function missingKey(dict: Dictionary, path: string): string {
   return typeof value === 'string' ? value : path;
 }
 
-/** en-NG formatting for both locales (pcm has no Intl locale data). */
+/** Dates in en-NG, the same format on every screen. */
 function formatDate(date: Date): string {
   return new Intl.DateTimeFormat('en-NG', { dateStyle: 'long' }).format(date);
 }
@@ -694,9 +694,6 @@ export function SettingsClient({ dict }: { dict: Dictionary }) {
         <TrustedContactsSection dict={dict} />
         <DataSection dict={dict} />
         <DeleteAccountSection dict={dict} />
-        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {dict.settings.languageNote}
-        </p>
       </div>
     </div>
   );

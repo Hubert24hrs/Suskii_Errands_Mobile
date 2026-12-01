@@ -24,7 +24,7 @@
       "id": "pcm-cleaning",
       "set": "golden",
       "turns": ["Abeg I wan make person come clean my house for Lekki tomorrow morning"],
-      "expect": { "category_in": ["cleaning_laundry"], "language": "pcm", "pickup_contains": "lekki" }
+      "expect": { "category_in": ["cleaning_laundry"], "language": "en", "pickup_contains": "lekki" }
     },
     {
       "id": "en-groceries-two-turns",

@@ -1,7 +1,7 @@
 /**
  * The published privacy policy (owner, 2026-10-25). The working copy, with the points counsel still
  * has to confirm, is the shared "Suskii Errands — Privacy Policy (draft)" doc; change the policy there
- * first and copy it here. English only: the pcm locale shows the same text.
+ * first and copy it here. English only, like the whole site.
  *
  * 1 December 2026: the Suskii Meet section (Meet v5 design §9 M1-PR13), published on the same
  * terms as the rest (OD-34: publish the draft now, counsel reviews afterwards). It describes Meet

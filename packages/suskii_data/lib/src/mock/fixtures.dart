@@ -7,13 +7,10 @@ import 'fixtures_meet.dart';
 import 'server_sim.dart';
 
 /// Per-language voice-concierge availability for the mock backend, mirroring
-/// `remote_config.voice_languages` (OD-17: Pidgin ships text-only until the
-/// voice gate passes). Served on `AppBootstrap.voiceLanguages` and injected
+/// `remote_config.voice_languages` (English only since 2026-12-01). Served
+/// on `AppBootstrap.voiceLanguages` and injected
 /// into `MockVoiceConciergeAdapter` so both read the same source.
-const Map<String, bool> kMockVoiceLanguages = <String, bool>{
-  'en': true,
-  'pcm': false,
-};
+const Map<String, bool> kMockVoiceLanguages = <String, bool>{'en': true};
 
 /// In-memory mock "database". Mutable, seeded with realistic fixtures covering
 /// the spec's required edge cases: expired offers, failed payment, disputed
@@ -445,7 +442,7 @@ class MockDatabase {
         displayName: 'Chidi Eze',
         phoneE164: '+2348098765432',
         countryCode: 'NG',
-        preferredLanguage: 'pcm',
+        preferredLanguage: 'en',
         activeMode: UserMode.customer,
         customerVerification: VerificationStatus.unverified,
         providerVerification: VerificationStatus.unverified,
@@ -791,7 +788,7 @@ class MockDatabase {
         countryCode: 'NG',
         status: CountryStatus.live,
         currencyCode: 'NGN',
-        supportedLanguages: <String>['en', 'pcm'],
+        supportedLanguages: <String>['en'],
         defaultLanguage: 'en',
         launchCities: <String>['Lagos', 'Abuja', 'Port Harcourt'],
         emergencyNumbers: <EmergencyNumber>[

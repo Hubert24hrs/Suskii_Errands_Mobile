@@ -6,6 +6,20 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: English only (`20261203120000_english_only`, ADR-0032, owner 2026-12-01). No
+function, table, column or enum changes; what changes is data a client reads.
+
+### Changed
+- **`countries.supported_languages`** no longer contains `pcm` anywhere (it was `['en', 'pcm']` for NG),
+  so `get_bootstrap`'s `supported_languages` is `['en']`. A profile, sign-up or `set_initial_country`
+  asking for `pcm` gets English; an UPDATE of `profiles.language` to `pcm` raises
+  `ERR_LANGUAGE_NOT_SUPPORTED`. Existing `pcm` profiles are moved to `en`.
+- **`remote_config.voice_languages`** is `{"en": true}` (the `pcm` key is removed).
+- **`/concierge`** answers in English and records `language: "en"` whatever the client or the model
+  says. `ai_conversations.language` and `ai_messages.language` still accept `pcm`, so an older build is
+  answered rather than refused.
+- **`/geocode`**: the `language` field's description no longer suggests `pcm`; behaviour unchanged.
+
 **MINOR**: Ask Suskii's cards (`20261202140000_ask_suskii_actions`, owner brief 2026-12-01).
 Additive: a client that sends nothing new gets exactly what it got before.
 

@@ -112,7 +112,6 @@ class ProfilePage extends ConsumerWidget {
     final mode = ref.watch(modeControllerProvider);
     final offline =
         ref.watch(connectivityProvider) == ConnectivityStatus.offline;
-    final locale = ref.watch(localeControllerProvider);
     final themeMode = ref.watch(themeModeControllerProvider);
     final config = ref.watch(appConfigProvider);
     final version = ref.watch(appVersionProvider);
@@ -331,30 +330,6 @@ class ProfilePage extends ConsumerWidget {
               onTap: () => context.push(AppRoutes.providerOrg),
             ),
           ],
-          const SizedBox(height: SSpacing.lg),
-
-          // Language
-          Text(l10n.profileLanguage, style: theme.textTheme.titleMedium),
-          const SizedBox(height: SSpacing.sm),
-          SegmentedButton<String>(
-            segments: <ButtonSegment<String>>[
-              ButtonSegment<String>(
-                value: 'en',
-                label: Text(l10n.languageEnglish),
-              ),
-              ButtonSegment<String>(
-                value: 'pcm',
-                label: Text(l10n.languagePidgin),
-              ),
-            ],
-            selected: <String>{
-              locale?.languageCode ??
-                  Localizations.localeOf(context).languageCode,
-            },
-            onSelectionChanged: (Set<String> selection) => ref
-                .read(localeControllerProvider.notifier)
-                .setLocale(Locale(selection.first)),
-          ),
           const SizedBox(height: SSpacing.lg),
 
           // Theme

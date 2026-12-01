@@ -1,7 +1,7 @@
 name: suskii_l10n
 description: >-
   Suskii Errands localizations — ARB files and generated AppLocalizations.
-  Launch languages: English (en) + Nigerian Pidgin (pcm).
+  English (en) only; Nigerian Pidgin (pcm) was removed on 2026-12-01.
 version: 0.1.0
 publish_to: none
 

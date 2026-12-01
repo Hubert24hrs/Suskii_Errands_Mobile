@@ -3,7 +3,7 @@ import providerEn from './provider.en';
 
 const en = {
   /** BCP-47-ish language code: picks a service's stored name (20261103120100). */
-  lang: 'en' as 'en' | 'pcm',
+  lang: 'en' as const,
   roleSelection: {
     title: 'How will you use Suskii?',
     subtitle: 'You can add the other one later from your profile.',
@@ -479,7 +479,6 @@ const en = {
     },
     voice: {
       label: 'Ask Suskii by voice',
-      pidginFallback: 'Voice is not available in Nigerian Pidgin yet. Text works fine.',
       comingSoon: 'Ask Suskii by voice is coming soon.',
     },
   },
@@ -741,7 +740,6 @@ const en = {
       'Deletion is scheduled 30 days out. Signing back in before then lets you keep the account.',
     deleteConfirmCta: 'Delete my account',
     deleteScheduledNote: 'Account deletion scheduled for:',
-    languageNote: 'Language also changes in the switcher at the top of every page.',
   },
   verify: {
     title: 'Verify your identity',

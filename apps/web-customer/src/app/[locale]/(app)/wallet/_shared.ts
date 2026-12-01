@@ -72,7 +72,7 @@ export function signedAmountMinor(txn: WalletTransaction): number {
   return CREDIT_KINDS.has(txn.kind) ? txn.amount.amountMinor : -txn.amount.amountMinor;
 }
 
-/** en-NG formatting for both locales (pcm has no Intl locale data). */
+/** Dates in en-NG, the same format on every screen. */
 export function formatDate(date: Date): string {
   return new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium' }).format(date);
 }

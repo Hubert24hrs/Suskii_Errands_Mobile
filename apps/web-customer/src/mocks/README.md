@@ -43,7 +43,7 @@ the same signatures. Wired so far: auth + user profile.
 
 - `user-ada` — verified customer, Lagos (NG, NGN), referral code `ADA-7K2`,
   wallet balance, 4 transactions, trusted contact `tc-1`.
-- `user-chidi` — unverified customer (NG, Pidgin) for the
+- `user-chidi` — unverified customer (NG) for the
   `ERR_VERIFICATION_REQUIRED` flows.
 - Requests: `req-1` negotiating with offers `offer-1a` (pending), `offer-1b`
   (countered, round 2), `offer-1c` (expired) · `req-2` in_progress (PIN 428135,
@@ -56,7 +56,7 @@ the same signatures. Wired so far: auth + user profile.
 - Support ticket `ticket-1` with an AI-triage reply; new tickets get an AI
   triage reply after `supportTriageDelayMs`.
 - Country packs NG (live) / KE / GH / ZA / UG (beta) / US (disabled →
-  `ERR_COUNTRY_NOT_SUPPORTED`). Voice languages: `{ en: true, pcm: false }`.
+  `ERR_COUNTRY_NOT_SUPPORTED`). Voice languages: `{ en: true }`.
 
 ## Semantic notes
 

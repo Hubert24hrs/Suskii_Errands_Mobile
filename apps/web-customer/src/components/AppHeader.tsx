@@ -8,7 +8,6 @@ import type { Locale } from '@/lib/i18n';
 import { authRepository } from '@/lib/repositories';
 import { ModeSwitchButton } from './ModeSwitch';
 import type { AuthState } from '@/mocks/types';
-import { LocaleSwitcher } from './LocaleSwitcher';
 import { useShowsMoneyLink } from './MoneyLinksFilter';
 import Image from 'next/image';
 
@@ -59,7 +58,6 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
           ))}
         </nav>
         <div className="flex items-center gap-sm sm:gap-md">
-          <LocaleSwitcher locale={locale} />
           {auth.status === 'signed_in' && auth.user ? (
             <>
               <ModeSwitchButton

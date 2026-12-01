@@ -44,7 +44,7 @@ export function statusTone(status: SupportTicketStatus): ChipTone {
   }
 }
 
-/** en-NG formatting for both locales (pcm has no Intl locale data). */
+/** Dates in en-NG, the same format on every screen. */
 export function formatDateTime(date: Date): string {
   return new Intl.DateTimeFormat('en-NG', {
     dateStyle: 'medium',

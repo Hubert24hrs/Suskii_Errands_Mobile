@@ -121,9 +121,6 @@
   "authContinueApple": "Continue with Apple",
 
   "profileTitle": "Profile",
-  "profileLanguage": "Language",
-  "languageEnglish": "English",
-  "languagePidgin": "Nigerian Pidgin",
   "profileTheme": "Theme",
   "profileThemeSystem": "System",
   "profileThemeLight": "Light",
@@ -193,7 +190,6 @@
   "welcomeTitle": "Welcome to Suskii",
   "welcomeBody": "One app for errands, deliveries and services, whether you are a customer or a provider.",
   "welcomeCountryLabel": "Choose your country",
-  "welcomeLanguageLabel": "Choose your language",
   "countryNg": "Nigeria",
   "countryKe": "Kenya",
   "countryGh": "Ghana",

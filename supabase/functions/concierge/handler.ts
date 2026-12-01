@@ -118,15 +118,16 @@ export function createConciergeHandler(deps: ConciergeDeps) {
       if (begin.limited === "in_progress") return errorResponse(409, "ERR_IDEMPOTENCY_IN_PROGRESS");
 
       const userBody = redact(text).text.slice(0, 2000);
-      const language = begin.language === "pcm" ? "pcm" : "en";
+      // English only (ADR-0032): a conversation an older build began in Pidgin is answered in English.
+      const language = "en";
       let outcome: Outcome;
       if (looksLikeDistress(text)) {
-        outcome = fixed(sosReply(language), language, "show_sos_card", ["distress"], "rules");
+        outcome = fixed(sosReply(), language, "show_sos_card", ["distress"], "rules");
       } else if (!begin.enabled || !validRoutes(begin.routes).length) {
-        outcome = fixed(unavailableReply(language), language, "handoff_to_form", [], "unavailable");
+        outcome = fixed(unavailableReply(), language, "handoff_to_form", [], "unavailable");
       } else if (begin.limited) {
         outcome = fixed(
-          limitReply(language, begin.limited),
+          limitReply(begin.limited),
           language,
           "handoff_to_form",
           [],
@@ -317,7 +318,7 @@ async function converse(
       if (round > 0 && (usage.input >= limits.max_input_tokens_per_turn || outputLeft < 50)) {
         deps.log("warn", "concierge.token_budget", { tokens_in: usage.input, tokens_out: usage.output });
         return {
-          ...fixed(unavailableReply(language), language, "handoff_to_form", [], "token_budget"),
+          ...fixed(unavailableReply(), language, "handoff_to_form", [], "token_budget"),
           usage,
           toolCalls,
           model,
@@ -407,13 +408,13 @@ async function converse(
       }
       let reply = f.reply;
       for (const a of f.unknownAmounts) reply = reply.replace(a, "");
-      reply = reply.replace(/\s{2,}/g, " ").trim() || unavailableReply(v.turn.language);
+      reply = reply.replace(/\s{2,}/g, " ").trim() || unavailableReply();
 
       const flags = v.turn.safetyFlags;
       const action: Action = flags.includes("distress") ? "show_sos_card" : v.turn.proposedAction;
       return {
         reply,
-        language: v.turn.language,
+        language: "en",
         action,
         flags,
         slotUpdates: v.turn.slotUpdates,
@@ -429,13 +430,13 @@ async function converse(
     if (!(err instanceof LlmUnavailable)) throw err;
     deps.log("warn", "concierge.llm_unavailable", { attempts: err.attempts });
     return {
-      ...fixed(unavailableReply(language), language, "handoff_to_form", [], "llm_unavailable"),
+      ...fixed(unavailableReply(), language, "handoff_to_form", [], "llm_unavailable"),
       usage,
       toolCalls,
     };
   }
   return {
-    ...fixed(unavailableReply(language), language, "handoff_to_form", [], "schema_rejected"),
+    ...fixed(unavailableReply(), language, "handoff_to_form", [], "schema_rejected"),
     usage,
     toolCalls,
     model,

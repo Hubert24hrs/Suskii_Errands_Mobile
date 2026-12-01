@@ -58,8 +58,7 @@ abstract class AppBootstrap with _$AppBootstrap {
 
     /// Per-language voice-concierge availability, mirroring the backend's
     /// `remote_config.voice_languages`. Absent/false means voice is not
-    /// offered for that language (OD-17: Pidgin may ship text-only if the
-    /// voice gate fails).
+    /// offered for that language.
     required Map<String, bool> voiceLanguages,
     required String minSupportedAppVersion,
     required int unreadNotifications,

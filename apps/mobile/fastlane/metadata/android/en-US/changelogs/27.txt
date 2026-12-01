@@ -2,3 +2,4 @@ What's new
 - Suskii Meet (adults only, for testers first): see people near you as photo cards, swipe right to like and left to pass, match and chat privately. For testers, meet-ups appear in Meet as Events
 - Report and block are two taps away wherever someone appears in the new Meet
 - Ask Suskii can post your request for you or take you to the right page, and Use my location fills in your pickup address
+- Suskii is in English only for now

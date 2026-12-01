@@ -311,7 +311,6 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
   const lastMessage = messages[messages.length - 1];
   const lastAssistantId = lastMessage?.role === 'assistant' ? lastMessage.id : undefined;
   const voiceAvailable = bootstrapQuery.data?.voiceLanguages[locale] === true;
-  const voiceKnown = bootstrapQuery.data !== undefined;
   const emergencyNumbers = bootstrapQuery.data?.countryPack.emergencyNumbers ?? [];
 
   return (
@@ -406,7 +405,7 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
           >
             {dict.concierge.send}
           </button>
-          {voiceKnown && voiceAvailable ? (
+          {voiceAvailable ? (
             // Voice route is not built yet — the entry point stays disabled
             // with a tooltip instead of linking to a 404.
             <button
@@ -420,11 +419,6 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
             </button>
           ) : null}
         </div>
-        {voiceKnown && !voiceAvailable ? (
-          <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-            {dict.concierge.voice.pidginFallback}
-          </p>
-        ) : null}
       </form>
     </div>
   );
@@ -432,7 +426,7 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
 
 function UsageLine({ dict, usage }: { dict: Dictionary; usage: AiUsage }) {
   const t = dict.conciergeUsage;
-  // en-NG for both locales, as settings does: pcm has no Intl locale data.
+  // Dates in en-NG, as settings does.
   const when = (at: Date) =>
     new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short' }).format(at);
   const exhausted = usage.remainingToday <= 0 && usage.credits <= 0;

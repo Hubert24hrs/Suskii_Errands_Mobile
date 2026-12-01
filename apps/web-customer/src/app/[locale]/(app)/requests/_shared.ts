@@ -78,7 +78,7 @@ export function urgencyLabel(dict: Dictionary, urgency: Urgency): string {
   return table[urgency] ?? urgency;
 }
 
-/** en-NG formatting for both locales (pcm has no Intl locale data). */
+/** Dates in en-NG, the same format on every screen. */
 export function formatDateTime(date: Date): string {
   return new Intl.DateTimeFormat('en-NG', {
     dateStyle: 'medium',
