@@ -10,6 +10,11 @@ import { errorResponse, json } from "../_shared/http.ts";
 
 export interface GeocodeDeps {
   apiKey: string | null;
+  /**
+   * Counts this call against the caller's hourly allowance (`consume_geocode_quota`): false when
+   * it is spent. Every call spends the project's paid Google quota and an account is free to make.
+   */
+  allow(): Promise<boolean>;
   fetch(url: string): Promise<Response>;
   log(level: "info" | "warn" | "error", event: string, fields?: Record<string, unknown>): void;
 }
@@ -69,6 +74,19 @@ export function createGeocodeHandler(deps: GeocodeDeps) {
     }
     const language = typeof body.language === "string" && LANGUAGE.test(body.language) ? body.language : "en";
     if (!deps.apiKey) return errorResponse(503, "ERR_FEATURE_UNAVAILABLE");
+    let allowed: boolean;
+    try {
+      allowed = await deps.allow();
+    } catch (err) {
+      // Closed, not open: an unmetered call is the cost this exists to stop, and the client
+      // already has a way on without it (typing the address).
+      deps.log("error", "geocode.quota_failed", { error: err instanceof Error ? err.name : "unknown" });
+      return errorResponse(503, "ERR_FEATURE_UNAVAILABLE");
+    }
+    if (!allowed) {
+      deps.log("warn", "geocode.rate_limited");
+      return errorResponse(429, "ERR_RATE_LIMITED");
+    }
 
     const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
     // Six decimals is about ten centimetres; more says nothing more about the address.

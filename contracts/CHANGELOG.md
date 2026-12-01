@@ -16,6 +16,9 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 - **Edge Function `/geocode`** (`edge-functions.openapi.yaml`): reverse geocoding through the
   Google Geocoding API with a server-side key, for the app and the website. `503
   ERR_FEATURE_UNAVAILABLE` until `GOOGLE_GEOCODING_API_KEY` is set; clients fall back to typing.
+- **`consume_geocode_quota(p_user_id)`** (`20261202130100_geocode_quota`, `service_role` only) and
+  **`ERR_RATE_LIMITED`** (429): `/geocode` allows each account `geocode.hourly_per_user` calls per
+  clock hour (default 30), because every call spends the paid Google quota and accounts are free.
 
 **MINOR**: Meet for everyone (ADR-0031, `20261202120000_meet_public_auto_approve`). No function
 signature, grant or return shape changes; behaviour does.

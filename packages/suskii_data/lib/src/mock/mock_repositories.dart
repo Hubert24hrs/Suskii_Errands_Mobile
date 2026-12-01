@@ -273,6 +273,10 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
   @override
   Future<void> updatePassword(String newPassword) async {
     await gate();
+    if (behavior.failNextPasswordUpdate) {
+      behavior.failNextPasswordUpdate = false;
+      throw const AppError(ErrorCodes.network);
+    }
     if (!_strong(newPassword)) throw const AppError(ErrorCodes.weakPassword);
     final email = _resetEmail ?? _state.user?.email;
     if (email != null) _passwords[email.toLowerCase()] = newPassword;

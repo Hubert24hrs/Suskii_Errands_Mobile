@@ -430,17 +430,24 @@ Future<void> _chatAndCall(WidgetTester tester) async {
 /// No one-shot fix (so arrival is manual), but a moving position while the
 /// job is live, as a phone with a poor GPS lock at the gate would give.
 class _FakeLocation implements DeviceLocation {
-  const _FakeLocation({this.askable = false});
+  const _FakeLocation({this.askable = false, this.lastKnownOnly = false});
 
   /// Whether the system prompt has yet to be shown.
   final bool askable;
+
+  /// No fresh fix, but a cached one for a caller that accepts it.
+  final bool lastKnownOnly;
 
   @override
   Future<bool> canAsk() async => askable;
 
   @override
-  Future<LocationReading> current() async =>
-      const LocationReading.missing('location_denied');
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
+      lastKnownOnly && allowLastKnown
+      ? const LocationReading.fix(GeoPoint(latitude: 6.40, longitude: 3.40))
+      : LocationReading.missing(
+          lastKnownOnly ? 'location_unavailable' : 'location_denied',
+        );
 
   @override
   Future<bool> openSettings() async => false;
@@ -458,7 +465,10 @@ Future<void> _providerArrival(WidgetTester tester) async {
   final app = await _signedInApp(
     tester,
     overrides: <Override>[
-      deviceLocationProvider.overrideWithValue(const _FakeLocation()),
+      // Only a cached position: the geofence must not be offered it.
+      deviceLocationProvider.overrideWithValue(
+        const _FakeLocation(lastKnownOnly: true),
+      ),
     ],
   );
   // Payment assigns a solo provider on the server (transition 11), so the
@@ -668,7 +678,7 @@ class _FixedLocation extends _FakeLocation {
   const _FixedLocation();
 
   @override
-  Future<LocationReading> current() async =>
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
       const LocationReading.fix(GeoPoint(latitude: 6.4550, longitude: 3.3940));
 }
 
@@ -1296,6 +1306,12 @@ Future<void> _resetPassword(WidgetTester tester) async {
   await _tap(tester, find.byKey(const ValueKey<String>('auth.savePassword')));
   expect(find.text(l10n.errWeakPassword), findsOneWidget);
   await _type(tester, 'auth.newPassword', 'newpass2026');
+  // The code signs in, then saving the password fails: the page stays, says
+  // so, and Save tries the password again without the spent code.
+  app.behavior.failNextPasswordUpdate = true;
+  await _tap(tester, find.byKey(const ValueKey<String>('auth.savePassword')));
+  expect(find.text(l10n.errNetwork), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('home.newRequest')), findsNothing);
   await _tap(tester, find.byKey(const ValueKey<String>('auth.savePassword')));
   expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
 
@@ -1406,7 +1422,7 @@ class _LekkiLocation extends _FakeLocation {
   const _LekkiLocation();
 
   @override
-  Future<LocationReading> current() async =>
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
       const LocationReading.fix(GeoPoint(latitude: 6.4459, longitude: 3.4750));
 }
 

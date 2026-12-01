@@ -50,6 +50,10 @@ class MockBehavior {
   /// decline) instead of HELD — demos the payment-failure path.
   bool failNextPayment = false;
 
+  /// When true, the next `updatePassword` fails after the reset code has
+  /// signed the person in: demos the new password not being saved.
+  bool failNextPasswordUpdate = false;
+
   /// Simulated ops-review delay before an open/in-review dispute resolves
   /// with a partial refund (M5 dispute-center demo).
   Duration disputeResolveDelay = const Duration(seconds: 5);

@@ -336,8 +336,9 @@ paths:
         bearer header, never a cookie). The most specific result that is not a bare plus code, without
         the country. `label` is null where Google has no address. Nothing is stored or logged but the
         outcome; the customer keeps the address with `set_home_place`. `503 ERR_FEATURE_UNAVAILABLE`
-        when no key is configured or Google refuses it, `502` when Google cannot be reached: either way
-        the client asks the customer to type the address.
+        when no key is configured or Google refuses it, `502` when Google cannot be reached, `429
+        ERR_RATE_LIMITED` past the account's hourly allowance (`geocode.hourly_per_user`, default 30):
+        in every case the client asks the customer to type the address.
       requestBody:
         required: true
         content:
@@ -361,6 +362,7 @@ paths:
                   label: { type: [string, 'null'], maxLength: 200 }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 

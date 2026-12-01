@@ -23,7 +23,7 @@ Future<AddressLookup> lookUpMyAddress(
   PlacesRepository places, {
   String? language,
 }) async {
-  final reading = await location.current();
+  final reading = await location.current(allowLastKnown: true);
   final point = reading.point;
   if (point == null) {
     return AddressLookup(missingReason: reading.missingReason);

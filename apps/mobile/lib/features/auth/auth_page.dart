@@ -13,6 +13,7 @@ import '../../app/device_country.dart';
 import '../../app/error_l10n.dart';
 import '../../app/external_links.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 import '../../app/social_sign_in.dart';
 
 /// Which part of signing in the page is showing.
@@ -76,8 +77,18 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   Timer? _cooldownTimer;
   int _cooldownLeft = 0;
 
+  /// The reset code was accepted (it signed the person in), so a retry only
+  /// saves the password: the code is spent.
+  bool _resetVerified = false;
+  late final BoolFlag _recovery = ref.read(passwordRecoveryProvider.notifier);
+
   @override
   void dispose() {
+    // Never leave the router held on this page once it is gone. Not now:
+    // a provider cannot change while the tree is being torn down.
+    if (_resetVerified) {
+      unawaited(Future<void>.microtask(() => _recovery.set(false)));
+    }
     _cooldownTimer?.cancel();
     _email.dispose();
     _password.dispose();
@@ -225,9 +236,9 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     _startCooldown();
   });
 
-  /// Checks the code, which signs in, then sets the password. The router
-  /// may leave this page as soon as the session exists, so both calls run on
-  /// the repository taken before the first one.
+  /// Checks the code, which signs in, then sets the password. The router is
+  /// held on this page ([passwordRecoveryProvider]) until the password is
+  /// saved, so a failure to save it shows here and Save tries again.
   Future<void> _savePassword() async {
     if (!isStrongPassword(_password.text)) {
       setState(() => _passwordInvalid = true);
@@ -236,11 +247,34 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     final l10n = AppLocalizations.of(context);
     await _run(() async {
       final auth = ref.read(authRepositoryProvider);
-      await auth.verifyPasswordReset(_email.text.trim(), _code.text);
+      if (!_resetVerified) {
+        _recovery.set(true);
+        try {
+          await auth.verifyPasswordReset(_email.text.trim(), _code.text);
+        } on Object {
+          _recovery.set(false);
+          rethrow;
+        }
+        _resetVerified = true;
+      }
       await auth.updatePassword(_password.text);
       unawaited(HapticFeedback.mediumImpact());
       if (mounted) showSToast(context, l10n.authPasswordSaved);
+      _resetVerified = false;
+      _recovery.set(false);
     });
+  }
+
+  /// Back to sign in. Once a reset code has signed the person in, that means
+  /// carrying on signed in without the new password, which is theirs to
+  /// choose: the router then leaves this page.
+  void _backToSignIn() {
+    if (_resetVerified) {
+      _resetVerified = false;
+      _recovery.set(false);
+      return;
+    }
+    _go(AuthStep.signIn);
   }
 
   /// Google or Apple: the device's SDK issues an ID token and the backend
@@ -525,7 +559,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   Widget _back(AppLocalizations l10n) => Center(
     child: TextButton(
       key: const ValueKey<String>('auth.back'),
-      onPressed: _busy ? null : () => _go(AuthStep.signIn),
+      onPressed: _busy ? null : _backToSignIn,
       child: Text(l10n.authBackToSignIn),
     ),
   );

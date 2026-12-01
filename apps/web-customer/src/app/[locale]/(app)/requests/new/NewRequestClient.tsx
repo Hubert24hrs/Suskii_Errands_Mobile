@@ -87,14 +87,16 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     });
   };
   // The saved home address is the default pickup (2026-12-01), applied once
-  // while nothing has been set by hand.
+  // while nothing has been set by hand: a typed address with the home's
+  // coordinates would send the request to the wrong place, because matching
+  // uses the point. Mirrors _applyHome in create_request_page.dart.
   const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
   useEffect(() => {
     const home = homeQuery.data;
-    if (!home) return;
-    setPickupPoint((current) => current ?? home.point);
+    if (!home || pickupPoint !== undefined || pickupLabel.trim() !== '') return;
+    setPickupPoint(home.point);
     fillPickupLabel(home.label);
-    // Only when the saved address arrives.
+    // Only when the saved address arrives, read against what the form holds then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeQuery.data]);
   const [landmark, setLandmark] = useState('');

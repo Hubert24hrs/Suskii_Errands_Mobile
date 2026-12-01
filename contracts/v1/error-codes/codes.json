@@ -174,6 +174,17 @@
       "client_action": "App bug."
     },
     {
+      "code": "ERR_RATE_LIMITED",
+      "status": "implemented",
+      "category": "request",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": 429,
+      "retryable": true,
+      "description": "An Edge Function's per-account allowance is spent for this window. Today only `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota).",
+      "client_action": "Carry on without it: for geocode, let the customer type the address."
+    },
+    {
       "code": "ERR_PROFILE_NOT_FOUND",
       "status": "implemented",
       "category": "account",

@@ -52,6 +52,12 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A reset code signs the person in before the new password is saved. While
+  // this is set the form stays up (not the signed in panel), so a failure to
+  // save shows here; `resetVerified` means the code is spent and Save only
+  // retries the password.
+  const [recovering, setRecovering] = useState(false);
+  const resetVerified = useRef(false);
   const country = useRef<Promise<string> | null>(null);
   // Started on load and awaited on sign up, so a quick tap cannot beat it.
   const signUpCountry = () => (country.current ??= resolveSignUpCountry());
@@ -145,11 +151,32 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
   async function savePassword() {
     if (!isStrongPassword(password)) return setError(dict.errors.ERR_WEAK_PASSWORD);
     await run(async () => {
-      await authRepository.verifyPasswordReset(email.trim(), code.trim());
+      if (!resetVerified.current) {
+        setRecovering(true);
+        try {
+          await authRepository.verifyPasswordReset(email.trim(), code.trim());
+        } catch (e) {
+          setRecovering(false);
+          throw e;
+        }
+        resetVerified.current = true;
+      }
       await authRepository.updatePassword(password);
+      resetVerified.current = false;
+      setRecovering(false);
       setNotice(t.passwordSaved);
       onSignedIn();
     });
+  }
+
+  /** Once a reset code has signed in, back means carrying on without the new password. */
+  function back() {
+    if (resetVerified.current) {
+      resetVerified.current = false;
+      setRecovering(false);
+      return;
+    }
+    go('signIn');
   }
 
   async function resend() {
@@ -176,7 +203,7 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     }
   }
 
-  if (auth.status === 'signed_in' && auth.user) {
+  if (auth.status === 'signed_in' && auth.user && !recovering) {
     return (
       <div className="mx-auto mt-xxl w-full max-w-sm rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
         <h1 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.title}</h1>
@@ -348,7 +375,7 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
             {t.haveAccount}
           </button>
         ) : (
-          <button type="button" data-testid="auth-back" className={linkButton} onClick={() => go('signIn')}>
+          <button type="button" data-testid="auth-back" className={linkButton} onClick={back}>
             {t.backToSignIn}
           </button>
         )}

@@ -1,11 +1,16 @@
 import { assertEquals } from "@std/assert";
 import { createGeocodeHandler, pickAddress, withCors } from "./handler.ts";
 
-function harness(answer: () => Promise<Response>, apiKey: string | null = "test-key") {
+function harness(
+  answer: () => Promise<Response>,
+  apiKey: string | null = "test-key",
+  allow: () => Promise<boolean> = () => Promise.resolve(true),
+) {
   const urls: string[] = [];
   const events: string[] = [];
   const handler = createGeocodeHandler({
     apiKey,
+    allow,
     fetch(url) {
       urls.push(url);
       return answer();
@@ -51,6 +56,31 @@ Deno.test("no key: 503 before Google is called", async () => {
   assertEquals(urls.length, 0);
 });
 
+Deno.test("past the hourly allowance: 429 and Google is not called", async () => {
+  const { post, urls } = harness(google(LEKKI), "test-key", () => Promise.resolve(false));
+  const res = await post({ lat: 6.4, lng: 3.4 });
+  assertEquals(res.status, 429);
+  assertEquals(await res.json(), { error: { code: "ERR_RATE_LIMITED" } });
+  assertEquals(urls.length, 0);
+});
+
+Deno.test("an allowance that cannot be checked is unavailable, never unmetered", async () => {
+  const { post, urls } = harness(google(LEKKI), "test-key", () => Promise.reject(new Error("db")));
+  const res = await post({ lat: 6.4, lng: 3.4 });
+  assertEquals(res.status, 503);
+  assertEquals(urls.length, 0);
+});
+
+Deno.test("no key: the allowance is not spent", async () => {
+  let spent = 0;
+  const { post } = harness(google(LEKKI), null, () => {
+    spent++;
+    return Promise.resolve(true);
+  });
+  await post({ lat: 6.4, lng: 3.4 });
+  assertEquals(spent, 0);
+});
+
 Deno.test("a position off the planet or not a number is refused", async () => {
   const { post, urls } = harness(google(LEKKI));
   for (const body of [{ lat: 91, lng: 0 }, { lat: 0, lng: -181 }, { lat: "6.4", lng: 3.4 }, {}]) {
@@ -90,7 +120,12 @@ Deno.test("a refused key or an outage is unavailable, and the position is never 
 });
 
 Deno.test("only POST", async () => {
-  const handler = createGeocodeHandler({ apiKey: "k", fetch: google(LEKKI), log: () => {} });
+  const handler = createGeocodeHandler({
+    apiKey: "k",
+    allow: () => Promise.resolve(true),
+    fetch: google(LEKKI),
+    log: () => {},
+  });
   assertEquals((await handler(new Request("http://x/geocode"))).status, 405);
 });
 

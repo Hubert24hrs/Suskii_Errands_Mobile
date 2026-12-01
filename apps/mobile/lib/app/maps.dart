@@ -98,7 +98,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
             language: Localizations.localeOf(context).languageCode,
           );
     final reading = lookup == null
-        ? await ref.read(deviceLocationProvider).current()
+        ? await ref.read(deviceLocationProvider).current(allowLastKnown: true)
         : null;
     if (!mounted) return;
     setState(() => _locating = false);

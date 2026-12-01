@@ -215,6 +215,12 @@ final deletionPromptDismissedProvider = NotifierProvider<BoolFlag, bool>(
   BoolFlag.new,
 );
 
+/// A reset code has been sent for checking and the new password is not saved
+/// yet. The code signs the person in, and without this the redirect would
+/// leave the sign in page before the password is set, so a failure to save it
+/// would have nowhere to show. Only the sign in page sets and clears it.
+final passwordRecoveryProvider = NotifierProvider<BoolFlag, bool>(BoolFlag.new);
+
 /// The role screen was answered in this session. The profile the router
 /// reads still says otherwise until it is fetched again, and without this the
 /// redirect would send the person straight back. A new session starts unset.
@@ -242,6 +248,7 @@ final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
     ..listen(welcomeSeenProvider, (_, _) => notifier.value++)
     ..listen(deletionPromptDismissedProvider, (_, _) => notifier.value++)
     ..listen(roleAnsweredProvider, (_, _) => notifier.value++)
+    ..listen(passwordRecoveryProvider, (_, _) => notifier.value++)
     ..listen(addressPromptSeenProvider, (_, _) => notifier.value++);
   ref.onDispose(notifier.dispose);
   return notifier;
@@ -314,6 +321,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         final isPublicRoute =
             loc == AppRoutes.auth || loc == AppRoutes.onboarding;
         return isPublicRoute ? null : AppRoutes.auth;
+      }
+
+      // 3b. Signed in by a reset code, new password not saved yet: stay on
+      // the page that can say whether it was.
+      if (ref.read(passwordRecoveryProvider)) {
+        return loc == AppRoutes.auth ? null : AppRoutes.auth;
       }
 
       // 4. An account scheduled for deletion: offer to keep it before
