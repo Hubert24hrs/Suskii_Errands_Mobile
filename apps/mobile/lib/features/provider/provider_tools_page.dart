@@ -194,7 +194,7 @@ class _AvailabilityCardState extends ConsumerState<_AvailabilityCard> {
           hourDropdown(value.$1, (int v) {
             setState(() => _days[day] = (v, v < value.$2 ? value.$2 : v + 1));
           }, max: 23),
-          const Text(' – '),
+          const Text(' to '),
           hourDropdown(value.$2, (int v) {
             setState(() => _days[day] = (v > value.$1 ? value.$1 : v - 1, v));
           }, max: 24),

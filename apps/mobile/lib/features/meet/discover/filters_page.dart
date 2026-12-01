@@ -93,7 +93,7 @@ class _FormState extends ConsumerState<_Form> {
       padding: const EdgeInsets.all(SSpacing.gutter),
       children: <Widget>[
         Text(l10n.meetAgeRange, style: theme.textTheme.titleMedium),
-        Text('${_ages.start.round()} – ${_ages.end.round()}'),
+        Text('${_ages.start.round()} to ${_ages.end.round()}'),
         RangeSlider(
           values: _ages,
           min: 18,

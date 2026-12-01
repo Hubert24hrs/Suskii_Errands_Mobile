@@ -1,6 +1,6 @@
 const en = {
   meta: {
-    title: 'Suskii Errands — errands, shopping and deliveries in Nigeria',
+    title: 'Suskii Errands: errands, shopping and deliveries in Nigeria',
     description:
       'Suskii Errands connects you with verified providers for errands, shopping, deliveries, queueing and custom requests in cities across Nigeria.',
   },
@@ -40,7 +40,7 @@ const en = {
   home: {
     heroTitle: 'Send anything, anywhere.',
     heroSubtitle:
-      'Errands, shopping and deliveries handled by verified providers in your city — with live tracking and prices agreed upfront.',
+      'Errands, shopping and deliveries handled by verified providers in your city, with live tracking and prices agreed upfront.',
     heroPrimaryCta: 'Get the app',
     heroSecondaryCta: 'How it works',
     howTitle: 'How it works',
@@ -213,7 +213,7 @@ const en = {
       },
       {
         title: 'You both earn',
-        body: 'Wallet credit lands for both of you — no cap on invites.',
+        body: 'You both get wallet credit, and there is no cap on invites.',
       },
     ],
     cta: 'Get the app',
@@ -253,12 +253,12 @@ const en = {
   },
   contact: {
     title: 'Contact us',
-    subtitle: 'Questions, partnerships or press — we are happy to help.',
+    subtitle: 'Questions, partnerships or press: we are happy to help.',
     emailLabel: 'Email support',
     emailAddress: 'support@suskii.example',
     inAppTitle: 'In-app support',
     inAppBody:
-      'The fastest help is inside the app — go to Profile, then Support, and chat with the team.',
+      'The fastest help is inside the app. Go to Profile, then Support, and chat with the team.',
   },
   legal: {
     placeholderNote: 'Placeholder text pending legal review.',
@@ -270,12 +270,12 @@ const en = {
       'Suskii Errands has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
     termsBody: [
       'This placeholder summarises the intended terms: Suskii Errands is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
-      'Binding terms — including liability, cancellations and refunds — will be published here before launch.',
+      'The binding terms, including liability, cancellations and refunds, will be published here before launch.',
     ],
   },
   cities: {
     title: 'Cities',
-    subtitle: 'Where Suskii works today — and where we are heading next.',
+    subtitle: 'Where Suskii works today, and where we are heading next.',
     cta: 'Get the app',
   },
   city: {
@@ -314,7 +314,7 @@ const en = {
     whatHappensTitle: 'What is deleted, and what is kept',
     whatHappens: [
       'After a 30-day grace period your name, phone number, email address, trusted contacts and favourites are erased, and the account can no longer be signed in to.',
-      'Records of jobs you took part in — payments, refunds, payouts, messages and proofs — stay with those jobs for as long as the law and dispute rules require, without your contact details.',
+      'Records of jobs you took part in (payments, refunds, payouts, messages and proofs) stay with those jobs for as long as the law and dispute rules require, without your contact details.',
       'Open jobs, open disputes or money left in your wallet must be settled first; the app tells you if one is in the way.',
       'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',

@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
     paths: ['apps/**', 'packages/**', 'tests/web-smoke/**', '.github/workflows/frontend-ci.yaml',
-            'analysis_options.yaml', 'package.json', 'package-lock.json']
+            'analysis_options.yaml', 'package.json', 'package-lock.json',
+            'contracts/tools/check_copy_dashes.py']
   pull_request:
     paths: ['apps/**', 'packages/**', 'tests/web-smoke/**', '.github/workflows/frontend-ci.yaml',
-            'analysis_options.yaml', 'package.json', 'package-lock.json']
+            'analysis_options.yaml', 'package.json', 'package-lock.json',
+            'contracts/tools/check_copy_dashes.py']
 
 jobs:
   dart:
@@ -103,6 +105,19 @@ jobs:
       # the path is what the matrix carries.
       - name: Build ${{ matrix.app }}
         run: npm run build -w apps/${{ matrix.app }}
+
+  # Copy is written with commas, full stops and colons, never a dash as punctuation (owner brief
+  # 2026-12-01). Checks the ARB files, the three websites' dictionaries and the store metadata.
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checker unit tests
+        working-directory: contracts/tools
+        run: python3 -m unittest -v test_check_copy_dashes
+      - name: No dashes used as punctuation in user-facing copy
+        run: python3 contracts/tools/check_copy_dashes.py .
 
   # Every route of the three apps, on their production builds, on a desktop and a phone
   # viewport: HTTP status, no console error (a CSP violation or a hydration error surfaces

@@ -3117,7 +3117,7 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
           SupportMessage(
             id: 'tmsg-${now.microsecondsSinceEpoch}-ai',
             body:
-                'Thanks — I have logged this and shared the relevant details '
+                'Thanks. I have logged this and shared the relevant details '
                 'with our support team. A human agent will follow up if '
                 'anything else is needed.',
             fromUser: false,

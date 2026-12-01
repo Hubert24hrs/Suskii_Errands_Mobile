@@ -251,7 +251,7 @@ class MockDatabase {
             id: 'tmsg-2',
             body:
                 'I can see a pending refund on your cancelled job. Refunds to '
-                'cards take 3–5 business days. I have flagged this for a '
+                'cards take 3 to 5 business days. I have flagged this for a '
                 'human agent to confirm.',
             fromUser: false,
             aiTriage: true,
@@ -950,7 +950,8 @@ class MockDatabase {
         customerId: 'user-ada',
         categoryId: 'shopping',
         isCustomCategory: false,
-        description: 'Buy groceries from Spar Lekki — list attached as photo.',
+        description:
+            'Buy groceries from Spar Lekki. The list is attached as a photo.',
         mediaPaths: const <String>['mock://media/list1.jpg'],
         pickup: const PlaceRef(
           label: 'Spar, Lekki Phase 1',
@@ -958,7 +959,7 @@ class MockDatabase {
           landmarkNote: 'Opposite the roundabout, blue gate',
         ),
         destination: const PlaceRef(
-          label: 'Home — Admiralty Way',
+          label: 'Home, Admiralty Way',
           point: GeoPoint(latitude: 6.4311, longitude: 3.4359),
         ),
         urgency: Urgency.standard,
@@ -980,7 +981,7 @@ class MockDatabase {
           point: GeoPoint(latitude: 6.4281, longitude: 3.4219),
         ),
         destination: const PlaceRef(
-          label: 'Home — Admiralty Way',
+          label: 'Home, Admiralty Way',
           point: GeoPoint(latitude: 6.4311, longitude: 3.4359),
         ),
         urgency: Urgency.urgent,
@@ -1001,7 +1002,7 @@ class MockDatabase {
         description: 'Deliver signed documents to a law office on Ikoyi.',
         mediaPaths: const <String>[],
         pickup: const PlaceRef(
-          label: 'Home — Admiralty Way',
+          label: 'Home, Admiralty Way',
           point: GeoPoint(latitude: 6.4311, longitude: 3.4359),
         ),
         destination: const PlaceRef(
@@ -1027,7 +1028,7 @@ class MockDatabase {
         description: 'Deep clean a 2-bedroom apartment.',
         mediaPaths: const <String>[],
         pickup: const PlaceRef(
-          label: 'Home — Admiralty Way',
+          label: 'Home, Admiralty Way',
           point: GeoPoint(latitude: 6.4311, longitude: 3.4359),
         ),
         urgency: Urgency.flexible,
@@ -1066,7 +1067,7 @@ class MockDatabase {
           label: 'Yaba market stall 14',
           point: GeoPoint(latitude: 6.5095, longitude: 3.3711),
         ),
-        destination: const PlaceRef(label: 'Home — Admiralty Way'),
+        destination: const PlaceRef(label: 'Home, Admiralty Way'),
         urgency: Urgency.standard,
         status: JobStatus.paymentPending,
         createdAt: now.subtract(const Duration(minutes: 25)),
@@ -1086,14 +1087,15 @@ class MockDatabase {
         customerId: 'user-chidi',
         categoryId: 'shopping',
         isCustomCategory: false,
-        description: 'Buy toiletries from MedPlus Lekki — list in chat.',
+        description:
+            'Buy toiletries from MedPlus Lekki. The list is in the chat.',
         mediaPaths: const <String>[],
         pickup: const PlaceRef(
           label: 'MedPlus, Lekki Phase 1',
           point: GeoPoint(latitude: 6.4478, longitude: 3.4731),
         ),
         destination: const PlaceRef(
-          label: 'Chidi — Oniru Estate',
+          label: 'Chidi, Oniru Estate',
           point: GeoPoint(latitude: 6.4379, longitude: 3.4442),
         ),
         urgency: Urgency.standard,
@@ -1119,7 +1121,7 @@ class MockDatabase {
           point: GeoPoint(latitude: 6.4281, longitude: 3.4219),
         ),
         destination: const PlaceRef(
-          label: 'Emeka — Yaba Tech Hub',
+          label: 'Emeka, Yaba Tech Hub',
           point: GeoPoint(latitude: 6.5095, longitude: 3.3711),
         ),
         urgency: Urgency.urgent,
@@ -1162,7 +1164,7 @@ class MockDatabase {
           label: 'Cakes & Cream, VI',
           point: GeoPoint(latitude: 6.4302, longitude: 3.4195),
         ),
-        destination: const PlaceRef(label: 'Emeka — Yaba Tech Hub'),
+        destination: const PlaceRef(label: 'Emeka, Yaba Tech Hub'),
         urgency: Urgency.standard,
         status: JobStatus.confirmed,
         createdAt: now.subtract(const Duration(days: 2)),
@@ -1180,7 +1182,7 @@ class MockDatabase {
         isCustomCategory: false,
         description: 'Deliver signed tenancy documents to a lawyer in Ikoyi.',
         mediaPaths: const <String>[],
-        pickup: const PlaceRef(label: 'Chidi — Oniru Estate'),
+        pickup: const PlaceRef(label: 'Chidi, Oniru Estate'),
         destination: const PlaceRef(label: 'Chambers, Bourdillon Rd, Ikoyi'),
         urgency: Urgency.standard,
         status: JobStatus.closed,

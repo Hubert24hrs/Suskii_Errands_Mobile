@@ -1,4 +1,4 @@
-Suskii Errands gets things done for you across your city — shopping, pickups, deliveries, queues and any custom errand you can describe.
+Suskii Errands gets things done for you across your city: shopping, pickups, deliveries, queues and any custom errand you can describe.
 
 POST AN ERRAND IN SECONDS
 Say what you need, where to pick it up and where it goes. Add a photo or a landmark so your provider finds it first time.

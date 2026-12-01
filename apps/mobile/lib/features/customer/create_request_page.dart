@@ -503,7 +503,7 @@ class _PriceBandHint extends ConsumerWidget {
                 children: <Widget>[
                   Text(
                     l10n.priceBandTitle(
-                      '${b.p25.format()} – ${b.p75.format()}',
+                      '${b.p25.format()} to ${b.p75.format()}',
                     ),
                     style: theme.textTheme.bodySmall,
                   ),

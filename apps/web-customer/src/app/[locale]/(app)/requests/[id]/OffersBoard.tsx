@@ -182,8 +182,9 @@ function OfferCard({
           <MoneyText
             amountMinor={offer.payoutEstimate.providerPayout.amountMinor}
             currency={offer.payoutEstimate.providerPayout.currency}
-          />{' '}
-          — {dict.offers.payoutEstimateNote}
+          />
+          {'. '}
+          {dict.offers.payoutEstimateNote}
         </p>
       ) : null}
 
