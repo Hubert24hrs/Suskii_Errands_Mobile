@@ -116,6 +116,8 @@ String _meetRoute(List<String> parts) {
       return AppRoutes.meetLikes;
     case 'me' when third == 'photos':
       return AppRoutes.meetMePhotos;
+    case 'me' when third == 'verify':
+      return AppRoutes.meetMeVerify;
     case 'me':
       return AppRoutes.meetMe;
     case final String id when parts.length == 2 && isId(id):

@@ -29,7 +29,7 @@ class _MeetNearbyPageState extends ConsumerState<MeetNearbyPage> {
     final done = await runMeetIntent<bool>(
       context,
       ref,
-      MeetIntents.setDiscoverable,
+      MeetIntents.setDiscoverable(visible),
       (key) async {
         await ref
             .read(meetProfileRepositoryProvider)

@@ -9,6 +9,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../../app/meet_labels.dart';
 import '../../../app/meet_providers.dart';
+import '../../../app/router.dart';
 import '../common/meet_common.dart';
 
 /// One icebreaker round. Answers stay hidden until both have answered, then
@@ -51,6 +52,15 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final value = ref.watch(meetRoundProvider(widget.roundId));
+    final conversationId = value.value?.conversationId;
+    final peer = conversationId == null
+        ? null
+        : ref
+              .watch(meetConversationsProvider)
+              .value
+              ?.where((c) => c.conversationId == conversationId)
+              .firstOrNull
+              ?.profile;
     return Scaffold(
       backgroundColor: context.meetColors.background,
       appBar: AppBar(
@@ -59,6 +69,17 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
               ? ''
               : MeetLabels.gameTitle(l10n, value.value!.gameKey),
         ),
+        // Report and block within two taps of a game answer (§8.4). The
+        // report names the person: meet_get_round does not return an
+        // answer's id, which a `meet_game_answer` report needs.
+        actions: <Widget>[
+          if (peer != null)
+            MeetPersonMenu(
+              profileId: peer.profileId,
+              name: peer.firstName,
+              onBlocked: () => context.leave(AppRoutes.meetChats),
+            ),
+        ],
       ),
       body: MeetAsync<GameRound>(
         value: value,

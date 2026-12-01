@@ -94,20 +94,22 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
           );
         }
       case _Step.privacy:
-        final current =
-            ref.read(meetMyProfileProvider).value?.privacy ??
-            const MeetPrivacy();
+        final next =
+            (ref.read(meetMyProfileProvider).value?.privacy ??
+                    const MeetPrivacy())
+                .copyWith(hideFromErrandContacts: _hideFromErrands);
         ok =
             await runMeetIntent<MeetPrivacy>(
               context,
               ref,
-              MeetIntents.setPrivacy,
+              MeetIntents.setPrivacy(
+                hideFromErrandContacts: next.hideFromErrandContacts,
+                showGender: next.showGender,
+                readReceipts: next.readReceipts,
+              ),
               (key) => ref
                   .read(meetProfileRepositoryProvider)
-                  .setPrivacy(
-                    current.copyWith(hideFromErrandContacts: _hideFromErrands),
-                    idempotencyKey: key,
-                  ),
+                  .setPrivacy(next, idempotencyKey: key),
             ) !=
             null;
       case _Step.review:
@@ -136,9 +138,11 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
               true,
               idempotencyKey: ref
                   .read(idempotencyKeysProvider)
-                  .forIntent(MeetIntents.setDiscoverable),
+                  .forIntent(MeetIntents.setDiscoverable(true)),
             );
-        ref.read(idempotencyKeysProvider).done(MeetIntents.setDiscoverable);
+        ref
+            .read(idempotencyKeysProvider)
+            .done(MeetIntents.setDiscoverable(true));
       } on Object {
         // Not complete yet: nothing to do, the toggle is there later.
       }

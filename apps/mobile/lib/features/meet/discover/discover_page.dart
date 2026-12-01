@@ -66,8 +66,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     );
     if (!mounted) return;
     if (result == null) {
-      // A refused swipe (a daily limit, a profile gone): read the set again
-      // so what is shown is what the server holds.
+      // A refused swipe (a daily limit, a profile gone) recorded nothing:
+      // put the card back and read the set again, so what is shown is what
+      // the server holds.
+      setState(() => _gone.remove(card.profileId));
       ref.invalidate(meetDailySetProvider);
       return;
     }

@@ -122,24 +122,31 @@ final meetRouterRefreshProvider = Provider<ValueNotifier<int>>((ref) {
 
 /// `meet_get_state`: whether Meet v5 is on for this account, eligibility,
 /// guidelines, the profile summary, restrictions and the badges. Drives the
-/// router. Re-read every 60 s while Meet is on, and after every action that
-/// changes it (check-in, onboarding, delete).
+/// router. Re-read every 60 s while a Meet screen is open ([meetPollProvider])
+/// and after every action that changes it (check-in, onboarding, delete).
 final meetAccessProvider = FutureProvider<MeetState>((ref) async {
   ref.watch(sessionUserIdProvider);
   final refresh = ref.read(meetRouterRefreshProvider);
   try {
-    final state = await ref.watch(meetAccessRepositoryProvider).getState();
-    if (state.v5) {
-      final timer = Timer(const Duration(seconds: 60), ref.invalidateSelf);
-      ref.onDispose(timer.cancel);
-    }
-    return state;
+    return await ref.watch(meetAccessRepositoryProvider).getState();
   } finally {
     // After the provider has taken the new value, not before: the router
     // reads it in its redirect. A zero-length timer runs once the
     // completion's microtasks have.
     Timer(Duration.zero, () => refresh.value++);
   }
+});
+
+/// Re-reads [meetAccessProvider] every 60 s while Meet v5 is on, for as long
+/// as something watches this: `MeetFrame`, which every Meet screen sits in.
+/// Back in errands nothing does, so nothing polls `meet_get_state` there.
+final meetPollProvider = Provider.autoDispose<void>((ref) {
+  final timer = Timer.periodic(const Duration(seconds: 60), (_) {
+    if (ref.read(meetAccessProvider).value?.v5 ?? false) {
+      ref.invalidate(meetAccessProvider);
+    }
+  });
+  ref.onDispose(timer.cancel);
 });
 
 /// The caller's own profile, photos, prompts, preferences and privacy.

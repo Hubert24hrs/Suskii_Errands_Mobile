@@ -29,6 +29,7 @@ class MeetFrame extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(meetPollProvider);
     final framed = Theme(
       data: SAppTheme.dark(),
       child: MeetPhotoScope(
@@ -45,7 +46,7 @@ class MeetFrame extends ConsumerWidget {
 /// Loading, error and data for one async value, the way every Meet screen
 /// shows them: a skeleton shaped like the list, the localised error with a
 /// retry, then the content.
-class MeetAsync<T> extends StatelessWidget {
+class MeetAsync<T> extends ConsumerStatefulWidget {
   const MeetAsync({
     required this.value,
     required this.data,
@@ -60,18 +61,34 @@ class MeetAsync<T> extends StatelessWidget {
   final Widget? loading;
 
   @override
+  ConsumerState<MeetAsync<T>> createState() => _MeetAsyncState<T>();
+}
+
+class _MeetAsyncState<T> extends ConsumerState<MeetAsync<T>> {
+  /// The error already acted on, so a rebuild does not re-read the state.
+  Object? _handled;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    if (value.hasValue) return data(value.requireValue);
+    final value = widget.value;
+    if (value.hasValue) return widget.data(value.requireValue);
     if (value.hasError) {
+      final error = value.error!;
+      if (meetAccessChanged(error) && !identical(error, _handled)) {
+        _handled = error;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ref.invalidate(meetAccessProvider);
+        });
+      }
       return SErrorState(
         title: l10n.stateErrorGeneric,
-        message: localizedError(l10n, value.error!),
+        message: localizedError(l10n, error),
         retryLabel: l10n.actionRetry,
-        onRetry: onRetry,
+        onRetry: widget.onRetry,
       );
     }
-    return loading ??
+    return widget.loading ??
         ListView(
           padding: const EdgeInsets.all(SSpacing.gutter),
           children: const <Widget>[
@@ -105,10 +122,19 @@ Future<T?> runMeetIntent<T>(
     keys.done(intent);
     return result;
   } on Object catch (error) {
+    if (meetAccessChanged(error)) ref.invalidate(meetAccessProvider);
     if (context.mounted) showMeetMessage(context, localizedError(l10n, error));
     return null;
   }
 }
+
+/// Meet was switched off for the account, or the account was suspended,
+/// since `meet_get_state` was last read. Reading it again lets the router
+/// move at once: to today's meet-ups page, or to the safety centre.
+bool meetAccessChanged(Object error) =>
+    error is AppError &&
+    (error.code == ErrorCodes.featureUnavailable ||
+        error.code == ErrorCodes.meetSuspended);
 
 /// The local profile id the server knows the caller by in Meet.
 String? meetMyProfileId(WidgetRef ref) =>

@@ -22,7 +22,11 @@ class MeetPrivacyPage extends ConsumerWidget {
     final done = await runMeetIntent<MeetPrivacy>(
       context,
       ref,
-      MeetIntents.setPrivacy,
+      MeetIntents.setPrivacy(
+        hideFromErrandContacts: next.hideFromErrandContacts,
+        showGender: next.showGender,
+        readReceipts: next.readReceipts,
+      ),
       (key) => ref
           .read(meetProfileRepositoryProvider)
           .setPrivacy(next, idempotencyKey: key),
@@ -71,7 +75,7 @@ class MeetPrivacyPage extends ConsumerWidget {
                   onChanged: (v) => _flag(
                     context,
                     ref,
-                    MeetIntents.setDiscoverable,
+                    MeetIntents.setDiscoverable(v),
                     (key) => ref
                         .read(meetProfileRepositoryProvider)
                         .setDiscoverable(v, idempotencyKey: key),
@@ -85,7 +89,7 @@ class MeetPrivacyPage extends ConsumerWidget {
                   onChanged: (v) => _flag(
                     context,
                     ref,
-                    MeetIntents.setPaused,
+                    MeetIntents.setPaused(v),
                     (key) => ref
                         .read(meetProfileRepositoryProvider)
                         .setPaused(v, idempotencyKey: key),

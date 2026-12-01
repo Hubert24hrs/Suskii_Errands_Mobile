@@ -141,6 +141,11 @@ void main() {
           routeForPushLink('/meet/me/photos', mode),
           AppRoutes.meetMePhotos,
         );
+        // The photo-verification result (meet_v5_verification).
+        expect(
+          routeForPushLink('/meet/me/verify', mode),
+          AppRoutes.meetMeVerify,
+        );
         expect(routeForPushLink('/meet/events/$id', mode), '/meet/events/$id');
         // M2/M3 links and anything else open Meet, which decides.
         expect(routeForPushLink('/meet/cowries', mode), AppRoutes.meet);

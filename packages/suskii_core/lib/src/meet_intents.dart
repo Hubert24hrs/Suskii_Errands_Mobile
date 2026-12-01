@@ -11,12 +11,21 @@ abstract final class MeetIntents {
   static const String saveProfile = 'meet.profile.save';
   static const String setArea = 'meet.area';
   static const String setPrefs = 'meet.prefs';
-  static const String setPrivacy = 'meet.privacy';
-  static const String setDiscoverable = 'meet.discoverable';
-  static const String setPaused = 'meet.pause';
   static const String deleteProfile = 'meet.profile.delete';
   static const String reorderPhotos = 'meet.photo.reorder';
   static const String verificationPose = 'meet.verify.pose';
+
+  // A setting's intent names the value it sets. The server hashes the
+  // arguments with the key, so one key for both values of a toggle would
+  // refuse the way back (ERR_IDEMPOTENCY_KEY_REUSED) whenever the first
+  // change committed and its answer was lost.
+  static String setDiscoverable(bool visible) => 'meet.discoverable:$visible';
+  static String setPaused(bool paused) => 'meet.pause:$paused';
+  static String setPrivacy({
+    required bool hideFromErrandContacts,
+    required bool showGender,
+    required bool readReceipts,
+  }) => 'meet.privacy:$hideFromErrandContacts:$showGender:$readReceipts';
 
   static String submitPhoto(int position) => 'meet.photo.submit:$position';
   static String removePhoto(String photoId) => 'meet.photo.remove:$photoId';

@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,9 +23,24 @@ class MeetMatchPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final matches = ref.watch(meetMatchesProvider);
+    final shown = matches.value
+        ?.where((m) => m.matchId == matchId)
+        .firstOrNull
+        ?.profile;
     return Scaffold(
       backgroundColor: context.meetColors.background,
-      appBar: AppBar(backgroundColor: Colors.transparent),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        // Report and block within two taps of the match screen (§8.4).
+        actions: <Widget>[
+          if (shown != null)
+            MeetPersonMenu(
+              profileId: shown.profileId,
+              name: shown.firstName,
+              onBlocked: () => context.leave(AppRoutes.meetDiscover),
+            ),
+        ],
+      ),
       body: MeetAsync<List<MeetMatch>>(
         value: matches,
         onRetry: () => ref.invalidate(meetMatchesProvider),
@@ -100,6 +116,10 @@ class _BodyState extends ConsumerState<_Body> {
         .map((p) => p.thumbPath ?? p.mediaPath)
         .firstOrNull;
     final conversationId = match.conversationId;
+    final restrictedUntil = ref
+        .watch(meetAccessProvider)
+        .value
+        ?.restrictedUntil(MeetRestrictionScope.messages, clock.now());
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(SSpacing.gutter),
@@ -137,7 +157,14 @@ class _BodyState extends ConsumerState<_Body> {
             key: const ValueKey<String>('meet.match.reply'),
             hintText: l10n.meetSayHiHint(name),
             sendLabel: l10n.meetSend,
-            enabled: conversationId != null,
+            enabled: conversationId != null && restrictedUntil == null,
+            disabledText: restrictedUntil == null
+                ? null
+                : l10n.meetComposerRestricted(
+                    MaterialLocalizations.of(context).formatTimeOfDay(
+                      TimeOfDay.fromDateTime(restrictedUntil.toLocal()),
+                    ),
+                  ),
             quickReplies: const <String>['👋', '😉', '❤️', '😍'],
             onQuickReply: (e) => _send(e, emoji: true),
             onSend: _send,

@@ -33,9 +33,54 @@ void main() {
         : null,
   );
 
-  test('nothing moves until meet_get_state answers', () {
+  test('until meet_get_state answers, Meet screens wait on /meet', () {
+    // Loading, or failed (ERR_COUNTRY_NOT_SET, offline): either way the
+    // access value is null, and no Meet screen is built or calls anything.
     expect(meetRedirect(AppRoutes.meet, null), isNull);
-    expect(meetRedirect(AppRoutes.meetDiscover, null), isNull);
+    expect(
+      meetRedirect(AppRoutes.meetDiscover, null),
+      '/meet?from=%2Fmeet%2Fdiscover',
+    );
+    expect(
+      meetRedirect('/meet/chats/c-1', null, location: '/meet/chats/c-1?game=1'),
+      '/meet?from=%2Fmeet%2Fchats%2Fc-1%3Fgame%3D1',
+    );
+    expect(meetRedirect(AppRoutes.meetOnboarding, null), startsWith('/meet?'));
+    expect(meetRedirect('/meet/events/meet-1', null), isNull);
+  });
+
+  test('once Meet is confirmed, a held address goes on through the checks', () {
+    const from = '/meet/chats/c-1?game=1';
+    expect(meetRedirect(AppRoutes.meet, state(), from: from), from);
+    // Meet off, or a failed read: today's page, whatever was asked for.
+    expect(meetRedirect(AppRoutes.meet, MeetState.off, from: from), isNull);
+    // Not in yet: the gate first, not the held address.
+    expect(
+      meetRedirect(
+        AppRoutes.meet,
+        state(eligibility: MeetEligibility.none),
+        from: from,
+      ),
+      AppRoutes.meetWelcome,
+    );
+    // A held address whose feature is off is still refused.
+    expect(
+      meetRedirect(
+        AppRoutes.meet,
+        state(features: const <MeetFeature>[MeetFeature.discovery]),
+        from: from,
+      ),
+      AppRoutes.meetDiscover,
+    );
+    // Only a Meet path is followed.
+    expect(
+      meetRedirect(AppRoutes.meet, state(), from: 'https://evil.example/x'),
+      AppRoutes.meetDiscover,
+    );
+    expect(
+      meetRedirect(AppRoutes.meet, state(), from: '/customer/home'),
+      AppRoutes.meetDiscover,
+    );
   });
 
   test("Meet v5 off: /meet is today's page and every v5 route leads to it", () {

@@ -139,7 +139,12 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
     const privacy = me.data?.privacy;
     const setPrivacy = (patch: Partial<MeetPrivacy>) => {
       if (!privacy) return;
-      void run('meet.privacy', (key) => meetProfileRepository.setPrivacy({ ...privacy, ...patch }, key));
+      const next = { ...privacy, ...patch };
+      // A setting's intent names the value it sets: the server hashes the
+      // arguments with the key, so one key for both values would refuse the
+      // way back (ERR_IDEMPOTENCY_KEY_REUSED) after a lost answer.
+      const intent = `meet.privacy:${next.hideFromErrandContacts}:${next.showGender}:${next.readReceipts}`;
+      void run(intent, (key) => meetProfileRepository.setPrivacy(next, key));
     };
     body = (
       <div className="flex flex-col gap-xl">
@@ -163,7 +168,7 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
                 checked={profile.discoverable}
                 disabled={busy}
                 onChange={(v) =>
-                  void run('meet.discoverable', (key) => meetProfileRepository.setDiscoverable(v, key))
+                  void run(`meet.discoverable:${v}`, (key) => meetProfileRepository.setDiscoverable(v, key))
                 }
               />
               <Toggle
@@ -171,7 +176,7 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
                 label={t.paused}
                 checked={profile.paused}
                 disabled={busy}
-                onChange={(v) => void run('meet.pause', (key) => meetProfileRepository.setPaused(v, key))}
+                onChange={(v) => void run(`meet.pause:${v}`, (key) => meetProfileRepository.setPaused(v, key))}
               />
             </div>
           </section>

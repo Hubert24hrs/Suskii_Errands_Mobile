@@ -358,7 +358,12 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // 6. Suskii Meet: either mode.
       if (loc == AppRoutes.meet || loc.startsWith('/meet/')) {
-        return meetRedirect(loc, ref.read(meetAccessProvider).value);
+        return meetRedirect(
+          loc,
+          ref.read(meetAccessProvider).value,
+          location: state.uri.toString(),
+          from: state.uri.queryParameters['from'],
+        );
       }
       return null;
     },
@@ -463,7 +468,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.meet,
-        builder: (context, state) => const MeetEntryPage(),
+        builder: (context, state) =>
+            MeetEntryPage(from: state.uri.queryParameters['from']),
       ),
       // `new` before `:id`, or it would be read as an id.
       GoRoute(
@@ -782,16 +788,42 @@ String meetLanding(MeetState state) {
   return AppRoutes.meetDiscover;
 }
 
-/// The Meet redirect for [loc], given the access state (null while it is
-/// still on its way: nothing moves until it answers, and the router runs
-/// this again when it does). Meet-ups (Events) stay reachable whatever the
-/// state, because they are the 1.4.0 feature.
-String? meetRedirect(String loc, MeetState? access) {
+/// The Meet redirect for [loc], given the access state. Meet-ups (Events)
+/// stay reachable whatever the state, because they are the 1.4.0 feature.
+///
+/// While `meet_get_state` has not answered (still loading, or failed) a
+/// Meet screen is not built: a cold-start push or App Link to one waits on
+/// `/meet` with its address ([location]) in `from`. `/meet` is a spinner
+/// while loading and today's meet-ups page on an error or with Meet off,
+/// as it is for anybody entering from home; once Meet is confirmed, the
+/// router runs this again and goes on to [from], through the same checks.
+String? meetRedirect(
+  String loc,
+  MeetState? access, {
+  String? location,
+  String? from,
+}) {
   if (loc.startsWith('/meet/events')) return null;
-  if (access == null) return null;
+  if (access == null) {
+    if (loc == AppRoutes.meet) return null;
+    return Uri(
+      path: AppRoutes.meet,
+      queryParameters: <String, String>{'from': location ?? loc},
+    ).toString();
+  }
   if (!access.v5) return loc == AppRoutes.meet ? null : AppRoutes.meet;
   final landing = meetLanding(access);
-  if (loc == AppRoutes.meet) return landing;
+  if (loc == AppRoutes.meet) {
+    final target = from == null ? null : Uri.tryParse(from);
+    if (target != null &&
+        !target.hasScheme &&
+        !target.hasAuthority &&
+        target.path.startsWith('/meet/') &&
+        landing == AppRoutes.meetDiscover) {
+      return meetRedirect(target.path, access) ?? target.toString();
+    }
+    return landing;
+  }
   // The safety centre works for everybody in Meet, suspended included.
   if (loc == AppRoutes.meetSafety) return null;
   if (landing == AppRoutes.meetWelcome) {

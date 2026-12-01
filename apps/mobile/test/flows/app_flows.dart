@@ -65,6 +65,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _meetOffKeepsMeetups,
   'Meet: Discover, like to a match, say hi, a phone number is refused':
       _meetLikeToMatchToChat,
+  'Meet: a refused super interest leaves the card in the deck':
+      _meetRefusedSwipeKeepsCard,
   'Meet: report a profile, blocking it too': _meetReportAndBlock,
   'Meet: Nearby by distance band, and meet-ups as Events': _meetNearbyBands,
   "Meet: a match's status opens in the viewer": _meetStatusView,
@@ -932,6 +934,34 @@ Future<void> _meetLikeToMatchToChat(WidgetTester tester) async {
     ),
     findsOneWidget,
   );
+  await app.dispose(tester);
+}
+
+String _topCard(WidgetTester tester) => tester
+    .widget<SCardDeck<DiscoveryCard>>(
+      find.byKey(const ValueKey<String>('meet.deck')),
+    )
+    .items
+    .first
+    .profileId;
+
+/// The second super interest of the day is refused by the daily limit. The
+/// server recorded nothing, so the person stays in the deck to like or pass.
+Future<void> _meetRefusedSwipeKeepsCard(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _go(tester, app, AppRoutes.meetDiscover);
+  await tester.tap(find.byKey(const ValueKey<String>('meet.superInterest')));
+  await settle(tester);
+  // The first may be a match; Discover is where the second one is sent from.
+  if (_path(app) != AppRoutes.meetDiscover) {
+    await _go(tester, app, AppRoutes.meetDiscover);
+  }
+  final refused = _topCard(tester);
+  await tester.tap(find.byKey(const ValueKey<String>('meet.superInterest')));
+  await settle(tester);
+  expect(_path(app), AppRoutes.meetDiscover);
+  expect(_topCard(tester), refused);
+  expect(find.byKey(ValueKey<String>('meet.card.$refused')), findsOneWidget);
   await app.dispose(tester);
 }
 

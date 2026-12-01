@@ -11,7 +11,11 @@ import '../meet_page.dart';
 /// meet-ups page, unchanged. With Meet on, the router has already moved on
 /// to the gate, onboarding or Discover, so this is never built.
 class MeetEntryPage extends ConsumerWidget {
-  const MeetEntryPage({super.key});
+  const MeetEntryPage({this.from, super.key});
+
+  /// A Meet address held while `meet_get_state` answered (see
+  /// meetRedirect), followed once Meet is confirmed rather than lost.
+  final String? from;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -21,7 +25,10 @@ class MeetEntryPage extends ConsumerWidget {
       // Pushed from the errands home before the answer came: go (not push)
       // into Meet, so the shell replaces this page.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) context.go(meetLanding(state));
+        if (!context.mounted) return;
+        context.go(
+          meetRedirect(AppRoutes.meet, state, from: from) ?? meetLanding(state),
+        );
       });
     }
     if ((state == null && access.isLoading) || (state?.v5 ?? false)) {
