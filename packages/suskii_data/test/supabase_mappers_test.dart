@@ -1460,7 +1460,8 @@ void chatMapperTests() {
       expect(message.role, ConciergeRole.assistant);
       expect(message.proposedAction, ConciergeProposedAction.handoffToForm);
       final draft = message.structuredDraft!;
-      expect(draft.categoryId, 'cat-doc');
+      // The key, as the app's catalogue and create_request name a service.
+      expect(draft.categoryId, 'document_delivery');
       expect(draft.pickup!.label, 'Yaba');
       expect(draft.pickup!.landmarkNote, 'office');
       expect(draft.destination!.label, 'Ikeja GRA');
@@ -1483,6 +1484,52 @@ void chatMapperTests() {
       expect(message.role, ConciergeRole.user);
       expect(message.structuredDraft, isNull);
       expect(message.proposedAction, ConciergeProposedAction.none);
+    });
+
+    test('reads the cards that open a page, and the request to open', () {
+      ConciergeMessage row(String action, [String? target]) =>
+          conciergeMessageFromRow(<String, dynamic>{
+            'id': '8',
+            'conversation_id': 'c',
+            'role': 'assistant',
+            'body': 'Here.',
+            'created_at': '2026-12-02T05:00:00Z',
+            'proposed_action': action,
+            'action_target': target,
+          });
+      expect(
+        row('open_requests').proposedAction,
+        ConciergeProposedAction.openRequests,
+      );
+      expect(
+        row('open_support').proposedAction,
+        ConciergeProposedAction.openSupport,
+      );
+      expect(
+        row('open_settings').proposedAction,
+        ConciergeProposedAction.openSettings,
+      );
+      expect(
+        row('show_publish_card').proposedAction,
+        ConciergeProposedAction.showPublishCard,
+      );
+      final open = row('open_request', 'req-uuid-1');
+      expect(open.proposedAction, ConciergeProposedAction.openRequest);
+      expect(open.actionTarget, 'req-uuid-1');
+      expect(row('open_requests').actionTarget, isNull);
+    });
+
+    test("a custom service keeps the customer's words", () {
+      final draft = conciergeDraftFromWire(<String, dynamic>{
+        'category_key': 'custom',
+        'is_custom_category': true,
+        'custom_category_label': 'Queue at the embassy',
+        'description': 'Hold my place in the visa queue',
+        'pickup_label': 'Victoria Island',
+        'missing_slots': <String>[],
+      })!;
+      expect(draft.isCustomCategory, isTrue);
+      expect(draft.customCategoryLabel, 'Queue at the embassy');
     });
   });
 }

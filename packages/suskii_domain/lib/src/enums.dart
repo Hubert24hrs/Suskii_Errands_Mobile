@@ -444,8 +444,10 @@ enum ConciergeRole {
 }
 
 /// What the concierge assistant proposes the UI do next, carried on assistant
-/// messages: the publish card (user's tap calls publishRequest), the offers
-/// board, the SOS card, or a handoff to the prefilled request form.
+/// messages: the publish card (the customer's tap creates and publishes the
+/// request), the offers board, the SOS card, a handoff to the prefilled
+/// request form, or a card that opens a page (20261202140000). Every one is a
+/// card the customer taps; none acts on its own.
 enum ConciergeProposedAction {
   @JsonValue('none')
   none,
@@ -457,6 +459,16 @@ enum ConciergeProposedAction {
   showSosCard,
   @JsonValue('handoff_to_form')
   handoffToForm,
+  @JsonValue('open_requests')
+  openRequests,
+
+  /// One of the customer's requests: [ConciergeMessage.actionTarget].
+  @JsonValue('open_request')
+  openRequest,
+  @JsonValue('open_support')
+  openSupport,
+  @JsonValue('open_settings')
+  openSettings,
 }
 
 enum VoiceEventKind {

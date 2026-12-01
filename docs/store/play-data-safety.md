@@ -110,8 +110,8 @@ the user asked for it to be sent (which Play also excludes):
 | App info and performance → Diagnostics | Same as crash logs | | | |
 
 **Not collected:** the phone's contact list (trusted contacts are typed in; see above), calendar, SMS, call logs, installed apps, web history, health,
-advertising ID, background location. Audio is collected only as a call's live sound (above); the voice
-concierge is not built.
+advertising ID, background location. Audio is collected only as a call's live sound (above); Ask Suskii's
+voice mode is not built.
 
 **Ephemeral processing:** call audio only; every other item above is stored.
 

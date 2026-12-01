@@ -31,6 +31,10 @@ abstract interface class DeviceLocation {
   /// location permission can be allowed again. False when it cannot.
   Future<bool> openSettings();
 
+  /// Opens the phone's location switch, for a reading that failed because
+  /// location is off on the phone ('location_off'). False when it cannot.
+  Future<bool> openLocationSettings();
+
   /// Positions while the app is in the foreground, one per [distanceFilter]
   /// metres moved. Empty (not an error) when location is off or refused:
   /// the job goes on without a live map rather than failing.
@@ -100,6 +104,15 @@ class GeolocatorDeviceLocation implements DeviceLocation {
   Future<bool> openSettings() async {
     try {
       return await Geolocator.openAppSettings();
+    } on Object {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> openLocationSettings() async {
+    try {
+      return await Geolocator.openLocationSettings();
     } on Object {
       return false;
     }

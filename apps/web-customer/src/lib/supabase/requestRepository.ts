@@ -174,7 +174,7 @@ export class SupabaseRequestRepository {
       p_declared_value_minor: input.declaredValue?.amountMinor,
       // Divergence from the Dart repo (which omits it): the server default is
       // 'app', correct for mobile but wrong for web-created requests.
-      p_created_via: 'web',
+      p_created_via: input.viaAskSuskii ? 'concierge' : 'web',
       p_media_paths:
         input.mediaPaths === undefined || input.mediaPaths.length === 0
           ? undefined

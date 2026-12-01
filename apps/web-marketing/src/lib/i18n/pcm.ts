@@ -141,7 +141,7 @@ const pcm = {
       },
       {
         name: 'Custom requests',
-        blurb: 'Something different? Describe am and our concierge go scope am.',
+        blurb: 'Something different? Describe am and Ask Suskii go turn am to request.',
       },
     ],
   },

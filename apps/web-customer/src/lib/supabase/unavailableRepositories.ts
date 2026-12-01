@@ -1,11 +1,11 @@
-// The two customer surfaces with no backend yet, as they must behave against a real one:
-// honest about it, never the mock's invented data (audit 2026-10-13, Z.15 on the web).
+// The promo wallet, which has no backend yet and says so rather than serve the mock's invented
+// data (audit 2026-10-13, Z.15 on the web), and Ask Suskii, wired since 2026-12-02.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { AiUsage, ConciergeConversation, ConciergeMessage, Promo } from '@/mocks/types';
 import { mapSupabaseError } from './errors';
 import type { SupabaseGateway } from './gateway';
-import { aiUsageFromJson } from './mappers';
+import { aiUsageFromJson, conciergeMessageFromRow } from './mappers';
 import type { Unsubscribe } from '@/mocks/repos/base';
 
 /**
@@ -24,11 +24,16 @@ export class SupabasePromoRepository {
 }
 
 /**
- * The website's concierge is not wired to the `concierge` function yet, so the turns say it is
- * unavailable. The allowance is real: it is the same `my_ai_usage` the app shows.
+ * Ask Suskii over Supabase (ADR-0024), as the app does it: `concierge_start` opens the
+ * conversation (`ERR_FEATURE_UNAVAILABLE` when `concierge.text` is off), each message is one call
+ * to the `concierge` function with `client_actions: 2` so the replies carry the cards, and the
+ * history is the caller's own `ai_messages`, redacted as stored. Mirrors
+ * packages/suskii_data/lib/src/supabase/supabase_concierge_repository.dart.
  */
 export class SupabaseConciergeRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
+
+  private readonly nudges = new Set<() => void>();
 
   async getUsage(): Promise<AiUsage> {
     try {
@@ -38,24 +43,78 @@ export class SupabaseConciergeRepository {
     }
   }
 
-  async startConversation(_idempotencyKey: string): Promise<ConciergeConversation> {
-    throw new AppError(ErrorCodes.featureUnavailable);
+  async startConversation(idempotencyKey: string): Promise<ConciergeConversation> {
+    const rows = (await this.gateway.rpc('concierge_start', {
+      p_idempotency_key: idempotencyKey,
+    })) as Array<Record<string, unknown>>;
+    const row = rows[0];
+    if (!row) throw new AppError(ErrorCodes.unknown);
+    return {
+      id: String(row.id),
+      createdAt: new Date(String(row.created_at)),
+      language: typeof row.language === 'string' ? row.language : undefined,
+    };
   }
 
   watchMessages(
-    _conversationId: string,
+    conversationId: string,
     onChange: (messages: ConciergeMessage[]) => void,
   ): Unsubscribe {
-    onChange([]);
-    return () => {};
+    let leave: Unsubscribe | undefined;
+    let active = true;
+    let reload: (() => void) | undefined;
+    void this.gateway.currentAuthUserId().then((userId) => {
+      if (!active) return;
+      leave = this.gateway.refreshes(
+        async () => {
+          const rows = await this.gateway.selectList('ai_messages', CONCIERGE_COLUMNS, {
+            column: 'conversation_id',
+            value: conversationId,
+            orderBy: 'created_at',
+          });
+          if (active) onChange(rows.map(conciergeMessageFromRow));
+        },
+        // `concierge.turn` on the caller's own topic says a turn was written.
+        { topics: userId ? [`user:${userId}`] : [], everyMs: 20_000 },
+      );
+    });
+    // A sent message is read back at once rather than at the next broadcast or tick.
+    reload = () => {
+      void this.gateway
+        .selectList('ai_messages', CONCIERGE_COLUMNS, {
+          column: 'conversation_id',
+          value: conversationId,
+          orderBy: 'created_at',
+        })
+        .then((rows) => {
+          if (active) onChange(rows.map(conciergeMessageFromRow));
+        })
+        .catch(() => {});
+    };
+    this.nudges.add(reload);
+    return () => {
+      active = false;
+      if (reload) this.nudges.delete(reload);
+      leave?.();
+    };
   }
 
-  // eslint-disable-next-line require-yield
   async *sendMessage(
-    _conversationId: string,
-    _text: string,
-    _idempotencyKey: string,
+    conversationId: string,
+    text: string,
+    idempotencyKey: string,
   ): AsyncGenerator<string> {
-    throw new AppError(ErrorCodes.featureUnavailable);
+    const answer = await this.gateway.invokeFunction('concierge', {
+      conversation_id: conversationId,
+      text,
+      idempotency_key: idempotencyKey,
+      // This website shows the publish card and the cards that open a page.
+      client_actions: 2,
+    });
+    for (const nudge of this.nudges) nudge();
+    if (typeof answer.reply === 'string' && answer.reply !== '') yield answer.reply;
   }
 }
+
+const CONCIERGE_COLUMNS =
+  'id, conversation_id, role, body, structured_draft, proposed_action, action_target, created_at';

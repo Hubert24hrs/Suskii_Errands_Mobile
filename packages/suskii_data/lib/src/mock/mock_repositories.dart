@@ -2167,10 +2167,9 @@ class MockConciergeRepository extends _MockRepo implements ConciergeRepository {
   MockConciergeRepository(super.db, super.behavior);
 
   static const List<String> _allSlots = <String>[
-    'category',
+    'category_key',
     'description',
-    'pickup',
-    'preferredPrice',
+    'pickup_label',
   ];
 
   final Map<String, List<ConciergeMessage>> _messages =
@@ -2304,89 +2303,62 @@ class MockConciergeRepository extends _MockRepo implements ConciergeRepository {
       ),
     );
 
-    final ConciergeDraft updated;
+    // Like the concierge function with `client_actions: 2`: the reply may
+    // open a page, and a complete errand comes back as the publish card. The
+    // card's own tap creates and publishes the request; nothing here does,
+    // and nothing here ever sets money (A.2).
+    var updated = draft;
+    var action = ConciergeProposedAction.none;
+    String? target;
     final String reply;
-    switch (turn) {
-      case 1:
-        final (categoryId, isCustom) = _classify(text);
-        updated = draft.copyWith(
-          categoryId: categoryId,
-          isCustomCategory: isCustom,
-          description: text,
-          missingSlots: const <String>['pickup', 'preferredPrice'],
-        );
-        reply =
-            'Got it. Where should this happen — what is the pickup or '
-            'service location?';
-      case 2:
-        updated = draft.copyWith(
-          pickup: PlaceRef(label: text),
-          missingSlots: const <String>['preferredPrice'],
-        );
-        reply = 'Noted. And how much would you like to offer for this?';
-      case 3:
-        final digits = RegExp(r'\d+').firstMatch(text)?.group(0);
-        final amount = digits == null ? null : int.parse(digits);
-        final currency =
-            db.countryPacks[currentUser.countryCode]?.currencyCode ?? 'NGN';
-        updated = draft.copyWith(
-          preferredPrice: amount == null
-              ? null
-              : Money.fromMajorUnits(amount, currency),
-          missingSlots: amount == null
-              ? const <String>['preferredPrice']
-              : const <String>[],
-        );
-        reply = amount == null
-            ? 'I did not catch an amount — what price works for you?'
-            : 'All set. Review the summary and confirm to publish your request.';
-      default:
-        updated = draft;
-        reply = updated.requestId != null
-            ? 'Your request is ready — confirm to publish it.'
-            : 'Anything else you want to add?';
-    }
-
-    // Server-side draft: the underlying draft JobRequest is created as soon
-    // as the first slot is saved, so a half-finished concierge draft is
-    // resumable (CU-01), and kept in sync as later turns fill more slots.
-    // Publishing stays with RequestRepository.publishRequest
-    // (verification-gated).
-    var finalDraft = updated;
-    if (updated.requestId == null && updated.categoryId != null) {
-      final created = await MockRequestRepository(db, behavior).createRequest(
-        CreateRequestInput(
-          categoryId: updated.categoryId ?? 'custom',
-          isCustomCategory: updated.isCustomCategory,
-          description: updated.description ?? '',
-          pickup: updated.pickup ?? const PlaceRef(label: ''),
-          destination: updated.destination,
-          urgency: updated.urgency ?? Urgency.standard,
-          scheduledAt: updated.scheduledAt,
-          preferredPrice: updated.preferredPrice,
-          itemFloat: updated.itemFloat,
-          declaredValue: updated.declaredValue,
-        ),
-        idempotencyKey: 'concierge-draft-$conversationId',
+    final lower = text.toLowerCase();
+    final mine =
+        db.requests.values.where((r) => r.customerId == currentUser.id).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    if (lower.contains('where is my') && mine.isNotEmpty) {
+      action = ConciergeProposedAction.openRequest;
+      target = mine.first.id;
+      reply = 'Here is your latest request. Tap to open it.';
+    } else if (lower.contains('my requests') || lower.contains('where is my')) {
+      action = ConciergeProposedAction.openRequests;
+      reply = 'Your requests are all in one place. Tap to open them.';
+    } else if (lower.contains('support') || lower.contains('complain')) {
+      action = ConciergeProposedAction.openSupport;
+      reply = 'Our support team can help with that. Tap to open support.';
+    } else if (lower.contains('settings') || lower.contains('password')) {
+      action = ConciergeProposedAction.openSettings;
+      reply = 'You can change that in settings. Tap to open them.';
+    } else if (lower.contains('the form')) {
+      action = ConciergeProposedAction.handoffToForm;
+      reply = 'Sure. The form has what we have so far.';
+    } else if (draft.categoryId == null) {
+      final (categoryId, isCustom) = _classify(text);
+      updated = draft.copyWith(
+        categoryId: categoryId,
+        isCustomCategory: isCustom,
+        customCategoryLabel: isCustom
+            ? (text.length > 40 ? text.substring(0, 40) : text)
+            : null,
+        description: text,
+        missingSlots: const <String>['pickup_label'],
       );
-      finalDraft = updated.copyWith(requestId: created.id);
+      reply =
+          'Got it. Where should this happen? Tell me the pickup or '
+          'service location.';
+    } else if (draft.pickup == null) {
+      updated = draft.copyWith(
+        pickup: PlaceRef(label: text),
+        missingSlots: const <String>[],
+      );
+      action = ConciergeProposedAction.showPublishCard;
+      reply =
+          'All set. Check the card, put the pin on the pickup point and '
+          'tap Post request.';
+    } else {
+      action = ConciergeProposedAction.showPublishCard;
+      reply = 'Your request is ready. Check the card and tap Post request.';
     }
-    final requestId = finalDraft.requestId;
-    if (requestId != null) {
-      final stored = db.requests[requestId];
-      if (stored != null) {
-        db.requests[requestId] = stored.copyWith(
-          description: finalDraft.description ?? stored.description,
-          pickup: finalDraft.pickup ?? stored.pickup,
-          destination: finalDraft.destination,
-          urgency: finalDraft.urgency ?? stored.urgency,
-          scheduledAt: finalDraft.scheduledAt,
-          preferredPrice: finalDraft.preferredPrice,
-          itemFloat: finalDraft.itemFloat,
-          declaredValue: finalDraft.declaredValue,
-        );
-      }
-    }
+    final finalDraft = updated;
     _drafts[conversationId] = finalDraft;
 
     for (final word in reply.split(' ')) {
@@ -2401,9 +2373,8 @@ class MockConciergeRepository extends _MockRepo implements ConciergeRepository {
         text: reply,
         createdAt: serverNow(),
         structuredDraft: finalDraft,
-        proposedAction: finalDraft.missingSlots.isEmpty
-            ? ConciergeProposedAction.showPublishCard
-            : ConciergeProposedAction.none,
+        proposedAction: action,
+        actionTarget: target,
       ),
     );
     _emit(conversationId);

@@ -8,6 +8,9 @@ import type {
   AiUsage,
   AppNotification,
   AppUser,
+  ConciergeDraft,
+  ConciergeMessage,
+  ConciergeProposedAction,
   ChatMessage,
   ChatMessageType,
   CountryPack,
@@ -140,6 +143,62 @@ export function providerStatusFromWire(value: unknown): ProviderStatus | undefin
 }
 
 /** `my_ai_usage()`. */
+const CONCIERGE_ACTIONS: ConciergeProposedAction[] = [
+  'none',
+  'show_publish_card',
+  'show_offer_comparison',
+  'show_sos_card',
+  'handoff_to_form',
+  'open_requests',
+  'open_request',
+  'open_support',
+  'open_settings',
+];
+
+/** The draft the concierge function stores (snake_case slots, never money). */
+export function conciergeDraftFromWire(value: unknown): ConciergeDraft | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const d = value as Row;
+  const text = (key: string): string | undefined => {
+    const v = d[key];
+    return typeof v === 'string' && v !== '' ? v : undefined;
+  };
+  const pickup = text('pickup_label');
+  const destination = text('destination_label');
+  const scheduledAt = text('scheduled_at');
+  return {
+    isCustomCategory: d.is_custom_category === true,
+    missingSlots: Array.isArray(d.missing_slots) ? d.missing_slots.map(String) : [],
+    // The key, as the catalogue and create_request name a service.
+    categoryId: text('category_key') ?? text('category_id'),
+    customCategoryLabel: text('custom_category_label'),
+    description: text('description'),
+    pickup: pickup === undefined ? undefined : { label: pickup, landmarkNote: text('pickup_landmark_note') },
+    destination:
+      destination === undefined
+        ? undefined
+        : { label: destination, landmarkNote: text('destination_landmark_note') },
+    urgency: text('urgency') === undefined ? undefined : urgencyFromWire(d.urgency),
+    scheduledAt: scheduledAt === undefined ? undefined : new Date(scheduledAt),
+  };
+}
+
+export function conciergeMessageFromRow(row: Row): ConciergeMessage {
+  const action = CONCIERGE_ACTIONS.includes(row.proposed_action as ConciergeProposedAction)
+    ? (row.proposed_action as ConciergeProposedAction)
+    : 'none';
+  return {
+    id: String(row.id),
+    conversationId: String(row.conversation_id),
+    role: row.role === 'assistant' ? 'assistant' : 'user',
+    text: typeof row.body === 'string' ? row.body : '',
+    createdAt: new Date(String(row.created_at)),
+    structuredDraft: conciergeDraftFromWire(row.structured_draft),
+    proposedAction: action,
+    actionTarget: typeof row.action_target === 'string' ? row.action_target : undefined,
+  };
+}
+
 export function aiUsageFromJson(json: Row): AiUsage {
   return {
     dailyLimit: intOr(json['daily_limit'], 0),

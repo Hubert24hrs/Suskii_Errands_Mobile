@@ -21,14 +21,23 @@ import '../shared/service_picker.dart';
 class CreateRequestPrefill {
   const CreateRequestPrefill({
     this.categoryId,
+    this.customCategoryLabel,
     this.description,
     this.pickupLabel,
+    this.pickupLandmark,
+    this.destinationLabel,
+    this.urgency,
     this.preferredPrice,
   });
 
+  /// A service key, or `custom` with [customCategoryLabel].
   final String? categoryId;
+  final String? customCategoryLabel;
   final String? description;
   final String? pickupLabel;
+  final String? pickupLandmark;
+  final String? destinationLabel;
+  final Urgency? urgency;
   final Money? preferredPrice;
 }
 
@@ -85,8 +94,12 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     final prefill = widget.prefill;
     if (prefill != null) {
       _categoryId = prefill.categoryId;
+      _customCategoryController.text = prefill.customCategoryLabel ?? '';
       _descriptionController.text = prefill.description ?? '';
       _pickupController.text = prefill.pickupLabel ?? '';
+      _landmarkController.text = prefill.pickupLandmark ?? '';
+      _destinationController.text = prefill.destinationLabel ?? '';
+      _urgency = prefill.urgency ?? _urgency;
       final price = prefill.preferredPrice;
       if (price != null) {
         _priceMinor = price.minorUnits;
@@ -127,12 +140,17 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   void _fillPickupLabel(String label) {
     final current = _pickupController.text.trim();
     if (current.isNotEmpty && current != _autoPickupLabel) return;
+    if (current == label) return;
     setState(() {
       _pickupController.text = label;
       _autoPickupLabel = label;
       _createKey = null;
     });
-    showSToast(context, AppLocalizations.of(context).mapAddressFilled);
+    // Said once, when the field first fills; a pin moved after that just
+    // updates the address under it.
+    if (current.isEmpty) {
+      showSToast(context, AppLocalizations.of(context).mapAddressFilled);
+    }
   }
 
   @override

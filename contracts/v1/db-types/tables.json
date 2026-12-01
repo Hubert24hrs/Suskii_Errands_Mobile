@@ -415,11 +415,21 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "action_target",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {
         "SELECT": {
           "authenticated": [
+            "action_target",
             "body",
             "conversation_id",
             "created_at",

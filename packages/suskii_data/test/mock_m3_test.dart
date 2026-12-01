@@ -467,114 +467,115 @@ void main() {
       return conversation;
     }
 
+    test('a draft holds slots, never a request or money (A.2)', () async {
+      final repo = MockConciergeRepository(db, behavior);
+      final before = db.requests.length;
+      final conversation = await startAndDescribe(
+        repo,
+        'I need someone to clean my apartment',
+      );
+      final messages = await messagesAfter(repo, conversation.id);
+      final draft = messages.last.structuredDraft!;
+      expect(draft.requestId, isNull);
+      expect(draft.categoryId, 'cleaning_laundry');
+      expect(draft.description, contains('clean'));
+      expect(draft.missingSlots, <String>['pickup_label']);
+      expect(draft.preferredPrice, isNull);
+      expect(messages.last.proposedAction, ConciergeProposedAction.none);
+      expect(db.requests.length, before, reason: 'the concierge posts nothing');
+    });
+
     test(
-      'the underlying draft request exists from the first slot (M3.10)',
+      'two turns complete the errand and propose the publish card, '
+      "which the customer's own create and publish turn into a request",
       () async {
         final repo = MockConciergeRepository(db, behavior);
         final conversation = await startAndDescribe(
           repo,
           'I need someone to clean my apartment',
         );
-        final messages = await messagesAfter(repo, conversation.id);
-        final draft = messages.last.structuredDraft!;
-        expect(draft.requestId, isNotNull);
-        final stored = db.requests[draft.requestId]!;
-        expect(stored.status, JobStatus.draft);
-        expect(stored.categoryId, 'cleaning_laundry');
-        expect(stored.description, contains('clean'));
-      },
-    );
-
-    test(
-      'three turns fill the draft, then the publish card publishes',
-      () async {
-        final repo = MockConciergeRepository(db, behavior);
-        final conversation = await startAndDescribe(
-          repo,
-          'I need someone to clean my apartment',
-        );
-        final id = conversation.id;
-
-        var messages = await messagesAfter(repo, id);
-        var draft = messages.last.structuredDraft!;
-        expect(messages.last.role, ConciergeRole.assistant);
-        expect(draft.categoryId, 'cleaning_laundry');
-        expect(draft.description, contains('clean'));
-        expect(draft.missingSlots, <String>['pickup', 'preferredPrice']);
-        expect(messages.last.proposedAction, ConciergeProposedAction.none);
-
         await repo
             .sendMessage(
-              id,
+              conversation.id,
               'Lekki Phase 1',
               idempotencyKey: newIdempotencyKey(),
             )
             .drain<void>();
-        messages = await messagesAfter(repo, id);
-        draft = messages.last.structuredDraft!;
+        final messages = await messagesAfter(repo, conversation.id);
+        final draft = messages.last.structuredDraft!;
         expect(draft.pickup!.label, 'Lekki Phase 1');
-        expect(draft.missingSlots, <String>['preferredPrice']);
-        // The half-finished draft request tracks the slots so far (CU-01).
-        expect(db.requests[draft.requestId]!.pickup.label, 'Lekki Phase 1');
-
-        await repo
-            .sendMessage(
-              id,
-              'I can pay 5000',
-              idempotencyKey: newIdempotencyKey(),
-            )
-            .drain<void>();
-        messages = await messagesAfter(repo, id);
-        draft = messages.last.structuredDraft!;
-        expect(draft.preferredPrice, const Money(500000, 'NGN'));
         expect(draft.missingSlots, isEmpty);
         expect(
           messages.last.proposedAction,
           ConciergeProposedAction.showPublishCard,
         );
 
-        // The publish card calls publishRequest on the server-side draft —
-        // the concierge itself holds no publish capability (M3.1).
-        // user-ada is verified.
+        // What the card does on the customer's tap (user-ada is verified).
         final requests = MockRequestRepository(db, behavior);
+        final created = await requests.createRequest(
+          CreateRequestInput(
+            categoryId: draft.categoryId!,
+            isCustomCategory: draft.isCustomCategory,
+            description: draft.description!,
+            pickup: PlaceRef(
+              label: draft.pickup!.label,
+              point: const GeoPoint(latitude: 6.45, longitude: 3.47),
+            ),
+          ),
+          idempotencyKey: newIdempotencyKey(),
+        );
         final published = await requests.publishRequest(
-          draft.requestId!,
+          created.id,
           idempotencyKey: newIdempotencyKey(),
         );
         expect(published.status, JobStatus.published);
         expect(published.categoryId, 'cleaning_laundry');
-        expect(published.preferredPrice, const Money(500000, 'NGN'));
         expect(published.pickup.label, 'Lekki Phase 1');
       },
     );
 
-    test('publishing a concierge draft is gated where a country requires '
-        'customer verification', () async {
-      behavior
-        ..currentUserId = 'user-chidi'
-        ..customerVerificationRequired = true;
-      final repo = MockConciergeRepository(db, behavior);
-      final conversation = await startAndDescribe(
-        repo,
-        'Deliver a package for me',
-      );
-      final id = conversation.id;
-      await repo
-          .sendMessage(id, 'Yaba market', idempotencyKey: newIdempotencyKey())
-          .drain<void>();
-      await repo
-          .sendMessage(id, '3000', idempotencyKey: newIdempotencyKey())
-          .drain<void>();
-      final messages = await messagesAfter(repo, id);
-      final draft = messages.last.structuredDraft!;
-      expect(
-        () => MockRequestRepository(
-          db,
-          behavior,
-        ).publishRequest(draft.requestId!, idempotencyKey: newIdempotencyKey()),
-        throwsA(expectCode(ErrorCodes.verificationRequired)),
-      );
-    });
+    test(
+      'a question about a request opens it, and help opens support',
+      () async {
+        final repo = MockConciergeRepository(db, behavior);
+        final conversation = await repo.startConversation(
+          idempotencyKey: newIdempotencyKey(),
+        );
+        Future<ConciergeMessage> ask(String text) async {
+          await repo
+              .sendMessage(
+                conversation.id,
+                text,
+                idempotencyKey: newIdempotencyKey(),
+              )
+              .drain<void>();
+          return (await messagesAfter(repo, conversation.id)).last;
+        }
+
+        final open = await ask('Where is my delivery?');
+        expect(open.proposedAction, ConciergeProposedAction.openRequest);
+        expect(
+          db.requests[open.actionTarget]!.customerId,
+          behavior.currentUserId,
+        );
+        expect(
+          (await ask('Show me my requests')).proposedAction,
+          ConciergeProposedAction.openRequests,
+        );
+        expect(
+          (await ask('I want to complain about a provider')).proposedAction,
+          ConciergeProposedAction.openSupport,
+        );
+        expect(
+          (await ask('Change my password in settings')).proposedAction,
+          ConciergeProposedAction.openSettings,
+        );
+        expect(
+          (await ask('Let me use the form')).proposedAction,
+          ConciergeProposedAction.handoffToForm,
+        );
+      },
+    );
 
     test('a fresh conversation has no draft request to publish', () async {
       final repo = MockConciergeRepository(db, behavior);

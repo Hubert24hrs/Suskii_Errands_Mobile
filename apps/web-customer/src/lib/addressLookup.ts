@@ -10,22 +10,28 @@ export interface AddressLookup {
   point?: GeoPoint;
   label?: string;
   denied?: boolean;
+  /** No position at all: on most devices, location is switched off. */
+  off?: boolean;
 }
 
-export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean }> {
+export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean; off?: boolean }> {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve({});
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ point: { latitude: p.coords.latitude, longitude: p.coords.longitude } }),
-      (error) => resolve({ denied: error.code === error.PERMISSION_DENIED }),
+      (error) =>
+        resolve({
+          denied: error.code === error.PERMISSION_DENIED,
+          off: error.code === error.POSITION_UNAVAILABLE,
+        }),
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 120_000 },
     );
   });
 }
 
 export async function lookUpMyAddress(language?: string): Promise<AddressLookup> {
-  const { point, denied } = await browserPosition();
-  if (!point) return { denied };
+  const { point, denied, off } = await browserPosition();
+  if (!point) return { denied, off };
   try {
     const label = await placesRepository.reverseGeocode(point, language);
     return { point, label: label ?? undefined };

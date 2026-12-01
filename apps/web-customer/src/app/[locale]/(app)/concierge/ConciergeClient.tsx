@@ -1,10 +1,11 @@
 'use client';
 
-// Text concierge chat (M7). All intelligence is server-side in
-// MockConciergeRepository: this component only starts a conversation,
-// streams assistant replies chunk by chunk, and renders the proposed
-// action cards. The concierge never publishes/accepts/pays — the publish
-// card is a user tap on RequestRepository.publishRequest (see PublishCard).
+// Ask Suskii (text). All intelligence is server-side: this component only
+// starts a conversation, streams replies and renders the card the latest
+// reply proposes. Ask Suskii never publishes, accepts or pays: every card is
+// the customer's own tap (post the errand, open the form with it, open a
+// request, the requests list, support or settings). Mirrors
+// apps/mobile/lib/features/customer/concierge_page.dart.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -147,24 +148,33 @@ function SosCard({
   );
 }
 
-/** handoff_to_form — the request continues on the standard form. */
-function HandoffCard({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+/** A card that takes the customer to a page Ask Suskii proposed. */
+function ActionLink({ href, label, testId }: { href: string; label: string; testId: string }) {
   return (
-    <div className={cardClasses}>
-      <h3 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
-        {dict.concierge.handoffCard.title}
-      </h3>
-      <p className="mt-xs text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-        {dict.concierge.handoffCard.body}
-      </p>
-      <Link
-        href={`/${locale}/requests/new`}
-        className="mt-md inline-block rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
-      >
-        {dict.concierge.handoffCard.cta}
-      </Link>
-    </div>
+    <Link
+      href={href}
+      data-testid={testId}
+      className="mt-sm inline-block rounded-md border border-brand-primary px-lg py-sm text-label-large text-brand-primary transition-colors duration-normal ease-standard hover:bg-brand-primary/10"
+    >
+      {label}
+    </Link>
   );
+}
+
+/** The request form, opened with what Ask Suskii gathered (never money). */
+export function formHrefFor(locale: Locale, draft: ConciergeDraft | undefined): string {
+  const params = new URLSearchParams();
+  if (draft?.categoryId !== undefined) {
+    params.set('service', draft.isCustomCategory ? 'custom' : draft.categoryId);
+  }
+  if (draft?.isCustomCategory && draft.customCategoryLabel) params.set('customLabel', draft.customCategoryLabel);
+  if (draft?.description) params.set('description', draft.description);
+  if (draft?.pickup?.label) params.set('pickup', draft.pickup.label);
+  if (draft?.pickup?.landmarkNote) params.set('landmark', draft.pickup.landmarkNote);
+  if (draft?.destination?.label) params.set('destination', draft.destination.label);
+  if (draft?.urgency) params.set('urgency', draft.urgency);
+  const query = params.toString();
+  return `/${locale}/requests/new${query === '' ? '' : `?${query}`}`;
 }
 
 export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
@@ -297,6 +307,9 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
   const categories = categoriesQuery.data ?? [];
   const visibleMessages = stream === null ? messages : messages.slice(0, streamBaseRef.current);
   const latestDraft = [...messages].reverse().find((m) => m.structuredDraft)?.structuredDraft;
+  // Only the latest reply's card is live: an older proposal has been answered.
+  const lastMessage = messages[messages.length - 1];
+  const lastAssistantId = lastMessage?.role === 'assistant' ? lastMessage.id : undefined;
   const voiceAvailable = bootstrapQuery.data?.voiceLanguages[locale] === true;
   const voiceKnown = bootstrapQuery.data !== undefined;
   const emergencyNumbers = bootstrapQuery.data?.countryPack.emergencyNumbers ?? [];
@@ -331,31 +344,15 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
           ) : (
             <div key={message.id} className="flex flex-col items-start">
               <AssistantBubble text={message.text} />
-              {message.proposedAction === 'show_sos_card' ? (
-                <SosCard dict={dict} emergencyNumbers={emergencyNumbers} />
-              ) : null}
-              {message.proposedAction === 'show_publish_card' &&
-              message.structuredDraft !== undefined ? (
-                <PublishCard
+              {message.id === lastAssistantId && stream === null ? (
+                <ActionCards
                   locale={locale}
                   dict={dict}
-                  draft={message.structuredDraft}
-                  categoryName={
-                    message.structuredDraft.categoryId === undefined
-                      ? ''
-                      : categoryLabel(dict, categories, message.structuredDraft.categoryId)
-                  }
+                  message={message}
+                  draft={message.structuredDraft ?? latestDraft}
+                  categories={categories}
+                  emergencyNumbers={emergencyNumbers}
                 />
-              ) : null}
-              {message.proposedAction === 'show_offer_comparison' ? (
-                <OfferComparisonCard
-                  locale={locale}
-                  dict={dict}
-                  requestId={message.structuredDraft?.requestId}
-                />
-              ) : null}
-              {message.proposedAction === 'handoff_to_form' ? (
-                <HandoffCard locale={locale} dict={dict} />
               ) : null}
             </div>
           ),
@@ -451,4 +448,67 @@ function UsageLine({ dict, usage }: { dict: Dictionary; usage: AiUsage }) {
       {text}
     </p>
   );
+}
+
+/** The card the latest reply proposes. Nothing happens until it is tapped. */
+function ActionCards({
+  locale,
+  dict,
+  message,
+  draft,
+  categories,
+  emergencyNumbers,
+}: {
+  locale: Locale;
+  dict: Dictionary;
+  message: ConciergeMessage;
+  draft: ConciergeDraft | undefined;
+  categories: ServiceCategory[];
+  emergencyNumbers: { labelKey: string; number: string }[];
+}) {
+  const a = dict.concierge.actions;
+  switch (message.proposedAction) {
+    case 'show_sos_card':
+      return <SosCard dict={dict} emergencyNumbers={emergencyNumbers} />;
+    case 'show_publish_card':
+      if (draft === undefined || (draft.requestId === undefined && draft.missingSlots.length > 0)) return null;
+      return (
+        <PublishCard
+          key={message.id}
+          locale={locale}
+          dict={dict}
+          draft={draft}
+          formHref={formHrefFor(locale, draft)}
+          categoryName={
+            draft.isCustomCategory
+              ? (draft.customCategoryLabel ?? categoryLabel(dict, categories, 'custom'))
+              : draft.categoryId === undefined
+                ? ''
+                : categoryLabel(dict, categories, draft.categoryId)
+          }
+        />
+      );
+    case 'handoff_to_form':
+      return <ActionLink href={formHrefFor(locale, draft)} label={a.openForm} testId="concierge-action-form" />;
+    case 'open_request':
+      return message.actionTarget !== undefined ? (
+        <ActionLink
+          href={`/${locale}/requests/${message.actionTarget}`}
+          label={a.openRequest}
+          testId="concierge-action-request"
+        />
+      ) : (
+        <ActionLink href={`/${locale}/requests`} label={a.openRequests} testId="concierge-action-requests" />
+      );
+    case 'open_requests':
+      return <ActionLink href={`/${locale}/requests`} label={a.openRequests} testId="concierge-action-requests" />;
+    case 'open_support':
+      return <ActionLink href={`/${locale}/support`} label={a.openSupport} testId="concierge-action-support" />;
+    case 'open_settings':
+      return <ActionLink href={`/${locale}/settings`} label={a.openSettings} testId="concierge-action-settings" />;
+    case 'show_offer_comparison':
+      return <OfferComparisonCard locale={locale} dict={dict} requestId={draft?.requestId} />;
+    default:
+      return null;
+  }
 }

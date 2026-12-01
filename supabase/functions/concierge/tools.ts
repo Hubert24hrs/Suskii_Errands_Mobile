@@ -5,6 +5,7 @@
 
 import type { FunctionDeclaration } from "../_shared/ai/llm.ts";
 import { formatMinor } from "../_shared/ai/money.ts";
+import { redact } from "../_shared/ai/redact.ts";
 import type { Category } from "./turn.ts";
 
 export interface Rpc {
@@ -37,6 +38,16 @@ export const DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
+/** For an app that shows the cards that open a page (`client_actions: 2`). */
+export const FIND_MY_REQUESTS: FunctionDeclaration = {
+  name: "find_my_requests",
+  description:
+    "The customer's own latest requests (up to five, newest first): request_id, status, service and a short description. Use it when they ask about a request they already made.",
+  parameters: { type: "OBJECT", properties: {} },
+};
+
+export const DECLARATIONS_V2: FunctionDeclaration[] = [...DECLARATIONS, FIND_MY_REQUESTS];
+
 export interface ToolContext {
   rpc: Rpc;
   categories: Category[];
@@ -48,9 +59,35 @@ export interface ToolOutcome {
   /** Display strings the reply may quote; the output filter allows only these. */
   amounts: string[];
   ok: boolean;
+  /** Request ids this call showed the model: the only ones an `open_request` may name. */
+  requestIds?: string[];
 }
 
 export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
+  if (name === "find_my_requests") {
+    // Read as the customer (SECURITY INVOKER, their own RLS): never a request they cannot open.
+    const rows = await ctx.rpc("concierge_recent_requests", {}) as
+      | Array<{
+        id: string;
+        status: string;
+        category_key: string;
+        is_custom_category: boolean;
+        custom_category_label: string | null;
+        description: string;
+        created_at: string;
+      }>
+      | null;
+    const requests = (rows ?? []).slice(0, 5).map((r) => ({
+      request_id: r.id,
+      status: r.status,
+      service: r.is_custom_category && r.custom_category_label ? redact(r.custom_category_label).text : r.category_key,
+      // The customer's own words, redacted the same way as the message before a model sees them.
+      description: redact(r.description ?? "").text.slice(0, 120),
+      created_at: r.created_at,
+    }));
+    return { response: { requests }, amounts: [], ok: true, requestIds: requests.map((r) => r.request_id) };
+  }
+
   const category = ctx.categories.find((c) => c.key === args.category_key);
   if (!category) return { response: { error: "unknown_category" }, amounts: [], ok: false };
 

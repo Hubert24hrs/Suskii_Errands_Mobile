@@ -6,6 +6,29 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Ask Suskii's cards (`20261202140000_ask_suskii_actions`, owner brief 2026-12-01).
+Additive: a client that sends nothing new gets exactly what it got before.
+
+### Added
+- **`/concierge` request field `client_actions`** (`edge-functions.openapi.yaml`). An app that
+  sends `2` may receive five more `proposed_action` values: `show_publish_card` (the draft is
+  complete; the app shows it with a map pin and a Post button, and the customer's tap calls
+  `create_request` then `publish_request`, one idempotency key each per draft), `open_requests`,
+  `open_request` (with the new `action_target`), `open_support` and `open_settings`. Every one is a
+  card the customer taps; `publish_request` stays on the AI deny list. Without the field the
+  function sends the three actions, the prompt (`concierge/v1`) and the tools it always did.
+- **`ai_messages.action_target`** (uuid, readable by the owner): the request `open_request` opens.
+  `concierge_record_turn` keeps it only for a request the caller owns and otherwise stores
+  `open_requests` instead; it gains `p_action_target uuid DEFAULT NULL` (dropped and recreated, so
+  the deployed function, which never sends it, keeps working).
+- **`concierge_recent_requests()`** (SECURITY INVOKER, `authenticated`): the caller's five latest
+  requests, behind the concierge tool `find_my_requests` (on `services/ai/tools/allowlist.json`).
+
+### Fixed
+- Both clients read a concierge draft's service by `category_key`, as the catalogue and
+  `create_request` name it. They read `category_id` (a uuid), so a handoff opened the form with no
+  service chosen and the draft card called every errand custom.
+
 **MINOR**: the home place and reverse geocoding (sign-in redesign, 2026-12-01). Additive.
 
 ### Added

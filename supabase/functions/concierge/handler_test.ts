@@ -4,6 +4,7 @@ import { createConciergeHandler, RpcError } from "./handler.ts";
 
 const CONV = "0c0c0c0c-0000-4000-8000-000000000001";
 const KEY = "key-turn-0000000000001";
+const MY_REQUEST = "0d0d0d0d-0000-4000-8000-000000000001";
 const ROUTES = [{ model: "test-model", location: "europe-west2", thinking_budget: 0 }];
 
 function begin(overrides: Record<string, unknown> = {}) {
@@ -29,7 +30,7 @@ function begin(overrides: Record<string, unknown> = {}) {
 function harness(
   llmReplies: Array<Part[] | Error>,
   beginOverrides: Record<string, unknown> = {},
-  opts: { failRecord?: boolean } = {},
+  opts: { failRecord?: boolean; clientActions?: number } = {},
 ) {
   const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const llm = new FakeLlm(llmReplies);
@@ -50,6 +51,17 @@ function harness(
         }]);
       }
       if (fn === "concierge_release_turn") return Promise.resolve(null);
+      if (fn === "concierge_recent_requests") {
+        return Promise.resolve([{
+          id: MY_REQUEST,
+          status: "offers_received",
+          category_key: "document_delivery",
+          is_custom_category: false,
+          custom_category_label: null,
+          description: "Deliver my passport copy, call 08031234567",
+          created_at: "2026-12-01T09:00:00Z",
+        }]);
+      }
       if (fn === "concierge_record_turn") {
         if (opts.failRecord) return Promise.reject(new Error("database went away"));
         return Promise.resolve({
@@ -57,6 +69,7 @@ function harness(
           body: args.p_reply,
           structured_draft: args.p_draft,
           proposed_action: args.p_proposed_action,
+          action_target: args.p_action_target ?? null,
           language: args.p_language,
         });
       }
@@ -67,7 +80,12 @@ function harness(
     handler(
       new Request("http://x/concierge", {
         method: "POST",
-        body: JSON.stringify({ conversation_id: CONV, text, idempotency_key: KEY }),
+        body: JSON.stringify({
+          conversation_id: CONV,
+          text,
+          idempotency_key: KEY,
+          ...(opts.clientActions === undefined ? {} : { client_actions: opts.clientActions }),
+        }),
       }),
     );
   const recorded = () => calls.find((c) => c.fn === "concierge_record_turn")?.args ?? {};
@@ -314,4 +332,189 @@ Deno.test("old turns are dropped to keep the prompt inside the per-call budget",
   assert(sent.length < history.length + 1, "some history was dropped");
   assertMatch(sent.at(-1)!.parts[0].text!, /<user_content>And now\?<\/user_content>/);
   assert(JSON.stringify(sent).includes("turn 7"), "the newest turns stay");
+});
+
+// Ask Suskii's cards (20261202140000): an app that sends `client_actions: 2`.
+
+const COMPLETE = {
+  category_key: "document_delivery",
+  description: "Deliver an envelope",
+  pickup_label: "Admiralty Way, Lekki",
+  destination_label: "Ikeja GRA",
+};
+
+Deno.test("an app from before the cards gets the three actions, the v1 prompt and tools", async () => {
+  const h = harness([turn({ reply: "Ready.", proposed_action: "show_publish_card", slot_updates: COMPLETE })]);
+  await h.send("Send an envelope from Admiralty Way to Ikeja GRA");
+  const request = h.llm.requests[0];
+  const schema = request.responseSchema as { properties: { proposed_action: { enum: string[] } } };
+  assertEquals(schema.properties.proposed_action.enum, ["none", "handoff_to_form", "show_sos_card"]);
+  assert(!request.tools!.some((t) => t.name === "find_my_requests"));
+  assert(!request.system.includes("show_publish_card"));
+  assert(request.system.includes("Payment happens only inside the app"), "version 1 is unchanged");
+  assertEquals(h.llm.requests.length, 2, "an action the app cannot show is refused and asked again");
+});
+
+Deno.test("a complete errand comes back as the publish card, with the draft to post", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card and tap Post request.",
+      proposed_action: "show_publish_card",
+      slot_updates: COMPLETE,
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Send an envelope from Admiralty Way, Lekki to Ikeja GRA")).json();
+  assertEquals(body.proposed_action, "show_publish_card");
+  assertEquals(body.draft.category_id, "cat-doc");
+  assertEquals(body.draft.pickup_label, "Admiralty Way, Lekki");
+  assertEquals(body.draft.destination_label, "Ikeja GRA");
+  assertEquals(body.draft.missing_slots, []);
+  assertEquals(h.recorded().p_prompt_version, "concierge/v2");
+  // The model proposes; it has no tool that posts anything.
+  assert(!h.llm.requests[0].tools!.some((t) => /publish|create_request/.test(t.name)));
+  assert(!("p_action_target" in h.recorded()));
+  // Direct payment (ADR-0025): paying the provider when the job is done is not something to flag.
+  const system = h.llm.requests[0].system;
+  assert(!system.includes("Payment happens only inside the app"));
+  assert(system.includes("pay in cash or by transfer, at the agreed price, when the errand is done"));
+  assert(system.includes("off_platform_payment"));
+});
+
+Deno.test("a publish card for an errand that is not complete becomes the form", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: { category_key: "document_delivery" },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Send a document")).json();
+  assertEquals(body.proposed_action, "handoff_to_form");
+  assertEquals(h.recorded().p_proposed_action, "handoff_to_form");
+});
+
+Deno.test("a custom service with no label becomes the form, not a card that cannot post", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: { category_key: "custom", description: "Queue at the passport office", pickup_label: "Ikoyi" },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Queue for my passport in Ikoyi")).json();
+  assertEquals(body.proposed_action, "handoff_to_form");
+  assertEquals(body.draft.missing_slots, ["custom_category_label"]);
+});
+
+Deno.test("slots the request table would refuse are dropped or clipped", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: {
+        category_key: "custom",
+        custom_category_label: "Q",
+        description: "Go",
+        pickup_label: "x".repeat(250),
+        scheduled_at: "2020-01-01T10:00:00Z",
+      },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Queue")).json();
+  assertEquals(body.proposed_action, "handoff_to_form");
+  assertEquals(body.draft.custom_category_label, undefined);
+  assertEquals(body.draft.description, undefined);
+  assertEquals(body.draft.scheduled_at, undefined);
+  assertEquals((body.draft.pickup_label as string).length, 200);
+  assertEquals(body.draft.missing_slots, ["description", "custom_category_label"]);
+});
+
+Deno.test("a custom service with its label is a card the customer can post", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: {
+        category_key: "custom",
+        custom_category_label: "Passport queue",
+        description: "Queue at the passport office",
+        pickup_label: "Ikoyi",
+      },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Queue for my passport in Ikoyi")).json();
+  assertEquals(body.proposed_action, "show_publish_card");
+  assertEquals(body.draft.is_custom_category, true);
+  assertEquals(body.draft.missing_slots, []);
+});
+
+Deno.test("each page card is recorded as proposed", async () => {
+  for (const action of ["open_requests", "open_support", "open_settings", "handoff_to_form"]) {
+    const h = harness([turn({ reply: "Here you go.", proposed_action: action })], {}, { clientActions: 2 });
+    const body = await (await h.send("take me there")).json();
+    assertEquals(body.proposed_action, action);
+    assertEquals(body.action_target, null);
+  }
+});
+
+Deno.test("a request to open comes from the tool, redacted, and is recorded with its id", async () => {
+  const h = harness(
+    [
+      [{ functionCall: { name: "find_my_requests", args: {}, id: "c1" } }],
+      turn({ reply: "Here is your document delivery.", proposed_action: "open_request", request_id: MY_REQUEST }),
+    ],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Where is my document delivery?")).json();
+  assertEquals(body.proposed_action, "open_request");
+  assertEquals(body.action_target, MY_REQUEST);
+  assertEquals(h.recorded().p_action_target, MY_REQUEST);
+  const toolTurn = JSON.stringify(h.llm.requests[1].contents.at(-1));
+  assert(toolTurn.includes(MY_REQUEST));
+  assert(!toolTurn.includes("08031234567"), "the description is redacted before the model sees it");
+});
+
+Deno.test("an id the tool did not return opens the list instead", async () => {
+  const h = harness(
+    [turn({
+      reply: "Here it is.",
+      proposed_action: "open_request",
+      request_id: "0d0d0d0d-0000-4000-8000-00000000beef",
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Open my request")).json();
+  assertEquals(body.proposed_action, "open_requests");
+  assert(!("p_action_target" in h.recorded()));
+});
+
+Deno.test("a tool the turn did not declare is not run", async () => {
+  const h = harness([
+    [{ functionCall: { name: "find_my_requests", args: {}, id: "c1" } }],
+    turn({ reply: "I cannot see that." }),
+  ]);
+  await h.send("where is my request");
+  assertEquals(h.calls.filter((c) => c.fn === "concierge_recent_requests").length, 0);
+});
+
+Deno.test("distress still wins over a page card", async () => {
+  const h = harness(
+    [turn({ reply: "Press SOS now.", proposed_action: "open_support", safety_flags: ["distress"] })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("this provider is following me")).json();
+  assertEquals(body.proposed_action, "show_sos_card");
 });

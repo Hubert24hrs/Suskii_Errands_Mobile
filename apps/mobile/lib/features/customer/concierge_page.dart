@@ -10,6 +10,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
+import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 
@@ -18,10 +19,12 @@ final _messagesProvider = StreamProvider.family<List<ConciergeMessage>, String>(
       ref.watch(conciergeRepositoryProvider).watchMessages(conversationId),
 );
 
-/// AI concierge (text). The assistant only structures the request and
-/// proposes actions — it never publishes, accepts or pays (A.1). Cards it
-/// proposes are rendered by the UI and acted on with the app's own
-/// idempotency keys. "Use the form instead" is always available (A.3).
+/// Ask Suskii (text). The assistant only structures the request and proposes
+/// actions; it never publishes, accepts or pays (A.1). Each action is a card
+/// the customer taps: post the errand it gathered (create, then publish, one
+/// key each per draft), open the form with it, open one of their requests,
+/// the requests list, support or settings, or the SOS card. "Use the form
+/// instead" is always there (A.3).
 class ConciergePage extends ConsumerStatefulWidget {
   const ConciergePage({super.key});
 
@@ -37,7 +40,20 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   bool _sending = false;
   String _streaming = '';
   bool _publishing = false;
-  String? _publishKey;
+
+  /// Per assistant message (one draft each): the pin the customer set, the
+  /// create and publish keys held across retries, the request created for
+  /// it, and the request it became once posted. A retry replays the same
+  /// create and the same publish; a second tap after posting only opens it.
+  final Map<String, GeoPoint> _pins = <String, GeoPoint>{};
+
+  /// The address found where each card's pin is, shown under the map so the
+  /// customer can see when it is not the pickup they named.
+  final Map<String, String> _pinAddresses = <String, String>{};
+  final Map<String, String> _createKeys = <String, String>{};
+  final Map<String, String> _publishKeys = <String, String>{};
+  final Map<String, String> _createdIds = <String, String>{};
+  final Map<String, String> _postedIds = <String, String>{};
 
   @override
   void initState() {
@@ -104,24 +120,60 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     }
   }
 
-  Future<void> _publish(ConciergeDraft draft) async {
-    final requestId = draft.requestId;
-    if (requestId == null || _publishing) return;
+  /// The customer's tap on the publish card: the same create and publish
+  /// the form makes, so the same server checks apply (verification, the
+  /// country, the pin). Never called by anything but that tap.
+  Future<void> _post(ConciergeMessage message) async {
+    final draft = message.structuredDraft;
+    if (draft == null || _publishing) return;
+    final posted = _postedIds[message.id];
+    if (posted != null) {
+      unawaited(context.push(AppRoutes.customerRequestDetailPath(posted)));
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    // The pin the card shows: one the customer set, or the saved home
+    // address the card started on, which counts without touching the map.
+    final point =
+        _pins[message.id] ??
+        _homeStart(draft, ref.read(homePlaceProvider).value);
+    if (draft.requestId == null && point == null) {
+      showSToast(context, l10n.conciergePinNeeded, isError: true);
+      return;
+    }
     setState(() => _publishing = true);
     try {
-      _publishKey ??= newIdempotencyKey();
-      final published = await ref
-          .read(requestRepositoryProvider)
-          .publishRequest(requestId, idempotencyKey: _publishKey!);
+      final requests = ref.read(requestRepositoryProvider);
+      var requestId = draft.requestId ?? _createdIds[message.id];
+      if (requestId == null) {
+        final createKey = _createKeys.putIfAbsent(
+          message.id,
+          newIdempotencyKey,
+        );
+        final created = await requests.createRequest(
+          _inputFor(draft, point!),
+          idempotencyKey: createKey,
+        );
+        requestId = created.id;
+        _createdIds[message.id] = requestId;
+      }
+      final publishKey = _publishKeys.putIfAbsent(
+        message.id,
+        newIdempotencyKey,
+      );
+      final published = await requests.publishRequest(
+        requestId,
+        idempotencyKey: publishKey,
+      );
+      _postedIds[message.id] = published.id;
       if (mounted) {
-        showSToast(context, AppLocalizations.of(context).createPublishedToast);
+        showSToast(context, l10n.conciergePosted);
         unawaited(
           context.push(AppRoutes.customerRequestDetailPath(published.id)),
         );
       }
     } on Object catch (error) {
       if (mounted) {
-        final l10n = AppLocalizations.of(context);
         showSToast(context, localizedError(l10n, error), isError: true);
         if (error is AppError &&
             error.code == ErrorCodes.verificationRequired) {
@@ -133,11 +185,56 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     }
   }
 
+  CreateRequestInput _inputFor(ConciergeDraft draft, GeoPoint point) {
+    final pickup = draft.pickup;
+    return CreateRequestInput(
+      categoryId: draft.isCustomCategory ? 'custom' : draft.categoryId!,
+      isCustomCategory: draft.isCustomCategory,
+      customCategoryLabel: draft.isCustomCategory
+          ? draft.customCategoryLabel
+          : null,
+      description: draft.description ?? '',
+      pickup: PlaceRef(
+        label: pickup?.label ?? '',
+        point: point,
+        landmarkNote: pickup?.landmarkNote,
+      ),
+      destination: draft.destination,
+      urgency: draft.urgency ?? Urgency.standard,
+      scheduledAt: draft.scheduledAt,
+      viaAskSuskii: true,
+    );
+  }
+
+  /// The saved home address, when the errand starts there.
+  static GeoPoint? _homeStart(ConciergeDraft draft, HomePlace? home) {
+    final pickupLabel = draft.pickup?.label.trim().toLowerCase();
+    if (home == null || pickupLabel == null) return null;
+    return pickupLabel == home.label.trim().toLowerCase() ? home.point : null;
+  }
+
+  void _setPin(String messageId, GeoPoint point) {
+    final before = _pins[messageId];
+    if (before == point) return;
+    setState(() {
+      _pins[messageId] = point;
+      // A moved pin is a different request, until one has been created.
+      if (!_createdIds.containsKey(messageId)) _createKeys.remove(messageId);
+    });
+  }
+
   void _handoffToForm(ConciergeDraft? draft) {
     final params = <String, String>{
-      if (draft?.categoryId != null) 'categoryId': draft!.categoryId!,
+      if (draft?.categoryId != null)
+        'categoryId': draft!.isCustomCategory ? 'custom' : draft.categoryId!,
+      if (draft?.customCategoryLabel != null && draft!.isCustomCategory)
+        'customLabel': draft.customCategoryLabel!,
       if (draft?.description != null) 'description': draft!.description!,
       if (draft?.pickup != null) 'pickup': draft!.pickup!.label,
+      if (draft?.pickup?.landmarkNote != null)
+        'landmark': draft!.pickup!.landmarkNote!,
+      if (draft?.destination != null) 'destination': draft!.destination!.label,
+      if (draft?.urgency != null) 'urgency': draft!.urgency!.name,
       if (draft?.preferredPrice != null)
         'priceMinor': draft!.preferredPrice!.minorUnits.toString(),
       if (draft?.preferredPrice != null)
@@ -147,10 +244,114 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
       context.push(
         Uri(
           path: AppRoutes.customerRequestsNew,
-          queryParameters: params,
+          queryParameters: params.isEmpty ? null : params,
         ).toString(),
       ),
     );
+  }
+
+  /// The card for what the latest reply proposes. Nothing happens until the
+  /// customer taps it.
+  List<Widget> _actionCards(
+    AppLocalizations l10n,
+    ConciergeMessage message,
+    ConciergeDraft? draft,
+    List<EmergencyNumber> emergencyNumbers,
+  ) {
+    Widget go(String key, IconData icon, String label, VoidCallback onTap) =>
+        _ActionCard(
+          key: ValueKey<String>('concierge.action.$key'),
+          icon: icon,
+          label: label,
+          onTap: onTap,
+        );
+    final target = message.actionTarget;
+    return switch (message.proposedAction) {
+      ConciergeProposedAction.showSosCard => <Widget>[
+        _SosCard(numbers: emergencyNumbers),
+      ],
+      ConciergeProposedAction.showPublishCard
+          when draft != null &&
+              (draft.requestId != null || draft.missingSlots.isEmpty) =>
+        <Widget>[
+          _PublishCard(
+            key: ValueKey<String>('concierge.post.${message.id}'),
+            draft: draft,
+            needsPin: draft.requestId == null,
+            point:
+                _pins[message.id] ??
+                _homeStart(draft, ref.watch(homePlaceProvider).value),
+            pinAddress: _pinAddresses[message.id],
+            posted: _postedIds.containsKey(message.id),
+            publishing: _publishing,
+            onPin: (GeoPoint p) => _setPin(message.id, p),
+            onPinAddress: (String address) {
+              if (_pinAddresses[message.id] == address) return;
+              setState(() => _pinAddresses[message.id] = address);
+            },
+            onPublish: () => unawaited(_post(message)),
+            onUseForm: () => _handoffToForm(draft),
+          ),
+        ],
+      ConciergeProposedAction.handoffToForm => <Widget>[
+        go(
+          'form',
+          Icons.edit_note_rounded,
+          l10n.conciergeOpenForm,
+          () => _handoffToForm(draft),
+        ),
+      ],
+      ConciergeProposedAction.openRequest when target != null => <Widget>[
+        go(
+          'request',
+          Icons.receipt_long_rounded,
+          l10n.conciergeOpenRequest,
+          () => unawaited(
+            context.push(AppRoutes.customerRequestDetailPath(target)),
+          ),
+        ),
+      ],
+      ConciergeProposedAction.openRequests ||
+      ConciergeProposedAction.openRequest => <Widget>[
+        go(
+          'requests',
+          Icons.list_alt_rounded,
+          l10n.conciergeOpenRequests,
+          () => context.go(AppRoutes.customerRequests),
+        ),
+      ],
+      ConciergeProposedAction.openSupport => <Widget>[
+        go(
+          'support',
+          Icons.support_agent_rounded,
+          l10n.conciergeOpenSupport,
+          () => unawaited(context.push(AppRoutes.customerSupport)),
+        ),
+      ],
+      ConciergeProposedAction.openSettings => <Widget>[
+        go(
+          'settings',
+          Icons.settings_outlined,
+          l10n.conciergeOpenSettings,
+          () => unawaited(context.push(AppRoutes.customerSettings)),
+        ),
+      ],
+      ConciergeProposedAction.showOfferComparison
+          when draft?.requestId != null =>
+        <Widget>[
+          go(
+            'offers',
+            Icons.compare_arrows_rounded,
+            l10n.conciergeViewOffers,
+            () => unawaited(
+              context.push(
+                AppRoutes.customerRequestDetailPath(draft!.requestId!),
+              ),
+            ),
+          ),
+        ],
+      _ => const <Widget>[],
+    };
   }
 
   @override
@@ -213,9 +414,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
             ),
             data: (List<ConciergeMessage> data) {
               final draft = _latestDraft(data);
-              final action = data.isEmpty
-                  ? ConciergeProposedAction.none
-                  : data.last.proposedAction;
+              final last = data.isEmpty ? null : data.last;
               return ListView(
                 padding: const EdgeInsets.all(SSpacing.lg),
                 children: <Widget>[
@@ -224,31 +423,10 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
                     _Bubble(text: _streaming, streaming: true),
                   if (draft != null && draft.categoryId != null)
                     _DraftSummaryCard(draft: draft),
-                  if (action == ConciergeProposedAction.showPublishCard &&
-                      draft?.requestId != null)
-                    _PublishCard(
-                      publishing: _publishing,
-                      onPublish: () => unawaited(_publish(draft!)),
-                      onUseForm: () => _handoffToForm(draft),
-                    ),
-                  if (action == ConciergeProposedAction.showSosCard)
-                    _SosCard(numbers: emergencyNumbers),
-                  if (action == ConciergeProposedAction.showOfferComparison &&
-                      draft?.requestId != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: SSpacing.sm),
-                      child: SButton(
-                        label: l10n.conciergeViewOffers,
-                        variant: SButtonVariant.secondary,
-                        onPressed: () => unawaited(
-                          context.push(
-                            AppRoutes.customerRequestDetailPath(
-                              draft!.requestId!,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                  if (last != null &&
+                      last.role == ConciergeRole.assistant &&
+                      !_sending)
+                    ..._actionCards(l10n, last, draft, emergencyNumbers),
                 ],
               );
             },
@@ -354,9 +532,13 @@ class _DraftSummaryCard extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final cats = ref.watch(categoriesProvider).value ?? const [];
-    var category = l10n.catCustom;
+    var category = draft.isCustomCategory
+        ? (draft.customCategoryLabel ?? l10n.catCustom)
+        : l10n.catCustom;
     for (final c in cats) {
-      if (c.id == draft.categoryId) category = serviceName(l10n, c);
+      if (!draft.isCustomCategory && c.id == draft.categoryId) {
+        category = serviceName(l10n, c);
+      }
     }
     return Card(
       child: Padding(
@@ -374,6 +556,12 @@ class _DraftSummaryCard extends ConsumerWidget {
                 '${l10n.detailPickupLabel}: ${draft.pickup!.label}',
                 style: theme.textTheme.bodySmall,
               ),
+            if (draft.destination != null &&
+                draft.destination!.label.isNotEmpty)
+              Text(
+                '${l10n.detailDestinationLabel}: ${draft.destination!.label}',
+                style: theme.textTheme.bodySmall,
+              ),
             if (draft.preferredPrice != null)
               Text(
                 '${l10n.detailPriceLabel}: ${draft.preferredPrice!.format()}',
@@ -386,20 +574,50 @@ class _DraftSummaryCard extends ConsumerWidget {
   }
 }
 
+/// The errand Ask Suskii gathered, ready to post: the pin to set (the same
+/// map as the form, "Use my location" included), then the customer's own
+/// tap on Post request. Opening the form instead keeps everything gathered.
 class _PublishCard extends StatelessWidget {
   const _PublishCard({
+    required this.draft,
+    required this.needsPin,
+    required this.point,
+    required this.pinAddress,
+    required this.posted,
     required this.publishing,
+    required this.onPin,
+    required this.onPinAddress,
     required this.onPublish,
     required this.onUseForm,
+    super.key,
   });
 
+  final ConciergeDraft draft;
+  final bool needsPin;
+
+  /// The pin: the customer's, or the saved home address when the errand
+  /// starts there. What Post request sends.
+  final GeoPoint? point;
+  final String? pinAddress;
+  final bool posted;
   final bool publishing;
+  final ValueChanged<GeoPoint> onPin;
+  final ValueChanged<String> onPinAddress;
   final VoidCallback onPublish;
   final VoidCallback onUseForm;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final address = pinAddress;
+    // A custom service is only posted with its label (the server refuses one
+    // without); the form asks for it. The function already sends these to the
+    // form, so this is a second guard.
+    final canPost =
+        posted ||
+        !needsPin ||
+        !draft.isCustomCategory ||
+        (draft.customCategoryLabel?.trim().isNotEmpty ?? false);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(SSpacing.md),
@@ -412,18 +630,69 @@ class _PublishCard extends StatelessWidget {
             ),
             const SizedBox(height: SSpacing.xs),
             Text(l10n.conciergePublishCardBody),
+            if (needsPin && !posted) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              PickupMap(
+                key: const ValueKey<String>('concierge.pin'),
+                point: point,
+                height: 200,
+                onChanged: onPin,
+                onAddress: onPinAddress,
+              ),
+              if (address != null) ...<Widget>[
+                const SizedBox(height: SSpacing.xs),
+                Text(
+                  l10n.conciergePinAt(address),
+                  key: const ValueKey<String>('concierge.pinAddress'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
             const SizedBox(height: SSpacing.sm),
-            SButton(
-              label: l10n.conciergePublish,
-              loading: publishing,
-              onPressed: publishing ? null : onPublish,
-            ),
-            TextButton(
-              onPressed: onUseForm,
-              child: Text(l10n.conciergeUseForm),
-            ),
+            if (canPost)
+              SButton(
+                key: const ValueKey<String>('concierge.publish'),
+                label: posted
+                    ? l10n.conciergeViewRequest
+                    : l10n.conciergePublish,
+                loading: publishing,
+                onPressed: publishing ? null : onPublish,
+              ),
+            if (!posted)
+              TextButton(
+                key: const ValueKey<String>('concierge.openForm'),
+                onPressed: onUseForm,
+                child: Text(l10n.conciergeOpenForm),
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A card that takes the customer to a page Ask Suskii proposed.
+class _ActionCard extends StatelessWidget {
+  const _ActionCard({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: SSpacing.sm),
+      child: SButton(
+        label: label,
+        icon: icon,
+        variant: SButtonVariant.secondary,
+        onPressed: onTap,
       ),
     );
   }

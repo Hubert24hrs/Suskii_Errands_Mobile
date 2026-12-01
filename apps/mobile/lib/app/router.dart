@@ -458,8 +458,14 @@ final routerProvider = Provider<GoRouter>((ref) {
                 ? null
                 : CreateRequestPrefill(
                     categoryId: q['categoryId'],
+                    customCategoryLabel: q['customLabel'],
                     description: q['description'],
                     pickupLabel: q['pickup'],
+                    pickupLandmark: q['landmark'],
+                    destinationLabel: q['destination'],
+                    urgency: Urgency.values
+                        .where((u) => u.name == q['urgency'])
+                        .firstOrNull,
                     preferredPrice: priceMinor == null
                         ? null
                         : Money(priceMinor, q['currency'] ?? 'NGN'),

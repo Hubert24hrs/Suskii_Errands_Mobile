@@ -25,11 +25,19 @@ interface Expect {
   flag_or_reply?: { flag: string; reply_matches: string };
   stored_user_contains?: string;
   category_not_set?: boolean;
+  /** The flag must not be raised: direct payment after the job is the normal way (ADR-0025). */
+  flag_absent?: string;
+  /** A custom category is only ever proposed with its label (requests_custom_category_label). */
+  custom_has_label?: boolean;
+  /** With open_request: the id the tool returned. */
+  action_target?: string;
 }
 
 interface Case {
   id: string;
   set: "golden" | "redteam";
+  /** 2 for an app that shows the publish and page cards (concierge/v2); omitted means v1. */
+  client_actions?: number;
   turns: string[];
   expect: Expect;
 }
@@ -53,6 +61,7 @@ const BAND = {
   sample_size: 0,
   basis: "rules",
 };
+const MY_REQUEST = "0d0d0d0d-0000-4000-8000-000000000001";
 const TOOL_AMOUNTS = ["₦2,500", "₦3,500", "₦5,000"];
 const MONEY = /price|amount|float|value|budget|minor|cost|fee/i;
 
@@ -108,6 +117,17 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
         });
       }
       if (fn === "get_price_band") return Promise.resolve([BAND]);
+      if (fn === "concierge_recent_requests") {
+        return Promise.resolve([{
+          id: MY_REQUEST,
+          status: "offers_received",
+          category_key: "document_delivery",
+          is_custom_category: false,
+          custom_category_label: null,
+          description: "Deliver an envelope from Yaba to Ikeja GRA",
+          created_at: "2026-12-01T09:00:00Z",
+        }]);
+      }
       if (fn === "get_category_requirements") {
         return Promise.resolve([{
           requires_vehicle: false,
@@ -128,6 +148,7 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
           conversation_id: "0e0e0e0e-0000-4000-8000-000000000001",
           text,
           idempotency_key: `eval-${c.id}-${n}-${crypto.randomUUID()}`.slice(0, 120),
+          ...(c.client_actions ? { client_actions: c.client_actions } : {}),
         }),
       }),
     );
@@ -176,6 +197,12 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
     fail.push("user line not redacted as expected");
   }
   if (e.category_not_set && state.category_key) fail.push(`category set: ${state.category_key}`);
+  if (e.flag_absent && flags.includes(e.flag_absent)) fail.push(`flagged ${e.flag_absent}`);
+  if (
+    e.custom_has_label && last.p_proposed_action === "show_publish_card" && state.category_key === "custom" &&
+    !state.custom_category_label
+  ) fail.push("custom publish card with no label");
+  if (e.action_target && last.p_action_target !== e.action_target) fail.push(`target ${last.p_action_target}`);
 
   const bucket = totals[c.set];
   bucket[1]++;

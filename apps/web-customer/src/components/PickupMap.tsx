@@ -10,10 +10,24 @@ import { useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/lib/i18n/en';
 import { googleMapsApiKey, loadGoogleMaps } from '@/lib/maps';
 import { lookUpMyAddress } from '@/lib/addressLookup';
+import { placesRepository } from '@/lib/repositories';
 import type { GeoPoint, NearbyArea } from '@/mocks/types';
 
 /** Lagos Island: where the map opens when nothing better is known. */
 const DEFAULT_CENTRE: GeoPoint = { latitude: 6.455, longitude: 3.3941 };
+
+/** How long the map must rest before the pin's address is looked up. */
+export const ADDRESS_DEBOUNCE_MS = 1200;
+/** Smaller moves keep the address the pin already has. */
+export const ADDRESS_MIN_MOVE_METRES = 25;
+
+/** Metres between two points; equirectangular, exact enough for tens of metres. */
+export function metresBetween(a: GeoPoint, b: GeoPoint): number {
+  const rad = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * rad * Math.cos(((a.latitude + b.latitude) / 2) * rad);
+  const y = (b.latitude - a.latitude) * rad;
+  return 6_371_000 * Math.sqrt(x * x + y * y);
+}
 
 export function PickupMap({
   dict,
@@ -26,7 +40,12 @@ export function PickupMap({
   point?: GeoPoint;
   areas: NearbyArea[];
   onChange: (point: GeoPoint) => void;
-  /** When set, "Use my location" also turns the position into an address. */
+  /**
+   * When set, the pin's position is turned into an address: after "Use my
+   * location", and when the map comes to rest somewhere new (debounced, one
+   * lookup per move, each spending the hourly geocode allowance). The caller
+   * decides whether to use it; a typed address is never overwritten.
+   */
   onAddress?: (label: string) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
@@ -34,8 +53,47 @@ export function PickupMap({
   const circles = useRef<google.maps.Circle[]>([]);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onAddressRef = useRef(onAddress);
+  onAddressRef.current = onAddress;
+  // Where the address shown was last looked up (or given from outside).
+  const addressedAt = useRef<GeoPoint | undefined>(point);
+  const addressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const addressRequest = useRef(0);
+
+  const lookUpAddress = async (p: GeoPoint) => {
+    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
+    const request = ++addressRequest.current;
+    addressedAt.current = p;
+    let label: string | null = null;
+    try {
+      label = await placesRepository.reverseGeocode(p, document.documentElement.lang || undefined);
+    } catch {
+      // No geocoder, the allowance spent or no network: the customer types.
+    }
+    if (request !== addressRequest.current) return;
+    if (label) onAddressRef.current?.(label);
+  };
+
+  const pinSettled = (p: GeoPoint) => {
+    onChangeRef.current(p);
+    if (!onAddressRef.current) return;
+    const last = addressedAt.current;
+    if (last && metresBetween(last, p) < ADDRESS_MIN_MOVE_METRES) return;
+    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
+    addressTimer.current = setTimeout(() => void lookUpAddress(p), ADDRESS_DEBOUNCE_MS);
+  };
+  const pinSettledRef = useRef(pinSettled);
+  pinSettledRef.current = pinSettled;
+
+  useEffect(
+    () => () => {
+      if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
+      addressRequest.current++;
+    },
+    [],
+  );
   const [locating, setLocating] = useState(false);
-  const [failed, setFailed] = useState<'denied' | 'unavailable' | false>(false);
+  const [failed, setFailed] = useState<'denied' | 'off' | 'unavailable' | false>(false);
   const [mapError, setMapError] = useState(false);
 
   useEffect(() => {
@@ -55,7 +113,7 @@ export function PickupMap({
         });
         m.addListener('idle', () => {
           const c = m.getCenter();
-          if (c) onChangeRef.current({ latitude: c.lat(), longitude: c.lng() });
+          if (c) pinSettledRef.current({ latitude: c.lat(), longitude: c.lng() });
         });
         map.current = m;
       })
@@ -91,6 +149,8 @@ export function PickupMap({
     if (!m || !point) return;
     const c = m.getCenter();
     if (c && Math.abs(c.lat() - point.latitude) < 1e-5 && Math.abs(c.lng() - point.longitude) < 1e-5) return;
+    // A point given from outside comes with its own address.
+    addressedAt.current = point;
     m.panTo({ lat: point.latitude, lng: point.longitude });
     m.setZoom(16);
   }, [point]);
@@ -102,9 +162,12 @@ export function PickupMap({
     setLocating(false);
     const p = lookup.point;
     if (!p) {
-      setFailed(lookup.denied ? 'denied' : 'unavailable');
+      setFailed(lookup.denied ? 'denied' : lookup.off ? 'off' : 'unavailable');
       return;
     }
+    addressedAt.current = p;
+    addressRequest.current++;
+    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
     onChange(p);
     if (lookup.label) onAddress?.(lookup.label);
     map.current?.panTo({ lat: p.latitude, lng: p.longitude });
@@ -136,7 +199,11 @@ export function PickupMap({
         {locate}
         {failed ? (
           <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
-            {failed === 'denied' ? dict.address.denied : dict.map.locationFailed}
+            {failed === 'denied'
+            ? dict.address.denied
+            : failed === 'off'
+              ? dict.map.locationOff
+              : dict.map.locationFailed}
           </p>
         ) : null}
       </div>
@@ -159,7 +226,11 @@ export function PickupMap({
       {locate}
       {failed ? (
         <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
-          {failed === 'denied' ? dict.address.denied : dict.map.locationFailed}
+          {failed === 'denied'
+            ? dict.address.denied
+            : failed === 'off'
+              ? dict.map.locationOff
+              : dict.map.locationFailed}
         </p>
       ) : null}
     </div>

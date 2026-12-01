@@ -90,6 +90,8 @@ SELECT is(
        'public.get_saved_place_access_note', 'public.remove_saved_place',
        -- The home place (20261202130000).
        'public.set_home_place', 'public.my_home_place',
+       -- Ask Suskii's "where is my request" tool (20261202140000).
+       'public.concierge_recent_requests',
        'public.set_request_access_note', 'public.reveal_access_note',
        'public.raise_sos', 'public.update_sos_incident',
        'public.create_trip_share', 'public.revoke_trip_share',

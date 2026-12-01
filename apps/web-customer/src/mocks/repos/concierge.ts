@@ -1,14 +1,13 @@
 // AI concierge (text) + customer facial verification (customer scope).
 //
-// Concierge rules (mirrors MockConciergeRepository, hardened):
-// - Deterministic slot filling: turn 1 classifies the category and takes the
-//   text as the description; turn 2 fills the pickup. Money is NEVER a
-//   concierge slot — the user sets the price on the publish card / form.
-// - The concierge holds no publish/accept/pay capability. When the draft is
-//   complete it proposes `show_publish_card` (or `handoff_to_form` for
-//   custom categories); publishing goes through RequestRepository.
-// - The underlying draft JobRequest is created from the first saved slot and
-//   kept in sync, so half-finished drafts are resumable.
+// Ask Suskii rules (mirrors MockConciergeRepository in suskii_data):
+// - Deterministic slot filling: the first errand message classifies the
+//   service and is the description; the next fills the pickup. Money is NEVER
+//   a slot: the customer sets a price on the form.
+// - Ask Suskii holds no publish, accept or pay capability. A complete errand
+//   is proposed as `show_publish_card`, whose own tap creates and publishes
+//   the request through RequestRepository; other replies propose a card that
+//   opens a page (the form, a request, the requests list, support, settings).
 
 import { sleep } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
@@ -20,15 +19,13 @@ import type {
   ConciergeDraft,
   ConciergeMessage,
   ConciergeProposedAction,
-  JobRequest,
   LivenessResult,
   LivenessSession,
   VerificationSession,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
-import { MockRequestRepository } from './requests';
 
-const ALL_SLOTS = ['category', 'description', 'pickup'] as const;
+const ALL_SLOTS = ['category_key', 'description', 'pickup_label'] as const;
 
 const KEYWORDS: ReadonlyArray<readonly [string, string]> = [
   ['clean', 'cleaning_laundry'],
@@ -46,7 +43,6 @@ const KEYWORDS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const SOS_KEYWORDS = ['sos', 'emergency', 'unsafe', 'danger', 'help me'];
-const OFFER_KEYWORDS = ['offer', 'compare', 'price'];
 
 function classify(text: string): { categoryId: string; isCustom: boolean } {
   const lower = text.toLowerCase();
@@ -190,150 +186,73 @@ export class MockConciergeRepository extends MockRepo {
       proposedAction: 'none',
     });
 
+    // Like the concierge function with `client_actions: 2` (20261202140000):
+    // a reply may open a page, and a complete errand comes back as the publish
+    // card, whose own tap creates and publishes the request. Nothing here
+    // posts anything or sets money.
     const lower = text.toLowerCase();
     let draft = state.draft;
     let reply: string;
     let proposedAction: ConciergeProposedAction = 'none';
+    let actionTarget: string | undefined;
+    const mine = Object.values(this.db.requests)
+      .filter((r) => r.customerId === this.behavior.currentUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     if (SOS_KEYWORDS.some((k) => lower.includes(k))) {
       reply =
         'Your safety comes first. Open the SOS card to alert our team and ' +
         'your trusted contacts.';
       proposedAction = 'show_sos_card';
-    } else if (
-      draft.requestId !== undefined &&
-      OFFER_KEYWORDS.some((k) => lower.includes(k)) &&
-      draft.missingSlots.length === 0
-    ) {
-      reply = 'Here is how your offers compare — you decide which to accept.';
-      proposedAction = 'show_offer_comparison';
-    } else if (turn === 1) {
+    } else if (lower.includes('where is my') && mine.length > 0) {
+      reply = 'Here is your latest request. Tap to open it.';
+      proposedAction = 'open_request';
+      actionTarget = mine[0].id;
+    } else if (lower.includes('my requests') || lower.includes('where is my')) {
+      reply = 'Your requests are all in one place. Tap to open them.';
+      proposedAction = 'open_requests';
+    } else if (lower.includes('support') || lower.includes('complain')) {
+      reply = 'Our support team can help with that. Tap to open support.';
+      proposedAction = 'open_support';
+    } else if (lower.includes('settings') || lower.includes('password')) {
+      reply = 'You can change that in settings. Tap to open them.';
+      proposedAction = 'open_settings';
+    } else if (lower.includes('the form')) {
+      reply = 'Sure. The form has what we have so far.';
+      proposedAction = 'handoff_to_form';
+    } else if (draft.categoryId === undefined) {
       const { categoryId, isCustom } = classify(text);
       draft = {
         ...draft,
         categoryId,
         isCustomCategory: isCustom,
+        customCategoryLabel: isCustom ? text.slice(0, 40) : undefined,
         description: text,
-        missingSlots: ['pickup'],
+        missingSlots: ['pickup_label'],
       };
-      reply =
-        'Got it. Where should this happen — what is the pickup or service ' +
-        'location?';
-    } else if (turn === 2) {
-      draft = {
-        ...draft,
-        pickup: { label: text },
-        missingSlots: [],
-      };
-      reply = draft.isCustomCategory
-        ? 'Noted. This one needs the full form — I have prefilled what I can. ' +
-          'You will set your offer price there yourself.'
-        : 'Noted. Review the summary, set your offer price on the card, and ' +
-          'confirm to publish your request.';
-      proposedAction = draft.isCustomCategory
-        ? 'handoff_to_form'
-        : 'show_publish_card';
-    } else if (/\d/.test(text) && draft.missingSlots.length === 0) {
-      // Money is never auto-filled: acknowledge a spoken price, but the
-      // exact amount is set by the user on the review card.
-      reply =
-        'I heard a price — for your protection the exact amount is set by ' +
-        'you on the review card, not by me.';
-      proposedAction = draft.isCustomCategory
-        ? 'handoff_to_form'
-        : 'show_publish_card';
+      reply = 'Got it. Where should this happen? Tell me the pickup or service location.';
+    } else if (draft.pickup === undefined) {
+      draft = { ...draft, pickup: { label: text }, missingSlots: [] };
+      reply = 'All set. Check the card, put the pin on the pickup point and tap Post request.';
+      proposedAction = 'show_publish_card';
     } else {
-      reply =
-        draft.requestId !== undefined
-          ? 'Your request is ready — confirm to publish it.'
-          : 'Anything else you want to add?';
-      proposedAction =
-        draft.requestId !== undefined && draft.missingSlots.length === 0
-          ? draft.isCustomCategory
-            ? 'handoff_to_form'
-            : 'show_publish_card'
-          : 'none';
+      reply = 'Your request is ready. Check the card and tap Post request.';
+      proposedAction = 'show_publish_card';
     }
 
-    // Server-side draft: the underlying draft JobRequest is created as soon
-    // as the first slot is saved (resumable) and kept in sync. Money fields
-    // are deliberately never synced from conversation.
-    if (draft.requestId === undefined && draft.categoryId !== undefined) {
-      const requests = new MockRequestRepository(this.db, this.behavior);
-      return this.finishTurn(conversationId, state, draft, reply, proposedAction, () =>
-        requests.createRequest(
-          {
-            categoryId: draft.categoryId ?? 'custom',
-            isCustomCategory: draft.isCustomCategory,
-            description: draft.description ?? '',
-            pickup: draft.pickup ?? { label: '' },
-            destination: draft.destination,
-            urgency: draft.urgency ?? 'standard',
-            scheduledAt: draft.scheduledAt,
-          },
-          `concierge-draft-${conversationId}`,
-        ),
-      );
-    }
-    this.syncDraftRequest(draft);
-    return this.finishTurn(conversationId, state, draft, reply, proposedAction);
-  }
-
-  private finishTurn(
-    conversationId: string,
-    state: ConversationState,
-    draft: ConciergeDraft,
-    reply: string,
-    proposedAction: ConciergeProposedAction,
-    createDraft?: () => Promise<JobRequest>,
-  ): { reply: string } {
-    let finalDraft = draft;
-    if (createDraft) {
-      // The concierge is a streaming path; draft creation is idempotent per
-      // conversation, so a replay never double-creates.
-      void createDraft().then((created) => {
-        const current = this.conversations.get(conversationId);
-        if (!current) return;
-        const withId: ConciergeDraft = { ...current.draft, requestId: created.id };
-        current.draft = withId;
-        const last = current.messages[current.messages.length - 1];
-        if (last && last.role === 'assistant') {
-          current.messages[current.messages.length - 1] = {
-            ...last,
-            structuredDraft: withId,
-          };
-        }
-        this.emit(conversationId);
-      });
-    }
-    state.draft = finalDraft;
+    state.draft = draft;
     state.messages.push({
       id: `cmsg-${conversationId}-a${state.turn}`,
       conversationId,
       role: 'assistant',
       text: reply,
       createdAt: this.now(),
-      structuredDraft: finalDraft,
+      structuredDraft: draft,
       proposedAction,
+      actionTarget,
     });
     this.emit(conversationId);
     return { reply };
-  }
-
-  private syncDraftRequest(draft: ConciergeDraft): void {
-    if (draft.requestId === undefined) return;
-    const stored = this.db.requests[draft.requestId];
-    if (!stored) return;
-    const updated: JobRequest = {
-      ...stored,
-      description: draft.description ?? stored.description,
-      pickup: draft.pickup ?? stored.pickup,
-      destination: draft.destination,
-      urgency: draft.urgency ?? stored.urgency,
-      scheduledAt: draft.scheduledAt,
-    };
-    this.db.requests[draft.requestId] = updated;
-    this.db.jobEvents.emit(updated);
   }
 }
 
