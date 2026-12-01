@@ -102,7 +102,7 @@ phone:
   trunk_prefix: "0"         # [V] at home 07X XXX XXXX
   nsn_length: 9             # [V]
   indicative_mobile_regex: '^\+2507[237-9]\d{7}$'   # [V] libphonenumber RW mobile 7[237-9]\d{7}; 72/73 Airtel, 78/79 MTN, 77 KTRN
-  normalisation: "07XXXXXXXX -> +2507XXXXXXXX; 7XXXXXXXX, 2507…, 002507… -> +2507…"   # built in the app's normalizePhone
+  normalisation: "07XXXXXXXX -> +2507XXXXXXXX; 7XXXXXXXX, 2507…, 002507…, 0002507… -> +2507…"   # built in the app's normalizePhone
   otp_routing: none         # sign-in is email and Google; no SMS vendor (config.client.sign_in_methods)
 languages:
   supported: [en]           # owner, 2026-12-01: English only. 2022 census literacy: Kinyarwanda 78.3%, English 21.2% (Kigali 41%) [S]
@@ -133,7 +133,8 @@ restricted:
   prohibited_items: [firearms_ammunition, explosives, illegal_drugs, counterfeit_goods, stolen_goods, government_ids_of_others]   # [A]
   notes: Law N° 17/2019 on plastic carry bags and single-use plastics is a candidate country rule [A], counsel per OD-24
 meet:
-  enabled: false            # held off by a country flag row until counsel clears Meet in Rwanda (OD-58)
+  v5_enabled: false         # meet.v5 RW row holds the v5 social layer off until counsel clears it (OD-58)
+  meetups_enabled: true     # today's group meet-ups have no country gate; Rwandans can use them (OD-58)
 pricing:
   # Nigeria's placeholders scaled by the exchange rate [A]: about RWF 1,474–1,484 per USD (3 Nov 2026,
   # commercial bank) [S] against roughly NGN 1,500 [A], so a franc and a naira are near parity and

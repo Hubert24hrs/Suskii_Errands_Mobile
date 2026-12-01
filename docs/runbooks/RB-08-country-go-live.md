@@ -159,6 +159,13 @@ Nigeria. `check_production_reference.sql` asserts all of it. So on any project t
 
 1. **Apply the migration** (`supabase db push` against the project, RB-14).
    `SELECT * FROM public.country_pack_readiness('RW');` must say `ready = true`.
+   **On the testers' sandbox only**, also run the Rwanda block of `supabase/seed/02_catalog.sql`
+   (the `INSERT INTO public.pricing_guardrails … SELECT 'RW', …` statement; `ON CONFLICT DO
+   NOTHING`, so safe to repeat). The sandbox was built with the dev seed, so Nigeria has seeded
+   guardrails there and Rwanda, which arrives by migration, would otherwise have none: no soft or
+   hard price cap and nothing for price hints to start from. Check with
+   `SELECT count(*) FROM public.pricing_guardrails WHERE country_code = 'RW';` (5). A production
+   project has guardrails for neither country (OD-23), so skip it there.
 2. **Beta** — one signature, as above with `'RW'`:
    `propose_config_change(<key>, 'country', 'RW', '{"status": "beta"}', NULL, 'Rwanda beta')`,
    then a second super admin reviews it.
@@ -173,8 +180,10 @@ Do not propose `config.client` for Rwanda without restating every key it holds �
 proposal replaces `client` whole, and a pack that loses `payment_mode` falls back to in-app and
 grows payment and payout gaps. The gates in *The things the gap check cannot see* apply as they
 are, plus two of Rwanda's own: **NCSA registration and the storage certificate** (OD-55, Law
-058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet stays off in
-Rwanda through its own flag row (OD-58); leave it alone here. Scope Rwandan staff with
+058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet v5 stays off in
+Rwanda through its own `meet.v5` flag row (OD-58); leave it alone here. **Today's group meet-ups
+are not gated by country**, so Rwandan accounts can use them from `beta`; if counsel says they
+must wait, that is new work (OD-58), not a config change. Scope Rwandan staff with
 `propose_config_change('admin_user', …)` and `country_scope ['RW']`.
 
 ## Backout

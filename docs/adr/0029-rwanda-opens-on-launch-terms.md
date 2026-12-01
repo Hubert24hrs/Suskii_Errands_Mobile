@@ -33,8 +33,12 @@ Rwanda (`RW`) gets a country pack on Nigeria's launch terms, built as migration
 - **The 30 districts as service areas**, as Nigeria's states are, all in `Africa/Kigali`.
 - **The same terms and privacy pages as Nigeria** (owner), which makes the pack complete. Their
   text is still written for Nigeria; OD-54 tracks a Rwanda-aware version.
-- **Meet held off in Rwanda** by a country flag row, whatever the global rollout does, until
-  counsel clears it (OD-58).
+- **Meet v5 held off in Rwanda** by a `meet.v5` country flag row, whatever the global rollout
+  does, until counsel clears it (OD-58). That row gates only the v5 social layer. **Today's group
+  meet-ups are not gated by country**: the home screen's Suskii Meet button and `create_meetup` /
+  `join_meetup` serve any signed-in person within their own country, so Rwandan accounts can see,
+  create and join Rwandan meet-ups from the first sign-up. Holding those off too needs a new
+  per-country gate in the meetup RPCs and the app, which is an owner decision (OD-58).
 - **Disabled on arrival.** `beta` and `live` remain the admins' four-eyes approval (RB-08). The
   migration's job is to leave `country_pack_gaps('RW')` empty so that the approval is all that
   is left.

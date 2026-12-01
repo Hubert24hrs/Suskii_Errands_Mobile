@@ -17,8 +17,9 @@
 --   * Terms and privacy point at the same published pages as Nigeria's (owner, 2026-12-01). Those
 --     pages are global drafts still written for Nigeria; OD-54 tracks the Rwandan text, and NCSA
 --     registration under Law 058/2021 is the owner's, in parallel (OD-55).
---   * Meet stays off in Rwanda whatever the global rollout does: a country row overrides the global
---     one in `private.meet_flag_on`. Lifting it is a config change once counsel clears Meet there.
+--   * Meet v5 stays off in Rwanda whatever the global rollout does: a country row overrides the
+--     global one in `private.meet_flag_on`. Lifting it is a config change once counsel clears Meet
+--     there. Today's group meet-ups have no country gate and are not affected (OD-58).
 --
 -- Price guardrails stay out, as Nigeria's do (OD-23): the dev seed carries placeholders scaled from
 -- Nigeria's, and the pack file has them for the client to calibrate.

@@ -16,6 +16,7 @@ void main() {
       expect(normalizePhone('788123456', 'RW'), '+250788123456');
       expect(normalizePhone('250788123456', 'RW'), '+250788123456');
       expect(normalizePhone('00250788123456', 'RW'), '+250788123456');
+      expect(normalizePhone('000250788123456', 'RW'), '+250788123456');
       expect(normalizePhone('+250 788 123 456', 'RW'), '+250788123456');
     });
 

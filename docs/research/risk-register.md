@@ -20,7 +20,7 @@ Date 2026-09-15 · Maintained by Claude Code; review at every phase checkpoint.
 
 | Band | Count | IDs |
 |---|---|---|
-| 🔴 Critical | 7 | R-01 – R-07 |
+| 🔴 Critical | 8 | R-01 – R-07, R-35 |
 | 🟠 High | 19 | R-08 – R-10, R-13 – R-24, R-31 – R-34 |
 | 🟡 Medium | 8 | R-11, R-12, R-25 – R-30 |
 
