@@ -93,6 +93,11 @@ export function PickupMap({
   // map sits on the default centre and reports nothing.
   const chosen = useRef(point !== undefined);
   const startCentre = useRef<GeoPoint | undefined>(undefined);
+  // Whether the map opened on a real pin, and whether the customer has
+  // dragged it: only then does settling on the opening spot count, so a pin
+  // set from the browser's position is never overwritten by the default centre.
+  const startIsPin = useRef(false);
+  const touched = useRef(false);
   const triedLastKnown = useRef(false);
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
 
@@ -112,7 +117,7 @@ export function PickupMap({
 
   const pinSettled = (p: GeoPoint) => {
     const start = startCentre.current;
-    if (start && !pinCountsAsChosen(chosen.current, start, p)) return;
+    if (start && !pinCountsAsChosen(touched.current || startIsPin.current, start, p)) return;
     chosen.current = true;
     onChangeRef.current(p);
     if (!onAddressRef.current) return;
@@ -146,6 +151,7 @@ export function PickupMap({
         const given = pointRef.current;
         const start = given ?? fallback.centre;
         startCentre.current = start;
+        startIsPin.current = given !== undefined;
         const m = new maps.Map(el.current, {
           center: { lat: start.latitude, lng: start.longitude },
           zoom: given ? 16 : fallback.zoom,
@@ -157,6 +163,7 @@ export function PickupMap({
         // Any drag is the customer placing the pin.
         m.addListener('dragstart', () => {
           chosen.current = true;
+          touched.current = true;
         });
         m.addListener('idle', () => {
           const c = m.getCenter();

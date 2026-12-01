@@ -97,6 +97,13 @@ class _PickupMapState extends ConsumerState<PickupMap> {
 
   /// Where the camera opened, to tell a real move from the first settle.
   GeoPoint? _startCentre;
+
+  /// Whether the camera opened on a point given from outside, so settling
+  /// there is that pin and not the default centre.
+  bool _startIsPin = false;
+
+  /// Whether the customer has touched the map.
+  bool _touched = false;
   bool _triedLastKnown = false;
 
   late final PinAddressLookup _address = PinAddressLookup(
@@ -149,9 +156,12 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   /// look up the address there once the map has stayed put.
   void _onPinSettled(GeoPoint target) {
     final start = _startCentre;
+    // Only a touch or the camera opening on a real pin makes a settle on the
+    // opening spot count: a pin set from the phone's position before the
+    // camera caught up must not be overwritten by the default centre.
     if (start != null &&
         !pinCountsAsChosen(
-          chosen: _chosen,
+          chosen: _touched || _startIsPin,
           startCentre: start,
           target: target,
         )) {
@@ -322,6 +332,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
       ref.watch(bootstrapProvider).value?.countryPack.countryCode,
     );
     // Fixed when the map is first built: the camera opened there.
+    if (_startCentre == null) _startIsPin = point != null;
     final startCentre = _startCentre ??= point ?? start.centre;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -335,14 +346,26 @@ class _PickupMapState extends ConsumerState<PickupMap> {
               children: <Widget>[
                 // Any touch on the map is the customer placing the pin.
                 Listener(
-                  onPointerDown: (_) => _chosen = true,
+                  onPointerDown: (_) => _chosen = _touched = true,
                   child: gm.GoogleMap(
                     key: const ValueKey<String>('map.google'),
                     initialCameraPosition: gm.CameraPosition(
                       target: _latLng(startCentre),
                       zoom: point == null ? start.zoom : 16,
                     ),
-                    onMapCreated: (c) => _controller = c,
+                    onMapCreated: (c) {
+                      _controller = c;
+                      // A pin that arrived before the map did (the phone's
+                      // position, the saved home): show it.
+                      final p = widget.point;
+                      if (p != null && !_startIsPin) {
+                        unawaited(
+                          c.moveCamera(
+                            gm.CameraUpdate.newLatLngZoom(_latLng(p), 16),
+                          ),
+                        );
+                      }
+                    },
                     onCameraMove: (pos) => _target = GeoPoint(
                       latitude: pos.target.latitude,
                       longitude: pos.target.longitude,
