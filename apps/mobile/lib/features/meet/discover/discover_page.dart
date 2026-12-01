@@ -239,9 +239,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               right: SSpacing.sm,
               bottom: SSpacing.xl,
               child: MeetSwipeRail(
+                onSuperInterest: _deck.superInterest,
                 onChat: () => unawaited(_onChat(top)),
                 onLike: _deck.like,
                 onPass: _deck.pass,
+                superInterestLabel: l10n.meetSuperInterest,
                 chatLabel: l10n.meetChatOrWink,
                 likeLabel: l10n.meetLike,
                 passLabel: l10n.meetPass,

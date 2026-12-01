@@ -347,15 +347,19 @@ class _Dots extends StatelessWidget {
   }
 }
 
-/// The round buttons on the right of the deck, top to bottom: chat (a wink
-/// from the profile, or the chat after a match), like, pass. Every one has
-/// a tooltip and a semantics label, so nobody has to swipe.
+/// The round buttons on the right of the deck, top to bottom: super
+/// interest (also a swipe up), chat (a wink from the profile, or the chat
+/// after a match), like, pass. Every one has a tooltip, a semantics label
+/// and a semantics tap, so nobody has to swipe and a screen reader can
+/// press each one.
 class MeetSwipeRail extends StatelessWidget {
   const MeetSwipeRail({
     super.key,
+    required this.onSuperInterest,
     required this.onChat,
     required this.onLike,
     required this.onPass,
+    required this.superInterestLabel,
     required this.chatLabel,
     required this.likeLabel,
     required this.passLabel,
@@ -363,9 +367,11 @@ class MeetSwipeRail extends StatelessWidget {
 
   static const double width = 72;
 
+  final VoidCallback? onSuperInterest;
   final VoidCallback? onChat;
   final VoidCallback? onLike;
   final VoidCallback? onPass;
+  final String superInterestLabel;
   final String chatLabel;
   final String likeLabel;
   final String passLabel;
@@ -385,7 +391,11 @@ class MeetSwipeRail extends StatelessWidget {
       message: label,
       child: Semantics(
         button: true,
+        enabled: onTap != null,
         label: label,
+        // The InkWell's own tap is excluded with the rest of the subtree,
+        // so the handler is given to the node a screen reader activates.
+        onTap: onTap,
         excludeSemantics: true,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -426,6 +436,16 @@ class MeetSwipeRail extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          disc(
+            key: 'meet.superInterest',
+            size: 46,
+            icon: Icons.star_rounded,
+            label: superInterestLabel,
+            onTap: onSuperInterest,
+            solid: false,
+            iconColor: m.verified,
+          ),
+          const SizedBox(height: SSpacing.md),
           disc(
             key: 'meet.chat',
             size: 58,

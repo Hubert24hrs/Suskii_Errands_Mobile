@@ -985,9 +985,27 @@ Future<void> _meetSwipeDeck(WidgetTester tester) async {
   expect(find.text(l10n.meetDiscoverTitle), findsOneWidget);
   // Ada's photo is not verified yet.
   expect(find.byKey(const ValueKey<String>('meet.verifyBanner')), findsOne);
-  for (final key in <String>['meet.chat', 'meet.like', 'meet.pass']) {
+  // Each rail button is a button a screen reader can press, not only a
+  // target for a pointer.
+  final semantics = tester.ensureSemantics();
+  for (final (key, label) in <(String, String)>[
+    ('meet.superInterest', l10n.meetSuperInterest),
+    ('meet.chat', l10n.meetChatOrWink),
+    ('meet.like', l10n.meetLike),
+    ('meet.pass', l10n.meetPass),
+  ]) {
     expect(find.byKey(ValueKey<String>(key)), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byKey(ValueKey<String>(key))),
+      isSemantics(
+        label: label,
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
   }
+  semantics.dispose();
   // Never presence, never a distance.
   expect(find.textContaining(RegExp('[Oo]nline')), findsNothing);
   expect(find.textContaining(RegExp(r'\d km away')), findsNothing);
@@ -1011,13 +1029,17 @@ Future<void> _meetSwipeDeck(WidgetTester tester) async {
   // Photos are painted portraits, and the right of the card moves on.
   final first = _topPhoto(tester);
   expect(first, startsWith(SMeetIllustrationSpec.prefix));
-  await tester.tap(
+  final cardNow = _topCard(tester);
+  // The upper part of the zone: the rail's buttons sit over its lower half.
+  final next = tester.getRect(
     find.descendant(
-      of: find.byKey(ValueKey<String>('meet.card.${_topCard(tester)}')),
+      of: find.byKey(ValueKey<String>('meet.card.$cardNow')),
       matching: find.byKey(const ValueKey<String>('meet.card.next')),
     ),
   );
+  await tester.tapAt(Offset(next.center.dx, next.top + next.height * 0.15));
   await settle(tester);
+  expect(_topCard(tester), cardNow);
   expect(_topPhoto(tester), isNot(first));
 
   final meet = app.database.meet;
@@ -1057,12 +1079,16 @@ Future<void> _meetSwipeDeck(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
-/// The second super interest of the day is refused by the daily limit. The
-/// server recorded nothing, so the person stays in the deck to like or pass.
+/// The second super interest of the day is refused by the daily limit (the
+/// first sent from the rail, the second by a swipe up). The server recorded
+/// nothing, so the person stays in the deck to like or pass.
 Future<void> _meetRefusedSwipeKeepsCard(WidgetTester tester) async {
   final app = await _meetApp(tester);
   await _go(tester, app, AppRoutes.meetDiscover);
-  await _swipeTop(tester, const Offset(0, -700));
+  // The first from the rail's star, the second by a swipe up: both are the
+  // same super interest.
+  await tester.tap(find.byKey(const ValueKey<String>('meet.superInterest')));
+  await settle(tester);
   // The first may be a match; Discover is where the second one is sent from.
   if (_path(app) != AppRoutes.meetDiscover) {
     await _go(tester, app, AppRoutes.meetDiscover);

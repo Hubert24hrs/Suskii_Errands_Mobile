@@ -25,8 +25,9 @@ class MockMeetDatabase {
   }
 
   /// `meet.v5` in the mock. Off by default, as in 1.4.0 for everybody who
-  /// is not a tester, so a mock build (web previews, demos) shows today's
-  /// meet-ups page; tests and a dev or tester switch turn it on.
+  /// is not a tester, and tests opt in. The mobile app's
+  /// `mockDatabaseProvider` turns it on for builds without a backend, so the
+  /// demo lands on Discover; the web mocks keep it off.
   bool v5 = false;
 
   /// The M1 feature flags that are on.
