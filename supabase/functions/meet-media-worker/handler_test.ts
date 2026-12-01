@@ -201,3 +201,36 @@ Deno.test("a malformed event fails without retry and touches nothing", async () 
   await createMeetMediaWorker(unknown.deps)();
   assertEquals(unknown.calls.at(-1), "fail:9:ERR_UNKNOWN_EVENT:false");
 });
+
+// Meet v5 M1-PR9: photo statuses.
+const STATUS_THUMB = "77777777-7777-4777-8777-777777777777";
+const status = (payload: Record<string, unknown> = {}) =>
+  ingest({ kind: "status", thumb_id: STATUS_THUMB, ...payload });
+
+Deno.test("a photo status is stored in the status folder, its thumbnail under the id the database chose", async () => {
+  const h = harness([status()], inbox());
+  const result = await createMeetMediaWorker(h.deps)();
+  assertEquals(result, { claimed: 1, ingested: 1, rejected: 0, discarded: 0, failed: 0 });
+  assertEquals(h.calls, [
+    "claim:meet_media",
+    `upload:meet-media/${PROFILE}/s/${PHOTO}.jpg:image/jpeg`,
+    `upload:meet-media/${PROFILE}/s/${STATUS_THUMB}.jpg:image/jpeg`,
+    `ingested:${PHOTO}`,
+    "remove:meet-inbox:2",
+    "complete:9",
+  ]);
+  assertEquals(h.reports[0].kind, "status");
+  assertEquals(metadataBlocks(h.store.get(`meet-media/${PROFILE}/s/${PHOTO}.jpg`)!), []);
+});
+
+Deno.test("an unusable photo status is reported as a failed status", async () => {
+  const h = harness([status()], inbox(jpegSized(200, 200)));
+  await createMeetMediaWorker(h.deps)();
+  assertEquals(h.calls.slice(1), [`failed:status:${PHOTO}:bad_dimensions`, "remove:meet-inbox:2", "complete:9"]);
+});
+
+Deno.test("a photo status without a well-formed thumbnail id of its own is refused", () => {
+  for (const thumbId of [undefined, "nope", PHOTO]) {
+    assertEquals(ingestTarget(status({ thumb_id: thumbId })), null, String(thumbId));
+  }
+});

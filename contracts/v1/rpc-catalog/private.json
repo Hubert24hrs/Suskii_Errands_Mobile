@@ -154,7 +154,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20261126120300_meet_v5_safety.sql"
+      "defined_in": "20261126120800_meet_v5_verification.sql"
     },
     {
       "name": "meet_upload_allowed",
@@ -162,7 +162,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261126120800_meet_v5_verification.sql"
     },
     {
       "name": "moderation_subject_countries",

@@ -3,8 +3,8 @@
 --
 -- What has to hold: a status reaches its poster's live matches, and its admirers only when the
 -- poster chose that audience, and nobody else: never a stranger, never somebody the poster passed,
--- never across a block or a hold; a photo status needs verification and a person's review (and is
--- not built before M1-PR9); profile-text screening applies and a refusal writes nothing; the poster
+-- never across a block or a hold; a photo status needs verification and a person's review (built
+-- in M1-PR9 and followed through in 81); profile-text screening applies and a refusal writes nothing; the poster
 -- sees a count of viewers and names only the ones they already know; an ended status is expired
 -- by the sweep and its files are queued for erasure. A game round's answers stay hidden until both
 -- members have answered; the daily question shows a match's answer only after the caller's own.
@@ -234,8 +234,8 @@ SET LOCAL ROLE authenticated;
 SELECT throws_ok($$SELECT public.meet_post_status('key-79-status-0000006', 'photo', NULL, NULL,
     'b7911111-1111-4111-8111-797979797979/11111111-1111-4111-8111-111111111111.jpg',
     'b7911111-1111-4111-8111-797979797979/22222222-2222-4222-8222-222222222222.jpg', 'matches')$$,
-  'P0001', 'ERR_FEATURE_UNAVAILABLE',
-  'verified, it is still not built before M1-PR9: no photo reaches anybody unreviewed');
+  'P0001', 'ERR_UPLOAD_NOT_FOUND',
+  'verified, it needs its two inbox files (M1-PR9 built photo statuses; 81 follows one through review)');
 RESET ROLE;
 UPDATE public.meet_profiles SET photo_verified_at = NULL WHERE id = pg_temp.id('a');
 UPDATE public.remote_config SET value = 'true'

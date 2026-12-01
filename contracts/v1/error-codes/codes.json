@@ -1710,18 +1710,18 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The action needs a photo-verified profile. From M1-PR7: a photo status (meet_post_status with kind 'photo', D13; meet.status.photo_requires_verified can add the requirement and never remove it). Photo verification itself is M1-PR9; until then a verified profile posting a photo status gets ERR_FEATURE_UNAVAILABLE, because photo statuses ship with their review pipeline.",
+      "description": "The action needs a photo-verified profile: a photo status (meet_post_status with kind 'photo', D13; meet.status.photo_requires_verified can add the requirement and never remove it). Verification is meet_verification_pose and meet_submit_verification (M1-PR9).",
       "client_action": "Offer photo verification."
     },
     {
       "code": "ERR_MEET_VERIFICATION_NOT_FOUND",
-      "status": "planned",
+      "status": "implemented",
       "category": "meet",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No verification attempt with that id belongs to the caller, or its pose has expired.",
+      "description": "No verification attempt with that id belongs to the caller, it is not waiting for a selfie, or its pose has expired (meet_submit_verification). For staff: the attempt is not in the caller's scope, is not waiting (admin_meet_decide_verification), or its selfie has been erased (admin_meet_verification_access, and kyc-document-url answers 400).",
       "client_action": "Start a new verification with meet_verification_pose."
     },
     {

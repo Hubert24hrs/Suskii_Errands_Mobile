@@ -31,6 +31,25 @@ export default {
           if (error || !data?.signedUrl) throw new Error(error?.message ?? "no signed url");
           return data.signedUrl;
         },
+        async requestMeetVerificationAccess(verificationId, reasonCode) {
+          // As the staff member: the database checks aal2, the TOTP code, role and scope, and audits.
+          const { data, error } = await ctx.supabase.rpc("admin_meet_verification_access", {
+            p_verification_id: verificationId,
+            p_reason_code: reasonCode,
+          });
+          if (error) {
+            const code = error.message?.match(WIRE_CODE)?.[0];
+            if (code) throw new AccessRefusedError(code);
+            throw new Error(error.message);
+          }
+          return String(data);
+        },
+        async signMeetVerify(path, ttlSeconds) {
+          const { data, error } = await ctx.supabaseAdmin.storage.from("meet-verify")
+            .createSignedUrl(path, ttlSeconds);
+          if (error || !data?.signedUrl) throw new Error(error?.message ?? "no signed url");
+          return data.signedUrl;
+        },
         now: () => Date.now(),
         log,
       })(req)),

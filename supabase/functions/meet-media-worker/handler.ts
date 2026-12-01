@@ -1,11 +1,14 @@
 // The Meet media pipeline's worker (Meet v5 design §2.4, §2.7, §8.5). It claims the `meet_media`
-// outbox aggregate, which `meet_submit_photo` writes once per photo, and for each one:
+// outbox aggregate, which `meet_submit_photo` writes once per photo and `meet_post_status` once
+// per photo status (Meet v5 M1-PR9), and for each one:
 //
 //   1. downloads the photo and its thumbnail from `meet-inbox/<uid>/`, where only the uploader
 //      could write and nobody but this worker can read;
 //   2. checks the magic bytes and dimensions and strips metadata byte by byte (no re-encode);
-//   3. writes both to `meet-media/<profile_id>/p|pt/<photo_id>.<ext>`, a path with no auth uid in
-//      it, because these are the files other people's apps fetch (D15);
+//   3. writes both to `meet-media/<profile_id>/p|pt/<photo_id>.<ext>`, or for a status to
+//      `meet-media/<profile_id>/s/<status_id>.<ext>` and `.../s/<thumb_id>.<ext>` (the one folder
+//      the erase allowlist names for a status), a path with no auth uid in it, because these are
+//      the files other people's apps fetch (D15);
 //   4. reports through `gateway_meet_media_ingested`, which puts the photo in front of a person
 //      (OD-41: nobody else sees it before that), and only then deletes the inbox copies.
 //
@@ -25,8 +28,10 @@ export type ClaimedEvent = {
   attempts: number;
 };
 
+export type MediaKind = "photo" | "status";
+
 export type Ingested = {
-  kind: "photo";
+  kind: MediaKind;
   id: string;
   mediaPath: string;
   thumbPath: string;
@@ -73,21 +78,41 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const INBOX_PATH = new RegExp(`^(${UUID})/${UUID}\\.(jpg|png|webp)$`);
 const ID = new RegExp(`^${UUID}$`);
 
-type Target = { id: string; profileId: string; inboxPath: string; thumbInboxPath: string };
+type Target = {
+  kind: MediaKind;
+  id: string;
+  profileId: string;
+  inboxPath: string;
+  thumbInboxPath: string;
+  /** A status's thumbnail id (`md5(status_id || ':thumb')`, chosen by the database). */
+  thumbId?: string;
+};
 
-/** The event's photo when every part of it is well formed, else null. */
+/** The event's photo or photo status when every part of it is well formed, else null. */
 export function ingestTarget(event: ClaimedEvent): Target | null {
   const p = event.payload ?? {};
   const { kind, id, profile_id: profileId, inbox_path: inboxPath, thumb_inbox_path: thumbInboxPath } = p;
-  if (kind !== "photo") return null;
+  if (kind !== "photo" && kind !== "status") return null;
   if (typeof id !== "string" || !ID.test(id)) return null;
+  const thumbId = p.thumb_id;
+  if (kind === "status" && (typeof thumbId !== "string" || !ID.test(thumbId) || thumbId === id)) return null;
   if (typeof profileId !== "string" || profileId !== event.aggregate_id || !ID.test(profileId)) return null;
   if (typeof inboxPath !== "string" || typeof thumbInboxPath !== "string") return null;
   const main = INBOX_PATH.exec(inboxPath);
   const thumb = INBOX_PATH.exec(thumbInboxPath);
   // Both from one uploader's folder, and two different objects.
   if (!main || !thumb || main[1] !== thumb[1] || inboxPath === thumbInboxPath) return null;
-  return { id, profileId, inboxPath, thumbInboxPath };
+  return kind === "status"
+    ? { kind, id, profileId, inboxPath, thumbInboxPath, thumbId: thumbId as string }
+    : { kind, id, profileId, inboxPath, thumbInboxPath };
+}
+
+/** Where the stored copies go: `p/` and `pt/` for a profile photo, both in `s/` for a status. */
+export function storedPaths(target: Target, mainExt: string, thumbExt: string): [string, string] {
+  if (target.kind === "status") {
+    return [`${target.profileId}/s/${target.id}.${mainExt}`, `${target.profileId}/s/${target.thumbId}.${thumbExt}`];
+  }
+  return [`${target.profileId}/p/${target.id}.${mainExt}`, `${target.profileId}/pt/${target.id}.${thumbExt}`];
 }
 
 function withinSides(width: number, height: number, side: { min: number; max: number }): boolean {
@@ -152,7 +177,7 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps) {
           small = prepare(thumb, THUMB_SIDE);
         } catch (error) {
           if (!(error instanceof Unusable)) throw error;
-          await deps.failed("photo", target.id, error.reason);
+          await deps.failed(target.kind, target.id, error.reason);
           await deps.remove(INBOX, [target.inboxPath, target.thumbInboxPath]);
           await deps.complete(event.id);
           result.rejected++;
@@ -161,15 +186,14 @@ export function createMeetMediaWorker(deps: MediaWorkerDeps) {
           continue;
         }
 
-        const mediaPath = `${target.profileId}/p/${target.id}.${photo.extension}`;
-        const thumbPath = `${target.profileId}/pt/${target.id}.${small.extension}`;
+        const [mediaPath, thumbPath] = storedPaths(target, photo.extension, small.extension);
         await deps.upload(MEDIA, mediaPath, photo.bytes, photo.mime);
         written.push(mediaPath);
         await deps.upload(MEDIA, thumbPath, small.bytes, small.mime);
         written.push(thumbPath);
 
         const accepted = await deps.ingested({
-          kind: "photo",
+          kind: target.kind,
           id: target.id,
           mediaPath,
           thumbPath,
