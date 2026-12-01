@@ -318,7 +318,9 @@ void main() {
       final repo = MockOfferRepository(db, behavior);
       final stream = repo.watchOffers('req-1');
       final first = await stream.first;
-      expect(first.length, 3);
+      // Three threads; offer-1b's two answered rows are kept as history.
+      expect(first.length, 5);
+      expect(currentOffers(first).length, 3);
     });
 
     test('tracking stream moves from pickup toward destination', () async {

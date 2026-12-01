@@ -576,6 +576,15 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
     status: offerStatusFromWire(row['status']),
     round: intOr(row['round'], 1),
     createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+    // Who wrote the row decides whose turn it is (ERR_OFFER_NOT_YOUR_TURN).
+    // Rounds alternate starting with the provider, so a row selected without
+    // the column still lands on the right side.
+    authorSide:
+      row['author_side'] === 'customer' || row['author_side'] === 'provider'
+        ? row['author_side']
+        : intOr(row['round'], 1) % 2 === 1
+          ? 'provider'
+          : 'customer',
     message: (row['message'] as string | null) ?? undefined,
     expiresAt:
       row['expires_at'] == null

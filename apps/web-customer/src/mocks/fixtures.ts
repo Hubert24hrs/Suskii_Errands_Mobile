@@ -391,7 +391,7 @@ export class MockDatabase {
     };
 
     this.requests = {
-      // Collecting offers: one pending, one countered (round 2), one expired.
+      // Collecting offers: one pending, one in round 3 of a negotiation, one expired.
       'req-1': {
         id: 'req-1',
         customerId: 'user-ada',
@@ -595,8 +595,11 @@ export class MockDatabase {
           providerRating: 4.5,
           providerTrustLevel: 'elite',
           amount: { amountMinor: 580000, currency: 'NGN' },
-          status: 'countered',
-          round: 2,
+          // Round 3: Swift asked 6,200, the customer countered 5,500 (both
+          // rows at the end, now `countered` history), and this is Swift's
+          // answer, waiting on the customer.
+          status: 'pending',
+          round: 3,
           createdAt: minutesFrom(now, -5),
           distanceMeters: 2400,
           payoutEstimate: simulateQuote(
@@ -618,6 +621,35 @@ export class MockDatabase {
           createdAt: minutesFrom(now, -11),
           distanceMeters: 5100,
           expiresAt: minutesFrom(now, -1),
+        },
+        // History of offer-1b's thread, as the server keeps it: every answered
+        // row stays, marked `countered`.
+        {
+          id: 'offer-1b-r1',
+          requestId: 'req-1',
+          providerId: 'provider-swift',
+          providerName: 'SwiftErrands Ltd',
+          providerRating: 4.5,
+          providerTrustLevel: 'elite',
+          amount: { amountMinor: 620000, currency: 'NGN' },
+          status: 'countered',
+          round: 1,
+          createdAt: minutesFrom(now, -9),
+          distanceMeters: 2400,
+        },
+        {
+          id: 'offer-1b-r2',
+          requestId: 'req-1',
+          providerId: 'provider-swift',
+          providerName: 'SwiftErrands Ltd',
+          providerRating: 4.5,
+          providerTrustLevel: 'elite',
+          amount: { amountMinor: 550000, currency: 'NGN' },
+          status: 'countered',
+          authorSide: 'customer',
+          round: 2,
+          createdAt: minutesFrom(now, -7),
+          distanceMeters: 2400,
         },
       ],
     };
@@ -1009,12 +1041,27 @@ export class MockDatabase {
         providerName: 'Adaeze Obi',
         providerRating: 4.8,
         providerTrustLevel: 'trusted',
-        amount: ngn(650000),
-        status: 'countered',
+        // The customer's counter to Adaeze's 6,500 (the row below): a new
+        // pending row the customer wrote, so it is Adaeze's turn.
+        amount: ngn(550000),
+        status: 'pending',
+        authorSide: 'customer',
         round: 2,
         createdAt: minutesFrom(now, -12),
         message: 'Can you do 5,500?',
         expiresAt: minutesFrom(now, 8),
+      },
+      {
+        id: 'offer-p1-r1',
+        requestId: 'req-feed-3',
+        providerId: 'user-ada',
+        providerName: 'Adaeze Obi',
+        providerRating: 4.8,
+        providerTrustLevel: 'trusted',
+        amount: ngn(650000),
+        status: 'countered',
+        round: 1,
+        createdAt: minutesFrom(now, -15),
       },
     ];
 

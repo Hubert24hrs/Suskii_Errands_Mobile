@@ -651,8 +651,8 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
             );
           }
         }
-        // TTL worker: pending/countered offers past expiresAt (server clock)
-        // flip to expired. Expiry has no client entry point — this plays the
+        // TTL worker: pending offers past expiresAt (server clock) flip to
+        // expired; a countered row is history and stays as it is. Expiry has no client entry point — this plays the
         // scheduled worker.
         _timers.add(
           Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -661,10 +661,7 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
             var changed = false;
             for (var i = 0; i < list.length; i++) {
               final o = list[i];
-              final live =
-                  o.status == OfferStatus.pending ||
-                  o.status == OfferStatus.countered;
-              if (live &&
+              if (o.status == OfferStatus.pending &&
                   o.expiresAt != null &&
                   o.expiresAt!.isBefore(serverNow())) {
                 list[i] = o.copyWith(status: OfferStatus.expired);
@@ -696,12 +693,9 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
     if (request == null || request.customerId != currentUser.id) {
       throw const AppError(ErrorCodes.requestNotFound);
     }
+    // One row per thread: a countered row has been answered by a newer one.
     final live = (db.offers[requestId] ?? const <Offer>[])
-        .where(
-          (Offer o) =>
-              o.status == OfferStatus.pending ||
-              o.status == OfferStatus.countered,
-        )
+        .where((Offer o) => o.status == OfferStatus.pending)
         .toList();
     if (live.isEmpty) return const <RankedOffer>[];
     final minMinor = live
@@ -763,10 +757,7 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
     await gate();
     return idempotent('acceptOffer:$offerId', idempotencyKey, () async {
       final (requestId, index, offer) = _find(offerId);
-      if (offer.status == OfferStatus.expired ||
-          (offer.expiresAt != null && offer.expiresAt!.isBefore(serverNow()))) {
-        throw const AppError(ErrorCodes.offerExpired);
-      }
+      _checkAnswerable(offer);
       // One transaction: accept this offer, expire all siblings, agree the job.
       final list = db.offers[requestId]!;
       final accepted = offer.copyWith(status: OfferStatus.accepted);
@@ -798,6 +789,7 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
     await gate();
     return idempotent('declineOffer:$offerId', idempotencyKey, () async {
       final (requestId, index, offer) = _find(offerId);
+      _checkAnswerable(offer);
       final declined = offer.copyWith(status: OfferStatus.declined);
       db.offers[requestId]![index] = declined;
       db.offerEvents.add(declined);
@@ -813,8 +805,12 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
     await gate();
     return idempotent('withdrawOffer:$offerId', idempotencyKey, () async {
       final (requestId, index, offer) = _find(offerId);
+      // Only the author may withdraw a row, and only while it is pending.
+      if (_callerSide(offer) != offer.authorSide) {
+        throw const AppError(ErrorCodes.offerNotYourTurn);
+      }
       if (offer.status != OfferStatus.pending) {
-        throw const AppError(ErrorCodes.permissionDenied);
+        throw const AppError(ErrorCodes.offerNotActive);
       }
       final withdrawn = offer.copyWith(status: OfferStatus.withdrawn);
       db.offers[requestId]![index] = withdrawn;
@@ -836,31 +832,58 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
       idempotencyKey,
       () async {
         final (requestId, index, offer) = _find(offerId);
+        _checkAnswerable(offer);
         final categoryId = db.requests[requestId]!.categoryId;
         if (offer.round >= _maxRounds(categoryId)) {
           throw const AppError(ErrorCodes.offerRoundsExhausted);
         }
-        if (offer.status == OfferStatus.expired ||
-            (offer.expiresAt != null &&
-                offer.expiresAt!.isBefore(serverNow()))) {
-          throw const AppError(ErrorCodes.offerExpired);
-        }
-        // TTL resets on each counter so the counterparty has time to respond.
-        final countered = offer.copyWith(
-          status: OfferStatus.countered,
+        // The server model (counter_offer): the answered row is marked
+        // `countered` and keeps its amount; the counter is a NEW pending row
+        // authored by the countering side, one round higher. The TTL restarts
+        // so the other side has time to answer.
+        final list = db.offers[requestId]!;
+        final answered = offer.copyWith(status: OfferStatus.countered);
+        list[index] = answered;
+        final counter = offer.copyWith(
+          id: '${offer.id}-r${offer.round + 1}',
+          status: OfferStatus.pending,
+          authorSide: _callerSide(offer),
           amount: amount,
           message: message,
           round: offer.round + 1,
+          createdAt: serverNow(),
           expiresAt: serverNow().add(offerTtlFor(categoryId)),
         );
-        db.offers[requestId]![index] = countered;
-        db.offerEvents.add(countered);
-        return countered;
+        list.add(counter);
+        db.offerEvents
+          ..add(answered)
+          ..add(counter);
+        return counter;
       },
       argsHash:
           '${amount.minorUnits} ${amount.currencyCode}'
           '|${message ?? ''}',
     );
+  }
+
+  /// The side the signed-in user plays on this offer's thread.
+  UserMode _callerSide(Offer offer) => offer.providerId == currentUser.id
+      ? UserMode.provider
+      : UserMode.customer;
+
+  /// Accept, counter and decline answer the other side's pending row, as the
+  /// server's turn rule does (ERR_OFFER_NOT_YOUR_TURN before status checks).
+  void _checkAnswerable(Offer offer) {
+    if (_callerSide(offer) == offer.authorSide) {
+      throw const AppError(ErrorCodes.offerNotYourTurn);
+    }
+    if (offer.status == OfferStatus.expired ||
+        (offer.expiresAt != null && offer.expiresAt!.isBefore(serverNow()))) {
+      throw const AppError(ErrorCodes.offerExpired);
+    }
+    if (offer.status != OfferStatus.pending) {
+      throw const AppError(ErrorCodes.offerNotActive);
+    }
   }
 
   (String, int, Offer) _find(String offerId) {

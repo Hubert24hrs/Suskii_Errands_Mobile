@@ -8,23 +8,22 @@ import type { Locale } from '@/lib/i18n';
 import {
   bootstrapRepository,
   catalogRepository,
-  offerRepository,
   providerRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import type { JobRequest, Offer, ServiceCategory } from '@/mocks/types';
+import { currentOffers, paysDirectly, type JobRequest, type Offer, type ServiceCategory } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
 import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { DashboardHeader } from './DashboardHeader';
+import { ProviderOfferCard } from './offers/ProviderOfferCard';
 import {
   ProviderPage,
   Notice,
   btnPrimary,
   btnSecondary,
-  btnDanger,
   card,
   categoryLabel,
   errorText,
@@ -219,11 +218,14 @@ function FeedRequestModal({
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
   // One key per intent: a retry after a failure must replay, not create a second offer.
   const offerKey = useRef<string>(undefined);
-  const withdrawKey = useRef<string>(undefined);
+  const direct = paysDirectly(bootstrap.data?.countryPack);
 
-  const mine: Offer | undefined = myOffers.data?.find(
-    (o) => o.requestId === request.id && (o.status === 'pending' || o.status === 'countered'),
-  );
+  // The live row of this thread, whoever wrote it: the provider's own offer
+  // waiting on the customer, or the customer's counter waiting on them.
+  // Answered (`countered`) rows are history.
+  const mine: Offer | undefined = currentOffers(myOffers.data ?? [])
+    .filter((o) => o.requestId === request.id && o.status === 'pending')
+    .sort((a, b) => b.round - a.round)[0];
 
   async function send() {
     if (amount === null || amount <= 0) return;
@@ -239,22 +241,6 @@ function FeedRequestModal({
       });
       offerKey.current = undefined;
       setNotice({ text: t.offerSheet.sent, tone: 'success' });
-      await queryClient.invalidateQueries({ queryKey: ['provider', 'offers'] });
-    } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function withdraw(offer: Offer) {
-    setBusy(true);
-    setNotice(undefined);
-    withdrawKey.current ??= newIdempotencyKey();
-    try {
-      await offerRepository.withdrawOffer(offer.id, withdrawKey.current);
-      withdrawKey.current = undefined;
-      setNotice({ text: t.offerSheet.withdrawn, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'offers'] });
     } catch (error) {
       setNotice({ text: errorText(dict, error), tone: 'error' });
@@ -295,18 +281,12 @@ function FeedRequestModal({
             </>
           ) : null}
         </dl>
-        <p className={mutedText}>{t.feed.approxArea}</p>
+        <p className={mutedText}>{direct ? t.feed.approxAreaDirect : t.feed.approxArea}</p>
 
         {mine ? (
-          <div className={`${card} flex flex-col gap-sm`} data-testid="feed-my-offer">
+          <div className="flex flex-col gap-xs">
             <span className={labelClass}>{t.offerSheet.yourOffer}</span>
-            <MoneyText amountMinor={mine.amount.amountMinor} currency={mine.amount.currency} className="text-title-large" />
-            <span className={mutedText}>{(t.offers.statuses as Record<string, string>)[mine.status]}</span>
-            {mine.status === 'pending' ? (
-              <button type="button" disabled={busy} onClick={() => void withdraw(mine)} className={btnDanger}>
-                {t.offerSheet.withdraw}
-              </button>
-            ) : null}
+            <ProviderOfferCard offer={mine} dict={dict} testId="feed-my-offer" />
           </div>
         ) : (
           <div className="flex flex-col gap-md">

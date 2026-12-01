@@ -230,7 +230,9 @@ function ConfirmCompletionSection({ job, dict }: { job: JobRequest; dict: Dictio
       {armed ? (
         <>
           <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-            {dict.requests.confirmCompletion.warning}
+            {job.directPayment
+              ? dict.direct.confirmCompletionWarning
+              : dict.requests.confirmCompletion.warning}
           </p>
           <div className="mt-md flex flex-wrap gap-md">
             <button
@@ -297,9 +299,12 @@ function ConfirmHireSection({ job, dict }: { job: JobRequest; dict: Dictionary }
   return (
     <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
       <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{dict.direct.acceptedNote}</p>
-      <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-        {dict.direct.payNotice}
-      </p>
+      {/* The confirm body says how and when to pay, so the notice would repeat it. */}
+      {armed ? null : (
+        <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.direct.payNotice}
+        </p>
+      )}
       {armed ? (
         <>
           <p className="mt-md text-body-medium text-ink-primary dark:text-ink-dark-primary">

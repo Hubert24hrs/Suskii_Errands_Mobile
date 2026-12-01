@@ -309,6 +309,31 @@ void requestMapperTests() {
       expect(offer.providerTrustLevel, TrustLevel.new_);
     });
 
+    test('author_side says whose turn it is', () {
+      final customerCounter = offerFromRow(
+        offerRow()..['author_side'] = 'customer',
+      );
+      expect(customerCounter.authorSide, UserMode.customer);
+      expect(customerCounter.awaitsAnswerFrom(UserMode.provider), isTrue);
+      expect(customerCounter.awaitsAnswerFrom(UserMode.customer), isFalse);
+
+      final providerOffer = offerFromRow(
+        offerRow()
+          ..['author_side'] = 'provider'
+          ..['round'] = 3,
+      );
+      expect(providerOffer.authorSide, UserMode.provider);
+      expect(providerOffer.isOwnPendingFor(UserMode.provider), isTrue);
+    });
+
+    test('without author_side the side follows the round parity', () {
+      expect(offerFromRow(offerRow()).authorSide, UserMode.customer); // 2
+      expect(
+        offerFromRow(offerRow()..['round'] = 1).authorSide,
+        UserMode.provider,
+      );
+    });
+
     test('unknown offer status degrades to expired (terminal)', () {
       final offer = offerFromRow(offerRow()..['status'] = 'some_future_status');
       expect(offer.status, OfferStatus.expired);

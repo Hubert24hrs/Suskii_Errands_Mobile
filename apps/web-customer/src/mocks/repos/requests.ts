@@ -12,11 +12,13 @@ import type { MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
 import {
   isTerminalJobStatus,
+  offerAuthor,
   type CreateRequestInput,
   type JobRequest,
   type JobStatus,
   type Money,
   type Offer,
+  type OfferSide,
   type RankedOffer,
   type ServiceCategory,
   type TrustLevel,
@@ -237,7 +239,8 @@ export class MockOfferRepository extends MockRepo {
   /**
    * Emits the offer list immediately, then on every change. While the
    * request is collecting, 2–3 simulated incoming offers arrive staggered;
-   * a TTL worker flips pending/countered offers past expiresAt to expired.
+   * a TTL worker flips pending offers past expiresAt to expired (a
+   * countered row is history and stays as it is).
    * All timers are per-subscription and cancelled on unsubscribe.
    */
   watchOffers(requestId: string, onChange: (offers: Offer[]) => void): Unsubscribe {
@@ -307,8 +310,7 @@ export class MockOfferRepository extends MockRepo {
       let changed = false;
       for (let i = 0; i < list.length; i++) {
         const o = list[i];
-        const live = o.status === 'pending' || o.status === 'countered';
-        if (live && o.expiresAt && o.expiresAt.getTime() < this.now().getTime()) {
+        if (o.status === 'pending' && o.expiresAt && o.expiresAt.getTime() < this.now().getTime()) {
           list[i] = { ...o, status: 'expired' };
           this.db.offerEvents.emit(list[i]);
           changed = true;
@@ -340,9 +342,8 @@ export class MockOfferRepository extends MockRepo {
     if (!request || request.customerId !== this.currentUser.id) {
       throw new AppError(ErrorCodes.unknown);
     }
-    const live = (this.db.offers[requestId] ?? []).filter(
-      (o) => o.status === 'pending' || o.status === 'countered',
-    );
+    // One row per thread: a countered row has been answered by a newer one.
+    const live = (this.db.offers[requestId] ?? []).filter((o) => o.status === 'pending');
     if (live.length === 0) return [];
     const minAmount = Math.min(...live.map((o) => o.amount.amountMinor));
     const ranked: RankedOffer[] = live.map((offer) => {
@@ -390,29 +391,58 @@ export class MockOfferRepository extends MockRepo {
     if (siblingAccepted) {
       throw new AppError(ErrorCodes.offerNotActive);
     }
+    // The server's turn rule comes first: only the side that did not write
+    // a row may answer it.
+    if (this.callerSide(offer) === offerAuthor(offer)) {
+      throw new AppError(ErrorCodes.offerNotYourTurn);
+    }
     if (
       offer.status === 'expired' ||
       (offer.expiresAt !== undefined && offer.expiresAt.getTime() < this.now().getTime())
     ) {
       throw new AppError(ErrorCodes.offerExpired);
     }
-    // `pending` is the provider's offer on the table (the customer's move);
-    // `countered` is the customer's counter (the provider's move).
-    const provider = this.callerIsProvider(offer);
-    if (offer.status === 'countered' && !provider) {
-      throw new AppError(ErrorCodes.offerNotYourTurn);
-    }
-    if (offer.status === 'pending' && provider) {
-      throw new AppError(ErrorCodes.offerNotYourTurn);
-    }
-    if (offer.status !== 'pending' && offer.status !== 'countered') {
+    if (offer.status !== 'pending') {
       throw new AppError(ErrorCodes.offerNotActive);
     }
   }
 
   /** The server answers by who is calling: the offer's provider, or the request's customer. */
-  private callerIsProvider(offer: Offer): boolean {
-    return offer.providerId === this.currentUser.id;
+  private callerSide(offer: Offer): OfferSide {
+    return offer.providerId === this.currentUser.id ? 'provider' : 'customer';
+  }
+
+  /**
+   * The server model (counter_offer): the answered row is marked `countered`
+   * and keeps its amount; the counter is a NEW pending row authored by the
+   * countering side, one round higher, with a fresh TTL.
+   */
+  private insertCounter(
+    requestId: string,
+    index: number,
+    author: OfferSide,
+    amount: Money,
+    message: string | undefined,
+    categoryId: string,
+  ): Offer {
+    const list = this.db.offers[requestId];
+    const answered: Offer = { ...list[index], status: 'countered' };
+    list[index] = answered;
+    const counter: Offer = {
+      ...answered,
+      id: `${answered.id}-r${answered.round + 1}`,
+      status: 'pending',
+      authorSide: author,
+      amount,
+      message,
+      round: answered.round + 1,
+      createdAt: this.now(),
+      expiresAt: new Date(this.now().getTime() + this.offerTtlMs(categoryId)),
+    };
+    list.push(counter);
+    this.db.offerEvents.emit(answered);
+    this.db.offerEvents.emit(counter);
+    return counter;
   }
 
   /** One transaction: accept, expire all siblings, agree the job. */
@@ -457,9 +487,9 @@ export class MockOfferRepository extends MockRepo {
   }
 
   /**
-   * Customer counters a provider's pending offer. TTL resets so the provider
-   * has time to respond; the mock provider then accepts (≥90% of its ask),
-   * counters back at the midpoint, or declines when rounds run out.
+   * Either side counters the other's pending offer. When the customer
+   * counters, the mock provider then accepts (≥90% of its ask), counters
+   * back at the midpoint, or declines when rounds run out.
    */
   async counterOffer(options: {
     offerId: string;
@@ -485,38 +515,17 @@ export class MockOfferRepository extends MockRepo {
         if (amount.amountMinor <= 0 || !Number.isSafeInteger(amount.amountMinor)) {
           throw new AppError(ErrorCodes.priceOutOfRange);
         }
-        if (this.callerIsProvider(offer)) {
-          // The provider answers the customer's counter: back on the table for the customer.
-          const answered: Offer = {
-            ...offer,
-            status: 'pending',
-            amount,
-            message,
-            round: offer.round + 1,
-            expiresAt: new Date(this.now().getTime() + this.offerTtlMs(categoryId)),
-          };
-          this.db.offers[requestId][index] = answered;
-          this.db.offerEvents.emit(answered);
-          return answered;
-        }
+        const side = this.callerSide(offer);
+        const counter = this.insertCounter(requestId, index, side, amount, message, categoryId);
+        if (side === 'provider') return counter;
         const providerAsk = offer.amount.amountMinor;
-        const countered: Offer = {
-          ...offer,
-          status: 'countered',
-          amount,
-          message,
-          round: offer.round + 1,
-          expiresAt: new Date(this.now().getTime() + this.offerTtlMs(categoryId)),
-        };
-        this.db.offers[requestId][index] = countered;
-        this.db.offerEvents.emit(countered);
         if (request.status === 'offers_received' || request.status === 'published') {
           const negotiating: JobRequest = { ...request, status: 'negotiating' };
           this.db.requests[requestId] = negotiating;
           this.db.jobEvents.emit(negotiating);
         }
-        this.scheduleProviderResponse(requestId, countered.id, providerAsk, categoryId);
-        return countered;
+        this.scheduleProviderResponse(requestId, counter.id, providerAsk, categoryId);
+        return counter;
       },
     );
   }
@@ -539,7 +548,7 @@ export class MockOfferRepository extends MockRepo {
       const offer = list[index];
       // Only a still-live customer counter is actionable (customer may have
       // withdrawn; expiry worker may have fired).
-      if (offer.status !== 'countered') return;
+      if (offer.status !== 'pending' || offerAuthor(offer) !== 'customer') return;
       const request = this.db.requests[requestId];
       if (!request || !COLLECTING.has(request.status)) return;
       if (offer.amount.amountMinor >= roundHalfEven(providerAsk * 9, 10)) {
@@ -569,16 +578,7 @@ export class MockOfferRepository extends MockRepo {
           amountMinor: roundHalfEven(providerAsk + offer.amount.amountMinor, 2),
           currency: offer.amount.currency,
         };
-        const countered: Offer = {
-          ...offer,
-          status: 'pending',
-          amount: counterAmount,
-          message: 'Meet me in the middle.',
-          round: offer.round + 1,
-          expiresAt: new Date(this.now().getTime() + this.offerTtlMs(categoryId)),
-        };
-        list[index] = countered;
-        this.db.offerEvents.emit(countered);
+        this.insertCounter(requestId, index, 'provider', counterAmount, 'Meet me in the middle.', categoryId);
         return;
       }
       const declined: Offer = { ...offer, status: 'declined' };
@@ -588,22 +588,18 @@ export class MockOfferRepository extends MockRepo {
   }
 
   /**
-   * Author pulls a live offer. In the customer scope the customer authored
-   * the offer only while it is their counter on the table (`countered`);
-   * withdrawing a provider's offer is ERR_OFFER_NOT_YOUR_TURN.
+   * Author pulls a pending offer: the provider their own offer, the customer
+   * their own counter. Withdrawing the other side's row is
+   * ERR_OFFER_NOT_YOUR_TURN.
    */
   async withdrawOffer(offerId: string, idempotencyKey: string): Promise<Offer> {
     await this.gate();
     return this.idempotent(`withdrawOffer:${offerId}`, idempotencyKey, '', () => {
       const { requestId, index, offer } = this.find(offerId);
-      // The author withdraws: the provider while their offer is pending, the
-      // customer while their counter is.
-      const authored = this.callerIsProvider(offer) ? 'pending' : 'countered';
-      if (offer.status === 'pending' || offer.status === 'countered') {
-        if (offer.status !== authored) throw new AppError(ErrorCodes.offerNotYourTurn);
-      } else {
-        throw new AppError(ErrorCodes.offerNotActive);
+      if (this.callerSide(offer) !== offerAuthor(offer)) {
+        throw new AppError(ErrorCodes.offerNotYourTurn);
       }
+      if (offer.status !== 'pending') throw new AppError(ErrorCodes.offerNotActive);
       const withdrawn: Offer = { ...offer, status: 'withdrawn' };
       this.db.offers[requestId][index] = withdrawn;
       this.db.offerEvents.emit(withdrawn);

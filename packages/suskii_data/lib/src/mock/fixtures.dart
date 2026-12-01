@@ -1318,8 +1318,11 @@ class MockDatabase {
           providerRating: 4.5,
           providerTrustLevel: TrustLevel.elite,
           amount: const Money(580000, 'NGN'),
-          status: OfferStatus.countered,
-          round: 2,
+          // Round 3 of a negotiation: Swift asked 6,200, the customer
+          // countered 5,500 (both rows below, now `countered` history), and
+          // this is Swift's answer, waiting on the customer.
+          status: OfferStatus.pending,
+          round: 3,
           createdAt: now.subtract(const Duration(minutes: 5)),
           distanceMeters: 2400,
           payoutEstimate: simulateQuote(
@@ -1341,6 +1344,35 @@ class MockDatabase {
           createdAt: now.subtract(const Duration(minutes: 11)),
           distanceMeters: 5100,
           expiresAt: now.subtract(const Duration(minutes: 1)),
+        ),
+        // History of offer-1b's thread, as the server keeps it: every
+        // answered row stays, marked `countered`.
+        Offer(
+          id: 'offer-1b-r1',
+          requestId: 'req-1',
+          providerId: 'provider-swift',
+          providerName: 'SwiftErrands Ltd',
+          providerRating: 4.5,
+          providerTrustLevel: TrustLevel.elite,
+          amount: const Money(620000, 'NGN'),
+          status: OfferStatus.countered,
+          round: 1,
+          createdAt: now.subtract(const Duration(minutes: 9)),
+          distanceMeters: 2400,
+        ),
+        Offer(
+          id: 'offer-1b-r2',
+          requestId: 'req-1',
+          providerId: 'provider-swift',
+          providerName: 'SwiftErrands Ltd',
+          providerRating: 4.5,
+          providerTrustLevel: TrustLevel.elite,
+          amount: const Money(550000, 'NGN'),
+          status: OfferStatus.countered,
+          authorSide: UserMode.customer,
+          round: 2,
+          createdAt: now.subtract(const Duration(minutes: 7)),
+          distanceMeters: 2400,
         ),
       ],
     };
