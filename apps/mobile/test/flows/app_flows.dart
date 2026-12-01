@@ -52,6 +52,10 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'track the provider on the way': _tracking,
   'chat and a masked call': _chatAndCall,
   'provider journey: start, manual arrival, pickup PIN': _providerArrival,
+  "provider accepts the customer's counter at the counter's amount":
+      _providerAcceptsCounter,
+  'provider counters the customer back, then waits on them':
+      _providerCountersBack,
   'location is explained before it is asked, and declining still travels':
       _locationRationale,
   'rate a finished job': _rating,
@@ -484,6 +488,83 @@ class _FakeLocation implements DeviceLocation {
       accuracyMetres: 12,
     ),
   );
+}
+
+/// Live 2026-12-01: the provider offered 2,500 and the customer countered
+/// 2,200. A counter is a new row written by the customer; My offers acted on
+/// the provider's own answered row instead, so every answer failed with
+/// ERR_OFFER_NOT_YOUR_TURN.
+void _seedCustomerCounter(TestApp app) {
+  final now = DateTime.now().toUtc();
+  Offer row(String id, int minor, OfferStatus status, int round) => Offer(
+    id: id,
+    requestId: 'req-feed-1',
+    providerId: 'user-ada',
+    providerName: 'Adaeze Obi',
+    providerRating: 4.8,
+    providerTrustLevel: TrustLevel.trusted,
+    amount: Money(minor, 'NGN'),
+    status: status,
+    authorSide: round.isOdd ? UserMode.provider : UserMode.customer,
+    round: round,
+    createdAt: now.subtract(Duration(minutes: 10 - round)),
+    expiresAt: now.add(const Duration(minutes: 10)),
+  );
+  app.database.offers['req-feed-1'] = <Offer>[
+    row('offer-f1', 250000, OfferStatus.countered, 1),
+    row('offer-f1-r2', 220000, OfferStatus.pending, 2),
+  ];
+}
+
+Future<void> _providerAcceptsCounter(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  _seedCustomerCounter(app);
+  await _switchToProvider(tester, app);
+  await _go(tester, app, AppRoutes.providerOffers);
+  // One card for the thread, naming the customer's amount.
+  expect(
+    find.text(
+      l10n.offerCustomerCounteredWith(const Money(220000, 'NGN').format()),
+    ),
+    findsOneWidget,
+  );
+  expect(
+    find.byKey(const ValueKey<String>('provider.offer.offer-f1')),
+    findsNothing,
+  );
+  await _tapText(tester, l10n.offerAcceptCounter);
+  final request = app.database.requests['req-feed-1']!;
+  expect(request.status, JobStatus.agreed);
+  expect(request.agreedPrice, const Money(220000, 'NGN'));
+  expect(request.providerId, 'user-ada');
+  await app.dispose(tester);
+}
+
+Future<void> _providerCountersBack(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  _seedCustomerCounter(app);
+  await _switchToProvider(tester, app);
+  await _go(tester, app, AppRoutes.providerOffers);
+  await _tapText(tester, l10n.offersCounter);
+  await _enter(tester, l10n.offersCounterAmountLabel, '2400');
+  await _tapText(tester, l10n.offersCounterSend);
+  final thread = app.database.offers['req-feed-1']!;
+  final back = thread.last;
+  expect(back.round, 3);
+  expect(back.authorSide, UserMode.provider);
+  expect(back.status, OfferStatus.pending);
+  expect(back.amount, const Money(240000, 'NGN'));
+  expect(
+    thread.firstWhere((Offer o) => o.id == 'offer-f1-r2').status,
+    OfferStatus.countered,
+  );
+  // Now the provider waits, and may only withdraw.
+  expect(find.text(l10n.offerWaitingForCustomer), findsOneWidget);
+  expect(find.text(l10n.offerWithdraw), findsOneWidget);
+  expect(find.text(l10n.offerAcceptCounter), findsNothing);
+  // The customer's board shows that row as theirs to answer.
+  expect(back.awaitsAnswerFrom(UserMode.customer), isTrue);
+  await app.dispose(tester);
 }
 
 Future<void> _providerArrival(WidgetTester tester) async {

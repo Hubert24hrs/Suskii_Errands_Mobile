@@ -12,11 +12,12 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'provider_offer_card.dart';
 
 /// Request-detail + offer-composer sheet opened from the provider feed
 /// (M8.6). Shows the request summary and either the composer or, when the
-/// provider already has a live offer on this request, that offer with a
-/// withdraw action. One idempotency key per intent, kept across retries.
+/// provider already has a live negotiation on this request, its current row
+/// with the actions the turn allows ([ProviderOfferCard]). One idempotency key per intent, kept across retries.
 Future<void> showFeedRequestSheet(BuildContext context, JobRequest job) {
   return showModalBottomSheet<void>(
     context: context,
@@ -45,7 +46,6 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
   final TextEditingController _messageController = TextEditingController();
   int? _amountMinor;
   String? _offerKey;
-  String? _withdrawKey;
   bool _busy = false;
 
   @override
@@ -94,32 +94,24 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
     });
   }
 
-  Future<void> _withdraw(Offer offer) {
-    _withdrawKey ??= newIdempotencyKey();
-    final key = _withdrawKey!;
-    return _run(() async {
-      await ref
-          .read(offerRepositoryProvider)
-          .withdrawOffer(offer.id, idempotencyKey: key);
-      ref.invalidate(myOffersProvider);
-      _withdrawKey = null;
-    });
-  }
-
   String _currency() =>
       widget.job.preferredPrice?.currencyCode ??
       ref.read(bootstrapProvider).value?.countryPack.currencyCode ??
       'NGN';
 
-  Offer? _ownLiveOffer(List<Offer> offers) {
-    for (final offer in offers) {
+  /// The live row of the provider's thread on this request, whoever wrote
+  /// it: their own offer waiting on the customer, or the customer's counter
+  /// waiting on them. Answered (`countered`) rows are history.
+  Offer? _liveOffer(List<Offer> offers) {
+    Offer? live;
+    for (final offer in currentOffers(offers)) {
       if (offer.requestId == widget.job.id &&
-          (offer.status == OfferStatus.pending ||
-              offer.status == OfferStatus.countered)) {
-        return offer;
+          offer.status == OfferStatus.pending &&
+          (live == null || offer.round > live.round)) {
+        live = offer;
       }
     }
-    return null;
+    return live;
   }
 
   @override
@@ -134,7 +126,7 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
     final serviceLabel = serviceNameById(l10n, categories, job.categoryId);
 
     final myOffers = ref.watch(myOffersProvider).value ?? const <Offer>[];
-    final ownOffer = _ownLiveOffer(myOffers);
+    final liveOffer = _liveOffer(myOffers);
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -174,8 +166,11 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
                 job.preferredPrice!.format(locale: locale),
               ),
             const SizedBox(height: SSpacing.lg),
-            if (ownOffer != null)
-              _ownOfferCard(l10n, theme, locale, ownOffer)
+            if (liveOffer != null)
+              ProviderOfferCard(
+                key: ValueKey<String>(liveOffer.id),
+                offer: liveOffer,
+              )
             else
               _composer(l10n, theme),
           ],
@@ -214,68 +209,6 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
           onPressed: _busy || _amountMinor == null ? null : _submit,
         ),
       ],
-    );
-  }
-
-  Widget _ownOfferCard(
-    AppLocalizations l10n,
-    ThemeData theme,
-    String locale,
-    Offer offer,
-  ) {
-    final clock = ref.watch(serverClockProvider);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(SSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    offer.amount.format(locale: locale),
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                Chip(
-                  label: Text(offerStatusLabel(l10n, offer.status)),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-            const SizedBox(height: SSpacing.xs),
-            Text(
-              l10n.offersRound(offer.round),
-              style: theme.textTheme.bodySmall,
-            ),
-            if (offer.message != null)
-              Text(offer.message!, style: theme.textTheme.bodySmall),
-            if (offer.expiresAt != null) ...<Widget>[
-              const SizedBox(height: SSpacing.xs),
-              Row(
-                children: <Widget>[
-                  Text(
-                    '${l10n.offersExpiresIn} ',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  SCountdownTimer(
-                    deadline: offer.expiresAt!,
-                    clockOffset: clock.offset,
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: SSpacing.sm),
-            SButton(
-              label: l10n.offerWithdraw,
-              variant: SButtonVariant.secondary,
-              loading: _busy,
-              onPressed: _busy ? null : () => _withdraw(offer),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

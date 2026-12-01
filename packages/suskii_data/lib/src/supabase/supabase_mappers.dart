@@ -407,6 +407,7 @@ JobRequest jobRequestFromRow(
 /// them. [card] is a `get_provider_card` row or null (unknown provider).
 Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
   final currency = row['currency'] as String? ?? 'NGN';
+  final round = (row['round'] as num?)?.toInt() ?? 1;
   return Offer(
     id: SupabaseGateway.asId(row['id']),
     requestId: SupabaseGateway.asId(row['request_id']),
@@ -417,8 +418,14 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     providerTrustLevel: trustLevelFromWire(card?['trust_level']),
     amount: Money(SupabaseGateway.asMinorUnits(row['amount_minor']), currency),
     status: offerStatusFromWire(row['status']),
-    round: (row['round'] as num?)?.toInt() ?? 1,
+    round: round,
     createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+    // Who wrote the row decides whose turn it is (ERR_OFFER_NOT_YOUR_TURN).
+    // Rounds alternate starting with the provider, so a row selected without
+    // the column still lands on the right side.
+    authorSide: row['author_side'] == null
+        ? (round.isOdd ? UserMode.provider : UserMode.customer)
+        : userModeFromWire(row['author_side']),
     message: row['message'] as String?,
     expiresAt: row['expires_at'] == null
         ? null

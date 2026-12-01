@@ -394,6 +394,14 @@ export interface Offer {
   /** Negotiation round (1-based). Server enforces max rounds per category. */
   round: number;
   createdAt: Date;
+  /**
+   * Which side wrote this row (undefined reads as the provider). A counter
+   * does not edit the offer it answers: the server marks that row
+   * `countered` and inserts a NEW pending row authored by the countering
+   * side, one round higher. Only the side that did not author a pending row
+   * may accept, counter or decline it; the author may only withdraw it.
+   */
+  authorSide?: OfferSide;
   message?: string;
   /** Distance in meters at offer time (server-computed). */
   distanceMeters?: number;
@@ -402,6 +410,31 @@ export interface Offer {
   /** Server-computed estimated payout shown to the provider. */
   payoutEstimate?: PriceBreakdown;
   expiresAt?: Date;
+}
+
+export type OfferSide = 'customer' | 'provider';
+
+export function offerAuthor(offer: Offer): OfferSide {
+  return offer.authorSide ?? 'provider';
+}
+
+/** Pending and written by the other side, so `side` may accept, counter or decline it. */
+export function awaitsAnswerFrom(offer: Offer, side: OfferSide): boolean {
+  return offer.status === 'pending' && offerAuthor(offer) !== side;
+}
+
+/** Pending and written by `side`, so `side` waits and may only withdraw. */
+export function isOwnPending(offer: Offer, side: OfferSide): boolean {
+  return offer.status === 'pending' && offerAuthor(offer) === side;
+}
+
+/**
+ * The current row of every negotiation thread, in the given order. A
+ * `countered` row always has a newer row in its thread that answered it, so
+ * it is history and never actionable.
+ */
+export function currentOffers(offers: readonly Offer[]): Offer[] {
+  return offers.filter((offer) => offer.status !== 'countered');
 }
 
 /**

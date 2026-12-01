@@ -46,7 +46,7 @@ the same signatures. Wired so far: auth + user profile.
 - `user-chidi` — unverified customer (NG) for the
   `ERR_VERIFICATION_REQUIRED` flows.
 - Requests: `req-1` negotiating with offers `offer-1a` (pending), `offer-1b`
-  (countered, round 2), `offer-1c` (expired) · `req-2` in_progress (PIN 428135,
+  (pending, round 3, with its answered rounds `offer-1b-r1/r2`), `offer-1c` (expired) · `req-2` in_progress (PIN 428135,
   chat `msg-1..3`, tracking) · `req-3` disputed (dispute `disp-1` in review) ·
   `req-4` confirmed (rateable, chat open <24h) · `req-5` draft (custom) ·
   `req-6` payment_pending (TTL ticking) · `req-7` agreed (ready to pay) ·
@@ -60,9 +60,12 @@ the same signatures. Wired so far: auth + user profile.
 
 ## Semantic notes
 
-- **Offers**: the counterparty acts. The customer accepts/declines/counters a
-  provider's `pending` offer; acting on your own counter (`countered`) throws
-  `ERR_OFFER_NOT_YOUR_TURN`; accepting when a sibling already won throws
+- **Offers**: the counterparty acts, as on the server. A counter marks the
+  answered row `countered` and adds a NEW `pending` row with `authorSide` set
+  to the countering side, one round higher. Only the side that did not write
+  a pending row may accept, decline or counter it; acting on a row you wrote
+  throws `ERR_OFFER_NOT_YOUR_TURN`, and on any other row that is no longer
+  pending `ERR_OFFER_NOT_ACTIVE`; accepting when a sibling already won throws
   `ERR_OFFER_NOT_ACTIVE`; TTL expiry throws `ERR_OFFER_EXPIRED`. Rounds and
   TTL come from the category. The mock provider answers counters after
   `providerResponseDelayMs`: accepts ≥90% of its ask, counters at the

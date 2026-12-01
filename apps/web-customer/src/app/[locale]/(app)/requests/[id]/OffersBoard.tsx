@@ -10,7 +10,14 @@ import {
   isAppError,
   offerRepository,
 } from '@/lib/repositories';
-import type { JobRequest, Offer, RankedOffer } from '@/mocks/types';
+import {
+  awaitsAnswerFrom,
+  currentOffers,
+  isOwnPending,
+  type JobRequest,
+  type Offer,
+  type RankedOffer,
+} from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
@@ -58,7 +65,10 @@ function OfferCard({
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const actionable = offer.status === 'pending';
+  // Only a pending row the provider wrote is the customer's to answer; the
+  // customer's own counter waits on the provider (ERR_OFFER_NOT_YOUR_TURN).
+  const actionable = awaitsAnswerFrom(offer, 'customer');
+  const waiting = isOwnPending(offer, 'customer');
   const greyed =
     offer.status === 'expired' ||
     offer.status === 'withdrawn' ||
@@ -123,7 +133,7 @@ function OfferCard({
           tone={
             offer.status === 'accepted'
               ? 'success'
-              : actionable || offer.status === 'countered'
+              : offer.status === 'pending'
                 ? 'info'
                 : 'neutral'
           }
@@ -188,7 +198,16 @@ function OfferCard({
         </p>
       ) : null}
 
-      {offer.expiresAt && (actionable || offer.status === 'countered') ? (
+      {waiting ? (
+        <p
+          data-testid={`offer-waiting-${offer.id}`}
+          className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+        >
+          {dict.offers.waitingForProvider}
+        </p>
+      ) : null}
+
+      {offer.expiresAt && offer.status === 'pending' ? (
         <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
           {dict.offers.expiresInLabel}:{' '}
           <CountdownTimer
@@ -297,7 +316,9 @@ export function OffersBoard({ job, dict }: { job: JobRequest; dict: Dictionary }
 
   const [offers, setOffers] = useState<Offer[] | undefined>(undefined);
   useEffect(() => {
-    const unsubscribe = offerRepository.watchOffers(job.id, setOffers);
+    // One card per negotiation: an answered (`countered`) row has a newer
+    // row in its thread, which is the one to act on.
+    const unsubscribe = offerRepository.watchOffers(job.id, (all) => setOffers(currentOffers(all)));
     return unsubscribe;
   }, [job.id]);
 

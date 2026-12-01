@@ -149,12 +149,15 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         .publishRequest(widget.jobId, idempotencyKey: _publishKey!);
   });
 
-  Future<void> _confirmCompletion() async {
+  Future<void> _confirmCompletion(JobRequest request) async {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showSConfirmDialog(
       context: context,
       title: l10n.detailConfirmCompletion,
-      message: l10n.detailConfirmCompletionBody,
+      // Direct payment: Suskii holds nothing, so there is nothing to release.
+      message: request.directPayment
+          ? l10n.directConfirmCompletionBody
+          : l10n.detailConfirmCompletionBody,
       confirmLabel: l10n.actionConfirm,
       cancelLabel: l10n.actionCancel,
     );
@@ -176,8 +179,8 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     final confirmed = await showSConfirmDialog(
       context: context,
       title: l10n.directConfirmHireTitle,
-      message:
-          '${l10n.directConfirmHireBody(amount)}\n\n${l10n.directPayNotice}',
+      // The body already says how and when to pay; the notice would repeat it.
+      message: l10n.directConfirmHireBody(amount),
       confirmLabel: l10n.directConfirmHire,
       cancelLabel: l10n.actionCancel,
     );
@@ -463,7 +466,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           SButton(
             label: l10n.detailConfirmCompletion,
             loading: _busy,
-            onPressed: _busy ? null : _confirmCompletion,
+            onPressed: _busy ? null : () => _confirmCompletion(request),
           ),
         ],
         if (_rateableStates.contains(request.status))

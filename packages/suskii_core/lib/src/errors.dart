@@ -22,6 +22,8 @@ abstract final class ErrorCodes {
   static const String requestNotFound = 'ERR_REQUEST_NOT_FOUND';
   static const String offerExpired = 'ERR_OFFER_EXPIRED';
   static const String offerRoundsExhausted = 'ERR_OFFER_ROUNDS_EXHAUSTED';
+  static const String offerNotActive = 'ERR_OFFER_NOT_ACTIVE';
+  static const String offerNotYourTurn = 'ERR_OFFER_NOT_YOUR_TURN';
   static const String selfDealingBlocked = 'ERR_SELF_DEALING_BLOCKED';
   static const String jobNotCancellable = 'ERR_JOB_NOT_CANCELLABLE';
 

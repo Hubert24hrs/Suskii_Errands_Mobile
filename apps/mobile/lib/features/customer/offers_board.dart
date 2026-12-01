@@ -152,7 +152,10 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
         retryLabel: l10n.actionRetry,
         onRetry: () => ref.invalidate(offersProvider(widget.requestId)),
       ),
-      data: (List<Offer> data) {
+      data: (List<Offer> all) {
+        // One card per negotiation: an answered (`countered`) row has a newer
+        // row in its thread, which is the one to act on.
+        final data = currentOffers(all);
         if (data.isEmpty) {
           return SEmptyState(
             icon: Icons.handshake_outlined,
@@ -322,6 +325,12 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                       l10n.offersRound(offer.round),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                    if (offer.isOwnPendingFor(UserMode.customer))
+                      Text(
+                        l10n.offerWaitingForProvider,
+                        key: ValueKey<String>('offers.waiting.${offer.id}'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     if (rankedById[offer.id]?.distanceKm case final double km)
                       Text(
                         l10n.offersDistance(km.toStringAsFixed(1)),
@@ -350,8 +359,8 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
     );
   }
 
+  /// Only a pending row the provider wrote is the customer's to answer; the
+  /// customer's own counter waits on the provider (ERR_OFFER_NOT_YOUR_TURN).
   bool _actionable(Offer offer) =>
-      !_busy.contains(offer.id) &&
-      (offer.status == OfferStatus.pending ||
-          offer.status == OfferStatus.countered);
+      !_busy.contains(offer.id) && offer.awaitsAnswerFrom(UserMode.customer);
 }

@@ -400,8 +400,17 @@ void main() {
       );
     });
 
-    test('provider can withdraw a pending offer', () async {
-      final repo = MockOfferRepository(db, behavior);
+    test('only the author can withdraw a pending offer', () async {
+      final repo = MockOfferRepository(db, behavior); // user-ada: customer
+      await expectLater(
+        () =>
+            repo.withdrawOffer('offer-1a', idempotencyKey: newIdempotencyKey()),
+        throwsA(expectCode(ErrorCodes.offerNotYourTurn)),
+      );
+      db.offers['req-1']![0] = db.offers['req-1']![0].copyWith(
+        providerId: 'user-chidi',
+      );
+      behavior.currentUserId = 'user-chidi';
       final withdrawn = await repo.withdrawOffer(
         'offer-1a',
         idempotencyKey: newIdempotencyKey(),
@@ -410,7 +419,7 @@ void main() {
       expect(
         () =>
             repo.withdrawOffer('offer-1a', idempotencyKey: newIdempotencyKey()),
-        throwsA(expectCode(ErrorCodes.permissionDenied)),
+        throwsA(expectCode(ErrorCodes.offerNotActive)),
       );
     });
   });

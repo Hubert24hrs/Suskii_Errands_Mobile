@@ -382,6 +382,7 @@ const en = {
     title: 'Offers',
     emptyTitle: 'No offers yet',
     emptyBody: 'Providers nearby will see your request and send offers.',
+    waitingForProvider: 'You countered. Waiting for the provider to answer.',
     accept: 'Accept',
     decline: 'Decline',
     counter: 'Counter',
@@ -845,7 +846,9 @@ const en = {
     confirmHire: 'Confirm hire',
     confirmHireTitle: 'Hire this provider?',
     confirmHireBody:
-      'The provider will see your address and can chat with and call you. You pay them {amount} when the job is done.',
+      'The provider will see your address and can chat with and call you. Pay them {amount} directly, in cash or by transfer, and only when the job is done.',
+    confirmCompletionWarning:
+      'Confirm the job is done? Only confirm after you have paid the provider the agreed price.',
     acceptedNote: 'Offer accepted. Confirm the hire to share your address with the provider.',
     amountDueLabel: 'To pay the provider',
     payOnCompletion: 'Pay the provider {amount} now, in cash or by transfer, then confirm the job is done.',

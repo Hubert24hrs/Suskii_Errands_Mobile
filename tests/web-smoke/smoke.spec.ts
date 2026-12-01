@@ -321,6 +321,10 @@ test.describe('provider mode', () => {
     const errors = watchErrors(page);
     await signIn(page);
     await go(page, '/en/provider/offers');
+    // The customer's counter is its own row: the card names its amount, and the
+    // provider's answered 6,500 row is history, not a second card.
+    await expect(page.getByTestId('offer-countered-offer-p1')).toContainText('5,500');
+    await expect(page.getByTestId('my-offer-offer-p1-r1')).toHaveCount(0);
     await page.getByTestId('offer-accept-offer-p1').click();
     await expect(page.getByText('Accepted. The customer pays next.')).toBeVisible();
 
@@ -346,6 +350,23 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('pin-delivery').getByText('PIN verified.')).toBeVisible();
     await page.getByTestId('job-complete').click();
     await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // Live 2026-12-01: Accept, Counter and Decline acted on the provider's own
+  // answered row and always failed with ERR_OFFER_NOT_YOUR_TURN.
+  test('counter the customer back, then wait on them', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/offers');
+    await page.getByTestId('offer-counter-offer-p1').click();
+    await page.getByLabel('Your new price').fill('6000');
+    await page.getByTestId('offer-counter-send-offer-p1').click();
+    // Round 3 is the provider's row: they wait, and may only withdraw it.
+    await expect(page.getByTestId('offer-withdraw-offer-p1-r3')).toBeVisible();
+    await expect(page.getByTestId('my-offer-offer-p1-r3')).toContainText('Waiting for the customer');
+    await expect(page.getByTestId('offer-accept-offer-p1-r3')).toHaveCount(0);
+    await expect(page.getByTestId('my-offer-offer-p1')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
