@@ -1,9 +1,9 @@
 'use client';
 
-// Sign in (2026-12-01): email and password, or Google / Apple, via
+// Sign in (2026-12-01): email and password, or Google, via
 // authRepository: Supabase GoTrue when the gateway is configured, the mock
 // persona otherwise (the demo hint shows only then). Phone sign in has ended.
-// Google and Apple leave the page and come back here signed in. A new account
+// Google leaves the page and comes back here signed in. A new account
 // takes the country the browser is in, once. Every message about an email is
 // worded so it never says whether the email has an account. Mirrors
 // apps/mobile/lib/features/auth/auth_page.dart.
@@ -397,16 +397,6 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
           >
             <span aria-hidden className="font-display font-bold">G</span>
             {t.continueWithGoogle}
-          </button>
-          <button
-            type="button"
-            className={secondaryButton}
-            onClick={() => void social('apple')}
-            disabled={busy}
-            data-testid="auth-apple"
-          >
-            <span aria-hidden></span>
-            {t.continueWithApple}
           </button>
           <p data-testid="auth-phone-ended" className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
             {t.phoneEnded}
