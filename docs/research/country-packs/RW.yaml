@@ -133,7 +133,7 @@ restricted:
   prohibited_items: [firearms_ammunition, explosives, illegal_drugs, counterfeit_goods, stolen_goods, government_ids_of_others]   # [A]
   notes: Law N° 17/2019 on plastic carry bags and single-use plastics is a candidate country rule [A], counsel per OD-24
 meet:
-  v5_enabled: false         # meet.v5 RW row holds the v5 social layer off until counsel clears it (OD-58)
+  v5_enabled: global        # no RW override: follows the global meet.v5 rollout like NG (owner 2026-12-01, OD-58, ADR-0030)
   meetups_enabled: true     # today's group meet-ups have no country gate; Rwandans can use them (OD-58)
 pricing:
   # Nigeria's placeholders scaled by the exchange rate [A]: about RWF 1,474–1,484 per USD (3 Nov 2026,
