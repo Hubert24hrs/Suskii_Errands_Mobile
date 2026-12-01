@@ -180,8 +180,8 @@ Do not propose `config.client` for Rwanda without restating every key it holds â
 proposal replaces `client` whole, and a pack that loses `payment_mode` falls back to in-app and
 grows payment and payout gaps. The gates in *The things the gap check cannot see* apply as they
 are, plus two of Rwanda's own: **NCSA registration and the storage certificate** (OD-55, Law
-058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet v5 stays off in
-Rwanda through its own `meet.v5` flag row (OD-58); leave it alone here. **Today's group meet-ups
+058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet v5 follows the
+global rollout in Rwanda, as in Nigeria (owner 2026-12-01, OD-58, ADR-0030; migration `20261201120100`). **Today's group meet-ups
 are not gated by country**, so Rwandan accounts can use them from `beta`; if counsel says they
 must wait, that is new work (OD-58), not a config change. Scope Rwandan staff with
 `propose_config_change('admin_user', â€¦)` and `country_scope ['RW']`.

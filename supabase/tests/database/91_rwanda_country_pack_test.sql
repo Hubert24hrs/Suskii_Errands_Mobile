@@ -50,8 +50,8 @@ SELECT is((SELECT count(*)::int FROM public.legal_documents
   'the terms and privacy policy are the published pages');
 SELECT is(private.country_pack_gaps('RW'), '{}'::text[],
   'the pack is complete: going live is only the admins'' approval');
-SELECT is((SELECT enabled FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW'),
-  false, 'Meet is held off in Rwanda whatever the global rollout does');
+SELECT is((SELECT count(*)::int FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW'),
+  0, 'Rwanda has no Meet override: it follows the global rollout, as Nigeria does (OD-58)');
 
 -- ---- sign-up ----------------------------------------------------------------
 -- The migration leaves Rwanda disabled; open it as the admins' approval would.
