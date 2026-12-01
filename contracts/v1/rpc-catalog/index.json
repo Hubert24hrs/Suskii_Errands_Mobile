@@ -8846,7 +8846,7 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -8856,8 +8856,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_answer_game",
@@ -8897,7 +8896,11 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_RESTRICTED",
+        "ERR_MEET_ROUND_CLOSED",
+        "ERR_MEET_ROUND_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -8907,8 +8910,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_block",
@@ -9143,9 +9145,7 @@
           "type": "object"
         }
       },
-      "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
-      ],
+      "errors": [],
       "idempotency_key": null,
       "security_definer": true,
       "executable_by": [
@@ -9154,8 +9154,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_daily_set",
@@ -9234,7 +9233,8 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_STATUS_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -9244,8 +9244,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_game_catalogue",
@@ -9259,9 +9258,7 @@
           "sql_type": "table (key text, available boolean, locked_reason text, free_rounds_left integer,"
         }
       },
-      "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
-      ],
+      "errors": [],
       "idempotency_key": null,
       "security_definer": true,
       "executable_by": [
@@ -9270,8 +9267,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_get_my_profile",
@@ -9352,7 +9348,8 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_ROUND_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -9362,8 +9359,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_get_state",
@@ -9771,7 +9767,12 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_CARD_REQUIRED",
+        "ERR_MEET_RESTRICTED",
+        "ERR_MEET_STATUS_LIMIT",
+        "ERR_MEET_VERIFICATION_REQUIRED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -9781,8 +9782,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_react_to_message",
@@ -10037,7 +10037,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120500_meet_v5_chat.sql"
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_save_profile",
@@ -10580,7 +10580,13 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_CARD_REQUIRED",
+        "ERR_MEET_CONVERSATION_CLOSED",
+        "ERR_MEET_CONVERSATION_NOT_FOUND",
+        "ERR_MEET_DAILY_LIMIT",
+        "ERR_MEET_RESTRICTED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -10590,8 +10596,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_status_ring",
@@ -10621,9 +10626,7 @@
           }
         ]
       },
-      "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
-      ],
+      "errors": [],
       "idempotency_key": null,
       "security_definer": true,
       "executable_by": [
@@ -10632,8 +10635,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_status_viewers",
@@ -10657,7 +10659,8 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_STATUS_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -10667,8 +10670,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meet_submit_photo",
@@ -10985,7 +10987,8 @@
         "kind": "none"
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_MEET_STATUS_NOT_FOUND"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -10995,8 +10998,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120100_meet_v5_contract.sql",
-      "not_built": true
+      "defined_in": "20261126120600_meet_v5_statuses_games.sql"
     },
     {
       "name": "meetup_attendees",

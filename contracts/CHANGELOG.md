@@ -350,6 +350,76 @@ and 1.4.0 calls nothing here.
 - **Errors**: `ERR_MEET_CONVERSATION_NOT_FOUND` and `ERR_MEET_CONVERSATION_CLOSED` move from planned
   to implemented; `ERR_MEET_RESTRICTED`, `ERR_MEET_RATE_LIMITED` and `ERR_MEET_DAILY_LIMIT` now also
   cover messages and new conversations.
+- **Statuses, games and the daily question built** (`20261126120600_meet_v5_statuses_games`,
+  M1-PR7). Eleven stubs now have bodies, with the signatures, return shapes and grants unchanged,
+  and lose `not_built`. **No money**: nothing here costs anything (`p_expected_cost` must be 0, and
+  `cost` in the catalogue is 0). What to build against:
+  - **`meet_post_status(key, 'text', body, background_key 'g1'..'g8', NULL, NULL, audience)`** (needs
+    `meet.statuses` and an active profile) returns `{status_id, state}`: `live`, or `pending_review`
+    when the text is held for a person (shown to nobody meanwhile; the poster sees it waiting).
+    `audience` is `matches` (the default) or `matches_and_admirers` (people who liked the poster and
+    whom the poster has not passed); there is no wider audience (D13). Text is screened like a bio:
+    `ERR_MEET_CONTACT_NOT_ALLOWED` / `ERR_MEET_SOLICITATION_NOT_ALLOWED` / `ERR_CONTENT_NOT_ALLOWED`
+    write nothing and record no strike. Three a day (`meet.status.max_per_day`,
+    `ERR_MEET_STATUS_LIMIT`; deleting one does not give it back), 24 hours each, held back by a
+    `statuses` restriction (`ERR_MEET_RESTRICTED`) and by `ERR_MEET_CARD_REQUIRED` only if an
+    operator raises `meet.status.post_min_card`. **Text only in M1** (OD-48): `kind 'photo'` answers
+    `ERR_MEET_VERIFICATION_REQUIRED`, and `ERR_FEATURE_UNAVAILABLE` for a verified profile until
+    M1-PR9 builds verification and the photo review; hide the photo option.
+  - **`meet_status_ring()`** returns `{profile (small card), is_me, statuses[]}` rows: the caller's
+    own first (each status with `state`, `audience` and `view_count`), then everybody whose live
+    status the caller may see, unseen before seen; each status `{id, kind, body, background_key,
+    media_path, thumb_path, expires_at, seen}`. **`meet_view_status(id)`** (no key, idempotent)
+    marks one seen; **`meet_status_viewers(id)`** (the poster only) lists by name only the viewers
+    the poster already knows (a live match or a super-interest sender) as small cards plus
+    `viewed_at`; every other viewer is in `view_count` alone. Show "seen by N" from the count and
+    never imply the list is everybody. **`meet_delete_status(key, id)`** takes one's own down at once
+    (also while suspended). Anything not visible is `ERR_MEET_STATUS_NOT_FOUND`.
+  - **`meet_game_catalogue()`** lists `this_or_that`, `compatibility_quiz` and
+    `light_truth_or_dare` with `available`, `locked_reason` (`daily_limit`; `card_required` from M2),
+    `free_rounds_left` (`meet.games.free_rounds_per_day`, 5) and `cost` 0. **`meet_start_game(key,
+    conversation_id, game_key, 0)`** (needs `meet.games` and `meet.chat`) returns `{round_id,
+    game_key, prompt, options, message_id}` and posts a `game` message whose `payload` is
+    `{round_id}`; render that message as the round's card. Refusals: as `meet_send_message`
+    (`ERR_MEET_CONVERSATION_NOT_FOUND`, `ERR_MEET_CONVERSATION_CLOSED`, `ERR_MEET_RESTRICTED` for a
+    `messages` restriction), plus `ERR_MEET_DAILY_LIMIT` and `ERR_MEET_CARD_REQUIRED`. A round does
+    not engage a match: only a message does.
+  - **`meet_answer_game(key, round_id, answer)`**: `{"choice": n}` for a round with options,
+    `{"text": "..."}` (1 to 150 characters, screened like profile text) for a truth or dare. Returns
+    `{state: 'waiting'|'revealed', answers}`; `answers` is null until **both** have answered, then
+    `[{from_me, choice, label, text, withheld}]`. `withheld: true` means the other member's text is
+    not shown (it is under review, or was removed); show "answered" without the text. One answer
+    each (`ERR_MEET_ROUND_CLOSED` for a second, a revealed or expired round, a closed
+    conversation, or a match no longer live); `ERR_MEET_ROUND_NOT_FOUND` for anybody else. An answer
+    passes a message's gates: `ERR_FEATURE_UNAVAILABLE` with Meet chat off for the caller, and
+    `ERR_MEET_RESTRICTED` for a free-text answer under a `messages` restriction (a choice is not
+    held back). `meet_answer_daily_question` answers a second, simultaneous call with the same
+    `ERR_INVALID_ARGUMENT` as a later one. **`meet_get_round(round_id)`**
+    returns `{round_id, conversation_id, game_key, prompt, options, state, expires_at, started_by_me,
+    my_answer, peer_answered, answers}`: `peer_answered` says the other member has answered, never
+    what. Prompts and labels come in the reader's language (`profiles.language`: `pcm` or `en`), so
+    the two members may read one round in two languages; options line up by index. Realtime:
+    `meet.game` `{round_id}` on `meet:{conversation_id}`; refetch with `meet_get_round`.
+  - **`meet_daily_question()`** (needs `meet.games`, no active profile) returns `{day, prompt,
+    options, my_answer {choice, label} | null, match_answers [{profile, choice, label}]}`, or null
+    when there is nothing to ask. `match_answers` is empty until the caller has answered.
+    **`meet_answer_daily_question(key, {"choice": n})`** answers once (`ERR_INVALID_ARGUMENT` for a
+    second). The full card's **`daily_answer`** (`meet_daily_set`, `meet_get_profile`) is now
+    `{prompt, answer}` once the caller has answered today's question and the person has too, as
+    `fixtures/meet/daily-set.json` draws it; null otherwise.
+  - **Reports**: `meet_report` takes `meet_status` (from somebody in its audience, while it is live)
+    and `meet_game_answer` (the other member's free-text answer, once revealed); both open or join a
+    case, and upheld takes the content down.
+- **Tables, all functions-only**: `meet_statuses`, `meet_status_views`, `meet_games`,
+  `meet_game_prompts` (curated en and pcm prompts, every one `[A]`, OD-50), `meet_game_rounds`,
+  `meet_game_answers`, `meet_daily_questions`, `meet_daily_question_answers`;
+  `meet_daily_counters` gains `statuses_posted` and `game_rounds`. None is in
+  `db-types/tables.json`. `realtime-events/channels.json` gains `meet.game` on `meet:{id}`.
+- **Errors**: `ERR_MEET_STATUS_NOT_FOUND`, `ERR_MEET_STATUS_LIMIT`, `ERR_MEET_VERIFICATION_REQUIRED`,
+  `ERR_MEET_CARD_REQUIRED`, `ERR_MEET_ROUND_NOT_FOUND` and `ERR_MEET_ROUND_CLOSED` move from planned
+  to implemented.
+- **The underage hold rules** (§8.1 L4) now also cover statuses and free-text game answers; a held
+  one opens its case at child-safety priority. `[A]`, OD-50.
 ### Changed
 - **`private.may_join_topic`** gains the `meet:{conversation_id}` branch. Every topic that existed
   before (`user`, `request:*:customer`, `request:*:provider:*`, `job:*`, `ops:sos`) answers exactly
