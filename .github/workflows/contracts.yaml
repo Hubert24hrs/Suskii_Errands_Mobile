@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Checker unit tests
         working-directory: contracts/tools
-        run: python3 -m unittest -v test_check_preview test_generate_v1 test_check_frontend_calls test_check_screen_parity
+        run: python3 -m unittest -v test_check_preview test_generate_v1 test_check_frontend_calls test_check_screen_parity test_check_copy_dashes
       - name: Validate JSON files
         run: |
           set -euo pipefail

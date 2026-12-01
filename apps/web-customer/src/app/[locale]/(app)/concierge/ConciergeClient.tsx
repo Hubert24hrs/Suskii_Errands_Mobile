@@ -413,7 +413,7 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
               type="button"
               disabled
               title={dict.comingSoon.title}
-              aria-label={`${dict.concierge.voice.label} — ${dict.comingSoon.title}`}
+              aria-label={`${dict.concierge.voice.label}: ${dict.comingSoon.title}`}
               className="rounded-md border border-outline px-md py-md text-label-large text-ink-secondary disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-secondary"
             >
               {dict.concierge.voice.label}

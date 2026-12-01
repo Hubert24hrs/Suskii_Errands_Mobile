@@ -412,7 +412,7 @@ export class MockSupportRepository extends MockRepo {
       const reply = {
         id: `tmsg-ai-${Date.now()}`,
         body:
-          'Thanks for the details — I have logged this and flagged it for ' +
+          'Thanks for the details. I have logged this and flagged it for ' +
           'our support team. You will hear from a human agent shortly.',
         fromUser: false,
         aiTriage: true,

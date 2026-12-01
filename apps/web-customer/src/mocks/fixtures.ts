@@ -387,7 +387,7 @@ export class MockDatabase {
     };
 
     const home: PlaceRefSeed = {
-      label: 'Home — Admiralty Way',
+      label: 'Home, Admiralty Way',
       point: { latitude: 6.4311, longitude: 3.4359 },
     };
 
@@ -398,7 +398,7 @@ export class MockDatabase {
         customerId: 'user-ada',
         categoryId: 'shopping',
         isCustomCategory: false,
-        description: 'Buy groceries from Spar Lekki — list attached as photo.',
+        description: 'Buy groceries from Spar Lekki. The list is attached as a photo.',
         mediaPaths: ['mock://media/list1.jpg'],
         pickup: {
           label: 'Spar, Lekki Phase 1',
@@ -509,7 +509,7 @@ export class MockDatabase {
           label: 'Yaba market stall 14',
           point: { latitude: 6.5095, longitude: 3.3711 },
         },
-        destination: { label: 'Home — Admiralty Way' },
+        destination: { label: 'Home, Admiralty Way' },
         urgency: 'standard',
         status: 'payment_pending',
         createdAt: minutesFrom(now, -25),
@@ -708,7 +708,7 @@ export class MockDatabase {
           jobId: 'req-8',
           senderId: 'system',
           type: 'system',
-          text: 'Payment confirmed — chat is now open',
+          text: 'Payment confirmed. Chat is now open.',
           createdAt: hoursFrom(now, -1),
         },
       ],
@@ -824,7 +824,7 @@ export class MockDatabase {
             id: 'tmsg-2',
             body:
               'I can see a pending refund on your cancelled job. Refunds to ' +
-              'cards take 3–5 business days. I have flagged this for a ' +
+              'cards take 3 to 5 business days. I have flagged this for a ' +
               'human agent to confirm.',
             fromUser: false,
             aiTriage: true,

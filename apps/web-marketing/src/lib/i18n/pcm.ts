@@ -2,7 +2,7 @@ import type { Dictionary } from './en';
 
 const pcm = {
   meta: {
-    title: 'Suskii Errands — errand, shopping and delivery for Nigeria',
+    title: 'Suskii Errands: errand, shopping and delivery for Nigeria',
     description:
       'Suskii Errands go connect you with verified providers wey go run errand, shopping, delivery, queue work and any custom request for cities across Nigeria.',
   },
@@ -42,7 +42,7 @@ const pcm = {
   home: {
     heroTitle: 'Send anything go anywhere.',
     heroSubtitle:
-      'Verified providers go handle your errand, shopping and delivery for your city — with live tracking and price wey una go agree before e start.',
+      'Verified providers go handle your errand, shopping and delivery for your city, with live tracking and price wey una go agree before e start.',
     heroPrimaryCta: 'Get the app',
     heroSecondaryCta: 'How e take work',
     howTitle: 'How e take work',
@@ -66,7 +66,7 @@ const pcm = {
     servicesCta: 'See services',
     safetyTitle: 'Safety for every errand',
     safetyBody:
-      'Verified providers, SOS, trip sharing and handover PIN dey for every request — no be optional.',
+      'Verified providers, SOS, trip sharing and handover PIN dey for every request. E no be optional.',
     safetyCta: 'How we dey keep you safe',
     referralTitle: 'Dash small, collect small',
     referralBody:
@@ -215,7 +215,7 @@ const pcm = {
       },
       {
         title: 'Both of una earn',
-        body: 'Wallet credit enter for both of una — no limit to invites.',
+        body: 'Wallet credit enter for both of una, and invites no get limit.',
       },
     ],
     cta: 'Get the app',
@@ -255,12 +255,12 @@ const pcm = {
   },
   contact: {
     title: 'Contact us',
-    subtitle: 'Question, partnership or press — we dey happy to help.',
+    subtitle: 'Question, partnership or press: we dey happy to help.',
     emailLabel: 'Email support',
     emailAddress: 'support@suskii.example',
     inAppTitle: 'In-app support',
     inAppBody:
-      'The fastest help dey inside the app — go to Profile, then Support, and chat with the team.',
+      'The fastest help dey inside the app. Go to Profile, then Support, and chat with the team.',
   },
   legal: {
     placeholderNote: 'Placeholder text wey dey wait for legal review.',
@@ -272,12 +272,12 @@ const pcm = {
       'Suskii Errands no dey tolerate child sexual abuse and exploitation at all. How to report wetin worry you, and wetin we go do about am.',
     termsBody: [
       'This placeholder summarise the terms wey we intend: Suskii Errands na marketplace wey dey connect customers with independent providers; price dey show upfront; disputes dey handled through the in-app process.',
-      'Binding terms — including liability, cancellation and refund — go dey published here before launch.',
+      'The binding terms, including liability, cancellation and refund, go dey published here before launch.',
     ],
   },
   cities: {
     title: 'Cities',
-    subtitle: 'Where Suskii dey work today — and where we dey go next.',
+    subtitle: 'Where Suskii dey work today, and where we dey go next.',
     cta: 'Get the app',
   },
   city: {
@@ -311,7 +311,7 @@ const pcm = {
     whatHappensTitle: 'Wetin we go delete, and wetin we go keep',
     whatHappens: [
       'After 30 days, we go erase your name, phone number, email address, trusted contacts and favourites, and nobody fit sign in to the account again.',
-      'Records of jobs wey you do — payments, refunds, payouts, messages and proofs — go stay with those jobs as long as law and dispute rules require, without your contact details.',
+      'Records of jobs wey you do (payments, refunds, payouts, messages and proofs) go stay with those jobs as long as law and dispute rules require, without your contact details.',
       'Any job wey never finish, dispute wey still open, or money wey remain for your wallet, you must settle am first; the app go tell you if one dey block am.',
       'Your Suskii Meet profile go comot too: we go erase your photos, prompts, preferences, likes, matches and statuses. Anybody wey you dey chat with go keep their own copy of that chat for 30 days so dem fit still report am, then we go delete am for both of una.',
       'You fit delete only your Suskii Meet profile, with Delete Meet profile inside Meet, and keep your Suskii account.',

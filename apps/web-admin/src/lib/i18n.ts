@@ -4,7 +4,7 @@
 const en = {
   meta: {
     title: 'Suskii Admin',
-    description: 'Suskii operations console — internal staff tool.',
+    description: 'Suskii operations console, an internal staff tool.',
   },
   common: {
     loading: 'Loading…',
@@ -60,7 +60,7 @@ const en = {
     ERR_REAUTH_REQUIRED: 'Confirm your identity again to complete this action.',
     ERR_APPROVAL_REQUIRED: 'This change needs approval from a second admin.',
     ERR_INVALID_STATE: 'This action is not available right now.',
-    ERR_IDEMPOTENCY_KEY_REUSED: 'Something changed — please review and try again.',
+    ERR_IDEMPOTENCY_KEY_REUSED: 'Something changed. Please check and try again.',
     ERR_NETWORK: 'No connection. Check your network and try again.',
     ERR_INTERNAL: 'Something went wrong. Please try again.',
     ERR_UNKNOWN: 'Something went wrong. Please try again.',
@@ -95,10 +95,10 @@ const en = {
     mfaCodeLabel: '6-digit code',
     mfaVerifyCta: 'Verify and continue',
     signOut: 'Sign out',
-    sessionExpiringNote: 'Your session expires soon — save any work in progress.',
+    sessionExpiringNote: 'Your session expires soon. Save any work in progress.',
     reauth: {
       title: 'Confirm it is you',
-      body: 'This is a sensitive action. Enter your authenticator code to continue — the attempt is logged.',
+      body: 'This is a sensitive action. Enter your authenticator code to continue. The attempt is logged.',
       confirmCta: 'Confirm and continue',
     },
     demoHint: 'Demo build: any email, password and 6-digit code sign you in.',
@@ -406,7 +406,7 @@ const en = {
     viewer: {
       viewDocumentCta: 'View document',
       shortLivedNotice: 'Document access expires in 60 seconds and is logged.',
-      tokenExpired: 'Access expired — request a new document link.',
+      tokenExpired: 'Access expired. Request a new document link.',
     },
   },
   jobs: {
@@ -428,7 +428,7 @@ const en = {
       negotiating: 'Negotiating',
       agreed: 'Agreed',
       payment_pending: 'Payment pending',
-      paid_held: 'Paid — held by Suskii',
+      paid_held: 'Paid and held by Suskii',
       assigned: 'Assigned',
       en_route: 'En route',
       arrived: 'Arrived',
@@ -448,7 +448,7 @@ const en = {
       partiesTitle: 'Parties',
       offersCountLabel: 'Offers',
       amountsTitle: 'Amounts (server breakdown)',
-      mapPlaceholderNote: 'Map view is mocked in this build — coordinates shown as text.',
+      mapPlaceholderNote: 'This build has no live map, so coordinates are shown as text.',
     },
   },
   payments: {
@@ -484,7 +484,7 @@ const en = {
       approveCta: 'Approve',
       rejectCta: 'Reject',
       twoPersonNote: 'A second approver must confirm before money moves.',
-      sameApproverNote: 'You cannot approve your own request — another admin must confirm.',
+      sameApproverNote: 'You cannot approve your own request. Another admin must confirm it.',
     },
     rejectionReasons: {
       withdrawal_name_mismatch: 'Account name does not match',
@@ -618,7 +618,7 @@ const en = {
         },
       },
       quoteCardTitle: 'Resolution quote',
-      quoteServerNote: 'Display only — amounts are computed by the server.',
+      quoteServerNote: 'For display only. The server works out the amounts.',
       quote: {
         refundToCustomer: 'Refund to customer',
         releaseToProvider: 'Release to provider',
@@ -635,7 +635,7 @@ const en = {
       partialAmountLabel: 'Partial refund amount',
       noteLabel: 'Reason for the decision (both parties see the outcome)',
       noteRequired: 'Write a reason before resolving.',
-      resolvedNote: 'This dispute is resolved — payouts were updated by the server.',
+      resolvedNote: 'This dispute is resolved and the server has updated the payouts.',
     },
   },
   support: {
@@ -682,7 +682,7 @@ const en = {
     resolveCta: 'Resolve',
     locationTrailNote: 'Location trail updates while the alert is active.',
     emergencyGuidance: 'If the user may be in danger, contact local emergency services before anything else.',
-    resolvedNote: 'This alert is resolved — the user and trusted contacts were notified.',
+    resolvedNote: 'This alert is resolved. The user and trusted contacts were notified.',
   },
   risk: {
     title: 'Risk queue',
@@ -793,7 +793,7 @@ const en = {
       thinking: 'Assistant is thinking…',
       actionCardTitle: 'Suggested view',
       actionCardCta: 'Open view',
-      readOnlyNote: 'The assistant is read-only — it cannot change data or configuration.',
+      readOnlyNote: 'The assistant is read only. It cannot change data or configuration.',
     },
   },
   audit: {
@@ -829,7 +829,7 @@ const en = {
       enrolled: 'Enrolled',
       notEnrolled: 'Not enrolled',
       enforceCta: 'Enforce MFA',
-      enforceNote: 'MFA is enforced for all admin accounts — new invites must enrol at first sign-in.',
+      enforceNote: 'MFA is required for all admin accounts. New invites must enrol at first sign-in.',
       liveInviteNote:
         'The person signs up first with this email; the invite then needs a second super admin to approve it under Configuration.',
     },

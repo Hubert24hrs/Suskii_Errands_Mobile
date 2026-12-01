@@ -480,7 +480,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
                 amountMinor={band.p25.amountMinor}
                 currency={band.p25.currency}
               />
-              {' – '}
+              {' to '}
               <MoneyText
                 amountMinor={band.p75.amountMinor}
                 currency={band.p75.currency}
