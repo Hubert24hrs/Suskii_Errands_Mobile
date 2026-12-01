@@ -6,8 +6,8 @@ DO $$
 DECLARE
   v_gaps text[];
 BEGIN
-  IF (SELECT count(*) FROM public.countries) <> 5 THEN
-    RAISE EXCEPTION 'expected the five pack countries, found %', (SELECT count(*) FROM public.countries);
+  IF (SELECT count(*) FROM public.countries) <> 6 THEN
+    RAISE EXCEPTION 'expected the six pack countries, found %', (SELECT count(*) FROM public.countries);
   END IF;
   IF EXISTS (SELECT 1 FROM public.countries WHERE status <> 'disabled') THEN
     RAISE EXCEPTION 'a country is open without the four-eyes approval: %',
@@ -48,6 +48,30 @@ BEGIN
         AND url LIKE 'https://suskiierrand.com/en/legal/%') <> 2 THEN
     RAISE EXCEPTION 'Nigeria''s terms and privacy policy are not the published pages';
   END IF;
+  -- Rwanda (20261201120000) opens on Nigeria's terms: RWF with no minor unit, the 30 districts,
+  -- direct payment, email and Google, the same published pages, and Meet held off by a country
+  -- row. Nothing left but the four-eyes approval.
+  IF private.currency_exponent('RWF') IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'RWF must have exponent 0';
+  END IF;
+  IF (SELECT count(*) FROM public.cities WHERE country_code = 'RW' AND timezone = 'Africa/Kigali') <> 30 THEN
+    RAISE EXCEPTION 'Rwanda needs its 30 districts in Africa/Kigali, found %',
+      (SELECT count(*) FROM public.cities WHERE country_code = 'RW');
+  END IF;
+  IF (SELECT config -> 'client' ->> 'payment_mode' FROM public.countries WHERE code = 'RW')
+       IS DISTINCT FROM 'direct'
+     OR (SELECT config -> 'client' -> 'sign_in_methods' FROM public.countries WHERE code = 'RW')
+       IS DISTINCT FROM '["email", "google"]'::jsonb THEN
+    RAISE EXCEPTION 'Rwanda is not set to direct payment with email and Google sign-in';
+  END IF;
+  IF private.country_pack_gaps('RW') IS DISTINCT FROM '{}'::text[] THEN
+    RAISE EXCEPTION 'unexpected go-live gaps for RW: %', private.country_pack_gaps('RW');
+  END IF;
+  -- Rwanda follows the global Meet rollout like Nigeria (owner 2026-12-01, ADR-0030).
+  IF EXISTS (SELECT 1 FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW') THEN
+    RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
+  END IF;
+
   -- The other four still take payment in the app, so they still need every provider.
   IF NOT private.country_pack_gaps('KE') @> ARRAY['config.server.payment_providers',
                                                   'config.server.sms_providers'] THEN
@@ -109,5 +133,5 @@ BEGIN
   IF EXISTS (SELECT 1 FROM auth.users) THEN
     RAISE EXCEPTION 'the migrations create user accounts';
   END IF;
-  RAISE NOTICE 'production reference data: ok (NG go-live gaps: %)', v_gaps;
+  RAISE NOTICE 'production reference data: ok (NG and RW go-live gaps: %)', v_gaps;
 END $$;

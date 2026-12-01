@@ -416,6 +416,9 @@ const pcm = {
       emergencyPolice: 'Police',
       emergencyAmbulance: 'Ambulance',
       emergencyGeneral: 'Emergency',
+      emergencyFire: 'Fire',
+      emergencyGbv: 'Gender-based violence helpline',
+      emergencyChildHelpline: 'Child helpline',
     },
     voice: {
       label: 'Voice concierge',

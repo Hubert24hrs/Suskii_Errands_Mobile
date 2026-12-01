@@ -5,7 +5,7 @@
 | Owner | Claude Code / ops / the client |
 | Severity | Not an incident. A planned change with a rollback, run to a checklist |
 | Last rehearsed | **2026-10-26, on staging**, the database half with a fake country (`ZZ`) taken `disabled → beta → live → disabled` through the four-eyes flow by three temporary super admins, inside a block that rolled itself back (rehearsal record below). Everything refused what it should and applied what it should. **Finding:** `countries.approved_by` recorded the proposer, not the approver (fixed in `…20261026195000_country_approved_by`). Not rehearsed: the sign-offs in *The things the gap check cannot see*, the week of watching, and the apps seeing the change at their next bootstrap |
-| Related | OD-07, OD-12, OD-14, OD-23, OD-24; `docs/research/country-packs/*.yaml`; ADR-0001; RB-13, RB-14, RB-01 |
+| Related | OD-07, OD-12, OD-14, OD-23, OD-24, OD-54 … OD-59 (Rwanda), ADR-0029; `docs/research/country-packs/*.yaml`; ADR-0001; RB-13, RB-14, RB-01 |
 
 ## What "live" means
 
@@ -70,8 +70,8 @@ signature given weeks ago does not take a country live today.
 
 ### 0. On a new production project (once)
 
-A project built from the migrations alone (RB-14) already holds the five countries, every one
-`disabled`, with their service areas (Nigeria's 36 states and the FCT) and the service catalogue
+A project built from the migrations alone (RB-14) already holds the six countries, every one
+`disabled`, with their service areas (Nigeria's 36 states and the FCT, Rwanda's 30 districts) and the service catalogue
 (migration `20261024150000`; CI proves it on every change with
 `supabase/tools/check_production_reference.sql` against a database reset with `--no-seed`). It
 holds no admin, no legal page, no SMS, payment or payout provider. Nobody can sign up by phone
@@ -149,6 +149,42 @@ of, and you want it to find it while you are looking.
 ### 4. Go live
 
 Same two-signature path, `beta → live`. Then, and only then, marketing.
+
+## Rwanda (added 2026-12-01, ADR-0029)
+
+Migration `20261201120000_rwanda_country_pack` leaves Rwanda `disabled` with an empty gap list:
+RWF (exponent 0), the 30 districts, `payment_mode: direct`, `sign_in_methods: ["email", "google"]`,
+`accepted_id_types`, the SOS numbers, and terms and privacy rows pointing at the same pages as
+Nigeria. `check_production_reference.sql` asserts all of it. So on any project the steps are only:
+
+1. **Apply the migration** (`supabase db push` against the project, RB-14).
+   `SELECT * FROM public.country_pack_readiness('RW');` must say `ready = true`.
+   **On the testers' sandbox only**, also run the Rwanda block of `supabase/seed/02_catalog.sql`
+   (the `INSERT INTO public.pricing_guardrails … SELECT 'RW', …` statement; `ON CONFLICT DO
+   NOTHING`, so safe to repeat). The sandbox was built with the dev seed, so Nigeria has seeded
+   guardrails there and Rwanda, which arrives by migration, would otherwise have none: no soft or
+   hard price cap and nothing for price hints to start from. Check with
+   `SELECT count(*) FROM public.pricing_guardrails WHERE country_code = 'RW';` (5). A production
+   project has guardrails for neither country (OD-23), so skip it there.
+2. **Beta** — one signature, as above with `'RW'`:
+   `propose_config_change(<key>, 'country', 'RW', '{"status": "beta"}', NULL, 'Rwanda beta')`,
+   then a second super admin reviews it.
+3. **Only then** let the app reach Rwanda: release app 1.4.1 or later and add Rwanda under Play
+   Console → Production → Countries/regions. The clients fall back to Nigeria for a country the
+   server does not serve, so the other order turns every new Rwandan into a Nigerian account for
+   good (OD-57).
+4. Watch (section 3), then **live** with two more signatures.
+
+Do not propose `config.client` for Rwanda without restating every key it holds —
+`accepted_id_types`, `payment_mode`, `sign_in_methods` and `emergency_numbers` — because a
+proposal replaces `client` whole, and a pack that loses `payment_mode` falls back to in-app and
+grows payment and payout gaps. The gates in *The things the gap check cannot see* apply as they
+are, plus two of Rwanda's own: **NCSA registration and the storage certificate** (OD-55, Law
+058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet v5 follows the
+global rollout in Rwanda, as in Nigeria (owner 2026-12-01, OD-58, ADR-0030; migration `20261201120100`). **Today's group meet-ups
+are not gated by country**, so Rwandan accounts can use them from `beta`; if counsel says they
+must wait, that is new work (OD-58), not a config change. Scope Rwandan staff with
+`propose_config_change('admin_user', …)` and `country_scope ['RW']`.
 
 ## Backout
 

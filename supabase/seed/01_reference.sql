@@ -16,12 +16,24 @@ VALUES
   ('ZA', 'South Africa', 'beta', 'ZAR', '27',  'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["sa_id", "passport"]}, "server": {"sms_providers": ["console"]}}'),
   ('UG', 'Uganda',       'beta', 'UGX', '256', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["national_id", "passport"]}, "server": {"sms_providers": ["console"]}}')
+   '{"client": {"accepted_id_types": ["national_id", "passport"]}, "server": {"sms_providers": ["console"]}}'),
+  -- Rwanda keeps its production terms (direct payment, email and Google, migration
+  -- 20261201120000) because no test relies on it taking payment in the app.
+  ('RW', 'Rwanda',       'beta', 'RWF', '250', 'en', ARRAY['en'],
+   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "direct",
+                "sign_in_methods": ["email", "google"],
+                "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"},
+                                      {"label_key": "emergencyAmbulance", "number": "912"},
+                                      {"label_key": "emergencyFire", "number": "111"},
+                                      {"label_key": "emergencyGbv", "number": "3512"},
+                                      {"label_key": "emergencyChildHelpline", "number": "116"}]},
+     "server": {"sms_providers": ["console"]}}')
 -- The migration creates every country `disabled` (production goes live through the four-eyes
 -- approval); local work needs them open, with the console SMS provider.
 ON CONFLICT (code) DO UPDATE SET status = EXCLUDED.status, config = EXCLUDED.config;
 
--- The cities and Nigeria's 37 states are reference data: migration 20261024150000.
+-- The cities and Nigeria's 37 states are reference data: migration 20261024150000; Rwanda's 30
+-- districts and its legal pages: migration 20261201120000.
 
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at) VALUES
   ('NG', 'terms',                   1, 'en', 'https://suskii.invalid/ng/terms/v1',             now()),

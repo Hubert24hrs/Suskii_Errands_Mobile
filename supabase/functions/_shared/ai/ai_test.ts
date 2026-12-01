@@ -23,6 +23,7 @@ Deno.test("money is formatted from minor units with the currency's exponent", ()
   assertEquals(formatMinor(350000, "NGN", 2), "₦3,500");
   assertEquals(formatMinor("350050", "NGN", 2), "₦3,500.50");
   assertEquals(formatMinor(50000, "UGX", 0), "USh 50,000");
+  assertEquals(formatMinor(5000, "RWF", 0), "RWF 5,000");
   assertEquals(amountDigits("₦3,500"), amountDigits("NGN 3500"));
 });
 
@@ -110,4 +111,10 @@ Deno.test("vertex: thinking budget and schema go where Vertex reads them", async
   assertEquals(sent.generationConfig?.thinkingConfig, { thinkingBudget: 0 });
   assertEquals(sent.generationConfig?.responseMimeType, "application/json");
   assertEquals(sent.tools?.[0].functionDeclarations[0].name, "t");
+});
+
+Deno.test("redaction catches Rwandan numbers, at home and international", () => {
+  assertEquals(classify("078 812 3456"), "PHONE");
+  assertEquals(classify("250788123456"), "PHONE");
+  assertEquals(redact("call +250 788 123 456").text, "call <PHONE_1>");
 });

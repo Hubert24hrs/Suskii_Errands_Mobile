@@ -26,6 +26,9 @@ String? normalizePhone(String raw, String countryCode) {
   String candidate;
   if (digits.startsWith('+')) {
     candidate = digits;
+  } else if (digits.startsWith('000')) {
+    // Rwanda's numbering plan uses 000 as its international prefix.
+    candidate = '+${digits.substring(3)}';
   } else if (digits.startsWith('00')) {
     candidate = '+${digits.substring(2)}';
   } else if (digits.startsWith('0')) {

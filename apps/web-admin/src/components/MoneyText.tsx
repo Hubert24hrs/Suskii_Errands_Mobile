@@ -6,6 +6,7 @@ const CURRENCIES: Record<string, { exponent: number; symbol: string }> = {
   GHS: { exponent: 2, symbol: 'GH₵' },
   ZAR: { exponent: 2, symbol: 'R' },
   UGX: { exponent: 0, symbol: 'USh' },
+  RWF: { exponent: 0, symbol: 'RWF ' },
   USD: { exponent: 2, symbol: '$' },
 };
 
