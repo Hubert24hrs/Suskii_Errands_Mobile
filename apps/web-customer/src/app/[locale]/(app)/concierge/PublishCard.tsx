@@ -48,6 +48,7 @@ export function conciergeRequestInput(draft: ConciergeDraft, point: GeoPoint): C
     urgency: draft.urgency ?? 'standard',
     scheduledAt: draft.scheduledAt,
     mediaPaths: [],
+    viaAskSuskii: true,
   };
 }
 
@@ -82,12 +83,23 @@ export function PublishCard({
     draft.pickup.label.trim().toLowerCase() === home.label.trim().toLowerCase();
   const [pin, setPin] = useState<GeoPoint | undefined>(undefined);
   const point = pin ?? (startsAtHome ? home.point : undefined);
+  // The address found where the pin is, shown so the customer can see when it
+  // is not the pickup they named.
+  const [pinAddress, setPinAddress] = useState<string | undefined>(undefined);
 
   const [pending, setPending] = useState(false);
   const [publishedId, setPublishedId] = useState<string | null>(null);
   const [verificationRequired, setVerificationRequired] = useState(false);
   const [pinNeeded, setPinNeeded] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // A custom service is only posted with its label (the server refuses one
+  // without); the form asks for it. The function already sends these to the
+  // form, so this is a second guard.
+  const canPost =
+    publishedId !== null ||
+    draft.requestId !== undefined ||
+    !draft.isCustomCategory ||
+    (draft.customCategoryLabel ?? '').trim() !== '';
 
   const movePin = (p: GeoPoint) => {
     setPin(p);
@@ -159,20 +171,27 @@ export function PublishCard({
 
       {draft.requestId === undefined && publishedId === null ? (
         <div className="mt-md">
-          <PickupMap dict={dict} point={point} areas={[]} onChange={movePin} />
+          <PickupMap dict={dict} point={point} areas={[]} onChange={movePin} onAddress={setPinAddress} />
+          {pinAddress !== undefined ? (
+            <p data-testid="concierge-pin-address" className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.concierge.publishCard.pinAt.replace('{address}', pinAddress)}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
       <div className="mt-md flex flex-wrap items-center gap-md">
-        <button
-          type="button"
-          data-testid="concierge-publish"
-          disabled={pending}
-          onClick={() => void post()}
-          className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-        >
-          {publishedId !== null ? dict.concierge.publishCard.viewRequest : dict.concierge.publishCard.confirm}
-        </button>
+        {canPost ? (
+          <button
+            type="button"
+            data-testid="concierge-publish"
+            disabled={pending}
+            onClick={() => void post()}
+            className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+          >
+            {publishedId !== null ? dict.concierge.publishCard.viewRequest : dict.concierge.publishCard.confirm}
+          </button>
+        ) : null}
         {publishedId === null ? (
           <Link
             href={formHref}

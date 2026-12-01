@@ -4229,7 +4229,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261103120200_ai_usage.sql"
+      "defined_in": "20261202140000_ask_suskii_actions.sql"
     },
     {
       "name": "concierge_recent_requests",

@@ -349,6 +349,7 @@ const en = {
   newRequest: {
     title: 'New request',
     categoryLabel: 'Category',
+    customLabel: 'Custom service. Describe it',
     descriptionLabel: 'What do you need done?',
     descriptionHint: 'Describe the errand in your own words…',
     pickupLabel: 'Pickup / service location',
@@ -372,7 +373,7 @@ const en = {
     photosAdd: 'Add photo',
     priceBand: {
       sampledHint: 'Based on similar completed errands',
-      typicalHint: 'Typical range — a rough guide, not a quote',
+      typicalHint: 'Typical range. A rough guide, not a quote',
     },
     saveDraft: 'Save draft',
     publish: 'Publish request',
@@ -390,7 +391,7 @@ const en = {
     counterMessageLabel: 'Message (optional)',
     counterSend: 'Send counter',
     roundLabel: 'Negotiation round',
-    rankedNote: 'Ranked by price and reputation together — not just the cheapest.',
+    rankedNote: 'Ranked by price and reputation together, not just the cheapest.',
     sortClosest: 'Closest first',
     sortBest: 'Best match',
     closestNote: 'Sorted by how far each provider is from your pickup.',
@@ -436,6 +437,7 @@ const en = {
       published: 'Request published',
       viewRequest: 'View request',
       pinNeeded: 'Put the pin on the pickup point first.',
+      pinAt: 'Pin is at {address}',
       openForm: 'Open the form',
     },
     actions: {

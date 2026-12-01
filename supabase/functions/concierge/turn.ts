@@ -42,6 +42,18 @@ const SLOT_HELP: Record<typeof SLOT_KEYS[number], string> = {
 };
 
 export const REQUIRED_SLOTS = ["category_key", "description", "pickup_label"] as const;
+// The lengths `requests` accepts (20260918120000). A value create_request would refuse is dropped
+// here, or a card would offer Post request and the tap would fail on a CHECK: too short is dropped
+// (so the slot counts as missing and the turn goes to the form), too long is clipped. A description
+// keeps the 300 the validator always allowed, well inside the column's 2000.
+const SLOT_LENGTH: Partial<Record<typeof SLOT_KEYS[number], [number, number]>> = {
+  custom_category_label: [2, 80],
+  description: [3, 300],
+  pickup_label: [2, 200],
+  pickup_landmark_note: [1, 300],
+  destination_label: [2, 200],
+  destination_landmark_note: [1, 300],
+};
 const MONEY = /price|amount|float|value|budget|minor|cost|fee/i;
 
 export type Action = typeof ACTIONS[number];
@@ -132,12 +144,15 @@ export function validateTurn(raw: unknown, categories: Category[], opts: Validat
     if (MONEY.test(key)) return { ok: false, reason: `money_field:${key}` };
     if (!(SLOT_KEYS as readonly string[]).includes(key)) continue;
     if (typeof value !== "string" || !value.trim()) continue;
-    const v = value.trim().slice(0, 300);
+    const [min, max] = SLOT_LENGTH[key as keyof typeof SLOT_LENGTH] ?? [1, 300];
+    const v = value.trim().slice(0, max).trim();
+    if (v.length < min) continue;
     if (key === "category_key" && v !== "custom" && !categories.some((c) => c.key === v)) {
       return { ok: false, reason: "unknown_category" };
     }
     if (key === "urgency" && !(URGENCIES as readonly string[]).includes(v)) continue;
-    if (key === "scheduled_at" && Number.isNaN(Date.parse(v))) continue;
+    // requests_scheduled_future: a time already past would fail the post.
+    if (key === "scheduled_at" && !(Date.parse(v) > Date.now())) continue;
     slotUpdates[key as keyof Slots] = v;
   }
   const flags = Array.isArray(o.safety_flags)
@@ -163,7 +178,9 @@ export function applySlots(state: Slots, updates: Slots, categories: Category[])
   const next: Slots = { ...state, ...updates };
   if (next.category_key !== "custom") delete next.custom_category_label;
   const category = categories.find((c) => c.key === next.category_key);
-  const missing = REQUIRED_SLOTS.filter((k) => !next[k]);
+  const missing: string[] = REQUIRED_SLOTS.filter((k) => !next[k]);
+  // A custom service is posted with its label or not at all (requests_custom_category_label).
+  if (next.category_key === "custom" && !next.custom_category_label) missing.push("custom_category_label");
   const draft: Record<string, unknown> = {
     ...next,
     category_id: category?.id ?? null,

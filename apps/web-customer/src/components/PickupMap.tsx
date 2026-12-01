@@ -93,7 +93,7 @@ export function PickupMap({
     [],
   );
   const [locating, setLocating] = useState(false);
-  const [failed, setFailed] = useState<'denied' | 'unavailable' | false>(false);
+  const [failed, setFailed] = useState<'denied' | 'off' | 'unavailable' | false>(false);
   const [mapError, setMapError] = useState(false);
 
   useEffect(() => {
@@ -162,7 +162,7 @@ export function PickupMap({
     setLocating(false);
     const p = lookup.point;
     if (!p) {
-      setFailed(lookup.denied ? 'denied' : 'unavailable');
+      setFailed(lookup.denied ? 'denied' : lookup.off ? 'off' : 'unavailable');
       return;
     }
     addressedAt.current = p;
@@ -199,7 +199,11 @@ export function PickupMap({
         {locate}
         {failed ? (
           <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
-            {failed === 'denied' ? dict.address.denied : dict.map.locationFailed}
+            {failed === 'denied'
+            ? dict.address.denied
+            : failed === 'off'
+              ? dict.map.locationOff
+              : dict.map.locationFailed}
           </p>
         ) : null}
       </div>
@@ -222,7 +226,11 @@ export function PickupMap({
       {locate}
       {failed ? (
         <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">
-          {failed === 'denied' ? dict.address.denied : dict.map.locationFailed}
+          {failed === 'denied'
+            ? dict.address.denied
+            : failed === 'off'
+              ? dict.map.locationOff
+              : dict.map.locationFailed}
         </p>
       ) : null}
     </div>

@@ -147,6 +147,7 @@ class SupabaseRequestRepository implements RequestRepository {
       'p_item_float_minor': input.itemFloat?.minorUnits,
       'p_declared_value_minor': input.declaredValue?.minorUnits,
       'p_media_paths': input.mediaPaths.isEmpty ? null : input.mediaPaths,
+      'p_created_via': input.viaAskSuskii ? 'concierge' : null,
     });
     final created = await loadJobRequestRow(_gateway, SupabaseGateway.asId(id));
     if (created == null) throw const AppError(ErrorCodes.unknown);

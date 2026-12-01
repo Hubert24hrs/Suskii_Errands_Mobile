@@ -66,6 +66,10 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
 
   const [categoryId, setCategoryId] = useState('');
   const [serviceQuery, setServiceQuery] = useState('');
+  // A custom service is posted with the customer's own words for it (2 to 80
+  // characters, requests_custom_category_label), as on the app's form.
+  const [customLabel, setCustomLabel] = useState('');
+  const isCustom = categoryId === 'custom';
   const [description, setDescription] = useState('');
   const [pickupLabel, setPickupLabel] = useState('');
   // Where the pickup is on the map: matching finds the nearest providers to
@@ -99,13 +103,15 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [urgency, setUrgency] = useState<Urgency>('standard');
   // A service chosen on the home page arrives as ?service=<key> and starts
   // selected; Ask Suskii's "Open the form" card also sends what it gathered
-  // (description, pickup, landmark, destination, urgency). Never money.
+  // (custom service label, description, pickup, landmark, destination,
+  // urgency). Never money.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const preset = q.get('service');
     if (preset) setCategoryId(preset);
     const text = (key: string) => q.get(key)?.trim() ?? '';
     if (text('description')) setDescription(text('description'));
+    if (text('customLabel')) setCustomLabel(text('customLabel').slice(0, 80));
     if (text('pickup')) setPickupLabel(text('pickup'));
     if (text('landmark')) setLandmark(text('landmark'));
     if (text('destination')) setDestinationLabel(text('destination'));
@@ -148,6 +154,8 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
 
   const buildInput = (): CreateRequestInput => ({
     categoryId,
+    isCustomCategory: isCustom ? true : undefined,
+    customCategoryLabel: isCustom ? customLabel.trim() : undefined,
     description: description.trim(),
     pickup: {
       label: pickupLabel.trim(),
@@ -209,7 +217,11 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   });
 
   const canSubmit =
-    categoryId !== '' && description.trim() !== '' && pickupLabel.trim() !== '' && pickupPoint !== undefined;
+    categoryId !== '' &&
+    (!isCustom || customLabel.trim().length >= 2) &&
+    description.trim() !== '' &&
+    pickupLabel.trim() !== '' &&
+    pickupPoint !== undefined;
   const busy = saveDraft.isPending || publish.isPending;
   const actionError = saveDraft.error ?? publish.error;
   const band = priceBandQuery.data;
@@ -309,6 +321,22 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             </p>
           ) : null}
         </div>
+
+        {isCustom ? (
+          <div className="flex flex-col gap-xs">
+            <label htmlFor="custom-label" className={labelClasses}>
+              {dict.newRequest.customLabel}
+            </label>
+            <input
+              id="custom-label"
+              data-testid="new-request-custom-label"
+              value={customLabel}
+              maxLength={80}
+              onChange={(e) => setCustomLabel(e.target.value)}
+              className={inputClasses}
+            />
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-xs">
           <label htmlFor="description" className={labelClasses}>

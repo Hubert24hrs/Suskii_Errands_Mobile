@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(13);
+SELECT plan(14);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('a5c00000-0000-4000-8000-000000000001', '2348000009401'),
@@ -50,6 +50,10 @@ SELECT is((public.concierge_record_turn((SELECT id FROM cv WHERE name = 'c'), 'k
 SELECT is((SELECT action_target FROM public.ai_messages
            WHERE role = 'assistant' AND body = 'Here it is.'),
   'a5c0aaaa-0000-4000-8000-000000000001'::uuid, 'and the app reads it from its own history');
+-- A retry of that message (its response was lost) replays the answer, target included.
+SELECT is((public.concierge_begin_turn((SELECT id FROM cv WHERE name = 'c'), 'key-as-turn-000000000001')
+           -> 'replay' ->> 'action_target'),
+  'a5c0aaaa-0000-4000-8000-000000000001', 'a replayed open_request carries its target');
 
 -- Somebody else's request (or none) becomes the list: the model chose that id, not the caller.
 SELECT is((public.concierge_record_turn((SELECT id FROM cv WHERE name = 'c'), 'key-as-turn-000000000002',

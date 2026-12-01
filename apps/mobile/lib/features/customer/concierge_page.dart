@@ -46,6 +46,10 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   /// it, and the request it became once posted. A retry replays the same
   /// create and the same publish; a second tap after posting only opens it.
   final Map<String, GeoPoint> _pins = <String, GeoPoint>{};
+
+  /// The address found where each card's pin is, shown under the map so the
+  /// customer can see when it is not the pickup they named.
+  final Map<String, String> _pinAddresses = <String, String>{};
   final Map<String, String> _createKeys = <String, String>{};
   final Map<String, String> _publishKeys = <String, String>{};
   final Map<String, String> _createdIds = <String, String>{};
@@ -128,7 +132,11 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
       return;
     }
     final l10n = AppLocalizations.of(context);
-    final point = _pins[message.id];
+    // The pin the card shows: one the customer set, or the saved home
+    // address the card started on, which counts without touching the map.
+    final point =
+        _pins[message.id] ??
+        _homeStart(draft, ref.read(homePlaceProvider).value);
     if (draft.requestId == null && point == null) {
       showSToast(context, l10n.conciergePinNeeded, isError: true);
       return;
@@ -194,7 +202,15 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
       destination: draft.destination,
       urgency: draft.urgency ?? Urgency.standard,
       scheduledAt: draft.scheduledAt,
+      viaAskSuskii: true,
     );
+  }
+
+  /// The saved home address, when the errand starts there.
+  static GeoPoint? _homeStart(ConciergeDraft draft, HomePlace? home) {
+    final pickupLabel = draft.pickup?.label.trim().toLowerCase();
+    if (home == null || pickupLabel == null) return null;
+    return pickupLabel == home.label.trim().toLowerCase() ? home.point : null;
   }
 
   void _setPin(String messageId, GeoPoint point) {
@@ -262,10 +278,17 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
             key: ValueKey<String>('concierge.post.${message.id}'),
             draft: draft,
             needsPin: draft.requestId == null,
-            point: _pins[message.id],
+            point:
+                _pins[message.id] ??
+                _homeStart(draft, ref.watch(homePlaceProvider).value),
+            pinAddress: _pinAddresses[message.id],
             posted: _postedIds.containsKey(message.id),
             publishing: _publishing,
             onPin: (GeoPoint p) => _setPin(message.id, p),
+            onPinAddress: (String address) {
+              if (_pinAddresses[message.id] == address) return;
+              setState(() => _pinAddresses[message.id] = address);
+            },
             onPublish: () => unawaited(_post(message)),
             onUseForm: () => _handoffToForm(draft),
           ),
@@ -554,14 +577,16 @@ class _DraftSummaryCard extends ConsumerWidget {
 /// The errand Ask Suskii gathered, ready to post: the pin to set (the same
 /// map as the form, "Use my location" included), then the customer's own
 /// tap on Post request. Opening the form instead keeps everything gathered.
-class _PublishCard extends ConsumerWidget {
+class _PublishCard extends StatelessWidget {
   const _PublishCard({
     required this.draft,
     required this.needsPin,
     required this.point,
+    required this.pinAddress,
     required this.posted,
     required this.publishing,
     required this.onPin,
+    required this.onPinAddress,
     required this.onPublish,
     required this.onUseForm,
     super.key,
@@ -569,24 +594,30 @@ class _PublishCard extends ConsumerWidget {
 
   final ConciergeDraft draft;
   final bool needsPin;
+
+  /// The pin: the customer's, or the saved home address when the errand
+  /// starts there. What Post request sends.
   final GeoPoint? point;
+  final String? pinAddress;
   final bool posted;
   final bool publishing;
   final ValueChanged<GeoPoint> onPin;
+  final ValueChanged<String> onPinAddress;
   final VoidCallback onPublish;
   final VoidCallback onUseForm;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // The saved home address starts the pin when the errand starts there.
-    final home = ref.watch(homePlaceProvider).value;
-    final pickupLabel = draft.pickup?.label.trim().toLowerCase();
-    final start =
-        point ??
-        (home != null && pickupLabel == home.label.trim().toLowerCase()
-            ? home.point
-            : null);
+    final address = pinAddress;
+    // A custom service is only posted with its label (the server refuses one
+    // without); the form asks for it. The function already sends these to the
+    // form, so this is a second guard.
+    final canPost =
+        posted ||
+        !needsPin ||
+        !draft.isCustomCategory ||
+        (draft.customCategoryLabel?.trim().isNotEmpty ?? false);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(SSpacing.md),
@@ -603,18 +634,30 @@ class _PublishCard extends ConsumerWidget {
               const SizedBox(height: SSpacing.sm),
               PickupMap(
                 key: const ValueKey<String>('concierge.pin'),
-                point: start,
+                point: point,
                 height: 200,
                 onChanged: onPin,
+                onAddress: onPinAddress,
               ),
+              if (address != null) ...<Widget>[
+                const SizedBox(height: SSpacing.xs),
+                Text(
+                  l10n.conciergePinAt(address),
+                  key: const ValueKey<String>('concierge.pinAddress'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
             const SizedBox(height: SSpacing.sm),
-            SButton(
-              key: const ValueKey<String>('concierge.publish'),
-              label: posted ? l10n.conciergeViewRequest : l10n.conciergePublish,
-              loading: publishing,
-              onPressed: publishing ? null : onPublish,
-            ),
+            if (canPost)
+              SButton(
+                key: const ValueKey<String>('concierge.publish'),
+                label: posted
+                    ? l10n.conciergeViewRequest
+                    : l10n.conciergePublish,
+                loading: publishing,
+                onPressed: publishing ? null : onPublish,
+              ),
             if (!posted)
               TextButton(
                 key: const ValueKey<String>('concierge.openForm'),

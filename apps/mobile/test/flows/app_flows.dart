@@ -76,6 +76,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _conciergeOpensForm,
   'Ask Suskii: Post request publishes once, then opens the request':
       _conciergePostsOnce,
+  'Ask Suskii: an errand from the saved home address posts without the map':
+      _conciergePostsFromHome,
   'Ask Suskii: cards open a request, support and settings': _conciergePages,
   'Use my location: fills the pickup, or says location is off or refused':
       _useMyLocation,
@@ -1544,6 +1546,31 @@ Future<void> _conciergeOpensForm(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
+/// The card starts its pin on the saved home address when the errand starts
+/// there, and Post request counts that pin without the map being touched.
+Future<void> _conciergePostsFromHome(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  const home = GeoPoint(latitude: 6.5095, longitude: 3.3711);
+  app.database.homePlaces[app.behavior.currentUserId] = const HomePlace(
+    id: 'home-1',
+    label: 'Yaba market, by the bus stop',
+    point: home,
+  );
+  app.container.invalidate(homePlaceProvider);
+  await _go(tester, app, AppRoutes.customerConcierge);
+  await _ask(tester, 'Deliver a parcel for me');
+  final before = app.database.requests.length;
+  await _ask(tester, 'Yaba market, by the bus stop');
+  await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(find.text(l10n.conciergePinNeeded), findsNothing);
+  expect(app.database.requests.length, before + 1);
+  final created = app.database.requests.values.last;
+  expect(created.status, JobStatus.published);
+  expect(created.pickup.point, home);
+  await app.dispose(tester);
+}
+
 Future<void> _conciergePostsOnce(WidgetTester tester) async {
   final app = await _signedInApp(
     tester,
@@ -1569,6 +1596,12 @@ Future<void> _conciergePostsOnce(WidgetTester tester) async {
   expect(app.database.requests.length, before);
 
   await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+  // The address where the pin landed is shown, so a pin that is not at the
+  // pickup Ask Suskii gathered is visible before posting.
+  expect(
+    find.text(l10n.conciergePinAt('12 Admiralty Way, Lekki Phase 1, Lagos')),
+    findsOneWidget,
+  );
   await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
   await settle(tester, timeout: const Duration(seconds: 5));
   expect(app.database.requests.length, before + 1);

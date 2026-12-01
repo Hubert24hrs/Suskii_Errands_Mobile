@@ -139,7 +139,7 @@ const en = {
       },
       {
         name: 'Custom requests',
-        blurb: 'Something unusual? Describe it and our concierge will scope it.',
+        blurb: 'Something unusual? Describe it and Ask Suskii will shape it into a request.',
       },
     ],
   },

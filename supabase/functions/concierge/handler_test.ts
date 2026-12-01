@@ -351,6 +351,7 @@ Deno.test("an app from before the cards gets the three actions, the v1 prompt an
   assertEquals(schema.properties.proposed_action.enum, ["none", "handoff_to_form", "show_sos_card"]);
   assert(!request.tools!.some((t) => t.name === "find_my_requests"));
   assert(!request.system.includes("show_publish_card"));
+  assert(request.system.includes("Payment happens only inside the app"), "version 1 is unchanged");
   assertEquals(h.llm.requests.length, 2, "an action the app cannot show is refused and asked again");
 });
 
@@ -374,6 +375,11 @@ Deno.test("a complete errand comes back as the publish card, with the draft to p
   // The model proposes; it has no tool that posts anything.
   assert(!h.llm.requests[0].tools!.some((t) => /publish|create_request/.test(t.name)));
   assert(!("p_action_target" in h.recorded()));
+  // Direct payment (ADR-0025): paying the provider when the job is done is not something to flag.
+  const system = h.llm.requests[0].system;
+  assert(!system.includes("Payment happens only inside the app"));
+  assert(system.includes("pay in cash or by transfer, at the agreed price, when the errand is done"));
+  assert(system.includes("off_platform_payment"));
 });
 
 Deno.test("a publish card for an errand that is not complete becomes the form", async () => {
@@ -389,6 +395,67 @@ Deno.test("a publish card for an errand that is not complete becomes the form", 
   const body = await (await h.send("Send a document")).json();
   assertEquals(body.proposed_action, "handoff_to_form");
   assertEquals(h.recorded().p_proposed_action, "handoff_to_form");
+});
+
+Deno.test("a custom service with no label becomes the form, not a card that cannot post", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: { category_key: "custom", description: "Queue at the passport office", pickup_label: "Ikoyi" },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Queue for my passport in Ikoyi")).json();
+  assertEquals(body.proposed_action, "handoff_to_form");
+  assertEquals(body.draft.missing_slots, ["custom_category_label"]);
+});
+
+Deno.test("slots the request table would refuse are dropped or clipped", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: {
+        category_key: "custom",
+        custom_category_label: "Q",
+        description: "Go",
+        pickup_label: "x".repeat(250),
+        scheduled_at: "2020-01-01T10:00:00Z",
+      },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Queue")).json();
+  assertEquals(body.proposed_action, "handoff_to_form");
+  assertEquals(body.draft.custom_category_label, undefined);
+  assertEquals(body.draft.description, undefined);
+  assertEquals(body.draft.scheduled_at, undefined);
+  assertEquals((body.draft.pickup_label as string).length, 200);
+  assertEquals(body.draft.missing_slots, ["description", "custom_category_label"]);
+});
+
+Deno.test("a custom service with its label is a card the customer can post", async () => {
+  const h = harness(
+    [turn({
+      reply: "Check the card.",
+      proposed_action: "show_publish_card",
+      slot_updates: {
+        category_key: "custom",
+        custom_category_label: "Passport queue",
+        description: "Queue at the passport office",
+        pickup_label: "Ikoyi",
+      },
+    })],
+    {},
+    { clientActions: 2 },
+  );
+  const body = await (await h.send("Queue for my passport in Ikoyi")).json();
+  assertEquals(body.proposed_action, "show_publish_card");
+  assertEquals(body.draft.is_custom_category, true);
+  assertEquals(body.draft.missing_slots, []);
 });
 
 Deno.test("each page card is recorded as proposed", async () => {

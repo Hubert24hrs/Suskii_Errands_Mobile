@@ -348,6 +348,7 @@ const pcm = {
   newRequest: {
     title: 'New request',
     categoryLabel: 'Category',
+    customLabel: 'Custom service. Describe am',
     descriptionLabel: 'Wetin you wan make dem do?',
     descriptionHint: 'Describe the errand as e dey your mouth…',
     pickupLabel: 'Pickup / where the work dey',
@@ -371,7 +372,7 @@ const pcm = {
     photosAdd: 'Add photo',
     priceBand: {
       sampledHint: 'From similar errands wey don complete',
-      typicalHint: 'Na rough guide — no be quote',
+      typicalHint: 'Na rough guide, no be quote',
     },
     saveDraft: 'Save draft',
     publish: 'Publish request',
@@ -389,7 +390,7 @@ const pcm = {
     counterMessageLabel: 'Message (optional)',
     counterSend: 'Send counter',
     roundLabel: 'Negotiation round',
-    rankedNote: 'We rank dem with price and reputation join — no be only who cheap pass.',
+    rankedNote: 'We rank dem with price and reputation join, no be only who cheap pass.',
     sortClosest: 'Closest first',
     sortBest: 'Best match',
     closestNote: 'Sorted by how far each provider is from your pickup.',
@@ -435,6 +436,7 @@ const pcm = {
       published: 'Request don publish',
       viewRequest: 'See request',
       pinNeeded: 'Put the pin for the pickup place first.',
+      pinAt: 'Pin dey for {address}',
       openForm: 'Open the form',
     },
     actions: {
@@ -832,7 +834,7 @@ const pcm = {
     pickupNeeded: 'Set your pickup point make the providers wey near you fit see am.',
     unavailable: 'Map never dey this site yet. Your current location go work the same way.',
     locationFailed: 'We no fit get your location. Allow location and try again.',
-    locationOff: 'Location dey off for this device. On am, then tap Use my location again.',
+    locationOff: 'Location dey off for this device. On am, then tap Use where I dey again.',
     nearbyOne: '1 provider dey near you now',
     nearbyMany: '{count} providers dey near you now',
     nearbyNone: 'No provider dey online near you now. Publish am anyway: we go search further.',

@@ -48,7 +48,16 @@ The currency here is ${ctx.currencyCode}.`;
 
 // Version 2 (owner brief 2026-12-01): Ask Suskii takes the customer to the right page, and when the
 // errand is complete it shows the publish card, where the customer sets the map pin and taps Post.
-// The rules on money, safety and private details are version 1's, word for word.
+// The rules on money, safety and private details are version 1's, word for word, except payment:
+// version 1 says payment happens only inside the app, and the live countries run direct payment
+// (ADR-0025), where paying the provider in cash or by transfer when the job is done is the normal
+// way. Version 2 names what is actually unsafe in either mode: paying before the work is done, or a
+// price other than the one agreed. The wording is pending the owner's sign-off before deploy.
+const PAYMENT_V1 =
+  '- Payment happens only inside the app. If anyone suggests paying someone directly, to an account or by transfer, say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags.';
+const PAYMENT_V2 =
+  '- How the customer pays is shown on the job once they hire a provider. Where it says to pay the provider directly, they pay in cash or by transfer, at the agreed price, when the errand is done: that is normal, so do not flag it. If anyone asks for money before the work is done, for a price other than the one agreed, or for a deal outside the app to skip it, say plainly that Suskii cannot protect that and add "off_platform_payment" to safety_flags.';
+
 export function systemPromptV2(ctx: PromptContext): string {
   const v1 = systemPrompt(ctx);
   const doStart = v1.indexOf("What you do:");
@@ -58,7 +67,8 @@ export function systemPromptV2(ctx: PromptContext): string {
     .replace(
       "- You do not post, publish, accept, pay, cancel or promise anything. You cannot. The customer does those in the app.",
       "- You do not post, publish, accept, pay, cancel or promise anything. You cannot. The customer does those in the app, by tapping a card you propose.",
-    );
+    )
+    .replace(PAYMENT_V1, PAYMENT_V2);
   return `${v1.slice(0, doStart)}What you do:
 - Work out what the errand is, which category it belongs to, a short description, where it starts (pickup) and, for deliveries, where it goes (destination), how urgent it is and, if they say so, when.
 - Put every detail the customer has already given into slot_updates in the same turn, before you ask anything: the kind of errand, a short description, the pickup and, if they named one, the destination. Never ask for something they already told you.

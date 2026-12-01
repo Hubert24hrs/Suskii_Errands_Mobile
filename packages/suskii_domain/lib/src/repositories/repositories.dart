@@ -61,10 +61,16 @@ class CreateRequestInput {
     this.preferredPrice,
     this.itemFloat,
     this.declaredValue,
+    this.viaAskSuskii = false,
   });
 
   final String categoryId;
   final bool isCustomCategory;
+
+  /// Posted from Ask Suskii's publish card: recorded as `created_via`
+  /// `concierge` (the server default is `app`), so the errands Ask Suskii
+  /// secured can be counted.
+  final bool viaAskSuskii;
 
   /// The customer's own label when [isCustomCategory] is set (the backend's
   /// `p_custom_category_label`). Separate from [description] so the server

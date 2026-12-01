@@ -362,6 +362,9 @@ export interface CreateRequestInput {
   preferredPrice?: Money;
   itemFloat?: Money;
   declaredValue?: Money;
+  /** Posted from Ask Suskii's publish card: `created_via` `concierge`
+   * rather than `web`, so the errands Ask Suskii secured can be counted. */
+  viaAskSuskii?: boolean;
 }
 
 /** Editable fields while a request is still a draft. */
