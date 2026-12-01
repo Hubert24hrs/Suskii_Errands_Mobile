@@ -18,6 +18,9 @@ export interface SafetyAlarm {
   checked_at: string;
   unacknowledged: number;
   oldest_escalated_seconds: number | null;
+  // ADR-0031: open priority-1 (child-safety) Meet reports nobody has picked up. Also fails it.
+  meet_child_safety_open?: number;
+  meet_child_safety_oldest_seconds?: number | null;
 }
 
 export interface HealthDeps {

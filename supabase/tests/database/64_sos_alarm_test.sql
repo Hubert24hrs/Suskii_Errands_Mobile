@@ -31,8 +31,9 @@ SELECT is(public.get_safety_alarm() ->> 'status', 'fail', 'and the alarm fails, 
 SELECT is((public.get_safety_alarm() ->> 'unacknowledged')::int, 1, 'with how many');
 SELECT ok((public.get_safety_alarm() ->> 'oldest_escalated_seconds')::int >= 0, 'and for how long');
 SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(public.get_safety_alarm()) k),
-  ARRAY['checked_at', 'oldest_escalated_seconds', 'status', 'unacknowledged'],
-  'and nothing else: no place, no person, no incident id leaves for the monitor');
+  ARRAY['checked_at', 'meet_child_safety_oldest_seconds', 'meet_child_safety_open',
+        'oldest_escalated_seconds', 'status', 'unacknowledged'],
+  'and nothing else: no place, no person, no incident id leaves for the monitor (the Meet half is a count and an age too)');
 
 SELECT set_config('request.jwt.claims',
   '{"sub": "5a666666-6666-4666-8666-eeeeeeeeeeee", "role": "authenticated", "aal": "aal2"}', true);

@@ -17,6 +17,10 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(157);
+-- This file tests the human review path (OD-41). ADR-0031 replaced it with automatic approval in
+-- Nigeria and Rwanda (`meet.photos.auto_approve`), so it is switched off here; pgTAP 92 tests the
+-- automatic path and the switch between the two.
+UPDATE public.remote_config SET value = 'false' WHERE key = 'meet.photos.auto_approve';
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7611111-1111-4111-8111-767676767676', '2348000007601'),   -- A: reporter
