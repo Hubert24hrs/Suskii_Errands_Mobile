@@ -201,7 +201,7 @@ test.describe('customer: sign-in, home and Suskii Meet', () => {
   test('Google signs the demo user in; home names the new services', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/auth`);
-    await expect(page.getByTestId('auth-apple')).toBeVisible();
+    await expect(page.getByTestId('auth-apple')).toHaveCount(0);
     await page.getByTestId('auth-google').click();
     await page.waitForURL(`${base}/en`);
     await expect(page.getByText('Ask Suskii for any service')).toBeVisible();

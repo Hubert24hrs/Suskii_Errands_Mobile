@@ -226,7 +226,6 @@ const en = {
     signOut: 'Sign out',
     orContinueWith: 'or continue with',
     continueWithGoogle: 'Continue with Google',
-    continueWithApple: 'Continue with Apple',
   },
   address: {
     title: 'Where should providers come to you?',
