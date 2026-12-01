@@ -208,6 +208,15 @@ paths:
         model that is down is also a `200` with `handoff_to_form`, never an error, so the app is never
         blocked on the AI. `show_sos_card` means show the SOS card and the emergency numbers first.
 
+        Cards (20261202140000): an app that sends `client_actions: 2` may also receive
+        `show_publish_card` (the draft is complete: show it with a map pin and a Post button; the
+        customer's tap calls `create_request` then `publish_request`, one idempotency key each per
+        draft, then opens the request page), `open_requests`, `open_request` (with `action_target`, a
+        request the caller owns, checked by the database), `open_support` and `open_settings`. Each is
+        a card the customer taps. An app that sends nothing gets exactly the three actions above, so
+        the store app is unchanged. The same values are on the stored row in `ai_messages`
+        (`proposed_action`, `action_target`).
+
         Usage (20261103120200): each person has a daily and a monthly allowance of messages, checked
         and reserved on the server under a lock, so messages sent at once cannot get past it. A reply
         that never reached the model is not counted. When a limit stops a message, `limited` names it
@@ -225,6 +234,10 @@ paths:
                 conversation_id: { type: string, format: uuid }
                 text: { type: string, minLength: 1, maxLength: 1000 }
                 idempotency_key: { type: string, minLength: 16, maxLength: 128 }
+                client_actions:
+                  type: integer
+                  minimum: 1
+                  description: The newest action set the app can show. 2 adds the publish card and the page cards; absent means 1.
       responses:
         '200':
           description: The reply, as recorded.
@@ -237,7 +250,14 @@ paths:
                   reply: { type: string, description: 'Redacted and filtered: no links off the app, no numbers.' }
                   proposed_action:
                     type: string
-                    enum: [none, handoff_to_form, show_sos_card]
+                    enum: [none, handoff_to_form, show_sos_card, show_publish_card, open_requests,
+                           open_request, open_support, open_settings]
+                    description: The last five only for `client_actions >= 2`.
+                  action_target:
+                    type: string
+                    format: uuid
+                    nullable: true
+                    description: With `open_request`, the request to open; null otherwise.
                   draft:
                     type: object
                     nullable: true
@@ -248,7 +268,7 @@ paths:
                       missing_slots. Never a price, a float or a declared value.
                   message:
                     type: object
-                    description: The assistant row as stored in `ai_messages` (id, body, structured_draft, proposed_action, language, created_at).
+                    description: The assistant row as stored in `ai_messages` (id, body, structured_draft, proposed_action, action_target, language, created_at).
                   limited:
                     type: string
                     nullable: true

@@ -40,7 +40,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Suskii uses the microphone only during a call you start or answer with the other person on your job. Calls are never recorded.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>When you are the provider on a job, Suskii checks your location at the moment you mark that you have arrived, so the customer knows you are at the pickup point.</string>
+	<string>Suskii uses your location when you tap Use my location, to put the pin on your pickup point and fill in the address. When you are the provider on a job, it also checks your location at the moment you mark that you have arrived.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Suskii opens your photo library when you choose a photo of a document, a receipt or a completed job. Only the photo you pick is used.</string>
 	<key>UIApplicationSceneManifest</key>

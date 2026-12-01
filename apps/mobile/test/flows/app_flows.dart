@@ -72,6 +72,13 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'first run asks how the account will be used, once': _chooseRole,
   'the service picker finds a service by search': _servicePickerSearch,
   'Ask Suskii shows what is left of the allowance': _conciergeUsage,
+  'Ask Suskii: a card opens the form with what it gathered':
+      _conciergeOpensForm,
+  'Ask Suskii: Post request publishes once, then opens the request':
+      _conciergePostsOnce,
+  'Ask Suskii: cards open a request, support and settings': _conciergePages,
+  'Use my location: fills the pickup, or says location is off or refused':
+      _useMyLocation,
   'the home dropdown starts a request with the service chosen': _homeService,
   "Meet off: today's meet-ups page, and old meet-up links still open":
       _meetOffKeepsMeetups,
@@ -451,6 +458,9 @@ class _FakeLocation implements DeviceLocation {
 
   @override
   Future<bool> openSettings() async => false;
+
+  @override
+  Future<bool> openLocationSettings() async => false;
 
   @override
   Stream<LiveFix> watch({int distanceFilter = 20}) => Stream<LiveFix>.value(
@@ -1503,5 +1513,173 @@ Future<void> _addressDenied(WidgetTester tester) async {
     findsOneWidget,
   );
   expect(find.text(l10n.addressDenied), findsOneWidget);
+  await app.dispose(tester);
+}
+
+/// Sends [text] to Ask Suskii and waits for the reply to be written.
+Future<void> _ask(WidgetTester tester, String text) async {
+  await tester.enterText(
+    find.widgetWithText(TextField, l10n.conciergeHint),
+    text,
+  );
+  await tester.tap(find.byTooltip(l10n.conciergeSend));
+  await settle(tester, timeout: const Duration(seconds: 5));
+}
+
+Future<void> _conciergeOpensForm(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  await _go(tester, app, AppRoutes.customerConcierge);
+  expect(find.text(l10n.conciergeTitle), findsWidgets);
+  await _ask(tester, 'Deliver a package to my sister');
+  await _ask(tester, 'Let me use the form');
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('concierge.action.form')),
+  );
+  expect(find.text(l10n.createTitle), findsOneWidget);
+  // What Ask Suskii gathered is on the form: the service and the words.
+  expect(find.text('Deliver a package to my sister'), findsOneWidget);
+  expect(find.byKey(const Key('service-picker-field')), findsOneWidget);
+  expect(find.text(l10n.servicePickerPlaceholder), findsNothing);
+  await app.dispose(tester);
+}
+
+Future<void> _conciergePostsOnce(WidgetTester tester) async {
+  final app = await _signedInApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FixedLocation()),
+    ],
+  );
+  await _go(tester, app, AppRoutes.customerConcierge);
+  await _ask(tester, 'Deliver a parcel for me');
+  final before = app.database.requests.length;
+  expect(find.byKey(const ValueKey<String>('concierge.publish')), findsNothing);
+  await _ask(tester, 'Yaba market, by the bus stop');
+  // Complete: the card, nothing posted yet.
+  expect(
+    find.byKey(const ValueKey<String>('concierge.publish')),
+    findsOneWidget,
+  );
+  expect(app.database.requests.length, before);
+
+  // No pin, no post: matching needs the point.
+  await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
+  expect(find.text(l10n.conciergePinNeeded), findsOneWidget);
+  expect(app.database.requests.length, before);
+
+  await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+  await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(app.database.requests.length, before + 1);
+  final created = app.database.requests.values.last;
+  expect(created.status, JobStatus.published);
+  expect(created.categoryId, 'errands_delivery');
+  expect(created.pickup.label, 'Yaba market, by the bus stop');
+  expect(created.pickup.point, isNotNull);
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.customerRequestDetailPath(created.id),
+  );
+
+  // Back on Ask Suskii the card now opens that request, and posts nothing.
+  app.container.read(routerProvider).pop();
+  await settle(tester);
+  expect(find.text(l10n.conciergeViewRequest), findsOneWidget);
+  await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(app.database.requests.length, before + 1);
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.customerRequestDetailPath(created.id),
+  );
+  await app.dispose(tester);
+}
+
+Future<void> _conciergePages(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  final router = app.container.read(routerProvider);
+  final mine =
+      app.database.requests.values
+          .where((r) => r.customerId == app.behavior.currentUserId)
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  await _go(tester, app, AppRoutes.customerConcierge);
+  await _ask(tester, 'Where is my delivery?');
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('concierge.action.request')),
+  );
+  expect(
+    router.state.uri.path,
+    AppRoutes.customerRequestDetailPath(mine.first.id),
+  );
+
+  await _go(tester, app, AppRoutes.customerConcierge);
+  await _ask(tester, 'I want to complain about a provider');
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('concierge.action.support')),
+  );
+  expect(router.state.uri.path, AppRoutes.customerSupport);
+
+  await _go(tester, app, AppRoutes.customerConcierge);
+  await _ask(tester, 'Change my password in settings');
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('concierge.action.settings')),
+  );
+  expect(router.state.uri.path, AppRoutes.customerSettings);
+  await app.dispose(tester);
+}
+
+/// A phone with location switched off.
+class _LocationOff extends _FakeLocation {
+  const _LocationOff();
+
+  @override
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
+      const LocationReading.missing('location_off');
+}
+
+Future<void> _useMyLocation(WidgetTester tester) async {
+  Future<TestApp> openForm(DeviceLocation location) async {
+    final app = await _signedInApp(
+      tester,
+      overrides: <Override>[deviceLocationProvider.overrideWithValue(location)],
+    );
+    await _go(tester, app, AppRoutes.customerRequestsNew);
+    await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+    // The address lookup answers after the pin has moved.
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    return app;
+  }
+
+  // Allowed: the pin is set and the address is filled in from Google.
+  var app = await openForm(const _LekkiLocation());
+  expect(find.text(l10n.mapPickupSet), findsOneWidget);
+  // The pickup field is above the map: scroll back up to it.
+  await tester.scrollUntilVisible(
+    find.text(l10n.createPickupLabel),
+    -200,
+    scrollable: _mainList,
+  );
+  expect(find.text('12 Admiralty Way, Lekki Phase 1, Lagos'), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('map.locationError')), findsNothing);
+  await app.dispose(tester);
+
+  // Off on the phone: says so, with the way to turn it on.
+  app = await openForm(const _LocationOff());
+  expect(find.text(l10n.mapLocationOff), findsOneWidget);
+  expect(find.text(l10n.mapTurnOnLocation), findsOneWidget);
+  expect(find.text(l10n.mapPickupNeeded), findsOneWidget);
+  await app.dispose(tester);
+
+  // Refused: says so, with the way to the app's settings.
+  app = await openForm(const _FakeLocation());
+  expect(find.text(l10n.addressDenied), findsOneWidget);
+  expect(find.text(l10n.addressOpenSettings), findsOneWidget);
   await app.dispose(tester);
 }

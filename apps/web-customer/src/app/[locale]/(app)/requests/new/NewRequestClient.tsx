@@ -66,11 +66,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
 
   const [categoryId, setCategoryId] = useState('');
   const [serviceQuery, setServiceQuery] = useState('');
-  // A service chosen on the home page arrives as ?service=<key> and starts selected.
-  useEffect(() => {
-    const preset = new URLSearchParams(window.location.search).get('service');
-    if (preset) setCategoryId(preset);
-  }, []);
   const [description, setDescription] = useState('');
   const [pickupLabel, setPickupLabel] = useState('');
   // Where the pickup is on the map: matching finds the nearest providers to
@@ -102,6 +97,21 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [landmark, setLandmark] = useState('');
   const [destinationLabel, setDestinationLabel] = useState('');
   const [urgency, setUrgency] = useState<Urgency>('standard');
+  // A service chosen on the home page arrives as ?service=<key> and starts
+  // selected; Ask Suskii's "Open the form" card also sends what it gathered
+  // (description, pickup, landmark, destination, urgency). Never money.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const preset = q.get('service');
+    if (preset) setCategoryId(preset);
+    const text = (key: string) => q.get(key)?.trim() ?? '';
+    if (text('description')) setDescription(text('description'));
+    if (text('pickup')) setPickupLabel(text('pickup'));
+    if (text('landmark')) setLandmark(text('landmark'));
+    if (text('destination')) setDestinationLabel(text('destination'));
+    const u = q.get('urgency');
+    if (u && (URGENCY_LEVELS as string[]).includes(u)) setUrgency(u as Urgency);
+  }, []);
   const [scheduleMode, setScheduleMode] = useState<'now' | 'later'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
   const [preferredPriceMinor, setPreferredPriceMinor] = useState<number | null>(null);

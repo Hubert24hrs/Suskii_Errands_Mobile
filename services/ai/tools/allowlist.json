@@ -13,7 +13,8 @@
       "get_provider_card",
       "concierge_begin_turn",
       "concierge_record_turn",
-      "concierge_release_turn"
+      "concierge_release_turn",
+      "concierge_recent_requests"
     ],
     "admin_assistant": [
       "kpi_jobs_by_state",

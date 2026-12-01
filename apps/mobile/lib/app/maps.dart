@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -9,7 +10,6 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import 'address_lookup.dart';
 import 'device_location.dart';
 import 'providers.dart';
 
@@ -40,9 +40,12 @@ class PickupMap extends ConsumerStatefulWidget {
   final GeoPoint? point;
   final ValueChanged<GeoPoint> onChanged;
 
-  /// When set, "Use my location" also turns the position into an address
-  /// (the `geocode` function) and hands it here, so the address field fills
-  /// in. Not called when there is no address for the spot.
+  /// When set, the pin's position is turned into an address (the `geocode`
+  /// function) and handed here, so the address field fills in: after "Use
+  /// my location", and when the customer moves the map and it comes to rest
+  /// (see [PinAddressLookup]). Not called when there is no address for the
+  /// spot. The caller decides whether to use it (a typed address is never
+  /// overwritten).
   final ValueChanged<String>? onAddress;
   final List<NearbyArea> areas;
   final double height;
@@ -57,10 +60,30 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   bool _locating = false;
   String? _locationError;
 
+  late final PinAddressLookup _address = PinAddressLookup(
+    lookUp: (GeoPoint point) => ref
+        .read(placesRepositoryProvider)
+        .reverseGeocode(
+          point,
+          language: Localizations.localeOf(context).languageCode,
+        ),
+    onAddress: (String label) {
+      if (mounted) widget.onAddress?.call(label);
+    },
+  )..mark(widget.point);
+
   @override
   void dispose() {
+    _address.dispose();
     _controller?.dispose();
     super.dispose();
+  }
+
+  /// The map came to rest with the pin on [target]: report the point, then
+  /// look up the address there once the map has stayed put.
+  void _onPinSettled(GeoPoint target) {
+    widget.onChanged(target);
+    if (widget.onAddress != null) _address.settled(target);
   }
 
   @override
@@ -76,6 +99,8 @@ class _PickupMapState extends ConsumerState<PickupMap> {
             (point.latitude - target.latitude).abs() > 1e-5 ||
             (point.longitude - target.longitude).abs() > 1e-5)) {
       _target = point;
+      // A point given from outside comes with its own address.
+      _address.mark(point);
       unawaited(
         _controller?.animateCamera(
           gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
@@ -84,39 +109,33 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     }
   }
 
+  /// Asks for permission when it has not been asked, moves the pin to the
+  /// phone's position at once, then fills in the address there. Each failure
+  /// says why under the map: location off on the phone, permission refused,
+  /// or no fix.
   Future<void> _useMyLocation() async {
     setState(() {
       _locating = true;
       _locationError = null;
     });
-    final onAddress = widget.onAddress;
-    final lookup = onAddress == null
-        ? null
-        : await lookUpMyAddress(
-            ref.read(deviceLocationProvider),
-            ref.read(placesRepositoryProvider),
-            language: Localizations.localeOf(context).languageCode,
-          );
-    final reading = lookup == null
-        ? await ref.read(deviceLocationProvider).current(allowLastKnown: true)
-        : null;
+    final reading = await ref
+        .read(deviceLocationProvider)
+        .current(allowLastKnown: true);
     if (!mounted) return;
     setState(() => _locating = false);
-    final point = lookup?.point ?? reading?.point;
+    final point = reading.point;
     if (point == null) {
-      setState(
-        () => _locationError =
-            lookup?.missingReason ?? reading?.missingReason ?? 'unavailable',
-      );
+      setState(() => _locationError = reading.missingReason ?? 'unavailable');
       return;
     }
     _target = point;
     widget.onChanged(point);
-    final label = lookup?.label;
-    if (label != null) onAddress?.call(label);
-    await _controller?.animateCamera(
-      gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
+    unawaited(
+      _controller?.animateCamera(
+        gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
+      ),
     );
+    if (widget.onAddress != null) await _address.now(point);
   }
 
   /// Why the last "Use my location" failed, with the way out: a refused
@@ -128,12 +147,18 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     final reason = _locationError;
     if (reason == null) return null;
     final denied = reason == 'location_denied';
+    final off = reason == 'location_off';
+    final location = ref.read(deviceLocationProvider);
     return Row(
       key: const ValueKey<String>('map.locationError'),
       children: <Widget>[
         Expanded(
           child: Text(
-            denied ? l10n.addressDenied : l10n.errLocationUnavailable,
+            denied
+                ? l10n.addressDenied
+                : off
+                ? l10n.mapLocationOff
+                : l10n.errLocationUnavailable,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.error,
             ),
@@ -141,9 +166,13 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ),
         if (denied)
           TextButton(
-            onPressed: () =>
-                unawaited(ref.read(deviceLocationProvider).openSettings()),
+            onPressed: () => unawaited(location.openSettings()),
             child: Text(l10n.addressOpenSettings),
+          ),
+        if (off)
+          TextButton(
+            onPressed: () => unawaited(location.openLocationSettings()),
+            child: Text(l10n.mapTurnOnLocation),
           ),
       ],
     );
@@ -233,7 +262,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
                   ),
                   onCameraIdle: () {
                     final target = _target;
-                    if (target != null) widget.onChanged(target);
+                    if (target != null) _onPinSettled(target);
                   },
                   myLocationButtonEnabled: false,
                   zoomControlsEnabled: false,
@@ -284,5 +313,76 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ],
       ],
     );
+  }
+}
+
+/// Metres between two points. Equirectangular: exact enough for the tens of
+/// metres a pin is compared over.
+double metresBetween(GeoPoint a, GeoPoint b) {
+  const earth = 6371000.0;
+  const rad = math.pi / 180;
+  final x =
+      (b.longitude - a.longitude) *
+      rad *
+      math.cos((a.latitude + b.latitude) / 2 * rad);
+  final y = (b.latitude - a.latitude) * rad;
+  return earth * math.sqrt(x * x + y * y);
+}
+
+/// Turns where the map pin comes to rest into an address, for the field
+/// beside the map. A lookup waits until the pin has stayed put for
+/// [debounce], so dragging the map makes one call and not one per frame, and
+/// is skipped when the pin is within [minMoveMetres] of the last address,
+/// so the camera settling where it already was costs nothing. Each lookup
+/// spends the customer's hourly geocode allowance (`geocode.hourly_per_user`).
+/// An answer that arrives after a later move is dropped.
+class PinAddressLookup {
+  PinAddressLookup({
+    required this.lookUp,
+    required this.onAddress,
+    this.debounce = const Duration(milliseconds: 1200),
+    this.minMoveMetres = 25,
+  });
+
+  final Future<String?> Function(GeoPoint point) lookUp;
+  final ValueChanged<String> onAddress;
+  final Duration debounce;
+  final double minMoveMetres;
+
+  GeoPoint? _addressedAt;
+  Timer? _timer;
+  int _request = 0;
+
+  /// [point] already has its address (set from outside, such as the saved
+  /// home address): settling there looks nothing up.
+  void mark(GeoPoint? point) => _addressedAt = point;
+
+  /// The pin came to rest on [point].
+  void settled(GeoPoint point) {
+    final last = _addressedAt;
+    if (last != null && metresBetween(last, point) < minMoveMetres) return;
+    _timer?.cancel();
+    _timer = Timer(debounce, () => unawaited(now(point)));
+  }
+
+  /// Looks up [point] straight away ("Use my location").
+  Future<void> now(GeoPoint point) async {
+    _timer?.cancel();
+    final request = ++_request;
+    _addressedAt = point;
+    String? label;
+    try {
+      label = await lookUp(point);
+    } on Object {
+      // No geocoder, the allowance spent or no network: the customer types.
+      label = null;
+    }
+    if (request != _request) return;
+    if (label != null && label.isNotEmpty) onAddress(label);
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _request++;
   }
 }

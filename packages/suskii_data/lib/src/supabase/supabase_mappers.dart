@@ -1202,6 +1202,9 @@ ConciergeMessage conciergeMessageFromRow(Map<String, dynamic> row) =>
       createdAt: SupabaseGateway.asTimestamp(row['created_at']),
       structuredDraft: conciergeDraftFromWire(row['structured_draft']),
       proposedAction: conciergeActionFromWire(row['proposed_action']),
+      actionTarget: row['action_target'] == null
+          ? null
+          : SupabaseGateway.asId(row['action_target']),
     );
 
 ConciergeProposedAction conciergeActionFromWire(Object? value) =>
@@ -1210,6 +1213,10 @@ ConciergeProposedAction conciergeActionFromWire(Object? value) =>
       'show_offer_comparison' => ConciergeProposedAction.showOfferComparison,
       'show_sos_card' => ConciergeProposedAction.showSosCard,
       'handoff_to_form' => ConciergeProposedAction.handoffToForm,
+      'open_requests' => ConciergeProposedAction.openRequests,
+      'open_request' => ConciergeProposedAction.openRequest,
+      'open_support' => ConciergeProposedAction.openSupport,
+      'open_settings' => ConciergeProposedAction.openSettings,
       _ => ConciergeProposedAction.none,
     };
 
@@ -1231,7 +1238,12 @@ ConciergeDraft? conciergeDraftFromWire(Object? value) {
       if (missing is List)
         for (final slot in missing) slot.toString(),
     ],
-    categoryId: text('category_id'),
+    // The app names a service by its key (serviceCategoryFromRow), as the
+    // form and create_request do; `category_id` is the row's uuid, which
+    // matched nothing in the app, so a handoff opened the form with no
+    // service chosen and the draft card called every errand custom.
+    categoryId: text('category_key') ?? text('category_id'),
+    customCategoryLabel: text('custom_category_label'),
     description: text('description'),
     pickup: pickup == null
         ? null

@@ -470,3 +470,65 @@ test.describe('customer: email and password, role and address', () => {
     expect(errors).toEqual([]);
   });
 });
+
+// 2026-12-02: Ask Suskii's cards. The errand it gathered is posted by the customer's own tap, once,
+// and other replies take the customer to the right page. The smoke build has no Maps key, so the
+// location fallback sets the pin.
+test.describe('customer: Ask Suskii', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const go = (page: import('@playwright/test').Page, path: string) =>
+    page.evaluate(
+      (p) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(p),
+      path,
+    );
+  const ask = async (page: import('@playwright/test').Page, text: string) => {
+    await page.getByPlaceholder('Ask Suskii anything…').fill(text);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByPlaceholder('Ask Suskii anything…')).toBeEnabled();
+  };
+
+  test('Post request publishes the errand once and opens it; a card opens support', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.4459, longitude: 3.475 });
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(/\/en(\/address)?$/);
+    await go(page, '/en/concierge');
+    await page.waitForURL('**/en/concierge');
+    await expect(page.getByRole('heading', { name: 'Ask Suskii' })).toBeVisible();
+
+    await ask(page, 'Deliver a parcel for me');
+    await ask(page, 'Yaba market, by the bus stop');
+    const card = page.getByTestId('concierge-publish-card');
+    await expect(card).toBeVisible();
+    await card.getByTestId('map-use-my-location').click();
+    await expect(card.getByTestId('map-fallback')).toContainText('Pickup point set');
+    await card.getByTestId('concierge-publish').click();
+    await page.waitForURL(/\/en\/requests\/[^/]+$/);
+    expect(page.url()).not.toContain('/requests/new');
+
+    await go(page, '/en/concierge');
+    await page.waitForURL('**/en/concierge');
+    await ask(page, 'I want to complain about a provider');
+    await page.getByTestId('concierge-action-support').click();
+    await page.waitForURL('**/en/support');
+    expect(errors).toEqual([]);
+  });
+
+  test('Open the form carries what Ask Suskii gathered', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(/\/en(\/address)?$/);
+    await go(page, '/en/concierge');
+    await page.waitForURL('**/en/concierge');
+    await ask(page, 'Deliver a parcel for me');
+    await ask(page, 'Let me use the form');
+    await page.getByTestId('concierge-action-form').click();
+    await page.waitForURL('**/en/requests/new?**');
+    await expect(page.locator('#category')).toHaveValue('errands_delivery');
+    await expect(page.locator('#description')).toHaveValue('Deliver a parcel for me');
+    expect(errors).toEqual([]);
+  });
+});

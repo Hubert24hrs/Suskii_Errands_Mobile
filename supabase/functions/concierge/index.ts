@@ -2,6 +2,7 @@ import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
 import { parseServiceAccount, ServiceAccountTokens } from "../_shared/google/access_token.ts";
 import { type GenerateResult, type LlmGateway, LlmUnavailable, VertexGemini } from "../_shared/ai/llm.ts";
+import { withBrowserCors } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
@@ -32,23 +33,27 @@ function vertexFromEnv(): LlmGateway {
 
 const llm = vertexFromEnv();
 
+// The website calls this too (2026-12-02). The browser's CORS preflight carries no Authorization
+// header, so it is answered before the session check rather than refused by it.
+const handler = withSupabase({ auth: "user" }, (req, ctx) =>
+  createConciergeHandler({
+    async rpc(fn, args) {
+      const { data, error } = await ctx.supabase.rpc(fn, args);
+      if (error) {
+        const code = error.message?.match(WIRE_CODE)?.[0];
+        if (code) throw new RpcError(code);
+        throw new Error(error.message);
+      }
+      return data;
+    },
+    llm,
+    log,
+  })(req));
+
 export default {
   fetch: instrument(
     "concierge",
-    withSupabase({ auth: "user" }, (req, ctx) =>
-      createConciergeHandler({
-        async rpc(fn, args) {
-          const { data, error } = await ctx.supabase.rpc(fn, args);
-          if (error) {
-            const code = error.message?.match(WIRE_CODE)?.[0];
-            if (code) throw new RpcError(code);
-            throw new Error(error.message);
-          }
-          return data;
-        },
-        llm,
-        log,
-      })(req)),
+    (req: Request) => withBrowserCors(req, handler),
     { reporter: sentryReporterFromEnv() },
   ),
 };

@@ -10,15 +10,17 @@ import type { Content, LlmGateway, Part, Route, Usage } from "../_shared/ai/llm.
 import { LlmUnavailable } from "../_shared/ai/llm.ts";
 import { redact } from "../_shared/ai/redact.ts";
 import { filterReply } from "./filter.ts";
-import { PROMPT_VERSION, systemPrompt } from "./prompt.ts";
+import { PROMPT_VERSION, PROMPT_VERSION_V2, systemPrompt, systemPromptV2 } from "./prompt.ts";
 import { limitReply, looksLikeDistress, sosReply, unavailableReply } from "./safety.ts";
-import { DECLARATIONS, type Rpc, runTool } from "./tools.ts";
+import { DECLARATIONS, DECLARATIONS_V2, type Rpc, runTool, type ToolOutcome } from "./tools.ts";
 import {
   type Action,
+  ACTIONS,
+  ACTIONS_V1,
   applySlots,
   type Category,
   type Flag,
-  RESPONSE_SCHEMA,
+  responseSchema,
   type Slots,
   validateTurn,
 } from "./turn.ts";
@@ -85,7 +87,7 @@ export function createConciergeHandler(deps: ConciergeDeps) {
 
   return async (req: Request): Promise<Response> => {
     if (req.method !== "POST") return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
-    let body: { conversation_id?: unknown; text?: unknown; idempotency_key?: unknown };
+    let body: { conversation_id?: unknown; text?: unknown; idempotency_key?: unknown; client_actions?: unknown };
     try {
       body = await req.json();
     } catch {
@@ -97,6 +99,10 @@ export function createConciergeHandler(deps: ConciergeDeps) {
     if (!UUID.test(conversationId) || !text || text.length > 1000 || key.length < 16 || key.length > 128) {
       return errorResponse(400, "ERR_INVALID_ARGUMENT");
     }
+
+    // What the asking app can show. An app from before 2026-12-02 sends nothing and gets exactly
+    // the three actions, the prompt and the tools it was built for.
+    const v2 = typeof body.client_actions === "number" && body.client_actions >= 2;
 
     const started = now();
     let begin: Begin | null = null;
@@ -127,10 +133,13 @@ export function createConciergeHandler(deps: ConciergeDeps) {
           `limited_${begin.limited}`,
         );
       } else {
-        outcome = await converse(deps, begin, userBody, language, spent);
+        outcome = await converse(deps, begin, userBody, language, spent, v2);
       }
 
       const { state, draft, missing } = applySlots(begin.state ?? {}, outcome.slotUpdates, begin.categories);
+      // The publish card is for a complete errand. One that is not goes to the form, where the
+      // rest is asked for, rather than a card with nothing to post.
+      if (outcome.action === "show_publish_card" && missing.length) outcome.action = "handoff_to_form";
       const recorded = await deps.rpc("concierge_record_turn", {
         p_conversation_id: conversationId,
         p_idempotency_key: key,
@@ -142,13 +151,16 @@ export function createConciergeHandler(deps: ConciergeDeps) {
         p_proposed_action: outcome.action,
         p_safety_flags: outcome.flags,
         p_model_id: outcome.model,
-        p_prompt_version: outcome.model ? PROMPT_VERSION : null,
+        p_prompt_version: outcome.model ? (v2 ? PROMPT_VERSION_V2 : PROMPT_VERSION) : null,
         p_tokens_in: outcome.usage.input,
         p_tokens_out: outcome.usage.output,
         p_tokens_thought: outcome.usage.thought,
         p_latency_ms: now() - started,
         p_tool_calls: outcome.toolCalls,
         p_location: outcome.location,
+        // Only when there is one, so the function also runs against a database without
+        // 20261202140000 for every turn that does not open a request.
+        ...(outcome.requestId ? { p_action_target: outcome.requestId } : {}),
       }) as Record<string, unknown>;
 
       deps.log("info", "concierge.turn", {
@@ -201,6 +213,7 @@ function answer(m: Record<string, unknown>) {
     message: m,
     reply: m.body,
     proposed_action: m.proposed_action,
+    action_target: m.action_target ?? null,
     draft: m.structured_draft ?? null,
   };
 }
@@ -216,6 +229,8 @@ interface Outcome {
   usage: Usage;
   toolCalls: Array<{ name: string; ok: boolean }>;
   source: string;
+  /** With `open_request`: the request to open. */
+  requestId?: string | null;
 }
 
 function fixed(reply: string, language: "en" | "pcm", action: Action, flags: Flag[], source: string): Outcome {
@@ -254,14 +269,20 @@ async function converse(
   userBody: string,
   language: "en" | "pcm",
   spent: Spend,
+  v2: boolean,
 ): Promise<Outcome> {
   const routes = validRoutes(begin.routes);
   const limits: Limits = { ...DEFAULT_LIMITS, ...(begin.limits ?? {}) };
-  const system = systemPrompt({
+  const promptContext = {
     countryCode: begin.country_code,
     currencyCode: begin.currency.code,
     categories: begin.categories.map((c) => c.key),
-  });
+  };
+  const system = v2 ? systemPromptV2(promptContext) : systemPrompt(promptContext);
+  const declarations = v2 ? DECLARATIONS_V2 : DECLARATIONS;
+  const schema = responseSchema(v2 ? 2 : 1);
+  const actions: readonly string[] = v2 ? ACTIONS : ACTIONS_V1;
+  const requestIds = new Set<string>();
   const current: Content = {
     role: "user",
     parts: [{
@@ -275,7 +296,7 @@ async function converse(
     role: h.role === "assistant" ? "model" : "user",
     parts: [{ text: h.body }],
   }));
-  const fixedCost = estimateTokens(system) + estimateTokens(DECLARATIONS) + estimateTokens(current);
+  const fixedCost = estimateTokens(system) + estimateTokens(declarations) + estimateTokens(current);
   while (history.length && fixedCost + estimateTokens(history) > limits.max_input_tokens_per_call) {
     history.shift();
   }
@@ -306,8 +327,8 @@ async function converse(
       const result = await deps.llm.generate({
         system,
         contents,
-        tools: DECLARATIONS,
-        responseSchema: RESPONSE_SCHEMA,
+        tools: declarations,
+        responseSchema: schema,
         maxOutputTokens: Math.max(50, Math.min(MAX_OUTPUT_PER_CALL, outputLeft)),
         temperature: 0.3,
       }, routes);
@@ -325,13 +346,25 @@ async function converse(
         const responses: Part[] = [];
         for (const p of calls) {
           const call = p.functionCall!;
-          const out = await runTool(call.name, call.args ?? {}, {
-            rpc: deps.rpc,
-            categories: begin.categories,
-            currency: begin.currency,
-          }).catch(() => ({ response: { error: "tool_failed" }, amounts: [] as string[], ok: false }));
+          // Only a tool this app's turn declared: a model naming another one gets nothing.
+          const declared = declarations.some((d) => d.name === call.name);
+          const out: ToolOutcome = await (declared
+            ? runTool(call.name, call.args ?? {}, {
+              rpc: deps.rpc,
+              categories: begin.categories,
+              currency: begin.currency,
+            })
+            : Promise.resolve({ response: { error: "unknown_tool" }, amounts: [] as string[], ok: false })).catch(
+              () => ({
+                response: { error: "tool_failed" },
+                amounts: [] as string[],
+                ok: false,
+                requestIds: [] as string[],
+              }),
+            );
           toolCalls.push({ name: call.name, ok: out.ok });
           amounts.push(...out.amounts);
+          for (const id of out.requestIds ?? []) requestIds.add(id);
           responses.push({
             functionResponse: { name: call.name, response: out.response, ...(call.id ? { id: call.id } : {}) },
           });
@@ -347,7 +380,7 @@ async function converse(
       } catch {
         parsed = null;
       }
-      const v = validateTurn(parsed, begin.categories);
+      const v = validateTurn(parsed, begin.categories, { actions, requestIds });
       if (!v.ok) {
         // ai-design §5.3: two rejections and the customer finishes on the form.
         if (++rejected >= 2) break;
@@ -389,6 +422,7 @@ async function converse(
         usage,
         toolCalls,
         source: "model",
+        requestId: action === "open_request" ? v.turn.requestId : null,
       };
     }
   } catch (err) {

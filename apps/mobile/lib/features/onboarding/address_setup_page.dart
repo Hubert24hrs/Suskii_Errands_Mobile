@@ -38,6 +38,10 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
   bool _saving = false;
   bool _denied = false;
   bool _noStreet = false;
+
+  /// The address the last lookup put in the field. Moving the pin replaces
+  /// it while the field still says that; a typed address stays.
+  String? _autoLabel;
   GeoPoint? _point;
 
   /// One key per save intent: kept on failure so a retry replays it,
@@ -82,6 +86,7 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
       if (lookup.point != null) _point = lookup.point;
       if (lookup.label != null) {
         _label.text = lookup.label!;
+        _autoLabel = lookup.label;
       } else if (lookup.point != null) {
         _noStreet = true;
       }
@@ -216,7 +221,12 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
                   _saveKey = null;
                 }),
                 onAddress: (String found) => setState(() {
-                  if (_label.text.trim().isEmpty) _label.text = found;
+                  final current = _label.text.trim();
+                  if (current.isEmpty || current == _autoLabel) {
+                    _label.text = found;
+                    _autoLabel = found;
+                    _saveKey = null;
+                  }
                   _denied = false;
                   _noStreet = false;
                 }),

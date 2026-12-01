@@ -36,6 +36,10 @@ abstract class ConciergeMessage with _$ConciergeMessage {
     /// hand off to the form, ...). `none` on plain conversation turns.
     @Default(ConciergeProposedAction.none)
     ConciergeProposedAction proposedAction,
+
+    /// With [ConciergeProposedAction.openRequest]: the request to open, one
+    /// the customer owns (checked by the database).
+    String? actionTarget,
   }) = _ConciergeMessage;
 
   factory ConciergeMessage.fromJson(Map<String, dynamic> json) =>
@@ -44,10 +48,10 @@ abstract class ConciergeMessage with _$ConciergeMessage {
 
 /// The request the concierge has structured so far. Server-side slot filling;
 /// the UI renders the draft and asks for confirmation before publishing.
-/// The server creates the underlying draft [JobRequest] from the first saved
-/// slot and sets [requestId]; the publish card then calls
-/// `RequestRepository.publishRequest(requestId, idempotencyKey)` — the
-/// concierge itself holds no publish capability (review M3.1).
+/// The publish card turns it into a request with the customer's own tap
+/// (`RequestRepository.createRequest`, then `publishRequest`, one key each per
+/// draft); the concierge itself holds no publish capability (review M3.1).
+/// [requestId] is set only where a draft request already exists for it.
 @freezed
 abstract class ConciergeDraft with _$ConciergeDraft {
   const factory ConciergeDraft({
@@ -60,6 +64,9 @@ abstract class ConciergeDraft with _$ConciergeDraft {
     /// `RequestRepository.publishRequest(requestId, …)` once all slots are in.
     String? requestId,
     String? categoryId,
+
+    /// With [isCustomCategory]: the customer's own words for the service.
+    String? customCategoryLabel,
     String? description,
     PlaceRef? pickup,
     PlaceRef? destination,

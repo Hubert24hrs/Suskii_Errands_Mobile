@@ -1,20 +1,23 @@
 'use client';
 
-// Publish card proposed by the concierge (proposedAction = show_publish_card).
-// The concierge never publishes itself — this button is the user's own tap,
-// routed through RequestRepository.publishRequest like any draft. Money
-// fields render only when the draft actually carries them (the concierge
-// never fills money); nothing is invented here.
+// The errand Ask Suskii gathered, ready to post (proposedAction =
+// show_publish_card). Ask Suskii never posts: this card's button is the
+// customer's own tap, and it makes the same calls the request form makes,
+// RequestRepository.createRequest then publishRequest, each under one key held
+// for this draft so a retry replays rather than posting twice. The pin is set
+// on the same map as the form. Mirrors _PublishCard in
+// apps/mobile/lib/features/customer/concierge_page.dart.
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { isAppError, requestRepository } from '@/lib/repositories';
-import type { ConciergeDraft } from '@/mocks/types';
-import { MoneyText } from '@/components/MoneyText';
-import { StatusChip } from '@/components/StatusChip';
+import { isAppError, placesRepository, requestRepository } from '@/lib/repositories';
+import type { ConciergeDraft, CreateRequestInput, GeoPoint } from '@/mocks/types';
+import { PickupMap } from '@/components/PickupMap';
 import { errorText, urgencyLabel } from '../requests/_shared';
 
 const rowLabelClasses = 'text-label-small text-ink-secondary dark:text-ink-dark-secondary';
@@ -29,23 +32,23 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function MoneyRow({
-  label,
-  amountMinor,
-  currency,
-}: {
-  label: string;
-  amountMinor: number;
-  currency: string;
-}) {
-  return (
-    <div className="flex flex-col gap-xxs">
-      <dt className={rowLabelClasses}>{label}</dt>
-      <dd className={rowValueClasses}>
-        <MoneyText amountMinor={amountMinor} currency={currency} />
-      </dd>
-    </div>
-  );
+/** What the card posts: the draft's slots and the pin. Never money (A.2). */
+export function conciergeRequestInput(draft: ConciergeDraft, point: GeoPoint): CreateRequestInput {
+  return {
+    categoryId: draft.isCustomCategory ? 'custom' : (draft.categoryId ?? 'custom'),
+    isCustomCategory: draft.isCustomCategory,
+    customCategoryLabel: draft.isCustomCategory ? draft.customCategoryLabel : undefined,
+    description: draft.description ?? '',
+    pickup: {
+      label: draft.pickup?.label ?? '',
+      point,
+      landmarkNote: draft.pickup?.landmarkNote,
+    },
+    destination: draft.destination,
+    urgency: draft.urgency ?? 'standard',
+    scheduledAt: draft.scheduledAt,
+    mediaPaths: [],
+  };
 }
 
 export function PublishCard({
@@ -53,51 +56,82 @@ export function PublishCard({
   dict,
   draft,
   categoryName,
+  formHref,
 }: {
   locale: Locale;
   dict: Dictionary;
   draft: ConciergeDraft;
   categoryName: string;
+  formHref: string;
 }) {
-  // ONE key held from the moment the card appears: retries of the same
-  // publish tap replay, and the concierge replaying its proposal never
-  // rotates the user's intent key.
-  const publishKeyRef = useRef<string | null>(null);
-  if (publishKeyRef.current === null) {
-    publishKeyRef.current = newIdempotencyKey();
+  const router = useRouter();
+  // One key per step, held for this draft: a retried tap replays the same
+  // create and the same publish. A moved pin before anything is created is a
+  // new request and gets a new create key.
+  const keys = useRef<{ create: string; publish: string } | null>(null);
+  if (keys.current === null) {
+    keys.current = { create: newIdempotencyKey(), publish: newIdempotencyKey() };
   }
+  const createdId = useRef<string | null>(draft.requestId ?? null);
+
+  const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
+  const home = homeQuery.data;
+  const startsAtHome =
+    home != null &&
+    draft.pickup !== undefined &&
+    draft.pickup.label.trim().toLowerCase() === home.label.trim().toLowerCase();
+  const [pin, setPin] = useState<GeoPoint | undefined>(undefined);
+  const point = pin ?? (startsAtHome ? home.point : undefined);
 
   const [pending, setPending] = useState(false);
   const [publishedId, setPublishedId] = useState<string | null>(null);
   const [verificationRequired, setVerificationRequired] = useState(false);
+  const [pinNeeded, setPinNeeded] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  const publish = async () => {
-    // The server-side draft id arrives asynchronously; until it is patched
-    // onto the draft there is nothing publishable.
-    const key = publishKeyRef.current;
-    if (draft.requestId === undefined || key === null || pending || publishedId !== null) {
+  const movePin = (p: GeoPoint) => {
+    setPin(p);
+    setPinNeeded(false);
+    if (createdId.current === null && keys.current) keys.current.create = newIdempotencyKey();
+  };
+
+  const post = async () => {
+    if (publishedId !== null) {
+      router.push(`/${locale}/requests/${publishedId}`);
+      return;
+    }
+    if (pending || keys.current === null) return;
+    if (createdId.current === null && point === undefined) {
+      setPinNeeded(true);
       return;
     }
     setPending(true);
     setError(null);
     setVerificationRequired(false);
     try {
-      const published = await requestRepository.publishRequest(draft.requestId, key);
-      setPublishedId(published.id);
-    } catch (e) {
-      if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) {
-        setVerificationRequired(true);
-      } else {
-        setError(e);
+      if (createdId.current === null) {
+        const created = await requestRepository.createRequest(
+          conciergeRequestInput(draft, point as GeoPoint),
+          keys.current.create,
+        );
+        createdId.current = created.id;
       }
+      const published = await requestRepository.publishRequest(createdId.current, keys.current.publish);
+      setPublishedId(published.id);
+      router.push(`/${locale}/requests/${published.id}`);
+    } catch (e) {
+      if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) setVerificationRequired(true);
+      else setError(e);
     } finally {
       setPending(false);
     }
   };
 
   return (
-    <div className="mt-sm w-full max-w-md rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised">
+    <div
+      data-testid="concierge-publish-card"
+      className="mt-sm w-full max-w-md rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised"
+    >
       <h3 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.concierge.publishCard.title}
       </h3>
@@ -116,60 +150,45 @@ export function PublishCard({
           <SummaryRow label={dict.requests.detail.pickup} value={draft.pickup.label} />
         ) : null}
         {draft.destination !== undefined && draft.destination.label !== '' ? (
-          <SummaryRow
-            label={dict.requests.detail.destination}
-            value={draft.destination.label}
-          />
+          <SummaryRow label={dict.requests.detail.destination} value={draft.destination.label} />
         ) : null}
         {draft.urgency !== undefined ? (
-          <SummaryRow
-            label={dict.requests.detail.urgency}
-            value={urgencyLabel(dict, draft.urgency)}
-          />
-        ) : null}
-        {draft.preferredPrice !== undefined ? (
-          <MoneyRow
-            label={dict.requests.detail.preferredPrice}
-            amountMinor={draft.preferredPrice.amountMinor}
-            currency={draft.preferredPrice.currency}
-          />
-        ) : null}
-        {draft.itemFloat !== undefined ? (
-          <MoneyRow
-            label={dict.requests.detail.itemFloat}
-            amountMinor={draft.itemFloat.amountMinor}
-            currency={draft.itemFloat.currency}
-          />
-        ) : null}
-        {draft.declaredValue !== undefined ? (
-          <MoneyRow
-            label={dict.requests.detail.declaredValue}
-            amountMinor={draft.declaredValue.amountMinor}
-            currency={draft.declaredValue.currency}
-          />
+          <SummaryRow label={dict.requests.detail.urgency} value={urgencyLabel(dict, draft.urgency)} />
         ) : null}
       </dl>
 
-      {publishedId !== null ? (
-        <div className="mt-md flex flex-wrap items-center gap-md">
-          <StatusChip label={dict.requests.statuses.published} tone="success" />
-          <Link
-            href={`/${locale}/requests/${publishedId}`}
-            className="rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
-          >
-            {dict.requests.detail.title}
-          </Link>
+      {draft.requestId === undefined && publishedId === null ? (
+        <div className="mt-md">
+          <PickupMap dict={dict} point={point} areas={[]} onChange={movePin} />
         </div>
-      ) : (
+      ) : null}
+
+      <div className="mt-md flex flex-wrap items-center gap-md">
         <button
           type="button"
-          disabled={draft.requestId === undefined || pending}
-          onClick={() => void publish()}
-          className="mt-md rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+          data-testid="concierge-publish"
+          disabled={pending}
+          onClick={() => void post()}
+          className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
         >
-          {dict.concierge.publishCard.confirm}
+          {publishedId !== null ? dict.concierge.publishCard.viewRequest : dict.concierge.publishCard.confirm}
         </button>
-      )}
+        {publishedId === null ? (
+          <Link
+            href={formHref}
+            data-testid="concierge-open-form"
+            className="text-label-large text-brand-primary underline-offset-2 hover:underline"
+          >
+            {dict.concierge.publishCard.openForm}
+          </Link>
+        ) : null}
+      </div>
+
+      {pinNeeded ? (
+        <p role="alert" className="mt-md text-body-medium text-error dark:text-error-dark">
+          {dict.concierge.publishCard.pinNeeded}
+        </p>
+      ) : null}
 
       {verificationRequired ? (
         <div className="mt-md rounded-md border border-warning bg-warning/10 p-md dark:border-warning-dark dark:bg-warning-dark/20">

@@ -197,15 +197,19 @@ export type PriceBandBasis = 'rules' | 'history';
 export type ConciergeRole = 'user' | 'assistant' | 'system';
 
 /**
- * What the concierge assistant proposes the UI do next. The concierge holds
- * no publish/accept/pay capability — these are render hints only.
+ * What Ask Suskii proposes the UI do next. It holds no publish, accept or pay
+ * capability: each is a card the customer taps (20261202140000).
  */
 export type ConciergeProposedAction =
   | 'none'
   | 'show_publish_card'
   | 'show_offer_comparison'
   | 'show_sos_card'
-  | 'handoff_to_form';
+  | 'handoff_to_form'
+  | 'open_requests'
+  | 'open_request'
+  | 'open_support'
+  | 'open_settings';
 
 // ---------------------------------------------------------------------------
 // User / provider
@@ -782,6 +786,8 @@ export interface ConciergeMessage {
   /** The slot-filled request as the assistant currently understands it. */
   structuredDraft?: ConciergeDraft;
   proposedAction: ConciergeProposedAction;
+  /** With `open_request`: the request to open, one the customer owns. */
+  actionTarget?: string;
 }
 
 /**
@@ -793,9 +799,11 @@ export interface ConciergeMessage {
 export interface ConciergeDraft {
   isCustomCategory: boolean;
   missingSlots: string[];
-  /** The server-side draft JobRequest backing this structured draft. */
+  /** A draft request already backing this draft, where one exists. */
   requestId?: string;
+  /** The service key (`custom` with customCategoryLabel). */
   categoryId?: string;
+  customCategoryLabel?: string;
   description?: string;
   pickup?: PlaceRef;
   destination?: PlaceRef;
