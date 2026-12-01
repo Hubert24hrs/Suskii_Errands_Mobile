@@ -132,11 +132,11 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
       return;
     }
     final l10n = AppLocalizations.of(context);
-    // The pin the card shows: one the customer set, or the saved home
-    // address the card started on, which counts without touching the map.
+    // The pin the card shows: one the customer set (or the phone's
+    // position), or the saved home address the card started on, which
+    // counts without touching the map. Never the map's default centre.
     final point =
-        _pins[message.id] ??
-        _homeStart(draft, ref.read(homePlaceProvider).value);
+        _pins[message.id] ?? _homeStart(ref.read(homePlaceProvider).value);
     if (draft.requestId == null && point == null) {
       showSToast(context, l10n.conciergePinNeeded, isError: true);
       return;
@@ -206,12 +206,13 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     );
   }
 
-  /// The saved home address, when the errand starts there.
-  static GeoPoint? _homeStart(ConciergeDraft draft, HomePlace? home) {
-    final pickupLabel = draft.pickup?.label.trim().toLowerCase();
-    if (home == null || pickupLabel == null) return null;
-    return pickupLabel == home.label.trim().toLowerCase() ? home.point : null;
-  }
+  /// Where the card's pin starts: the saved home address, whatever the
+  /// pickup is called. It used to start there only when the pickup label
+  /// matched the home label, and otherwise on the map's default centre,
+  /// which the map then reported as the pin: "Eke Awka Market" was posted
+  /// in Lagos. Without a home the map starts from the phone's position
+  /// (when location is already allowed) or waits for the customer.
+  static GeoPoint? _homeStart(HomePlace? home) => home?.point;
 
   void _setPin(String messageId, GeoPoint point) {
     final before = _pins[messageId];
@@ -266,6 +267,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
           onTap: onTap,
         );
     final target = message.actionTarget;
+    final home = ref.watch(homePlaceProvider);
     return switch (message.proposedAction) {
       ConciergeProposedAction.showSosCard => <Widget>[
         _SosCard(numbers: emergencyNumbers),
@@ -278,10 +280,12 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
             key: ValueKey<String>('concierge.post.${message.id}'),
             draft: draft,
             needsPin: draft.requestId == null,
-            point:
-                _pins[message.id] ??
-                _homeStart(draft, ref.watch(homePlaceProvider).value),
-            pinAddress: _pinAddresses[message.id],
+            point: _pins[message.id] ?? _homeStart(home.value),
+            // The home address names itself until the pin moves.
+            pinAddress:
+                _pinAddresses[message.id] ??
+                (_pins.containsKey(message.id) ? null : home.value?.label),
+            startFromLastKnown: home.hasValue && home.value == null,
             posted: _postedIds.containsKey(message.id),
             publishing: _publishing,
             onPin: (GeoPoint p) => _setPin(message.id, p),
@@ -583,6 +587,7 @@ class _PublishCard extends StatelessWidget {
     required this.needsPin,
     required this.point,
     required this.pinAddress,
+    required this.startFromLastKnown,
     required this.posted,
     required this.publishing,
     required this.onPin,
@@ -595,10 +600,12 @@ class _PublishCard extends StatelessWidget {
   final ConciergeDraft draft;
   final bool needsPin;
 
-  /// The pin: the customer's, or the saved home address when the errand
-  /// starts there. What Post request sends.
+  /// The pin: the customer's (or the phone's position), or the saved home
+  /// address. What Post request sends. Null while the map is still on its
+  /// default centre, which is nobody's pickup: Post request waits.
   final GeoPoint? point;
   final String? pinAddress;
+  final bool startFromLastKnown;
   final bool posted;
   final bool publishing;
   final ValueChanged<GeoPoint> onPin;
@@ -618,6 +625,7 @@ class _PublishCard extends StatelessWidget {
         !needsPin ||
         !draft.isCustomCategory ||
         (draft.customCategoryLabel?.trim().isNotEmpty ?? false);
+    final pinMissing = needsPin && !posted && point == null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(SSpacing.md),
@@ -638,6 +646,7 @@ class _PublishCard extends StatelessWidget {
                 height: 200,
                 onChanged: onPin,
                 onAddress: onPinAddress,
+                startFromLastKnown: startFromLastKnown,
               ),
               if (address != null) ...<Widget>[
                 const SizedBox(height: SSpacing.xs),
@@ -648,6 +657,15 @@ class _PublishCard extends StatelessWidget {
                 ),
               ],
             ],
+            if (canPost && pinMissing) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(
+                l10n.conciergePinChoose,
+                key: const ValueKey<String>('concierge.pinChoose'),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.primary),
+              ),
+            ],
             const SizedBox(height: SSpacing.sm),
             if (canPost)
               SButton(
@@ -656,7 +674,7 @@ class _PublishCard extends StatelessWidget {
                     ? l10n.conciergeViewRequest
                     : l10n.conciergePublish,
                 loading: publishing,
-                onPressed: publishing ? null : onPublish,
+                onPressed: publishing || pinMissing ? null : onPublish,
               ),
             if (!posted)
               TextButton(

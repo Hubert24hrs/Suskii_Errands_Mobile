@@ -77,15 +77,17 @@ export function PublishCard({
 
   const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
   const home = homeQuery.data;
-  const startsAtHome =
-    home != null &&
-    draft.pickup !== undefined &&
-    draft.pickup.label.trim().toLowerCase() === home.label.trim().toLowerCase();
+  // The pin starts on the saved home address, whatever the pickup is called.
+  // It used to start there only when the labels matched, and otherwise on the
+  // map's default centre, which the map then reported as the pin (B2). Without
+  // a home the map starts from the browser's position (when location is
+  // already allowed) or waits for the customer.
   const [pin, setPin] = useState<GeoPoint | undefined>(undefined);
-  const point = pin ?? (startsAtHome ? home.point : undefined);
+  const point = pin ?? home?.point ?? undefined;
   // The address found where the pin is, shown so the customer can see when it
-  // is not the pickup they named.
-  const [pinAddress, setPinAddress] = useState<string | undefined>(undefined);
+  // is not the pickup they named. The home address names itself until the pin moves.
+  const [foundAddress, setPinAddress] = useState<string | undefined>(undefined);
+  const pinAddress = foundAddress ?? (pin === undefined ? (home?.label ?? undefined) : undefined);
 
   const [pending, setPending] = useState(false);
   const [publishedId, setPublishedId] = useState<string | null>(null);
@@ -100,6 +102,8 @@ export function PublishCard({
     draft.requestId !== undefined ||
     !draft.isCustomCategory ||
     (draft.customCategoryLabel ?? '').trim() !== '';
+  // Never the map's default centre: Post request waits for a real pin.
+  const pinMissing = publishedId === null && createdId.current === null && draft.requestId === undefined && point === undefined;
 
   const movePin = (p: GeoPoint) => {
     setPin(p);
@@ -171,7 +175,14 @@ export function PublishCard({
 
       {draft.requestId === undefined && publishedId === null ? (
         <div className="mt-md">
-          <PickupMap dict={dict} point={point} areas={[]} onChange={movePin} onAddress={setPinAddress} />
+          <PickupMap
+            dict={dict}
+            point={point}
+            areas={[]}
+            onChange={movePin}
+            onAddress={setPinAddress}
+            startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null}
+          />
           {pinAddress !== undefined ? (
             <p data-testid="concierge-pin-address" className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
               {dict.concierge.publishCard.pinAt.replace('{address}', pinAddress)}
@@ -180,12 +191,18 @@ export function PublishCard({
         </div>
       ) : null}
 
+      {canPost && pinMissing ? (
+        <p data-testid="concierge-pin-choose" className="mt-md text-body-small text-brand-primary">
+          {dict.concierge.publishCard.pinChoose}
+        </p>
+      ) : null}
+
       <div className="mt-md flex flex-wrap items-center gap-md">
         {canPost ? (
           <button
             type="button"
             data-testid="concierge-publish"
-            disabled={pending}
+            disabled={pending || pinMissing}
             onClick={() => void post()}
             className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
           >

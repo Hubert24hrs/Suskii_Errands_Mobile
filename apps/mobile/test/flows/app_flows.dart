@@ -78,6 +78,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _conciergePostsOnce,
   'Ask Suskii: an errand from the saved home address posts without the map':
       _conciergePostsFromHome,
+  "Ask Suskii: without a home, the pin starts on the phone's position":
+      _conciergePostsFromLastKnown,
   'Ask Suskii: cards open a request, support and settings': _conciergePages,
   'Use my location: fills the pickup, or says location is off or refused':
       _useMyLocation,
@@ -439,7 +441,15 @@ Future<void> _chatAndCall(WidgetTester tester) async {
 /// No one-shot fix (so arrival is manual), but a moving position while the
 /// job is live, as a phone with a poor GPS lock at the gate would give.
 class _FakeLocation implements DeviceLocation {
-  const _FakeLocation({this.askable = false, this.lastKnownOnly = false});
+  const _FakeLocation({
+    this.askable = false,
+    this.lastKnownOnly = false,
+    this.lastKnown,
+  });
+
+  /// The position a map may start from without asking (permission already
+  /// granted). Null: not granted, or no position known.
+  final GeoPoint? lastKnown;
 
   /// Whether the system prompt has yet to be shown.
   final bool askable;
@@ -457,6 +467,9 @@ class _FakeLocation implements DeviceLocation {
       : LocationReading.missing(
           lastKnownOnly ? 'location_unavailable' : 'location_denied',
         );
+
+  @override
+  Future<GeoPoint?> lastKnownIfGranted() async => lastKnown;
 
   @override
   Future<bool> openSettings() async => false;
@@ -1546,14 +1559,25 @@ Future<void> _conciergeOpensForm(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
-/// The card starts its pin on the saved home address when the errand starts
-/// there, and Post request counts that pin without the map being touched.
+/// Whether the publish card's Post request button can be tapped.
+bool _publishEnabled(WidgetTester tester) =>
+    tester
+        .widget<SButton>(
+          find.byKey(const ValueKey<String>('concierge.publish')),
+        )
+        .onPressed !=
+    null;
+
+/// The card starts its pin on the saved home address, whatever the pickup
+/// is called (it used to need the labels to match, and otherwise sat on the
+/// map's default centre, B2), and Post request counts that pin without the
+/// map being touched.
 Future<void> _conciergePostsFromHome(WidgetTester tester) async {
   final app = await _signedInApp(tester);
   const home = GeoPoint(latitude: 6.5095, longitude: 3.3711);
   app.database.homePlaces[app.behavior.currentUserId] = const HomePlace(
     id: 'home-1',
-    label: 'Yaba market, by the bus stop',
+    label: '4 Allen Avenue, Ikeja',
     point: home,
   );
   app.container.invalidate(homePlaceProvider);
@@ -1561,6 +1585,15 @@ Future<void> _conciergePostsFromHome(WidgetTester tester) async {
   await _ask(tester, 'Deliver a parcel for me');
   final before = app.database.requests.length;
   await _ask(tester, 'Yaba market, by the bus stop');
+  expect(_publishEnabled(tester), isTrue);
+  expect(
+    find.byKey(const ValueKey<String>('concierge.pinChoose')),
+    findsNothing,
+  );
+  expect(
+    find.text(l10n.conciergePinAt('4 Allen Avenue, Ikeja')),
+    findsOneWidget,
+  );
   await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
   await settle(tester, timeout: const Duration(seconds: 5));
   expect(find.text(l10n.conciergePinNeeded), findsNothing);
@@ -1568,6 +1601,31 @@ Future<void> _conciergePostsFromHome(WidgetTester tester) async {
   final created = app.database.requests.values.last;
   expect(created.status, JobStatus.published);
   expect(created.pickup.point, home);
+  expect(created.pickup.label, 'Yaba market, by the bus stop');
+  await app.dispose(tester);
+}
+
+/// No saved home, but location is already allowed: the card's pin starts
+/// on the phone's last known position without asking, and that counts.
+Future<void> _conciergePostsFromLastKnown(WidgetTester tester) async {
+  const here = GeoPoint(latitude: 6.2104, longitude: 7.0741);
+  final app = await _signedInApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(
+        const _FakeLocation(lastKnown: here),
+      ),
+    ],
+  );
+  await _go(tester, app, AppRoutes.customerConcierge);
+  await _ask(tester, 'Deliver a parcel for me');
+  final before = app.database.requests.length;
+  await _ask(tester, 'Yaba market, by the bus stop');
+  expect(_publishEnabled(tester), isTrue);
+  await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(app.database.requests.length, before + 1);
+  expect(app.database.requests.values.last.pickup.point, here);
   await app.dispose(tester);
 }
 
@@ -1590,12 +1648,27 @@ Future<void> _conciergePostsOnce(WidgetTester tester) async {
   );
   expect(app.database.requests.length, before);
 
-  // No pin, no post: matching needs the point.
-  await _tap(tester, find.byKey(const ValueKey<String>('concierge.publish')));
-  expect(find.text(l10n.conciergePinNeeded), findsOneWidget);
+  // No pin, no post: matching needs the point. No home and no position,
+  // so the map has nothing but its default centre, which is nobody's
+  // pickup: Post request is disabled and the card says what to do.
+  expect(_publishEnabled(tester), isFalse);
+  expect(
+    find.byKey(const ValueKey<String>('concierge.pinChoose')),
+    findsOneWidget,
+  );
+  await tester.tap(
+    find.byKey(const ValueKey<String>('concierge.publish')),
+    warnIfMissed: false,
+  );
+  await settle(tester);
   expect(app.database.requests.length, before);
 
   await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+  expect(_publishEnabled(tester), isTrue);
+  expect(
+    find.byKey(const ValueKey<String>('concierge.pinChoose')),
+    findsNothing,
+  );
   // The address where the pin landed is shown, so a pin that is not at the
   // pickup Ask Suskii gathered is visible before posting.
   expect(

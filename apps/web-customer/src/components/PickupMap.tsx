@@ -7,14 +7,34 @@
 // point, which is what matching needs. Mirrors apps/mobile/lib/app/maps.dart.
 
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { googleMapsApiKey, loadGoogleMaps } from '@/lib/maps';
-import { lookUpMyAddress } from '@/lib/addressLookup';
-import { placesRepository } from '@/lib/repositories';
+import { lastKnownIfGranted, lookUpMyAddress } from '@/lib/addressLookup';
+import { bootstrapRepository, placesRepository } from '@/lib/repositories';
 import type { GeoPoint, NearbyArea } from '@/mocks/types';
 
-/** Lagos Island: where the map opens when nothing better is known. */
-const DEFAULT_CENTRE: GeoPoint = { latitude: 6.455, longitude: 3.3941 };
+/**
+ * Where the map opens when nothing better is known (no point, no saved home,
+ * no position): the middle of the country, zoomed out far enough to show it is
+ * not a place anybody chose. It is never reported as the pin (see
+ * pinCountsAsChosen); it used to be Lagos Island at street zoom, and a customer
+ * in Anambra who did not move the map posted an errand in Lagos (B2).
+ */
+export function defaultMapStart(countryCode?: string): { centre: GeoPoint; zoom: number } {
+  if (countryCode?.toUpperCase() === 'RW') return { centre: { latitude: -1.9403, longitude: 29.8739 }, zoom: 8 };
+  return { centre: { latitude: 9.082, longitude: 8.6753 }, zoom: 6 };
+}
+
+/**
+ * Whether the map coming to rest on `target` sets the pin. A map that opened
+ * on the default centre and has not been touched is still there, which is
+ * nobody's pickup; a real move (more than the tolerance) counts however it was
+ * made. Mirrors pinCountsAsChosen in apps/mobile/lib/app/maps.dart.
+ */
+export function pinCountsAsChosen(chosen: boolean, startCentre: GeoPoint, target: GeoPoint, toleranceMetres = 50): boolean {
+  return chosen || metresBetween(startCentre, target) > toleranceMetres;
+}
 
 /** How long the map must rest before the pin's address is looked up. */
 export const ADDRESS_DEBOUNCE_MS = 1200;
@@ -35,11 +55,18 @@ export function PickupMap({
   areas,
   onChange,
   onAddress,
+  startFromLastKnown = false,
 }: {
   dict: Dictionary;
   point?: GeoPoint;
   areas: NearbyArea[];
   onChange: (point: GeoPoint) => void;
+  /**
+   * With no point, start from the browser's position when location is already
+   * allowed (never prompts), and report it as the pin. Callers set it once they
+   * know there is no saved home address, which comes first.
+   */
+  startFromLastKnown?: boolean;
   /**
    * When set, the pin's position is turned into an address: after "Use my
    * location", and when the map comes to rest somewhere new (debounced, one
@@ -51,6 +78,8 @@ export function PickupMap({
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const circles = useRef<google.maps.Circle[]>([]);
+  const pointRef = useRef(point);
+  pointRef.current = point;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const onAddressRef = useRef(onAddress);
@@ -59,6 +88,13 @@ export function PickupMap({
   const addressedAt = useRef<GeoPoint | undefined>(point);
   const addressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const addressRequest = useRef(0);
+  // Whether the pin is somewhere somebody chose: a point given from outside,
+  // the browser's position, or the customer dragging the map. Until then the
+  // map sits on the default centre and reports nothing.
+  const chosen = useRef(point !== undefined);
+  const startCentre = useRef<GeoPoint | undefined>(undefined);
+  const triedLastKnown = useRef(false);
+  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
 
   const lookUpAddress = async (p: GeoPoint) => {
     if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
@@ -75,6 +111,9 @@ export function PickupMap({
   };
 
   const pinSettled = (p: GeoPoint) => {
+    const start = startCentre.current;
+    if (start && !pinCountsAsChosen(chosen.current, start, p)) return;
+    chosen.current = true;
     onChangeRef.current(p);
     if (!onAddressRef.current) return;
     const last = addressedAt.current;
@@ -102,14 +141,22 @@ export function PickupMap({
     loadGoogleMaps()
       .then((maps) => {
         if (cancelled || !el.current) return;
-        const start = point ?? DEFAULT_CENTRE;
+        const fallback = defaultMapStart(bootstrap.data?.countryPack.countryCode);
+        // A point may have arrived while the script loaded.
+        const given = pointRef.current;
+        const start = given ?? fallback.centre;
+        startCentre.current = start;
         const m = new maps.Map(el.current, {
           center: { lat: start.latitude, lng: start.longitude },
-          zoom: point ? 16 : 12,
+          zoom: given ? 16 : fallback.zoom,
           disableDefaultUI: true,
           zoomControl: true,
           gestureHandling: 'greedy',
           clickableIcons: false,
+        });
+        // Any drag is the customer placing the pin.
+        m.addListener('dragstart', () => {
+          chosen.current = true;
         });
         m.addListener('idle', () => {
           const c = m.getCenter();
@@ -145,6 +192,7 @@ export function PickupMap({
   }, [areas]);
 
   useEffect(() => {
+    if (point) chosen.current = true;
     const m = map.current;
     if (!m || !point) return;
     const c = m.getCenter();
@@ -154,6 +202,28 @@ export function PickupMap({
     m.panTo({ lat: point.latitude, lng: point.longitude });
     m.setZoom(16);
   }, [point]);
+
+  // The browser's position, once, when nothing better is set and location is
+  // already allowed. Never prompts.
+  useEffect(() => {
+    if (!startFromLastKnown || triedLastKnown.current || point !== undefined || chosen.current) return;
+    triedLastKnown.current = true;
+    let cancelled = false;
+    void lastKnownIfGranted().then((p) => {
+      if (cancelled || !p || pointRef.current !== undefined || chosen.current) return;
+      chosen.current = true;
+      onChangeRef.current(p);
+      map.current?.panTo({ lat: p.latitude, lng: p.longitude });
+      map.current?.setZoom(16);
+      if (onAddressRef.current) void lookUpAddress(p);
+    });
+    return () => {
+      cancelled = true;
+      // Cut short before the answer: the next run may try again.
+      triedLastKnown.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startFromLastKnown, point]);
 
   async function useMyLocation() {
     setLocating(true);
@@ -168,6 +238,7 @@ export function PickupMap({
     addressedAt.current = p;
     addressRequest.current++;
     if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
+    chosen.current = true;
     onChange(p);
     if (lookup.label) onAddress?.(lookup.label);
     map.current?.panTo({ lat: p.latitude, lng: p.longitude });
@@ -222,7 +293,13 @@ export function PickupMap({
           📍
         </span>
       </div>
-      <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.map.pickupHint}</p>
+      {point ? (
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.map.pickupHint}</p>
+      ) : (
+        <p data-testid="map-pin-not-set" className="text-body-small text-brand-primary">
+          {dict.map.pinNotSet}
+        </p>
+      )}
       {locate}
       {failed ? (
         <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">

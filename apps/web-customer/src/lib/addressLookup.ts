@@ -29,6 +29,28 @@ export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean;
   });
 }
 
+/**
+ * The browser's position, only when location is already allowed: never shows
+ * the permission prompt. A cached fix (up to ten minutes old) is fine, since
+ * it only says where a map starts and the person then checks the pin.
+ */
+export async function lastKnownIfGranted(): Promise<GeoPoint | undefined> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.geolocation || !navigator.permissions) return undefined;
+    const status = await navigator.permissions.query({ name: 'geolocation' });
+    if (status.state !== 'granted') return undefined;
+    return await new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+        () => resolve(undefined),
+        { enableHighAccuracy: false, timeout: 10_000, maximumAge: 600_000 },
+      );
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export async function lookUpMyAddress(language?: string): Promise<AddressLookup> {
   const { point, denied, off } = await browserPosition();
   if (!point) return { denied, off };

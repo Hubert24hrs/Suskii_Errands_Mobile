@@ -13,11 +13,34 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import 'device_location.dart';
 import 'providers.dart';
 
-/// Lagos Island: where the map opens when nothing better is known.
-const GeoPoint kDefaultMapCentre = GeoPoint(
-  latitude: 6.4550,
-  longitude: 3.3941,
-);
+/// Where the map opens when nothing better is known (no point, no saved
+/// home, no position): the middle of the country, zoomed out far enough to
+/// show it is not a place anybody chose. It is never reported as the pin
+/// (see [pinCountsAsChosen]); it used to be Lagos Island at street zoom, and
+/// a customer in Anambra who did not move the map posted an errand in Lagos.
+({GeoPoint centre, double zoom}) defaultMapStart(String? countryCode) =>
+    switch (countryCode?.toUpperCase()) {
+      'RW' => (
+        centre: const GeoPoint(latitude: -1.9403, longitude: 29.8739),
+        zoom: 8,
+      ),
+      _ => (
+        centre: const GeoPoint(latitude: 9.0820, longitude: 8.6753),
+        zoom: 6,
+      ),
+    };
+
+/// Whether the map coming to rest on [target] sets the pin. A map that
+/// opened on the default centre ([chosen] false) and has not been touched
+/// is still there, and that is not a pickup anybody picked: the camera
+/// reports it when it first settles, and it must not count. A move of more
+/// than [toleranceMetres] does, however it was made.
+bool pinCountsAsChosen({
+  required bool chosen,
+  required GeoPoint startCentre,
+  required GeoPoint target,
+  double toleranceMetres = 50,
+}) => chosen || metresBetween(startCentre, target) > toleranceMetres;
 
 /// Pick a point by moving the map under a fixed pin, with the blurred
 /// "providers near you" areas drawn on top (ADR-0022). The picked point is
@@ -35,6 +58,7 @@ class PickupMap extends ConsumerStatefulWidget {
     this.areas = const <NearbyArea>[],
     this.height = 240,
     this.onAddress,
+    this.startFromLastKnown = false,
   });
 
   final GeoPoint? point;
@@ -50,6 +74,12 @@ class PickupMap extends ConsumerStatefulWidget {
   final List<NearbyArea> areas;
   final double height;
 
+  /// With no [point], start from the phone's last known position when
+  /// location permission is already granted (never asks), and report it as
+  /// the pin. Callers set it once they know there is no saved home address,
+  /// which comes first.
+  final bool startFromLastKnown;
+
   @override
   ConsumerState<PickupMap> createState() => _PickupMapState();
 }
@@ -59,6 +89,15 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   GeoPoint? _target;
   bool _locating = false;
   String? _locationError;
+
+  /// Whether the pin is somewhere somebody chose: a point given from
+  /// outside, the phone's position, or the customer touching the map.
+  /// Until then the map sits on the default centre and reports nothing.
+  late bool _chosen = widget.point != null;
+
+  /// Where the camera opened, to tell a real move from the first settle.
+  GeoPoint? _startCentre;
+  bool _triedLastKnown = false;
 
   late final PinAddressLookup _address = PinAddressLookup(
     lookUp: (GeoPoint point) => ref
@@ -73,6 +112,33 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   )..mark(widget.point);
 
   @override
+  void initState() {
+    super.initState();
+    _maybeStartFromLastKnown();
+  }
+
+  /// Moves the pin to the phone's last known position, once, when nothing
+  /// better is set and permission is already there. Never prompts.
+  void _maybeStartFromLastKnown() {
+    if (_triedLastKnown || !widget.startFromLastKnown) return;
+    if (widget.point != null || _chosen) return;
+    _triedLastKnown = true;
+    unawaited(() async {
+      final point = await ref.read(deviceLocationProvider).lastKnownIfGranted();
+      if (!mounted || point == null || widget.point != null || _chosen) return;
+      _chosen = true;
+      _target = point;
+      widget.onChanged(point);
+      unawaited(
+        _controller?.animateCamera(
+          gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
+        ),
+      );
+      if (widget.onAddress != null) await _address.now(point);
+    }());
+  }
+
+  @override
   void dispose() {
     _address.dispose();
     _controller?.dispose();
@@ -82,6 +148,16 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   /// The map came to rest with the pin on [target]: report the point, then
   /// look up the address there once the map has stayed put.
   void _onPinSettled(GeoPoint target) {
+    final start = _startCentre;
+    if (start != null &&
+        !pinCountsAsChosen(
+          chosen: _chosen,
+          startCentre: start,
+          target: target,
+        )) {
+      return;
+    }
+    _chosen = true;
     widget.onChanged(target);
     if (widget.onAddress != null) _address.settled(target);
   }
@@ -99,6 +175,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
             (point.latitude - target.latitude).abs() > 1e-5 ||
             (point.longitude - target.longitude).abs() > 1e-5)) {
       _target = point;
+      _chosen = true;
       // A point given from outside comes with its own address.
       _address.mark(point);
       unawaited(
@@ -107,6 +184,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ),
       );
     }
+    _maybeStartFromLastKnown();
   }
 
   /// Asks for permission when it has not been asked, moves the pin to the
@@ -129,6 +207,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
       return;
     }
     _target = point;
+    _chosen = true;
     widget.onChanged(point);
     unawaited(
       _controller?.animateCamera(
@@ -239,6 +318,11 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     }
 
     final primary = theme.colorScheme.primary;
+    final start = defaultMapStart(
+      ref.watch(bootstrapProvider).value?.countryPack.countryCode,
+    );
+    // Fixed when the map is first built: the camera opened there.
+    final startCentre = _startCentre ??= point ?? start.centre;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -249,43 +333,47 @@ class _PickupMapState extends ConsumerState<PickupMap> {
             child: Stack(
               alignment: Alignment.center,
               children: <Widget>[
-                gm.GoogleMap(
-                  key: const ValueKey<String>('map.google'),
-                  initialCameraPosition: gm.CameraPosition(
-                    target: _latLng(point ?? kDefaultMapCentre),
-                    zoom: point == null ? 12 : 16,
-                  ),
-                  onMapCreated: (c) => _controller = c,
-                  onCameraMove: (pos) => _target = GeoPoint(
-                    latitude: pos.target.latitude,
-                    longitude: pos.target.longitude,
-                  ),
-                  onCameraIdle: () {
-                    final target = _target;
-                    if (target != null) _onPinSettled(target);
-                  },
-                  myLocationButtonEnabled: false,
-                  zoomControlsEnabled: false,
-                  mapToolbarEnabled: false,
-                  circles: <gm.Circle>{
-                    for (final (int i, NearbyArea a) in widget.areas.indexed)
-                      gm.Circle(
-                        circleId: gm.CircleId('area-$i'),
-                        center: _latLng(a.center),
-                        // About a grid cell across: an area, never a spot.
-                        radius: 600,
-                        strokeWidth: 0,
-                        fillColor: primary.withValues(alpha: 0.18),
-                      ),
-                  },
-                  // Inside a scrolling form the map takes the drag, or the
-                  // page would scroll instead of the map panning.
-                  gestureRecognizers:
-                      const <Factory<OneSequenceGestureRecognizer>>{
-                        Factory<OneSequenceGestureRecognizer>(
-                          EagerGestureRecognizer.new,
+                // Any touch on the map is the customer placing the pin.
+                Listener(
+                  onPointerDown: (_) => _chosen = true,
+                  child: gm.GoogleMap(
+                    key: const ValueKey<String>('map.google'),
+                    initialCameraPosition: gm.CameraPosition(
+                      target: _latLng(startCentre),
+                      zoom: point == null ? start.zoom : 16,
+                    ),
+                    onMapCreated: (c) => _controller = c,
+                    onCameraMove: (pos) => _target = GeoPoint(
+                      latitude: pos.target.latitude,
+                      longitude: pos.target.longitude,
+                    ),
+                    onCameraIdle: () {
+                      final target = _target;
+                      if (target != null) _onPinSettled(target);
+                    },
+                    myLocationButtonEnabled: false,
+                    zoomControlsEnabled: false,
+                    mapToolbarEnabled: false,
+                    circles: <gm.Circle>{
+                      for (final (int i, NearbyArea a) in widget.areas.indexed)
+                        gm.Circle(
+                          circleId: gm.CircleId('area-$i'),
+                          center: _latLng(a.center),
+                          // About a grid cell across: an area, never a spot.
+                          radius: 600,
+                          strokeWidth: 0,
+                          fillColor: primary.withValues(alpha: 0.18),
                         ),
-                      },
+                    },
+                    // Inside a scrolling form the map takes the drag, or the
+                    // page would scroll instead of the map panning.
+                    gestureRecognizers:
+                        const <Factory<OneSequenceGestureRecognizer>>{
+                          Factory<OneSequenceGestureRecognizer>(
+                            EagerGestureRecognizer.new,
+                          ),
+                        },
+                  ),
                 ),
                 // The pin stays in the middle; the map moves under it.
                 IgnorePointer(
@@ -300,9 +388,12 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ),
         const SizedBox(height: SSpacing.sm),
         Text(
-          l10n.mapPickupHint,
+          point == null ? l10n.mapPinNotSet : l10n.mapPickupHint,
+          key: const ValueKey<String>('map.hint'),
           style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+            color: point == null
+                ? theme.colorScheme.primary
+                : theme.colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: SSpacing.xs),

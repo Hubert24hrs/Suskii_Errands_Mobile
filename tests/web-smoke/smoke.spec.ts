@@ -538,6 +538,31 @@ test.describe('customer: Ask Suskii', () => {
     expect(errors).toEqual([]);
   });
 
+  // B2: with no saved home and no location allowed, the map has only its default centre, which is
+  // nobody's pickup. Post request waits, says why, and comes alive once the pin is really set.
+  test('Post request waits for a real pin, never the default centre', async ({ page, context }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(/\/en(\/address)?$/);
+    await go(page, '/en/concierge');
+    await page.waitForURL('**/en/concierge');
+    await ask(page, 'Deliver a parcel for me');
+    await ask(page, 'Yaba market, by the bus stop');
+    const card = page.getByTestId('concierge-publish-card');
+    await expect(card).toBeVisible();
+    await expect(card.getByTestId('concierge-publish')).toBeDisabled();
+    await expect(card.getByTestId('concierge-pin-choose')).toBeVisible();
+
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.2104, longitude: 7.0741 });
+    await card.getByTestId('map-use-my-location').click();
+    await expect(card.getByTestId('map-fallback')).toContainText('Pickup point set');
+    await expect(card.getByTestId('concierge-publish')).toBeEnabled();
+    await expect(card.getByTestId('concierge-pin-choose')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
   test('Open the form carries what Ask Suskii gathered', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/auth`);

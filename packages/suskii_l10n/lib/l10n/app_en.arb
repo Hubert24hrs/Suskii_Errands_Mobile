@@ -372,6 +372,10 @@
     "description": "Under the publish card's map: the address found where the pin is, so the customer can see when it is not the pickup they named.",
     "placeholders": { "address": { "type": "String" } }
   },
+  "conciergePinChoose": "Set the pin first: move the map to where the errand starts, or tap Use my location.",
+  "@conciergePinChoose": {
+    "description": "On the Ask Suskii publish card while Post request is disabled because the map is still on its default centre."
+  },
   "conciergePosted": "Posted. Offers will arrive on the request page.",
   "mapLocationOff": "Location is off on this phone. Turn it on, then tap Use my location again.",
   "mapTurnOnLocation": "Turn on location",
@@ -923,6 +927,10 @@
   "mapUseMyLocation": "Use my location",
   "mapPickupSet": "Pickup point set",
   "mapPickupNeeded": "Set your pickup point so the nearest providers can find you.",
+  "mapPinNotSet": "The pin is not set yet. Move the map to your pickup point, or tap Use my location.",
+  "@mapPinNotSet": {
+    "description": "Under the pickup map while it still shows the country's default centre, which never counts as a pickup."
+  },
   "mapUnavailable": "The map isn't set up in this build. Your current location works just as well.",
   "nearbyProviders": "{count, plural, =1{1 provider near you right now} other{{count} providers near you right now}}",
   "@nearbyProviders": {"placeholders": {"count": {"type": "int"}}},

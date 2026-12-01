@@ -126,14 +126,19 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   String? _autoPickupLabel;
 
   /// The saved home address is the default pickup (2026-12-01): applied
-  /// once, and only while the person has not set a pickup themselves.
+  /// once, and only while the person has not set a pickup themselves. A
+  /// pickup already named (Ask Suskii's, handed to the form) keeps its name
+  /// and starts its pin at home, which is where the map starts anyway:
+  /// without that the map sat on its default centre.
   void _applyHome(HomePlace? home) {
     if (home == null || _pickupPoint != null) return;
-    if (_pickupController.text.trim().isNotEmpty) return;
+    final named = _pickupController.text.trim().isNotEmpty;
     setState(() {
       _pickupPoint = home.point;
-      _pickupController.text = home.label;
-      _autoPickupLabel = home.label;
+      if (!named) {
+        _pickupController.text = home.label;
+        _autoPickupLabel = home.label;
+      }
     });
   }
 
@@ -552,6 +557,7 @@ class _PickupWithNearby extends ConsumerWidget {
             )),
           );
     final summary = nearby?.value;
+    final home = ref.watch(homePlaceProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -560,6 +566,9 @@ class _PickupWithNearby extends ConsumerWidget {
           areas: summary?.areas ?? const <NearbyArea>[],
           onChanged: onChanged,
           onAddress: onAddress,
+          // The saved home comes first; without one, the phone's position
+          // when location is already allowed.
+          startFromLastKnown: home.hasValue && home.value == null,
         ),
         if (summary != null) ...<Widget>[
           const SizedBox(height: SSpacing.sm),
