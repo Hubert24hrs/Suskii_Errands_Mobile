@@ -10,6 +10,7 @@ abstract final class MeetIntents {
   static const String acceptGuidelines = 'meet.guidelines.accept';
   static const String saveProfile = 'meet.profile.save';
   static const String setArea = 'meet.area';
+  static const String locationConsent = 'meet.area.consent';
   static const String setPrefs = 'meet.prefs';
   static const String deleteProfile = 'meet.profile.delete';
   static const String reorderPhotos = 'meet.photo.reorder';

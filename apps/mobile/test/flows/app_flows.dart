@@ -100,6 +100,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'Meet: Nearby by distance band, and meet-ups as Events': _meetNearbyBands,
   "Meet: a match's status opens in the viewer": _meetStatusView,
   'Meet: deleting the Meet profile returns to onboarding': _meetDeleteProfile,
+  'Meet: the area disclosure records location consent, the step completes':
+      _meetAreaRecordsLocationConsent,
 };
 
 // ---------------------------------------------------------------------------
@@ -1305,6 +1307,46 @@ Future<void> _meetDeleteProfile(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey<String>('meet.delete.confirm')));
   await settle(tester);
   expect(_path(app), AppRoutes.meetOnboarding);
+  await app.dispose(tester);
+}
+
+/// "Use my approximate area" (found on a phone, 1.5.0 build 30): Continue on
+/// the disclosure is the consent, so it records `location` before the area is
+/// sent. The mock refuses an area without that consent, as `meet_set_area`
+/// does; before the fix the step never completed.
+Future<void> _meetAreaRecordsLocationConsent(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  final uid = app.behavior.currentUserId;
+  final meet = app.database.meet;
+  meet.people[meet.profileOf[uid]]!.areaLabel = null;
+  expect(meet.locationConsent, isNot(contains(uid)));
+  await _go(tester, app, AppRoutes.meetOnboarding);
+  final next = find.byKey(const ValueKey<String>('meet.onboarding.next'));
+  // Name, photos, intent, you: already filled in for Ada.
+  for (var i = 0; i < 4; i++) {
+    await _tap(tester, next);
+  }
+  expect(find.text(l10n.meetAreaUseMine), findsOneWidget);
+  expect(tester.widget<SButton>(next).onPressed, isNull);
+
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('meet.onboarding.area')),
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.area.continue')));
+  expect(meet.locationConsent, contains(uid));
+  expect(
+    find.byKey(const ValueKey<String>('meet.onboarding.areaSet')),
+    findsOneWidget,
+  );
+  expect(find.text('Lekki, Lagos'), findsOneWidget);
+  expect(find.text(l10n.errConsentRequired), findsNothing);
+
+  await _tap(tester, next);
+  expect(
+    find.byKey(const ValueKey<String>('meet.onboarding.hideErrands')),
+    findsOneWidget,
+  );
   await app.dispose(tester);
 }
 

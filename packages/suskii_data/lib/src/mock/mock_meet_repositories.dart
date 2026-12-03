@@ -494,6 +494,14 @@ class MockMeetProfileRepository extends _MockMeetRepo
   );
 
   @override
+  Future<void> giveLocationConsent({required String idempotencyKey}) =>
+      idempotent('record_consent', idempotencyKey, () async {
+        await gate();
+        meet.locationConsent.add(_uid);
+        return true;
+      }, argsHash: 'location');
+
+  @override
   Future<MeetAreaResult> setArea({
     required double lat,
     required double lng,
@@ -506,6 +514,10 @@ class MockMeetProfileRepository extends _MockMeetRepo
       throw const AppError(ErrorCodes.locationUnavailable);
     }
     final p = _ensureProfile();
+    // `meet_set_area` refuses without a `location` consent on record.
+    if (!meet.locationConsent.contains(_uid)) {
+      throw const AppError(ErrorCodes.consentRequired);
+    }
     p
       ..areaLabel = lat > 6.3 && lat < 6.8 && lng > 3.0 && lng < 3.7
           ? 'Lekki, Lagos'
@@ -1194,18 +1206,17 @@ class MockMeetChatRepository extends _MockMeetRepo
       DateTime? until;
       if (strikes.length >= 3) {
         until = _now.add(const Duration(hours: 24));
-        (meet.restrictions[_uid] ??= <MeetRestriction>[]).addAll(
-          <MeetRestriction>[
-            MeetRestriction(
-              scope: MeetRestrictionScope.messages,
-              endsAt: until,
-            ),
-            MeetRestriction(
-              scope: MeetRestrictionScope.newConversations,
-              endsAt: until,
-            ),
-          ],
-        );
+        (meet.restrictions[_uid] ??= <MeetRestriction>[])
+            .addAll(<MeetRestriction>[
+              MeetRestriction(
+                scope: MeetRestrictionScope.messages,
+                endsAt: until,
+              ),
+              MeetRestriction(
+                scope: MeetRestrictionScope.newConversations,
+                endsAt: until,
+              ),
+            ]);
       }
       return MeetSendResult(
         status: MeetSendStatus.blocked,

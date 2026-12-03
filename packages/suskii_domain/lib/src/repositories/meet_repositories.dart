@@ -53,8 +53,14 @@ abstract interface class MeetProfileRepository {
     required String idempotencyKey,
   });
 
+  /// Records the `location` consent the approximate-area disclosure asks
+  /// for, unless the latest one on record is already a grant. [setArea]
+  /// raises ERR_CONSENT_REQUIRED without it.
+  Future<void> giveLocationConsent({required String idempotencyKey});
+
   /// Only the ~5 km cell is kept; the coordinates are discarded on the
-  /// server. Once every 6 hours (ERR_MEET_RATE_LIMITED).
+  /// server. Once every 6 hours (ERR_MEET_RATE_LIMITED). Needs the
+  /// `location` consent ([giveLocationConsent]) first.
   Future<MeetAreaResult> setArea({
     required double lat,
     required double lng,

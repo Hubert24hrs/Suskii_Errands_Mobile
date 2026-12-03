@@ -91,6 +91,9 @@ class MockMeetDatabase {
   final Map<String, VerificationPose> poses = <String, VerificationPose>{};
   final Set<String> biometricConsent = <String>{};
 
+  /// Users with a `location` consent on record (meet_set_area needs it).
+  final Set<String> locationConsent = <String>{};
+
   final MeetContactFilter filter = MeetContactFilter();
 
   /// Ticks whenever chat state changes, so the watch streams re-read.
