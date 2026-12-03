@@ -1206,17 +1206,18 @@ class MockMeetChatRepository extends _MockMeetRepo
       DateTime? until;
       if (strikes.length >= 3) {
         until = _now.add(const Duration(hours: 24));
-        (meet.restrictions[_uid] ??= <MeetRestriction>[])
-            .addAll(<MeetRestriction>[
-              MeetRestriction(
-                scope: MeetRestrictionScope.messages,
-                endsAt: until,
-              ),
-              MeetRestriction(
-                scope: MeetRestrictionScope.newConversations,
-                endsAt: until,
-              ),
-            ]);
+        (meet.restrictions[_uid] ??= <MeetRestriction>[]).addAll(
+          <MeetRestriction>[
+            MeetRestriction(
+              scope: MeetRestrictionScope.messages,
+              endsAt: until,
+            ),
+            MeetRestriction(
+              scope: MeetRestrictionScope.newConversations,
+              endsAt: until,
+            ),
+          ],
+        );
       }
       return MeetSendResult(
         status: MeetSendStatus.blocked,

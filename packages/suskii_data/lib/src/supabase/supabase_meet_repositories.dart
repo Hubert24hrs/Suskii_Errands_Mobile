@@ -204,14 +204,12 @@ class SupabaseMeetProfileRepository implements MeetProfileRepository {
     required String answer,
     required int position,
     required String idempotencyKey,
-  }) async =>
-      (await _gw.rpc('meet_save_prompt', <String, Object?>{
-            'p_idempotency_key': idempotencyKey,
-            'p_prompt_key': promptKey,
-            'p_answer': answer,
-            'p_position': position,
-          }))
-          as String;
+  }) async => (await _gw.rpc('meet_save_prompt', <String, Object?>{
+    'p_idempotency_key': idempotencyKey,
+    'p_prompt_key': promptKey,
+    'p_answer': answer,
+    'p_position': position,
+  })) as String;
 
   @override
   Future<void> removePrompt(
