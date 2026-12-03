@@ -538,6 +538,20 @@ Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (go != true || !context.mounted) return false;
+  // Continue on the disclosure is the consent `meet_set_area` checks for;
+  // without the record the server refuses the area (ERR_CONSENT_REQUIRED).
+  final consented = await runMeetIntent<bool>(
+    context,
+    ref,
+    MeetIntents.locationConsent,
+    (key) async {
+      await ref
+          .read(meetProfileRepositoryProvider)
+          .giveLocationConsent(idempotencyKey: key);
+      return true;
+    },
+  );
+  if (consented == null || !context.mounted) return false;
   final reading = await ref.read(deviceLocationProvider).current();
   final point = reading.point;
   if (!context.mounted) return false;

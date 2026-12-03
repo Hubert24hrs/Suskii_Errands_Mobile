@@ -105,6 +105,23 @@ void main() {
 
   group('profile', () {
     test(
+      'an area needs the location consent first, as on the server',
+      () async {
+        await expectLater(
+          profile.setArea(lat: 6.45, lng: 3.39, idempotencyKey: key()),
+          throwsA(_code(ErrorCodes.consentRequired)),
+        );
+        await profile.giveLocationConsent(idempotencyKey: key());
+        final area = await profile.setArea(
+          lat: 6.45,
+          lng: 3.39,
+          idempotencyKey: key(),
+        );
+        expect(area.areaLabel, 'Lekki, Lagos');
+      },
+    );
+
+    test(
       'profile text with a phone number is refused, nothing saved',
       () async {
         await expectLater(

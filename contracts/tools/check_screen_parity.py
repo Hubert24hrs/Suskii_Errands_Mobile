@@ -57,7 +57,7 @@ PLATFORM.update({
     ("meetAccess", "acceptGuidelines"): _MEET_IN_APP,
     **{("meetProfile", m): _MEET_IN_APP for m in (
         "saveProfile", "setArea", "setDiscoveryPrefs", "submitPhoto", "removePhoto",
-        "reorderPhotos", "savePrompt", "removePrompt", "getProfile")},
+        "reorderPhotos", "savePrompt", "removePrompt", "getProfile", "giveLocationConsent")},
     **{("meetSafety", m): _MEET_IN_APP for m in (
         "report", "block", "verificationPose", "submitVerification")},
 })

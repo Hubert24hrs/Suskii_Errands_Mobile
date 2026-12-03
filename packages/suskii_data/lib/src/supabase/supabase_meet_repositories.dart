@@ -98,6 +98,36 @@ class SupabaseMeetProfileRepository implements MeetProfileRepository {
   );
 
   @override
+  Future<void> giveLocationConsent({required String idempotencyKey}) async {
+    // `consents` is append-only: the latest row for a kind is the answer.
+    // Reading it first keeps an area edit from adding a row every time.
+    final uid = _gw.currentAuthUserId;
+    if (uid != null) {
+      try {
+        final rows = await _gw.selectList(
+          'consents',
+          'granted',
+          column: 'user_id',
+          value: uid,
+          inColumn: 'kind',
+          inValues: const <Object>['location'],
+          orderBy: 'id',
+          ascending: false,
+          limit: 1,
+        );
+        if (rows.isNotEmpty && rows.first['granted'] == true) return;
+      } on AppError {
+        // Unreadable: recording again is harmless.
+      }
+    }
+    await _gw.rpc('record_consent', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_kind': 'location',
+      'p_granted': true,
+    });
+  }
+
+  @override
   Future<MeetAreaResult> setArea({
     required double lat,
     required double lng,
