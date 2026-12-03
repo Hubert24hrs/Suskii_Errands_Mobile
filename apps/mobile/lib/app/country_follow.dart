@@ -9,7 +9,6 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import 'device_country.dart';
 import 'error_l10n.dart';
 import 'providers.dart';
-import 'router.dart';
 
 /// The country's name, for the countries the app can place somebody in.
 String countryDisplayName(AppLocalizations l10n, String code) =>
@@ -89,8 +88,14 @@ Future<bool> offerCountrySwitch(
 }
 
 /// Watches for the phone arriving in another country the app serves: when
-/// the app starts and whenever it comes back to the foreground, the device's
-/// country (network, SIM, time zone) is compared with the profile's.
+/// the signed-in home first shows and whenever the app comes back to the
+/// foreground, the device's country (network, SIM, time zone) is compared
+/// with the profile's.
+///
+/// It sits inside the tab shell rather than around the app: a dialog raised
+/// during start-up sat on the splash page, went with it when the router moved
+/// on to home, and its future never completed, so no check ever ran again
+/// (found on a phone, build 33).
 class CountryFollower extends ConsumerStatefulWidget {
   const CountryFollower({super.key, required this.child});
 
@@ -111,7 +116,10 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
     ref.listenManual(bootstrapProvider, (previous, next) {
       final before = previous?.value?.user?.countryCode;
       final now = next.value?.user?.countryCode;
-      if (now != null && now != before) unawaited(_check());
+      if (now != null && before != null && now != before) unawaited(_check());
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_check());
     });
   }
 
@@ -138,13 +146,8 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
           ref.read(_declinedCountriesProvider).contains(detected)) {
         return;
       }
-      final navigatorContext = ref
-          .read(routerProvider)
-          .routerDelegate
-          .navigatorKey
-          .currentContext;
-      if (navigatorContext == null || !navigatorContext.mounted) return;
-      await offerCountrySwitch(navigatorContext, ref, detected);
+      if (!mounted) return;
+      await offerCountrySwitch(context, ref, detected);
     } finally {
       _checking = false;
     }
