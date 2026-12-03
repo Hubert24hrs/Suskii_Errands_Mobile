@@ -137,6 +137,26 @@ class SBrandMark extends StatelessWidget {
   }
 }
 
+/// The Suskii Meet mark: two people inside a heart, in the brand gradient.
+/// Square; [size] is its side. Regenerate with `tool/meet_mark.py`.
+class SMeetMark extends StatelessWidget {
+  const SMeetMark({super.key, this.size = 24});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    excludeSemantics: true,
+    child: Image.asset(
+      'assets/brand/suskii_meet_mark.png',
+      package: 'suskii_design',
+      height: size,
+      width: size,
+      fit: BoxFit.contain,
+    ),
+  );
+}
+
 /// Paints [child] (usually text or an icon) with the brand gradient.
 class SGradientMask extends StatelessWidget {
   const SGradientMask({required this.child, super.key});

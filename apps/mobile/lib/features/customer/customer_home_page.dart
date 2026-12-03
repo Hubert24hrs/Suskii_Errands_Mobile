@@ -103,7 +103,7 @@ class CustomerHomePage extends ConsumerWidget {
                       SButton(
                         key: const ValueKey<String>('home.suskiiMeet'),
                         label: l10n.homeSuskiiMeet,
-                        icon: Icons.groups_rounded,
+                        leading: const SMeetMark(size: 22),
                         variant: SButtonVariant.secondary,
                         // Meet v5 is its own shell, entered with go; with
                         // Meet off (or not known yet) /meet is today's

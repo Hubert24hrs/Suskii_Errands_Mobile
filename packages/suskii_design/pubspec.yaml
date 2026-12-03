@@ -31,5 +31,6 @@ flutter:
         - asset: assets/fonts/Manrope-Variable.ttf
   assets:
     - assets/brand/suskii_logo.png
+    - assets/brand/suskii_meet_mark.png
     - assets/fonts/OFL-Sora.txt
     - assets/fonts/OFL-Manrope.txt

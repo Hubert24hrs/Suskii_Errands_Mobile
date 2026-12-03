@@ -20,6 +20,7 @@ class SButton extends StatelessWidget {
     this.variant = SButtonVariant.primary,
     this.loading = false,
     this.icon,
+    this.leading,
     this.expand = true,
   });
 
@@ -28,6 +29,9 @@ class SButton extends StatelessWidget {
   final SButtonVariant variant;
   final bool loading;
   final IconData? icon;
+
+  /// A picture in place of [icon] (a brand mark, for instance), about 20dp.
+  final Widget? leading;
   final bool expand;
 
   @override
@@ -101,8 +105,8 @@ class SButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                if (icon != null) ...<Widget>[
-                  Icon(icon, size: 20),
+                if (leading != null || icon != null) ...<Widget>[
+                  leading ?? Icon(icon, size: 20),
                   const SizedBox(width: SSpacing.sm),
                 ],
                 Flexible(
