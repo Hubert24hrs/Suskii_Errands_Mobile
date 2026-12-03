@@ -185,6 +185,18 @@ abstract interface class UserRepository {
     UserMode role, {
     required String idempotencyKey,
   });
+
+  /// Moves the caller to another open country (`change_my_country`), for
+  /// somebody who has travelled. Throws AppError(ERR_COUNTRY_CHANGE_BLOCKED)
+  /// while a request, job or offer is still under way in the current one.
+  /// The Meet area is cleared and has to be set again in the new country.
+  Future<AppUser> changeCountry(
+    String countryCode, {
+    required String idempotencyKey,
+  });
+
+  /// The open country a GPS point is in (`country_at_point`), or null.
+  Future<String?> countryAtPoint(double latitude, double longitude);
 }
 
 abstract interface class RequestRepository {

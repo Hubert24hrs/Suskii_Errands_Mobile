@@ -98,4 +98,25 @@ class SupabaseUserRepository implements UserRepository {
     });
     return getProfile();
   }
+
+  @override
+  Future<AppUser> changeCountry(
+    String countryCode, {
+    required String idempotencyKey,
+  }) async {
+    await _gateway.rpc('change_my_country', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_country_code': countryCode,
+    });
+    return getProfile();
+  }
+
+  @override
+  Future<String?> countryAtPoint(double latitude, double longitude) async {
+    final code = await _gateway.rpc('country_at_point', <String, Object?>{
+      'p_lat': latitude,
+      'p_lng': longitude,
+    });
+    return code is String && code.trim().isNotEmpty ? code.trim() : null;
+  }
 }

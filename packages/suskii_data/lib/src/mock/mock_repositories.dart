@@ -379,7 +379,49 @@ class MockUserRepository extends _MockRepo implements UserRepository {
       return updated;
     }, argsHash: '$role');
   }
+
+  @override
+  Future<AppUser> changeCountry(
+    String countryCode, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    return idempotent('changeCountry', idempotencyKey, () async {
+      final code = countryCode.trim().toUpperCase();
+      if (!_mockOpenCountries.contains(code)) {
+        throw const AppError(ErrorCodes.countryDisabled);
+      }
+      final user = currentUser;
+      if (user.countryCode == code) return user;
+      final busy = db.requests.values.any(
+        (r) =>
+            r.customerId == user.id &&
+            r.status != JobStatus.draft &&
+            !r.status.isTerminal,
+      );
+      if (busy) throw const AppError(ErrorCodes.countryChangeBlocked);
+      final updated = user.copyWith(countryCode: code);
+      db.users[user.id] = updated;
+      _controller.add(updated);
+      return updated;
+    }, argsHash: countryCode);
+  }
+
+  @override
+  Future<String?> countryAtPoint(double latitude, double longitude) async {
+    await gate();
+    // Rough boxes around the two open launch countries; enough for the mock.
+    if (latitude > -3 && latitude < -1 && longitude > 28.8 && longitude < 31) {
+      return 'RW';
+    }
+    if (latitude > 4 && latitude < 14 && longitude > 2.6 && longitude < 14.7) {
+      return 'NG';
+    }
+    return null;
+  }
 }
+
+const Set<String> _mockOpenCountries = <String>{'NG', 'RW'};
 
 class MockRequestRepository extends _MockRepo implements RequestRepository {
   MockRequestRepository(super.db, super.behavior);

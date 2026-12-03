@@ -6,6 +6,18 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: the country follows the person (`20261203140000_change_country`, owner 2026-12-03).
+Additive: two new functions and one new error code.
+
+### Added
+- **`change_my_country(p_idempotency_key, p_country_code)`** moves the caller's profile to another
+  open country and returns `{country_code, changed}`. Refused with **`ERR_COUNTRY_CHANGE_BLOCKED`**
+  while the caller has a request past draft, a job or an open offer that is not finished. The Meet
+  profile moves too: its area is cleared and must be set again, the cached deck is dropped, and a
+  profile that was visible is shown again on its first activation in the new country.
+- **`country_at_point(p_lat, p_lng)`** returns the open country a GPS point is in (nearest city of
+  an open country within 1,000 km), or NULL.
+
 **MINOR**: English only (`20261203120000_english_only`, ADR-0032, owner 2026-12-01). No
 function, table, column or enum changes; what changes is data a client reads.
 

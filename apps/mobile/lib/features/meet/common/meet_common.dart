@@ -9,6 +9,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../../app/country_follow.dart';
 import '../../../app/device_location.dart';
 import '../../../app/error_l10n.dart';
 import '../../../app/idempotency_keys.dart';
@@ -558,6 +559,29 @@ Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
   if (point == null) {
     showMeetMessage(context, l10n.meetAreaUnavailable);
     return false;
+  }
+  // The server keeps the area only inside the profile's country
+  // (ERR_LOCATION_UNAVAILABLE otherwise), so somebody who has travelled is
+  // offered the switch first instead of a dead end.
+  final profileCountry = ref.read(bootstrapProvider).value?.user?.countryCode;
+  String? here;
+  try {
+    here = await ref
+        .read(userRepositoryProvider)
+        .countryAtPoint(point.latitude, point.longitude);
+  } on Object {
+    here = null;
+  }
+  if (!context.mounted) return false;
+  if (here != null &&
+      profileCountry != null &&
+      here != profileCountry.toUpperCase()) {
+    final moved = await offerCountrySwitch(context, ref, here);
+    if (!context.mounted) return false;
+    if (!moved) {
+      showMeetMessage(context, l10n.meetAreaOtherCountry);
+      return false;
+    }
   }
   final result = await runMeetIntent<MeetAreaResult>(
     context,

@@ -89,6 +89,47 @@ void main() {
     });
   });
 
+  group('country follows the person', () {
+    test('moves to another open country when nothing is under way', () async {
+      db.requests.clear();
+      final repo = MockUserRepository(db, behavior);
+      final moved = await repo.changeCountry(
+        'rw',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      expect(moved.countryCode, 'RW');
+    });
+
+    test('an errand in progress holds the move', () async {
+      final repo = MockUserRepository(db, behavior);
+      final me = await repo.getProfile();
+      final any = db.requests.values.first;
+      db.requests
+        ..clear()
+        ..[any.id] = any.copyWith(
+          customerId: me.id,
+          status: JobStatus.published,
+        );
+      expect(
+        () => repo.changeCountry('RW', idempotencyKey: newIdempotencyKey()),
+        throwsA(
+          isA<AppError>().having(
+            (e) => e.code,
+            'code',
+            ErrorCodes.countryChangeBlocked,
+          ),
+        ),
+      );
+    });
+
+    test('a GPS point names its country', () async {
+      final repo = MockUserRepository(db, behavior);
+      expect(await repo.countryAtPoint(-1.9441, 30.0619), 'RW');
+      expect(await repo.countryAtPoint(6.5244, 3.3792), 'NG');
+      expect(await repo.countryAtPoint(48.85, 2.35), isNull);
+    });
+  });
+
   group('MockOfferRepository', () {
     test(
       'accept locks others and agrees the job with a server breakdown',
