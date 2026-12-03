@@ -153,12 +153,21 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         tooltip: l10n.meetBackToErrands,
         onPressed: () => context.go(meetErrandsHome(ref)),
       ),
-      centre: Text(
-        l10n.meetDiscoverTitle,
-        key: const ValueKey<String>('meet.discover.title'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: meetDisplayStyle(22, m.onPhoto),
+      centre: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SMeetMark(size: 26),
+          const SizedBox(width: SSpacing.sm),
+          Flexible(
+            child: Text(
+              l10n.meetDiscoverTitle,
+              key: const ValueKey<String>('meet.discover.title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: meetDisplayStyle(22, m.onPhoto),
+            ),
+          ),
+        ],
       ),
       onFilters: _openFilters,
       filtersLabel: l10n.meetFilters,
