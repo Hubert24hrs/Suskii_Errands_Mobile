@@ -19,6 +19,7 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   ErrorCodes.forceUpdateRequired => l10n.errForceUpdateRequired,
   ErrorCodes.countryDisabled ||
   'ERR_COUNTRY_PACK_INCOMPLETE' => l10n.errCountryDisabled,
+  'ERR_COUNTRY_CHANGE_BLOCKED' => l10n.errCountryChangeBlocked,
   ErrorCodes.unauthenticated ||
   'ERR_SESSION_NOT_FOUND' => l10n.errUnauthenticated,
   ErrorCodes.permissionDenied => l10n.errPermissionDenied,

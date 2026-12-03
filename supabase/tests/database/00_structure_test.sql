@@ -55,6 +55,8 @@ SELECT is(
        -- First-run role selection and the catalogue as data (20261103120000, -120100).
        'public.select_initial_role', 'public.admin_save_service', 'public.admin_set_service_active',
        'public.admin_service_catalogue',
+       -- The country follows the person when they travel (20261203140000).
+       'public.change_my_country', 'public.country_at_point',
        -- Ask Suskii usage and cost control (20261103120200).
        'public.concierge_release_turn', 'public.my_ai_usage', 'public.admin_ai_usage_summary',
        'public.admin_ai_users', 'public.admin_set_ai_quota', 'public.admin_grant_ai_credits',

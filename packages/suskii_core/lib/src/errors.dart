@@ -65,6 +65,7 @@ abstract final class ErrorCodes {
   static const String verificationRequired = 'ERR_VERIFICATION_REQUIRED';
   static const String countryNotSet = 'ERR_COUNTRY_NOT_SET';
   static const String countryAlreadySet = 'ERR_COUNTRY_ALREADY_SET';
+  static const String countryChangeBlocked = 'ERR_COUNTRY_CHANGE_BLOCKED';
   static const String meetupNotFound = 'ERR_MEETUP_NOT_FOUND';
   static const String meetupFull = 'ERR_MEETUP_FULL';
   static const String meetupClosed = 'ERR_MEETUP_CLOSED';

@@ -39,6 +39,8 @@ ALIASES = {
 PLATFORM = {
     ("auth", "signInWithIdToken"): "native Google/Apple sheet; the website redirects (signInWithProvider)",
     ("auth", "signInWithProvider"): "browser OAuth redirect; the app uses the native sheet (signInWithIdToken)",
+    ("user", "changeCountry"): "a phone travels and reads the network it is on; the website has no network to read",
+    ("user", "countryAtPoint"): "asked with the phone's GPS before the Meet area, which is app only (OD-39)",
     ("providerKyc", "watchKycProfile"): "the app streams the profile; the website reads it (getKycProfile)",
     ("providerKyc", "getKycProfile"): "the website reads the profile; the app streams it (watchKycProfile)",
     ("support", "getTickets"): "the website reads tickets; the app streams them (watchTickets)",
