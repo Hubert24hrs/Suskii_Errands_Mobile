@@ -128,7 +128,8 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
 
   Future<void> _finish() async {
     // Visible straight away when the profile is already complete; a profile
-    // waiting for review turns visible from Nearby or Privacy later.
+    // still waiting on a photo or its area is shown by the server the first
+    // time it becomes active (20261203130000).
     final access = ref.read(meetAccessProvider).value;
     if (access?.profile?.status == MeetProfileStatus.active) {
       try {
