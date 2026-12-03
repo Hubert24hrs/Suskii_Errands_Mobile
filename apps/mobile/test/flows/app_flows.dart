@@ -316,6 +316,10 @@ Future<void> _createRequest(WidgetTester tester) async {
   await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
   expect(find.text(l10n.mapPickupSet), findsOneWidget);
   expect(find.byKey(const ValueKey<String>('create.nearby')), findsOneWidget);
+  // The short form: one "When" choice, the rest folded away until wanted.
+  await _tap(tester, find.byKey(const ValueKey<String>('create.when.urgent')));
+  await _reveal(tester, find.byKey(const ValueKey<String>('create.more')));
+  expect(find.text(l10n.createDestinationLabel), findsNothing);
   final before = app.database.requests.length;
   await _tapText(tester, l10n.createPublish);
   await settle(tester, timeout: const Duration(seconds: 5));
@@ -323,6 +327,7 @@ Future<void> _createRequest(WidgetTester tester) async {
   final created = app.database.requests.values.last;
   expect(created.status, JobStatus.published);
   expect(created.pickup.point, isNotNull);
+  expect(created.urgency, Urgency.urgent);
   expect(
     app.container.read(routerProvider).state.uri.path,
     AppRoutes.customerRequestDetailPath(created.id),

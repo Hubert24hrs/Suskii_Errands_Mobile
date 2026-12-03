@@ -9,7 +9,6 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
-import '../../app/labels.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
@@ -70,10 +69,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   GeoPoint? _pickupPoint;
   Urgency _urgency = Urgency.standard;
   DateTime? _scheduledAt;
-  final List<String> _mediaPaths = <String>[];
   int? _priceMinor;
   int? _itemFloatMinor;
   int? _declaredValueMinor;
+  bool _moreOpen = false;
   bool _busy = false;
   String? _draftId;
   String? _createKey;
@@ -103,21 +102,46 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       final price = prefill.preferredPrice;
       if (price != null) {
         _priceMinor = price.minorUnits;
-        // The currency's exponent decides where the point goes; a hardcoded
-        // /100 shows 100x too little in a zero-exponent currency such as UGX,
-        // and the field would then submit that amount back.
-        final exponent = Money.exponentOf(price.currencyCode);
-        var factor = 1;
-        for (var i = 0; i < exponent; i++) {
-          factor *= 10;
-        }
-        final whole = price.minorUnits ~/ factor;
-        final fraction = price.minorUnits % factor;
-        _priceController.text = fraction == 0
-            ? '$whole'
-            : '$whole.${fraction.toString().padLeft(exponent, '0')}';
+        _priceController.text = _majorText(price);
       }
+      // Drop-off and landmark live under "More details"; open it when they
+      // arrive filled so nothing handed over is hidden.
+      _moreOpen =
+          _destinationController.text.isNotEmpty ||
+          _landmarkController.text.isNotEmpty;
     }
+  }
+
+  /// [money] as the person would type it. The currency's exponent decides
+  /// where the point goes; a hardcoded /100 shows 100x too little in a
+  /// zero-exponent currency such as UGX, and the field would then submit
+  /// that amount back.
+  static String _majorText(Money money) {
+    final exponent = Money.exponentOf(money.currencyCode);
+    var factor = 1;
+    for (var i = 0; i < exponent; i++) {
+      factor *= 10;
+    }
+    final whole = money.minorUnits ~/ factor;
+    final fraction = money.minorUnits % factor;
+    return fraction == 0
+        ? '$whole'
+        : '$whole.${fraction.toString().padLeft(exponent, '0')}';
+  }
+
+  void _useBudget(Money money) => setState(() {
+    _priceMinor = money.minorUnits;
+    _priceController.text = _majorText(money);
+  });
+
+  /// Which "When" chip is on. Flexible reads as Now and emergency as Urgent;
+  /// the request keeps the value it arrived with until a chip is tapped.
+  _When get _when {
+    if (_scheduledAt != null) return _When.schedule;
+    return switch (_urgency) {
+      Urgency.urgent || Urgency.emergency => _When.urgent,
+      _ => _When.now,
+    };
   }
 
   /// The text "Use my location" or the home address last put in the pickup
@@ -194,7 +218,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           ? _customCategoryController.text.trim()
           : null,
       description: _descriptionController.text.trim(),
-      mediaPaths: _mediaPaths,
       pickup: PlaceRef(
         label: _pickupController.text.trim(),
         point: _pickupPoint,
@@ -282,15 +305,16 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       initialTime: TimeOfDay.now(),
     );
     if (time == null) return;
-    setState(
-      () => _scheduledAt = DateTime(
+    setState(() {
+      _urgency = Urgency.standard;
+      _scheduledAt = DateTime(
         date.year,
         date.month,
         date.day,
         time.hour,
         time.minute,
-      ),
-    );
+      );
+    });
   }
 
   @override
@@ -314,6 +338,32 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
             onRetry: () => ref.invalidate(categoriesProvider),
           ),
           data: (List<ServiceCategory> cats) => _buildForm(l10n, cats),
+        ),
+      ),
+      // Always in reach, so finishing never means scrolling to find it.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            SSpacing.lg,
+            SSpacing.sm,
+            SSpacing.lg,
+            SSpacing.sm,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SButton(
+                label: l10n.createPublish,
+                onPressed: _valid && !_busy ? () => _publish() : null,
+                loading: _busy,
+              ),
+              TextButton(
+                onPressed: _valid && !_busy ? () => _saveDraft() : null,
+                child: Text(l10n.createSaveDraft),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -369,126 +419,140 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
             _createKey = null;
           }),
         ),
-        const SizedBox(height: SSpacing.md),
-        STextField(
-          label: l10n.createDestinationLabel,
-          controller: _destinationController,
-        ),
-        const SizedBox(height: SSpacing.md),
-        STextField(
-          label: l10n.createLandmarkLabel,
-          controller: _landmarkController,
-        ),
         const SizedBox(height: SSpacing.lg),
-        Text(l10n.createUrgencyLabel, style: theme.textTheme.titleSmall),
+        Text(l10n.createWhenLabel, style: theme.textTheme.titleSmall),
         const SizedBox(height: SSpacing.sm),
         Wrap(
           spacing: SSpacing.sm,
-          children: Urgency.values.map((Urgency u) {
-            return ChoiceChip(
-              label: Text(urgencyLabel(l10n, u)),
-              selected: _urgency == u,
-              onSelected: (_) => setState(() => _urgency = u),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: SSpacing.lg),
-        Text(l10n.createScheduleLabel, style: theme.textTheme.titleSmall),
-        const SizedBox(height: SSpacing.sm),
-        Wrap(
-          spacing: SSpacing.sm,
+          runSpacing: SSpacing.sm,
           children: <Widget>[
             ChoiceChip(
-              label: Text(l10n.createScheduleNow),
-              selected: _scheduledAt == null,
-              onSelected: (_) => setState(() => _scheduledAt = null),
+              key: const ValueKey<String>('create.when.now'),
+              label: Text(l10n.createWhenNow),
+              selected: _when == _When.now,
+              onSelected: (_) => setState(() {
+                _urgency = Urgency.standard;
+                _scheduledAt = null;
+              }),
             ),
             ChoiceChip(
+              key: const ValueKey<String>('create.when.urgent'),
+              label: Text(l10n.urgencyUrgent),
+              selected: _when == _When.urgent,
+              onSelected: (_) => setState(() {
+                _urgency = Urgency.urgent;
+                _scheduledAt = null;
+              }),
+            ),
+            ChoiceChip(
+              key: const ValueKey<String>('create.when.schedule'),
               label: Text(
                 _scheduledAt == null
-                    ? l10n.createScheduleLater
-                    : MaterialLocalizations.of(context)
-                          .formatMediumDate(_scheduledAt!),
+                    ? l10n.createWhenSchedule
+                    : '${MaterialLocalizations.of(context).formatMediumDate(_scheduledAt!)}, '
+                          '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(_scheduledAt!))}',
               ),
-              selected: _scheduledAt != null,
+              selected: _when == _When.schedule,
               onSelected: (_) => _pickSchedule(),
             ),
           ],
         ),
         const SizedBox(height: SSpacing.lg),
         SMoneyField(
-          label: l10n.createPreferredPriceLabel,
+          label: l10n.createBudgetLabel,
           currencyCode: _currency,
           controller: _priceController,
           onChangedMinorUnits: (int? minor) => _priceMinor = minor,
         ),
         if (_categoryId != null)
-          _PriceBandHint(categoryId: _categoryId!, urgency: _urgency),
-        const SizedBox(height: SSpacing.md),
-        // In a direct-payment country the same field is the most the customer
-        // will repay for goods the provider buys (OD-32), not money prepaid.
-        SMoneyField(
-          label: paysDirectly
-              ? l10n.directGoodsCapLabel
-              : l10n.createItemFloatLabel,
-          currencyCode: _currency,
-          controller: _itemFloatController,
-          onChangedMinorUnits: (int? minor) => _itemFloatMinor = minor,
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: SSpacing.xs),
-          child: Text(
-            paysDirectly ? l10n.directGoodsCapHint : l10n.createItemFloatHint,
-            style: theme.textTheme.bodySmall,
+          _PriceBandHint(
+            categoryId: _categoryId!,
+            urgency: _urgency,
+            onPick: _useBudget,
+          ),
+        const SizedBox(height: SSpacing.sm),
+        Theme(
+          // No divider lines: the tile sits inside the form, not a list.
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            key: const ValueKey<String>('create.more'),
+            initiallyExpanded: _moreOpen,
+            onExpansionChanged: (bool open) => _moreOpen = open,
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            title: Text(
+              l10n.createMoreDetails,
+              style: theme.textTheme.titleSmall,
+            ),
+            subtitle: Text(
+              l10n.createMoreDetailsHint,
+              style: theme.textTheme.bodySmall,
+            ),
+            children: <Widget>[
+              STextField(
+                label: l10n.createDestinationLabel,
+                controller: _destinationController,
+              ),
+              const SizedBox(height: SSpacing.md),
+              STextField(
+                label: l10n.createLandmarkLabel,
+                controller: _landmarkController,
+              ),
+              const SizedBox(height: SSpacing.md),
+              // In a direct-payment country the same field is the most the
+              // customer will repay for goods the provider buys (OD-32), not
+              // money prepaid.
+              SMoneyField(
+                label: paysDirectly
+                    ? l10n.directGoodsCapLabel
+                    : l10n.createItemFloatLabel,
+                currencyCode: _currency,
+                controller: _itemFloatController,
+                onChangedMinorUnits: (int? minor) => _itemFloatMinor = minor,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: SSpacing.xs),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    paysDirectly
+                        ? l10n.directGoodsCapHint
+                        : l10n.createItemFloatHint,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ),
+              const SizedBox(height: SSpacing.md),
+              SMoneyField(
+                label: l10n.createDeclaredValueLabel,
+                currencyCode: _currency,
+                controller: _declaredValueController,
+                onChangedMinorUnits: (int? minor) =>
+                    _declaredValueMinor = minor,
+              ),
+              const SizedBox(height: SSpacing.md),
+            ],
           ),
         ),
-        const SizedBox(height: SSpacing.md),
-        SMoneyField(
-          label: l10n.createDeclaredValueLabel,
-          currencyCode: _currency,
-          controller: _declaredValueController,
-          onChangedMinorUnits: (int? minor) => _declaredValueMinor = minor,
-        ),
-        const SizedBox(height: SSpacing.md),
-        Wrap(
-          spacing: SSpacing.sm,
-          runSpacing: SSpacing.sm,
-          children: <Widget>[
-            for (final path in _mediaPaths)
-              Chip(label: Text(path.split('/').last)),
-            ActionChip(
-              avatar: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text(l10n.createPhotosAdd),
-              onPressed: () => setState(
-                () => _mediaPaths.add('mock://photos/${_mediaPaths.length}'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: SSpacing.xl),
-        SButton(
-          label: l10n.createPublish,
-          onPressed: _valid && !_busy ? () => _publish() : null,
-          loading: _busy,
-        ),
-        const SizedBox(height: SSpacing.sm),
-        SButton(
-          label: l10n.createSaveDraft,
-          variant: SButtonVariant.secondary,
-          onPressed: _valid && !_busy ? () => _saveDraft() : null,
-        ),
+        const SizedBox(height: SSpacing.lg),
       ],
     );
   }
 }
 
-/// Advisory price band next to the preferred-price field. Rules-based bands
-/// are labelled a rough guide (ai-design §9); never used to set the price.
+/// Advisory price band under the budget field: three amounts the customer
+/// can tap to use. Rules-based bands are labelled a rough guide
+/// (ai-design §9); the customer still decides the price.
 class _PriceBandHint extends ConsumerWidget {
-  const _PriceBandHint({required this.categoryId, required this.urgency});
+  const _PriceBandHint({
+    required this.categoryId,
+    required this.urgency,
+    required this.onPick,
+  });
 
   final String categoryId;
   final Urgency urgency;
+  final ValueChanged<Money> onPick;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -498,20 +562,36 @@ class _PriceBandHint extends ConsumerWidget {
     return band.when(
       loading: () => const SizedBox.shrink(),
       error: (_, _) => const SizedBox.shrink(),
-      // Null band: the server has no basis for this category — no hint.
+      // Null band: the server has no basis for this category, so no hint.
       data: (PriceBand? b) => b == null
           ? const SizedBox.shrink()
           : Padding(
-              padding: const EdgeInsets.only(top: SSpacing.xs),
+              padding: const EdgeInsets.only(top: SSpacing.sm),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    l10n.priceBandTitle(
-                      '${b.p25.format()} to ${b.p75.format()}',
-                    ),
-                    style: theme.textTheme.bodySmall,
+                  Wrap(
+                    spacing: SSpacing.sm,
+                    runSpacing: SSpacing.xs,
+                    children: <Widget>[
+                      for (final (String key, String label, Money amount)
+                          in <(String, String, Money)>[
+                            ('low', l10n.priceBandLow(b.p25.format()), b.p25),
+                            (
+                              'typical',
+                              l10n.priceBandTypical(b.p50.format()),
+                              b.p50,
+                            ),
+                            ('high', l10n.priceBandHigh(b.p75.format()), b.p75),
+                          ])
+                        ActionChip(
+                          key: ValueKey<String>('create.band.$key'),
+                          label: Text(label),
+                          onPressed: () => onPick(amount),
+                        ),
+                    ],
                   ),
+                  const SizedBox(height: SSpacing.xs),
                   Text(
                     b.basis == PriceBandBasis.rules
                         ? l10n.priceBandRoughGuide
@@ -526,6 +606,8 @@ class _PriceBandHint extends ConsumerWidget {
     );
   }
 }
+
+enum _When { now, urgent, schedule }
 
 /// The pickup map and, under it, how many providers are near that point.
 class _PickupWithNearby extends ConsumerWidget {
