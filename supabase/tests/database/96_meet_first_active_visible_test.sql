@@ -31,7 +31,8 @@ SELECT is(private.meet_refresh_profile((SELECT id FROM ids)), 'pending_review',
 SELECT is(pg_temp.shown(), false, 'and is hidden');
 
 -- The area arrives: the first activation shows the profile.
-UPDATE public.meet_profiles SET area_geohash = 's1z0g', area_set_at = now()
+UPDATE public.meet_profiles SET area_geohash = 's1z0g', area_set_at = now(),
+  area_point = extensions.ST_SetSRID(extensions.ST_PointFromGeoHash('s1z0g'), 4326)::extensions.geography
 WHERE id = (SELECT id FROM ids);
 SELECT is(private.meet_refresh_profile((SELECT id FROM ids)), 'active', 'the area makes it active');
 SELECT is(pg_temp.shown(), true, 'and the first activation shows it');
