@@ -5,6 +5,42 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-04 (part 28) — Claude Code — the country follows the person, a short request form, the Meet mark
+
+Three owner reports from 2026-12-03 and what answers each. **Build 35** (1.5.0) carries all of it, on
+the internal track 2026-12-04, then promoted to production.
+
+- **A tester who flew from Nigeria to Rwanda still saw Nigeria, and a Rwandan was stuck at Meet's
+  "Your area".** Same root: `set_initial_country` chose a country once and refused every later answer,
+  and `meet_set_area` accepts only an area in the profile's own country. #150 adds
+  `change_my_country` (refused with the new `ERR_COUNTRY_CHANGE_BLOCKED` while a request, job or open
+  offer is under way in the old country; drafts do not block; Meet moves with the person, the old area
+  is cleared, cached decks go, a visible profile is shown again) and `country_at_point` (the nearest
+  open country's city within 1,000 km). Migration `20261203140000`, applied live 2026-12-03; pgTAP
+  `97_change_country_test` (17). The app's `CountryFollower` compares the device's country (network,
+  SIM, time zone) with the profile's when the home tabs first show and on every resume, and offers
+  "You're in X. Use X?"; the Meet area step asks `country_at_point` and offers the same switch
+  before refusing. #151 moved the follower from around the app into the tab shell: a dialog raised
+  during start-up sat on the splash page, went with it, and its future never completed (found on the
+  phone, build 33). "Not now" is remembered for the run of the app.
+- **The request form was bulky.** #149 makes it short: the essentials first, the optional fields folded
+  away.
+- **A Suskii Meet icon.** The owner's image was a sexualised figure and was declined (Play's sexual
+  content policy). #152 draws a compliant mark instead: two people inside a heart in the brand gradient
+  (`packages/suskii_design/tool/meet_mark.py`), shown by `SMeetMark` on the home "Suskii Meet" button
+  (`SButton.leading`, new) and beside the Discover title. The owner also asked for a scroll "helix"
+  hero; it was built for the website and dropped at the owner's word, and not built in the app.
+
+**Tested on the phone with build 35, live backend:** with the account set to RW and the phone in
+Nigeria, the app offered Nigeria on opening; Meet onboarding from a deleted profile went through every
+step, and at "Your area" the app offered the switch, then set Lagos; the database shows profile NG,
+Meet NG, area `lagos`, status `active`. A phone cannot be put in Rwanda (Android 11 has no test
+location provider over adb, and the app refuses mocked fixes by design), so the Rwanda side was
+reproduced as the mirror case.
+
+Meet testers: every Play internal tester whose email has a Suskii account was added (21); 13 emails
+have no account yet.
+
 ## 2026-11-04 (part 27) — Claude Code — the home screen's services become the dropdown
 
 The owner looked at build 22 on a phone and asked for the home screen's service tiles to become the
