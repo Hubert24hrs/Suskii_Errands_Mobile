@@ -160,7 +160,7 @@ test('a dispute officer takes the case and resolves a 40% refund at the quoted a
   await expect(page).toHaveURL(new RegExp(`/disputes/${s.disputeId}$`));
   await page.getByLabel('Actions').selectOption('refund_partial');
   await page.getByLabel('Partial refund amount').fill('40');
-  // money-flows 6a: 40.00 back, 7.50 commission, 49.60 to the provider after the 2.90 fee.
+  // money-flows 6a under ADR-0034: 40.00 back, 6.00 commission (10%), 54.00 to the provider; the platform carries the 2.90 fee.
   await expect(page.getByText(/40\.00/).first()).toBeVisible();
   await expect(page.getByText(/49\.60/).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resolve dispute' })).toBeDisabled();
