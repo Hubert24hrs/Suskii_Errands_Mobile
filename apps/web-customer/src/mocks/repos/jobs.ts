@@ -16,6 +16,7 @@ import type {
   Payment,
   PaymentMethod,
   PaymentSession,
+  PaymentVerification,
   Rating,
   SosAlert,
   TripShare,
@@ -182,6 +183,30 @@ export class MockPaymentRepository extends MockRepo {
 
       return sessionFor(payment);
     });
+  }
+
+  /**
+   * The gateway's hosted page for a pending payment of the caller's, asked
+   * for again. The mock gateway has no hosted page, so it answers undefined,
+   * as the app's mock does.
+   */
+  async getCheckoutUrl(options: { paymentId: string; jobId: string }): Promise<string | undefined> {
+    await this.gate();
+    const payment = this.db.payments[options.paymentId];
+    if (!payment || payment.jobId !== options.jobId) {
+      throw new AppError(ErrorCodes.paymentNotFound);
+    }
+    if (payment.status !== 'pending') throw new AppError(ErrorCodes.invalidState);
+    return undefined;
+  }
+
+  /** The simulated webhook above is what moves the payment; verifying only
+   * reports where it is, as the server does inside its throttle window. */
+  async verifyPayment(paymentId: string): Promise<PaymentVerification> {
+    await this.gate();
+    const payment = this.db.payments[paymentId];
+    if (!payment) throw new AppError(ErrorCodes.paymentNotFound);
+    return { status: payment.status, underReview: false };
   }
 }
 

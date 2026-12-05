@@ -14,6 +14,7 @@ import type {
   NotificationPreferences,
   Offer,
   Payment,
+  PayoutAccount,
   Promo,
   ProviderProfile,
   Rating,
@@ -62,6 +63,10 @@ export class MockDatabase {
   offers: Record<string, Offer[]> = {};
   chats: Record<string, ChatMessage[]> = {};
   wallets: Record<string, WalletSummary> = {};
+  /** Payout accounts per user (archived ones stay, as history), and the
+   * sealed numbers by account id (the server never reads them back). */
+  payoutAccounts: Record<string, PayoutAccount[]> = {};
+  payoutAccountNumbers: Record<string, string> = {};
   walletTransactions: Record<string, WalletTransaction[]> = {};
   referrals: Record<string, ReferralSummary> = {};
   notifications: AppNotification[] = [];
@@ -752,6 +757,25 @@ export class MockDatabase {
         lifetimeEarned: { amountMinor: 8420000, currency: 'NGN' },
       },
     };
+
+    this.payoutAccounts = {
+      'user-ada': [
+        {
+          id: 'pa-ada-1',
+          countryCode: 'NG',
+          rail: 'bank',
+          institutionCode: '058',
+          institutionName: 'GTBank',
+          holderName: 'Adaeze Obi',
+          accountMasked: '••••••6789',
+          isDefault: true,
+          verifiedAt: daysFrom(now, -40),
+          nameCheck: 'matched',
+          createdAt: daysFrom(now, -40),
+        },
+      ],
+    };
+    this.payoutAccountNumbers = { 'pa-ada-1': '0123456789' };
 
     this.walletTransactions = {
       'user-ada': [

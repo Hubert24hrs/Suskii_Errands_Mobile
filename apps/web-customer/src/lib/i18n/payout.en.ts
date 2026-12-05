@@ -1,0 +1,58 @@
+// Payout accounts and the gateway return (ADR-0034), in English. The same
+// wording as the app (packages/suskii_l10n app_en.arb, payout* keys).
+
+const payoutEn = {
+  title: 'Payout accounts',
+  subtitle: 'Where your money is paid',
+  manage: 'Payout accounts',
+  empty: 'No payout account yet',
+  emptyBody: 'Add a bank account or mobile money number so we can pay you.',
+  add: 'Add account',
+  defaultBadge: 'Default',
+  statuses: {
+    checking: 'Checking',
+    verified: 'Verified',
+    verified_name_unchecked: 'Verified, name not checked',
+    failed: "Couldn't verify",
+  },
+  hints: {
+    checking: "We're checking this account. It can receive money once that's done.",
+    verified_name_unchecked: "We can't confirm the name on this account. Double-check the number.",
+    failed: "We couldn't verify this account. Check the details and add it again.",
+  },
+  setDefault: 'Make default',
+  remove: 'Remove',
+  removeTitle: 'Remove this account?',
+  removeBody: 'Payouts already on their way still arrive. New payouts go to your default account.',
+  removed: 'Account removed',
+  defaultSet: 'Default account updated',
+  addTitle: 'Add a payout account',
+  railLabel: 'Account type',
+  railBank: 'Bank account',
+  railMobileMoney: 'Mobile money',
+  institutionBank: 'Bank',
+  institutionOperator: 'Mobile money provider',
+  accountNumberLabel: 'Account number',
+  mobileNumberLabel: 'Mobile money number',
+  accountNumberHintNg: '10 digits',
+  mobileNumberHintRw: '07xxxxxxxx',
+  accountNumberInvalid: "Check the number. It doesn't look right for this account type.",
+  holderNameLabel: 'Name on the account',
+  holderNameInvalid: 'Enter the name on the account.',
+  addCta: 'Save account',
+  added: "Account added. We're checking it now.",
+  addRejected: "We couldn't add this account. Check the details. It may already be in your list.",
+  addLimit: "You've added as many accounts as you can for now. Remove one, or try again tomorrow.",
+  institutionsEmpty: "Payouts aren't available in your country yet.",
+  noUsableAccount: 'Add a verified payout account before you withdraw.',
+  back: 'Back',
+  payReturn: {
+    title: 'Checking your payment',
+    body: 'We are confirming your payment with the gateway. This page moves on by itself.',
+    held: 'Payment received. Suskii holds it until the job is done.',
+    unknown: 'We could not find that payment. Open your request to see where it stands.',
+    toRequests: 'Go to my requests',
+  },
+};
+
+export default payoutEn;

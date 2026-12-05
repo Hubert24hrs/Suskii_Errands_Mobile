@@ -523,6 +523,71 @@ export interface PaymentSession {
   reference?: string;
 }
 
+/**
+ * What `payments-client` `verify` answered when the customer came back from
+ * the gateway's page. The server asks the gateway and moves the money; this
+ * only tells the screen what to show while the payment stream catches up.
+ */
+export interface PaymentVerification {
+  status: PaymentStatus;
+  /** The gateway took the money but it did not match what was asked (short,
+   * wrong currency): finance reviews it. The customer has nothing to redo. */
+  underReview: boolean;
+}
+
+/** How money reaches a payout account (`payout_rail`). */
+export type PayoutRail = 'bank' | 'mobile_money';
+
+/** What the gateway's name enquiry said (`payout_accounts.name_check`).
+ * `not_available` is the honest answer where the gateway has no enquiry for
+ * the rail (Rwanda): the account is usable, but nobody confirmed the name. */
+export type PayoutNameCheck = 'matched' | 'not_available' | 'failed';
+
+/** The state a screen shows for an account, derived from the server's
+ * `verified_at` and `name_check` (never decided by the client). */
+export type PayoutAccountStatus = 'checking' | 'verified' | 'verified_name_unchecked' | 'failed';
+
+/**
+ * Where a provider's earnings (and anybody's referral earnings) are paid.
+ * The account number is sealed server-side and never read back; the client
+ * sees the masked tail only.
+ */
+export interface PayoutAccount {
+  id: string;
+  countryCode: string;
+  rail: PayoutRail;
+  institutionCode: string;
+  institutionName?: string;
+  holderName: string;
+  /** The account number's last four digits behind a mask, e.g. `******6789`. */
+  accountMasked?: string;
+  isDefault: boolean;
+  verifiedAt?: Date;
+  nameCheck?: PayoutNameCheck;
+  archivedAt?: Date;
+  createdAt: Date;
+}
+
+/** A bank or mobile money operator a country pays out to (`payments-client`
+ * action `institutions`). */
+export interface PayoutInstitution {
+  code: string;
+  name: string;
+  rail: PayoutRail;
+}
+
+/** What the add-account form sends. `accountNumber` is as typed; the server
+ * normalizes it (and so does canonicalPayoutAccountNumber for the form). */
+export interface NewPayoutAccount {
+  rail: PayoutRail;
+  institutionCode: string;
+  institutionName: string;
+  accountNumber: string;
+  holderName: string;
+  /** Defaults to true, as in the app. */
+  makeDefault?: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Wallet / referrals / promos
 // ---------------------------------------------------------------------------
