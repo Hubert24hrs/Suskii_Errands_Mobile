@@ -466,6 +466,22 @@ verify_jwt = false
 import_map = "./functions/payments-webhook/deno.json"
 entrypoint = "./functions/payments-webhook/index.ts"
 
+[functions.revenuecat-webhook]
+enabled = true
+# Called by RevenueCat for the Meet VIP subscription (ADR-0035). Authenticated by the fixed
+# Authorization value configured in RevenueCat, compared inside the handler; no Supabase session.
+verify_jwt = false
+import_map = "./functions/revenuecat-webhook/deno.json"
+entrypoint = "./functions/revenuecat-webhook/index.ts"
+
+[functions.meet-subscription]
+enabled = true
+# Called by the app after a purchase or restore; withSupabase auth "user" verifies the JWT inside
+# the function. It asks RevenueCat what the caller has; the store receipt never comes here.
+verify_jwt = false
+import_map = "./functions/meet-subscription/deno.json"
+entrypoint = "./functions/meet-subscription/index.ts"
+
 [functions.payments-client]
 enabled = true
 # Called by the apps with the user's session (ADR-0034): checkout link, verify on return, payout

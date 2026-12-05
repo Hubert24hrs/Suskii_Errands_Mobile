@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. Tables a client may read directly through PostgREST, with the column and column-level privileges they hold. RLS decides WHICH ROWS -- see docs/plan/rls-policy-matrix.md; these grants decide WHICH COLUMNS. A column absent from an UPDATE grant is server-owned and cannot be written from a client at all.",
-  "count": 73,
+  "count": 74,
   "tables": [
     {
       "name": "public.account_deletion_requests",
@@ -2726,6 +2726,118 @@
         }
       },
       "defined_in": "20260921120500_calls.sql"
+    },
+    {
+      "name": "public.meet_subscriptions",
+      "columns": [
+        {
+          "name": "user_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "entitlement",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "gives_access",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "status",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "store",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "product_id",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "environment",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "auto_renewal_status",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "current_period_ends_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "last_event_id",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "checked_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": false,
+          "server_default": true
+        }
+      ],
+      "privileges": {
+        "SELECT": {
+          "authenticated": [
+            "auto_renewal_status",
+            "checked_at",
+            "current_period_ends_at",
+            "environment",
+            "gives_access",
+            "product_id",
+            "status",
+            "store",
+            "user_id"
+          ]
+        }
+      },
+      "defined_in": "20261206120000_meet_vip_revenuecat.sql"
     },
     {
       "name": "public.message_reads",
