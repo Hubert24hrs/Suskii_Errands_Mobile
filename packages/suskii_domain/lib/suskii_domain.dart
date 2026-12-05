@@ -20,6 +20,7 @@ export 'src/entities/notification.dart';
 export 'src/entities/offer.dart';
 export 'src/entities/organization.dart';
 export 'src/entities/payment.dart';
+export 'src/entities/payout_account.dart';
 export 'src/entities/place.dart';
 export 'src/entities/promo.dart';
 export 'src/entities/proof.dart';

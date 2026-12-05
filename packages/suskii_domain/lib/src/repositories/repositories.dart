@@ -8,6 +8,7 @@ import '../entities/notification.dart';
 import '../entities/offer.dart';
 import '../entities/organization.dart';
 import '../entities/payment.dart';
+import '../entities/payout_account.dart';
 import '../entities/promo.dart';
 import '../entities/proof.dart';
 import '../entities/provider_tools.dart';
@@ -457,6 +458,44 @@ abstract interface class PaymentRepository {
     required String idempotencyKey,
     String? promoCode,
   });
+
+  /// The gateway's hosted page for a pending payment of the caller's, asked
+  /// for again (after a restart, or when the first answer had none). Null
+  /// when there is none to give.
+  Future<String?> getCheckoutUrl({
+    required String paymentId,
+    required String jobId,
+  });
+
+  /// "I'm back from the payment page": the server asks the gateway now
+  /// instead of waiting for the webhook. Throttled server-side, so calling it
+  /// on every return is safe. The client still only watches the result.
+  Future<PaymentVerification> verifyPayment(String paymentId);
+}
+
+/// Where the caller is paid. Adding is server-validated and verified
+/// asynchronously by the gateway's name enquiry; nothing is ever deleted
+/// (an account is archived, so past payouts still say where they went).
+abstract interface class PayoutAccountRepository {
+  /// The caller's live (not archived) accounts, default first.
+  Future<List<PayoutAccount>> getMyAccounts();
+
+  /// The banks and mobile money operators [countryCode] pays out to.
+  Future<List<PayoutInstitution>> getInstitutions(String countryCode);
+
+  /// Throws AppError(ERR_INVALID_ARGUMENT) for a number, holder name or
+  /// operator the server refuses or an account already registered,
+  /// ERR_RATE_LIMITED past five live accounts or three new ones a day.
+  Future<String> addAccount(
+    NewPayoutAccount input, {
+    required String idempotencyKey,
+  });
+
+  /// Throws AppError(ERR_PAYOUT_ACCOUNT_NOT_FOUND).
+  Future<void> archiveAccount(String accountId);
+
+  /// Throws AppError(ERR_PAYOUT_ACCOUNT_NOT_FOUND).
+  Future<void> setDefaultAccount(String accountId);
 }
 
 /// Two-way ratings (spec: added_features). One rating per party per job;

@@ -170,6 +170,33 @@ void main() {
         expect(tester.takeException(), isNull);
         await app.dispose(tester);
       });
+      // Not in the golden lists: a new route, rendered and exercised here.
+      testWidgets('payout accounts and the add form render ($label)', (
+        tester,
+      ) async {
+        final app = await _signedIn(
+          tester,
+          mode: mode,
+          textScale: scale,
+          provider: true,
+        );
+        await _visit(tester, app, AppRoutes.payoutAccounts);
+        expect(find.text('GTBank'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('payout-add')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('payout-institution')), findsOneWidget);
+        // Save with nothing typed: the form says what is wrong, nothing is sent.
+        await tester.ensureVisible(find.byKey(const Key('payout-save')));
+        await tester.tap(find.byKey(const Key('payout-save')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(
+          app.database.payoutAccounts[app.behavior.currentUserId],
+          hasLength(1),
+        );
+        await app.dispose(tester);
+      });
       testWidgets('the service picker renders ($label)', (tester) async {
         final app = await _signedIn(tester, mode: mode, textScale: scale);
         await _visit(tester, app, AppRoutes.customerRequestsNew);

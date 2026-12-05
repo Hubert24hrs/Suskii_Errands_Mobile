@@ -564,7 +564,7 @@ const en = {
       open: 'Open',
       resolved: 'Resolved',
       resolvedBy: 'Resolved by',
-      noAmount: '—',
+      noAmount: 'None',
       resolveCta: 'Resolve',
       resolveTitle: 'Resolve exception',
       noteLabel: 'What was done',

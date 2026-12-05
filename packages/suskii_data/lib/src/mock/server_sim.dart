@@ -12,10 +12,13 @@ int roundHalfEven(int numerator, int denominator) {
   return quotient.isEven ? quotient : quotient + 1;
 }
 
-/// Server-side quote simulation (commission rate snapshotted per job).
+/// Server-side quote simulation (commission rate snapshotted per job). The
+/// default is the platform rate since 2026-12-05: 10%, with Suskii absorbing
+/// the gateway's fee, so the provider is paid exactly the other 90% (plus any
+/// tip). Screens read these numbers; they never compute them.
 PriceBreakdown simulateQuote(
   Money gross, {
-  int commissionRateBps = 1250,
+  int commissionRateBps = 1000,
   Money? estimatedGatewayFee,
   Money? tip,
 }) {
@@ -24,13 +27,12 @@ PriceBreakdown simulateQuote(
     gross.currencyCode,
   );
   final net = gross - commission;
-  final gateway = estimatedGatewayFee ?? Money(0, gross.currencyCode);
   final tipAmount = tip ?? Money(0, gross.currencyCode);
   return PriceBreakdown(
     gross: gross,
     platformCommission: commission,
     net: net,
-    providerPayout: net - gateway + tipAmount,
+    providerPayout: net + tipAmount,
     commissionRateBps: commissionRateBps,
     estimatedGatewayFee: estimatedGatewayFee,
     tip: tip,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -10,6 +11,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 
 /// Customer wallet (M5): server-computed balances, transaction history and a
@@ -226,6 +228,9 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
         showSToast(context, l10n.walletWithdrawDone);
       }
     } on Object catch (error) {
+      if (error is AppError && error.code == ErrorCodes.payoutAccountNotFound) {
+        ref.invalidate(payoutAccountsProvider);
+      }
       if (mounted) {
         showSToast(
           context,
@@ -238,6 +243,12 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
     }
   }
 
+  void _openPayoutAccounts() {
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    unawaited(router.push(AppRoutes.payoutAccounts));
+  }
+
   @override
   void dispose() {
     _amount.dispose();
@@ -248,6 +259,17 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    // Payouts go to the default account, which the gateway must have
+    // verified. Without one the server refuses; say so before the attempt.
+    final noAccount =
+        ref
+            .watch(payoutAccountsProvider)
+            .whenData(
+              (List<PayoutAccount> accounts) =>
+                  !accounts.any((PayoutAccount a) => a.isUsable),
+            )
+            .value ??
+        false;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -261,6 +283,31 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
           children: <Widget>[
             Text(l10n.walletWithdrawTitle, style: theme.textTheme.titleLarge),
             const SizedBox(height: SSpacing.md),
+            if (noAccount) ...<Widget>[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(SSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        l10n.walletNoPayoutAccount,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: SSpacing.sm),
+                      SButton(
+                        key: const Key('withdraw-payout-accounts'),
+                        label: l10n.walletManagePayoutAccounts,
+                        variant: SButtonVariant.secondary,
+                        icon: Icons.account_balance_outlined,
+                        onPressed: _openPayoutAccounts,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: SSpacing.md),
+            ],
             STextField(
               label: '${l10n.walletWithdrawAmount} (${widget.currencyCode})',
               controller: _amount,

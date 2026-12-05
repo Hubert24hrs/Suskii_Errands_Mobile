@@ -620,13 +620,19 @@ END $$;
 
 -- Two withdrawals for the same balance, started together, each passed `request_withdrawal`'s
 -- check before either was inserted. The lock serialises them per person and currency, and the
--- re-check runs in a statement that sees the first one's row.
+-- re-check runs in a statement that sees the first one's row. It guards a person's request (a
+-- signed-in caller); an insert with no user behind it (back office, test fixtures) is the
+-- operator's own statement and is let through. Definer rights: the caller cannot read `ledger`.
 CREATE FUNCTION private.withdrawals_guard_balance()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(
     'available:' || NEW.user_id::text || ':' || NEW.currency, 0));
   IF NEW.amount_minor > private.available_minor(NEW.user_id,
@@ -635,6 +641,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+REVOKE ALL ON FUNCTION private.withdrawals_guard_balance() FROM PUBLIC;
 CREATE TRIGGER withdrawals_guard_balance BEFORE INSERT ON public.withdrawals
   FOR EACH ROW EXECUTE FUNCTION private.withdrawals_guard_balance();
 

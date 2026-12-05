@@ -1718,6 +1718,33 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
       );
     }, argsHash: '$method');
   }
+
+  /// The mock gateway has no hosted page: there is nothing to reopen.
+  @override
+  Future<String?> getCheckoutUrl({
+    required String paymentId,
+    required String jobId,
+  }) async {
+    await gate();
+    final payment = db.payments[paymentId];
+    if (payment == null || payment.jobId != jobId) {
+      throw const AppError(ErrorCodes.paymentNotFound);
+    }
+    if (payment.status != PaymentStatus.pending) {
+      throw const AppError(ErrorCodes.invalidState);
+    }
+    return null;
+  }
+
+  /// The simulated webhook above is what moves the payment; verifying only
+  /// reports where it is, as the server does inside its throttle window.
+  @override
+  Future<PaymentVerification> verifyPayment(String paymentId) async {
+    await gate();
+    final payment = db.payments[paymentId];
+    if (payment == null) throw const AppError(ErrorCodes.paymentNotFound);
+    return PaymentVerification(status: payment.status);
+  }
 }
 
 class MockRatingRepository extends _MockRepo implements RatingRepository {
@@ -2029,6 +2056,14 @@ class MockWalletRepository extends _MockRepo implements WalletRepository {
   }) async {
     await gate();
     return idempotent('walletWithdrawal', idempotencyKey, () async {
+      // Paid to the default account, which must be verified (server rule).
+      final payoutTo =
+          (db.payoutAccounts[currentUser.id] ?? const <PayoutAccount>[]).where(
+            (PayoutAccount a) => a.isDefault && a.isUsable,
+          );
+      if (payoutTo.isEmpty) {
+        throw const AppError(ErrorCodes.payoutAccountNotFound);
+      }
       final summary = await getSummary();
       final pack = db.countryPacks[currentUser.countryCode]!;
       final min = pack.minWithdrawal;
@@ -2109,6 +2144,230 @@ class MockReferralRepository extends _MockRepo implements ReferralRepository {
 
   String _currency() =>
       db.countryPacks[currentUser.countryCode]?.currencyCode ?? 'NGN';
+}
+
+/// Payout accounts on the mock "server": the same normalization, limits and
+/// duplicate rule as `add_payout_account`, and a simulated name enquiry that
+/// answers after [MockBehavior.paymentConfirmDelay] (Rwanda has none, so its
+/// accounts verify with the name unchecked, as the gateway reports).
+class MockPayoutAccountRepository extends _MockRepo
+    implements PayoutAccountRepository {
+  MockPayoutAccountRepository(super.db, super.behavior);
+
+  static const Map<String, List<PayoutInstitution>> institutionsByCountry =
+      <String, List<PayoutInstitution>>{
+        'NG': <PayoutInstitution>[
+          PayoutInstitution(
+            code: '044',
+            name: 'Access Bank',
+            rail: PayoutRail.bank,
+          ),
+          PayoutInstitution(
+            code: '011',
+            name: 'First Bank',
+            rail: PayoutRail.bank,
+          ),
+          PayoutInstitution(code: '058', name: 'GTBank', rail: PayoutRail.bank),
+          PayoutInstitution(code: '033', name: 'UBA', rail: PayoutRail.bank),
+          PayoutInstitution(
+            code: '057',
+            name: 'Zenith Bank',
+            rail: PayoutRail.bank,
+          ),
+        ],
+        'RW': <PayoutInstitution>[
+          PayoutInstitution(
+            code: 'MTN',
+            name: 'MTN MoMo',
+            rail: PayoutRail.mobileMoney,
+          ),
+          PayoutInstitution(
+            code: 'MPS',
+            name: 'Airtel Money',
+            rail: PayoutRail.mobileMoney,
+          ),
+          PayoutInstitution(
+            code: '040',
+            name: 'Bank of Kigali',
+            rail: PayoutRail.bank,
+          ),
+          PayoutInstitution(
+            code: '070',
+            name: 'Equity Bank',
+            rail: PayoutRail.bank,
+          ),
+        ],
+      };
+
+  final List<Timer> _timers = <Timer>[];
+
+  List<PayoutAccount> _mine() =>
+      db.payoutAccounts.putIfAbsent(currentUser.id, () => <PayoutAccount>[]);
+
+  void _replace(PayoutAccount account) {
+    final list = _mine();
+    final index = list.indexWhere((PayoutAccount a) => a.id == account.id);
+    if (index >= 0) list[index] = account;
+  }
+
+  void _setDefault(String id) {
+    final list = _mine();
+    for (var i = 0; i < list.length; i++) {
+      list[i] = list[i].copyWith(isDefault: list[i].id == id);
+    }
+  }
+
+  @override
+  Future<List<PayoutAccount>> getMyAccounts() async {
+    await gate();
+    final live =
+        _mine().where((PayoutAccount a) => a.archivedAt == null).toList()
+          ..sort((PayoutAccount a, PayoutAccount b) {
+            if (a.isDefault != b.isDefault) return a.isDefault ? -1 : 1;
+            return b.createdAt.compareTo(a.createdAt);
+          });
+    return live;
+  }
+
+  @override
+  Future<List<PayoutInstitution>> getInstitutions(String countryCode) async {
+    await gate();
+    return institutionsByCountry[countryCode.toUpperCase()] ??
+        const <PayoutInstitution>[];
+  }
+
+  @override
+  Future<String> addAccount(
+    NewPayoutAccount input, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    return idempotent('addPayoutAccount', idempotencyKey, () async {
+      final country = currentUser.countryCode.toUpperCase();
+      final number = canonicalPayoutAccountNumber(
+        countryCode: country,
+        rail: input.rail,
+        input: input.accountNumber,
+      );
+      final code = input.institutionCode.toUpperCase();
+      if (number == null ||
+          !isValidPayoutInstitutionCode(code) ||
+          !isValidPayoutHolderName(input.holderName)) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      if (input.rail == PayoutRail.mobileMoney &&
+          !(institutionsByCountry[country] ?? const <PayoutInstitution>[]).any(
+            (PayoutInstitution i) =>
+                i.rail == PayoutRail.mobileMoney && i.code == code,
+          )) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final now = serverNow();
+      final mine = _mine();
+      final liveCount = mine.where((a) => a.archivedAt == null).length;
+      final today = mine
+          .where(
+            (a) => a.createdAt.isAfter(now.subtract(const Duration(days: 1))),
+          )
+          .length;
+      if (liveCount >= 5 || today >= 3) {
+        throw const AppError(ErrorCodes.rateLimited);
+      }
+      PayoutAccount? same;
+      for (final a in mine) {
+        if (a.countryCode == country &&
+            a.institutionCode == code &&
+            db.payoutAccountNumbers[a.id] == number) {
+          same = a;
+        }
+      }
+      if (same != null && same.archivedAt == null) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final account = PayoutAccount(
+        id: same?.id ?? _mockId('pa'),
+        countryCode: country,
+        rail: input.rail,
+        institutionCode: code,
+        institutionName: input.institutionName.trim().isEmpty
+            ? null
+            : input.institutionName.trim(),
+        holderName: input.holderName.trim(),
+        accountMasked:
+            '${'•' * (number.length - 4)}${number.substring(number.length - 4)}',
+        isDefault: false,
+        createdAt: same?.createdAt ?? now,
+      );
+      if (same != null) {
+        mine.removeWhere((PayoutAccount a) => a.id == same!.id);
+      }
+      mine.add(account);
+      db.payoutAccountNumbers[account.id] = number;
+      if (input.makeDefault || !mine.any((PayoutAccount a) => a.isDefault)) {
+        _setDefault(account.id);
+      }
+      _timers.add(
+        Timer(behavior.paymentConfirmDelay, () {
+          final current = _mine().where((a) => a.id == account.id).firstOrNull;
+          if (current == null || current.archivedAt != null) return;
+          _replace(
+            current.copyWith(
+              verifiedAt: serverNow(),
+              nameCheck: country == 'RW'
+                  ? PayoutNameCheck.notAvailable
+                  : PayoutNameCheck.matched,
+            ),
+          );
+        }),
+      );
+      return account.id;
+    }, argsHash: '${input.rail} ${input.institutionCode}');
+  }
+
+  @override
+  Future<void> archiveAccount(String accountId) async {
+    await gate();
+    final account = _mine()
+        .where((a) => a.id == accountId && a.archivedAt == null)
+        .firstOrNull;
+    if (account == null) {
+      throw const AppError(ErrorCodes.payoutAccountNotFound);
+    }
+    final archived = PayoutAccount(
+      id: account.id,
+      countryCode: account.countryCode,
+      rail: account.rail,
+      institutionCode: account.institutionCode,
+      institutionName: account.institutionName,
+      holderName: account.holderName,
+      accountMasked: account.accountMasked,
+      isDefault: false,
+      nameCheck: account.nameCheck,
+      archivedAt: serverNow(),
+      createdAt: account.createdAt,
+    );
+    _replace(archived);
+    if (!_mine().any((PayoutAccount a) => a.isDefault)) {
+      final live = _mine().where((a) => a.archivedAt == null).toList()
+        ..sort((a, b) {
+          if ((a.verifiedAt == null) != (b.verifiedAt == null)) {
+            return a.verifiedAt == null ? 1 : -1;
+          }
+          return b.createdAt.compareTo(a.createdAt);
+        });
+      if (live.isNotEmpty) _setDefault(live.first.id);
+    }
+  }
+
+  @override
+  Future<void> setDefaultAccount(String accountId) async {
+    await gate();
+    final exists = _mine().any(
+      (PayoutAccount a) => a.id == accountId && a.archivedAt == null,
+    );
+    if (!exists) throw const AppError(ErrorCodes.payoutAccountNotFound);
+    _setDefault(accountId);
+  }
 }
 
 class MockCatalogRepository extends _MockRepo implements CatalogRepository {

@@ -50,11 +50,12 @@ AppError _mapPostgrest(PostgrestException e) {
 }
 
 /// An Edge Function answers `{error: {code}}` (contracts/v1
-/// edge-functions.openapi.yaml); the code is what the UI localizes.
+/// edge-functions.openapi.yaml) or, as `payments-client` does, `{error:
+/// code}`; the code is what the UI localizes.
 AppError _mapFunction(FunctionException e) {
   final details = e.details;
   final error = details is Map ? details['error'] : null;
-  final code = error is Map ? error['code'] : null;
+  final code = error is Map ? error['code'] : error;
   if (code is String && _wireCode.hasMatch(code)) return AppError(code);
   if (e.status == 401) return const AppError(ErrorCodes.unauthenticated);
   return const AppError(ErrorCodes.unknown);

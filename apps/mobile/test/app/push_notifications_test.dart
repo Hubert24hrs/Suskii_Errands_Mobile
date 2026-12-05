@@ -97,6 +97,13 @@ void main() {
         routeForPushLink('/earnings', UserMode.provider),
         AppRoutes.providerEarnings,
       );
+      // The payout-account check notifications (either mode).
+      for (final mode in UserMode.values) {
+        expect(
+          routeForPushLink('/earnings/payout-accounts', mode),
+          AppRoutes.payoutAccounts,
+        );
+      }
       expect(
         routeForPushLink('/referrals', UserMode.customer),
         AppRoutes.customerReferrals,

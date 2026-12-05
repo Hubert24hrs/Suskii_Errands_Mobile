@@ -166,6 +166,31 @@ final referralRepositoryProvider = Provider<ReferralRepository>((ref) {
   );
 });
 
+final payoutAccountRepositoryProvider = Provider<PayoutAccountRepository>((
+  ref,
+) {
+  ref.watch(sessionUserIdProvider);
+  final gateway = ref.watch(supabaseGatewayProvider);
+  if (gateway != null) return SupabasePayoutAccountRepository(gateway);
+  return MockPayoutAccountRepository(
+    ref.watch(mockDatabaseProvider),
+    ref.watch(mockBehaviorProvider),
+  );
+});
+
+/// The signed-in person's live payout accounts, default first.
+final payoutAccountsProvider = FutureProvider<List<PayoutAccount>>(
+  (ref) => ref.watch(payoutAccountRepositoryProvider).getMyAccounts(),
+);
+
+/// The banks and mobile money operators a country pays out to.
+final payoutInstitutionsProvider =
+    FutureProvider.family<List<PayoutInstitution>, String>(
+      (ref, countryCode) => ref
+          .watch(payoutAccountRepositoryProvider)
+          .getInstitutions(countryCode),
+    );
+
 final placesRepositoryProvider = Provider<PlacesRepository>((ref) {
   ref.watch(sessionUserIdProvider);
   final gateway = ref.watch(supabaseGatewayProvider);

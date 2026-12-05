@@ -27,10 +27,24 @@ void main() {
       expect(roundHalfEven(350, 100), 4); // 3.5 → 4 (even)
     });
 
-    test('spec worked example: 12.5% of 100.00 USD = 1250 minor', () {
-      final quote = simulateQuote(const Money(10000, 'USD'));
+    test('spec worked example at a snapshotted 12.5%: 1250 minor', () {
+      final quote = simulateQuote(
+        const Money(10000, 'USD'),
+        commissionRateBps: 1250,
+      );
       expect(quote.platformCommission, const Money(1250, 'USD'));
       expect(quote.net, const Money(8750, 'USD'));
+    });
+
+    test('default rate is 10% and the provider gets exactly 90%', () {
+      final quote = simulateQuote(
+        const Money(10000, 'NGN'),
+        estimatedGatewayFee: const Money(150, 'NGN'),
+      );
+      expect(quote.commissionRateBps, 1000);
+      expect(quote.platformCommission, const Money(1000, 'NGN'));
+      // Suskii absorbs the gateway fee: it is not taken from the provider.
+      expect(quote.providerPayout, const Money(9000, 'NGN'));
     });
   });
 
