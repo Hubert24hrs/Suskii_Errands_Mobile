@@ -39,6 +39,8 @@ export const ErrorCodes = {
   insufficientBalance: 'ERR_INSUFFICIENT_BALANCE',
   withdrawalBelowMinimum: 'ERR_WITHDRAWAL_BELOW_MINIMUM',
   payoutAccountNotFound: 'ERR_PAYOUT_ACCOUNT_NOT_FOUND',
+  paymentNotFound: 'ERR_PAYMENT_NOT_FOUND',
+  rateLimited: 'ERR_RATE_LIMITED',
 
   // Verification
   otpInvalid: 'ERR_OTP_INVALID',

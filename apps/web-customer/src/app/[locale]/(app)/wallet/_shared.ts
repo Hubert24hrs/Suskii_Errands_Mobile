@@ -9,6 +9,9 @@ import type {
   WalletTransactionStatus,
 } from '@/mocks/types';
 
+/** The payout accounts query, read by the payout accounts page and the withdrawal sheet. */
+export const PAYOUT_ACCOUNTS_KEY = ['payoutAccounts'] as const;
+
 type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 /** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
