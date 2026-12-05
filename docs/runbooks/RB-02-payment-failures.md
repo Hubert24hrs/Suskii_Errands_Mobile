@@ -139,3 +139,21 @@ ten payments individually before declaring it over.
 - If any payment was resolved by hand, file the reconciliation follow-up **before** closing.
 - If `partition_health` was the cause, ask why the alert did not fire first and tune it.
 - Add the gateway's failure mode to the table above; the second time is meant to be faster.
+
+
+## Flutterwave (ADR-0034, 2026-12-05)
+
+- **The chain.** `start_payment` → `payments-client` `checkout` (or the worker) creates the hosted
+  page with `tx_ref = suskii-<payment id>` → the customer pays → `payments-webhook/flutterwave`
+  checks `verif-hash`, stores the raw event, de-duplicates on `event:data.id:status`, then calls
+  `GET /v3/transactions/verify_by_reference` and hands **the verified amount and currency** to
+  `gateway_capture_payment`. On return the app calls `payments-client` `verify`, and the worker asks
+  about every pending payment every five minutes, so no single path has to work.
+- **"The customer paid and the job still says waiting."** Look in `public.payment_exceptions` first:
+  a short payment, a wrong currency, an unknown reference or a payment after the attempt expired is
+  recorded there and **not** held, on purpose. Then `webhook_events` for the `tx_ref`: an event with
+  `processed_at` NULL failed on our side and will be processed on Flutterwave's retry.
+- **Every webhook failing the signature.** `FLW_SECRET_HASH` does not match the dashboard's secret
+  hash. Fix the secret; the stored events are evidence, not work to replay.
+- **Secrets.** `FLW_SECRET_KEY`, `FLW_SECRET_HASH` via `supabase secrets set`; never in an app or a
+  file. A live key is refused without `FLW_ALLOW_LIVE=true`.

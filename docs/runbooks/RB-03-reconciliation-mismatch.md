@@ -129,3 +129,13 @@ Finance agrees the gateway gap is explained.
 |---|---|---|---|
 | 2026-10-13 | Local CLI stack | The nightly command by hand, then a one-unit drift planted in `ledger.balances` in a rolled-back transaction | `ok`, then `fail` with `drifted_accounts: 1` |
 | 2026-10-26 | **Staging** (`suskii-staging`) | One `DO` block that ends by raising its findings, so every write rolls back: checked `ledger-reconcile` is scheduled and `entries_balanced` is present, deferred and enabled; an unbalanced `ledger.post` (one leg off by one unit); a balanced `payment_captured` (9710 / 290 / −10000 USD); an `UPDATE` straight to `ledger.entries` with constraints set immediate; a one-unit drift in `ledger.balances`; the scheduled command run exactly as stored in `cron.job`; then `get_health()` | Books clean before and after the balanced post. Unbalanced post refused, catchably: `P0001 ERR_LEDGER_UNBALANCED`. The write around `ledger.post` refused by the deferred trigger with the same error. The drift found (`reconcile()`: one account, `drift_minor` 1) and recorded as `fail`, `drifted_accounts: 1`. **Finding: `get_health()` returned `ok` and had no `ledger_reconcile` key.** `private.health_snapshot()` read `audit_chain` and the backup keys by name and nothing else, so five recorded checks (`ledger_reconcile`, `partitions`, `notifications`, `outbox_stuck`, `analytics_export`) had never reached `/health` or the uptime alert. Fixed in `…20261026140000`; `63_health_recorded_checks_test` replays this rehearsal |
+
+
+## Payment exceptions (ADR-0034)
+
+`public.payment_exceptions` is the queue of captures the database would not apply:
+`late_capture` (paid after the attempt expired or failed — refund it), `amount_mismatch`,
+`currency_mismatch` and `unknown_reference`. Finance reads it in the admin console and closes each
+row with `resolve_payment_exception` and a note saying what was done. An open exception older than a
+day is a reconciliation finding in its own right. `admin_finance_summary` gives collected, fees,
+commission, provider share, refunds, payouts and money held per country and currency.

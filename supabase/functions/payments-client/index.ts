@@ -1,6 +1,7 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
 import { createAdminClient } from "@supabase/server/core";
+import { BROWSER_CORS_HEADERS } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
@@ -88,10 +89,23 @@ const handler = createPaymentsClientHandler({
   log,
 });
 
+const authed = withSupabase({ auth: "user" }, (req, ctx) => handler(req, ctx.userClaims!.id));
+
+function withCors(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(BROWSER_CORS_HEADERS)) headers.set(k, v);
+  return new Response(response.body, { status: response.status, headers });
+}
+
+// The website pays too. The preflight carries no Authorization header, so it is answered before
+// the session check rather than refused by it.
 export default {
   fetch: instrument(
     "payments-client",
-    withSupabase({ auth: "user" }, (req, ctx) => handler(req, ctx.userClaims!.id)),
+    async (req: Request) => {
+      if (req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }));
+      return withCors(await authed(req));
+    },
     { reporter: sentryReporterFromEnv() },
   ),
 };

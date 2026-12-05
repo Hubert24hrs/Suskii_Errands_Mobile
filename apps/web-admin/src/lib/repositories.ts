@@ -26,7 +26,10 @@ import {
   sosRepository as mockSosRepository,
   supportRepository as mockSupportRepository,
   verificationRepository as mockVerificationRepository,
+  db as mockDb,
+  mockBehavior,
 } from '@/mocks/repositories';
+import { MockFinanceRepository } from '@/mocks/repos/finance';
 
 import { SupabaseAdminUsersRepository } from './supabase/adminUsersRepository';
 import { SupabaseAiUsageRepository, SupabaseServicesRepository } from './supabase/catalogueRepository';
@@ -37,6 +40,7 @@ import {
   SupabaseConfigRepository,
 } from './supabase/configRepository';
 import { SupabaseDirectoryRepository } from './supabase/directoryRepository';
+import { SupabaseFinanceRepository } from './supabase/financeRepository';
 import { SupabaseGateway } from './supabase/gateway';
 import { SupabasePromoRepository, SupabaseReferralRepository } from './supabase/growthRepository';
 import { SupabaseJobsRepository } from './supabase/jobsRepository';
@@ -68,6 +72,12 @@ export type {
   VerificationFilter,
 } from '@/mocks/repositories';
 export type { TotpEnrolment } from './supabase/sessionRepository';
+export type {
+  FinanceFilter,
+  FinanceSummaryRow,
+  PaymentException,
+  PaymentExceptionKind,
+} from '@/mocks/repos/finance';
 
 /** Null unless the build has Supabase config. */
 export const supabaseGateway = SupabaseGateway.fromEnv();
@@ -111,3 +121,7 @@ export const adminUsersRepository = gw
 // The service catalogue and Ask Suskii usage (2026-11-03).
 export const servicesRepository = gw ? new SupabaseServicesRepository(gw) : mockServicesRepository;
 export const aiUsageRepository = gw ? new SupabaseAiUsageRepository(gw) : mockAiUsageRepository;
+// Finance summary and payment exceptions (Flutterwave, 2026-12-05).
+export const financeRepository = gw
+  ? new SupabaseFinanceRepository(gw)
+  : new MockFinanceRepository(mockDb, mockBehavior);

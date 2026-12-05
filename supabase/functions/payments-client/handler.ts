@@ -1,3 +1,4 @@
+import { errorResponse, json } from "../_shared/http.ts";
 import type { PaymentProvider, PayoutInstitution } from "../_shared/payments/provider.ts";
 import { type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
 
@@ -53,14 +54,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VERIFY_EVERY_MS = 10_000;
 const TIMEOUT_MS = 10_000;
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-  });
+function ok(body: unknown): Response {
+  return json(body, 200, { "cache-control": "no-store" });
 }
 
-const refuse = (status: number, code: string) => json(status, { error: code });
+const refuse = (status: number, code: string) => errorResponse(status, code);
 
 export function createPaymentsClientHandler(deps: ClientDeps) {
   return async function handle(req: Request, userId: string): Promise<Response> {
@@ -76,7 +74,7 @@ export function createPaymentsClientHandler(deps: ClientDeps) {
     if (action === "institutions") {
       const country = typeof body.country_code === "string" ? body.country_code.toUpperCase() : "";
       if (!/^[A-Z]{2}$/.test(country)) return refuse(400, "ERR_INVALID_ARGUMENT");
-      return json(200, { institutions: await institutions(deps, country) });
+      return ok({ institutions: await institutions(deps, country) });
     }
 
     if (action !== "checkout" && action !== "verify") return refuse(400, "ERR_INVALID_ARGUMENT");
@@ -112,7 +110,7 @@ async function institutions(deps: ClientDeps, country: string): Promise<PayoutIn
 async function checkout(deps: ClientDeps, payment: PaymentRow, userId: string): Promise<Response> {
   if (payment.status !== "pending") return refuse(409, "ERR_ILLEGAL_TRANSITION");
   if (payment.expires_at && Date.parse(payment.expires_at) <= deps.now()) return refuse(409, "ERR_PAYMENT_TTL_EXPIRED");
-  if (payment.checkout_url) return json(200, { checkout_url: payment.checkout_url, status: payment.status });
+  if (payment.checkout_url) return ok({ checkout_url: payment.checkout_url, status: payment.status });
 
   const route = routeFor(payment.country_code, await deps.routes());
   if (!route) return refuse(409, "ERR_COUNTRY_NOT_SUPPORTED");
@@ -143,17 +141,17 @@ async function checkout(deps: ClientDeps, payment: PaymentRow, userId: string): 
     return refuse(502, "ERR_PAYMENT_FAILED");
   }
   await deps.recordCheckout(payment.id, provider.name, result.gatewayReference, result.checkoutUrl);
-  return json(200, { checkout_url: result.checkoutUrl, status: payment.status });
+  return ok({ checkout_url: result.checkoutUrl, status: payment.status });
 }
 
 async function verify(deps: ClientDeps, payment: PaymentRow): Promise<Response> {
   if (payment.status !== "pending" || !payment.gateway || !payment.gateway_reference) {
-    return json(200, { status: payment.status });
+    return ok({ status: payment.status });
   }
   const last = payment.last_reconciled_at ? Date.parse(payment.last_reconciled_at) : 0;
-  if (deps.now() - last < VERIFY_EVERY_MS) return json(200, { status: payment.status });
+  if (deps.now() - last < VERIFY_EVERY_MS) return ok({ status: payment.status });
   const provider = deps.providers.get(payment.gateway);
-  if (!provider) return json(200, { status: payment.status });
+  if (!provider) return ok({ status: payment.status });
 
   await deps.markReconciled(payment.id);
   const checked = await provider.verifyCharge(payment.gateway_reference, AbortSignal.timeout(TIMEOUT_MS));
@@ -167,12 +165,12 @@ async function verify(deps: ClientDeps, payment: PaymentRow): Promise<Response> 
       checked.chargeId,
     );
     // An exception (a short or wrong-currency payment) is finance's to resolve, not the payer's.
-    if (result === "held" || result === "already_held") return json(200, { status: "held" });
-    return json(200, { status: payment.status, under_review: true });
+    if (result === "held" || result === "already_held") return ok({ status: "held" });
+    return ok({ status: payment.status, under_review: true });
   }
   if (checked.ok && checked.failed) {
     await deps.failPayment(payment.gateway, payment.gateway_reference, "gateway_declined");
-    return json(200, { status: "failed" });
+    return ok({ status: "failed" });
   }
-  return json(200, { status: payment.status });
+  return ok({ status: payment.status });
 }

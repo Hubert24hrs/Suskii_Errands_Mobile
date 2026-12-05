@@ -108,9 +108,11 @@ SELECT ok(private.record_gateway_checkout((SELECT id FROM pm WHERE name = 'p'),
 SELECT ok(private.ingest_webhook('flutterwave', 'evt-0001', true,
             '{"event": "charge.completed"}'::jsonb) IS NOT NULL,
   'a webhook is stored raw, before anything acts on it');
+SELECT public.gateway_mark_webhook_processed(
+  (SELECT id FROM public.webhook_events WHERE gateway_event_id = 'evt-0001'));
 SELECT is(private.ingest_webhook('flutterwave', 'evt-0001', true,
             '{"event": "charge.completed"}'::jsonb), NULL,
-  'and the gateway''s retry of the same event id is recognised, not processed twice');
+  'and once processed, the gateway''s retry of the same event id is recognised, not processed twice');
 SELECT ok(private.ingest_webhook('flutterwave', 'evt-forged', false,
             '{"event": "charge.completed"}'::jsonb) IS NOT NULL,
   'a forged signature is stored rather than discarded: it is evidence somebody tried');

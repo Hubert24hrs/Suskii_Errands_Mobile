@@ -121,3 +121,30 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
 - Any reversal that reached a provider's balance gets a written explanation to that provider.
 - If approvals were the bottleneck, the fix is staffing or thresholds, not removing the second pair
   of eyes.
+
+
+## Flutterwave (ADR-0034, 2026-12-05)
+
+- **Who pays the fee.** The transfer fee is charged on top of the amount sent and posted to
+  `gateway_fees`; the provider receives the whole payout. OD-10's provider-borne fee is superseded.
+- **Where account numbers live.** Sealed with the `payout_account` data key (ADR-0018, RB-16). The
+  worker opens one through `gateway_payout_target` / `gateway_payout_account_target`, which write a
+  `payout_account.opened` row to `audit.log` every time. Nobody else opens one; if you think you need
+  to, you want the transfer lookup instead.
+- **Finding a transfer.** `payouts.gateway_reference` is our reference (in test mode with
+  Flutterwave's `_PMCKDU_1` suffix, which makes a test transfer resolve in about a minute);
+  `payouts.gateway_transfer_id` is Flutterwave's id, which `GET /v3/transfers/:id` takes. The worker
+  asks about every `submitted`/`pending` payout every five minutes (`gateway_reconcile_candidates`),
+  so a lost `transfer.completed` webhook delays an answer by minutes, not forever.
+- **Rwanda.** MTN MoMo is `account_bank = MTN`, Airtel Money is `MPS` (country config
+  `server.mobile_money_operators`), and `account_number` is `2507xxxxxxxx`. **VERIFY-IN-RESEARCH:**
+  the documentation lists `MPS` for Rwanda without naming the network. The first test-mode transfer
+  to an Airtel number settles it; if it is wrong, change the country config, not code. Rwanda has no
+  name enquiry, so accounts are `name_check = not_available` and the app asks the provider to check
+  the number; a wrong number is the likeliest cause of a Rwandan payout failure.
+- **IP allowlist before live payouts.** Flutterwave tells merchants to whitelist the IPs that call
+  the Transfer API. Supabase Edge Functions have no fixed outbound IP, so **live transfers probably
+  need a fixed-IP relay** (a small Cloud Run service behind Cloud NAT with a reserved address).
+  Test mode works without one. Settle this before switching `FLW_ALLOW_LIVE`.
+- **Pausing payouts** without stopping withdrawals: `remote_config.auto_payout_settled_jobs` = `false`
+  stops the settled-job sweep; settled jobs wait and pay out when it is turned back on.

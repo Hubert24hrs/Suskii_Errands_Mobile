@@ -23,6 +23,7 @@ const NAV: ReadonlyArray<{
   { href: '/sos', label: dict.nav.sos, group: dict.nav.groups.operations, action: 'sos.read' },
   { href: '/services', label: dict.nav.services, group: dict.nav.groups.operations, action: 'services.read' },
   { href: '/payments', label: dict.nav.payments, group: dict.nav.groups.money, action: 'payments.read' },
+  { href: '/finance', label: dict.nav.finance, group: dict.nav.groups.money, action: 'payments.read' },
   { href: '/referrals', label: dict.nav.referrals, group: dict.nav.groups.money, action: 'referrals.read' },
   { href: '/promos', label: dict.nav.promos, group: dict.nav.groups.money, action: 'promos.read' },
   { href: '/disputes', label: dict.nav.disputes, group: dict.nav.groups.trustSafety, action: 'disputes.read' },

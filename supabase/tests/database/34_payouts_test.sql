@@ -144,8 +144,8 @@ SELECT is((SELECT -b.balance_minor FROM ledger.balances b
   'the provider is owed nothing more');
 SELECT is((SELECT b.balance_minor FROM ledger.balances b
            JOIN ledger.accounts a ON a.id = b.account_id
-           WHERE a.account_type = 'gateway_available'), 1250::bigint,
-  'and the platform is left holding exactly its 12.50 — the provider bore the 0.50 fee (OD-10)');
+           WHERE a.account_type = 'gateway_available'), 1200::bigint,
+  'and the platform is left holding its 12.50 less the 0.50 transfer fee it carries (ADR-0034)');
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM po WHERE name = 'r')),
   'settled'::public.job_status, 'the job is settled');
 SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');

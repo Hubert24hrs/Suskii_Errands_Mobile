@@ -104,7 +104,7 @@ Deno.test("checkout: an existing link is returned, never replaced", async () => 
 Deno.test("checkout: somebody else's payment does not exist", async () => {
   const { handle, calls } = setup(pending);
   const r = await call(handle, { action: "checkout", payment_id: PAYMENT_ID }, "intruder");
-  assertEquals([r.status, r.body.error], [404, "ERR_PAYMENT_NOT_FOUND"]);
+  assertEquals([r.status, r.body.error.code], [404, "ERR_PAYMENT_NOT_FOUND"]);
   assertEquals(calls, []);
 });
 
@@ -117,7 +117,7 @@ Deno.test("checkout: only a pending, unexpired payment", async () => {
     action: "checkout",
     payment_id: PAYMENT_ID,
   });
-  assertEquals([expired.status, expired.body.error], [409, "ERR_PAYMENT_TTL_EXPIRED"]);
+  assertEquals([expired.status, expired.body.error.code], [409, "ERR_PAYMENT_TTL_EXPIRED"]);
 });
 
 Deno.test("input is validated before anything is read", async () => {

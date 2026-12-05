@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. Tables a client may read directly through PostgREST, with the column and column-level privileges they hold. RLS decides WHICH ROWS -- see docs/plan/rls-policy-matrix.md; these grants decide WHICH COLUMNS. A column absent from an UPDATE grant is server-owned and cannot be written from a client at all.",
-  "count": 72,
+  "count": 73,
   "tables": [
     {
       "name": "public.account_deletion_requests",
@@ -2464,6 +2464,14 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "gateway_fee_bearer",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {
@@ -3767,6 +3775,119 @@
       "defined_in": "20260918120800_business_and_zones.sql"
     },
     {
+      "name": "public.payment_exceptions",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "type": "integer"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "payment_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "gateway",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "reference",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "kind",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "amount_minor",
+          "type": {
+            "type": "integer"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "currency",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "detail",
+          "type": {
+            "type": "object"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "resolved_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "resolved_by",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "resolution",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        }
+      ],
+      "privileges": {
+        "SELECT": {
+          "authenticated": [
+            "*"
+          ]
+        }
+      },
+      "defined_in": "20261205120000_flutterwave_payments.sql"
+    },
+    {
       "name": "public.payments",
       "columns": [
         {
@@ -3952,6 +4073,23 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "gateway_charge_id",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "last_reconciled_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {
@@ -4083,17 +4221,54 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "account_masked",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "institution_name",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "archived_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "name_check",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {
         "SELECT": {
           "authenticated": [
+            "account_masked",
+            "archived_at",
             "country_code",
             "created_at",
             "holder_name",
             "id",
             "institution_code",
+            "institution_name",
             "is_default",
+            "name_check",
             "rail",
             "user_id",
             "verified_at"
@@ -4234,6 +4409,23 @@
         },
         {
           "name": "settled_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "gateway_transfer_id",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "last_reconciled_at",
           "type": {
             "type": "string",
             "format": "date-time"

@@ -805,7 +805,11 @@ BEGIN
 
   IF p_make_default OR NOT EXISTS (SELECT 1 FROM public.payout_accounts pa
                                    WHERE pa.user_id = v_uid AND pa.is_default) THEN
-    UPDATE public.payout_accounts pa SET is_default = (pa.id = v_id) WHERE pa.user_id = v_uid;
+    -- Two statements: the one-default index is checked row by row, so flipping both in one
+    -- UPDATE can meet the new default before the old one is cleared.
+    UPDATE public.payout_accounts pa SET is_default = false
+    WHERE pa.user_id = v_uid AND pa.is_default AND pa.id <> v_id;
+    UPDATE public.payout_accounts pa SET is_default = true WHERE pa.id = v_id;
   END IF;
 
   IF v_shared > 0 THEN
@@ -869,8 +873,9 @@ BEGIN
                    AND pa.archived_at IS NULL) THEN
     RAISE EXCEPTION 'ERR_PAYOUT_ACCOUNT_NOT_FOUND' USING ERRCODE = 'P0001';
   END IF;
-  UPDATE public.payout_accounts pa SET is_default = (pa.id = p_payout_account_id)
-  WHERE pa.user_id = v_uid;
+  UPDATE public.payout_accounts pa SET is_default = false
+  WHERE pa.user_id = v_uid AND pa.is_default AND pa.id <> p_payout_account_id;
+  UPDATE public.payout_accounts pa SET is_default = true WHERE pa.id = p_payout_account_id;
   RETURN true;
 END $$;
 
@@ -1097,8 +1102,8 @@ BEGIN
     SELECT r.country_code AS cc, p.currency AS cur, sum(p.job_amount_minor)::bigint AS amt
     FROM public.payments p JOIN public.requests r ON r.id = p.request_id
     WHERE p.status = 'held' AND p.kind = 'job'
-      AND r.status IN ('paid_held', 'assigned', 'en_route', 'in_progress', 'completed',
-                       'confirmed', 'disputed')
+      AND r.status IN ('paid_held', 'assigned', 'en_route', 'arrived', 'in_progress',
+                       'completed_by_provider', 'confirmed', 'disputed')
       AND (v_scope IS NULL OR r.country_code = ANY (v_scope))
     GROUP BY 1, 2),
   keys AS (
