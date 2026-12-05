@@ -51,6 +51,11 @@ abstract final class ErrorCodes {
   static const String insufficientBalance = 'ERR_INSUFFICIENT_BALANCE';
   static const String withdrawalBelowMinimum = 'ERR_WITHDRAWAL_BELOW_MINIMUM';
   static const String payoutAccountNotFound = 'ERR_PAYOUT_ACCOUNT_NOT_FOUND';
+  static const String paymentNotFound = 'ERR_PAYMENT_NOT_FOUND';
+
+  /// Generic server throttle (`add_payout_account`: five live accounts,
+  /// three new ones a day).
+  static const String rateLimited = 'ERR_RATE_LIMITED';
 
   // Verification
   static const String otpInvalid = 'ERR_OTP_INVALID';

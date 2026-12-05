@@ -64,6 +64,7 @@ import '../features/provider/provider_kyc_page.dart';
 import '../features/provider/provider_onboarding_page.dart';
 import '../features/provider/provider_shell.dart';
 import '../features/provider/provider_tools_page.dart';
+import '../features/shared/payout_accounts_page.dart';
 import '../features/splash/splash_page.dart';
 import '../features/startup/route_not_found_page.dart';
 import '../features/startup/startup_error_page.dart';
@@ -186,6 +187,11 @@ abstract final class AppRoutes {
   static const String providerJobs = '/provider/jobs';
   static const String providerEarnings = '/provider/earnings';
   static const String providerProfile = '/provider/profile';
+
+  /// Either mode: providers are paid earnings, and anybody can withdraw
+  /// referral money. Also the server's notification link for the account
+  /// checks, so a push lands here as is.
+  static const String payoutAccounts = '/earnings/payout-accounts';
 
   static const String providerTools = '/provider/tools';
   static const String providerOrg = '/provider/org';
@@ -647,6 +653,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.customerSettings,
         builder: (context, state) => const SettingsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.payoutAccounts,
+        builder: (context, state) =>
+            const SecureScreen(child: PayoutAccountsPage()),
       ),
       // M6 routes — provider tools + business console.
       GoRoute(

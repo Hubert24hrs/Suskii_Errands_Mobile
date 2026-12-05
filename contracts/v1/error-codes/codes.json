@@ -406,14 +406,14 @@
     },
     {
       "code": "ERR_PAYMENT_TTL_EXPIRED",
-      "status": "planned",
+      "status": "implemented",
       "category": "money",
       "surface": "client",
       "sqlstate": "P0001",
-      "http_status": 400,
+      "http_status": 409,
       "retryable": false,
-      "description": "The payment window closed.",
-      "client_action": "Reload the job: it returned to negotiating or expired."
+      "description": "The payment window closed. Raised by the payments-client Edge Function when a checkout is asked for after the attempt's expiry (ADR-0034).",
+      "client_action": "Reload the job: it returned to agreed and a new attempt can be started."
     },
     {
       "code": "ERR_PERMISSION_DENIED",

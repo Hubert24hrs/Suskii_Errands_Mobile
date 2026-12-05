@@ -8,6 +8,12 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(42);
 
+-- The worked examples below are money-flows 1a–1d at the Phase 5 terms (12.5%, the provider bears
+-- the collection fee). ADR-0034 moved production to 10% with the platform bearing it; these files
+-- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.
+UPDATE public.remote_config SET value = '1250' WHERE key = 'commission_rate_bps' AND country_code IS NULL;
+UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
+
 INSERT INTO auth.users (id, phone) VALUES
   ('d1111111-1111-4111-8111-777777777777', '2348000000221'),   -- customer
   ('d2222222-2222-4222-8222-777777777777', '2348000000222'),   -- provider
@@ -102,9 +108,11 @@ SELECT ok(private.record_gateway_checkout((SELECT id FROM pm WHERE name = 'p'),
 SELECT ok(private.ingest_webhook('flutterwave', 'evt-0001', true,
             '{"event": "charge.completed"}'::jsonb) IS NOT NULL,
   'a webhook is stored raw, before anything acts on it');
+SELECT public.gateway_mark_webhook_processed(
+  (SELECT id FROM public.webhook_events WHERE gateway_event_id = 'evt-0001'));
 SELECT is(private.ingest_webhook('flutterwave', 'evt-0001', true,
             '{"event": "charge.completed"}'::jsonb), NULL,
-  'and the gateway''s retry of the same event id is recognised, not processed twice');
+  'and once processed, the gateway''s retry of the same event id is recognised, not processed twice');
 SELECT ok(private.ingest_webhook('flutterwave', 'evt-forged', false,
             '{"event": "charge.completed"}'::jsonb) IS NOT NULL,
   'a forged signature is stored rather than discarded: it is evidence somebody tried');

@@ -1,0 +1,357 @@
+// Flutterwave v3, as documented on developer.flutterwave.com and in its OpenAPI specification
+// (`/api/v3/openapi.json`), read 2026-12-05. Every endpoint, field and status value below is in
+// `docs/research/flutterwave-api.md` with its source; nothing here is from memory.
+//
+// The rules the seam already imposes still hold: the adapter computes no money, decides nothing,
+// and never trusts what a webhook says without asking the API again. It returns stable, non-
+// personal reason codes — Flutterwave's `message` text can carry a customer's name or account
+// number, so it is never logged or passed on.
+
+import { fromMajor, toMajor } from "./money.ts";
+import {
+  type AccountResolveRequest,
+  type AccountResolveResult,
+  type ChargeVerification,
+  type CheckoutRequest,
+  type CheckoutResult,
+  type PaymentProvider,
+  type PayoutInstitution,
+  type RefundRequest,
+  type RefundResult,
+  timingSafeEqual,
+  type TransferRequest,
+  type TransferResult,
+  type TransferVerification,
+  type WebhookVerification,
+} from "./provider.ts";
+
+export interface FlutterwaveConfig {
+  /** `FLWSECK_TEST-…` or `FLWSECK-…`. Server-side only; never logged. */
+  secretKey: string;
+  /** The "secret hash" set on the dashboard, echoed in every webhook's `verif-hash` header. */
+  secretHash: string;
+  /** Where checkout returns the customer when the caller does not say. */
+  defaultRedirectUrl: string;
+  logoUrl?: string;
+  baseUrl?: string;
+  /** Injected by tests. */
+  fetch?: typeof fetch;
+}
+
+const DEFAULT_BASE = "https://api.flutterwave.com/v3";
+
+interface FlwEnvelope<T> {
+  status?: string;
+  message?: string;
+  data?: T;
+}
+
+type Outcome<T> = { ok: true; data: T } | { ok: false; reason: string };
+
+export class FlutterwavePaymentProvider implements PaymentProvider {
+  readonly name = "flutterwave";
+  private readonly base: string;
+  private readonly http: typeof fetch;
+  /**
+   * Test mode decides one thing: a transfer reference gets Flutterwave's `_PMCKDU_1` suffix, so a
+   * test transfer resolves in a minute (docs `/docs/testing`). Derived from the key, so a live key
+   * can never send a mock reference.
+   */
+  readonly testMode: boolean;
+
+  constructor(private readonly config: FlutterwaveConfig) {
+    if (!config.secretKey) throw new Error("FLW_SECRET_KEY is not set");
+    this.base = (config.baseUrl ?? DEFAULT_BASE).replace(/\/$/, "");
+    this.http = config.fetch ?? fetch;
+    this.testMode = config.secretKey.startsWith("FLWSECK_TEST");
+  }
+
+  private async call<T>(
+    method: "GET" | "POST",
+    path: string,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<Outcome<T>> {
+    let response: Response;
+    try {
+      response = await this.http(`${this.base}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${this.config.secretKey}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof DOMException && error.name === "TimeoutError"
+          ? "gateway_timeout"
+          : "gateway_unreachable",
+      };
+    }
+    let envelope: FlwEnvelope<T>;
+    try {
+      envelope = await response.json() as FlwEnvelope<T>;
+    } catch {
+      return { ok: false, reason: `gateway_http_${response.status}` };
+    }
+    if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
+      return { ok: false, reason: `gateway_http_${response.status}` };
+    }
+    return { ok: true, data: envelope.data };
+  }
+
+  async createCheckout(request: CheckoutRequest, signal: AbortSignal): Promise<CheckoutResult> {
+    let amount: number;
+    try {
+      amount = toMajor(request.amountMinor, request.currency);
+    } catch {
+      return { ok: false, reason: "unsupported_currency" };
+    }
+    const body: Record<string, unknown> = {
+      tx_ref: request.reference,
+      amount,
+      currency: request.currency,
+      redirect_url: request.redirectUrl ?? this.config.defaultRedirectUrl,
+      customer: {
+        email: request.customerEmail ?? `${request.customerRef}@customers.suskiierrand.com`,
+        ...(request.customerName ? { name: request.customerName } : {}),
+      },
+      customizations: {
+        title: "Suskii Errands",
+        description: request.description ?? "Errand payment",
+        ...(this.config.logoUrl ? { logo: this.config.logoUrl } : {}),
+      },
+      meta: { payment_id: request.paymentId },
+    };
+    if (request.sessionMinutes) body.session_duration = Math.min(Math.max(request.sessionMinutes, 5), 1440);
+    if (request.paymentOptions) body.payment_options = request.paymentOptions;
+
+    const result = await this.call<{ link?: string }>("POST", "/payments", body, signal);
+    if (!result.ok) return { ok: false, reason: result.reason };
+    if (typeof result.data.link !== "string" || !result.data.link.startsWith("https://")) {
+      return { ok: false, reason: "gateway_no_link" };
+    }
+    // Our `tx_ref` is the reference we look the charge up by; Flutterwave's own id only exists
+    // once somebody pays.
+    return { ok: true, gatewayReference: request.reference, checkoutUrl: result.data.link };
+  }
+
+  async verifyCharge(gatewayReference: string, signal: AbortSignal): Promise<ChargeVerification> {
+    const result = await this.call<FlwCharge>(
+      "GET",
+      `/transactions/verify_by_reference?tx_ref=${encodeURIComponent(gatewayReference)}`,
+      undefined,
+      signal,
+    );
+    if (!result.ok) return { ok: false, settled: false, reason: result.reason };
+    return chargeVerification(result.data, gatewayReference);
+  }
+
+  verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookVerification> {
+    // v3: the dashboard's secret hash, verbatim, in `verif-hash` (docs `/docs/webhooks`). Without
+    // a configured hash every webhook is unverifiable, so it is refused rather than accepted.
+    const provided = headers.get("verif-hash") ?? "";
+    if (!this.config.secretHash || !timingSafeEqual(provided, this.config.secretHash)) {
+      return Promise.resolve({ valid: false, reason: "signature_mismatch" });
+    }
+    let parsed: { event?: unknown; data?: Record<string, unknown> };
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return Promise.resolve({ valid: false, reason: "body_not_json" });
+    }
+    const event = typeof parsed.event === "string" ? parsed.event : "";
+    const data = parsed.data ?? {};
+    const id = data.id === undefined || data.id === null ? "" : String(data.id);
+    const status = typeof data.status === "string" ? data.status.toLowerCase() : "";
+    const currency = typeof data.currency === "string" ? data.currency.toUpperCase() : undefined;
+    // v3 webhooks carry no delivery id. The event, the object's id and its status together name
+    // one state change: a retry repeats all three, and a later change of status is a new event.
+    const eventId = event && id ? `${event}:${id}:${status}` : undefined;
+
+    const money = (value: unknown) => currency ? safeFromMajor(value, currency) : undefined;
+
+    if (event === "charge.completed") {
+      return Promise.resolve({
+        valid: true,
+        eventId,
+        kind: status === "successful" ? "charge.succeeded" : status === "failed" ? "charge.failed" : "other",
+        gatewayReference: typeof data.tx_ref === "string" ? data.tx_ref : undefined,
+        externalId: id || undefined,
+        amountMinor: money(data.amount),
+        currency,
+        feeMinor: money(data.app_fee),
+      });
+    }
+    if (event === "transfer.completed") {
+      return Promise.resolve({
+        valid: true,
+        eventId,
+        kind: status === "successful" ? "transfer.succeeded" : status === "failed" ? "transfer.failed" : "other",
+        gatewayReference: typeof data.reference === "string" ? data.reference : undefined,
+        externalId: id || undefined,
+        amountMinor: money(data.amount),
+        currency,
+        feeMinor: money(data.fee),
+        reason: status === "failed" ? "transfer_failed" : undefined,
+      });
+    }
+    return Promise.resolve({ valid: true, eventId, kind: "other" });
+  }
+
+  async createTransfer(request: TransferRequest, signal: AbortSignal): Promise<TransferResult> {
+    let amount: number;
+    try {
+      amount = toMajor(request.amountMinor, request.currency);
+    } catch {
+      return { ok: false, reason: "unsupported_currency" };
+    }
+    const reference = this.testMode ? `${request.reference}_PMCKDU_1` : request.reference;
+    const body: Record<string, unknown> = {
+      account_bank: request.institutionCode,
+      account_number: request.accountNumber,
+      amount,
+      currency: request.currency,
+      debit_currency: request.currency,
+      narration: "Suskii Errands payout",
+      reference,
+    };
+    // Required for mobile money so Flutterwave can identify the beneficiary (docs
+    // `/docs/payout-outflow/mobile-money-transfer`); harmless for a bank account.
+    if (request.holderName) body.beneficiary_name = request.holderName;
+
+    const result = await this.call<{ id?: number | string; status?: string; fee?: number }>(
+      "POST",
+      "/transfers",
+      body,
+      signal,
+    );
+    if (!result.ok) return { ok: false, reason: result.reason };
+    const status = String(result.data.status ?? "").toUpperCase();
+    if (status === "FAILED") return { ok: false, reason: "transfer_refused" };
+    return {
+      ok: true,
+      gatewayReference: reference,
+      transferId: result.data.id === undefined ? undefined : String(result.data.id),
+      // NEW and PENDING both mean "asked, not done": the final answer is `transfer.completed` or
+      // a later status lookup.
+      status: status === "SUCCESSFUL" ? "succeeded" : "pending",
+      feeMinor: safeFromMajor(result.data.fee, request.currency),
+    };
+  }
+
+  async verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification> {
+    const result = await this.call<{ status?: string; fee?: number; currency?: string }>(
+      "GET",
+      `/transfers/${encodeURIComponent(transferId)}`,
+      undefined,
+      signal,
+    );
+    if (!result.ok) return { ok: false, reason: result.reason };
+    const status = String(result.data.status ?? "").toUpperCase();
+    const currency = typeof result.data.currency === "string" ? result.data.currency : undefined;
+    return {
+      ok: true,
+      status: status === "SUCCESSFUL" ? "succeeded" : status === "FAILED" ? "failed" : "pending",
+      feeMinor: currency ? safeFromMajor(result.data.fee, currency) : undefined,
+    };
+  }
+
+  async resolveAccount(request: AccountResolveRequest, signal: AbortSignal): Promise<AccountResolveResult> {
+    // The documented name enquiry is for bank accounts, and every example is Nigerian. Elsewhere
+    // there is nothing to ask, which is an answer of its own rather than a failure.
+    if (request.rail !== "bank" || request.countryCode !== "NG") {
+      return { ok: true, nameCheck: "not_available" };
+    }
+    const result = await this.call<{ account_name?: string }>(
+      "POST",
+      "/accounts/resolve",
+      { account_number: request.accountNumber, account_bank: request.institutionCode },
+      signal,
+    );
+    if (!result.ok) {
+      // An unreachable gateway is not a wrong account: the caller retries those.
+      if (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable") {
+        return { ok: false, reason: result.reason };
+      }
+      return { ok: false, nameCheck: "failed", reason: "account_not_found" };
+    }
+    const name = typeof result.data.account_name === "string" ? result.data.account_name.trim() : "";
+    if (name === "") return { ok: false, nameCheck: "failed", reason: "account_not_found" };
+    return { ok: true, holderName: name, nameCheck: "matched" };
+  }
+
+  async createRefund(request: RefundRequest, signal: AbortSignal): Promise<RefundResult> {
+    if (!request.gatewayChargeId) return { ok: false, reason: "charge_id_unknown" };
+    let amount: number;
+    try {
+      amount = toMajor(request.amountMinor, request.currency);
+    } catch {
+      return { ok: false, reason: "unsupported_currency" };
+    }
+    const result = await this.call<{ id?: number | string; status?: string }>(
+      "POST",
+      `/transactions/${encodeURIComponent(request.gatewayChargeId)}/refund`,
+      { amount },
+      signal,
+    );
+    if (!result.ok) return { ok: false, reason: result.reason };
+    const status = String(result.data.status ?? "").toLowerCase();
+    if (status === "failed") return { ok: false, reason: "refund_refused" };
+    // `completed`, or a `pending-*` disbursement (the list endpoint shows `pending-momo`): either
+    // way Flutterwave has taken the refund from our balance, which is what the books record.
+    return { ok: true, gatewayReference: result.data.id === undefined ? undefined : String(result.data.id) };
+  }
+
+  async listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]> {
+    const result = await this.call<Array<{ code?: string; name?: string }>>(
+      "GET",
+      `/banks/${encodeURIComponent(countryCode.toUpperCase())}`,
+      undefined,
+      signal,
+    );
+    if (!result.ok || !Array.isArray(result.data)) return [];
+    return result.data
+      .filter((b) => typeof b.code === "string" && typeof b.name === "string")
+      .map((b) => ({ code: b.code!, name: b.name!.trim(), rail: "bank" as const }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+}
+
+interface FlwCharge {
+  id?: number | string;
+  tx_ref?: string;
+  status?: string;
+  amount?: number;
+  currency?: string;
+  app_fee?: number;
+}
+
+function safeFromMajor(value: unknown, currency: string): number | undefined {
+  try {
+    return fromMajor(value, currency);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The documented checks: our reference, `successful`, and the amount and currency reported. */
+export function chargeVerification(data: FlwCharge, expectedReference: string): ChargeVerification {
+  if (data.tx_ref !== expectedReference) return { ok: false, settled: false, reason: "reference_mismatch" };
+  const currency = typeof data.currency === "string" ? data.currency.toUpperCase() : undefined;
+  const status = String(data.status ?? "").toLowerCase();
+  const amountMinor = currency ? safeFromMajor(data.amount, currency) : undefined;
+  return {
+    ok: true,
+    settled: status === "successful" && amountMinor !== undefined,
+    failed: status === "failed" || status === "cancelled",
+    amountMinor,
+    currency,
+    feeMinor: currency ? safeFromMajor(data.app_fee, currency) : undefined,
+    chargeId: data.id === undefined ? undefined : String(data.id),
+  };
+}

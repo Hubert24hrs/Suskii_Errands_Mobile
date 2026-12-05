@@ -4,7 +4,7 @@ import { createAdminClient } from "@supabase/server/core";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
-import { ConsolePaymentProvider, type PaymentProvider } from "../_shared/payments/provider.ts";
+import { providersFromEnv } from "../_shared/payments/registry.ts";
 // The money functions live in `private`, which PostgREST cannot reach and must not. The
 // `gateway_*` wrappers in `public` are the seam's only door, granted to `service_role` alone.
 import { createPaymentsWebhookHandler } from "./handler.ts";
@@ -12,19 +12,11 @@ import { createPaymentsWebhookHandler } from "./handler.ts";
 // Called by a payment gateway, not by an app: no JWT and no API key, authenticated by the
 // provider's own signature inside the handler (config.toml sets verify_jwt = false).
 //
-// Only the console provider is registered. Flutterwave and Paystack adapters are not written:
-// their signature schemes and payload shapes are not in the research, and inventing them is what
-// CLAUDE.md forbids. Spike S-12 settles them against a sandbox, which needs merchant accounts
-// (timeline action 4).
-const environment = Deno.env.get("SUSKII_ENV") ?? "development";
+// Flutterwave signs with the dashboard's secret hash in `verif-hash` (FLW_SECRET_HASH); the
+// console provider with its own HMAC. A gateway whose secret is not configured is not registered,
+// so its route answers 404 instead of accepting events nobody can verify.
 const admin = createAdminClient();
-
-const providers = new Map<string, PaymentProvider>([
-  [
-    "console",
-    new ConsolePaymentProvider(environment, Deno.env.get("CONSOLE_WEBHOOK_SECRET") ?? "console-secret"),
-  ],
-]);
+const providers = providersFromEnv((name) => Deno.env.get(name));
 
 const handler = createPaymentsWebhookHandler({
   providers,
@@ -38,13 +30,28 @@ const handler = createPaymentsWebhookHandler({
     if (error) throw new Error(error.message);
     return (data as number | null) ?? null;
   },
-  async confirmPayment(gateway, reference, amountMinor, feeMinor) {
-    const { error } = await admin.rpc("gateway_confirm_payment", {
+  async capturePayment(gateway, reference, amountMinor, currency, feeMinor, chargeId) {
+    const { data, error } = await admin.rpc("gateway_capture_payment", {
       p_gateway: gateway,
       p_gateway_reference: reference,
       p_amount_minor: amountMinor,
+      p_currency: currency,
       p_fee_minor: feeMinor,
+      p_charge_id: chargeId ?? null,
     });
+    if (error) throw new Error(error.message);
+    return String(data);
+  },
+  async failPayment(gateway, reference, reasonKey) {
+    const { error } = await admin.rpc("gateway_fail_payment", {
+      p_gateway: gateway,
+      p_gateway_reference: reference,
+      p_reason_key: reasonKey,
+    });
+    if (error) throw new Error(error.message);
+  },
+  async markProcessed(rowId, note) {
+    const { error } = await admin.rpc("gateway_mark_webhook_processed", { p_id: rowId, p_error: note ?? null });
     if (error) throw new Error(error.message);
   },
   async recordPayoutResult(gateway, reference, status, feeMinor, reasonKey) {
@@ -55,7 +62,8 @@ const handler = createPaymentsWebhookHandler({
       .eq("gateway_reference", reference)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (!data) throw new Error("payout not found for reference");
+    // A transfer we did not make (one sent from the dashboard by hand) is not ours to record.
+    if (!data) return;
     const { error: rpcError } = await admin.rpc("gateway_record_payout_result", {
       p_payout_id: data.id,
       p_status: status,

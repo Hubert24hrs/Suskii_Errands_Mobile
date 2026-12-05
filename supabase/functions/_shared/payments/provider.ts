@@ -1,14 +1,10 @@
 // Payment provider abstraction (spec phase 5, "PaymentProvider abstraction; Flutterwave and
 // Stripe Connect integrations with per-country routing").
 //
-// The abstraction is a separate deliverable from the integrations, and this is the abstraction.
-// **The Flutterwave and Paystack adapters are deliberately not written.** Their endpoint paths,
-// payload shapes, signature header names and auth schemes are not in `docs/research/REPORT.md`
-// §3 — the research captured pricing, fee-bearer settings, payout rails and the webhook *rules*,
-// which is what a design needs, not what an adapter needs. Writing them from memory is exactly
-// what CLAUDE.md forbids, and an adapter that cannot be run against a sandbox is rewritten the
-// first time somebody does run it. Spike **S-12** is the mechanism: it needs merchant accounts
-// (timeline action 4), and it settles the shapes at the same time as it proves the flow.
+// The Flutterwave adapter is `flutterwave.ts` (ADR-0034, 2026-12-05), written from the official
+// v3 documentation and recorded with its sources in `docs/research/flutterwave-api.md`. Paystack is
+// still unwritten: nothing routes to it, and an adapter nobody has run against a sandbox is
+// rewritten the first time somebody does.
 //
 // What is here is everything that is ours rather than theirs: the interface each adapter fills
 // in, the console provider that lets the whole path be exercised, and the rules the adapters must
@@ -27,6 +23,19 @@ export interface CheckoutRequest {
   reference: string;
   /** Opaque to the adapter: a customer identifier that is not a phone number or an email. */
   customerRef: string;
+  /**
+   * Flutterwave's hosted checkout requires an email (it sends the receipt there). The account's
+   * own address when it has one; otherwise a non-deliverable address on our domain.
+   */
+  customerEmail?: string;
+  customerName?: string;
+  /** Where the gateway sends the customer back to. Never trusted: the server verifies. */
+  redirectUrl?: string;
+  /** Kept shorter than our own payment TTL so a checkout cannot outlive the attempt it pays. */
+  sessionMinutes?: number;
+  /** The gateway's own method names, from the country pack (`config.server.payment_options`). */
+  paymentOptions?: string;
+  description?: string;
 }
 
 export interface CheckoutResult {
@@ -57,6 +66,8 @@ export interface TransferRequest {
 export interface TransferResult {
   ok: boolean;
   gatewayReference?: string;
+  /** The gateway's own id for the transfer, which is what a status lookup takes. */
+  transferId?: string;
   /** Transfers start pending and resolve by webhook hours later (REPORT §3.1). */
   status?: "submitted" | "pending" | "succeeded" | "failed";
   feeMinor?: number;
@@ -74,6 +85,11 @@ export interface AccountResolveRequest {
 export interface AccountResolveResult {
   ok: boolean;
   holderName?: string;
+  /**
+   * `not_available` when the gateway has no name enquiry for this country or rail: the account is
+   * not known to be wrong, it is just not checkable, and the caller decides what that means.
+   */
+  nameCheck?: "matched" | "not_available" | "failed";
   reason?: string;
 }
 
@@ -85,6 +101,8 @@ export interface RefundRequest {
   refundId: string;
   /** The charge being reversed, as the gateway knows it. */
   gatewayReference: string;
+  /** The gateway's numeric charge id, where its refund endpoint takes that instead. */
+  gatewayChargeId?: string;
   amountMinor: number;
   currency: string;
   /** Stable, non-personal reason for the gateway's own records. */
@@ -113,7 +131,10 @@ export interface WebhookVerification {
     | "chargeback"
     | "other";
   gatewayReference?: string;
+  /** The gateway's own id for the charge or transfer this event is about. */
+  externalId?: string;
   amountMinor?: number;
+  currency?: string;
   feeMinor?: number;
   reason?: string;
 }
@@ -123,11 +144,30 @@ export interface WebhookVerification {
  * webhook says what happened; this asks the gateway whether it really did.
  */
 export interface ChargeVerification {
+  /** False when the gateway could not be asked or did not know the charge. */
   ok: boolean;
   settled: boolean;
+  /** The gateway says this charge is over and did not succeed. */
+  failed?: boolean;
   amountMinor?: number;
+  currency?: string;
+  feeMinor?: number;
+  chargeId?: string;
+  reason?: string;
+}
+
+export interface TransferVerification {
+  ok: boolean;
+  status?: "pending" | "succeeded" | "failed";
   feeMinor?: number;
   reason?: string;
+}
+
+/** A bank or mobile money operator a provider can be paid through. */
+export interface PayoutInstitution {
+  code: string;
+  name: string;
+  rail: "bank" | "mobile_money";
 }
 
 export interface PaymentProvider {
@@ -142,6 +182,8 @@ export interface PaymentProvider {
   /** Synchronous where the algorithm allows it; the raw body must not be parsed first. */
   verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookVerification>;
   verifyCharge(gatewayReference: string, signal: AbortSignal): Promise<ChargeVerification>;
+  verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification>;
+  listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]>;
 }
 
 /**
@@ -183,6 +225,7 @@ export class ConsolePaymentProvider implements PaymentProvider {
     return Promise.resolve({
       ok: true,
       gatewayReference: `console-payout-${request.payoutId}`,
+      transferId: `console-transfer-${request.payoutId}`,
       status: "pending",
       feeMinor: 0,
     });
@@ -202,9 +245,9 @@ export class ConsolePaymentProvider implements PaymentProvider {
     if (off) return Promise.resolve(off);
     // An account number ending in 0 does not resolve, so the failure path has something to test.
     if (request.accountNumber.endsWith("0")) {
-      return Promise.resolve({ ok: false, reason: "account_not_found" });
+      return Promise.resolve({ ok: false, nameCheck: "failed", reason: "account_not_found" });
     }
-    return Promise.resolve({ ok: true, holderName: "CONSOLE ACCOUNT" });
+    return Promise.resolve({ ok: true, holderName: "CONSOLE ACCOUNT", nameCheck: "matched" });
   }
 
   async verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookVerification> {
@@ -228,6 +271,7 @@ export class ConsolePaymentProvider implements PaymentProvider {
       kind: normaliseKind(parsed.kind),
       gatewayReference: typeof parsed.reference === "string" ? parsed.reference : undefined,
       amountMinor: typeof parsed.amount_minor === "number" ? parsed.amount_minor : undefined,
+      currency: typeof parsed.currency === "string" ? parsed.currency : undefined,
       feeMinor: typeof parsed.fee_minor === "number" ? parsed.fee_minor : undefined,
     };
   }
@@ -236,6 +280,17 @@ export class ConsolePaymentProvider implements PaymentProvider {
     const off = this.disabled();
     if (off) return Promise.resolve({ ok: false, settled: false, reason: off.reason });
     return Promise.resolve({ ok: true, settled: true });
+  }
+
+  verifyTransfer(_transferId: string): Promise<TransferVerification> {
+    const off = this.disabled();
+    if (off) return Promise.resolve({ ok: false, reason: off.reason });
+    return Promise.resolve({ ok: true, status: "succeeded", feeMinor: 0 });
+  }
+
+  listBanks(_countryCode: string): Promise<PayoutInstitution[]> {
+    if (this.disabled()) return Promise.resolve([]);
+    return Promise.resolve([{ code: "CONSOLE", name: "Console Bank", rail: "bank" }]);
   }
 }
 

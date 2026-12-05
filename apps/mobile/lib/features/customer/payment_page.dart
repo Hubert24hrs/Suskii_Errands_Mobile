@@ -41,16 +41,79 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
   final TextEditingController _promoController = TextEditingController();
 
+  /// Coming back from the gateway's page is the moment to ask the server to
+  /// check (`payments-client` verify), rather than waiting for the webhook.
+  late final AppLifecycleListener _lifecycle;
+  bool _verifying = false;
+
+  /// The server took the money but finance is reviewing it (a short or
+  /// wrong-currency capture). Nothing for the customer to redo.
+  bool _underReview = false;
+
   /// The code the server accepted and what it takes off; both null until a
   /// code is applied. The discount is the server's number, never computed here.
   String? _promoCode;
   Money? _discount;
 
   @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_verify()));
+  }
+
+  @override
   void dispose() {
+    _lifecycle.dispose();
     _promoController.dispose();
     super.dispose();
   }
+
+  /// Asks the server to check a pending payment with the gateway. Throttled
+  /// server-side; the payment stream still carries the authoritative status,
+  /// so a failure here is silent and the stream keeps watching.
+  Future<void> _verify() async {
+    final payment = ref.read(paymentForJobProvider(widget.jobId)).value;
+    if (_verifying ||
+        payment == null ||
+        payment.status != PaymentStatus.pending) {
+      return;
+    }
+    _verifying = true;
+    try {
+      final result = await ref
+          .read(paymentRepositoryProvider)
+          .verifyPayment(payment.id);
+      if (mounted && result.underReview != _underReview) {
+        setState(() => _underReview = result.underReview);
+      }
+      if (result.status != payment.status) {
+        ref.invalidate(paymentForJobProvider(widget.jobId));
+      }
+    } on Object {
+      // The stream is the source of truth; nothing to tell the customer.
+    } finally {
+      _verifying = false;
+    }
+  }
+
+  /// The hosted page again: from this attempt if it had one, else asked for
+  /// (after a restart, or when the first answer came back without one).
+  Future<void> _resumeCheckout(Payment payment) => _run(() async {
+    final url =
+        _session?.checkoutUrl ??
+        await ref
+            .read(paymentRepositoryProvider)
+            .getCheckoutUrl(paymentId: payment.id, jobId: widget.jobId);
+    if (url != null) {
+      await _openCheckout(url);
+    } else if (mounted) {
+      showSToast(
+        context,
+        AppLocalizations.of(context).payCheckoutOpenFailed,
+        isError: true,
+      );
+    }
+  });
 
   Future<void> _applyPromo() => _run(() async {
     final code = _promoController.text.trim();
@@ -133,6 +196,15 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       AsyncValue<Payment?> next,
     ) {
       final p = next.value;
+      // A failed attempt is over: trying again is a new payment, so a new
+      // key (the old one would replay the failed attempt).
+      if (p != null &&
+          p.status == PaymentStatus.failed &&
+          previous?.value?.status != PaymentStatus.failed) {
+        _payKey = null;
+        _session = null;
+        _underReview = false;
+      }
       // Once: the payment stream re-emits HELD, and a second timer would pop
       // the request screen underneath as well.
       if (p != null && p.status == PaymentStatus.held && !_leaving) {
@@ -332,22 +404,35 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                 children: <Widget>[
                   Row(
                     children: <Widget>[
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                      if (_underReview)
+                        Icon(
+                          Icons.hourglass_top_outlined,
+                          color: theme.colorScheme.primary,
+                        )
+                      else
+                        const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
                       const SizedBox(width: SSpacing.md),
                       Expanded(
                         child: Text(
-                          l10n.payWaiting,
+                          _underReview
+                              ? l10n.payUnderReviewTitle
+                              : l10n.payWaiting,
                           style: theme.textTheme.titleSmall,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: SSpacing.sm),
-                  Text(l10n.payWaitingHint, style: theme.textTheme.bodySmall),
+                  Text(
+                    _underReview
+                        ? l10n.payUnderReviewBody
+                        : l10n.payWaitingHint,
+                    style: theme.textTheme.bodySmall,
+                  ),
                   if (_session?.ussdCode != null) ...<Widget>[
                     const SizedBox(height: SSpacing.sm),
                     Text(
@@ -362,7 +447,12 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],
-                  if (_session?.checkoutUrl != null) ...<Widget>[
+                  if (!_underReview &&
+                      (_session?.checkoutUrl != null ||
+                          (_session == null &&
+                              (payment.method == PaymentMethod.card ||
+                                  payment.method ==
+                                      PaymentMethod.mobileMoney)))) ...<Widget>[
                     const SizedBox(height: SSpacing.sm),
                     Text(
                       l10n.payCheckoutInstruction,
@@ -373,8 +463,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                       label: l10n.payOpenCheckout,
                       icon: Icons.lock_outline,
                       variant: SButtonVariant.secondary,
-                      onPressed: () =>
-                          unawaited(_openCheckout(_session!.checkoutUrl!)),
+                      loading: _busy,
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_resumeCheckout(payment)),
                     ),
                   ],
                 ],

@@ -5,6 +5,29 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-05 (part 29) — Claude Code — in-app payments through Flutterwave (ADR-0034)
+
+The owner's brief: the customer pays Suskii, the money is held, 10% commission, the provider's 90%
+released after completion; NGN and RWF; Flutterwave **test mode only**. The owner chose that Suskii
+carries Flutterwave's fees, so the provider receives exactly 90%. Rwanda pays out to MTN MoMo, Airtel
+Money and bank accounts (Visa and Mastercard are ways to pay, not to be paid).
+
+**Backend.** Migration `20261205120000_flutterwave_payments` (terms 1000 bps / platform bears fees,
+payout accounts typed in the app and sealed per ADR-0018, `payment_exceptions`, the payments worker's
+cron, `admin_finance_summary`, `resolve_payment_exception`, and fixes P.1–P.9 in
+`docs/audit/AUDIT-2026-12-05-payments.md`). Adapter `_shared/payments/flutterwave.ts`; new Edge
+Function `payments-client` (the first payments endpoint an app calls). pgTAP
+`98_flutterwave_payments_test` (57); Phase 5 test files pin the old 12.5% terms at their top.
+
+**Contract — MAJOR, breaking for any caller of `add_payout_account`.** The old signature took
+ciphertext and a blind index, which no app can produce, so nothing called it; it is dropped. The new
+one takes the plain account number over TLS and seals it in the database. See `contracts/CHANGELOG.md`.
+
+**Nothing is live.** Production still runs direct payment (ADR-0025). Switching a country is
+configuration (`payment_mode` `in_app`, `payment_providers`/`payout_providers` `["flutterwave"]`) and
+needs the owner's SQL, an app release, and the Play financial-features declaration on the Faberon
+account.
+
 ## 2026-12-04 (part 28) — Claude Code — the country follows the person, a short request form, the Meet mark
 
 Three owner reports from 2026-12-03 and what answers each. **Build 35** (1.5.0) carries all of it, on

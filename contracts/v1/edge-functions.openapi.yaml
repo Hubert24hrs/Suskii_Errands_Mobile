@@ -3,10 +3,12 @@ openapi: 3.1.0
 # Authored, not generated: a Deno handler's routing is code, and inferring an HTTP contract from
 # it would be guesswork dressed as a fact. What IS mechanical lives in rpc-catalog/index.json.
 #
-# The headline for a client developer: of the eight Edge Functions deployed, exactly ONE is
-# called by an app (`device-integrity`) and ONE by the admin console (`kyc-document-url`). Two
-# are called by Supabase Auth and by payment gateways with their own signatures, three are
-# workers invoked on a schedule with a named secret, and `health` answers monitoring. An app that
+# The headline for a client developer: apps call `device-integrity` and, since ADR-0034,
+# `payments-client` (the checkout link, the check on return from checkout, and the payout
+# institutions list); the admin console calls `kyc-document-url`. `payments-webhook` is called by
+# the gateway with its own signature, the workers are invoked on a schedule with a named secret,
+# and `health` answers monitoring. Functions added after v1.0.0 that are not listed in `paths`
+# below are documented in their own folders. An app that
 # finds itself wanting to call a worker has found a bug in its own design, not a missing endpoint.
 
 info:
@@ -402,6 +404,68 @@ paths:
         '200': { description: Accepted for delivery. }
         '401': { $ref: '#/components/responses/Error' }
 
+  /payments-client:
+    post:
+      tags: [customer, provider]
+      operationId: paymentsClient
+      security:
+        - supabaseJwt: []
+      summary: The app's door to the payment gateway (ADR-0034) — checkout link, verify on return, payout institutions.
+      description: >
+        Three actions, chosen by `action`. **`checkout`**: the hosted Flutterwave page for a
+        pending payment of the caller's (from `start_payment`), created now rather than when the
+        worker next runs; an existing link is returned, never replaced. Somebody else's payment is
+        `404 ERR_PAYMENT_NOT_FOUND`; not pending is `409 ERR_ILLEGAL_TRANSITION`; past its expiry
+        `409 ERR_PAYMENT_TTL_EXPIRED`; the gateway unreachable or no provider routed `502`/`503
+        ERR_PAYMENT_FAILED`. **`verify`**: call when the customer returns from the payment page.
+        The server asks Flutterwave and holds the funds if it says paid; throttled to one gateway
+        call per payment every 10 s (a throttled call returns the current status). `under_review`
+        means money arrived that did not match (short, wrong currency, after expiry) and finance
+        will resolve it — never show that as paid. The realtime payment row stays the source of
+        truth. **`institutions`**: the banks and mobile money operators a provider in
+        `country_code` can be paid through — Rwanda lists MTN MoMo (`MTN`) and Airtel Money
+        (`MPS`) first with `rail: mobile_money`. Nothing the client sends is used as an amount, a
+        reference or a status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [checkout, verify, institutions] }
+                payment_id: { type: string, format: uuid, description: 'checkout and verify' }
+                country_code: { type: string, pattern: '^[A-Za-z]{2}$', description: 'institutions' }
+      responses:
+        '200':
+          description: >
+            checkout → `{checkout_url, status}`; verify → `{status, under_review?}` where status is
+            a `payment_status`; institutions → `{institutions: [{code, name, rail}]}`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checkout_url: { type: string, format: uri }
+                  status: { type: string, enum: [unpaid, pending, held, failed, refunded, partially_refunded] }
+                  under_review: { type: boolean }
+                  institutions:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, name, rail]
+                      properties:
+                        code: { type: string }
+                        name: { type: string }
+                        rail: { type: string, enum: [bank, mobile_money] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
   /payments-webhook:
     post:
       tags: [platform]
@@ -414,6 +478,10 @@ paths:
         event, de-duplicate across partitions, verify server-side with the gateway, and only then
         post to the ledger. A client cannot reach this path and cannot confirm its own payment —
         `confirm_payment` has no grant to any client role, and a pgTAP test asserts it.
+        Route `/payments-webhook/flutterwave` checks the `verif-hash` header against
+        `FLW_SECRET_HASH`; the amount posted is the one Flutterwave reports on verification, never
+        the webhook body's. A failure on our side answers 500 and leaves the event unprocessed, so
+        the gateway's retry is processed rather than dropped as a duplicate.
       responses:
         '200': { description: Stored. Idempotent on the gateway's event id. }
         '401': { $ref: '#/components/responses/Error' }

@@ -95,26 +95,66 @@ class SupabasePaymentRepository implements PaymentRepository {
       column: 'id',
       value: paymentId,
     );
-    // Card/mobile-money complete on the gateway's own page; the checkout URL
-    // is an RPC read, not a table column (see the grants note above). USSD /
+    // Card/mobile-money complete on the gateway's own page. USSD /
     // bank-transfer instructions are not in the contract yet — tracked as
     // CR-20260923-02; the session fields stay null until then.
     String? checkoutUrl;
     if (method == PaymentMethod.card || method == PaymentMethod.mobileMoney) {
-      final checkout = await _gateway.rpc(
-        'get_payment_checkout',
-        <String, Object?>{'p_request_id': jobId},
-      );
-      final checkoutRows = List<Map<String, dynamic>>.from(
-        checkout as List<dynamic>,
-      );
-      if (checkoutRows.isNotEmpty) {
-        checkoutUrl = checkoutRows.first['checkout_url'] as String?;
+      try {
+        checkoutUrl = await getCheckoutUrl(paymentId: paymentId, jobId: jobId);
+      } on AppError {
+        // The payment exists either way; the screen offers to open the page
+        // again, and the payment stream keeps watching.
       }
     }
     return PaymentSession(
       payment: paymentFromRow(payment!),
       checkoutUrl: checkoutUrl,
     );
+  }
+
+  /// `payments-client` `checkout` creates the gateway session now and returns
+  /// its page, where the worker would write it only on its next run. If the
+  /// function cannot answer, `get_payment_checkout` may still have a page the
+  /// worker wrote; if neither has one the screen keeps waiting on the stream.
+  @override
+  Future<String?> getCheckoutUrl({
+    required String paymentId,
+    required String jobId,
+  }) async {
+    try {
+      final body = await _gateway.invokeFunction(
+        'payments-client',
+        <String, Object?>{'action': 'checkout', 'payment_id': paymentId},
+      );
+      final url = body['checkout_url'];
+      if (url is String && url.isNotEmpty) return url;
+    } on AppError catch (error) {
+      // Not pending any more, or expired: there is no page to open, and the
+      // fallback would only say the same thing.
+      if (error.code == ErrorCodes.invalidState ||
+          error.code == ErrorCodes.paymentTtlExpired ||
+          error.code == ErrorCodes.paymentNotFound) {
+        rethrow;
+      }
+    }
+    final checkout = await _gateway.rpc(
+      'get_payment_checkout',
+      <String, Object?>{'p_request_id': jobId},
+    );
+    final checkoutRows = List<Map<String, dynamic>>.from(
+      checkout as List<dynamic>,
+    );
+    if (checkoutRows.isEmpty) return null;
+    return checkoutRows.first['checkout_url'] as String?;
+  }
+
+  @override
+  Future<PaymentVerification> verifyPayment(String paymentId) async {
+    final body = await _gateway.invokeFunction(
+      'payments-client',
+      <String, Object?>{'action': 'verify', 'payment_id': paymentId},
+    );
+    return paymentVerificationFromJson(body);
   }
 }

@@ -49,6 +49,16 @@ PLATFORM = {
     ("user", "watchProfile"): "the app streams the profile; the website reads it (getProfile)",
 }
 
+# PENDING, not a platform difference: the app gained these with ADR-0034 (#156) and the website's
+# payout accounts and checkout follow in the next pull request, which deletes this block.
+_PENDING_WEB_PAYMENTS = "PENDING: the website side follows #156 in the next pull request (ADR-0034)"
+PLATFORM.update({
+    ("payment", "getCheckoutUrl"): _PENDING_WEB_PAYMENTS,
+    ("payment", "verifyPayment"): _PENDING_WEB_PAYMENTS,
+    **{("payoutAccount", m): _PENDING_WEB_PAYMENTS for m in (
+        "getMyAccounts", "getInstitutions", "addAccount", "archiveAccount", "setDefaultAccount")},
+})
+
 # Suskii Meet v5 (design §7.2, OD-39): profile building and in-Meet safety actions happen where the
 # content is, in the Android app. The website keeps the account controls (state, own profile
 # summary, visibility, pause, privacy, delete, blocked list and unblock).

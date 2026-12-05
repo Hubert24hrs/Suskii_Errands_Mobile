@@ -1,12 +1,15 @@
 import type { PaymentProvider } from "../_shared/payments/provider.ts";
 import { type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
 
-// The outbox, drained. Three events need somebody to call a gateway:
+// The outbox, drained. Four events need somebody to call a gateway:
 //
 //   payment.requested             → create a checkout, write the reference back
-//   payout.requested              → create a transfer, write the reference back
+//   payout.requested              → create a transfer, write the reference and transfer id back
 //   payout_account.registered     → name enquiry, write the answer back
 //   refund.requested              → reverse a charge, write the answer back
+//
+// Then a reconcile pass: payments still pending and transfers not yet final are asked about
+// again, because a webhook can be lost and the money cannot wait for one (ADR-0034).
 //
 // Nothing here decides anything about money. It takes an event, calls a provider, and hands the
 // answer to a database function that does the deciding — which is why a worker that dies halfway
@@ -55,6 +58,28 @@ export interface WorkerDeps {
     accountId: string,
     verified: boolean,
     holderName?: string,
+    nameCheck?: "matched" | "not_available" | "failed",
+  ): Promise<void>;
+  /** Who is paying and for how long the attempt lives; the email is the gateway's receipt address. */
+  checkoutContext?(paymentId: string): Promise<{ email?: string; name?: string; expiresAt?: string } | null>;
+  recordTransferId?(payoutId: string, transferId: string): Promise<void>;
+  reconcileCandidates?(limit: number): Promise<ReconcileCandidate[]>;
+  markReconciled?(kind: "payment" | "payout", id: string): Promise<void>;
+  capturePayment?(
+    gateway: string,
+    reference: string,
+    amountMinor: number,
+    currency: string,
+    feeMinor: number,
+    chargeId?: string,
+  ): Promise<string>;
+  failPayment?(gateway: string, reference: string, reasonKey: string): Promise<void>;
+  recordPayoutFinal?(
+    payoutId: string,
+    status: "succeeded" | "failed",
+    gateway: string,
+    feeMinor: number,
+    reasonKey?: string,
   ): Promise<void>;
   recordRefundResult(
     refundId: string,
@@ -66,18 +91,39 @@ export interface WorkerDeps {
   resolveRefund?(
     refundId: string,
   ): Promise<
-    { gatewayReference: string; countryCode: string; gateway: string } | null
+    { gatewayReference: string; countryCode: string; gateway: string; chargeId?: string } | null
   >;
-  /** Decrypts `payout_accounts.account_ciphertext`. Absent until the KMS key exists. */
+  /** Opens the account a payout goes to (`gateway_payout_target`, audited in the database). */
   resolvePayoutTarget?(payoutId: string): Promise<PayoutTarget | null>;
+  /** Opens a payout account by its own id, for the name enquiry (`gateway_payout_account_target`). */
+  resolveAccountTarget?(accountId: string): Promise<PayoutTarget | null>;
   log(level: "info" | "warn" | "error", event: string, fields?: Record<string, unknown>): void;
+}
+
+export interface ReconcileCandidate {
+  kind: "payment" | "payout";
+  id: string;
+  gateway: string;
+  reference: string;
+  external_id: string | null;
+  country_code: string;
 }
 
 export interface WorkerResult {
   claimed: number;
   completed: number;
   failed: number;
+  reconciled?: number;
 }
+
+/** Events on the claimed aggregates that are somebody else's to act on, and expected. */
+const QUIET_EVENTS: ReadonlySet<string> = new Set([
+  "payment.confirmed",
+  "payment.failed",
+  "payment.expired",
+  "payout.result_recorded",
+  "payout_account.verification_recorded",
+]);
 
 const TIMEOUT_MS = 10_000;
 
@@ -114,8 +160,64 @@ export function createPaymentsWorker(deps: WorkerDeps) {
       }
     }
 
-    return { claimed: events.length, completed, failed };
+    const reconciled = await reconcile(deps, limit);
+    return { claimed: events.length, completed, failed, reconciled };
   };
+}
+
+/**
+ * Asks the gateway about what a webhook should have told us. Each candidate is marked asked
+ * whatever the answer, so a gateway that keeps saying "pending" is asked every five minutes and
+ * not every minute. A failure on one never stops the rest.
+ */
+async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
+  if (!deps.reconcileCandidates || !deps.markReconciled) return 0;
+  const candidates = await deps.reconcileCandidates(limit);
+  let changed = 0;
+  for (const c of candidates) {
+    const provider = deps.providers.get(c.gateway);
+    try {
+      if (!provider) continue;
+      if (c.kind === "payment" && deps.capturePayment && deps.failPayment) {
+        const checked = await provider.verifyCharge(c.reference, AbortSignal.timeout(TIMEOUT_MS));
+        if (checked.ok && checked.settled && checked.amountMinor !== undefined && checked.currency) {
+          await deps.capturePayment(
+            c.gateway,
+            c.reference,
+            checked.amountMinor,
+            checked.currency,
+            checked.feeMinor ?? 0,
+            checked.chargeId,
+          );
+          changed++;
+        } else if (checked.ok && checked.failed) {
+          await deps.failPayment(c.gateway, c.reference, "gateway_declined");
+          changed++;
+        }
+      } else if (c.kind === "payout" && c.external_id && deps.recordPayoutFinal) {
+        const checked = await provider.verifyTransfer(c.external_id, AbortSignal.timeout(TIMEOUT_MS));
+        if (checked.ok && (checked.status === "succeeded" || checked.status === "failed")) {
+          await deps.recordPayoutFinal(
+            c.id,
+            checked.status,
+            c.gateway,
+            checked.status === "succeeded" ? checked.feeMinor ?? 0 : 0,
+            checked.status === "failed" ? "transfer_failed" : undefined,
+          );
+          changed++;
+        }
+      }
+    } catch (error) {
+      deps.log("warn", "payments.worker.reconcile_failed", {
+        kind: c.kind,
+        id: c.id,
+        reason: error instanceof Error ? error.message : "unknown",
+      });
+    } finally {
+      await deps.markReconciled(c.kind, c.id).catch(() => {});
+    }
+  }
+  return changed;
 }
 
 type Outcome = "done" | "ignored" | { reason: string; retry: boolean };
@@ -135,6 +237,7 @@ async function dispatch(
     case "refund.requested":
       return await doRefund(deps, routes, event);
     default:
+      if (QUIET_EVENTS.has(event.event_type)) return "ignored";
       // Not ours, but it arrived on an aggregate we claim, so say so at a level somebody reads.
       // A refund spent a release being silently completed here (audit T.2).
       deps.log("warn", "payments.worker.unhandled_event", {
@@ -179,14 +282,20 @@ async function doCheckout(
   });
   if ("reason" in chosen) return { reason: chosen.reason, retry: false };
 
+  const paymentId = String(p.payment_id ?? event.aggregate_id);
+  const context = deps.checkoutContext ? await deps.checkoutContext(paymentId) : null;
   const result = await chosen.createCheckout({
-    paymentId: String(p.payment_id ?? event.aggregate_id),
+    paymentId,
     amountMinor,
     currency: String(p.currency ?? ""),
     countryCode: country,
     method: typeof p.method === "string" ? p.method : undefined,
-    reference: `suskii-${p.payment_id}`,
+    reference: `suskii-${paymentId}`,
     customerRef: String(p.payer_id ?? ""),
+    customerEmail: context?.email,
+    customerName: context?.name,
+    sessionMinutes: minutesUntil(context?.expiresAt),
+    paymentOptions: routeFor(country, routes)?.paymentOptions,
   }, AbortSignal.timeout(TIMEOUT_MS));
 
   if (!result.ok || !result.gatewayReference) {
@@ -205,6 +314,13 @@ async function doCheckout(
   return "done";
 }
 
+/** Whole minutes left on the attempt, so the gateway's session cannot outlive our own. */
+export function minutesUntil(iso: string | undefined, now = Date.now()): number | undefined {
+  if (!iso) return undefined;
+  const ms = Date.parse(iso) - now;
+  return Number.isFinite(ms) && ms > 0 ? Math.max(Math.floor(ms / 60_000), 1) : undefined;
+}
+
 async function doTransfer(
   deps: WorkerDeps,
   routes: CountryPaymentRoute[],
@@ -214,8 +330,8 @@ async function doTransfer(
   const payoutId = String(p.payout_id ?? event.aggregate_id);
 
   if (!deps.resolvePayoutTarget) {
-    // No KMS key, so no account number, so no transfer. Retryable: the key is a deployment
-    // concern, and the event should still be waiting when it arrives.
+    // No way to open the account number, so no transfer. Retryable: it is a deployment concern,
+    // and the event should still be waiting when it is fixed.
     return { reason: "ERR_PAYOUT_KEY_UNAVAILABLE", retry: true };
   }
   const target = await deps.resolvePayoutTarget(payoutId);
@@ -239,6 +355,7 @@ async function doTransfer(
   if (!result.ok || !result.gatewayReference) {
     return { reason: result.reason ?? "ERR_INTERNAL", retry: true };
   }
+  if (result.transferId && deps.recordTransferId) await deps.recordTransferId(payoutId, result.transferId);
   // Submitted or pending only. A transfer is not successful because we asked for it — that
   // arrives by webhook, hours later (REPORT §3.1).
   await deps.recordPayoutResult(
@@ -278,6 +395,7 @@ async function doRefund(
   const result = await chosen.createRefund({
     refundId,
     gatewayReference: target.gatewayReference,
+    gatewayChargeId: target.chargeId,
     amountMinor,
     currency: String(p.currency ?? ""),
     reasonCode: String(p.reason_code ?? "refund"),
@@ -307,10 +425,11 @@ async function doNameEnquiry(
   const p = event.payload;
   const accountId = String(p.payout_account_id ?? event.aggregate_id);
 
-  if (!deps.resolvePayoutTarget) {
+  // The account's own id, not a payout's: this asks about an account nobody has been paid into yet.
+  if (!deps.resolveAccountTarget) {
     return { reason: "ERR_PAYOUT_KEY_UNAVAILABLE", retry: true };
   }
-  const target = await deps.resolvePayoutTarget(accountId);
+  const target = await deps.resolveAccountTarget(accountId);
   if (!target) return { reason: "ERR_PAYOUT_ACCOUNT_NOT_FOUND", retry: false };
 
   const chosen = pickProvider(deps, routes, target.countryCode, { payout: true });
@@ -323,8 +442,12 @@ async function doNameEnquiry(
     accountNumber: target.accountNumber,
   }, AbortSignal.timeout(TIMEOUT_MS));
 
+  // An unreachable gateway is not an answer: try again later rather than tell somebody their
+  // account is wrong.
+  if (!result.ok && !result.nameCheck) return { reason: result.reason ?? "gateway_unreachable", retry: true };
   // A negative answer is an answer: the account is recorded as unverified and the person is not
-  // left waiting for something that already happened.
-  await deps.recordAccountVerification(accountId, result.ok, result.holderName);
+  // left waiting for something that already happened. `not_available` (no name enquiry for this
+  // country or rail — Rwanda's mobile money) verifies the account and says so.
+  await deps.recordAccountVerification(accountId, result.ok, result.holderName, result.nameCheck);
   return "done";
 }

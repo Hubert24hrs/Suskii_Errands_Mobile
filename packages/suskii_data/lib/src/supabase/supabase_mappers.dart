@@ -1267,3 +1267,88 @@ ConciergeDraft? conciergeDraftFromWire(Object? value) {
         : DateTime.tryParse(scheduledAt)?.toUtc(),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Payout accounts and the `payments-client` Edge Function.
+// ---------------------------------------------------------------------------
+
+PayoutRail payoutRailFromWire(Object? value) =>
+    value == 'mobile_money' ? PayoutRail.mobileMoney : PayoutRail.bank;
+
+String payoutRailToWire(PayoutRail rail) => switch (rail) {
+  PayoutRail.bank => 'bank',
+  PayoutRail.mobileMoney => 'mobile_money',
+};
+
+/// Null for anything unrecognized: an account whose check the client cannot
+/// read is shown as still being checked rather than as verified.
+PayoutNameCheck? payoutNameCheckFromWire(Object? value) => switch (value) {
+  'matched' => PayoutNameCheck.matched,
+  'not_available' => PayoutNameCheck.notAvailable,
+  'failed' => PayoutNameCheck.failed,
+  _ => null,
+};
+
+/// The `payout_accounts` columns the owner may select. The ciphertext and
+/// blind index are granted to nobody, so they are never named.
+const String payoutAccountColumns =
+    'id, country_code, rail, institution_code, institution_name, '
+    'holder_name, account_masked, is_default, verified_at, name_check, '
+    'archived_at, created_at';
+
+PayoutAccount payoutAccountFromRow(Map<String, dynamic> row) => PayoutAccount(
+  id: SupabaseGateway.asId(row['id']),
+  countryCode: (row['country_code'] as String? ?? '').trim(),
+  rail: payoutRailFromWire(row['rail']),
+  institutionCode: row['institution_code'] as String? ?? '',
+  institutionName: row['institution_name'] as String?,
+  holderName: row['holder_name'] as String? ?? '',
+  accountMasked: row['account_masked'] as String?,
+  isDefault: row['is_default'] as bool? ?? false,
+  verifiedAt: row['verified_at'] == null
+      ? null
+      : SupabaseGateway.asTimestamp(row['verified_at']),
+  nameCheck: payoutNameCheckFromWire(row['name_check']),
+  archivedAt: row['archived_at'] == null
+      ? null
+      : SupabaseGateway.asTimestamp(row['archived_at']),
+  createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+);
+
+/// Default first, then newest: the order the screen lists them in.
+int comparePayoutAccounts(PayoutAccount a, PayoutAccount b) {
+  if (a.isDefault != b.isDefault) return a.isDefault ? -1 : 1;
+  return b.createdAt.compareTo(a.createdAt);
+}
+
+/// `payments-client` `institutions`: `{institutions: [{code, name, rail}]}`,
+/// mobile money operators first. Entries missing a code or name are dropped.
+List<PayoutInstitution> payoutInstitutionsFromJson(Map<String, dynamic> body) {
+  final list = body['institutions'];
+  if (list is! List) return const <PayoutInstitution>[];
+  return <PayoutInstitution>[
+    for (final item in list)
+      if (item is Map &&
+          item['code'] is String &&
+          (item['code'] as String).isNotEmpty &&
+          item['name'] is String &&
+          (item['name'] as String).isNotEmpty)
+        PayoutInstitution(
+          code: item['code'] as String,
+          name: item['name'] as String,
+          rail: payoutRailFromWire(item['rail']),
+        ),
+  ];
+}
+
+/// `payments-client` `verify`: `{status, under_review?}`.
+PaymentVerification paymentVerificationFromJson(Map<String, dynamic> body) =>
+    PaymentVerification(
+      status: paymentStatusFromWire(body['status']),
+      underReview: body['under_review'] == true,
+    );
+
+/// The live (not archived) accounts, default first, then newest.
+List<PayoutAccount> liveFirstPayoutAccounts(Iterable<PayoutAccount> all) =>
+    all.where((PayoutAccount a) => a.archivedAt == null).toList()
+      ..sort(comparePayoutAccounts);

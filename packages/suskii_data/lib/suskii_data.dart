@@ -25,6 +25,7 @@ export 'src/supabase/supabase_meetup_repository.dart';
 export 'src/supabase/supabase_offer_repository.dart';
 export 'src/supabase/supabase_organization_repository.dart';
 export 'src/supabase/supabase_payment_repository.dart';
+export 'src/supabase/supabase_payout_account_repository.dart';
 export 'src/supabase/supabase_places_repository.dart';
 export 'src/supabase/supabase_provider_kyc_repository.dart';
 export 'src/supabase/supabase_provider_repository.dart';

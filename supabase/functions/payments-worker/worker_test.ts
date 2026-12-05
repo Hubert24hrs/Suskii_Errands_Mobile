@@ -1,6 +1,12 @@
 import { assertEquals } from "@std/assert";
 import { ConsolePaymentProvider } from "../_shared/payments/provider.ts";
-import { type ClaimedEvent, createPaymentsWorker, type PayoutTarget, type WorkerDeps } from "./handler.ts";
+import {
+  type ClaimedEvent,
+  createPaymentsWorker,
+  minutesUntil,
+  type PayoutTarget,
+  type WorkerDeps,
+} from "./handler.ts";
 
 const ROUTES = [{
   countryCode: "NG",
@@ -40,11 +46,12 @@ function deps(events: ClaimedEvent[], overrides: Partial<WorkerDeps> = {}) {
       calls.push(`payout:${payoutId}:${status}`);
       return Promise.resolve();
     },
-    recordAccountVerification: (id, verified, holder) => {
-      calls.push(`verify:${id}:${verified}:${holder ?? ""}`);
+    recordAccountVerification: (id, verified, holder, nameCheck) => {
+      calls.push(`verify:${id}:${verified}:${holder ?? ""}:${nameCheck ?? ""}`);
       return Promise.resolve();
     },
     resolvePayoutTarget: () => Promise.resolve(TARGET),
+    resolveAccountTarget: () => Promise.resolve(TARGET),
     resolveRefund: () => Promise.resolve({ gatewayReference: "FLW-1", countryCode: "NG", gateway: "console" }),
     recordRefundResult: (id, ok, ref, reason) => {
       calls.push(`refund:${id}:${ok}:${ref}:${reason ?? ""}`);
@@ -74,7 +81,7 @@ const paymentEvent: ClaimedEvent = {
 Deno.test("a payment request becomes a checkout, written back", async () => {
   const { deps: d, calls } = deps([paymentEvent]);
   const result = await createPaymentsWorker(d)();
-  assertEquals(result, { claimed: 1, completed: 1, failed: 0 });
+  assertEquals(result, { claimed: 1, completed: 1, failed: 0, reconciled: 0 });
   assertEquals(calls, ["checkout:pay-1:console:console-pay-1", "complete:1"]);
 });
 
@@ -101,12 +108,12 @@ Deno.test("a name enquiry records its answer, including a negative one", async (
     payload: { payout_account_id: "acct-1" },
     attempts: 1,
   }], {
-    resolvePayoutTarget: () => Promise.resolve({ ...TARGET, accountNumber: "0123456780" }),
+    resolveAccountTarget: () => Promise.resolve({ ...TARGET, accountNumber: "0123456780" }),
   });
   await createPaymentsWorker(d)();
   // The console provider refuses an account ending in 0, and the refusal is recorded rather than
   // leaving somebody waiting for an answer that already came.
-  assertEquals(calls, ["verify:acct-1:false:", "complete:3"]);
+  assertEquals(calls, ["verify:acct-1:false::failed", "complete:3"]);
 });
 
 Deno.test("without a decryption key there is no account number, so nothing is transferred", async () => {
@@ -202,7 +209,7 @@ const refundEvent: ClaimedEvent = {
 Deno.test("a refund is asked for, and the answer is written back", async () => {
   const { deps: d, calls } = deps([refundEvent]);
   const result = await createPaymentsWorker(d)();
-  assertEquals(result, { claimed: 1, completed: 1, failed: 0 });
+  assertEquals(result, { claimed: 1, completed: 1, failed: 0, reconciled: 0 });
   assertEquals(calls, ["refund:ref-1:true:console-refund-ref-1:", "complete:20"]);
 });
 
@@ -246,7 +253,7 @@ Deno.test("an event on an aggregate we claim but do not handle is completed, and
     id: 21,
     aggregate: "payment",
     aggregate_id: "x",
-    event_type: "payment.expired",
+    event_type: "payment.vendor_invented",
     payload: {},
     attempts: 1,
   }], { log: (level, event) => seen.push(`${level}:${event}`) });
@@ -254,4 +261,160 @@ Deno.test("an event on an aggregate we claim but do not handle is completed, and
   assertEquals(result.completed, 1);
   // A refund spent a release being silently completed here (audit T.2), so it is a warning now.
   assertEquals(seen, ["warn:payments.worker.unhandled_event"]);
+});
+
+Deno.test("a name enquiry opens the account by its own id, not as if it were a payout", async () => {
+  const opened: string[] = [];
+  const { deps: d, calls } = deps([{
+    id: 20,
+    aggregate: "payout",
+    aggregate_id: "acct-9",
+    event_type: "payout_account.registered",
+    payload: { payout_account_id: "acct-9" },
+    attempts: 1,
+  }], {
+    resolvePayoutTarget: () => Promise.reject(new Error("wrong door")),
+    resolveAccountTarget: (id) => {
+      opened.push(id);
+      return Promise.resolve(TARGET);
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(opened, ["acct-9"]);
+  assertEquals(calls, ["verify:acct-9:true:CONSOLE ACCOUNT:matched", "complete:20"]);
+});
+
+Deno.test("a gateway that cannot be reached is retried, not recorded as a wrong account", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.resolveAccount = () => Promise.resolve({ ok: false, reason: "gateway_timeout" });
+  const { deps: d, calls } = deps([{
+    id: 21,
+    aggregate: "payout",
+    aggregate_id: "acct-10",
+    event_type: "payout_account.registered",
+    payload: { payout_account_id: "acct-10" },
+    attempts: 1,
+  }], { providers: new Map([["console", provider]]) });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["fail:21:gateway_timeout:true"]);
+});
+
+Deno.test("a transfer's own id is written back so it can be looked up later", async () => {
+  const ids: string[] = [];
+  const { deps: d } = deps([{
+    id: 22,
+    aggregate: "payout",
+    aggregate_id: "po-9",
+    event_type: "payout.requested",
+    payload: { payout_id: "po-9", amount_minor: 100, currency: "NGN" },
+    attempts: 1,
+  }], {
+    recordTransferId: (payoutId, transferId) => {
+      ids.push(`${payoutId}:${transferId}`);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(ids, ["po-9:console-transfer-po-9"]);
+});
+
+Deno.test("expected notifications on our aggregates are completed quietly", async () => {
+  const warnings: string[] = [];
+  const { deps: d, calls } = deps([{
+    id: 23,
+    aggregate: "payout",
+    aggregate_id: "acct-1",
+    event_type: "payout_account.verification_recorded",
+    payload: {},
+    attempts: 1,
+  }], { log: (level, event) => level === "warn" && warnings.push(event) });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["complete:23"]);
+  assertEquals(warnings, []);
+});
+
+Deno.test("reconcile: a pending payment the gateway says is paid is captured; asked once either way", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.verifyCharge = (ref) =>
+    Promise.resolve(
+      ref === "paid"
+        ? { ok: true, settled: true, amountMinor: 500000, currency: "NGN", feeMinor: 7000, chargeId: "99" }
+        : ref === "declined"
+        ? { ok: true, settled: false, failed: true }
+        : { ok: true, settled: false },
+    );
+  const calls: string[] = [];
+  const { deps: d } = deps([], {
+    providers: new Map([["console", provider]]),
+    reconcileCandidates: () =>
+      Promise.resolve([
+        { kind: "payment", id: "p1", gateway: "console", reference: "paid", external_id: null, country_code: "NG" },
+        { kind: "payment", id: "p2", gateway: "console", reference: "declined", external_id: null, country_code: "NG" },
+        { kind: "payment", id: "p3", gateway: "console", reference: "waiting", external_id: null, country_code: "NG" },
+        { kind: "payout", id: "o1", gateway: "console", reference: "r", external_id: "t1", country_code: "NG" },
+        { kind: "payout", id: "o2", gateway: "console", reference: "r", external_id: null, country_code: "NG" },
+      ]),
+    markReconciled: (kind, id) => {
+      calls.push(`asked:${kind}:${id}`);
+      return Promise.resolve();
+    },
+    capturePayment: (_g, ref, amount, currency, fee, charge) => {
+      calls.push(`capture:${ref}:${amount}:${currency}:${fee}:${charge}`);
+      return Promise.resolve("held");
+    },
+    failPayment: (_g, ref, reason) => {
+      calls.push(`fail:${ref}:${reason}`);
+      return Promise.resolve();
+    },
+    recordPayoutFinal: (id, status, _g, fee) => {
+      calls.push(`final:${id}:${status}:${fee}`);
+      return Promise.resolve();
+    },
+  });
+  const result = await createPaymentsWorker(d)();
+  assertEquals(result.reconciled, 3);
+  assertEquals(calls, [
+    "capture:paid:500000:NGN:7000:99",
+    "asked:payment:p1",
+    "fail:declined:gateway_declined",
+    "asked:payment:p2",
+    "asked:payment:p3",
+    "final:o1:succeeded:0",
+    "asked:payout:o1",
+    // No transfer id: nothing to look up, but still marked so it is not asked every minute.
+    "asked:payout:o2",
+  ]);
+});
+
+Deno.test("reconcile: one candidate failing does not stop the rest", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.verifyCharge = (ref) =>
+    ref === "boom"
+      ? Promise.reject(new Error("network"))
+      : Promise.resolve({ ok: true, settled: true, amountMinor: 1, currency: "RWF" });
+  const captured: string[] = [];
+  const { deps: d } = deps([], {
+    providers: new Map([["console", provider]]),
+    reconcileCandidates: () =>
+      Promise.resolve([
+        { kind: "payment", id: "a", gateway: "console", reference: "boom", external_id: null, country_code: "RW" },
+        { kind: "payment", id: "b", gateway: "console", reference: "ok", external_id: null, country_code: "RW" },
+      ]),
+    markReconciled: () => Promise.resolve(),
+    capturePayment: (_g, ref) => {
+      captured.push(ref);
+      return Promise.resolve("held");
+    },
+    failPayment: () => Promise.resolve(),
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(captured, ["ok"]);
+});
+
+Deno.test("minutesUntil keeps a gateway session inside our own expiry", () => {
+  const now = Date.parse("2026-12-05T10:00:00Z");
+  assertEquals(minutesUntil("2026-12-05T10:30:00Z", now), 30);
+  assertEquals(minutesUntil("2026-12-05T10:00:20Z", now), 1);
+  assertEquals(minutesUntil("2026-12-05T09:59:00Z", now), undefined);
+  assertEquals(minutesUntil(undefined, now), undefined);
 });

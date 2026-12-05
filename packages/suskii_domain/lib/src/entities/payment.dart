@@ -59,3 +59,16 @@ class PaymentSession {
   /// Reference to quote on a bank transfer (method = bankTransfer).
   final String? reference;
 }
+
+/// What `payments-client` `verify` answered when the customer came back from
+/// the gateway's page. The server asks the gateway and moves the money; this
+/// only tells the screen what to show while the payment stream catches up.
+class PaymentVerification {
+  const PaymentVerification({required this.status, this.underReview = false});
+
+  final PaymentStatus status;
+
+  /// The gateway took the money but it did not match what was asked (short,
+  /// wrong currency): finance reviews it. The customer has nothing to redo.
+  final bool underReview;
+}

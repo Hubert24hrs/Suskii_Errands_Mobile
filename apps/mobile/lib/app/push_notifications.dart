@@ -173,6 +173,7 @@ String routeForPushLink(String? link, UserMode mode, {String? requestId}) {
     case 'disputes':
       return AppRoutes.customerDisputes;
     case 'earnings':
+      if (id == 'payout-accounts') return AppRoutes.payoutAccounts;
       return AppRoutes.providerEarnings;
     case 'offers':
       return AppRoutes.providerOffers;

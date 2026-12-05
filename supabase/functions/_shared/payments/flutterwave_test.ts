@@ -1,0 +1,361 @@
+import { assertEquals, assertThrows } from "@std/assert";
+import { chargeVerification, FlutterwavePaymentProvider } from "./flutterwave.ts";
+import { fromMajor, toMajor } from "./money.ts";
+import { providersFromEnv } from "./registry.ts";
+
+interface Seen {
+  url: string;
+  method: string;
+  auth: string | null;
+  body: Record<string, unknown> | null;
+}
+
+function provider(reply: (seen: Seen) => { status?: number; body: unknown }, secretKey = "FLWSECK_TEST-abc-X") {
+  const seen: Seen[] = [];
+  const p = new FlutterwavePaymentProvider({
+    secretKey,
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    fetch: (input, init) => {
+      const s: Seen = {
+        url: String(input),
+        method: init?.method ?? "GET",
+        auth: new Headers(init?.headers).get("authorization"),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      };
+      seen.push(s);
+      const r = reply(s);
+      return Promise.resolve(new Response(JSON.stringify(r.body), { status: r.status ?? 200 }));
+    },
+  });
+  return { p, seen };
+}
+
+const signal = () => AbortSignal.timeout(1000);
+
+Deno.test("money: minor and major units, by the currency's own exponent", () => {
+  assertEquals(toMajor(1250050, "NGN"), 12500.5);
+  assertEquals(toMajor(5000, "RWF"), 5000);
+  assertEquals(fromMajor(12500.5, "NGN"), 1250050);
+  assertEquals(fromMajor(1000.1, "NGN"), 100010);
+  assertEquals(fromMajor(5000, "RWF"), 5000);
+  assertEquals(fromMajor("10.75", "NGN"), 1075);
+  assertEquals(fromMajor("x", "NGN"), undefined);
+  assertThrows(() => toMajor(1, "XYZ"));
+  assertThrows(() => toMajor(1.5, "NGN"));
+});
+
+Deno.test("checkout: major units, our reference, the payer's email, a bounded session", async () => {
+  const { p, seen } = provider(() => ({
+    body: { status: "success", data: { link: "https://checkout.flutterwave.com/v3/hosted/pay/abc" } },
+  }));
+  const r = await p.createCheckout({
+    paymentId: "p1",
+    amountMinor: 1250050,
+    currency: "NGN",
+    countryCode: "NG",
+    reference: "suskii-p1",
+    customerRef: "u1",
+    customerEmail: "a@b.co",
+    sessionMinutes: 30,
+    paymentOptions: "card,banktransfer",
+  }, signal());
+  assertEquals(r, {
+    ok: true,
+    gatewayReference: "suskii-p1",
+    checkoutUrl: "https://checkout.flutterwave.com/v3/hosted/pay/abc",
+  });
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/payments");
+  assertEquals(seen[0].method, "POST");
+  assertEquals(seen[0].auth, "Bearer FLWSECK_TEST-abc-X");
+  assertEquals(seen[0].body?.tx_ref, "suskii-p1");
+  assertEquals(seen[0].body?.amount, 12500.5);
+  assertEquals(seen[0].body?.currency, "NGN");
+  assertEquals(seen[0].body?.session_duration, 30);
+  assertEquals(seen[0].body?.payment_options, "card,banktransfer");
+  assertEquals((seen[0].body?.customer as Record<string, string>).email, "a@b.co");
+  assertEquals(seen[0].body?.redirect_url, "https://suskiierrand.com/pay/return");
+});
+
+Deno.test("checkout: Rwandan francs are sent unscaled", async () => {
+  const { p, seen } = provider(() => ({ body: { status: "success", data: { link: "https://x.flutterwave.com/l" } } }));
+  await p.createCheckout({
+    paymentId: "p2",
+    amountMinor: 5000,
+    currency: "RWF",
+    countryCode: "RW",
+    reference: "suskii-p2",
+    customerRef: "u1",
+  }, signal());
+  assertEquals(seen[0].body?.amount, 5000);
+  // No email on the account: a non-deliverable address of ours, never a phone number.
+  assertEquals((seen[0].body?.customer as Record<string, string>).email, "u1@customers.suskiierrand.com");
+});
+
+Deno.test("checkout: an error carries a status code and never the gateway's message", async () => {
+  const { p } = provider(() => ({
+    status: 400,
+    body: { status: "error", message: "Invalid for Jane Doe 0123456789" },
+  }));
+  const r = await p.createCheckout({
+    paymentId: "p3",
+    amountMinor: 100,
+    currency: "NGN",
+    countryCode: "NG",
+    reference: "suskii-p3",
+    customerRef: "u",
+  }, signal());
+  assertEquals(r, { ok: false, reason: "gateway_http_400" });
+});
+
+Deno.test("verifyCharge: reference, status, amount and currency are all checked", () => {
+  const ok = chargeVerification(
+    { id: 9, tx_ref: "suskii-p1", status: "successful", amount: 5000, currency: "NGN", app_fee: 70 },
+    "suskii-p1",
+  );
+  assertEquals(ok, {
+    ok: true,
+    settled: true,
+    failed: false,
+    amountMinor: 500000,
+    currency: "NGN",
+    feeMinor: 7000,
+    chargeId: "9",
+  });
+  assertEquals(chargeVerification({ tx_ref: "someone-else" }, "suskii-p1").ok, false);
+  assertEquals(
+    chargeVerification({ tx_ref: "suskii-p1", status: "pending", amount: 1, currency: "NGN" }, "suskii-p1").settled,
+    false,
+  );
+  assertEquals(
+    chargeVerification({ tx_ref: "suskii-p1", status: "failed", currency: "NGN" }, "suskii-p1").failed,
+    true,
+  );
+});
+
+Deno.test("verifyCharge asks by reference, URL-encoded", async () => {
+  const { p, seen } = provider(() => ({
+    body: { status: "success", data: { id: 1, tx_ref: "a b", status: "successful", amount: 1, currency: "RWF" } },
+  }));
+  const r = await p.verifyCharge("a b", signal());
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=a%20b");
+  assertEquals(r.settled, true);
+  assertEquals(r.amountMinor, 1);
+});
+
+Deno.test("webhook: verif-hash must match exactly; the event id names one state change", async () => {
+  const { p } = provider(() => ({ body: {} }));
+  const body = JSON.stringify({
+    event: "charge.completed",
+    data: { id: 42, tx_ref: "suskii-p1", status: "successful", amount: 100, currency: "NGN", app_fee: 1.4 },
+  });
+  assertEquals((await p.verifyWebhook(body, new Headers({ "verif-hash": "nope" }))).valid, false);
+  assertEquals((await p.verifyWebhook(body, new Headers())).valid, false);
+  const v = await p.verifyWebhook(body, new Headers({ "verif-hash": "hash" }));
+  assertEquals(v, {
+    valid: true,
+    eventId: "charge.completed:42:successful",
+    kind: "charge.succeeded",
+    gatewayReference: "suskii-p1",
+    externalId: "42",
+    amountMinor: 10000,
+    currency: "NGN",
+    feeMinor: 140,
+  });
+});
+
+Deno.test("webhook: no configured hash means nothing verifies", async () => {
+  const p = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-x",
+    secretHash: "",
+    defaultRedirectUrl: "https://x",
+    fetch: () => Promise.reject(new Error("unused")),
+  });
+  assertEquals((await p.verifyWebhook("{}", new Headers({ "verif-hash": "" }))).valid, false);
+});
+
+Deno.test("webhook: transfer.completed maps both outcomes", async () => {
+  const { p } = provider(() => ({ body: {} }));
+  const h = new Headers({ "verif-hash": "hash" });
+  const ok = await p.verifyWebhook(
+    JSON.stringify({
+      event: "transfer.completed",
+      data: { id: 7, reference: "r", status: "SUCCESSFUL", amount: 50, fee: 10.75, currency: "NGN" },
+    }),
+    h,
+  );
+  assertEquals([ok.kind, ok.eventId, ok.feeMinor, ok.externalId], [
+    "transfer.succeeded",
+    "transfer.completed:7:successful",
+    1075,
+    "7",
+  ]);
+  const bad = await p.verifyWebhook(
+    JSON.stringify({ event: "transfer.completed", data: { id: 7, reference: "r", status: "FAILED", currency: "NGN" } }),
+    h,
+  );
+  assertEquals([bad.kind, bad.eventId], ["transfer.failed", "transfer.completed:7:failed"]);
+});
+
+Deno.test("transfer: test keys get the mock suffix; mobile money names the beneficiary", async () => {
+  const { p, seen } = provider(() => ({ body: { status: "success", data: { id: 1933, status: "NEW", fee: 0 } } }));
+  const r = await p.createTransfer({
+    payoutId: "po1",
+    amountMinor: 450000,
+    currency: "RWF",
+    countryCode: "RW",
+    rail: "mobile_money",
+    institutionCode: "MTN",
+    accountNumber: "250781234567",
+    holderName: "A PROVIDER",
+    reference: "suskii-payout-po1",
+  }, signal());
+  assertEquals(r, {
+    ok: true,
+    gatewayReference: "suskii-payout-po1_PMCKDU_1",
+    transferId: "1933",
+    status: "pending",
+    feeMinor: 0,
+  });
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/transfers");
+  assertEquals(seen[0].body, {
+    account_bank: "MTN",
+    account_number: "250781234567",
+    amount: 450000,
+    currency: "RWF",
+    debit_currency: "RWF",
+    narration: "Suskii Errands payout",
+    reference: "suskii-payout-po1_PMCKDU_1",
+    beneficiary_name: "A PROVIDER",
+  });
+});
+
+Deno.test("transfer: a live key sends the reference untouched", async () => {
+  const { p, seen } = provider(
+    () => ({ body: { status: "success", data: { id: 1, status: "NEW" } } }),
+    "FLWSECK-live-X",
+  );
+  await p.createTransfer({
+    payoutId: "po2",
+    amountMinor: 100,
+    currency: "NGN",
+    countryCode: "NG",
+    rail: "bank",
+    institutionCode: "044",
+    accountNumber: "0690000031",
+    holderName: "X",
+    reference: "suskii-payout-po2",
+  }, signal());
+  assertEquals(seen[0].body?.reference, "suskii-payout-po2");
+  assertEquals(seen[0].body?.amount, 1);
+});
+
+Deno.test("verifyTransfer maps the gateway's status", async () => {
+  for (
+    const [status, expected] of [["SUCCESSFUL", "succeeded"], ["FAILED", "failed"], ["PENDING", "pending"], [
+      "NEW",
+      "pending",
+    ]]
+  ) {
+    const { p, seen } = provider(() => ({
+      body: { status: "success", data: { status, fee: 26.88, currency: "NGN" } },
+    }));
+    const r = await p.verifyTransfer("1933", signal());
+    assertEquals(seen[0].url, "https://api.flutterwave.com/v3/transfers/1933");
+    assertEquals(r.status, expected);
+    assertEquals(r.feeMinor, 2688);
+  }
+});
+
+Deno.test("resolveAccount: Nigerian banks are checked; Rwanda and mobile money are not checkable", async () => {
+  const { p, seen } = provider(() => ({ body: { status: "success", data: { account_name: "  ADA OBI " } } }));
+  assertEquals(
+    await p.resolveAccount(
+      { countryCode: "NG", rail: "bank", institutionCode: "044", accountNumber: "0690000031" },
+      signal(),
+    ),
+    { ok: true, holderName: "ADA OBI", nameCheck: "matched" },
+  );
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/accounts/resolve");
+  assertEquals(seen[0].body, { account_number: "0690000031", account_bank: "044" });
+
+  const rw = await p.resolveAccount(
+    { countryCode: "RW", rail: "mobile_money", institutionCode: "MTN", accountNumber: "250781234567" },
+    signal(),
+  );
+  assertEquals(rw, { ok: true, nameCheck: "not_available" });
+  assertEquals(seen.length, 1);
+});
+
+Deno.test("resolveAccount: a refusal is a wrong account; an outage is not", async () => {
+  const { p } = provider(() => ({
+    status: 400,
+    body: { status: "error", message: "Sorry, recipient account could not be validated" },
+  }));
+  assertEquals(
+    await p.resolveAccount({ countryCode: "NG", rail: "bank", institutionCode: "044", accountNumber: "1" }, signal()),
+    { ok: false, nameCheck: "failed", reason: "account_not_found" },
+  );
+  const down = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-x",
+    secretHash: "h",
+    defaultRedirectUrl: "https://x",
+    fetch: () => Promise.reject(new TypeError("network")),
+  });
+  assertEquals(
+    await down.resolveAccount(
+      { countryCode: "NG", rail: "bank", institutionCode: "044", accountNumber: "1" },
+      signal(),
+    ),
+    { ok: false, reason: "gateway_unreachable" },
+  );
+});
+
+Deno.test("refund: by the charge's numeric id, in major units", async () => {
+  const { p, seen } = provider(() => ({ body: { status: "success", data: { id: 75923, status: "completed" } } }));
+  const r = await p.createRefund({
+    refundId: "rf1",
+    gatewayReference: "suskii-p1",
+    gatewayChargeId: "1234",
+    amountMinor: 250000,
+    currency: "NGN",
+    reasonCode: "cancel",
+  }, signal());
+  assertEquals(r, { ok: true, gatewayReference: "75923" });
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/transactions/1234/refund");
+  assertEquals(seen[0].body, { amount: 2500 });
+  const none = await p.createRefund({
+    refundId: "x",
+    gatewayReference: "r",
+    amountMinor: 1,
+    currency: "NGN",
+    reasonCode: "c",
+  }, signal());
+  assertEquals(none, { ok: false, reason: "charge_id_unknown" });
+});
+
+Deno.test("listBanks: sorted, bank rail, malformed rows dropped", async () => {
+  const { p, seen } = provider(() => ({
+    body: {
+      status: "success",
+      data: [{ id: 1, code: "058", name: "GTBank" }, { id: 2, code: "044", name: "Access Bank" }, { id: 3 }],
+    },
+  }));
+  assertEquals(await p.listBanks("rw", signal()), [
+    { code: "044", name: "Access Bank", rail: "bank" },
+    { code: "058", name: "GTBank", rail: "bank" },
+  ]);
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/banks/RW");
+});
+
+Deno.test("registry: no key, no flutterwave; a live key needs explicit permission", () => {
+  const env = (vars: Record<string, string>) => (name: string) => vars[name];
+  assertEquals(providersFromEnv(env({})).has("flutterwave"), false);
+  assertEquals(providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x" })).has("flutterwave"), true);
+  assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK-live" })));
+  assertEquals(
+    providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK-live", FLW_ALLOW_LIVE: "true" })).has("flutterwave"),
+    true,
+  );
+  assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x", SUSKII_ENV: "production" })));
+});

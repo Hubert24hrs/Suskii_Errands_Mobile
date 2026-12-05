@@ -61,6 +61,9 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'rate a finished job': _rating,
   'open a dispute': _dispute,
   'wallet withdrawal': _withdraw,
+  'add a payout account, checked then verified': _addPayoutAccount,
+  'withdrawing without a payout account leads to adding one':
+      _withdrawNeedsPayoutAccount,
   'referral code is shown and copied': _referrals,
   'SOS from an active job': _sos,
   'account deletion, then keep the account': _accountDeletion,
@@ -670,6 +673,40 @@ Future<void> _withdraw(WidgetTester tester) async {
   await _tapText(tester, l10n.walletWithdrawCta);
   await settle(tester, timeout: const Duration(seconds: 5));
   _expectToast(l10n.walletWithdrawDone);
+  await app.dispose(tester);
+}
+
+Future<void> _addPayoutAccount(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  await _go(tester, app, AppRoutes.payoutAccounts);
+  await _tap(tester, find.byKey(const Key('payout-add')));
+  await _enter(tester, l10n.payoutAccountNumberLabel, '123 456 7890');
+  await _enter(tester, l10n.payoutHolderNameLabel, 'Adaeze Obi');
+  await _tap(tester, find.byKey(const Key('payout-save')));
+  _expectToast(l10n.payoutAdded);
+  // Saved as the default; the list refreshes itself until the simulated
+  // name enquiry has answered.
+  final mine = app.database.payoutAccounts[app.behavior.currentUserId]!;
+  expect(mine.where((a) => a.isDefault).single.accountMasked, endsWith('7890'));
+  await tester.pump(const Duration(seconds: 11));
+  await settle(tester);
+  expect(find.text(l10n.payoutStatusChecking), findsNothing);
+  expect(find.text(l10n.payoutStatusVerified), findsNWidgets(2));
+  await app.dispose(tester);
+}
+
+Future<void> _withdrawNeedsPayoutAccount(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  app.database.payoutAccounts[app.behavior.currentUserId]!.clear();
+  await _go(tester, app, AppRoutes.customerWallet);
+  await _tapText(tester, l10n.walletWithdraw);
+  expect(find.text(l10n.walletNoPayoutAccount), findsOneWidget);
+  await _tap(tester, find.byKey(const Key('withdraw-payout-accounts')));
+  expect(
+    app.container.read(routerProvider).state.matchedLocation,
+    AppRoutes.payoutAccounts,
+  );
+  expect(find.text(l10n.payoutAccountsEmpty), findsOneWidget);
   await app.dispose(tester);
 }
 

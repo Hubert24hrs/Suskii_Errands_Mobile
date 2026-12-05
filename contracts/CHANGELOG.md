@@ -6,6 +6,42 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MAJOR**: in-app payments through Flutterwave (`20261205120000_flutterwave_payments`, ADR-0034,
+owner 2026-12-05). Breaking for one function only, which no client had ever called successfully;
+migration note in `HANDOFF.md` (2026-12-05).
+
+### Changed (breaking)
+- **`add_payout_account(p_idempotency_key, p_rail, p_institution_code, p_institution_name,
+  p_account_number, p_holder_name, p_make_default DEFAULT true) → uuid`** replaces the Phase 5
+  signature that took `bytea` ciphertext and a blind index. The plain number goes over TLS and is
+  sealed in the database. Validates per country (a Nigerian bank account is ten digits; a Rwandan
+  mobile money number is `07xxxxxxxx` or `2507xxxxxxxx`, stored in the international form) and
+  that a mobile money operator is one the country names. `ERR_INVALID_ARGUMENT` for a bad number, an
+  operator not offered or the same account twice; `ERR_RATE_LIMITED` past five live accounts or three
+  new ones a day. Re-adding an archived account brings it back unverified.
+
+### Added
+- **`archive_payout_account(p_payout_account_id)`** and **`set_default_payout_account(p_payout_account_id)`**
+  (`ERR_PAYOUT_ACCOUNT_NOT_FOUND`).
+- **`payout_accounts`** columns readable by the owner: `account_masked`, `institution_name`,
+  `archived_at`, `name_check` (`matched` | `not_available` | `failed` | NULL while checking).
+  `not_available` means the gateway has no name enquiry there (Rwanda): usable, but the app should
+  ask the provider to check the number.
+- **`payment_exceptions`** (finance and super admin read) and **`resolve_payment_exception(p_exception_id, p_resolution)`**.
+- **`admin_finance_summary(p_from, p_to, p_country)`**: per country and currency, collected, gateway
+  fees, commission, provider share, refunds, payouts and money held.
+- **Edge Function `/payments-client`**, the second function an app calls: `checkout`, `verify`,
+  `institutions` (see `edge-functions.openapi.yaml`).
+- `payments.gateway_charge_id`, `payments.last_reconciled_at`, `payouts.gateway_transfer_id`,
+  `payouts.last_reconciled_at`, `jobs.gateway_fee_bearer` (server-side columns; see `db-types`).
+
+### Changed (data)
+- `remote_config.commission_rate_bps` is **1000** (10%) and `gateway_fee_bearer` is `platform`: a
+  job paid from now on leaves the provider exactly 90%. Clients must read commission and net from the
+  job, never compute 12.5%.
+- `ERR_PAYMENT_TTL_EXPIRED` is now raised (by `/payments-client`), HTTP 409.
+
+
 **MINOR**: the country follows the person (`20261203140000_change_country`, owner 2026-12-03).
 Additive: two new functions and one new error code.
 

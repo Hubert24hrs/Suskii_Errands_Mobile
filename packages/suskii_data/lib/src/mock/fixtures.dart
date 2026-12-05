@@ -49,6 +49,12 @@ class MockDatabase {
   late final Map<String, ReferralSummary> referrals;
   late final List<AppNotification> notifications;
 
+  /// Payout accounts by user id (archived ones included: they are history),
+  /// and the canonical number behind each account id, which only the
+  /// "server" side of the mock reads.
+  late final Map<String, List<PayoutAccount>> payoutAccounts;
+  final Map<String, String> payoutAccountNumbers = <String, String>{};
+
   /// Payments by id, plus the jobId → paymentId index (one payment per job).
   late final Map<String, Payment> payments;
   late final Map<String, String> paymentByJob;
@@ -1414,6 +1420,25 @@ class MockDatabase {
         lifetimeEarned: Money(8420000, 'NGN'),
       ),
     };
+
+    payoutAccounts = <String, List<PayoutAccount>>{
+      'user-ada': <PayoutAccount>[
+        PayoutAccount(
+          id: 'pa-ada-1',
+          countryCode: 'NG',
+          rail: PayoutRail.bank,
+          institutionCode: '058',
+          institutionName: 'GTBank',
+          holderName: 'Adaeze Obi',
+          accountMasked: '••••••6789',
+          isDefault: true,
+          verifiedAt: now.subtract(const Duration(days: 40)),
+          nameCheck: PayoutNameCheck.matched,
+          createdAt: now.subtract(const Duration(days: 40)),
+        ),
+      ],
+    };
+    payoutAccountNumbers['pa-ada-1'] = '0123456789';
 
     walletTransactions = <String, List<WalletTransaction>>{
       'user-ada': <WalletTransaction>[

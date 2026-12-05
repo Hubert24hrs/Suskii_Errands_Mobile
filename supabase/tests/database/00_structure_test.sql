@@ -168,6 +168,10 @@ SELECT is(
        'public.assign_dispute', 'public.resolve_dispute', 'public.withdraw_dispute',
        'private.dispute_scope',
        'public.add_payout_account', 'public.available_balance',
+       -- Flutterwave (ADR-0034, 20261205120000): payout accounts managed by their owner, and the
+       -- finance console's exceptions and summary, each checking the caller inside.
+       'public.archive_payout_account', 'public.set_default_payout_account',
+       'public.resolve_payment_exception', 'public.admin_finance_summary',
        'public.request_withdrawal', 'public.approve_withdrawal',
        'public.my_referral_code', 'public.claim_referral_code',
        'public.my_referral_summary', 'public.my_referrals',

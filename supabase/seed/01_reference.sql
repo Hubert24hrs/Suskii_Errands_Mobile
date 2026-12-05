@@ -27,7 +27,9 @@ VALUES
                                       {"label_key": "emergencyFire", "number": "111"},
                                       {"label_key": "emergencyGbv", "number": "3512"},
                                       {"label_key": "emergencyChildHelpline", "number": "116"}]},
-     "server": {"sms_providers": ["console"]}}')
+     "server": {"sms_providers": ["console"],
+                "mobile_money_operators": [{"id": "mtn", "name": "MTN MoMo", "code": "MTN"},
+                                           {"id": "airtel", "name": "Airtel Money", "code": "MPS"}]}}')
 -- The migration creates every country `disabled` (production goes live through the four-eyes
 -- approval); local work needs them open, with the console SMS provider.
 ON CONFLICT (code) DO UPDATE SET status = EXCLUDED.status, config = EXCLUDED.config;

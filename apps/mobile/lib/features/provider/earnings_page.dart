@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -7,6 +8,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 
 /// Wallet summary (server-computed balances) + transaction history.
 class EarningsPage extends ConsumerWidget {
@@ -51,7 +53,17 @@ class EarningsPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.navEarnings)),
+      appBar: AppBar(
+        title: Text(l10n.navEarnings),
+        actions: <Widget>[
+          IconButton(
+            key: const Key('earnings-payout-accounts'),
+            tooltip: l10n.payoutAccountsTitle,
+            icon: const Icon(Icons.account_balance_outlined),
+            onPressed: () => context.push(AppRoutes.payoutAccounts),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           ref
