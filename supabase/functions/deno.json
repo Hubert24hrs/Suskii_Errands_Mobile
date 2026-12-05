@@ -8,6 +8,7 @@
     "./health",
     "./kyc-document-url",
     "./meet-media-worker",
+    "./payments-client",
     "./payments-webhook",
     "./payments-worker",
     "./notifications-worker",

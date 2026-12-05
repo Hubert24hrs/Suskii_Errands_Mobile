@@ -1,4 +1,4 @@
-import { type PaymentProvider, sha256Hex } from "../_shared/payments/provider.ts";
+import { type PaymentProvider, sha256Hex, type WebhookVerification } from "../_shared/payments/provider.ts";
 
 // The gateway's side of the conversation. The spec's rule, in order: verify the signature, store
 // the raw event, de-duplicate on the gateway's own event id, then verify server-side before any
@@ -17,12 +17,22 @@ export interface WebhookDeps {
     signatureValid: boolean,
     payload: unknown,
   ): Promise<number | null>;
-  confirmPayment(
+  /**
+   * Hands a gateway-verified charge to `capture_payment`, which checks the amount and currency
+   * against what we asked for and holds the funds. Returns `held`, `already_held` or
+   * `exception:<kind>` — an exception is recorded for finance and acknowledged, never retried.
+   */
+  capturePayment(
     gateway: string,
     reference: string,
     amountMinor: number,
+    currency: string,
     feeMinor: number,
-  ): Promise<void>;
+    chargeId?: string,
+  ): Promise<string>;
+  failPayment(gateway: string, reference: string, reasonKey: string): Promise<void>;
+  /** Marks a stored event done, so a retry of it is a duplicate and not a second attempt. */
+  markProcessed?(rowId: number, error?: string): Promise<void>;
   recordPayoutResult(
     gateway: string,
     reference: string,
@@ -91,49 +101,11 @@ export function createPaymentsWebhookHandler(deps: WebhookDeps) {
     }
 
     try {
-      switch (verification.kind) {
-        case "charge.succeeded": {
-          // The spec's second half: a webhook says what happened, this asks whether it really
-          // did. Nothing touches the ledger until the gateway confirms against its own records.
-          const checked = await provider.verifyCharge(reference, AbortSignal.timeout(8000));
-          if (!checked.ok || !checked.settled) {
-            deps.log("warn", "payments.webhook.verify_failed", {
-              gateway,
-              event_id: eventId,
-              reason: checked.reason,
-            });
-            return new Response("ok", { status: 200 });
-          }
-          await deps.confirmPayment(
-            gateway,
-            reference,
-            checked.amountMinor ?? verification.amountMinor ?? 0,
-            checked.feeMinor ?? verification.feeMinor ?? 0,
-          );
-          break;
-        }
-        case "transfer.succeeded":
-          await deps.recordPayoutResult(gateway, reference, "succeeded", verification.feeMinor ?? 0);
-          break;
-        case "transfer.failed":
-          await deps.recordPayoutResult(gateway, reference, "failed", 0, verification.reason);
-          break;
-        case "transfer.reversed":
-          await deps.recordPayoutResult(gateway, reference, "reversed", 0, verification.reason);
-          break;
-        case "chargeback":
-          await deps.recordChargeback(gateway, reference, verification.feeMinor ?? 0);
-          break;
-        default:
-          // Recorded, not acted on. An event we do not understand is not an error.
-          deps.log("info", "payments.webhook.ignored", {
-            gateway,
-            event_id: eventId,
-            kind: verification.kind,
-          });
-      }
+      const outcome = await process(deps, provider, gateway, reference, verification, eventId);
+      await deps.markProcessed?.(rowId, outcome);
     } catch (error) {
-      // Our side failed. This is the one case where a retry is the right answer.
+      // Our side failed. This is the one case where a retry is the right answer, and the event is
+      // left unprocessed so the retry is handed back rather than dropped as a duplicate.
       deps.log("error", "payments.webhook.processing_failed", {
         gateway,
         event_id: eventId,
@@ -144,4 +116,93 @@ export function createPaymentsWebhookHandler(deps: WebhookDeps) {
 
     return new Response("ok", { status: 200 });
   };
+}
+
+/**
+ * What the event means, after asking the gateway. Returns a short note for the stored event, or
+ * undefined when it was acted on cleanly.
+ */
+async function process(
+  deps: WebhookDeps,
+  provider: PaymentProvider,
+  gateway: string,
+  reference: string,
+  verification: WebhookVerification,
+  eventId: string,
+): Promise<string | undefined> {
+  switch (verification.kind) {
+    case "charge.succeeded":
+    case "charge.failed": {
+      // A webhook says what happened; this asks whether it really did. The amounts posted are the
+      // ones the gateway reports on verification, never the ones in the webhook body.
+      const checked = await provider.verifyCharge(reference, AbortSignal.timeout(8000));
+      if (!checked.ok) {
+        // The gateway could not be asked. The reconcile pass asks again within five minutes.
+        deps.log("warn", "payments.webhook.verify_failed", { gateway, event_id: eventId, reason: checked.reason });
+        return `verify_failed:${checked.reason ?? "unknown"}`;
+      }
+      // The console provider has no records to verify against, so in development its own webhook
+      // body stands in. It refuses to run in production, which is what makes this safe.
+      const trustBody = provider.name === "console";
+      const amountMinor = checked.amountMinor ?? (trustBody ? verification.amountMinor : undefined);
+      const currency = checked.currency ?? (trustBody ? verification.currency : undefined);
+      const feeMinor = checked.feeMinor ?? (trustBody ? verification.feeMinor : undefined) ?? 0;
+      if (checked.settled && amountMinor !== undefined && currency) {
+        const result = await deps.capturePayment(
+          gateway,
+          reference,
+          amountMinor,
+          currency,
+          feeMinor,
+          checked.chargeId ?? verification.externalId,
+        );
+        if (result.startsWith("exception:")) {
+          deps.log("warn", "payments.webhook.capture_exception", { gateway, event_id: eventId, result });
+          return result;
+        }
+        return undefined;
+      }
+      if (checked.failed) {
+        await deps.failPayment(gateway, reference, "gateway_declined");
+        return undefined;
+      }
+      // Still pending on the gateway's side, whatever the webhook said.
+      return "not_final";
+    }
+    case "transfer.succeeded":
+    case "transfer.failed": {
+      // The same rule for money going out: ask about the transfer by its own id before believing
+      // a webhook about it.
+      let status: "succeeded" | "failed" = verification.kind === "transfer.succeeded" ? "succeeded" : "failed";
+      let feeMinor = verification.feeMinor ?? 0;
+      if (verification.externalId) {
+        const checked = await provider.verifyTransfer(verification.externalId, AbortSignal.timeout(8000));
+        if (!checked.ok) {
+          deps.log("warn", "payments.webhook.verify_failed", { gateway, event_id: eventId, reason: checked.reason });
+          return `verify_failed:${checked.reason ?? "unknown"}`;
+        }
+        if (checked.status !== "succeeded" && checked.status !== "failed") return "not_final";
+        status = checked.status;
+        feeMinor = checked.feeMinor ?? feeMinor;
+      }
+      await deps.recordPayoutResult(
+        gateway,
+        reference,
+        status,
+        status === "succeeded" ? feeMinor : 0,
+        status === "failed" ? (verification.reason ?? "transfer_failed") : undefined,
+      );
+      return undefined;
+    }
+    case "transfer.reversed":
+      await deps.recordPayoutResult(gateway, reference, "reversed", 0, verification.reason);
+      return undefined;
+    case "chargeback":
+      await deps.recordChargeback(gateway, reference, verification.feeMinor ?? 0);
+      return undefined;
+    default:
+      // Recorded, not acted on. An event we do not understand is not an error.
+      deps.log("info", "payments.webhook.ignored", { gateway, event_id: eventId, kind: verification.kind });
+      return "ignored";
+  }
 }

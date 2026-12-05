@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { FlutterwavePaymentProvider } from "../_shared/payments/flutterwave.ts";
 import { ConsolePaymentProvider, hmacSha256Hex } from "../_shared/payments/provider.ts";
 import { createPaymentsWebhookHandler, type WebhookDeps } from "./handler.ts";
 
@@ -15,8 +16,12 @@ function deps(overrides: Partial<WebhookDeps> = {}) {
       seen.add(eventId);
       return Promise.resolve(1);
     },
-    confirmPayment(_g, reference, amount, fee) {
-      calls.push(`confirm:${reference}:${amount}:${fee}`);
+    capturePayment(_g, reference, amount, currency, fee) {
+      calls.push(`capture:${reference}:${amount}:${currency}:${fee}`);
+      return Promise.resolve("held");
+    },
+    failPayment(_g, reference, reason) {
+      calls.push(`fail:${reference}:${reason}`);
       return Promise.resolve();
     },
     recordPayoutResult(_g, reference, status) {
@@ -49,16 +54,17 @@ function charge(eventId: string, amount = 500000, fee = 14500) {
     kind: "charge.succeeded",
     reference: "console-1",
     amount_minor: amount,
+    currency: "NGN",
     fee_minor: fee,
   });
 }
 
-Deno.test("a verified charge is stored, verified again, then confirmed — in that order", async () => {
+Deno.test("a verified charge is stored, verified again, then captured — in that order", async () => {
   const { deps: d, calls } = deps();
   const body = charge("evt-1");
   const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
   assertEquals(res.status, 200);
-  assertEquals(calls, ["ingest:console:evt-1:true", "confirm:console-1:500000:14500"]);
+  assertEquals(calls, ["ingest:console:evt-1:true", "capture:console-1:500000:NGN:14500"]);
 });
 
 Deno.test("a forged signature is stored as evidence, acknowledged, and never acted on", async () => {
@@ -101,7 +107,7 @@ Deno.test("the amount the gateway confirms wins over the amount it announced", a
   const { deps: d, calls } = deps({ providers: new Map([["console", provider]]) });
   const body = charge("evt-5", 500000, 14500);
   await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
-  assertEquals(calls[1], "confirm:console-1:490000:9000");
+  assertEquals(calls[1], "capture:console-1:490000:NGN:9000");
 });
 
 Deno.test("transfer outcomes route to the payout seam", async () => {
@@ -140,7 +146,7 @@ Deno.test("an event with no id is stored but not processed", async () => {
 
 Deno.test("our own failure asks for a retry; a gateway's mistake does not", async () => {
   const { deps: d } = deps({
-    confirmPayment: () => Promise.reject(new Error("database down")),
+    capturePayment: () => Promise.reject(new Error("database down")),
   });
   const body = charge("evt-7");
   const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
@@ -150,7 +156,7 @@ Deno.test("our own failure asks for a retry; a gateway's mistake does not", asyn
 Deno.test("an unknown gateway is a 404, not a guess", async () => {
   const { deps: d } = deps();
   const res = await createPaymentsWebhookHandler(d)(
-    new Request("https://x.invalid/payments-webhook/flutterwave", { method: "POST", body: "{}" }),
+    new Request("https://x.invalid/payments-webhook/paystack", { method: "POST", body: "{}" }),
   );
   assertEquals(res.status, 404);
 });
@@ -161,4 +167,131 @@ Deno.test("only POST", async () => {
     new Request("https://x.invalid/payments-webhook/console", { method: "GET" }),
   );
   assertEquals(res.status, 405);
+});
+
+Deno.test("an event processed cleanly is marked processed; one that failed is left for the retry", async () => {
+  const marked: Array<[number, string | undefined]> = [];
+  let failNext = true;
+  const { deps: d } = deps({
+    // The database hands back an unprocessed event on retry, so ingest returns the row both times.
+    ingest: () => Promise.resolve(7),
+    capturePayment: () => failNext ? Promise.reject(new Error("database down")) : Promise.resolve("held"),
+    markProcessed: (id, note) => {
+      marked.push([id, note]);
+      return Promise.resolve();
+    },
+  });
+  const handler = createPaymentsWebhookHandler(d);
+  const body = charge("evt-8");
+  const sig = await hmacSha256Hex(SECRET, body);
+  assertEquals((await post(handler, body, sig)).status, 500);
+  assertEquals(marked, []);
+  failNext = false;
+  assertEquals((await post(handler, body, sig)).status, 200);
+  assertEquals(marked, [[7, undefined]]);
+});
+
+Deno.test("a short or wrong-currency payment is acknowledged and noted, not retried", async () => {
+  const marked: Array<string | undefined> = [];
+  const { deps: d } = deps({
+    capturePayment: () => Promise.resolve("exception:amount_mismatch"),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const body = charge("evt-9");
+  const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
+  assertEquals(res.status, 200);
+  assertEquals(marked, ["exception:amount_mismatch"]);
+});
+
+Deno.test("a failed charge the gateway confirms as failed fails the payment", async () => {
+  const provider = new ConsolePaymentProvider("development", SECRET);
+  provider.verifyCharge = () => Promise.resolve({ ok: true, settled: false, failed: true });
+  const { deps: d, calls } = deps({ providers: new Map([["console", provider]]) });
+  const body = JSON.stringify({ event_id: "evt-10", kind: "charge.failed", reference: "console-1" });
+  await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
+  assertEquals(calls[1], "fail:console-1:gateway_declined");
+});
+
+// Flutterwave, end to end through the handler with its API mocked.
+const HASH = "flw-dashboard-hash";
+
+function flutterwave(api: (url: string, init?: RequestInit) => unknown) {
+  return new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-abc-X",
+    secretHash: HASH,
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    fetch: (input, init) => Promise.resolve(new Response(JSON.stringify(api(String(input), init)), { status: 200 })),
+  });
+}
+
+function flwPost(handler: (r: Request) => Promise<Response>, body: unknown, hash = HASH) {
+  return handler(
+    new Request("https://x.invalid/functions/v1/payments-webhook/flutterwave", {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "verif-hash": hash },
+    }),
+  );
+}
+
+const flwCharge = {
+  event: "charge.completed",
+  data: { id: 285959875, tx_ref: "suskii-p1", amount: 5000, currency: "NGN", app_fee: 70, status: "successful" },
+};
+
+Deno.test("flutterwave: a charge is verified by reference and captured at the verified amount", async () => {
+  const urls: string[] = [];
+  const provider = flutterwave((url) => {
+    urls.push(url);
+    return {
+      status: "success",
+      data: { id: 285959875, tx_ref: "suskii-p1", status: "successful", amount: 4999.5, currency: "NGN", app_fee: 70 },
+    };
+  });
+  const { deps: d, calls } = deps({ providers: new Map([["flutterwave", provider]]) });
+  const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge);
+  assertEquals(res.status, 200);
+  assertEquals(urls, ["https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=suskii-p1"]);
+  assertEquals(calls, [
+    "ingest:flutterwave:charge.completed:285959875:successful:true",
+    "capture:suskii-p1:499950:NGN:7000",
+  ]);
+});
+
+Deno.test("flutterwave: a wrong verif-hash is stored and never verified", async () => {
+  let asked = false;
+  const provider = flutterwave(() => {
+    asked = true;
+    return {};
+  });
+  const { deps: d, calls } = deps({ providers: new Map([["flutterwave", provider]]) });
+  const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge, "wrong");
+  assertEquals(res.status, 200);
+  assertEquals(asked, false);
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].endsWith(":false"), true);
+});
+
+Deno.test("flutterwave: a transfer webhook is checked against the transfer itself", async () => {
+  const provider = flutterwave((url) => {
+    assertEquals(url, "https://api.flutterwave.com/v3/transfers/1933");
+    return { status: "success", data: { id: 1933, status: "FAILED", fee: 10.75, currency: "NGN" } };
+  });
+  const { deps: d, calls } = deps({ providers: new Map([["flutterwave", provider]]) });
+  // The webhook claims success; the gateway's own record says it failed. The record wins.
+  await flwPost(createPaymentsWebhookHandler(d), {
+    event: "transfer.completed",
+    data: {
+      id: 1933,
+      reference: "suskii-payout-x_PMCKDU_1",
+      status: "SUCCESSFUL",
+      amount: 50,
+      fee: 10.75,
+      currency: "NGN",
+    },
+  });
+  assertEquals(calls[1], "payout:suskii-payout-x_PMCKDU_1:failed");
 });

@@ -22,6 +22,10 @@ export interface CountryPaymentRoute {
   /** Ordered ascending by `fromMinor`. */
   bands: AmountBand[];
   payoutProviders: string[];
+  /** Flutterwave's `payment_options` string for checkout, e.g. `card,mobilemoneyrwanda`. */
+  paymentOptions?: string;
+  /** Mobile money operators a provider can be paid through, with the gateway's code for each. */
+  mobileMoneyOperators?: Array<{ id: string; name: string; code: string }>;
 }
 
 export function routeFor(
@@ -63,6 +67,8 @@ interface CountryRow {
         payment_providers_by_method?: unknown;
         payment_amount_bands?: unknown;
         payout_providers?: unknown;
+        payment_options?: unknown;
+        mobile_money_operators?: unknown;
       };
     }
     | null;
@@ -98,12 +104,24 @@ export function routesFromRows(rows: CountryRow[]): CountryPaymentRoute[] {
       bands.sort((a, b) => a.fromMinor - b.fromMinor);
     }
 
+    const operators: Array<{ id: string; name: string; code: string }> = [];
+    if (Array.isArray(server.mobile_money_operators)) {
+      for (const entry of server.mobile_money_operators) {
+        const o = entry as { id?: unknown; name?: unknown; code?: unknown } | null;
+        if (o && typeof o.id === "string" && typeof o.name === "string" && typeof o.code === "string") {
+          operators.push({ id: o.id, name: o.name, code: o.code });
+        }
+      }
+    }
+
     return {
       countryCode: row.code,
       providers: stringList(server.payment_providers),
       byMethod,
       bands,
       payoutProviders: stringList(server.payout_providers),
+      paymentOptions: typeof server.payment_options === "string" ? server.payment_options : undefined,
+      mobileMoneyOperators: operators,
     };
   });
 }

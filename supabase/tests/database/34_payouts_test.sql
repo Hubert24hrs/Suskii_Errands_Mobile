@@ -1,12 +1,19 @@
 -- Payout accounts, payouts and withdrawals (`docs/plan/money-flows.md` postings 1d, 7, 8 and 9;
 -- ERD §6; country pack `payments.*`; OD-10).
 --
--- A 100.00 job leaves the provider owed 84.60. Paying it out costs a 0.50 transfer fee they bear;
--- a referral withdrawal costs one the platform bears. A reversal puts the whole 84.60 back.
+-- A 100.00 job leaves the provider owed 84.60. Paying it out costs a 0.50 transfer fee, which the
+-- platform carries on top of the amount sent (ADR-0034; OD-10 had the provider bear it). A
+-- reversal puts the whole 84.60 back.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(44);
+
+-- The worked examples below are money-flows 1a–1d at the Phase 5 terms (12.5%, the provider bears
+-- the collection fee). ADR-0034 moved production to 10% with the platform bearing it; these files
+-- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.
+UPDATE public.remote_config SET value = '1250' WHERE key = 'commission_rate_bps' AND country_code IS NULL;
+UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
 
 -- An admin session that entered its TOTP code just now: `aal2`, and the step-up the sensitive
 -- verbs ask for (audit Z.11).
@@ -46,12 +53,12 @@ SELECT set_config('request.jwt.claims',
   '{"sub": "c9222222-2222-4222-8222-222222222222", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
-  $$SELECT public.add_payout_account('key-po-acct-bad-00001', 'bank', '058', 'A Provider',
-      '\xdeadbeef'::bytea, '\x1234'::bytea)$$,
+  $$SELECT public.add_payout_account('key-po-acct-bad-00001', 'bank', '058', 'GTBank',
+      '01234', 'A Provider')$$,
   '22023', 'ERR_INVALID_ARGUMENT',
-  'a blind index that is not 32 bytes was not produced by the key we expect');
+  'an account number that is not a Nigerian account number is refused');
 INSERT INTO po VALUES ('acct', public.add_payout_account('key-po-acct-p-000001', 'bank', '058',
-  'A Provider', '\xdeadbeef'::bytea, sha256('0123456789'::bytea)));
+  'GTBank', '0123456789', 'A Provider'));
 SELECT ok((SELECT id FROM po WHERE name = 'acct') IS NOT NULL,
   'the provider registers where to be paid');
 SELECT is((SELECT verified_at FROM public.payout_accounts
@@ -67,8 +74,8 @@ RESET ROLE;
 SELECT set_config('request.jwt.claims',
   '{"sub": "c9555555-5555-4555-8555-222222222222", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
-SELECT ok(public.add_payout_account('key-po-acct-x-000001', 'bank', '058', 'Someone Else',
-  '\xfeedface'::bytea, sha256('0123456789'::bytea)) IS NOT NULL,
+SELECT ok(public.add_payout_account('key-po-acct-x-000001', 'bank', '058', 'GTBank',
+  '0123456789', 'Someone Else') IS NOT NULL,
   'a shared account is accepted');
 RESET ROLE;
 SELECT is((SELECT count(*)::int FROM public.fraud_flags WHERE rule_key = 'payout_account_reuse'),

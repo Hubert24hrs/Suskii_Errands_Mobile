@@ -7,6 +7,12 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(39);
 
+-- The worked examples below are money-flows 1a–1d at the Phase 5 terms (12.5%, the provider bears
+-- the collection fee). ADR-0034 moved production to 10% with the platform bearing it; these files
+-- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.
+UPDATE public.remote_config SET value = '1250' WHERE key = 'commission_rate_bps' AND country_code IS NULL;
+UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
+
 -- An admin session that entered its TOTP code just now: `aal2`, and the step-up the sensitive
 -- verbs ask for (audit Z.11).
 CREATE FUNCTION pg_temp.admin_claims(p_user text) RETURNS text LANGUAGE sql STABLE AS $fn$

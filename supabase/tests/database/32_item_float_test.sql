@@ -8,6 +8,12 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(28);
 
+-- The worked examples below are money-flows 1a–1d at the Phase 5 terms (12.5%, the provider bears
+-- the collection fee). ADR-0034 moved production to 10% with the platform bearing it; these files
+-- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.
+UPDATE public.remote_config SET value = '1250' WHERE key = 'commission_rate_bps' AND country_code IS NULL;
+UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
+
 INSERT INTO auth.users (id, phone) VALUES
   ('a9111111-1111-4111-8111-444444444444', '2348000000251'),   -- customer
   ('a9222222-2222-4222-8222-444444444444', '2348000000252');   -- provider

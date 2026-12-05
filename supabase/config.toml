@@ -466,6 +466,14 @@ verify_jwt = false
 import_map = "./functions/payments-webhook/deno.json"
 entrypoint = "./functions/payments-webhook/index.ts"
 
+[functions.payments-client]
+enabled = true
+# Called by the apps with the user's session (ADR-0034): checkout link, verify on return, payout
+# institutions. withSupabase auth "user" verifies the JWT inside the function.
+verify_jwt = false
+import_map = "./functions/payments-client/deno.json"
+entrypoint = "./functions/payments-client/index.ts"
+
 [functions.payments-worker]
 enabled = true
 # Invoked on a schedule. Authenticated by a named secret API key inside the function
