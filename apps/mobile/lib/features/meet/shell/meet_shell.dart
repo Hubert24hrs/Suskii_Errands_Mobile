@@ -11,7 +11,7 @@ import '../../../app/router.dart';
 import '../../shared/app_shell.dart';
 import '../common/meet_common.dart';
 
-/// Suskii Meet's shell: Discover, Chats, Nearby, Likes and Me, always dark
+/// Suskii Meet's shell: Home, Chats, Explore, Activity and Account, always dark
 /// (design §6.2). Entering Meet lands on Discover. Android back at a tab's
 /// root leaves Meet for the errands home of the current mode, never the
 /// system home.
@@ -25,7 +25,6 @@ class MeetShell extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final state = ref.watch(meetAccessProvider).value;
     final unread = state?.unread;
-    final nearbyOn = state?.has(MeetFeature.nearby) ?? false;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (bool didPop, _) {
@@ -42,31 +41,34 @@ class MeetShell extends ConsumerWidget {
             navigationShell: navigationShell,
             destinations: <ShellDestination>[
               ShellDestination(
-                icon: Icons.style_outlined,
-                selectedIcon: Icons.style_rounded,
-                label: l10n.meetTabDiscoverV5,
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: l10n.meetTabHome,
               ),
               ShellDestination(
                 icon: Icons.chat_bubble_outline_rounded,
                 selectedIcon: Icons.chat_bubble_rounded,
                 label: l10n.meetTabChats,
-                badgeCount: (unread?.chats ?? 0) + (unread?.matches ?? 0),
+                badgeCount:
+                    (unread?.chats ?? 0) +
+                    (unread?.matches ?? 0) +
+                    (unread?.requests ?? 0),
               ),
               ShellDestination(
-                icon: nearbyOn ? Icons.near_me_outlined : Icons.event_outlined,
-                selectedIcon: nearbyOn ? Icons.near_me_rounded : Icons.event,
-                label: nearbyOn ? l10n.meetTabNearby : l10n.meetTabEvents,
+                icon: Icons.explore_outlined,
+                selectedIcon: Icons.explore_rounded,
+                label: l10n.meetTabExplore,
               ),
               ShellDestination(
                 icon: Icons.favorite_border_rounded,
                 selectedIcon: Icons.favorite_rounded,
-                label: l10n.meetTabLikes,
-                badgeCount: (unread?.likes ?? 0) + (unread?.requests ?? 0),
+                label: l10n.meetTabActivity,
+                badgeCount: unread?.likes ?? 0,
               ),
               ShellDestination(
                 icon: Icons.person_outline_rounded,
                 selectedIcon: Icons.person_rounded,
-                label: l10n.meetTabMe,
+                label: l10n.meetTabAccount,
               ),
             ],
           ),

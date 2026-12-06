@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'providers.dart';
+import 'revenuecat_store.dart';
 
 /// ---------------------------------------------------------------------------
 /// Suskii Meet v5 (design §6.7). Each repository follows the session and
@@ -97,6 +100,219 @@ final meetSafetyRepositoryProvider = Provider<MeetSafetyRepository>((ref) {
   );
 });
 
+/// Suskii Meet VIP, the server's side: standing, sync and the billing
+/// reference.
+final meetSubscriptionRepositoryProvider = Provider<MeetSubscriptionRepository>(
+  (ref) {
+    ref.watch(sessionUserIdProvider);
+    final gateway = ref.watch(supabaseGatewayProvider);
+    if (gateway != null) return SupabaseMeetSubscriptionRepository(gateway);
+    return MockMeetSubscriptionRepository(
+      ref.watch(mockDatabaseProvider),
+      ref.watch(mockBehaviorProvider),
+    );
+  },
+);
+
+/// Explore and the tier perks (ADR-0036, ADR-0038).
+final meetExploreRepositoryProvider = Provider<MeetExploreRepository>((ref) {
+  ref.watch(sessionUserIdProvider);
+  final gateway = ref.watch(supabaseGatewayProvider);
+  if (gateway != null) return SupabaseMeetExploreRepository(gateway);
+  return MockMeetExploreRepository(
+    ref.watch(mockDatabaseProvider),
+    ref.watch(mockBehaviorProvider),
+  );
+});
+
+/// The device's app store. The fake on the mock backend; with a backend,
+/// RevenueCat when this build carries the platform's public key, else a
+/// store that is not available and refuses every call.
+final subscriptionStoreProvider = Provider<SubscriptionStore>((ref) {
+  if (ref.watch(supabaseGatewayProvider) == null) {
+    return MockSubscriptionStore(ref.watch(mockDatabaseProvider));
+  }
+  final key = revenueCatKeyFor(
+    ref.watch(appConfigProvider),
+    defaultTargetPlatform,
+  );
+  if (key.isEmpty) return const UnavailableSubscriptionStore();
+  return RevenueCatSubscriptionStore(key);
+});
+
+/// Who the store thinks is buying. The store customer is named by the
+/// server's billing reference (`meet_billing_customer_ref`), never by an
+/// email, phone or auth id: logged in after sign-in, logged out on
+/// sign-out, and checked again before anything is bought, in case the
+/// sign-in attempt failed.
+class MeetBillingIdentity {
+  MeetBillingIdentity(this._ref);
+
+  final Ref _ref;
+
+  /// The session user the store customer was logged in for.
+  String? _user;
+  Future<void>? _pending;
+
+  SubscriptionStore get _store => _ref.read(subscriptionStoreProvider);
+
+  /// Logs the store in for the signed-in person, once per session.
+  Future<void> ensure() async {
+    final user = _ref.read(sessionUserIdProvider);
+    if (!_store.isAvailable || user == null || user.isEmpty) return;
+    if (_user == user) return;
+    final pending = _pending;
+    if (pending != null) return pending;
+    final run = () async {
+      final customerRef = await _ref
+          .read(meetSubscriptionRepositoryProvider)
+          .customerRef();
+      await _store.logIn(customerRef);
+      _user = user;
+    }();
+    _pending = run;
+    try {
+      await run;
+    } finally {
+      _pending = null;
+    }
+  }
+
+  Future<void> signedOut() async {
+    if (_user == null) return;
+    _user = null;
+    if (_store.isAvailable) await _store.logOut();
+  }
+}
+
+final meetBillingIdentityProvider = Provider<MeetBillingIdentity>(
+  MeetBillingIdentity.new,
+);
+
+/// Follows the session for the store, as `PushNotificationsScope` does for
+/// push: logs the store customer in on sign-in and out on sign-out. Errors
+/// are swallowed here; the paywall calls [MeetBillingIdentity.ensure] again
+/// before it shows a price.
+class MeetBillingScope extends ConsumerStatefulWidget {
+  const MeetBillingScope({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<MeetBillingScope> createState() => _MeetBillingScopeState();
+}
+
+class _MeetBillingScopeState extends ConsumerState<MeetBillingScope> {
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual<String?>(sessionUserIdProvider, (previous, next) {
+      final identity = ref.read(meetBillingIdentityProvider);
+      if (previous != null && previous.isNotEmpty && next != previous) {
+        unawaited(identity.signedOut().catchError((Object _) {}));
+      }
+      if (next != null && next.isNotEmpty && next != previous) {
+        unawaited(identity.ensure().catchError((Object _) {}));
+      }
+    }, fireImmediately: true);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The caller's VIP standing, as the server sees it.
+final meetSubscriptionProvider = FutureProvider.autoDispose<MeetSubscription>(
+  (ref) => ref.watch(meetSubscriptionRepositoryProvider).getMySubscription(),
+);
+
+/// The store's current offering. Empty, without a store call, when this
+/// build has no store key.
+final meetVipOfferingProvider = FutureProvider.autoDispose<List<StorePackage>>((
+  ref,
+) async {
+  final store = ref.watch(subscriptionStoreProvider);
+  if (!store.isAvailable) return const <StorePackage>[];
+  await ref.read(meetBillingIdentityProvider).ensure();
+  return store.getOffering();
+});
+
+/// The tiers held and the perks they unlock, as the server sees them.
+final meetEntitlementsProvider = FutureProvider.autoDispose<MeetEntitlements>(
+  (ref) => ref.watch(meetSubscriptionRepositoryProvider).getMyEntitlements(),
+);
+
+/// One tier's offering (`premium`, `gold`, `vip`) or the `boosts` one.
+/// Empty, without a store call, when this build has no store key.
+final meetOfferingProvider = FutureProvider.autoDispose
+    .family<List<StorePackage>, String>((ref, offeringId) async {
+      final store = ref.watch(subscriptionStoreProvider);
+      if (!store.isAvailable) return const <StorePackage>[];
+      await ref.read(meetBillingIdentityProvider).ensure();
+      return store.getOfferingById(offeringId);
+    });
+
+final meetActivityCountsProvider =
+    FutureProvider.autoDispose<MeetActivityCounts>(
+      (ref) => ref.watch(meetExploreRepositoryProvider).activityCounts(),
+    );
+
+final meetFeaturedProvider = FutureProvider.autoDispose<List<ExploreCard>>(
+  (ref) => ref.watch(meetExploreRepositoryProvider).featured(),
+);
+
+final meetLikesReceivedProvider = FutureProvider.autoDispose<List<ExploreCard>>(
+  (ref) => ref.watch(meetExploreRepositoryProvider).likesReceived(),
+);
+
+final meetVisitorsProvider = FutureProvider.autoDispose<List<ExploreCard>>(
+  (ref) => ref.watch(meetExploreRepositoryProvider).profileVisitors(),
+);
+
+final meetBoostStatusProvider = FutureProvider.autoDispose<MeetBoostStatus>(
+  (ref) => ref.watch(meetExploreRepositoryProvider).boostStatus(),
+);
+
+final meetMemberPrefsProvider = FutureProvider.autoDispose<MeetMemberPrefs>(
+  (ref) => ref.watch(meetExploreRepositoryProvider).memberPrefs(),
+);
+
+final meetReachInboxProvider =
+    FutureProvider.autoDispose<List<MeetReachRequest>>(
+      (ref) => ref.watch(meetExploreRepositoryProvider).reachRequests(),
+    );
+
+final meetReachSentProvider =
+    FutureProvider.autoDispose<List<MeetReachRequest>>(
+      (ref) =>
+          ref.watch(meetExploreRepositoryProvider).reachRequests(inbox: false),
+    );
+
+final meetAreaMapProvider = FutureProvider.autoDispose<List<MeetAreaCount>>(
+  (ref) => ref.watch(meetExploreRepositoryProvider).areaMap(),
+);
+
+/// A member's full profile with presence, distance, basics and star signs.
+final meetMemberDetailsProvider = FutureProvider.autoDispose
+    .family<MeetMemberDetails, String>(
+      (ref, id) => ref.watch(meetExploreRepositoryProvider).memberDetails(id),
+    );
+
+/// The caller's own basics, languages and mood: `meet_get_profile` on the
+/// caller's own profile id. Null before there is a profile, or when the
+/// server will not answer for one's own id.
+final meetMyDetailsProvider = FutureProvider.autoDispose<MeetMemberDetails?>((
+  ref,
+) async {
+  final id = (await ref.watch(meetAccessProvider.future)).profile?.id;
+  if (id == null) return null;
+  try {
+    return await ref.watch(meetExploreRepositoryProvider).memberDetails(id);
+  } on AppError {
+    return null;
+  }
+});
+
 /// How `SNetworkPhoto` reads a Meet photo: the gateway's authenticated object
 /// fetch, per request (design §2.7). Null on the mock backend, which draws
 /// the illustrated placeholders. A new session clears every decoded photo,
@@ -158,6 +374,18 @@ final meetMyProfileProvider = FutureProvider.autoDispose<MeetMyProfile>(
 final meetDailySetProvider = FutureProvider.autoDispose<List<DiscoveryCard>>(
   (ref) => ref.watch(meetDiscoveryRepositoryProvider).dailySet(),
 );
+
+/// The last Rewind, wherever it was pressed (Home or Activity). Home
+/// listens and puts the card back in front of its deck.
+class MeetLastRewind extends Notifier<MeetRewindResult?> {
+  @override
+  MeetRewindResult? build() => null;
+
+  void publish(MeetRewindResult result) => state = result;
+}
+
+final meetLastRewindProvider =
+    NotifierProvider<MeetLastRewind, MeetRewindResult?>(MeetLastRewind.new);
 
 /// A full card, for the profile view.
 final meetProfileProvider = FutureProvider.autoDispose

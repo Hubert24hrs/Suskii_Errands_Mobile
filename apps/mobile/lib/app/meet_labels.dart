@@ -96,6 +96,11 @@ abstract final class MeetLabels {
     AppLocalizations l10n,
     String key,
   ) => switch (key) {
+    'notification.meet.reach.title' => l10n.notifMeetReachTitle,
+    'notification.meet.reach.body' => l10n.notifMeetReachBody,
+    'notification.meet.reach_accepted.title' =>
+      l10n.notifMeetReachAcceptedTitle,
+    'notification.meet.reach_accepted.body' => l10n.notifMeetReachAcceptedBody,
     'notification.meet.like.title' => l10n.notifMeetLikeTitle,
     'notification.meet.like.body' => l10n.notifMeetLikeBody,
     'notification.meet.super_interest.title' =>
