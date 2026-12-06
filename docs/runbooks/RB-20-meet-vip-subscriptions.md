@@ -90,3 +90,33 @@ body claims VIP is stored without its subscriber attributes, left unprocessed an
 grants nothing; a client cannot call `gateway_meet_subscription_apply` or read `meet_subscriptions`.
 With RevenueCat's v2 answer simulated through the service-role door: active → VIP (likes 50 → 200,
 winks 10 → 100), cancelled → VIP to period end with `will_renew` false, expired → not VIP.
+
+## Tiers: Premium, Gold and VIP (ADR-0036)
+
+Three RevenueCat entitlements with lookup keys exactly `premium`, `gold` and `vip`. Attach each
+store product to **one** entitlement (Gold products to `gold` only: the server adds Premium itself).
+The server applies each entitlement separately, so check a person with:
+
+```sql
+select entitlement, gives_access, status, current_period_ends_at
+from public.meet_subscriptions where user_id = '<uuid>';
+select private.meet_entitlements('<uuid>');   -- inclusions expanded
+```
+
+| Symptom | Likely cause |
+|---|---|
+| Bought Gold, has no Premium perk | `meet.tiers.gold.includes` edited away |
+| Bought a tier, server has nothing | The product is attached to no entitlement, or the lookup key differs from the three above (the webhook logs `result: none`) |
+| Perk missing for a holder | The perk is not in `meet.tiers.<tier>.perks`; moving perks is a config change, no deploy |
+| Perks vanish for a few minutes at every renewal | The store charges at the period end and RevenueCat's webhook reaches us after it (seven minutes on the Test Store, 2026-12-06). A plan with `auto_renewal_status = 'will_renew'` keeps its perks for `meet.vip.renewal_grace_minutes` (server-only, default 60, capped at 1440) past its period end; a plan set to lapse ends with its period. Raise the grace if renewals arrive later than that; never set it to cover a lapse |
+
+Store products are created at the USD base prices in ADR-0036; Play Console and App Store Connect
+localise them per country. Never put a price in config or code.
+
+## Perks (ADR-0037)
+
+- Move a perk between tiers by editing `meet.tiers` in remote config. It applies at once.
+- "Boost doesn't show": check `meet_boosts` for a live row. The spotlight reaches only people whose pool contains the booster, and at most two a day each.
+- "I can't see read ticks": seeing the other person's marker is VIP, and the other person must not have turned receipts off.
+- A requests complaint: `meet_reach_requests` holds the note and its status. A declined sender cannot ask again for `meet.reach.decline_cooldown_days`.
+- Visits older than `meet.visitors.retention_days` are deleted nightly by the `meet-visits-purge` cron job.

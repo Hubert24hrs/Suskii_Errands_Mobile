@@ -2828,6 +2828,7 @@
             "auto_renewal_status",
             "checked_at",
             "current_period_ends_at",
+            "entitlement",
             "environment",
             "gives_access",
             "product_id",

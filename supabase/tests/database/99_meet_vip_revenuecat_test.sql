@@ -62,10 +62,11 @@ SELECT is(public.gateway_meet_subscription_apply((SELECT val FROM mv WHERE name 
       'product_id', 'meet_vip:monthly', 'environment', 'production', 'auto_renewal_status', 'will_renew',
       'current_period_ends_at', (extract(epoch FROM now() + interval '30 days') * 1000)::bigint)),
   'evt-a'), 'vip', 'an active entitlement wins over an expired one');
-SELECT is(private.meet_allowance('meet.limits.likes_per_day', 'member', 50), 200, 'VIP gets the vip figure');
-SELECT is(private.meet_allowance('meet.limits.winks_per_day', 'member_free', 10), 100, 'for winks too');
+-- Since 20261206150000 more likes is a Premium perk; VIP is the visibility add-on (100_meet_tiers_test).
+SELECT is(private.meet_allowance('meet.limits.likes_per_day', 'member', 50), 50, 'VIP alone does not lift likes');
+SELECT is(private.meet_allowance('meet.limits.winks_per_day', 'member_free', 10), 10, 'nor winks');
 SELECT is(private.meet_allowance('meet.limits.pokes_per_day', 'member', 20), 20,
-  'an allowance with no vip figure is unchanged');
+  'an allowance with no tier figure is unchanged');
 
 SET LOCAL ROLE authenticated;
 SELECT results_eq($$SELECT is_vip, status, product_id, will_renew FROM public.my_meet_subscription()$$,
@@ -84,8 +85,9 @@ SELECT ok(private.meet_is_vip('c1111111-1111-4111-8111-999999990001'), 'a sandbo
 UPDATE public.remote_config SET value = 'false' WHERE key = 'meet.vip.accept_sandbox';
 SELECT ok(NOT private.meet_is_vip('c1111111-1111-4111-8111-999999990001'), 'and not once config turns it off');
 
--- A lapsed period stops VIP even before the webhook says so; an empty answer revokes it.
-UPDATE public.meet_subscriptions SET environment = 'production', current_period_ends_at = now() - interval '1 minute'
+-- A lapsed period stops VIP even before the webhook says so (past the renewal grace for a plan
+-- set to renew, migration 20261206150000); an empty answer revokes it.
+UPDATE public.meet_subscriptions SET environment = 'production', current_period_ends_at = now() - interval '2 hours'
 WHERE user_id = 'c1111111-1111-4111-8111-999999990001';
 SELECT ok(NOT private.meet_is_vip('c1111111-1111-4111-8111-999999990001'), 'an ended period is not VIP');
 SELECT is(public.gateway_meet_subscription_apply((SELECT val FROM mv WHERE name = 'ref1'), '[]'::jsonb), 'none',

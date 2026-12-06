@@ -66,7 +66,17 @@ export function slimSubscriptions(items: unknown[]): Record<string, unknown>[] {
     environment: typeof i.environment === "string" ? i.environment : null,
     auto_renewal_status: typeof i.auto_renewal_status === "string" ? i.auto_renewal_status : null,
     current_period_ends_at: typeof i.current_period_ends_at === "number" ? i.current_period_ends_at : null,
+    entitlements: entitlementKeys(i.entitlements),
   }));
+}
+
+/** The lookup keys of a v2 subscription's `entitlements` list (`premium`, `gold`, `vip`). */
+function entitlementKeys(list: unknown): string[] {
+  const items = typeof list === "object" && list !== null ? (list as { items?: unknown }).items : null;
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((e) => (typeof e === "object" && e !== null ? (e as { lookup_key?: unknown }).lookup_key : null))
+    .filter((k): k is string => typeof k === "string" && /^[a-z_]{1,40}$/.test(k));
 }
 
 /** Constant-time comparison for the webhook's Authorization header; length is not secret. */

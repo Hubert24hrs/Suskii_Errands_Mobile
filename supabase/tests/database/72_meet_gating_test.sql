@@ -108,6 +108,8 @@ BEGIN
                             'meet_verification_pose', 'meet_submit_verification',
                             'admin_meet_verification_queue', 'admin_meet_decide_verification',
                             'admin_meet_verification_access',
+                            -- Tier perks (20261206160000), tested in 101.
+                            'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request',
                             -- ADR-0035 (20261206120000), tested in 99_meet_vip_revenuecat.
                             'meet_billing_customer_ref')
     ORDER BY 1
@@ -159,8 +161,8 @@ SELECT is((SELECT count(*)::int FROM public.feature_flags
            WHERE key LIKE 'meet.%' AND NOT client_visible), 0,
   'all seven are client-visible (design 3.3)');
 SELECT is((SELECT count(*)::int FROM public.remote_config
-           WHERE key LIKE 'meet.%' AND country_code IS NULL), 37,
-  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031 and ADR-0035''s sandbox switch');
+           WHERE key LIKE 'meet.%' AND country_code IS NULL), 45,
+  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch, the tier catalogue, the six perk settings and the renewal grace');
 SELECT set_eq(
   $$SELECT key FROM public.remote_config WHERE key LIKE 'meet.%' AND NOT client_visible$$,
   ARRAY['meet.require_device_integrity', 'meet.limits.new_conversations_per_day',
@@ -168,8 +170,8 @@ SELECT set_eq(
         'meet.area.min_update_hours', 'meet.contact_filter', 'meet.retention',
         'meet.notify.max_social_per_hour', 'meet.moderation.sla_hours',
         'meet.moderation.restrict_hours', 'meet.risk', 'meet.reports.auto_hold',
-        'meet.vip.accept_sandbox'],
-  'exactly the nine the design marks "server", M1-PR4''s two, ADR-0031''s hold rule and ADR-0035''s sandbox switch stay out of the apps');
+        'meet.vip.accept_sandbox', 'meet.vip.renewal_grace_minutes'],
+  'exactly the nine the design marks "server", M1-PR4''s two, ADR-0031''s hold rule, ADR-0035''s sandbox switch and the renewal grace stay out of the apps');
 SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
                   AND NOT b -> 'remote_config' ? 'meet.contact_filter'
                   AND (b -> 'feature_flags' ->> 'meet.v5')::boolean IS FALSE
@@ -220,7 +222,8 @@ SELECT set_eq(
     'admin_meet_verification_access',
     'admin_meet_readiness', 'admin_meet_set_readiness', 'admin_meet_testers',
     'admin_meet_set_tester',
-    'meet_billing_customer_ref'],
+    'meet_billing_customer_ref',
+    'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request'],
   'every M1 client and admin RPC in design 4.2 and 4.3 exists, and no other');
 SELECT is(
   (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
