@@ -9757,7 +9757,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261202120000_meet_public_auto_approve.sql"
+      "defined_in": "20261206140000_meet_state_lists_vip.sql"
     },
     {
       "name": "meet_likes_summary",

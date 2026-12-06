@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(26);
+SELECT plan(27);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('c1111111-1111-4111-8111-999999990001', '2348000099001'),
@@ -102,6 +102,10 @@ INSERT INTO public.webhook_events (gateway, gateway_event_id, signature_valid, p
 VALUES ('revenuecat', 'rc-test-1', true, '{"event": {"type": "TEST"}}', now());
 SELECT ok(NOT 'revenuecat_webhook_received' = ANY (private.meet_readiness_missing('vip_testers')),
   'a processed RevenueCat event ticks the webhook item by itself');
+
+-- The app shows the VIP entry only for features meet_get_state lists (20261206140000).
+SELECT ok(pg_get_functiondef('public.meet_get_state()'::regprocedure) ~ '''vip''',
+  'meet_get_state lists meet.vip among the features it reports');
 
 SELECT * FROM finish();
 ROLLBACK;
