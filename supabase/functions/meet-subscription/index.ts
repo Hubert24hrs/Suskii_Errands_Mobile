@@ -24,7 +24,9 @@ export default {
           return String(data);
         },
         async lastCheckedAt() {
-          const { data, error } = await ctx.supabase.from("meet_subscriptions").select("checked_at").maybeSingle();
+          // One row per tier held (ADR-0036): the newest check is the one the throttle needs.
+          const { data, error } = await ctx.supabase.from("meet_subscriptions").select("checked_at")
+            .order("checked_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
           if (error) throw new Error(error.message);
           return data?.checked_at ? new Date(data.checked_at as string) : null;
         },
