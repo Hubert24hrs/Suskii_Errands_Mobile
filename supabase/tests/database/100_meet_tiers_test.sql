@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(22);
+SELECT plan(26);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('c1111111-1111-4111-8111-999999991001', '2348000099101'),
@@ -91,6 +91,25 @@ UPDATE public.remote_config SET value = jsonb_set(value, '{vip,perks}', (value #
 WHERE key = 'meet.tiers' AND country_code IS NULL;
 SELECT ok(private.meet_has_perk('c1111111-1111-4111-8111-999999991001', 'rewind'),
   'a perk added to a tier in config applies at once');
+
+-- A renewal is reported minutes after the period it starts.
+UPDATE public.meet_subscriptions SET current_period_ends_at = now() - interval '7 minutes'
+WHERE user_id = 'c1111111-1111-4111-8111-999999991001' AND entitlement = 'vip';
+SELECT ok(private.meet_entitlement_active('c1111111-1111-4111-8111-999999991001', 'vip'),
+  'a plan set to renew keeps its perks while the renewal is on its way');
+UPDATE public.meet_subscriptions SET auto_renewal_status = 'will_not_renew'
+WHERE user_id = 'c1111111-1111-4111-8111-999999991001' AND entitlement = 'vip';
+SELECT ok(NOT private.meet_entitlement_active('c1111111-1111-4111-8111-999999991001', 'vip'),
+  'one set to lapse ends with its period');
+UPDATE public.meet_subscriptions SET auto_renewal_status = 'will_renew',
+       current_period_ends_at = now() - interval '2 hours'
+WHERE user_id = 'c1111111-1111-4111-8111-999999991001' AND entitlement = 'vip';
+SELECT ok(NOT private.meet_entitlement_active('c1111111-1111-4111-8111-999999991001', 'vip'),
+  'and the wait is bounded: a renewal two hours late is not coming');
+UPDATE public.remote_config SET value = '180'
+WHERE key = 'meet.vip.renewal_grace_minutes' AND country_code IS NULL;
+SELECT ok(private.meet_entitlement_active('c1111111-1111-4111-8111-999999991001', 'vip'),
+  'the wait is configuration');
 
 SELECT * FROM finish();
 ROLLBACK;

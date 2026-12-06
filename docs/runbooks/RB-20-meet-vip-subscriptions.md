@@ -108,6 +108,7 @@ select private.meet_entitlements('<uuid>');   -- inclusions expanded
 | Bought Gold, has no Premium perk | `meet.tiers.gold.includes` edited away |
 | Bought a tier, server has nothing | The product is attached to no entitlement, or the lookup key differs from the three above (the webhook logs `result: none`) |
 | Perk missing for a holder | The perk is not in `meet.tiers.<tier>.perks`; moving perks is a config change, no deploy |
+| Perks vanish for a few minutes at every renewal | The store charges at the period end and RevenueCat's webhook reaches us after it (seven minutes on the Test Store, 2026-12-06). A plan with `auto_renewal_status = 'will_renew'` keeps its perks for `meet.vip.renewal_grace_minutes` (server-only, default 60, capped at 1440) past its period end; a plan set to lapse ends with its period. Raise the grace if renewals arrive later than that; never set it to cover a lapse |
 
 Store products are created at the USD base prices in ADR-0036; Play Console and App Store Connect
 localise them per country. Never put a price in config or code.
