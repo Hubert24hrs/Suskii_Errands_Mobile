@@ -136,6 +136,7 @@ SELECT is(
        -- Meet v5 M1 (20261126120100; matrix §11): every client and admin RPC of design §4.2 and
        -- §4.3. The skeleton built the last four and M1-PR3 (20261126120200) the first sixteen;
        -- the rest are stubs until their own PR lands.
+       'public.meet_billing_customer_ref', 'public.my_meet_subscription',
        'public.meet_get_state', 'public.meet_check_in', 'public.meet_accept_guidelines',
        'public.meet_save_profile', 'public.meet_set_area', 'public.meet_set_discovery_prefs',
        'public.meet_get_my_profile', 'public.meet_submit_photo', 'public.meet_remove_photo',

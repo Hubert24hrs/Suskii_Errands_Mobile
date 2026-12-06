@@ -137,6 +137,18 @@ Built as migration `20261201120000_rwanda_country_pack`; the pack is `docs/resea
 | OD-59 | Rwandan ID types and the police-clearance document | `["national_id", "passport"]` [A]. The national ID is 16 digits and its check digits are secret, so only its shape can be checked; the Single Digital ID replaces it from Oct 2026 – Jun 2027 (format unpublished). Police clearance: the NPPA Criminal Record Certificate or the RIB clearance, both via IremboGov [V]. The app's ID-type pickers are still Nigeria's lists, a frontend item filed in HANDOFF | Proposed | Owner + counsel | Rwandan provider verification | RW.yaml `kyc` |
 | OD-60 | The automatic threshold hold that stands in for moderators (ADR-0031) | **3 reporters in good standing within 30 days** (each eligible for 7 days, accounts that shared a handset counted once) hold the person, silently; the hold is **sticky** until a person resolves every report behind it, and follows the handset to a new account. All numbers `[A]`, chosen by Claude Code, in `meet.reports.auto_hold`. Please confirm the three numbers and that a hold should stay until somebody reviews it rather than lapse after a time | Proposed | Owner | Before Meet goes general | ADR-0031 Decision and Consequences |
 
+## Raised by Meet VIP through RevenueCat (OD-61 … OD-63, 2026-12-06)
+
+The owner chose Google Play Billing, Apple IAP and RevenueCat for the Meet VIP subscription on
+2026-12-05 ([ADR-0035](adr/0035-meet-vip-revenuecat.md)). Built as migration
+`20261206120000_meet_vip_revenuecat` and the `revenuecat-webhook` and `meet-subscription` functions.
+
+| ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-61 | RevenueCat as a processor in the privacy notice and the DPIA | RevenueCat receives an opaque customer id we mint and the store's purchase metadata; never a name, phone or Supabase id. The privacy notice's processor list and the DPIA need one line each `[A]` on wording | Open | Owner + counsel | Before `meet.vip` leaves testers | ADR-0035 §Consequences |
+| OD-62 | The VIP price, plans and perks | Plans and prices are set in Play Console and App Store Connect, not by us; the app shows the store's own price. **Built perks: 200 likes and 100 winks a day** (the `vip` figures in `meet.limits.*` since M1). The rest of design §5's VIP perks are not built and not advertised. Sandbox purchases count while `meet.vip.accept_sandbox` is true | Proposed | Owner | Before `meet.vip` is switched on | ADR-0035 D4, D6; OD-45 |
+| OD-63 | Rwanda's withdrawal minimum and approval thresholds | **RWF 1,000 minimum; one approver from RWF 500,000, two from RWF 2,000,000** `[A]`, the Nigerian figures converted and rounded (migration `20261206130000`, PR #158). Before it, the global value meant RWF 100,000 | Proposed | Owner | Before live Rwandan payouts | Phone end-to-end test 2026-12-06 |
+
 ## Resolved
 
 Answered by the client in session on 2026-10-12, each by choosing between the built default and

@@ -6,6 +6,21 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Meet VIP through Google Play Billing, Apple IAP and RevenueCat
+(`20261206120000_meet_vip_revenuecat`, ADR-0035, owner 2026-12-05). Additive only.
+
+### Added
+- **`meet_billing_customer_ref() → uuid`**: the caller's RevenueCat app user id, minted on first
+  call and stable. The app passes it to `Purchases.logIn` before any purchase.
+- **`my_meet_subscription() → (is_vip, status, store, product_id, environment,
+  current_period_ends_at, will_renew)`**: always one row; `is_vip` is the server's verdict.
+- **`meet_subscriptions`** (own row, column read): `gives_access`, `status`, `store`,
+  `product_id`, `environment`, `auto_renewal_status`, `current_period_ends_at`, `checked_at`.
+- Edge Function **`meet-subscription`** `{action: "sync"}` (app, user session) and
+  **`revenuecat-webhook`** (RevenueCat only). See `edge-functions.openapi.yaml`.
+- Error code **`ERR_SUBSCRIPTIONS_UNAVAILABLE`** (503, retryable).
+- `webhook_events.gateway` accepts `revenuecat`.
+
 **MAJOR**: in-app payments through Flutterwave (`20261205120000_flutterwave_payments`, ADR-0034,
 owner 2026-12-05). Breaking for one function only, which no client had ever called successfully;
 migration note in `HANDOFF.md` (2026-12-05).

@@ -409,6 +409,13 @@
           "npm:@supabase/server@1.6.1"
         ]
       },
+      "meet-subscription": {
+        "dependencies": [
+          "jsr:@supabase/functions-js@2",
+          "npm:@sentry/deno@10.74.0",
+          "npm:@supabase/server@1.6.1"
+        ]
+      },
       "notifications-worker": {
         "dependencies": [
           "jsr:@supabase/functions-js@2",
@@ -432,6 +439,13 @@
         ]
       },
       "payments-worker": {
+        "dependencies": [
+          "jsr:@supabase/functions-js@2",
+          "npm:@sentry/deno@10.74.0",
+          "npm:@supabase/server@1.6.1"
+        ]
+      },
+      "revenuecat-webhook": {
         "dependencies": [
           "jsr:@supabase/functions-js@2",
           "npm:@sentry/deno@10.74.0",
