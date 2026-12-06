@@ -224,7 +224,7 @@ DECLARE
   v_ent text;
   v_item jsonb;
   v_ends timestamptz;
-  v_access text[] := '{}';
+  v_access text[] := '{}'::text[];
 BEGIN
   IF v_user IS NULL THEN
     RETURN 'unknown_customer';

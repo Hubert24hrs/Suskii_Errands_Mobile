@@ -44,6 +44,7 @@ $$;
 REVOKE ALL ON FUNCTION private.meet_cfg_int(text, text, integer, integer, integer) FROM PUBLIC;
 
 -- ---------------------------------------------------------------------------
+-- Readers that call meet_require_access are VOLATILE: it records activity.
 -- Tables. None is client-readable: every read and write goes through a function below.
 -- ---------------------------------------------------------------------------
 CREATE TABLE public.meet_member_prefs (
@@ -176,7 +177,7 @@ REVOKE ALL ON FUNCTION private.meet_priority_users() FROM PUBLIC;
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION public.meet_member_prefs()
 RETURNS jsonb
-LANGUAGE plpgsql STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -292,7 +293,7 @@ GRANT EXECUTE ON FUNCTION public.meet_rewind(text) TO authenticated;
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION public.meet_likes_received(p_limit integer DEFAULT 30)
 RETURNS SETOF jsonb
-LANGUAGE plpgsql STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -330,7 +331,7 @@ GRANT EXECUTE ON FUNCTION public.meet_likes_received(integer) TO authenticated;
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION public.meet_boost_status()
 RETURNS jsonb
-LANGUAGE plpgsql STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -402,7 +403,7 @@ GRANT EXECUTE ON FUNCTION public.meet_boost(text) TO authenticated;
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION public.meet_profile_visitors(p_limit integer DEFAULT 30)
 RETURNS SETOF jsonb
-LANGUAGE plpgsql STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -507,7 +508,7 @@ GRANT EXECUTE ON FUNCTION public.meet_discover_tab(text, integer) TO authenticat
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION public.meet_area_map()
 RETURNS SETOF jsonb
-LANGUAGE plpgsql STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -639,7 +640,7 @@ GRANT EXECUTE ON FUNCTION public.meet_send_reach_request(text, uuid, text) TO au
 -- card only while the caller may still see them.
 CREATE FUNCTION public.meet_reach_requests(p_box text DEFAULT 'inbox')
 RETURNS SETOF jsonb
-LANGUAGE plpgsql STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
