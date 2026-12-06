@@ -5,6 +5,62 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-06 (part 30) — Claude Code — end-to-end test on staging; Meet tiers and Explore fixes
+
+The owner's brief: audit the platform, then test it end to end (the customer pays, orders and
+negotiates; the provider works, finishes, is paid and withdraws; Meet as a free member, through every
+prompt that leads to the paywall, and as a subscriber), fix what breaks, push, stop. The owner's phone
+was the customer (the staging build, account "Aline Test"); the PC was the provider ("Chidi Okafor",
+a staging test account with a test bank payout account) through a local provider screen.
+
+**Errands, on suskii-staging.** The provider offered ₦5,000, the customer countered ₦4,000, the
+provider countered ₦4,500 and the customer accepted. Checkout went through the console provider
+(staging's stand-in for the card network: a signed "customer paid" webhook) and the payment is
+**held**. On the way, arrived, pickup PIN, proof photo, done; the customer confirmed and rated five
+stars. The dispute window was skipped for the test and earnings recognised: ₦4,500 less the 10%
+commission, ₦4,050. The ₦4,050 withdrawal was auto-approved, its payout `succeeded` and the
+withdrawal is `paid`. Recorded in RB-02 and RB-04 (#158). **Flutterwave test mode has not run**: the
+owner is getting the test secret key. `supabase/tools/set_flutterwave_keys.py` (#158) asks for it
+without echoing it, refuses a live key, checks it against Flutterwave over HTTPS and sets the
+project's secrets, so the key never passes through a chat or a file.
+
+**Meet.** As a free member: Rewind, See all, a boost, a direct request and the daily limit each lead
+to the right paywall. As Gold after a RevenueCat Test Store purchase: swipe to a match, chat (text and
+emoji), an icebreaker, a status, an Events RSVP, the free weekly boost, a direct request and the Sent
+box, Likes you, Viewed you, rewind, the map, mood.
+
+**Found and fixed.**
+
+- On staging the console provider's checkout, webhook and payouts had all failed a CHECK that
+  allowed only `flutterwave`, `paystack` and `stripe` (#158, `20261205130000_console_gateway`).
+- Perks disappeared for a few minutes at every renewal: a Test Store period ends before the renewal
+  webhook arrives, and `private.meet_entitlement_active` read the period end exactly. #160 adds
+  `meet.vip.renewal_grace_minutes` (server-only, default 60, capped at 1440), honoured only for a plan
+  that will renew, never for a lapse; RB-20 says when to change it.
+- Send message to somebody with a request already waiting, either way, said "This profile isn't
+  available": the server refuses a second request with `ERR_MEET_PROFILE_NOT_FOUND` on purpose, and
+  the app read that as a missing profile. #161: `meet_get_profile` on another member carries
+  `conversation_id` and `reach` (`sent`, `received`, `not_accepted` or null). #162: the button opens
+  the chat the two share, opens their request, or says ours is waiting.
+- In the app (#162): saving basics wiped fields that were not on screen; Accept or Decline could be
+  sent twice; a declined request read as pending; the profile's buttons could fire twice; the
+  paywall said "You have Premium" while the server refused (the grace above); the Events invite said
+  "earn", which the Meet copy rules forbid.
+
+**Staging carries hand-applied deltas.** Both Meet migrations were edited in place after staging had
+them: `20261206150000_meet_tiers` (the grace) and `20261206170000_meet_explore` (`meet_get_profile`).
+The edits were applied to staging by hand and its migration history already records both versions,
+so `db push` skips them there; production will get the final files whole.
+
+**PRs, none merged** (the owner's OK per PR): #158, #157, then #159 → #160 → #161 → #162. CI is green
+on #158, #160 and #161. #162 waits on its goldens: `goldens-record` run 47630345118 recorded the new
+Meet images on Linux, and they need downloading (the owner's OK), reviewing and committing.
+
+**Untouched**: production and the live app. No email or message was sent, and no key was printed or
+committed (the RevenueCat test key lives outside the repository; the app's env files carry empty
+placeholders). The test accounts' passwords are random and kept outside the repository; the 16 Meet
+seed personas stay until Meet goes public.
+
 ## 2026-12-05 (part 29) — Claude Code — in-app payments through Flutterwave (ADR-0034)
 
 The owner's brief: the customer pays Suskii, the money is held, 10% commission, the provider's 90%
