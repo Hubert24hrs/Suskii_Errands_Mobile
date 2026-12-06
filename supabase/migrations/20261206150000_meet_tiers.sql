@@ -42,6 +42,13 @@ WHERE key = 'meet.limits.likes_per_day' AND country_code IS NULL;
 UPDATE public.remote_config SET value = '{"member_free": 10, "premium": 100, "gold": 150, "ceiling": 150}'
 WHERE key = 'meet.limits.winks_per_day' AND country_code IS NULL;
 
+-- A renewal reaches us after the period it starts: the store charges, then RevenueCat's webhook
+-- arrives, minutes later (seven on the Test Store, 2026-12-06). A plan set to renew keeps its perks
+-- for this long past its period end; one set to lapse ends with its period.
+INSERT INTO public.remote_config (key, country_code, value, client_visible)
+VALUES ('meet.vip.renewal_grace_minutes', NULL, '60', false)
+ON CONFLICT DO NOTHING;
+
 -- ---------------------------------------------------------------------------
 -- The questions every perk asks.
 -- ---------------------------------------------------------------------------
@@ -53,7 +60,12 @@ SET search_path = ''
 AS $$
   SELECT coalesce((
     SELECT s.gives_access
-       AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at > now())
+       AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at > now()
+            OR (s.auto_renewal_status = 'will_renew'
+                AND s.current_period_ends_at > now() - make_interval(mins => coalesce(
+                  (SELECT least((c.v #>> '{}')::integer, 1440)
+                   FROM (SELECT private.remote_config_json('meet.vip.renewal_grace_minutes') AS v) c
+                   WHERE jsonb_typeof(c.v) = 'number' AND (c.v #>> '{}') ~ '^[0-9]{1,6}$'), 60))))
        AND (s.environment IS DISTINCT FROM 'sandbox'
             OR coalesce((private.remote_config_json('meet.vip.accept_sandbox') #>> '{}')::boolean, true))
     FROM public.meet_subscriptions s
