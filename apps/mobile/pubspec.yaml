@@ -43,6 +43,10 @@ dependencies:
   firebase_messaging: 16.7.1
   # In-app calls (LiveKit Cloud, call-token function). 2.13.1 needs Dart 3.10.
   livekit_client: 2.13.1
+  # Suskii Meet VIP through RevenueCat (Play Billing, Apple IAP). Exact pin: 12.1.0 was
+  # published 2026-12-01, younger than the project's two-week rule for third-party releases,
+  # and no 12.x is older; the API used here is the one docs/research/revenuecat-api.md verified.
+  purchases_flutter: 12.1.0
 
 # The maps plugin's iOS and web halves had releases under two weeks old when this was added; pinned
 # to the previous ones (the project's rule for third-party code). Lift once they have aged.

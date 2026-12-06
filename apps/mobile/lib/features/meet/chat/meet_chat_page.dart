@@ -317,9 +317,10 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
         _peerTypingAt != null && now.difference(_peerTypingAt!).inSeconds < 5;
     final gamesOn = access?.has(MeetFeature.games) ?? false;
     final activity = MeetLabels.activity(l10n, c?.profile.active);
+    final chatTheme = ref.watch(meetMemberPrefsProvider).value?.effectiveTheme;
 
     return Scaffold(
-      backgroundColor: m.background,
+      backgroundColor: meetChatThemeBackground(chatTheme) ?? m.background,
       appBar: AppBar(
         titleSpacing: 0,
         title: c == null
@@ -550,3 +551,14 @@ class _Messages extends StatelessWidget {
     );
   }
 }
+
+/// The chat background for a VIP chat theme (`effective_theme`, which the
+/// server lapses to `classic` when the perk ends). Null for classic.
+Color? meetChatThemeBackground(String? theme) => switch (theme) {
+  'sunset' => const Color(0xFF2A1420),
+  'ocean' => const Color(0xFF0B2233),
+  'forest' => const Color(0xFF10261A),
+  'midnight' => const Color(0xFF080B1A),
+  'rose' => const Color(0xFF2B1220),
+  _ => null,
+};

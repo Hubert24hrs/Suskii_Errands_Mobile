@@ -63,4 +63,14 @@ abstract final class MeetIntents {
       'meet.daily_question:$localDate';
   static String submitVerification(String verificationId) =>
       'meet.verify.submit:$verificationId';
+
+  /// The free weekly boost and the Gold rewind: one intent each, held until
+  /// it succeeds.
+  static const String boost = 'meet.boost';
+  static const String rewind = 'meet.rewind';
+
+  /// One pending request per pair is all the server allows.
+  static String reachRequest(String profileId) => 'meet.reach:$profileId';
+  static String respondReach(String requestId, bool accept) =>
+      'meet.reach.respond:$requestId:$accept';
 }

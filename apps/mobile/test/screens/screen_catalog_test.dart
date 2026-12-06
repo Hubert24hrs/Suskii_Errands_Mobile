@@ -74,6 +74,14 @@ const List<String> meetRoutes = <String>[
   AppRoutes.meetMePrivacy,
   AppRoutes.meetSafety,
   AppRoutes.meetFilters,
+  AppRoutes.meetExplore,
+  '/meet/stack/popular',
+  AppRoutes.meetEvents,
+  AppRoutes.meetRequests,
+  AppRoutes.meetMeSettings,
+  AppRoutes.meetMeBasics,
+  AppRoutes.meetMePrefs,
+  AppRoutes.meetMeVip,
 ];
 
 final Clock recordedAt = Clock.fixed(DateTime.utc(2026, 9, 27, 12));

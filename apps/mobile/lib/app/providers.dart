@@ -27,6 +27,12 @@ final loggerProvider = Provider<AppLogger>((ref) => const ConsoleAppLogger());
 /// default is for tests; `main()` overrides it.
 final appVersionProvider = Provider<String>((ref) => '0.0.0 (0)');
 
+/// The application id (`com.suskiierrands.app`, `.dev` on the dev flavor),
+/// for store links. The default is for tests; `main()` overrides it.
+final appPackageNameProvider = Provider<String>(
+  (ref) => 'com.suskiierrands.app',
+);
+
 /// The Supabase gateway, or null when the flavor has no project credentials
 /// (the default until a project is provisioned) — the app then runs on mocks.
 /// `Supabase.instance` is initialized in `main.dart` under the same condition,
@@ -43,11 +49,13 @@ final mockBehaviorProvider = Provider<MockBehavior>((ref) => MockBehavior());
 
 /// The demo world of a build without a backend (no SUPABASE dart-defines).
 /// Meet v5 is on in it, and the demo user (Ada) is an eligible tester with
-/// a profile, so "Suskii Meet" on the home lands on the swipe deck. A
-/// release build always has a backend and never reads this; tests pass
-/// their own database.
+/// a profile, so "Suskii Meet" on the home lands on the swipe deck, and
+/// the VIP page is on, against the fake store. A release build always has a
+/// backend and never reads this; tests pass their own database.
 final mockDatabaseProvider = Provider<MockDatabase>(
-  (ref) => MockDatabase()..meet.v5 = true,
+  (ref) => MockDatabase()
+    ..meet.v5 = true
+    ..meet.features.add(MeetFeature.vip),
 );
 
 final bootstrapRepositoryProvider = Provider<BootstrapRepository>((ref) {

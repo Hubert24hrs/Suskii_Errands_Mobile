@@ -12,6 +12,22 @@ class LocationReading {
   final String? missingReason;
 }
 
+/// Where asking for location left things, for a screen that cannot go on
+/// without it and says what to do next.
+enum LocationAccess {
+  granted,
+
+  /// Refused this time; asking again shows the system prompt again.
+  denied,
+
+  /// Refused for good ("Don't allow" twice, or "Don't ask again"): only the
+  /// app's page in the phone's settings can allow it now.
+  blocked,
+
+  /// Allowed, but location is switched off on the phone.
+  serviceOff,
+}
+
 /// The device's position: one reading for a check the server makes (the
 /// arrival geofence), or a stream while a provider is on a job (the
 /// customer's live map, ADR-0009). Neither throws nor blocks for long; the
@@ -20,6 +36,12 @@ abstract interface class DeviceLocation {
   /// True when asking would show the system prompt: never asked, or refused
   /// once. The app explains why before it asks.
   Future<bool> canAsk();
+
+  /// Shows the system permission prompt (While using the app / Only this
+  /// time / Don't allow) whenever it can still be shown, then, on Android,
+  /// the Play services prompt to switch location on if it is off. Never
+  /// throws.
+  Future<LocationAccess> ensureAccess();
 
   /// One fresh fix. [allowLastKnown] lets a slow fix fall back to the
   /// phone's last known position, which may be minutes or hours old: only
@@ -55,6 +77,44 @@ class GeolocatorDeviceLocation implements DeviceLocation {
       return await Geolocator.checkPermission() == LocationPermission.denied;
     } on Object {
       return false;
+    }
+  }
+
+  @override
+  Future<LocationAccess> ensureAccess() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
+        return LocationAccess.blocked;
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.unableToDetermine) {
+        return LocationAccess.denied;
+      }
+      if (await Geolocator.isLocationServiceEnabled()) {
+        return LocationAccess.granted;
+      }
+      // Asking for a fix with location off makes the fused provider check
+      // the location settings, and Play services then shows its own "turn on
+      // location" prompt. The fix itself is not wanted here.
+      try {
+        await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 20),
+          ),
+        );
+      } on Object {
+        // Refused or timed out; the check below decides.
+      }
+      return await Geolocator.isLocationServiceEnabled()
+          ? LocationAccess.granted
+          : LocationAccess.serviceOff;
+    } on Object {
+      return LocationAccess.denied;
     }
   }
 

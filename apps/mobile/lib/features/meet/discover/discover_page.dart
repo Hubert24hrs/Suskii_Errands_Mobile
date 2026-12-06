@@ -13,8 +13,9 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../../app/meet_labels.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
+import '../boost/boost_sheet.dart';
 import '../common/meet_common.dart';
-import '../shell/meet_shell.dart';
+import '../common/meet_perks.dart';
 import 'daily_question_card.dart';
 import 'swipe_card.dart';
 
@@ -34,10 +35,15 @@ class DiscoverPage extends ConsumerStatefulWidget {
   ConsumerState<DiscoverPage> createState() => _DiscoverPageState();
 }
 
-/// The quick filters under the top bar. They narrow today's set on the
-/// phone; Filters changes what the server sends. Events is a way into the
-/// meet-ups, not a filter. There is no "Online": Meet never shows presence.
-enum _Chip { nearYou, newHere, verified, popular }
+/// The chips under the top bar: each opens its own card stack from
+/// `meet_explore` (Online, Popular, Near you, Same goal); Events opens the
+/// Events page. Filters changes what the server sends to this deck.
+const List<(ExploreTab, String)> _stackChips = <(ExploreTab, String)>[
+  (ExploreTab.online, 'online'),
+  (ExploreTab.popular, 'popular'),
+  (ExploreTab.nearby, 'nearYou'),
+  (ExploreTab.sameGoal, 'sameGoal'),
+];
 
 class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   final SCardDeckController _deck = SCardDeckController();
@@ -46,7 +52,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   /// call runs (the set re-read later no longer has them either).
   final Set<String> _gone = <String>{};
 
-  _Chip? _chip;
+  /// Cards brought back by Rewind, shown before the rest of the set.
+  final List<DiscoveryCard> _rewound = <DiscoveryCard>[];
 
   @override
   void dispose() {
@@ -74,6 +81,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             likeKind: kind,
             idempotencyKey: key,
           ),
+      goldForDailyLimit: kind == LikeKind.like,
     );
     if (!mounted) return;
     if (result == null) {
@@ -120,38 +128,66 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Future<void> _openFilters() async {
     await context.push(AppRoutes.meetFilters);
     if (!mounted) return;
-    setState(_gone.clear);
+    setState(() {
+      _gone.clear();
+      _rewound.clear();
+    });
     ref.invalidate(meetDailySetProvider);
   }
 
-  bool _keeps(DiscoveryCard c) => switch (_chip) {
-    null => true,
-    _Chip.nearYou =>
-      c.distanceBand == DistanceBand.under5 ||
-          c.distanceBand == DistanceBand.fiveToTen,
-    _Chip.newHere => c.hasTag(MeetCardTag.newHere),
-    _Chip.verified => c.verified,
-    _Chip.popular => c.hasTag(MeetCardTag.popular),
-  };
+  /// Rewind (Gold): the server undoes the last pass and sends the card
+  /// back; without the perk the paywall opens on Gold.
+  Future<void> _rewind() async {
+    final result = await runMeetAction<MeetRewindResult>(
+      context,
+      ref,
+      MeetIntents.rewind,
+      (key) =>
+          ref.read(meetExploreRepositoryProvider).rewind(idempotencyKey: key),
+    );
+    if (!mounted || result == null) return;
+    ref.read(meetLastRewindProvider.notifier).publish(result);
+  }
+
+  /// A rewind from here or from Activity: the card goes back in front.
+  void _bringBack(MeetRewindResult result) {
+    setState(() {
+      _gone.remove(result.profileId);
+      final card = result.card;
+      if (card != null) {
+        _rewound
+          ..removeWhere((c) => c.profileId == card.profileId)
+          ..insert(0, card);
+      }
+    });
+    if (result.card == null) ref.invalidate(meetDailySetProvider);
+  }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<MeetRewindResult?>(meetLastRewindProvider, (_, result) {
+      if (result != null) _bringBack(result);
+    });
     final l10n = AppLocalizations.of(context);
     final access = ref.watch(meetAccessProvider).value;
     final set = ref.watch(meetDailySetProvider);
+    final rewoundIds = {for (final c in _rewound) c.profileId};
     final remaining = <DiscoveryCard>[
-      for (final c in set.value ?? const <DiscoveryCard>[])
+      for (final c in _rewound)
         if (!_gone.contains(c.profileId)) c,
+      for (final c in set.value ?? const <DiscoveryCard>[])
+        if (!_gone.contains(c.profileId) && !rewoundIds.contains(c.profileId))
+          c,
     ];
-    final cards = remaining.where(_keeps).toList();
+    final cards = remaining;
     final m = context.meetColors;
 
     final topBar = STopBar(
       leading: SPhotoIconButton(
-        key: const ValueKey<String>('meet.backToErrands'),
-        icon: Icons.home_outlined,
-        tooltip: l10n.meetBackToErrands,
-        onPressed: () => context.go(meetErrandsHome(ref)),
+        key: const ValueKey<String>('meet.boost'),
+        icon: Icons.rocket_launch_rounded,
+        tooltip: l10n.meetBoostOpen,
+        onPressed: () => unawaited(showMeetBoostSheet(context)),
       ),
       centre: Row(
         mainAxisSize: MainAxisSize.min,
@@ -205,21 +241,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         ),
         child: SSkeleton(borderRadius: SRadius.borderXl),
       );
-    } else if (remaining.isEmpty) {
-      deckArea = const _SetDone();
     } else if (cards.isEmpty) {
-      deckArea = _Message(
-        key: const ValueKey<String>('meet.chip.nobody'),
-        icon: Icons.filter_alt_off_outlined,
-        title: l10n.meetChipNobody,
-        action: SButton(
-          key: const ValueKey<String>('meet.chip.clear'),
-          label: l10n.meetChipShowEveryone,
-          variant: SButtonVariant.secondary,
-          expand: false,
-          onPressed: () => setState(() => _chip = null),
-        ),
-      );
+      deckArea = _SetDone(onRewind: () => unawaited(_rewind()));
     } else {
       final top = cards.first;
       deckArea = Padding(
@@ -252,6 +275,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 onChat: () => unawaited(_onChat(top)),
                 onLike: _deck.like,
                 onPass: _deck.pass,
+                onRewind: () => unawaited(_rewind()),
+                rewindLabel: l10n.meetRewind,
                 superInterestLabel: l10n.meetSuperInterest,
                 chatLabel: l10n.meetChatOrWink,
                 likeLabel: l10n.meetLike,
@@ -290,10 +315,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 topBar,
                 const SizedBox(height: SSpacing.md),
                 _Chips(
-                  selected: _chip,
-                  onSelected: (c) =>
-                      setState(() => _chip = _chip == c ? null : c),
-                  onEvents: () => context.go(AppRoutes.meetNearby),
+                  onStack: (t) => context.push(AppRoutes.meetStackPath(t)),
+                  onEvents: () => context.push(AppRoutes.meetEvents),
                 ),
                 if (showVerify) ...<Widget>[
                   const SizedBox(height: SSpacing.md),
@@ -311,14 +334,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 }
 
 class _Chips extends StatelessWidget {
-  const _Chips({
-    required this.selected,
-    required this.onSelected,
-    required this.onEvents,
-  });
+  const _Chips({required this.onStack, required this.onEvents});
 
-  final _Chip? selected;
-  final ValueChanged<_Chip> onSelected;
+  final ValueChanged<ExploreTab> onStack;
   final VoidCallback onEvents;
 
   @override
@@ -327,21 +345,16 @@ class _Chips extends StatelessWidget {
     final m = context.meetColors;
     Widget chip({
       required String key,
-      required IconData icon,
-      required Color iconColor,
+      required Widget icon,
       required String label,
-      required bool on,
       required VoidCallback onTap,
     }) => Semantics(
       button: true,
-      selected: on,
       child: Material(
         key: ValueKey<String>(key),
-        color: on ? Colors.white : const Color(0x26FFFFFF),
+        color: const Color(0x26FFFFFF),
         shape: StadiumBorder(
-          side: BorderSide(
-            color: Colors.white.withValues(alpha: on ? 1 : 0.16),
-          ),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
         ),
         child: InkWell(
           customBorder: const StadiumBorder(),
@@ -353,14 +366,14 @@ class _Chips extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Icon(icon, size: 16, color: iconColor),
+                  icon,
                   const SizedBox(width: SSpacing.xs + 2),
                   Text(
                     label,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13.5,
-                      color: on ? const Color(0xFF0B1636) : Colors.white,
+                      color: Colors.white,
                     ),
                   ),
                 ],
@@ -370,53 +383,40 @@ class _Chips extends StatelessWidget {
         ),
       ),
     );
-    final filters = <(_Chip, String, IconData, Color, String)>[
-      (
-        _Chip.nearYou,
-        'nearYou',
-        Icons.place_rounded,
-        m.love,
-        l10n.meetChipNearYou,
-      ),
-      (
-        _Chip.newHere,
-        'new',
-        Icons.auto_awesome_rounded,
-        m.cowrieGold,
-        l10n.meetChipNew,
-      ),
-      (
-        _Chip.verified,
-        'verified',
-        Icons.verified_rounded,
-        m.verified,
-        l10n.meetChipVerified,
-      ),
-      (
-        _Chip.popular,
-        'popular',
-        Icons.local_fire_department_rounded,
-        m.love,
-        l10n.meetChipPopular,
-      ),
-    ];
+    Widget glyph(IconData i, Color c) => Icon(i, size: 16, color: c);
     final items = <Widget>[
       chip(
         key: 'meet.chip.events',
-        icon: Icons.celebration_rounded,
-        iconColor: m.cowrieGold,
+        icon: glyph(Icons.celebration_rounded, m.cowrieGold),
         label: l10n.meetChipEvents,
-        on: false,
         onTap: onEvents,
       ),
-      for (final (c, key, icon, colour, label) in filters)
+      for (final (tab, key) in _stackChips)
         chip(
           key: 'meet.chip.$key',
-          icon: icon,
-          iconColor: colour,
-          label: label,
-          on: selected == c,
-          onTap: () => onSelected(c),
+          icon: switch (tab) {
+            ExploreTab.online => Container(
+              width: 9,
+              height: 9,
+              decoration: const BoxDecoration(
+                color: meetOnlineGreen,
+                shape: BoxShape.circle,
+              ),
+            ),
+            ExploreTab.popular => glyph(
+              Icons.local_fire_department_rounded,
+              m.love,
+            ),
+            ExploreTab.sameGoal => glyph(Icons.favorite_rounded, m.love),
+            _ => glyph(Icons.place_rounded, m.verified),
+          },
+          label: switch (tab) {
+            ExploreTab.online => l10n.meetChipOnline,
+            ExploreTab.popular => l10n.meetChipPopular,
+            ExploreTab.sameGoal => l10n.meetChipSameGoal,
+            _ => l10n.meetChipNearYou,
+          },
+          onTap: () => onStack(tab),
         ),
     ];
     return SizedBox(
@@ -588,7 +588,9 @@ class _Card extends ConsumerWidget {
 
 /// The end of today's set, with when the next one comes.
 class _SetDone extends StatelessWidget {
-  const _SetDone();
+  const _SetDone({required this.onRewind});
+
+  final VoidCallback onRewind;
 
   @override
   Widget build(BuildContext context) {
@@ -610,6 +612,17 @@ class _SetDone extends StatelessWidget {
           icon: Icons.wb_twilight_rounded,
           title: l10n.meetSetDone,
           message: l10n.meetSetCountdown(time),
+        ),
+        const SizedBox(height: SSpacing.md),
+        Center(
+          child: SButton(
+            key: const ValueKey<String>('meet.setDone.rewind'),
+            label: l10n.meetRewind,
+            icon: Icons.replay_rounded,
+            variant: SButtonVariant.secondary,
+            expand: false,
+            onPressed: onRewind,
+          ),
         ),
         const SizedBox(height: SSpacing.xl),
         const DailyQuestionCard(),
@@ -648,16 +661,10 @@ class _InReview extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  const _Message({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.action,
-  });
+  const _Message({required this.icon, required this.title});
 
   final IconData icon;
   final String title;
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -667,12 +674,6 @@ class _Message extends StatelessWidget {
       SSpacing.gutter,
       SSpacing.xl,
     ),
-    children: <Widget>[
-      SEmptyState(icon: icon, title: title),
-      if (action != null) ...<Widget>[
-        const SizedBox(height: SSpacing.lg),
-        Center(child: action),
-      ],
-    ],
+    children: <Widget>[SEmptyState(icon: icon, title: title)],
   );
 }

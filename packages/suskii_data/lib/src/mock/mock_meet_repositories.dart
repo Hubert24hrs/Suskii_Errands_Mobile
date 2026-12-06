@@ -863,6 +863,7 @@ class MockMeetDiscoveryRepository extends _MockMeetRepo
       kind: likeKind,
       at: _now,
     );
+    if (action == SwipeAction.pass) meet.lastPass[me] = profileId;
     final back = meet.swipes['$profileId|$me'];
     if (action == SwipeAction.like && back?.action == SwipeAction.like) {
       final matchId = meet.nextId('meet-m');

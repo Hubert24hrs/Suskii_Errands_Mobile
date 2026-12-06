@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,10 +10,15 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
+import '../boost/boost_sheet.dart';
 import '../common/meet_common.dart';
+import '../common/meet_perks.dart';
 
-/// Chats: statuses on top (your own "+" first), new matches with their 24 h
-/// timers, then conversations. A long press reaches report and block.
+/// Chats: statuses on top (your own "+" first), then Featured (a Boost
+/// button and whoever is boosted nearby), new matches with their 24 h
+/// timers, the direct-requests inbox, then conversations. With no
+/// conversations, "Get discovered" opens the boost sheet. A long press
+/// reaches report and block.
 class MeetChatsPage extends ConsumerWidget {
   const MeetChatsPage({super.key});
 
@@ -28,19 +35,37 @@ class MeetChatsPage extends ConsumerWidget {
     ];
     return Scaffold(
       backgroundColor: context.meetColors.background,
-      appBar: AppBar(title: Text(l10n.meetTabChats)),
+      appBar: AppBar(
+        title: Text(l10n.meetTabChats),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('meet.chats.requests'),
+            tooltip: l10n.meetRequestsTitle,
+            onPressed: () => context.push(AppRoutes.meetRequests),
+            icon: Badge(
+              isLabelVisible: (access?.unread?.requests ?? 0) > 0,
+              label: Text('${access?.unread?.requests ?? 0}'),
+              child: const Icon(Icons.mark_email_unread_outlined),
+            ),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           ref
             ..invalidate(meetConversationsProvider)
             ..invalidate(meetMatchesProvider)
-            ..invalidate(meetStatusRingProvider);
+            ..invalidate(meetStatusRingProvider)
+            ..invalidate(meetFeaturedProvider)
+            ..invalidate(meetReachInboxProvider);
           await ref.read(meetMatchesProvider.future);
         },
         child: ListView(
           padding: const EdgeInsets.only(bottom: SSpacing.xxl),
           children: <Widget>[
             if (statusesOn) const _StatusRow(),
+            const _Featured(),
+            const _RequestsEntry(),
             if (fresh.isNotEmpty) ...<Widget>[
               _Heading(l10n.meetNewMatches),
               SizedBox(
@@ -86,12 +111,12 @@ class MeetChatsPage extends ConsumerWidget {
               ),
               data: (list) {
                 if (list.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsets.all(SSpacing.xl),
-                    child: SEmptyState(
-                      icon: Icons.chat_bubble_outline_rounded,
-                      title: l10n.meetChatsEmpty,
-                    ),
+                  return MeetGetDiscovered(
+                    key: const ValueKey<String>('meet.chats.empty'),
+                    lead: l10n.meetActivityEmptyLead,
+                    emphasis: l10n.meetChatsEmptyEmphasis,
+                    body: l10n.meetChatsEmpty,
+                    onPressed: () => unawaited(showMeetBoostSheet(context)),
                   );
                 }
                 return Column(
@@ -211,6 +236,131 @@ class _StatusRow extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Featured: a Boost button first, then whoever is boosted in the caller's
+/// pool.
+class _Featured extends ConsumerWidget {
+  const _Featured();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final m = context.meetColors;
+    final featured =
+        ref.watch(meetFeaturedProvider).value ?? const <ExploreCard>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _Heading(l10n.meetChatsFeatured),
+        SizedBox(
+          height: 84 + MediaQuery.textScalerOf(context).scale(12) * 1.6,
+          child: ListView(
+            key: const ValueKey<String>('meet.chats.featured'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: SSpacing.gutter),
+            children: <Widget>[
+              Semantics(
+                button: true,
+                label: l10n.meetBoostOpen,
+                excludeSemantics: true,
+                child: InkWell(
+                  key: const ValueKey<String>('meet.chats.boost'),
+                  customBorder: const CircleBorder(),
+                  onTap: () => unawaited(showMeetBoostSheet(context)),
+                  child: Column(
+                    children: <Widget>[
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(colors: m.loveGradient),
+                        ),
+                        child: Icon(
+                          Icons.rocket_launch_rounded,
+                          color: m.onLove,
+                        ),
+                      ),
+                      const SizedBox(height: SSpacing.xs),
+                      Text(
+                        l10n.meetBoostShort,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              for (final c in featured)
+                Padding(
+                  padding: const EdgeInsets.only(left: SSpacing.md),
+                  child: InkWell(
+                    key: ValueKey<String>('meet.featured.${c.profileId}'),
+                    customBorder: const CircleBorder(),
+                    onTap: () =>
+                        context.push(AppRoutes.meetProfilePath(c.profileId)),
+                    child: Column(
+                      children: <Widget>[
+                        Stack(
+                          children: <Widget>[
+                            SizedBox.square(
+                              dimension: 64,
+                              child: SNetworkPhoto(
+                                path: c.thumbPath,
+                                borderRadius: SRadius.borderPill,
+                              ),
+                            ),
+                            if (c.online)
+                              Positioned(
+                                right: 2,
+                                bottom: 2,
+                                child: Container(
+                                  width: 14,
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    color: meetOnlineGreen,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: m.background,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: SSpacing.xs),
+                        Text(c.firstName, style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "3 message requests": the inbox, when it holds anything.
+class _RequestsEntry extends ConsumerWidget {
+  const _RequestsEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final inbox =
+        ref.watch(meetReachInboxProvider).value ?? const <MeetReachRequest>[];
+    if (inbox.isEmpty) return const SizedBox.shrink();
+    return ListTile(
+      key: const ValueKey<String>('meet.chats.requestsEntry'),
+      leading: const Icon(Icons.mark_email_unread_outlined),
+      title: Text(l10n.meetRequestsCount(inbox.length)),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => context.push(AppRoutes.meetRequests),
     );
   }
 }
