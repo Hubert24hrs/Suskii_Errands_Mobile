@@ -6,6 +6,14 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Meet Explore (`20261206170000_meet_explore`, ADR-0038). Additive.
+
+### Added
+- `meet_explore(tab, offset, limit) → {spotlight, items, next_offset, refreshes_at, areas}`; the `explore` card shape.
+- `meet_featured(limit)`, `meet_activity_counts()`, `meet_set_basics(basics, sensitive_consent)`, `meet_set_mood(mood)`.
+- Cards carry `online`, `km` and `mood`. Full cards carry `basics`, `languages`, `zodiac` and `viewer_zodiac`.
+- Remote config `meet.presence`, `meet.explore`, `meet.moods`.
+
 **MINOR**: Meet tier perks (`20261206160000_meet_perks`, ADR-0037). Additive.
 
 ### Added
