@@ -148,3 +148,12 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   Test mode works without one. Settle this before switching `FLW_ALLOW_LIVE`.
 - **Pausing payouts** without stopping withdrawals: `remote_config.auto_payout_settled_jobs` = `false`
   stops the settled-job sweep; settled jobs wait and pay out when it is turned back on.
+
+## Staging check (2026-12-06)
+
+A provider's withdrawal ran the whole path on staging with the console provider (RB-02, "Staging
+end to end"): `request_withdrawal` of ₦4,050 from `provider_earnings` → `approved` (under
+`withdrawal_single_approver_minor`) → `dispatch-withdrawals` (cron at minute 43) created the payout
+→ the payments worker's transfer → payout `succeeded`, withdrawal `paid`. No reversal was
+rehearsed, so *Last rehearsed* stays "not yet"; Flutterwave's Transfer API in test mode is next,
+once the test secret key is set.

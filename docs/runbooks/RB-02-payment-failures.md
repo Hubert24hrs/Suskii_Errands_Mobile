@@ -157,3 +157,20 @@ ten payments individually before declaring it over.
   hash. Fix the secret; the stored events are evidence, not work to replay.
 - **Secrets.** `FLW_SECRET_KEY`, `FLW_SECRET_HASH` via `supabase secrets set`; never in an app or a
   file. A live key is refused without `FLW_ALLOW_LIVE=true`.
+- **Putting a project in test mode.** `python supabase/tools/set_flutterwave_keys.py <project-ref>`
+  asks for the TEST secret key with hidden input and refuses a live one, checks it with Flutterwave
+  over HTTPS, makes a webhook secret hash (or takes the one already on the dashboard), and sets both
+  secrets through a private temporary file; nothing is printed. Then, on the dashboard in test mode,
+  Settings → Webhooks: URL `https://<ref>.supabase.co/functions/v1/payments-webhook/flutterwave` and
+  the hash. A country only routes to Flutterwave once its pack's `payment_providers` and
+  `payout_providers` name `flutterwave`.
+
+## Staging end to end (2026-12-06)
+
+The owner's phone as the customer (staging build, Nigeria) and the PC as the provider, through the
+console provider, which stands in for the card network on staging: request, an offer of ₦5,000,
+counters to ₦4,000 and ₦4,500, accept, pay → **held**, on the way, arrived, PIN, proof, done, the
+customer confirms ("releases the held payment") and rates. Earnings ₦4,050 after the 10%
+commission; withdrawal of ₦4,050 auto-approved under the single-approver limit, paid out by the
+hourly dispatch, payout `succeeded`, withdrawal `paid`. **Flutterwave test mode is not yet run**:
+it waits for the test secret key; then repeat the pay and withdraw steps after the helper above.
