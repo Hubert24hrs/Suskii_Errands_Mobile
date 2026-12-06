@@ -337,7 +337,8 @@ BEGIN
                   FROM unnest(v_spot) WITH ORDINALITY s (id, k)),
     'items', (SELECT coalesce(jsonb_agg(private.meet_card(v_me.id, s.id, 'explore') ORDER BY s.k), '[]'::jsonb)
               FROM unnest(v_ids) WITH ORDINALITY s (id, k)),
-    'next_offset', CASE WHEN cardinality(v_ids) = p_limit THEN p_offset + p_limit END,
+    'next_offset', CASE WHEN cardinality(v_ids) = p_limit AND p_offset + p_limit <= 480
+                        THEN p_offset + p_limit END,
     'refreshes_at', CASE WHEN v_capped AND v_room - v_fresh <= 0
                          THEN private.meet_next_local_midnight(v_uid) END,
     'areas', v_areas);
@@ -550,9 +551,166 @@ AS $$
 $$;
 
 
+-- People a list showed join today's Nearby list, de-duplicated and in order, up to its 500, so a
+-- like from their profile is an ordinary `nearby` swipe (meet_swipe's sources). Nothing is counted:
+-- only Explore's grid spends the member's daily cap.
+CREATE FUNCTION private.meet_join_nearby(p_user uuid, p_day date, p_ids uuid[])
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF coalesce(cardinality(p_ids), 0) = 0 THEN
+    RETURN;
+  END IF;
+  PERFORM private.meet_ensure_daily_set(p_user);
+  UPDATE public.meet_daily_sets s
+  SET nearby = s.nearby || ARRAY(
+    SELECT i FROM unnest(p_ids) WITH ORDINALITY x (i, k)
+    WHERE NOT (i = ANY (s.nearby)) GROUP BY i ORDER BY min(k)
+    LIMIT greatest(0, 500 - cardinality(s.nearby)))
+  WHERE s.user_id = p_user AND s.set_date = p_day;
+END $$;
+REVOKE ALL ON FUNCTION private.meet_join_nearby(uuid, date, uuid[]) FROM PUBLIC;
+
+-- meet_get_profile (20261206160000): one's own profile too. meet_may_view goes through
+-- meet_reachable, which pairs two different profiles, so the caller's own id was refused and the
+-- app's Account and Basics never saw the saved basics, languages or mood. One's own card says
+-- nothing about anybody else, so it is no oracle; it counts no view and records no visit, and a
+-- removed profile is still nobody's.
+CREATE OR REPLACE FUNCTION public.meet_get_profile(p_profile_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid    uuid := private.require_user();
+  v_me     uuid;
+  v_target uuid;
+BEGIN
+  PERFORM private.meet_require_access(v_uid, 'meet.v5', false);
+  IF p_profile_id IS NULL THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
+  END IF;
+  SELECT mp.id INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
+  IF p_profile_id = v_me AND EXISTS (SELECT 1 FROM public.meet_profiles mp
+                                     WHERE mp.id = v_me AND mp.status <> 'removed') THEN
+    RETURN private.meet_card(v_me, v_me, 'full');
+  END IF;
+  IF v_me IS NULL OR NOT private.meet_may_view(v_me, p_profile_id) THEN
+    RAISE EXCEPTION 'ERR_MEET_PROFILE_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT mp.user_id INTO v_target FROM public.meet_profiles mp WHERE mp.id = p_profile_id;
+  INSERT INTO public.meet_profile_view_counts AS vc (profile_id, day, views)
+  VALUES (p_profile_id, private.meet_local_today(v_target), 1)
+  ON CONFLICT (profile_id, day) DO UPDATE SET views = vc.views + 1;
+  IF NOT coalesce((SELECT p.browse_privately FROM public.meet_member_prefs p
+                   WHERE p.user_id = v_uid), false) THEN
+    INSERT INTO public.meet_profile_visits AS pv (viewed_profile_id, viewer_profile_id)
+    VALUES (p_profile_id, v_me)
+    ON CONFLICT (viewed_profile_id, viewer_profile_id) DO UPDATE SET visited_at = now();
+  END IF;
+  RETURN private.meet_card(v_me, p_profile_id, 'full');
+END $$;
+
+-- meet_profile_visitors (20261206160000): the visitors shown join today's Nearby list, so a
+-- Premium member can like back somebody who looked at them.
+CREATE OR REPLACE FUNCTION public.meet_profile_visitors(p_limit integer DEFAULT 30)
+RETURNS SETOF jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid uuid := private.require_user();
+  v_me  uuid;
+  v_ids uuid[];
+  v_at  timestamptz[];
+BEGIN
+  PERFORM private.meet_require_access(v_uid, 'meet.discovery', true);
+  PERFORM private.meet_require_perk(v_uid, 'profile_visitors');
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
+  END IF;
+  SELECT mp.id INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
+  SELECT coalesce(array_agg(q.viewer_profile_id ORDER BY q.visited_at DESC), '{}'::uuid[]),
+         coalesce(array_agg(q.visited_at ORDER BY q.visited_at DESC), '{}'::timestamptz[])
+  INTO v_ids, v_at
+  FROM (SELECT pv.viewer_profile_id, pv.visited_at
+        FROM public.meet_profile_visits pv
+        WHERE pv.viewed_profile_id = v_me
+          AND pv.visited_at > now() - make_interval(days => private.meet_cfg_int(
+                'meet.visitors', 'retention_days', 30, 1, 90))
+          AND private.meet_may_view(v_me, pv.viewer_profile_id)
+        ORDER BY pv.visited_at DESC
+        LIMIT p_limit) q;
+  PERFORM private.meet_join_nearby(v_uid, private.meet_local_today(v_uid), v_ids);
+  RETURN QUERY
+  SELECT private.meet_card(v_me, f.id, 'lite') || jsonb_build_object('visited_at', v_at[f.k::integer])
+  FROM unnest(v_ids) WITH ORDINALITY f (id, k)
+  ORDER BY f.k;
+END $$;
+
+-- meet_reach_requests (20261206160000): whoever sent a pending request joins today's Nearby list
+-- too, so liking them from their profile works like anywhere else.
+CREATE OR REPLACE FUNCTION public.meet_reach_requests(p_box text DEFAULT 'inbox')
+RETURNS SETOF jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid uuid := private.require_user();
+  v_me  uuid;
+  v_ids uuid[];
+BEGIN
+  PERFORM private.meet_require_access(v_uid, 'meet.chat', false);
+  IF p_box IS NULL OR p_box NOT IN ('inbox', 'sent') THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
+  END IF;
+  SELECT mp.id INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
+  IF p_box = 'inbox' THEN
+    SELECT coalesce(array_agg(q.from_profile_id ORDER BY q.created_at DESC), '{}'::uuid[]) INTO v_ids
+    FROM (SELECT r.from_profile_id, r.created_at
+          FROM public.meet_reach_requests r
+          WHERE r.to_profile_id = v_me AND r.status = 'pending' AND r.expires_at > now()
+            AND private.meet_may_view(v_me, r.from_profile_id)
+          ORDER BY r.created_at DESC
+          LIMIT 100) q;
+    IF v_me IS NOT NULL THEN
+      PERFORM private.meet_join_nearby(v_uid, private.meet_local_today(v_uid), v_ids);
+    END IF;
+    RETURN QUERY
+    SELECT jsonb_build_object('request_id', r.id, 'message', r.body, 'status', 'pending',
+                              'created_at', r.created_at, 'expires_at', r.expires_at,
+                              'profile', private.meet_card(v_me, r.from_profile_id, 'lite'))
+    FROM public.meet_reach_requests r
+    WHERE r.to_profile_id = v_me AND r.status = 'pending' AND r.expires_at > now()
+      AND private.meet_may_view(v_me, r.from_profile_id)
+    ORDER BY r.created_at DESC
+    LIMIT 100;
+  ELSE
+    RETURN QUERY
+    SELECT jsonb_build_object('request_id', r.id, 'message', r.body,
+                              'status', CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN 'expired'
+                                             WHEN r.status = 'declined' THEN 'not_accepted'
+                                             ELSE r.status END,
+                              'created_at', r.created_at, 'expires_at', r.expires_at,
+                              'conversation_id', r.conversation_id,
+                              'profile', CASE WHEN private.meet_may_view(v_me, r.to_profile_id)
+                                              THEN private.meet_card(v_me, r.to_profile_id, 'lite') END)
+    FROM public.meet_reach_requests r
+    WHERE r.from_profile_id = v_me AND r.created_at > now() - interval '30 days'
+    ORDER BY r.created_at DESC
+    LIMIT 100;
+  END IF;
+END $$;
+
+
 -- The Featured row on Chats: whoever is boosted in the caller's pool, newest boost first. Lite
--- cards; nothing is counted or appended, because opening a profile from here goes through
--- meet_get_profile like anywhere else.
+-- cards. They join today's Nearby list, as Explore's spotlight does, so a like from their profile
+-- is an ordinary `nearby` swipe; like the spotlight, they never count against the daily cap.
 CREATE FUNCTION public.meet_featured(p_limit integer DEFAULT 20)
 RETURNS SETOF jsonb
 LANGUAGE plpgsql
@@ -562,22 +720,29 @@ AS $$
 DECLARE
   v_uid uuid := private.require_user();
   v_me  public.meet_profiles%ROWTYPE;
+  v_day date;
+  v_ids uuid[];
 BEGIN
   PERFORM private.meet_require_access(v_uid, 'meet.discovery', true);
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO v_me FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
-  RETURN QUERY
-  SELECT private.meet_card(v_me.id, x.profile_id, 'lite')
+  v_day := private.meet_local_today(v_uid);
+  SELECT coalesce(array_agg(x.profile_id ORDER BY x.since DESC), '{}'::uuid[]) INTO v_ids
   FROM (SELECT p.profile_id, max(b.starts_at) AS since
-        FROM private.meet_pool(v_uid, private.meet_local_today(v_uid) - 6) p
+        FROM private.meet_pool(v_uid, v_day - 6) p
         JOIN public.meet_boosts b ON b.profile_id = p.profile_id
                                  AND now() >= b.starts_at AND now() < b.ends_at
         WHERE private.meet_pool_admits(v_uid, v_me.hide_from_errand_contacts, p.user_id, p.hide_errands)
-        GROUP BY p.profile_id) x
-  ORDER BY x.since DESC
-  LIMIT p_limit;
+        GROUP BY p.profile_id
+        ORDER BY max(b.starts_at) DESC
+        LIMIT p_limit) x;
+  PERFORM private.meet_join_nearby(v_uid, v_day, v_ids);
+  RETURN QUERY
+  SELECT private.meet_card(v_me.id, f.id, 'lite')
+  FROM unnest(v_ids) WITH ORDINALITY f (id, k)
+  ORDER BY f.k;
 END $$;
 REVOKE ALL ON FUNCTION public.meet_featured(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.meet_featured(integer) TO authenticated;

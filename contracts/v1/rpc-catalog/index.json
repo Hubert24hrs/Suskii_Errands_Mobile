@@ -9925,7 +9925,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261206170000_meet_explore.sql"
     },
     {
       "name": "meet_get_round",
@@ -10473,7 +10473,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261206170000_meet_explore.sql"
     },
     {
       "name": "meet_reach_requests",
@@ -10507,7 +10507,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261206170000_meet_explore.sql"
     },
     {
       "name": "meet_react_to_message",

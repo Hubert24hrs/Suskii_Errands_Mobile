@@ -153,6 +153,9 @@ DELETE FROM public.blocks WHERE blocker_id = pg_temp.uid('b');
 INSERT INTO public.meet_swipes (from_profile_id, to_profile_id, action, like_kind, source) VALUES
   (pg_temp.id('b'), pg_temp.id('a'), 'like', 'like', 'set'),
   (pg_temp.id('d'), pg_temp.id('a'), 'like', 'super_interest', 'set');
+-- Listing her visitors put B on today's Nearby list (20261206170000); start the day again, so the
+-- like back below comes from the likes list alone.
+DELETE FROM public.meet_daily_sets WHERE user_id = pg_temp.uid('a');
 INSERT INTO public.meet_daily_sets (user_id, set_date, candidates)
 VALUES (pg_temp.uid('a'), private.meet_local_today(pg_temp.uid('a')), ARRAY[pg_temp.id('c')]);
 SELECT pg_temp.tier('a', 'gold', true);

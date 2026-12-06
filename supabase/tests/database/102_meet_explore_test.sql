@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(29);
+SELECT plan(36);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b1111111-1111-4111-8111-111111111110', '2348000011101'),   -- A: a woman, seeks men
@@ -117,6 +117,19 @@ SELECT lives_ok(format($$SELECT public.meet_swipe('b1110000-0000-4000-8000-00000
   'so a like from the grid is an ordinary swipe');
 SELECT is((SELECT count(*)::int FROM public.meet_featured()), 1, 'Chats features the one boosted member');
 RESET ROLE;
+-- Featured on its own, on a fresh day: who it shows can be liked from their profile.
+DELETE FROM public.meet_daily_sets WHERE user_id = pg_temp.uid('a');
+SELECT pg_temp.act('b1111111-1111-4111-8111-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.meet_featured()), 1, 'Featured again, with no Explore today');
+RESET ROLE;
+SELECT ok(pg_temp.id('e') = ANY (SELECT unnest(nearby) FROM public.meet_daily_sets WHERE user_id = pg_temp.uid('a')),
+  'whoever Featured shows joins today''s Nearby list');
+SELECT pg_temp.act('b1111111-1111-4111-8111-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok(format($$SELECT public.meet_swipe('b1110000-0000-4000-8000-000000000002', %L, 'like')$$, pg_temp.id('e')),
+  'so a like from a featured profile is an ordinary swipe');
+RESET ROLE;
 
 -- Presence makes B online.
 INSERT INTO public.meet_presence (user_id, last_seen_at) VALUES (pg_temp.uid('b'), now());
@@ -176,6 +189,25 @@ SELECT is((SELECT val -> 'languages' FROM got WHERE name = 'd_full'), '["en", "y
 SELECT is((SELECT val ->> 'zodiac' || '+' || (val ->> 'viewer_zodiac') FROM got WHERE name = 'd_full'), 'leo+aries',
   'and both star signs, for the compatibility card');
 SELECT is((SELECT val ->> 'mood' FROM got WHERE name = 'd_full'), 'vibing', 'and today''s mood');
+-- One's own profile: the basics come back, and nothing is counted.
+CREATE TEMP TABLE d_views AS
+SELECT coalesce(sum(views), 0)::int AS n FROM public.meet_profile_view_counts WHERE profile_id = pg_temp.id('d');
+SELECT pg_temp.act('b1144444-4444-4444-8444-111111111110');
+SET LOCAL ROLE authenticated;
+INSERT INTO got SELECT 'd_own', public.meet_get_profile(pg_temp.id('d'));
+RESET ROLE;
+SELECT is((SELECT (val #>> '{basics,height_cm}') || '+' || (val ->> 'mood') FROM got WHERE name = 'd_own'), '180+vibing',
+  'a member reads their own profile, basics and mood included');
+SELECT is((SELECT coalesce(sum(views), 0)::int FROM public.meet_profile_view_counts WHERE profile_id = pg_temp.id('d')),
+  (SELECT n FROM d_views), 'and reading it counts no view');
+-- D holds Premium: A looked at D's profile above, so D can see her and like her back.
+SELECT pg_temp.act('b1144444-4444-4444-8444-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT ok(EXISTS (SELECT 1 FROM public.meet_profile_visitors() v WHERE v ->> 'profile_id' = pg_temp.id('a')::text),
+  'D sees that A visited');
+SELECT lives_ok(format($$SELECT public.meet_swipe('b1140000-0000-4000-8000-000000000001', %L, 'like')$$, pg_temp.id('a')),
+  'and a like back from the visitors list is an ordinary swipe');
+RESET ROLE;
 SELECT is((SELECT count(*)::int FROM information_schema.table_privileges
            WHERE grantee IN ('authenticated', 'anon') AND table_name = 'meet_presence'), 0,
   'no client reads presence directly');
