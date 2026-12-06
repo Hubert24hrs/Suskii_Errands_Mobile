@@ -226,6 +226,13 @@ DECLARE
   v_ids      uuid[];
   v_fresh    integer;
   v_areas    jsonb;
+  -- Today's pool, read once and held column by column (plpgsql_check cannot see a temp table).
+  v_pool_pid      uuid[];
+  v_pool_puid     uuid[];
+  v_pool_km       double precision[];
+  v_pool_new      boolean[];
+  v_pool_shuffle  text[];
+  v_pool_hide     boolean[];
 BEGIN
   PERFORM private.meet_require_access(v_uid, 'meet.nearby', true);
   IF p_tab IS NULL OR p_tab NOT IN ('nearby', 'online', 'popular', 'new_here', 'same_goal')
@@ -246,18 +253,17 @@ BEGIN
                       - v_counter.nearby_seen
                  ELSE 500 END;
 
-  CREATE TEMP TABLE IF NOT EXISTS pg_temp.meet_explore_pool (
-    profile_id uuid, user_id uuid, km double precision, newcomer boolean, last_active_on date,
-    shuffle text, hide_errands boolean) ON COMMIT DROP;
-  TRUNCATE pg_temp.meet_explore_pool;
-  INSERT INTO pg_temp.meet_explore_pool
-  SELECT p.profile_id, p.user_id, p.km, p.newcomer, p.last_active_on, p.shuffle, p.hide_errands
+  SELECT coalesce(array_agg(p.profile_id), '{}'::uuid[]), coalesce(array_agg(p.user_id), '{}'::uuid[]),
+         coalesce(array_agg(p.km), '{}'::double precision[]), coalesce(array_agg(p.newcomer), '{}'::boolean[]),
+         coalesce(array_agg(p.shuffle), '{}'::text[]), coalesce(array_agg(p.hide_errands), '{}'::boolean[])
+  INTO v_pool_pid, v_pool_puid, v_pool_km, v_pool_new, v_pool_shuffle, v_pool_hide
   FROM private.meet_pool(v_uid, v_day - 6) p
   WHERE NOT (p.profile_id = ANY (v_set.acted));
 
   SELECT coalesce(array_agg(x.profile_id ORDER BY x.ends_at), '{}') INTO v_spot
   FROM (SELECT p.profile_id, max(b.ends_at) AS ends_at
-        FROM pg_temp.meet_explore_pool p
+        FROM unnest(v_pool_pid, v_pool_puid, v_pool_km, v_pool_new, v_pool_shuffle, v_pool_hide)
+             AS p (profile_id, user_id, km, newcomer, shuffle, hide_errands)
         JOIN public.meet_boosts b ON b.profile_id = p.profile_id
                                  AND now() >= b.starts_at AND now() < b.ends_at
         WHERE private.meet_pool_admits(v_uid, v_me.hide_from_errand_contacts, p.user_id, p.hide_errands)
@@ -275,7 +281,8 @@ BEGIN
                             'meet.explore', 'popular_days', 7, 1, 30))) END,
              CASE WHEN p_tab = 'online' THEN -extract(epoch FROM pr.last_seen_at) END,
              coalesce(t.rank, 3), round(p.km), p.shuffle) AS ord
-    FROM pg_temp.meet_explore_pool p
+    FROM unnest(v_pool_pid, v_pool_puid, v_pool_km, v_pool_new, v_pool_shuffle, v_pool_hide)
+             AS p (profile_id, user_id, km, newcomer, shuffle, hide_errands)
     JOIN public.meet_profiles mp ON mp.id = p.profile_id
     LEFT JOIN public.meet_presence pr ON pr.user_id = p.user_id
     LEFT JOIN tiers t ON t.user_id = p.user_id
@@ -320,7 +327,8 @@ BEGIN
                             ORDER BY g.n DESC), '[]'::jsonb)
   INTO v_areas
   FROM (SELECT mp.area_city_code, count(*)::integer AS n
-        FROM pg_temp.meet_explore_pool p JOIN public.meet_profiles mp ON mp.id = p.profile_id
+        FROM unnest(v_pool_pid, v_pool_puid, v_pool_km, v_pool_new, v_pool_shuffle, v_pool_hide)
+             AS p (profile_id, user_id, km, newcomer, shuffle, hide_errands) JOIN public.meet_profiles mp ON mp.id = p.profile_id
         WHERE mp.area_city_code IS NOT NULL GROUP BY mp.area_city_code) g
   JOIN public.cities c ON c.country_code = v_me.country_code AND c.code = g.area_city_code;
 
