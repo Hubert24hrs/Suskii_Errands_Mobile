@@ -66,3 +66,27 @@ Play Billing only works in a build Google Play delivered, so: upload to internal
 tester's Google account under License testing in Play Console, install from the Play link, buy.
 License-tester renewals are accelerated (a monthly plan renews every few minutes) which exercises
 RENEWAL and EXPIRATION events quickly.
+
+## Switching `meet.vip` on
+
+`meet.vip` has its own readiness tiers (ADR-0035), separate from the Cowries tiers of ADR-0028:
+
+| Tier | Items |
+|---|---|
+| `vip_testers` (flag with `testers_only`) | `payments_profile_ok`, `products_created`, `revenuecat_configured` (ticked by a super admin in the console, with MFA), `revenuecat_webhook_received` (automatic: true once `revenuecat-webhook` has processed one event, and RevenueCat's own *Send test event* counts) |
+| `vip` (everyone) | the above plus `merchant_bank_tax_done`, `license_tests_passed`, `owner_od51_revenue`, `supabase_plan_upgraded`, `backups_running` |
+
+`private.meet_readiness_missing('vip_testers')` lists what is still open. Never tick an item that
+has not happened: the trigger is the control and the console's audit row is the record.
+
+## Staging state (2026-12-06)
+
+Both functions are deployed to suskii-staging and `REVENUECAT_WEBHOOK_AUTH` is set there. The test
+event was received (401 for a wrong key, 200, `duplicate` on replay), so `revenuecat_webhook_received`
+is done; the other three `vip_testers` items are open because no RevenueCat project or Play
+subscription exists yet. Verified against the deployed functions: `sync` answers 503
+`ERR_SUBSCRIPTIONS_UNAVAILABLE` without a RevenueCat project; an `INITIAL_PURCHASE` webhook whose
+body claims VIP is stored without its subscriber attributes, left unprocessed and answered 500, and
+grants nothing; a client cannot call `gateway_meet_subscription_apply` or read `meet_subscriptions`.
+With RevenueCat's v2 answer simulated through the service-role door: active → VIP (likes 50 → 200,
+winks 10 → 100), cancelled → VIP to period end with `will_renew` false, expired → not VIP.

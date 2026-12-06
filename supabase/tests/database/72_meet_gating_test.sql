@@ -178,7 +178,8 @@ SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
 SELECT is(
   (SELECT array_agg(milestone || ':' || n ORDER BY milestone)
    FROM (SELECT milestone, count(*) n FROM private.meet_readiness GROUP BY 1) x),
-  ARRAY['m1:15', 'm2:4', 'm2_testers:4'], 'the checklist has 15 m1, 4 m2_testers and 4 m2 items');
+  ARRAY['m1:15', 'm2:4', 'm2_testers:4', 'vip_testers:2'],
+  'the checklist has 15 m1, 4 m2_testers and 4 m2 items, and ADR-0035''s two VIP items');
 SELECT set_eq(
   $$SELECT item FROM private.meet_readiness WHERE milestone = 'm1' AND 'm2' = ANY (gates)$$,
   ARRAY['supabase_plan_upgraded', 'backups_running'],
@@ -188,8 +189,8 @@ SELECT is(
   ARRAY['owner_od39_od40_od41'], 'only the owner''s three decided ODs start done');
 SELECT set_eq($$SELECT item FROM private.meet_readiness WHERE auto$$,
   ARRAY['meet_moderators_staffed', 'rtdn_test_received', 'meet_auto_holds_configured',
-        'meet_child_safety_responder'],
-  'four items are set automatically (ADR-0031 added two)');
+        'meet_child_safety_responder', 'revenuecat_webhook_received'],
+  'five items are set automatically (ADR-0031 added two, ADR-0035 one)');
 
 -- ---------------------------------------------------------------------------
 -- The surface: 64 functions, authenticated only; the private half unreachable.
@@ -566,7 +567,7 @@ SELECT lives_ok(
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('b7244444-4444-4444-8444-727272727272');
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.admin_meet_readiness()), 23,
+SELECT is((SELECT count(*)::int FROM public.admin_meet_readiness()), 25,
   'a super admin reads the whole checklist');
 SELECT is(
   (SELECT array_agg(DISTINCT milestone) FROM (

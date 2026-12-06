@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(23);
+SELECT plan(26);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('c1111111-1111-4111-8111-999999990001', '2348000099001'),
@@ -90,6 +90,18 @@ WHERE user_id = 'c1111111-1111-4111-8111-999999990001';
 SELECT ok(NOT private.meet_is_vip('c1111111-1111-4111-8111-999999990001'), 'an ended period is not VIP');
 SELECT is(public.gateway_meet_subscription_apply((SELECT val FROM mv WHERE name = 'ref1'), '[]'::jsonb), 'none',
   'RevenueCat answering nothing revokes access');
+
+-- Readiness: meet.vip has RevenueCat's checklist, not ADR-0028's.
+SELECT is(private.meet_readiness_missing('vip_testers'),
+  ARRAY['payments_profile_ok', 'products_created', 'revenuecat_configured', 'revenuecat_webhook_received'],
+  'VIP for testers waits on the Play profile, the products, RevenueCat and one received webhook');
+SELECT throws_ok($$INSERT INTO public.feature_flags (key, country_code, enabled, rollout_pct, client_visible, payload)
+                   VALUES ('meet.vip', 'NG', true, 0, true, '{"testers_only": true}')$$,
+  'P0001', 'ERR_MEET_NOT_READY', 'so meet.vip cannot be switched on before then');
+INSERT INTO public.webhook_events (gateway, gateway_event_id, signature_valid, payload, processed_at)
+VALUES ('revenuecat', 'rc-test-1', true, '{"event": {"type": "TEST"}}', now());
+SELECT ok(NOT 'revenuecat_webhook_received' = ANY (private.meet_readiness_missing('vip_testers')),
+  'a processed RevenueCat event ticks the webhook item by itself');
 
 SELECT * FROM finish();
 ROLLBACK;

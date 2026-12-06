@@ -255,3 +255,94 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.gateway_meet_customer_ref_for(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gateway_meet_customer_ref_for(uuid) TO service_role;
+
+-- ---------------------------------------------------------------------------
+-- Readiness for meet.vip. Its checklist was ADR-0028's (billing_secret_set, rtdn_test_received:
+-- our own Play verification), which RevenueCat replaces, so meet.vip gets its own tiers.
+-- meet.purchases (Cowries, still ADR-0028) keeps m2_testers / m2 unchanged.
+-- ---------------------------------------------------------------------------
+ALTER TABLE private.meet_readiness DROP CONSTRAINT IF EXISTS meet_readiness_milestone_check;
+ALTER TABLE private.meet_readiness DROP CONSTRAINT IF EXISTS meet_readiness_check;
+ALTER TABLE private.meet_readiness DROP CONSTRAINT IF EXISTS meet_readiness_gates_check;
+ALTER TABLE private.meet_readiness ADD CONSTRAINT meet_readiness_milestone_check
+  CHECK (milestone IN ('m1', 'm2', 'm2_testers', 'vip', 'vip_testers'));
+ALTER TABLE private.meet_readiness ADD CONSTRAINT meet_readiness_gates_check
+  CHECK (cardinality(gates) > 0
+         AND gates <@ ARRAY['m1', 'm2_testers', 'm2', 'vip_testers', 'vip']
+         AND milestone = ANY (gates));
+
+-- Shared with Cowries: the payments profile and the store products.
+UPDATE private.meet_readiness SET gates = gates || ARRAY['vip_testers', 'vip']
+WHERE item IN ('payments_profile_ok', 'products_created') AND NOT gates @> ARRAY['vip_testers'];
+UPDATE private.meet_readiness SET gates = gates || ARRAY['vip']
+WHERE item IN ('merchant_bank_tax_done', 'license_tests_passed', 'owner_od51_revenue',
+               'supabase_plan_upgraded', 'backups_running') AND NOT gates @> ARRAY['vip'];
+INSERT INTO private.meet_readiness (item, milestone, gates, auto, done, note) VALUES
+  ('revenuecat_configured', 'vip_testers', ARRAY['vip_testers', 'vip'], false, false,
+   'ADR-0035: RevenueCat project, vip entitlement and offering, Play service account, and the three Edge Function secrets'),
+  ('revenuecat_webhook_received', 'vip_testers', ARRAY['vip_testers', 'vip'], true, false,
+   'ADR-0035: decided by the database; true once revenuecat-webhook has processed one event (RevenueCat''s test event counts)')
+ON CONFLICT (item) DO NOTHING;
+
+-- Restated whole from 20261202120000 with the RevenueCat rule.
+CREATE OR REPLACE FUNCTION private.meet_readiness_state()
+RETURNS TABLE (item text, milestone text, gates text[], done boolean, auto boolean, note text,
+               set_by uuid, set_at timestamptz)
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT r.item, r.milestone, r.gates,
+         CASE r.item
+           WHEN 'meet_moderators_staffed' THEN private.meet_moderators_staffed()
+                                               OR private.meet_photo_review_automatic()
+           WHEN 'meet_auto_holds_configured' THEN private.meet_auto_holds_configured()
+           WHEN 'meet_child_safety_responder' THEN private.meet_child_safety_responder()
+           WHEN 'csae_page_live' THEN r.done AND private.meet_legal_pages_live('child_safety')
+           WHEN 'meet_guidelines_page_live' THEN
+             r.done AND private.meet_legal_pages_live('meet_guidelines')
+           WHEN 'revenuecat_webhook_received' THEN EXISTS (
+             SELECT 1 FROM public.webhook_events w
+             WHERE w.gateway = 'revenuecat' AND w.processed_at IS NOT NULL)
+           ELSE r.done END,
+         r.auto, r.note, r.set_by, r.set_at
+  FROM private.meet_readiness r;
+$$;
+
+-- Restated whole from 20261126120100 with meet.vip on its own tiers.
+CREATE OR REPLACE FUNCTION private.meet_flag_readiness_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_testers boolean := coalesce(NEW.payload ->> 'testers_only' = 'true', false);
+  v_tier    text;
+  v_missing text[];
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.enabled AND OLD.key = NEW.key
+       AND OLD.country_code IS NOT DISTINCT FROM NEW.country_code
+       AND NEW.rollout_pct <= OLD.rollout_pct
+       AND (v_testers OR NOT coalesce(OLD.payload ->> 'testers_only' = 'true', false)) THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  v_tier := CASE
+    WHEN NEW.key = 'meet.v5' AND v_testers THEN NULL
+    WHEN NEW.key = 'meet.v5' THEN 'm1'
+    WHEN NEW.key = 'meet.vip' AND v_testers THEN 'vip_testers'
+    WHEN NEW.key = 'meet.vip' THEN 'vip'
+    WHEN v_testers THEN 'm2_testers'
+    ELSE 'm2' END;
+  IF v_tier IS NULL THEN
+    RETURN NULL;
+  END IF;
+  v_missing := private.meet_readiness_missing(v_tier);
+  IF cardinality(v_missing) > 0 THEN
+    RAISE EXCEPTION 'ERR_MEET_NOT_READY' USING ERRCODE = 'P0001',
+      DETAIL = format('%s needs readiness %s: %s', NEW.key, v_tier,
+                      array_to_string(v_missing, ', '));
+  END IF;
+  RETURN NULL;
+END $$;
