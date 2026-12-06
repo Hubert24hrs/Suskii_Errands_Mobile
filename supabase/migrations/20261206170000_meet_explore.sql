@@ -578,6 +578,12 @@ REVOKE ALL ON FUNCTION private.meet_join_nearby(uuid, date, uuid[]) FROM PUBLIC;
 -- app's Account and Basics never saw the saved basics, languages or mood. One's own card says
 -- nothing about anybody else, so it is no oracle; it counts no view and records no visit, and a
 -- removed profile is still nobody's.
+--
+-- Another's profile also says what Send message should do (2026-12-06): open the chat the two
+-- already have, or say that a request is waiting in either direction, or that the caller's last one
+-- was not accepted. meet_send_reach_request refuses all of these with the not-found it gives a
+-- stranger, which is right for a stranger and told somebody looking at the profile that it "isn't
+-- available". Each is already the caller's to see, in Chats or in Requests.
 CREATE OR REPLACE FUNCTION public.meet_get_profile(p_profile_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -611,7 +617,20 @@ BEGIN
     VALUES (p_profile_id, v_me)
     ON CONFLICT (viewed_profile_id, viewer_profile_id) DO UPDATE SET visited_at = now();
   END IF;
-  RETURN private.meet_card(v_me, p_profile_id, 'full');
+  RETURN private.meet_card(v_me, p_profile_id, 'full') || jsonb_build_object(
+    'conversation_id', (SELECT c.id FROM public.meet_conversations c
+                        WHERE c.profile_low = least(v_me, p_profile_id)
+                          AND c.profile_high = greatest(v_me, p_profile_id) AND c.status = 'open'),
+    'reach', (SELECT CASE WHEN r.status = 'declined' THEN 'not_accepted'
+                          WHEN r.from_profile_id = v_me THEN 'sent' ELSE 'received' END
+              FROM public.meet_reach_requests r
+              WHERE (r.from_profile_id = v_me AND r.to_profile_id = p_profile_id
+                     AND ((r.status = 'pending' AND r.expires_at > now())
+                          OR (r.status = 'declined' AND r.responded_at > now() - make_interval(
+                                days => private.meet_cfg_int('meet.reach', 'decline_cooldown_days', 30, 1, 365)))))
+                 OR (r.from_profile_id = p_profile_id AND r.to_profile_id = v_me
+                     AND r.status = 'pending' AND r.expires_at > now())
+              ORDER BY r.created_at DESC LIMIT 1));
 END $$;
 
 -- meet_profile_visitors (20261206160000): the visitors shown join today's Nearby list, so a

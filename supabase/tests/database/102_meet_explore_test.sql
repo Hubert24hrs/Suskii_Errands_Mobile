@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(36);
+SELECT plan(43);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b1111111-1111-4111-8111-111111111110', '2348000011101'),   -- A: a woman, seeks men
@@ -211,6 +211,52 @@ RESET ROLE;
 SELECT is((SELECT count(*)::int FROM information_schema.table_privileges
            WHERE grantee IN ('authenticated', 'anon') AND table_name = 'meet_presence'), 0,
   'no client reads presence directly');
+
+-- Send message on a profile: the profile says what is already between the two, because the send
+-- refuses a repeat with the not-found it gives a stranger. D holds Premium, so D may write first.
+SELECT pg_temp.act('b1144444-4444-4444-8444-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_profile(pg_temp.id('a')) -> 'reach', 'null'::jsonb,
+  'before D writes, A''s profile carries no request');
+INSERT INTO got SELECT 'reach', public.meet_send_reach_request('b1140000-0000-4000-8000-000000000002',
+  pg_temp.id('a'), 'Hello Ada, I like your taste in music');
+SELECT is(public.meet_get_profile(pg_temp.id('a')) ->> 'reach', 'sent',
+  'after it, A''s profile tells D the request is waiting');
+RESET ROLE;
+SELECT pg_temp.act('b1111111-1111-4111-8111-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_profile(pg_temp.id('d')) ->> 'reach', 'received',
+  'and D''s profile tells A there is one to answer');
+INSERT INTO got SELECT 'accepted', public.meet_respond_reach_request('b1110000-0000-4000-8000-000000000003',
+  (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'reach'), true);
+SELECT is(public.meet_get_profile(pg_temp.id('d')) ->> 'conversation_id',
+  (SELECT val ->> 'conversation_id' FROM got WHERE name = 'accepted'),
+  'once A accepts, D''s profile names the chat they now share');
+RESET ROLE;
+SELECT pg_temp.act('b1144444-4444-4444-8444-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_profile(pg_temp.id('a')) ->> 'conversation_id',
+  (SELECT val ->> 'conversation_id' FROM got WHERE name = 'accepted'),
+  'so does A''s for D');
+SELECT is(public.meet_get_profile(pg_temp.id('a')) -> 'reach', 'null'::jsonb,
+  'and an answered request waits no longer');
+RESET ROLE;
+-- A turns C's request down: for the cooldown C's view of A says so, as C's Sent box does.
+SELECT pg_temp.act('b1133333-3333-4333-8333-111111111110');
+SET LOCAL ROLE authenticated;
+INSERT INTO got SELECT 'c_reach', public.meet_send_reach_request('b1130000-0000-4000-8000-000000000004',
+  pg_temp.id('a'), 'Hi Ada, coffee this week?');
+RESET ROLE;
+SELECT pg_temp.act('b1111111-1111-4111-8111-111111111110');
+SET LOCAL ROLE authenticated;
+INSERT INTO got SELECT 'c_declined', public.meet_respond_reach_request('b1110000-0000-4000-8000-000000000005',
+  (SELECT (val ->> 'request_id')::uuid FROM got WHERE name = 'c_reach'), false);
+RESET ROLE;
+SELECT pg_temp.act('b1133333-3333-4333-8333-111111111110');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_profile(pg_temp.id('a')) ->> 'reach', 'not_accepted',
+  'a request turned down reads as not accepted to the one who sent it');
+RESET ROLE;
 
 -- Activity counts: A liked C earlier, so C has one like waiting.
 SELECT pg_temp.act('b1133333-3333-4333-8333-111111111110');
