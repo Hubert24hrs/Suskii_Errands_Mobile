@@ -62,10 +62,11 @@ SELECT is(public.gateway_meet_subscription_apply((SELECT val FROM mv WHERE name 
       'product_id', 'meet_vip:monthly', 'environment', 'production', 'auto_renewal_status', 'will_renew',
       'current_period_ends_at', (extract(epoch FROM now() + interval '30 days') * 1000)::bigint)),
   'evt-a'), 'vip', 'an active entitlement wins over an expired one');
-SELECT is(private.meet_allowance('meet.limits.likes_per_day', 'member', 50), 200, 'VIP gets the vip figure');
-SELECT is(private.meet_allowance('meet.limits.winks_per_day', 'member_free', 10), 100, 'for winks too');
+-- Since 20261206150000 more likes is a Premium perk; VIP is the visibility add-on (100_meet_tiers_test).
+SELECT is(private.meet_allowance('meet.limits.likes_per_day', 'member', 50), 50, 'VIP alone does not lift likes');
+SELECT is(private.meet_allowance('meet.limits.winks_per_day', 'member_free', 10), 10, 'nor winks');
 SELECT is(private.meet_allowance('meet.limits.pokes_per_day', 'member', 20), 20,
-  'an allowance with no vip figure is unchanged');
+  'an allowance with no tier figure is unchanged');
 
 SET LOCAL ROLE authenticated;
 SELECT results_eq($$SELECT is_vip, status, product_id, will_renew FROM public.my_meet_subscription()$$,

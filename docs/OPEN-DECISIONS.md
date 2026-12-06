@@ -149,6 +149,15 @@ The owner chose Google Play Billing, Apple IAP and RevenueCat for the Meet VIP s
 | OD-62 | The VIP price, plans and perks | Plans and prices are set in Play Console and App Store Connect, not by us; the app shows the store's own price. **Built perks: 200 likes and 100 winks a day** (the `vip` figures in `meet.limits.*` since M1). The rest of design §5's VIP perks are not built and not advertised. Sandbox purchases count while `meet.vip.accept_sandbox` is true | Proposed | Owner | Before `meet.vip` is switched on | ADR-0035 D4, D6; OD-45 |
 | OD-63 | Rwanda's withdrawal minimum and approval thresholds | **RWF 1,000 minimum; one approver from RWF 500,000, two from RWF 2,000,000** `[A]`, the Nigerian figures converted and rounded (migration `20261206130000`, PR #158). Before it, the global value meant RWF 100,000 | Proposed | Owner | Before live Rwandan payouts | Phone end-to-end test 2026-12-06 |
 
+## Raised by Meet subscription tiers (OD-64 … OD-65, 2026-12-06)
+
+Premium, Gold and VIP ([ADR-0036](adr/0036-meet-subscription-tiers.md), migration `20261206150000_meet_tiers`).
+
+| ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-64 | Four tier perks that conflict with Meet safety decisions | **Not built until chosen.** Proposed safer versions: profile visitors with a "browse privately" opt-out and no blocked viewers (D14 stores no viewer identity); "active today" rather than an Online tab (D20); a map of rough areas, never pins (no-map rule); the read-receipt control stays free, *seeing* receipts is VIP (D6) | Open | Owner | Before those perks are built | Owner brief 2026-12-06 |
+| OD-65 | Tier figures not in the brief | **Premium 200 likes / 100 winks; Gold the ceiling (300 / 150)** `[A]`, from the old VIP figures. How many event tickets a month carry no fee for Gold: **unset** until paid events exist. Whether winks count as "likes" for the tiers `[A]` | Proposed | Owner | Before public launch of tiers | Migration `20261206150000` |
+
 ## Resolved
 
 Answered by the client in session on 2026-10-12, each by choosing between the built default and

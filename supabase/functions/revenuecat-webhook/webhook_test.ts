@@ -72,7 +72,7 @@ Deno.test("re-reads RevenueCat and applies only the fields we keep; attributes a
   assertEquals(
     calls[1],
     `apply:${REF}:[{"gives_access":true,"status":"active","store":null,"product_id":null,"environment":null,` +
-      `"auto_renewal_status":null,"current_period_ends_at":null}]:evt-1`,
+      `"auto_renewal_status":null,"current_period_ends_at":null,"entitlements":[]}]:evt-1`,
   );
   assertEquals(calls[2], "processed:");
 });

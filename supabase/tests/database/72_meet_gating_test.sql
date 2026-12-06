@@ -159,8 +159,8 @@ SELECT is((SELECT count(*)::int FROM public.feature_flags
            WHERE key LIKE 'meet.%' AND NOT client_visible), 0,
   'all seven are client-visible (design 3.3)');
 SELECT is((SELECT count(*)::int FROM public.remote_config
-           WHERE key LIKE 'meet.%' AND country_code IS NULL), 37,
-  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031 and ADR-0035''s sandbox switch');
+           WHERE key LIKE 'meet.%' AND country_code IS NULL), 38,
+  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch and the tier catalogue');
 SELECT set_eq(
   $$SELECT key FROM public.remote_config WHERE key LIKE 'meet.%' AND NOT client_visible$$,
   ARRAY['meet.require_device_integrity', 'meet.limits.new_conversations_per_day',

@@ -90,3 +90,24 @@ body claims VIP is stored without its subscriber attributes, left unprocessed an
 grants nothing; a client cannot call `gateway_meet_subscription_apply` or read `meet_subscriptions`.
 With RevenueCat's v2 answer simulated through the service-role door: active → VIP (likes 50 → 200,
 winks 10 → 100), cancelled → VIP to period end with `will_renew` false, expired → not VIP.
+
+## Tiers: Premium, Gold and VIP (ADR-0036)
+
+Three RevenueCat entitlements with lookup keys exactly `premium`, `gold` and `vip`. Attach each
+store product to **one** entitlement (Gold products to `gold` only: the server adds Premium itself).
+The server applies each entitlement separately, so check a person with:
+
+```sql
+select entitlement, gives_access, status, current_period_ends_at
+from public.meet_subscriptions where user_id = '<uuid>';
+select private.meet_entitlements('<uuid>');   -- inclusions expanded
+```
+
+| Symptom | Likely cause |
+|---|---|
+| Bought Gold, has no Premium perk | `meet.tiers.gold.includes` edited away |
+| Bought a tier, server has nothing | The product is attached to no entitlement, or the lookup key differs from the three above (the webhook logs `result: none`) |
+| Perk missing for a holder | The perk is not in `meet.tiers.<tier>.perks`; moving perks is a config change, no deploy |
+
+Store products are created at the USD base prices in ADR-0036; Play Console and App Store Connect
+localise them per country. Never put a price in config or code.

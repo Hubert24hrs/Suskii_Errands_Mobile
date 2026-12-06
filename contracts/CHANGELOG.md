@@ -6,6 +6,18 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Meet subscription tiers Premium, Gold and VIP (`20261206150000_meet_tiers`, ADR-0036). Additive.
+
+### Added
+- **`my_meet_entitlements() → jsonb`** `{entitlements: [...], perks: [...], subscriptions: [{entitlement,
+  active, status, store, product_id, environment, current_period_ends_at, will_renew}]}`. Gold
+  includes Premium, so a Gold member's `entitlements` lists both.
+- **`meet_subscriptions.entitlement`** is readable; the table holds one row per entitlement.
+- Remote config **`meet.tiers`** (client-visible): the perks each tier unlocks.
+
+### Changed
+- `my_meet_subscription()` reads the `vip` row only. VIP no longer lifts likes and winks; Premium and Gold do.
+
 **MINOR**: Meet VIP through Google Play Billing, Apple IAP and RevenueCat
 (`20261206120000_meet_vip_revenuecat`, ADR-0035, owner 2026-12-05). Additive only.
 
