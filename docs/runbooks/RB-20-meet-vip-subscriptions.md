@@ -111,3 +111,11 @@ select private.meet_entitlements('<uuid>');   -- inclusions expanded
 
 Store products are created at the USD base prices in ADR-0036; Play Console and App Store Connect
 localise them per country. Never put a price in config or code.
+
+## Perks (ADR-0037)
+
+- Move a perk between tiers by editing `meet.tiers` in remote config. It applies at once.
+- "Boost doesn't show": check `meet_boosts` for a live row. The spotlight reaches only people whose pool contains the booster, and at most two a day each.
+- "I can't see read ticks": seeing the other person's marker is VIP, and the other person must not have turned receipts off.
+- A requests complaint: `meet_reach_requests` holds the note and its status. A declined sender cannot ask again for `meet.reach.decline_cooldown_days`.
+- Visits older than `meet.visitors.retention_days` are deleted nightly by the `meet-visits-purge` cron job.

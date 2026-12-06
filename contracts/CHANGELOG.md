@@ -6,6 +6,21 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Meet tier perks (`20261206160000_meet_perks`, ADR-0037). Additive.
+
+### Added
+- `meet_member_prefs()`, `meet_set_member_prefs(p_prefs)`: browse_privately, show_vip_badge, allow_requests, chat_theme (+ effective_theme, themes).
+- `meet_rewind(key)`, `meet_likes_received(limit)`, `meet_boost(key)`, `meet_boost_status()`, `meet_profile_visitors(limit)`, `meet_discover_tab(tab, limit)`, `meet_area_map()`.
+- `meet_send_reach_request(key, profile_id, message)`, `meet_reach_requests(box)`, `meet_respond_reach_request(key, request_id, accept)`.
+- Cards carry `vip`; daily-set cards carry `spotlight`.
+- Errors `ERR_MEET_PERK_REQUIRED`, `ERR_MEET_NOTHING_TO_REWIND`, `ERR_MEET_BOOST_UNAVAILABLE`, `ERR_MEET_REACH_NOT_FOUND`.
+- Notification keys `notification.meet.reach.*`, `notification.meet.reach_accepted.*` (the app maps them).
+- Remote config `meet.boost`, `meet.reach`, `meet.rewind`, `meet.visitors`, `meet.map`, `meet.chat_themes`.
+
+### Changed
+- `meet_messages.peer_last_read_id` is NULL unless the reader has `read_receipts` (VIP).
+- New conversations a day by tier: member 20, Premium 50, Gold 100.
+
 **MINOR**: Meet subscription tiers Premium, Gold and VIP (`20261206150000_meet_tiers`, ADR-0036). Additive.
 
 ### Added

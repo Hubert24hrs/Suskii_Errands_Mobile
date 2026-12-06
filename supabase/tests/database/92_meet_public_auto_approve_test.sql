@@ -574,7 +574,7 @@ SELECT is((SELECT array_agg(item ORDER BY item) FROM private.meet_readiness_stat
   ARRAY['csae_page_live', 'meet_guidelines_page_live'], 'with no published pages, both are open');
 SELECT is((SELECT array_agg(item ORDER BY item) FROM private.meet_readiness WHERE auto),
   ARRAY['meet_auto_holds_configured', 'meet_child_safety_responder', 'meet_moderators_staffed',
-        'rtdn_test_received'],
+        'revenuecat_webhook_received', 'rtdn_test_received'],
   'and they are not automatic: a migration cannot see a website');
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at)
 SELECT c, t, 1, 'en', 'https://suskiierrand.com/en/meet/' || t, now()

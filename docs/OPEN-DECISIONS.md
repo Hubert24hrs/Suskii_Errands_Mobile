@@ -155,8 +155,8 @@ Premium, Gold and VIP ([ADR-0036](adr/0036-meet-subscription-tiers.md), migratio
 
 | ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|
-| OD-64 | Four tier perks that conflict with Meet safety decisions | **Not built until chosen.** Proposed safer versions: profile visitors with a "browse privately" opt-out and no blocked viewers (D14 stores no viewer identity); "active today" rather than an Online tab (D20); a map of rough areas, never pins (no-map rule); the read-receipt control stays free, *seeing* receipts is VIP (D6) | Open | Owner | Before those perks are built | Owner brief 2026-12-06 |
-| OD-65 | Tier figures not in the brief | **Premium 200 likes / 100 winks; Gold the ceiling (300 / 150)** `[A]`, from the old VIP figures. How many event tickets a month carry no fee for Gold: **unset** until paid events exist. Whether winks count as "likes" for the tiers `[A]` | Proposed | Owner | Before public launch of tiers | Migration `20261206150000` |
+| OD-64 | Four tier perks that conflict with Meet safety decisions | **Answered 2026-12-06: "use safer version".** Visitors with browse-privately and no blocked viewers; Active today, not Online; city counts, not pins; read control free, seeing receipts VIP | Answered | Owner | — | ADR-0037, migration `20261206160000` |
+| OD-65 | Tier figures not in the brief | **Answered 2026-12-06: "use your recommendation".** Premium 200 likes / 100 winks / 50 chats a day; Gold 300 / 150 / 100 (the ceiling); members 50 / 10 / 20. Event tickets without a fee for Gold stay **unset** until paid events exist | Answered | Owner | — | ADR-0036, ADR-0037 |
 
 ## Resolved
 
