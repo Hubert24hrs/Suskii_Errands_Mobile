@@ -115,8 +115,11 @@ class CheckScreenParityTest(unittest.TestCase):
 
     def test_meet_v5_lists_the_m1_app_only_repositories_and_account_methods(self):
         self.assertEqual(set(check_screen_parity.PLATFORM_REPOSITORIES),
-                         {"meetDiscovery", "meetMatch", "meetChat", "meetStatus", "meetGame"})
+                         {"meetDiscovery", "meetMatch", "meetChat", "meetStatus", "meetGame",
+                          "meetExplore"})
         self.assertIn(("meetAccess", "checkIn"), check_screen_parity.PLATFORM)
+        # Tiers are bought in the app, through the stores (ADR-0035, ADR-0036).
+        self.assertIn(("meetSubscription", "syncFromStore"), check_screen_parity.PLATFORM)
         # The account controls the website keeps (design §7.1) are not exempt.
         for key in (("meetAccess", "getState"), ("meetProfile", "setPrivacy"),
                     ("meetSafety", "unblock")):
