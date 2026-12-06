@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(127);
+SELECT plan(128);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7711111-1111-4111-8111-777777777777', '2348000007701'),   -- A: the viewer, a woman
@@ -303,10 +303,11 @@ SELECT pg_temp.act('b7711111-1111-4111-8111-777777777777');
 CREATE TEMP TABLE b_card AS
 SELECT c FROM public.meet_daily_set() c WHERE c ->> 'profile_id' = pg_temp.id('b')::text;
 SELECT is((SELECT array_agg(k ORDER BY k) FROM b_card, jsonb_object_keys(c) k),
-  ARRAY['active', 'age', 'area_label', 'bio', 'daily_answer', 'distance_band', 'first_name',
-        'gender', 'intent', 'interests', 'photos', 'profile_id', 'prompts', 'shared_interests',
-        'spotlight', 'super_interest_from_them', 'tags', 'verified', 'vip'],
-  'a card carries the fixture''s fields and no distance, point, cell, city code, user id or presence');
+  ARRAY['active', 'age', 'area_label', 'basics', 'bio', 'daily_answer', 'distance_band', 'first_name',
+        'gender', 'intent', 'interests', 'km', 'languages', 'mood', 'online', 'photos', 'profile_id',
+        'prompts', 'shared_interests', 'spotlight', 'super_interest_from_them', 'tags', 'verified',
+        'viewer_zodiac', 'vip', 'zodiac'],
+  'a card carries the fixture''s fields, whole km and online (ADR-0038), and no point, cell, city code or user id');
 SELECT is((SELECT c ->> 'distance_band' || '|' || (c ->> 'area_label') || '|' || (c ->> 'active')
                   || '|' || (c ->> 'age') || '|' || coalesce(c ->> 'gender', 'hidden') FROM b_card),
   'under_5|Lagos|today|32|hidden', 'a band, an area, "today", the age, and gender only when shown');
@@ -326,10 +327,12 @@ SELECT is(ARRAY[
     pg_temp.outcome(format('SELECT public.meet_get_profile(%L)', pg_temp.id('j'))),
     pg_temp.outcome(format('SELECT public.meet_get_profile(%L)', pg_temp.id('l'))),
     pg_temp.outcome(format('SELECT public.meet_get_profile(%L)', pg_temp.id('k'))),
-    pg_temp.outcome(format('SELECT public.meet_get_profile(%L)', pg_temp.id('a'))),
     pg_temp.outcome(format('SELECT public.meet_get_profile(%L)', gen_random_uuid()))],
-  array_fill('P0001 ERR_MEET_PROFILE_NOT_FOUND'::text, ARRAY[7]),
-  'blocked, blocking, paused, held, far, oneself and missing are one answer: no oracle');
+  array_fill('P0001 ERR_MEET_PROFILE_NOT_FOUND'::text, ARRAY[6]),
+  'blocked, blocking, paused, held, far and missing are one answer: no oracle');
+-- One's own card tells the caller nothing about anybody else (20261206170000: Account and Basics).
+SELECT is(public.meet_get_profile(pg_temp.id('a')) ->> 'profile_id', pg_temp.id('a')::text,
+  'A reads her own card');
 
 -- ---------------------------------------------------------------------------
 -- Swipes: the pass cooldown, the allowance, a restriction.
@@ -579,9 +582,9 @@ SELECT is((SELECT array_agg(c ->> 'profile_id') FROM near1), ARRAY[pg_temp.id('p
   'one band: P, about 14 km away, is in 10_25');
 CREATE TEMP TABLE near2 AS SELECT c, row_number() OVER () AS n FROM public.meet_nearby() c;
 SELECT is((SELECT array_agg(DISTINCT k ORDER BY k) FROM near2, jsonb_object_keys(c) k),
-  ARRAY['active', 'age', 'area_label', 'distance_band', 'first_name', 'photo', 'profile_id', 'verified',
-        'vip'],
-  'a Nearby card is small and says a band and an area: no distance, position or presence');
+  ARRAY['active', 'age', 'area_label', 'distance_band', 'first_name', 'km', 'mood', 'online', 'photo',
+        'profile_id', 'verified', 'vip'],
+  'a Nearby card is small and says a band, km and an area: never a position');
 SELECT ok(NOT EXISTS (SELECT 1 FROM near2 WHERE c ->> 'profile_id' = pg_temp.id('p')::text),
   'somebody already shown today is not shown again');
 SELECT ok(NOT EXISTS (SELECT 1 FROM near2 WHERE c ->> 'profile_id' = pg_temp.id('b')::text),

@@ -159,6 +159,8 @@ SELECT is(
        'public.meet_profile_visitors', 'public.meet_discover_tab', 'public.meet_area_map',
        'public.meet_send_reach_request', 'public.meet_reach_requests',
        'public.meet_respond_reach_request', 'public.my_meet_entitlements',
+       -- Explore (20261206170000, ADR-0038).
+       'public.meet_set_basics', 'public.meet_set_mood', 'public.meet_explore', 'public.meet_featured', 'public.meet_activity_counts',
        'public.admin_meet_moderation_queue', 'public.admin_meet_decide_case',
        'public.admin_meet_decide_photo', 'public.admin_meet_report_queue',
        'public.admin_meet_report_detail', 'public.admin_meet_resolve_report',
