@@ -1,4 +1,5 @@
 import meetEn from './meet.en';
+import payoutEn from './payout.en';
 import providerEn from './provider.en';
 
 const en = {
@@ -167,6 +168,10 @@ const en = {
     ERR_INSUFFICIENT_BALANCE: 'Insufficient balance.',
     ERR_WITHDRAWAL_BELOW_MINIMUM: 'Amount is below the minimum withdrawal.',
     ERR_PAYOUT_ACCOUNT_NOT_FOUND: 'Add a payout account before withdrawing.',
+    ERR_PAYMENT_FAILED: 'Payment failed. No money left your account.',
+    ERR_PAYMENT_TTL_EXPIRED: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
+    ERR_PAYMENT_NOT_FOUND: 'We could not find that payment.',
+    ERR_RATE_LIMITED: 'Too many attempts. Wait a moment and try again.',
     ERR_CONSENT_REQUIRED: 'Please give consent before continuing.',
     ERR_KYC_STEP_INVALID: 'This step cannot be submitted right now.',
     ERR_INVALID_CREDENTIALS: 'That email or password is not right. Try again or use Forgot password.',
@@ -502,6 +507,11 @@ const en = {
     checkoutLinkHint:
       'Finish paying on the secure checkout page. If it did not open, copy this link into your browser.',
     ttlLabel: 'Complete within',
+    waitingHint: 'Finish the payment on the secure checkout page. We confirm it automatically.',
+    openCheckout: 'Open secure checkout',
+    checkoutOpenFailed: "We couldn't open the checkout page. Try again.",
+    underReviewTitle: 'Payment received, being reviewed',
+    underReviewBody: "We got your payment and our team is checking it. You don't need to pay again.",
     promoLabel: 'Promo code',
     promoPlaceholder: 'Enter promo code',
     promoApply: 'Apply',
@@ -872,6 +882,7 @@ const en = {
   },
   provider: providerEn,
   meetV5: meetEn,
+  payout: payoutEn,
 };
 
 export default en;

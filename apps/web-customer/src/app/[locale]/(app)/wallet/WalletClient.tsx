@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { walletRepository } from '@/lib/repositories';
@@ -34,6 +36,7 @@ export function WalletClient({
   embedded?: boolean;
   lifetimeLabel?: string;
 }) {
+  const { locale } = useParams<{ locale: string }>();
   const queryClient = useQueryClient();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
 
@@ -63,14 +66,23 @@ export function WalletClient({
         <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
           {title ?? dict.wallet.title}
         </h1>
-        <button
-          type="button"
-          onClick={() => setWithdrawOpen(true)}
-          disabled={!summary}
-          className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-        >
-          {dict.wallet.withdraw}
-        </button>
+        <div className="flex flex-wrap items-center gap-md">
+          <Link
+            href={`/${locale}/wallet/payout-accounts`}
+            className="rounded-md border border-outline px-xl py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+            data-testid="wallet-payout-accounts"
+          >
+            {dict.payout.manage}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setWithdrawOpen(true)}
+            disabled={!summary}
+            className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+          >
+            {dict.wallet.withdraw}
+          </button>
+        </div>
       </div>
 
       <div className="mt-xxl">

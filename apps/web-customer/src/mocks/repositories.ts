@@ -34,6 +34,7 @@ import {
   MockSettingsRepository,
 } from './repos/account';
 import { MockConciergeRepository, MockVerificationRepository } from './repos/concierge';
+import { MockPayoutAccountRepository } from './repos/payout';
 import { MockMeetupRepository } from './repos/meet';
 import {
   MockMeetAccessRepository,
@@ -70,6 +71,7 @@ export {
   MockSafetyRepository,
   MockJobProgressRepository,
   MockWalletRepository,
+  MockPayoutAccountRepository,
   MockReferralRepository,
   MockPromoRepository,
   MockDisputeRepository,
@@ -95,6 +97,7 @@ export const ratingRepository = new MockRatingRepository(db, mockBehavior);
 export const safetyRepository = new MockSafetyRepository(db, mockBehavior);
 export const jobProgressRepository = new MockJobProgressRepository(db, mockBehavior);
 export const walletRepository = new MockWalletRepository(db, mockBehavior);
+export const payoutAccountRepository = new MockPayoutAccountRepository(db, mockBehavior);
 export const referralRepository = new MockReferralRepository(db, mockBehavior);
 export const promoRepository = new MockPromoRepository(db, mockBehavior);
 export const disputeRepository = new MockDisputeRepository(db, mockBehavior);
