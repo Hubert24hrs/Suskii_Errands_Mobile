@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
     return [
       { source: '/pcm', destination: '/en', permanent: true },
       { source: '/pcm/:path*', destination: '/en/:path*', permanent: true },
+      // Where the payment gateway sends the customer back (the backend's default redirect,
+      // PUBLIC_SITE_URL/pay/return). The gateway's query string is carried over.
+      { source: '/pay/return', destination: '/en/pay/return', permanent: false },
     ];
   },
   async headers() {

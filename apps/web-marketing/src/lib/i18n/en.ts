@@ -293,6 +293,15 @@ const en = {
     body: 'The page you are looking for does not exist or has moved.',
     cta: 'Back to home',
   },
+  payReturn: {
+    metaTitle: 'Payment',
+    title: "We're confirming your payment",
+    body: 'Go back to the Suskii app. Your request updates on its own once the payment is confirmed, usually within a minute, and Suskii holds the money until the job is done.',
+    notCompletedTitle: 'Payment not completed',
+    notCompletedBody: "If you didn't finish paying, go back to the Suskii app and try again.",
+    webPrompt: 'Paid on the Suskii website instead?',
+    webCta: 'Continue on the website',
+  },
   deleteAccount: {
     title: 'Delete your Suskii account',
     subtitle:

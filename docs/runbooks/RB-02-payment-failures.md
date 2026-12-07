@@ -157,3 +157,58 @@ ten payments individually before declaring it over.
   hash. Fix the secret; the stored events are evidence, not work to replay.
 - **Secrets.** `FLW_SECRET_KEY`, `FLW_SECRET_HASH` via `supabase secrets set`; never in an app or a
   file. A live key is refused without `FLW_ALLOW_LIVE=true`.
+- **Putting a project in test mode.** `python supabase/tools/set_flutterwave_keys.py <project-ref>`
+  asks for the TEST secret key with hidden input and refuses a live one, checks it with Flutterwave
+  over HTTPS, makes a webhook secret hash (or takes the one already on the dashboard), and sets both
+  secrets through a private temporary file; nothing is printed. Then, on the dashboard in test mode,
+  Settings → Webhooks: URL `https://<ref>.supabase.co/functions/v1/payments-webhook/flutterwave` and
+  the hash. A country only routes to Flutterwave once its pack's `payment_providers` and
+  `payout_providers` name `flutterwave`.
+
+## Staging end to end (2026-12-06)
+
+The owner's phone as the customer (staging build, Nigeria) and the PC as the provider, through the
+console provider, which stands in for the card network on staging: request, an offer of ₦5,000,
+counters to ₦4,000 and ₦4,500, accept, pay → **held**, on the way, arrived, PIN, proof, done, the
+customer confirms ("releases the held payment") and rates. Earnings ₦4,050 after the 10%
+commission; withdrawal of ₦4,050 auto-approved under the single-approver limit, paid out by the
+hourly dispatch, payout `succeeded`, withdrawal `paid`. **Flutterwave test mode is not yet run**:
+it waits for the test secret key; then repeat the pay and withdraw steps after the helper above.
+
+## Staging in Flutterwave test mode (2026-12-07)
+
+The test secret key and the webhook hash were set with the helper above, and Nigeria's staging
+`payment_providers` is `["flutterwave"]`. The same errand as the day before, a ₦5,000 job: the
+payment opened Flutterwave's hosted page (in test mode it lives on
+`checkout-v2.dev-flutterwave.com` and says every transaction is mocked), a mocked bank transfer
+completed by itself, the `charge.completed` webhook arrived with a valid `verif-hash`, was stored,
+verified by reference and **held** within seconds. Then on the way, arrived, PIN, proof, the
+customer's confirmation and rating, and earnings of ₦4,500 after the 10% commission. A second
+"finish" from the provider was refused, as it should be. The withdrawal is RB-04's: Flutterwave
+refused the transfer because staging's address is not whitelisted (ADR-0039).
+
+What the run found, and what changed:
+
+- **The return page did not exist.** Flutterwave sends the customer back to
+  `PUBLIC_SITE_URL/pay/return`, and the marketing site answered 404. It now has that page, which
+  says the server is confirming the payment (it never says the payment succeeded: the query string
+  is the gateway's and proves nothing) and offers the customer web app's own return page to people
+  who paid on the website. Live once the marketing site is deployed with PR #158.
+- **Bank transfer and USSD were dead ends** in the app and on the web. Both waited for a USSD code
+  or a transfer reference that the backend never sends (CR-20260923-02), so a customer who picked
+  either could not pay. Every method now opens Flutterwave's page, where the customer can pay by
+  bank transfer, card, USSD or bank.
+- **`payment_options` does nothing on this account** (research doc, "Observed on staging"), so the
+  method picked in the app is a preference, not a constraint. `payments.method` records what the
+  app asked for; the webhook's `data.payment_type` says what was actually used.
+- **A second checkout page per payment.** The app asks `payments-client` for the page as soon as the
+  payment starts, and the worker then made another for the same payment. The worker now skips a
+  payment that already has a page or is no longer pending. Both pages carried the same `tx_ref`, so
+  nothing could have been paid twice, but there were two live links.
+- **Stale events.** Sixteen `payment.requested` events from 2026-12-05 had used up their attempts on
+  payments that were no longer pending, and held `outbox_stuck` (and so the health check) red. They
+  were closed with `private.fail_outbox(id, 'payment_not_pending (stale test event, closed
+  2026-12-07)', false)`; the worker change above stops new ones.
+
+Still not run in test mode: a card payment with 3-D Secure or OTP, a payment that fails, an
+expired checkout, a refund through `POST /v3/transactions/:id/refund`, and anything in Rwanda.

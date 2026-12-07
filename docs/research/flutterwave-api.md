@@ -32,6 +32,24 @@ whether account resolve covers Rwanda (assumed Nigeria only); the refund status 
 `completed`/`pending-momo`; whether the transfer IP allowlist is enforced in **test** mode; the exact
 `payment_options` value for Rwanda mobile money (`mobilemoneyrwanda`, from the PHP SDK, [S]).
 
+## Observed on staging in test mode (2026-12-07)
+
+A real errand on staging, the customer on a phone and the provider on the PC, with the test secret
+key set by `supabase/tools/set_flutterwave_keys.py`. Everything here is **[V, observed]** for **this
+merchant account in test mode**; live mode may differ and is unauthorised.
+
+| Topic | Observed | Settles |
+|---|---|---|
+| Hosted checkout link | `data.link` is on `https://checkout-v2.dev-flutterwave.com/v3/hosted/pay/<id>`, not the `checkout.flutterwave.com/…/flwlnk-…` form the docs show. The page says the account is in test mode and that every transaction is mocked | — |
+| Mocked bank transfer | Choosing Bank Transfer on the hosted page completes the payment by itself, with no app or bank involved, within seconds | — |
+| Webhook signature | The `charge.completed` delivery carried **`verif-hash` equal to the dashboard's secret hash**, and nothing else was needed: `payments-webhook` accepted it (`webhook_events.signature_valid = true`) | Open item 1 |
+| Webhook payload | `event` = `charge.completed`, `data.status` = `successful`, `data.payment_type` = `bank_transfer`; verification by reference then confirmed the amount and currency and the payment went to `held` | — |
+| `payment_options` | **No visible effect.** With the country set to send `ussd` alone, the page still offered Bank Transfer, Card, USSD and Bank and opened on Bank Transfer. That is consistent with the dashboard's "preferred payment methods" setting overriding the request (row above), but the dashboard setting was not checked. Our code therefore does not claim to preselect a method: the customer picks on Flutterwave's page | Part of open item 3 |
+| Transfer IP whitelist | **Enforced in test mode.** `POST /v3/transfers` from a Supabase Edge Function returned HTTP 400 with a message about IP whitelisting (the adapter reduces it to `gateway_ip_not_allowed`). Checkout creation and verification from the same function worked. Account resolve and the bank list were not tried from a function | Open item 9; see ADR-0039 |
+
+The test-mode Transfer API therefore needs the same fixed-address relay as live (ADR-0039), and the
+staging country pack pays out through the console provider until it exists.
+
 ---
 
 # Flutterwave API (v3) — research for the server-side adapter
@@ -188,7 +206,7 @@ Short URL aliases used below:
 
 ## Open VERIFY-IN-RESEARCH list (needs a human with a browser, or a sandbox call)
 
-1. The v3 webhook header scheme: `verif-hash` plain compare vs `flutterwave-signature` HMAC (and its encoding and input bytes). Confirm with one real sandbox delivery.
+1. The v3 webhook header scheme: `verif-hash` plain compare vs `flutterwave-signature` HMAC (and its encoding and input bytes). Confirm with one real sandbox delivery. **Settled 2026-12-07: a real test-mode delivery carried `verif-hash` = the secret hash** ("Observed on staging" above).
 2. The v3 webhook de-duplication id, the full `transfer.completed` and refund payloads, the timeout, and inbound IPs.
 3. `POST /v3/payments` required fields, whether `customer.email` is mandatory, `max_retry_attempt`, and `payment_options` for RW.
 4. RWF decimal handling (whether a fractional RWF amount is rejected or rounded).
@@ -196,7 +214,7 @@ Short URL aliases used below:
 6. Account-resolve country coverage (Rwanda).
 7. Rwanda payout `account_bank` codes (`MPS` vs `MTN`/`AIRTEL` vs `RW040000`) and required fields.
 8. The transfer reference format, duplicate behaviour, the full status enum, and failure-simulating test suffixes.
-9. Whether IP whitelisting and transfer approval apply in test mode (and the Edge Function egress-IP problem for live).
+9. Whether IP whitelisting and transfer approval apply in test mode (and the Edge Function egress-IP problem for live). **Whitelisting: settled 2026-12-07, it applies in test mode** ("Observed on staging" above, ADR-0039). Transfer approval: still open.
 10. `GET /v3/refunds/{id}` vs `GET /v3/transactions/{id}/refund`, the refund status enum, and `comments`.
 11. Whether `X-Idempotency-Key` is honoured on v3.
 12. Whether v3 keys remain issuable and supported (any deprecation date).

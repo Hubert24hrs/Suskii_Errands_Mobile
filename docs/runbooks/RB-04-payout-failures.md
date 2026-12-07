@@ -142,9 +142,59 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   to an Airtel number settles it; if it is wrong, change the country config, not code. Rwanda has no
   name enquiry, so accounts are `name_check = not_available` and the app asks the provider to check
   the number; a wrong number is the likeliest cause of a Rwandan payout failure.
-- **IP allowlist before live payouts.** Flutterwave tells merchants to whitelist the IPs that call
-  the Transfer API. Supabase Edge Functions have no fixed outbound IP, so **live transfers probably
-  need a fixed-IP relay** (a small Cloud Run service behind Cloud NAT with a reserved address).
-  Test mode works without one. Settle this before switching `FLW_ALLOW_LIVE`.
+- **IP allowlist: needed in test mode too.** Flutterwave refuses Transfer API calls from addresses
+  that are not on the merchant's whitelist, and on 2026-12-07 it did so **in test mode** (the
+  earlier line here, "test mode works without one", was wrong). Supabase Edge Functions have no
+  fixed outbound IP, so no Flutterwave transfer can run from any environment until the relay in
+  ADR-0039 exists (Proposed, the owner decides). Until then **no country pack may list
+  `flutterwave` in `payout_providers`**: a withdrawal would be approved and then refused on every
+  attempt. Staging Nigeria collects through Flutterwave and pays out through `console`.
+- **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
+  account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
+  payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),
+  `gateway_insufficient_balance` (top up the Flutterwave balance in that currency),
+  `gateway_account_invalid` (the provider's account number or bank is wrong),
+  `gateway_amount_limit`, `gateway_duplicate_reference`, `gateway_not_enabled` (transfers are not
+  switched on for the account), and `gateway_http_<status>` for anything else. Every refusal is
+  retried, up to eight attempts, and then counts in `outbox_stuck`, which fails the health check.
+  That is deliberate: the money stays reserved and a person decides.
+- **Returning the money when a payout cannot go** (a refusal that will not clear by itself, such as
+  the whitelist or a wrong account). Find the event and the payout, then stop the retries and fail
+  the payout; failing posts nothing, so the amount is available to the provider again and they are
+  told:
+  ```sql
+  select id, attempts, last_error, aggregate_id as payout_id
+  from private.outbox where event_type = 'payout.requested' and dispatched_at is null;
+  select private.fail_outbox(<outbox id>, '<reason key>', false);   -- false: no more retries
+  select private.record_payout_result('<payout id>', 'failed', 'flutterwave', null, 0, '<reason key>');
+  ```
+  The withdrawal fails with the payout. If the cause was the provider's account, ask them to fix it
+  in the app and withdraw again; if it was ours (whitelist, balance), fix that first.
+  A payout with **no `withdrawal_id`** came from the settled-job sweep (`payout-settled-jobs`, at
+  minute 29), and the job is still owed: the next sweep creates a new payout for it. So fix the
+  cause, or change the country's `payout_providers`, before failing it, or set
+  `auto_payout_settled_jobs` to `false` meanwhile; otherwise the new payout fails the same way.
 - **Pausing payouts** without stopping withdrawals: `remote_config.auto_payout_settled_jobs` = `false`
   stops the settled-job sweep; settled jobs wait and pay out when it is turned back on.
+
+## Staging check (2026-12-06)
+
+A provider's withdrawal ran the whole path on staging with the console provider (RB-02, "Staging
+end to end"): `request_withdrawal` of ₦4,050 from `provider_earnings` → `approved` (under
+`withdrawal_single_approver_minor`) → `dispatch-withdrawals` (cron at minute 43) created the payout
+→ the payments worker's transfer → payout `succeeded`, withdrawal `paid`. No reversal was
+rehearsed, so *Last rehearsed* stays "not yet"; Flutterwave's Transfer API in test mode is next,
+once the test secret key is set.
+
+## Staging check (2026-12-07): Flutterwave test mode
+
+With the test secret key set, a provider's withdrawal of ₦4,500 was approved and dispatched, and
+Flutterwave refused `POST /v3/transfers` on every attempt: `gateway_ip_not_allowed`. The procedure
+above returned the money (payout and withdrawal `failed`, nothing posted, ₦4,500 available again),
+and staging Nigeria's `payout_providers` went back to `["console"]` until the relay exists. The
+settled-job sweep had meanwhile made a second payout for the same job, still routed to Flutterwave,
+which was refused eight times and held the health check at `outbox_stuck` until it was failed by
+the same procedure; the sweep's next payout then went through `console`. The
+refusal used to be invisible, because the adapter discarded Flutterwave's message; it now becomes
+one of the keys above. Still not rehearsed: a transfer that Flutterwave accepts, a
+`transfer.completed` webhook, and a reversal.

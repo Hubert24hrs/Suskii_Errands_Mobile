@@ -85,6 +85,15 @@ Deno.test("a payment request becomes a checkout, written back", async () => {
   assertEquals(calls, ["checkout:pay-1:console:console-pay-1", "complete:1"]);
 });
 
+Deno.test("a payment that already has a page, or is paid, gets no second checkout", async () => {
+  for (const context of [{ pending: true, hasCheckout: true }, { pending: false, hasCheckout: false }]) {
+    const { deps: d, calls } = deps([paymentEvent], { checkoutContext: () => Promise.resolve(context) });
+    const result = await createPaymentsWorker(d)();
+    assertEquals(result, { claimed: 1, completed: 1, failed: 0, reconciled: 0 });
+    assertEquals(calls, ["complete:1"]);
+  }
+});
+
 Deno.test("a payout request becomes a transfer that is pending, never successful", async () => {
   const { deps: d, calls } = deps([{
     id: 2,

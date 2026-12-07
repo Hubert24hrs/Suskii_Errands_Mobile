@@ -447,12 +447,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],
-                  if (!_underReview &&
-                      (_session?.checkoutUrl != null ||
-                          (_session == null &&
-                              (payment.method == PaymentMethod.card ||
-                                  payment.method ==
-                                      PaymentMethod.mobileMoney)))) ...<Widget>[
+                  // Every method finishes on the gateway's page, bank transfer
+                  // and USSD included (CR-20260923-02).
+                  if (!_underReview) ...<Widget>[
                     const SizedBox(height: SSpacing.sm),
                     Text(
                       l10n.payCheckoutInstruction,

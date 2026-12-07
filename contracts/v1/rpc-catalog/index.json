@@ -14483,7 +14483,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260921121500_payouts_and_withdrawals.sql"
+      "defined_in": "20261206130000_withdrawal_limits_per_country.sql"
     },
     {
       "name": "resolve_dispute",
