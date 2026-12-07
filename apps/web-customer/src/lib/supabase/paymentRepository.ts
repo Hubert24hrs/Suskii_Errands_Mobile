@@ -110,18 +110,16 @@ export class SupabasePaymentRepository {
       // The RPC created the attempt; an unreadable row is a server problem.
       throw new AppError(ErrorCodes.unknown);
     }
-    // Card/mobile-money complete on the gateway's own page. USSD /
-    // bank-transfer instructions are not in the contract yet (tracked as
-    // CR-20260923-02); those session fields stay undefined until then.
+    // Every method completes on the gateway's own page: Flutterwave's hosted
+    // checkout takes card, bank transfer, USSD and mobile money, so there are
+    // no in-app instructions to wait for (CR-20260923-02).
     let checkoutUrl: string | undefined;
-    if (options.method === 'card' || options.method === 'mobile_money') {
-      try {
-        checkoutUrl = await this.getCheckoutUrl({ paymentId, jobId: options.jobId });
-      } catch (error) {
-        // The payment exists either way; the screen offers to open the page
-        // again, and the payment watch keeps going.
-        if (!(error instanceof AppError)) throw error;
-      }
+    try {
+      checkoutUrl = await this.getCheckoutUrl({ paymentId, jobId: options.jobId });
+    } catch (error) {
+      // The payment exists either way; the screen offers to open the page
+      // again, and the payment watch keeps going.
+      if (!(error instanceof AppError)) throw error;
     }
     return { payment: paymentFromRow(paymentRow), checkoutUrl };
   }

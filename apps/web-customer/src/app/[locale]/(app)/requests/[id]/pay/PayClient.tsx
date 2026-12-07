@@ -417,10 +417,8 @@ export function PayClient({
               />
             </p>
           ) : null}
-          {!underReview &&
-          (session?.checkoutUrl !== undefined ||
-            (session === undefined &&
-              (payment.method === 'card' || payment.method === 'mobile_money'))) ? (
+          {/* Every method finishes on the gateway's page, bank transfer and USSD included. */}
+          {!underReview ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg text-left dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.checkoutLinkLabel}
@@ -449,7 +447,7 @@ export function PayClient({
               ) : null}
             </div>
           ) : null}
-          {payment.method === 'ussd' ? (
+          {payment.method === 'ussd' && session?.ussdCode ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.ussdInstructionLabel}
@@ -464,7 +462,7 @@ export function PayClient({
               </p>
             </div>
           ) : null}
-          {payment.method === 'bank_transfer' ? (
+          {payment.method === 'bank_transfer' && session?.reference ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg text-left dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.transferInstructionLabel}
