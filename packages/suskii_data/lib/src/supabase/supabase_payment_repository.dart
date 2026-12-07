@@ -95,17 +95,15 @@ class SupabasePaymentRepository implements PaymentRepository {
       column: 'id',
       value: paymentId,
     );
-    // Card/mobile-money complete on the gateway's own page. USSD /
-    // bank-transfer instructions are not in the contract yet — tracked as
-    // CR-20260923-02; the session fields stay null until then.
+    // Every method completes on the gateway's own page: Flutterwave's hosted
+    // checkout takes card, bank transfer, USSD and mobile money, so there are
+    // no in-app instructions to wait for (CR-20260923-02).
     String? checkoutUrl;
-    if (method == PaymentMethod.card || method == PaymentMethod.mobileMoney) {
-      try {
-        checkoutUrl = await getCheckoutUrl(paymentId: paymentId, jobId: jobId);
-      } on AppError {
-        // The payment exists either way; the screen offers to open the page
-        // again, and the payment stream keeps watching.
-      }
+    try {
+      checkoutUrl = await getCheckoutUrl(paymentId: paymentId, jobId: jobId);
+    } on AppError {
+      // The payment exists either way; the screen offers to open the page
+      // again, and the payment stream keeps watching.
     }
     return PaymentSession(
       payment: paymentFromRow(payment!),

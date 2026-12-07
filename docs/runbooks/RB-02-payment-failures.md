@@ -174,3 +174,41 @@ customer confirms ("releases the held payment") and rates. Earnings ₦4,050 aft
 commission; withdrawal of ₦4,050 auto-approved under the single-approver limit, paid out by the
 hourly dispatch, payout `succeeded`, withdrawal `paid`. **Flutterwave test mode is not yet run**:
 it waits for the test secret key; then repeat the pay and withdraw steps after the helper above.
+
+## Staging in Flutterwave test mode (2026-12-07)
+
+The test secret key and the webhook hash were set with the helper above, and Nigeria's staging
+`payment_providers` is `["flutterwave"]`. The same errand as the day before, a ₦5,000 job: the
+payment opened Flutterwave's hosted page (in test mode it lives on
+`checkout-v2.dev-flutterwave.com` and says every transaction is mocked), a mocked bank transfer
+completed by itself, the `charge.completed` webhook arrived with a valid `verif-hash`, was stored,
+verified by reference and **held** within seconds. Then on the way, arrived, PIN, proof, the
+customer's confirmation and rating, and earnings of ₦4,500 after the 10% commission. A second
+"finish" from the provider was refused, as it should be. The withdrawal is RB-04's: Flutterwave
+refused the transfer because staging's address is not whitelisted (ADR-0039).
+
+What the run found, and what changed:
+
+- **The return page did not exist.** Flutterwave sends the customer back to
+  `PUBLIC_SITE_URL/pay/return`, and the marketing site answered 404. It now has that page, which
+  says the server is confirming the payment (it never says the payment succeeded: the query string
+  is the gateway's and proves nothing) and offers the customer web app's own return page to people
+  who paid on the website. Live once the marketing site is deployed with PR #158.
+- **Bank transfer and USSD were dead ends** in the app and on the web. Both waited for a USSD code
+  or a transfer reference that the backend never sends (CR-20260923-02), so a customer who picked
+  either could not pay. Every method now opens Flutterwave's page, where the customer can pay by
+  bank transfer, card, USSD or bank.
+- **`payment_options` does nothing on this account** (research doc, "Observed on staging"), so the
+  method picked in the app is a preference, not a constraint. `payments.method` records what the
+  app asked for; the webhook's `data.payment_type` says what was actually used.
+- **A second checkout page per payment.** The app asks `payments-client` for the page as soon as the
+  payment starts, and the worker then made another for the same payment. The worker now skips a
+  payment that already has a page or is no longer pending. Both pages carried the same `tx_ref`, so
+  nothing could have been paid twice, but there were two live links.
+- **Stale events.** Sixteen `payment.requested` events from 2026-12-05 had used up their attempts on
+  payments that were no longer pending, and held `outbox_stuck` (and so the health check) red. They
+  were closed with `private.fail_outbox(id, 'payment_not_pending (stale test event, closed
+  2026-12-07)', false)`; the worker change above stops new ones.
+
+Still not run in test mode: a card payment with 3-D Secure or OTP, a payment that fails, an
+expired checkout, a refund through `POST /v3/transactions/:id/refund`, and anything in Rwanda.

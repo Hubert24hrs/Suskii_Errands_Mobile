@@ -105,7 +105,7 @@ def main():
             f.write(f"FLW_SECRET_KEY={key}\nFLW_SECRET_HASH={secret_hash}\n")
         r = subprocess.run(
             f'npx -y supabase@2.117.0 secrets set --project-ref {ref} --env-file "{env_file}"',
-            shell=True, capture_output=True, text=True, cwd=REPO,
+            shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO,
             env=dict(os.environ, SEND_SMS_HOOK_SECRETS=PLACEHOLDER_HOOK),
         )
     finally:

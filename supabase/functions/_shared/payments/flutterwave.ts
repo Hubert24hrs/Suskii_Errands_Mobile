@@ -5,7 +5,7 @@
 // The rules the seam already imposes still hold: the adapter computes no money, decides nothing,
 // and never trusts what a webhook says without asking the API again. It returns stable, non-
 // personal reason codes — Flutterwave's `message` text can carry a customer's name or account
-// number, so it is never logged or passed on.
+// number, so it is never logged or passed on; `failureReason` reduces it to a key first.
 
 import { fromMajor, toMajor } from "./money.ts";
 import {
@@ -99,7 +99,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       return { ok: false, reason: `gateway_http_${response.status}` };
     }
     if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
-      return { ok: false, reason: `gateway_http_${response.status}` };
+      return { ok: false, reason: failureReason(response.status, envelope.message) };
     }
     return { ok: true, data: envelope.data };
   }
@@ -354,4 +354,22 @@ export function chargeVerification(data: FlwCharge, expectedReference: string): 
     feeMinor: currency ? safeFromMajor(data.app_fee, currency) : undefined,
     chargeId: data.id === undefined ? undefined : String(data.id),
   };
+}
+
+/**
+ * Flutterwave's error text, reduced to a key an operator can act on without the text itself ever
+ * leaving this file. Its messages are not documented as a list, so the patterns are broad [A];
+ * anything they miss stays `gateway_http_<status>`, and a rejected key (401) is always that.
+ */
+export function failureReason(status: number, message: unknown): string {
+  const text = status === 401 || typeof message !== "string" ? "" : message.toLowerCase();
+  if (/insufficient/.test(text)) return "gateway_insufficient_balance";
+  if (/whitelist|ip address/.test(text)) return "gateway_ip_not_allowed";
+  if (/duplicate|already (exists|been used)/.test(text)) return "gateway_duplicate_reference";
+  if (/(account|bank)[^.]*(invalid|not found|resolve|incorrect)|invalid[^.]*(account|bank)/.test(text)) {
+    return "gateway_account_invalid";
+  }
+  if (/minimum|maximum|limit/.test(text)) return "gateway_amount_limit";
+  if (/not (enabled|allowed|permitted)|disabled|permission/.test(text)) return "gateway_not_enabled";
+  return `gateway_http_${status}`;
 }

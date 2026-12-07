@@ -61,7 +61,9 @@ export interface WorkerDeps {
     nameCheck?: "matched" | "not_available" | "failed",
   ): Promise<void>;
   /** Who is paying and for how long the attempt lives; the email is the gateway's receipt address. */
-  checkoutContext?(paymentId: string): Promise<{ email?: string; name?: string; expiresAt?: string } | null>;
+  checkoutContext?(paymentId: string): Promise<
+    { email?: string; name?: string; expiresAt?: string; pending?: boolean; hasCheckout?: boolean } | null
+  >;
   recordTransferId?(payoutId: string, transferId: string): Promise<void>;
   reconcileCandidates?(limit: number): Promise<ReconcileCandidate[]>;
   markReconciled?(kind: "payment" | "payout", id: string): Promise<void>;
@@ -284,6 +286,10 @@ async function doCheckout(
 
   const paymentId = String(p.payment_id ?? event.aggregate_id);
   const context = deps.checkoutContext ? await deps.checkoutContext(paymentId) : null;
+  // The app asks `payments-client` for the page as soon as the payment starts, so usually there is
+  // one already, and a second would be a second live page for one payment. A payment that is no
+  // longer pending needs none: recording one would be refused, and the event retried for nothing.
+  if (context && (context.pending === false || context.hasCheckout)) return "ignored";
   const result = await chosen.createCheckout({
     paymentId,
     amountMinor,
