@@ -26,8 +26,16 @@
    "Unlimited" is the ceiling, a fair-use cap against scripts; the paywall must say "fair use".
 5. **Prices are USD base prices in the stores**, which localise them per country; the app shows only
    the store's price string. Premium $1.99/wk, $3.99/mo (intro $3.59 for 2 months), $19.99/yr; Gold
-   $3.49/wk, $6.99/mo (intro $6.29 for 2 months), $34.99/yr; VIP $3.99/wk. No price is in our code
-   or config.
+   $3.49/wk, $6.99/mo (intro $6.29 for 2 months), $34.99/yr; VIP ~~$3.99/wk~~ **$6.99/wk** (owner,
+   2026-12-08: "make VIP subscription $6.99 a week"). No price is in our code or config.
+6. **Every plan renews automatically** (owner, 2026-12-08: "all the subscription in the suskii meet
+   should be auto renewal"): each Google Play base plan is *auto-renewing*, never *prepaid*; on iOS
+   each product is an auto-renewable subscription in one group; RevenueCat Test Store products are
+   subscriptions. Already built for it: `meet_subscriptions.auto_renewal_status` from RevenueCat's
+   API, `will_renew` in `my_meet_entitlements()`, the `meet.vip.renewal_grace_minutes` grace for a
+   renewal the webhook reports late, and the paywall's renewal notice (`meetVipLegal`) and
+   "Renews on / Ends on" line. A member who cancels in the store keeps the tier to the end of the
+   period they paid for.
 
 ## Consequences
 
