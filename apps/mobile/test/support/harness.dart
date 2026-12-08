@@ -113,6 +113,9 @@ class TestApp {
         mockBehaviorProvider.overrideWithValue(behavior),
         mockDatabaseProvider.overrideWithValue(database),
         appVersionProvider.overrideWithValue('1.0.0 (1)'),
+        // Screenshots must not change with the season.
+        holidayHatProvider.overrideWithValue(false),
+        decorativeMotionProvider.overrideWithValue(false),
         ...overrides,
       ],
     );
