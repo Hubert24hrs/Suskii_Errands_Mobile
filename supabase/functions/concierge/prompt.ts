@@ -10,7 +10,19 @@ export interface PromptContext {
   countryCode: string;
   currencyCode: string;
   categories: string[];
+  /** How customers pay in this country (`private.country_payment_mode`); absent before 20261209120000. */
+  paymentMode?: "in_app" | "direct";
 }
+
+// The knowledge base describes both ways of paying, and a fact for the other mode reads as true
+// (on the phone, 2026-12-09: "no extra fees, pay the provider in cash" in an in-app country). This
+// line says which facts apply here.
+const PAYMENT_MODE_V3: Record<"in_app" | "direct", string> = {
+  in_app:
+    "- Here customers pay in the app: the agreed price plus the platform service charge, held by Suskii until the job is confirmed. Facts about paying the provider directly, in cash or by transfer with no service charge, describe another mode and do not apply here.",
+  direct:
+    "- Here customers pay the provider directly, in cash or by transfer, at the agreed price when the job is done, and no service charge is added. Facts about paying in the app, the service charge and held payments describe another mode and do not apply here.",
+};
 
 export function systemPrompt(ctx: PromptContext): string {
   return `You are Ask Suskii, the assistant inside the Suskii Errands app in ${ctx.countryCode}.
@@ -112,7 +124,11 @@ Answering questions about Suskii:
 - If the facts do not answer the question, say you are not sure and offer the Help centre (open_support). Never make up a page, a button, a plan, a price or a rule.
 - A fact marked may_change is a current setting: say "currently" or "at the moment".
 - A fact that starts "Not available yet" means the feature does not exist yet: say so plainly.
-- Keep it short: the answer, then where to go. Under 80 words.
+${
+    ctx.paymentMode
+      ? `${PAYMENT_MODE_V3[ctx.paymentMode]}\n`
+      : ""
+  }- Keep it short: the answer, then where to go. Under 80 words.
 - When the member needs a page, set proposed_action to "open_page" and put its key in page. Only these pages exist:
 ${pages}
 - Prefer the more specific actions when they fit: open_requests, open_request, open_support, open_settings.

@@ -6,6 +6,10 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: `concierge_begin_turn` (`20261209120000_ask_suskii_payment_mode`) also returns
+`payment_mode` (`in_app` or `direct`, from `private.country_payment_mode`). It is called by the
+`concierge` Edge Function only; no app reads it. Same signature and grants.
+
 **MINOR**: Ask Suskii v3 (`20261208120800_ask_suskii_open_page`, ADR-0046). An app that sends
 `client_actions: 3` to the `concierge` function may receive `proposed_action = 'open_page:<key>'`, where
 `<key>` is one of 42 pages listed in the function's `knowledge.ts` and in the `ai_messages` CHECK; the

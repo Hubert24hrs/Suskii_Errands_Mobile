@@ -64,6 +64,7 @@ interface Begin {
   categories: Category[];
   routes: Route[];
   country_code: string;
+  payment_mode?: string | null;
 }
 
 interface Limits {
@@ -295,6 +296,9 @@ async function converse(
     countryCode: begin.country_code,
     currencyCode: begin.currency.code,
     categories: begin.categories.map((c) => c.key),
+    paymentMode: begin.payment_mode === "in_app" || begin.payment_mode === "direct"
+      ? begin.payment_mode as "in_app" | "direct"
+      : undefined,
   };
   const system = version === 3
     ? systemPromptV3(promptContext, pageList())

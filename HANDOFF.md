@@ -94,7 +94,19 @@ PC = provider Chidi Okafor through `pcserver.mjs`):
 function deployed there. The `concierge.text` flag was **not** switched on (the permission check refused
 a direct flag write); the owner turns it on.
 
-**Open**: Ask Suskii on the phone, once `concierge.text` is on in staging; the v3 evals; Flutterwave's dashboard
+**Ask Suskii on the phone, 2026-12-09** (the owner switched `concierge.text` on): it opened with 10
+messages a day. Asked "what fees do I pay when I order an errand?", it answered from the
+direct-payment facts: no extra fees, pay the provider in cash. Wrong: payment is in the app in every
+country (owner, 2026-12-09), with the 5% service charge. The knowledge base holds both modes and
+nothing told the model which one is live. Fixed in `20261209120000_ask_suskii_payment_mode`
+(`concierge_begin_turn` returns `payment_mode`) and the v3 prompt, which now names the facts that apply.
+pgTAP 67 and 45 Deno tests pass. **Not on staging yet: needs the owner's yes.**
+Payment setup on staging, checked the same night: NG in-app on Flutterwave (card, bank transfer,
+USSD); **RW in-app but routed to `console`, the test gateway, not Flutterwave**, which the go-live gap
+check already counts as incomplete; GH, KE, UG, ZA not opened (they default to in-app).
+
+**Open**: deploy `20261209120000` and the `concierge` function (owner's yes), then ask Ask Suskii the
+fee question again; Rwanda's gateway; the v3 evals; Flutterwave's dashboard
 `payment_options` setting and its 15-minute page vs our 30-minute window (VERIFY-IN-RESEARCH);
 `/pay/return` 404 on the website until the marketing deploy.
 

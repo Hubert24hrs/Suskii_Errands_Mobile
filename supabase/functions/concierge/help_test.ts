@@ -32,3 +32,17 @@ Deno.test("the page list has no page that needs an id", () => {
   }
   assert(PAGE_KEYS.has("meet_vip") && PAGE_KEYS.has("wallet"));
 });
+
+Deno.test("the v3 prompt says which way of paying applies here", async () => {
+  const { systemPromptV3 } = await import("./prompt.ts");
+  const base = { countryCode: "NG", currencyCode: "NGN", categories: ["errands"] };
+  const inApp = systemPromptV3({ ...base, paymentMode: "in_app" }, "");
+  assert(inApp.includes("Here customers pay in the app"));
+  assert(inApp.includes("do not apply here"));
+  assert(!inApp.includes("Here customers pay the provider directly"));
+  const direct = systemPromptV3({ ...base, paymentMode: "direct" }, "");
+  assert(direct.includes("Here customers pay the provider directly"));
+  // Before the database sends a mode, the prompt claims neither.
+  const unknown = systemPromptV3(base, "");
+  assert(!unknown.includes("Here customers pay"));
+});

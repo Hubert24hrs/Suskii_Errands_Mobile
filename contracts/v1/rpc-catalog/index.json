@@ -4470,7 +4470,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261202140000_ask_suskii_actions.sql"
+      "defined_in": "20261209120000_ask_suskii_payment_mode.sql"
     },
     {
       "name": "concierge_recent_requests",
