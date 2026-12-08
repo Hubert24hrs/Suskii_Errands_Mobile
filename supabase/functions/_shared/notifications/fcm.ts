@@ -30,7 +30,7 @@ export interface FcmSenderOptions {
 }
 
 const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
-const TITLE = "Suskii Errands";
+const TITLE = "Suskii : Errands & Meet";
 const BODY = "You have a new update. Open the app to see it.";
 // A push that arrives an hour late is noise; the in-app inbox still has it.
 const TTL = "3600s";

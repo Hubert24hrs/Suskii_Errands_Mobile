@@ -28,11 +28,11 @@ const en = {
     unavailable: 'Suskii AI is taking a short break. The form still works.',
   },
   meta: {
-    title: 'Suskii: your errands, handled',
+    title: 'Suskii : Errands & Meet',
     description: 'Request errands, track deliveries and manage your wallet on Suskii.',
   },
   header: {
-    appName: 'Suskii',
+    appName: 'Suskii : Errands & Meet',
     signIn: 'Sign in',
   },
   dashboard: {

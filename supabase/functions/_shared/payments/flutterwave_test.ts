@@ -224,7 +224,7 @@ Deno.test("transfer: test keys get the mock suffix; mobile money names the benef
     amount: 450000,
     currency: "RWF",
     debit_currency: "RWF",
-    narration: "Suskii Errands payout",
+    narration: "Suskii payout",
     reference: "suskii-payout-po1_PMCKDU_1",
     beneficiary_name: "A PROVIDER",
   });

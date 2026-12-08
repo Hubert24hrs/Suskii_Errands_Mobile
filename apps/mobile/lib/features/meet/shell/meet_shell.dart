@@ -124,7 +124,7 @@ class _MeetNavTheme extends StatelessWidget {
   }
 }
 
-/// Where "Back to Suskii Errands" goes: the home of the current mode.
+/// Where "Back to Errands" goes: the home of the current mode.
 String meetErrandsHome(WidgetRef ref) =>
     ref.read(modeControllerProvider) == UserMode.provider
     ? AppRoutes.providerFeed

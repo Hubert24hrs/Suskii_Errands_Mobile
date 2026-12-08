@@ -1,8 +1,8 @@
 const en = {
   meta: {
-    title: 'Suskii Errands: errands, shopping and deliveries in Nigeria',
+    title: 'Suskii : Errands & Meet | errands, shopping and deliveries in Nigeria',
     description:
-      'Suskii Errands connects you with verified providers for errands, shopping, deliveries, queueing and custom requests in cities across Nigeria.',
+      'Suskii : Errands & Meet connects you with verified providers for errands, shopping, deliveries, queueing and custom requests in cities across Nigeria.',
   },
   nav: {
     home: 'Home',
@@ -27,7 +27,7 @@ const en = {
     childSafety: 'Child safety standards',
     deleteAccount: 'Delete your account',
     cities: 'Cities',
-    rights: 'Suskii Errands. All rights reserved.',
+    rights: 'Suskii : Errands & Meet. All rights reserved.',
   },
   common: {
     learnMore: 'Learn more',
@@ -267,9 +267,9 @@ const en = {
     meetGuidelinesTitle: 'Suskii Meet guidelines',
     childSafetyTitle: 'Child safety standards',
     childSafetyDescription:
-      'Suskii Errands has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
+      'Suskii : Errands & Meet has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
     termsBody: [
-      'This placeholder summarises the intended terms: Suskii Errands is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
+      'This placeholder summarises the intended terms: Suskii : Errands & Meet is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
       'The binding terms, including liability, cancellations and refunds, will be published here before launch.',
     ],
   },

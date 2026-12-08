@@ -31,7 +31,7 @@ const meetEn = {
   unblockNote: 'Unblocking never brings back a match or a chat.',
   someone: 'Someone',
   deleteTitle: 'Delete Meet profile',
-  deleteBody: 'Your Meet profile, photos, matches and chats are erased. Your Suskii Errands account stays.',
+  deleteBody: 'Your Meet profile, photos, matches and chats are erased. Your Suskii account stays.',
   deleteConfirm: 'Delete my Meet profile',
   deleted: 'Your Meet profile was deleted.',
   notificationsTitle: 'Suskii Meet',

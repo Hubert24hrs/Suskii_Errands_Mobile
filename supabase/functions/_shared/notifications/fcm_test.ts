@@ -77,7 +77,10 @@ Deno.test("a push is sent per Android token, with the safe payload and a generic
 
   const body = JSON.parse(sends[0].body).message;
   assertEquals(body.token, "tok-1");
-  assertEquals(body.notification, { title: "Suskii Errands", body: "You have a new update. Open the app to see it." });
+  assertEquals(body.notification, {
+    title: "Suskii : Errands & Meet",
+    body: "You have a new update. Open the app to see it.",
+  });
   assertEquals(body.android, { priority: "high", ttl: "3600s" });
   // FCM refuses non-string data values, and nothing personal may ride along.
   assert(Object.values(body.data).every((v) => typeof v === "string"));

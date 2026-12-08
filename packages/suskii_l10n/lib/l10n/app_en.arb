@@ -1,6 +1,6 @@
 {
   "@@locale": "en",
-  "appName": "Suskii Errands",
+  "appName": "Suskii : Errands & Meet",
   "appTagline": "Tell us what you need. Set your price. Negotiate. Get it done.",
 
   "navHome": "Home",
@@ -1106,7 +1106,7 @@
   "meetMore": "More",
   "meetVerified": "Verified",
   "meetSend": "Send",
-  "meetBackToErrands": "Back to Suskii Errands",
+  "meetBackToErrands": "Back to Errands",
   "meetTodayLeft": "Today · {count} left",
   "@meetTodayLeft": {"placeholders": {"count": {"type": "int"}}},
   "meetSetDone": "That's today's faces. New ones tomorrow.",
@@ -1433,7 +1433,7 @@
   "@meetStatusGone": {"description": "Suskii Meet v5 (M1-PR11)."},
   "meetStatusDelete": "Delete status",
   "@meetStatusDelete": {"description": "Suskii Meet v5 (M1-PR11)."},
-  "meetDeleteProfileBody": "Your Meet profile, photos, matches and chats are erased. Your Suskii Errands account stays.",
+  "meetDeleteProfileBody": "Your Meet profile, photos, matches and chats are erased. Your Suskii account stays.",
   "@meetDeleteProfileBody": {"description": "Suskii Meet v5 (M1-PR11)."},
   "meetDeleteProfileConfirm": "Delete",
   "@meetDeleteProfileConfirm": {"description": "Suskii Meet v5 (M1-PR11)."},

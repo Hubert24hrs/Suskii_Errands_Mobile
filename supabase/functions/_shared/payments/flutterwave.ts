@@ -121,7 +121,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
         ...(request.customerName ? { name: request.customerName } : {}),
       },
       customizations: {
-        title: "Suskii Errands",
+        title: "Suskii : Errands & Meet",
         description: request.description ?? "Errand payment",
         ...(this.config.logoUrl ? { logo: this.config.logoUrl } : {}),
       },
@@ -217,7 +217,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       amount,
       currency: request.currency,
       debit_currency: request.currency,
-      narration: "Suskii Errands payout",
+      narration: "Suskii payout",
       reference,
     };
     // Required for mobile money so Flutterwave can identify the beneficiary (docs

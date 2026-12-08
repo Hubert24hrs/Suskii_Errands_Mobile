@@ -69,8 +69,15 @@ class CustomerHomePage extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         l10n.appName,
+                        // Heavier and in the full text colour (owner,
+                        // 2026-12-08). The font is variable, so the weight
+                        // axis moves with fontWeight.
                         style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w800,
+                          fontVariations: const <FontVariation>[
+                            FontVariation.weight(800),
+                          ],
                         ),
                       ),
                     ),

@@ -253,20 +253,20 @@ otp_expiry = 3600
 # link. The hosted projects need the same templates set in the dashboard (PR "Sign in with email
 # and password or Google", owner steps).
 [auth.email.template.confirmation]
-subject = "Your Suskii Errands confirmation code"
+subject = "Your Suskii : Errands & Meet confirmation code"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
-subject = "Your Suskii Errands password code"
+subject = "Your Suskii : Errands & Meet password code"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.template.magic_link]
-subject = "Your Suskii Errands sign-in code"
+subject = "Your Suskii : Errands & Meet sign-in code"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.notification.password_changed]
 enabled = true
-subject = "Your Suskii Errands password was changed"
+subject = "Your Suskii : Errands & Meet password was changed"
 content_path = "./supabase/templates/password_changed.html"
 
 [auth.sms]
