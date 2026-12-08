@@ -137,6 +137,15 @@ Built as migration `20261201120000_rwanda_country_pack`; the pack is `docs/resea
 | OD-59 | Rwandan ID types and the police-clearance document | `["national_id", "passport"]` [A]. The national ID is 16 digits and its check digits are secret, so only its shape can be checked; the Single Digital ID replaces it from Oct 2026 – Jun 2027 (format unpublished). Police clearance: the NPPA Criminal Record Certificate or the RIB clearance, both via IremboGov [V]. The app's ID-type pickers are still Nigeria's lists, a frontend item filed in HANDOFF | Proposed | Owner + counsel | Rwandan provider verification | RW.yaml `kyc` |
 | OD-60 | The automatic threshold hold that stands in for moderators (ADR-0031) | **3 reporters in good standing within 30 days** (each eligible for 7 days, accounts that shared a handset counted once) hold the person, silently; the hold is **sticky** until a person resolves every report behind it, and follows the handset to a new account. All numbers `[A]`, chosen by Claude Code, in `meet.reports.auto_hold`. Please confirm the three numbers and that a hold should stay until somebody reviews it rather than lapse after a time | Proposed | Owner | Before Meet goes general | ADR-0031 Decision and Consequences |
 
+## Raised by the service charge and payment methods (OD-66 … OD-67, 2026-12-08)
+
+OD-61 … OD-65 are taken by the Meet Explore work on its own branch.
+
+| ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-66 | Bank transfer and USSD for Rwandan customers | The owner asked for bank transfer in every country and USSD in Rwanda. Flutterwave's Pay With Bank Transfer covers Nigeria, Ghana, Egypt and Kenya only [V, 2026-12-08], and its USSD is for naira [S], so Rwanda offers **mobile money (MTN MoMo, Airtel Money) and card** until a gateway that collects Rwandan bank transfers is chosen. A mobile money payment is approved on the customer's own phone. Which gateway, if any: VERIFY-IN-RESEARCH | Proposed | Owner | Before Rwanda takes payments in the app | ADR-0041; `20261208120200_payment_methods_by_country` |
+| OD-67 | The 5% service charge when money goes back | Claude Code's defaults `[A]`: the charge is on the agreed price **before** a promo; a partial refund returns the same share of the charge; a cancellation that is nobody's fault returns all of it; a late cancellation keeps only the charge on the cancellation fee; a chargeback returns everything; goods money and tips carry no charge. Please confirm, or say which differ | Proposed, **in force as the default** | Owner | Before the first refund in production | ADR-0040 Decision 5; `100_service_charge_test` |
+
 ## Resolved
 
 Answered by the client in session on 2026-10-12, each by choosing between the built default and

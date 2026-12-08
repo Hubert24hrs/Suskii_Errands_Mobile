@@ -20,7 +20,9 @@ they were paid, and sometimes after they have spent it.
 Withdrawals are separate and human-gated:
 `requested → awaiting_approval → approved → processing → paid`, with `rejected` and `failed`.
 The country pack sets one- and two-approver thresholds and they run through the existing four-eyes
-`approvals` table. `dispatch-withdrawals` picks up approved ones hourly at :43.
+`approvals` table. Since ADR-0042 (2026-12-08) an approved withdrawal becomes its payout at
+once, by a trigger on `withdrawals`, and `payments-worker` is woken to start the transfer;
+`dispatch-withdrawals` (every five minutes) only retries one whose dispatch failed.
 
 ## Symptoms
 
@@ -68,6 +70,8 @@ person on the other end may have planned around it.
 | Balance actually available | `private.available_minor(user)` | Subtracts referral commissions that are posted but still `holding` |
 | Approval trail | `approvals` for the withdrawal | Two distinct approvers above threshold |
 | Gateway view | Vendor dashboard for the same reference | Matches our status |
+| Dispatch failures | `private.outbox` events `withdrawal.dispatch_failed` (payload `reason_key`) | None. One means a withdrawal stayed `approved` and waits for the five-minute retry; a repeating `reason_key` is the cause to fix |
+| Withdrawal stuck in `approved` | `withdrawals` where `status = 'approved'` and `coalesce(decided_at, created_at)` is more than ten minutes ago | None. Under ADR-0042 an approved withdrawal leaves within a minute of its approval |
 
 ## Resolution
 
@@ -198,3 +202,21 @@ the same procedure; the sweep's next payout then went through `console`. The
 refusal used to be invisible, because the adapter discarded Flutterwave's message; it now becomes
 one of the keys above. Still not rehearsed: a transfer that Flutterwave accepts, a
 `transfer.completed` webhook, and a reversal.
+
+## Instant withdrawals (ADR-0042, 2026-12-08)
+
+What changed for whoever is on call:
+
+- **Approval is dispatch.** No queue waits for minute 43. A withdrawal that sits in `approved`
+  for more than a few minutes has a failed dispatch: look for `withdrawal.dispatch_failed` in
+  `private.outbox` for its id and read `reason_key`. The five-minute sweep retries it on its own,
+  so fix the cause, not the withdrawal.
+- **The account the provider picked is the one paid.** Before this, `create_payout` paid the
+  default account whatever the withdrawal named. A complaint that money "went to the wrong
+  account" from before 2026-12-08 is that bug. After it, check `withdrawals.payout_account_id`
+  against `payouts.payout_account_id`.
+- **Young transfers are checked every minute** for half an hour, then every five. A transfer
+  pending for longer than 30 minutes is on the slow path, not stuck.
+- `103_instant_withdrawals_test` (24 assertions) covers the trigger on both paths, the retry and
+  the chosen account. Staging carries the migration. *Last rehearsed* is unchanged: a transfer
+  that Flutterwave accepts still waits on ADR-0039.

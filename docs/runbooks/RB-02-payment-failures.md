@@ -172,7 +172,8 @@ console provider, which stands in for the card network on staging: request, an o
 counters to ₦4,000 and ₦4,500, accept, pay → **held**, on the way, arrived, PIN, proof, done, the
 customer confirms ("releases the held payment") and rates. Earnings ₦4,050 after the 10%
 commission; withdrawal of ₦4,050 auto-approved under the single-approver limit, paid out by the
-hourly dispatch, payout `succeeded`, withdrawal `paid`. **Flutterwave test mode is not yet run**:
+hourly dispatch (since ADR-0042, 2026-12-08, an approved withdrawal is dispatched at once; see
+RB-04), payout `succeeded`, withdrawal `paid`. **Flutterwave test mode is not yet run**:
 it waits for the test secret key; then repeat the pay and withdraw steps after the helper above.
 
 ## Staging in Flutterwave test mode (2026-12-07)
