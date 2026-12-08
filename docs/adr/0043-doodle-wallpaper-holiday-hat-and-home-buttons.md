@@ -23,7 +23,10 @@ On 2026-12-08 the owner asked for five changes to how the app looks:
    between them stays rectangular. **Later the same day** the owner asked for the rectangles back,
    keeping the effects; for New request in deep black like the services picker, over very faint
    pictures of the tools Suskii's providers use, generated with Higgsfield; and for the services
-   picker in black with white words and icons under a heavier heading.
+   picker in black with white words and icons under a heavier heading. Then, from a screenshot:
+   no white card holding the three buttons together, "the white background is making the three
+   section look like one, i want each to stand out"; New request "a lil bolder"; and no sparkle
+   icon on the Suskii AI button.
 5. On the Suskii AI button, four lines in turn ("Suskii AI", "Ask Suskii for errands & other
    services", "Ask Suskii for Suskii Meet related questions", "What can Suskii help you with
    today?"), each dissolving into dust that gathers into the next, from a supplied React
@@ -60,11 +63,18 @@ The supplied components are React and canvas or WebGL. The app is Flutter.
 5. **The home buttons** are `SHeroButton`: the `SButton` rounded rectangle, taller, able to hold
    content of its own. The lens (`SLensBorder`) was built first from the sketch and removed the
    same day at the owner's request, before anything shipped; the particle lines stayed.
+   - **No card holds the three.** Suskii AI, the Meet banner and New request stand on the
+     wallpaper with `SSpacing.lg` between them, where a glass card used to group them. Each
+     separates from the wallpaper by its own fill (gradient, lavender, black), as `SElevation`
+     asks: tone and hairlines, no drop shadows.
+   - **Suskii AI has no icon**, so the lines have the whole width.
    - **New request** is `SColors.brandNavy`, the black of the services picker, with white words,
      a hairline edge and `SArt.serviceTools` at 18% behind them: a wrench, hammer, paint roller,
      broom, toolbox, shopping bag, parcel, keys and helmet in grey on black. The picture was
      generated for the owner with Higgsfield (`gpt_image_2_6`) from a written prompt, its two rows
      laid end to end so a wide, short button shows whole tools, and stored in greyscale (39 KB).
+     Its label is a step bolder than other buttons' (`labelWeight: FontWeight.w800`, with the
+     variable font's weight axis moved to match).
    - **The services picker** on the home screen (`ServicePickerField(dark: true)`) is the same
      black with white words, search icon and arrow, under an `SSectionHeader` one weight heavier.
      The request form keeps the light field that matches its other inputs.

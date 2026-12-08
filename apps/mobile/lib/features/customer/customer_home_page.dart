@@ -88,72 +88,67 @@ class CustomerHomePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: SSpacing.xl),
                 const ProviderVerifyReminder(),
-                SGlass(
-                  padding: const EdgeInsets.all(SSpacing.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      SHeroButton(
-                        key: const ValueKey<String>('home.askSuskii'),
-                        label: l10n.homeSuskiiAi,
-                        semanticsHint: l10n.homeSuskiiAiHint,
-                        icon: Icons.auto_awesome_rounded,
-                        onPressed: () =>
-                            context.push(AppRoutes.customerConcierge),
-                        // The owner's four lines, each dissolving into dust
-                        // that gathers into the next.
-                        child: SParticleText(
-                          texts: <String>[
-                            l10n.homeSuskiiAi,
-                            l10n.homeAskSuskiiErrands,
-                            l10n.homeAskSuskiiMeet,
-                            l10n.homeAskSuskiiToday,
-                          ],
-                          stillText: l10n.homeAskSuskiiErrands,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          page: context
-                              .sColors
-                              .gradient[context.sColors.gradient.length ~/ 2],
-                          animate: ref.watch(decorativeMotionProvider),
-                        ),
-                      ),
-                      const SizedBox(height: SSpacing.md),
-                      // The owner's banner (2026-12-08): stickers pour in
-                      // round the name, and a finger pushes through them.
-                      SMeetBanner(
-                        key: const ValueKey<String>('home.suskiiMeet'),
-                        title: l10n.homeSuskiiMeet,
-                        tagline: l10n.homeSuskiiMeetTagline,
-                        hint: l10n.homeSuskiiMeetHint,
-                        animate: ref.watch(decorativeMotionProvider),
-                        // Meet v5 is its own shell, entered with go; with
-                        // Meet off (or not known yet) /meet is today's
-                        // meet-ups page, pushed as in 1.4.0.
-                        onTap: () =>
-                            (ref.read(meetAccessProvider).value?.v5 ?? false)
-                            ? context.go(AppRoutes.meet)
-                            : context.push(AppRoutes.meet),
-                      ),
-                      const SizedBox(height: SSpacing.md),
-                      // Black like the services picker, over the tools of the
-                      // trades, faint (owner, 2026-12-08).
-                      SHeroButton(
-                        key: const ValueKey<String>('home.newRequest'),
-                        label: l10n.createTitle,
-                        icon: Icons.add_rounded,
-                        height: 72,
-                        color: SColors.brandNavy,
-                        foreground: Colors.white,
-                        image: SArt.serviceTools,
-                        imageOpacity: 0.18,
-                        onPressed: () =>
-                            context.push(AppRoutes.customerRequestsNew),
-                      ),
+                // Three buttons straight on the wallpaper, each its own
+                // thing, with no card holding them together (owner,
+                // 2026-12-08).
+                SHeroButton(
+                  key: const ValueKey<String>('home.askSuskii'),
+                  label: l10n.homeSuskiiAi,
+                  semanticsHint: l10n.homeSuskiiAiHint,
+                  // No sparkle icon: the lines have the button to themselves
+                  // (owner, 2026-12-08).
+                  onPressed: () => context.push(AppRoutes.customerConcierge),
+                  // The owner's four lines, each dissolving into dust
+                  // that gathers into the next.
+                  child: SParticleText(
+                    texts: <String>[
+                      l10n.homeSuskiiAi,
+                      l10n.homeAskSuskiiErrands,
+                      l10n.homeAskSuskiiMeet,
+                      l10n.homeAskSuskiiToday,
                     ],
+                    stillText: l10n.homeAskSuskiiErrands,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    page: context
+                        .sColors
+                        .gradient[context.sColors.gradient.length ~/ 2],
+                    animate: ref.watch(decorativeMotionProvider),
                   ),
+                ),
+                const SizedBox(height: SSpacing.lg),
+                // The owner's banner (2026-12-08): stickers pour in
+                // round the name, and a finger pushes through them.
+                SMeetBanner(
+                  key: const ValueKey<String>('home.suskiiMeet'),
+                  title: l10n.homeSuskiiMeet,
+                  tagline: l10n.homeSuskiiMeetTagline,
+                  hint: l10n.homeSuskiiMeetHint,
+                  animate: ref.watch(decorativeMotionProvider),
+                  // Meet v5 is its own shell, entered with go; with
+                  // Meet off (or not known yet) /meet is today's
+                  // meet-ups page, pushed as in 1.4.0.
+                  onTap: () => (ref.read(meetAccessProvider).value?.v5 ?? false)
+                      ? context.go(AppRoutes.meet)
+                      : context.push(AppRoutes.meet),
+                ),
+                const SizedBox(height: SSpacing.lg),
+                // Black like the services picker, over the tools of the
+                // trades, faint (owner, 2026-12-08).
+                SHeroButton(
+                  key: const ValueKey<String>('home.newRequest'),
+                  label: l10n.createTitle,
+                  icon: Icons.add_rounded,
+                  height: 72,
+                  color: SColors.brandNavy,
+                  foreground: Colors.white,
+                  image: SArt.serviceTools,
+                  imageOpacity: 0.18,
+                  // A step bolder than the theme's label (owner, 2026-12-08).
+                  labelWeight: FontWeight.w800,
+                  onPressed: () => context.push(AppRoutes.customerRequestsNew),
                 ),
                 const SizedBox(height: SSpacing.xxl),
                 // One dropdown of every service (owner, 2026-11-04), the same

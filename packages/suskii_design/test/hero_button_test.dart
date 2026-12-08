@@ -126,6 +126,34 @@ void main() {
       tester.takeException();
     });
 
+    testWidgets('labelWeight makes the label heavier, axis and all', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          SHeroButton(
+            label: 'New request',
+            labelWeight: FontWeight.w800,
+            onPressed: () {},
+          ),
+        ),
+      );
+      final style = tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.byType(SHeroButton),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text
+          .style!;
+      expect(style.fontWeight, FontWeight.w800);
+      // Manrope is variable: without the axis the glyphs stay at 700.
+      expect(style.fontVariations, <FontVariation>[
+        const FontVariation.weight(800),
+      ]);
+    });
+
     testWidgets('without onPressed it is disabled', (tester) async {
       await tester.pumpWidget(
         _app(

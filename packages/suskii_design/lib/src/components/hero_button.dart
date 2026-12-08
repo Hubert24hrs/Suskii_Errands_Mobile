@@ -17,8 +17,9 @@ import 'motion.dart';
 /// [variant] picks the [SButton] colours. [color] replaces the fill, with
 /// [foreground] for the words and the icon over it and a hairline of the
 /// same colour round the edge. [image] is drawn over the fill at
-/// [imageOpacity]. [label] is what a screen reader says, so it should
-/// describe the action even when [child] shows something else.
+/// [imageOpacity]. [labelWeight] makes the label heavier or lighter than the
+/// theme's. [label] is what a screen reader says, so it should describe the
+/// action even when [child] shows something else.
 class SHeroButton extends StatelessWidget {
   const SHeroButton({
     required this.label,
@@ -33,6 +34,7 @@ class SHeroButton extends StatelessWidget {
     this.foreground,
     this.image,
     this.imageOpacity = 0.16,
+    this.labelWeight,
   });
 
   final String label;
@@ -46,6 +48,7 @@ class SHeroButton extends StatelessWidget {
   final Color? foreground;
   final ImageProvider? image;
   final double imageOpacity;
+  final FontWeight? labelWeight;
 
   static const double _iconSize = 20;
 
@@ -147,6 +150,14 @@ class SHeroButton extends StatelessWidget {
                 child: DefaultTextStyle.merge(
                   style: theme.textTheme.labelLarge?.copyWith(
                     color: foregroundColor,
+                    fontWeight: labelWeight,
+                    // The label font is variable: the weight axis has to
+                    // move with fontWeight or the glyphs do not change.
+                    fontVariations: labelWeight == null
+                        ? null
+                        : <FontVariation>[
+                            FontVariation.weight(labelWeight!.value.toDouble()),
+                          ],
                   ),
                   textAlign: TextAlign.center,
                   child: IconTheme.merge(
