@@ -4,7 +4,7 @@
 
 import { AppError, ErrorCodes } from '../errors';
 import type { MockDatabase } from '../fixtures';
-import type { MockBehavior } from '../behavior';
+import { simulateCustomerCharge, simulateJobEarnings, type MockBehavior } from '../behavior';
 import type {
   ChatMessage,
   ChatMessageType,
@@ -15,6 +15,7 @@ import type {
   Money,
   Payment,
   PaymentMethod,
+  PaymentQuote,
   PaymentSession,
   PaymentVerification,
   Rating,
@@ -89,6 +90,28 @@ export class MockPaymentRepository extends MockRepo {
     return this.promoDiscount(options.code, agreed);
   }
 
+  /**
+   * `get_payment_quote`: what starting a payment would charge right now,
+   * line by line, from the same arithmetic `initializePayment` charges with.
+   * Read-only. A promo code is checked exactly as paying checks it.
+   */
+  async getPaymentQuote(options: { jobId: string; promoCode?: string }): Promise<PaymentQuote> {
+    await this.gate();
+    const job = this.db.requests[options.jobId];
+    if (!job || job.customerId !== this.currentUser.id) {
+      throw new AppError(ErrorCodes.requestNotFound);
+    }
+    const price = job.agreedPrice;
+    if (!price) throw new AppError(ErrorCodes.jobNotFound);
+    if (job.directPayment) throw new AppError(ErrorCodes.directPaymentOnly);
+    if (job.status !== 'agreed' && job.status !== 'payment_pending') {
+      throw new AppError(ErrorCodes.illegalTransition);
+    }
+    const code = options.promoCode?.trim();
+    const discount = code ? this.promoDiscount(code, price) : undefined;
+    return simulateCustomerCharge(price, { discount, goodsMoney: job.itemFloat });
+  }
+
   async initializePayment(options: {
     jobId: string;
     method: PaymentMethod;
@@ -108,6 +131,12 @@ export class MockPaymentRepository extends MockRepo {
       if (!agreed || (job.status !== 'agreed' && job.status !== 'payment_pending')) {
         throw new AppError(ErrorCodes.invalidState);
       }
+      // The country names how its customers pay; a pack with no list yet
+      // restricts nothing, as on the server.
+      const listed = this.db.countryPacks[user.countryCode]?.paymentMethods ?? [];
+      if (listed.length > 0 && !listed.includes(method)) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
       const existingId = this.db.paymentByJob[jobId];
       const existing = existingId ? this.db.payments[existingId] : undefined;
       if (existing && existing.status === 'held') {
@@ -124,18 +153,20 @@ export class MockPaymentRepository extends MockRepo {
         return sessionFor(existing);
       }
       const discount = promoCode?.trim() ? this.promoDiscount(promoCode, agreed) : undefined;
+      // The provider's side is set once, when the first payment starts.
+      this.db.jobEarnings[jobId] ??= simulateJobEarnings(jobId, agreed, { tip: job.tip });
+      const charge = simulateCustomerCharge(agreed, { discount, goodsMoney: job.itemFloat });
       const id = `pay-${Date.now()}`;
       const payment: Payment = {
         id,
         jobId,
-        amount: discount
-          ? { amountMinor: agreed.amountMinor - discount.amountMinor, currency: agreed.currency }
-          : agreed,
+        amount: charge.total,
         method,
         status: 'pending',
         createdAt: this.now(),
         gatewayReference: `FLW-MOCK-${id}`,
         expiresAt: new Date(this.now().getTime() + PAYMENT_TTL_MS),
+        charge,
       };
       this.db.payments[id] = payment;
       this.db.paymentByJob[jobId] = id;

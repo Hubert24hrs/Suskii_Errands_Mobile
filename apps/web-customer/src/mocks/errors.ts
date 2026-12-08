@@ -74,6 +74,7 @@ export const ErrorCodes = {
   illegalTransition: 'ERR_ILLEGAL_TRANSITION',
   invalidArgument: 'ERR_INVALID_ARGUMENT',
   requestNotFound: 'ERR_REQUEST_NOT_FOUND',
+  jobNotFound: 'ERR_JOB_NOT_FOUND',
   uploadNotFound: 'ERR_UPLOAD_NOT_FOUND',
   cityNotFound: 'ERR_CITY_NOT_FOUND',
   identityAlreadyRegistered: 'ERR_IDENTITY_ALREADY_REGISTERED',

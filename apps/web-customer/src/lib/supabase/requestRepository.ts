@@ -20,7 +20,9 @@ import { jobRequestFromRow } from './mappers';
 /** Explicit columns (contracts v1 narrows column grants on several tables).
  * `service_categories(key)` embeds the category key via the category_id FK
  * (rows store the uuid; the entity carries the key). `jobs(...)` embeds the
- * to-one job row that exists once an offer has been accepted. */
+ * to-one job row that exists once an offer has been accepted, without its
+ * economics: commission and net are the provider's, from `get_job_earnings`,
+ * and never shown to the customer (ADR-0040). */
 export const requestRowColumns =
   'id, customer_id, is_custom_category, custom_category_label, ' +
   'description, urgency, status, pickup_point, pickup_label, ' +
@@ -28,9 +30,8 @@ export const requestRowColumns =
   'destination_landmark_note, scheduled_at, preferred_price_minor, ' +
   'item_float_minor, declared_value_minor, currency, expires_at, ' +
   'created_at, service_categories(key), ' +
-  'jobs(provider_id, agreed_amount_minor, currency, commission_rate_bps, ' +
-  'commission_minor, net_minor, estimated_gateway_fee_minor, ' +
-  'actual_gateway_fee_minor, tip_minor, direct_payment, goods_spent_minor)';
+  'jobs(provider_id, agreed_amount_minor, currency, tip_minor, ' +
+  'direct_payment, goods_spent_minor)';
 
 /** Loads one request row (with embeds) and its media paths, mapped to the
  * entity. Shared with the job-progress repository, whose status mutations

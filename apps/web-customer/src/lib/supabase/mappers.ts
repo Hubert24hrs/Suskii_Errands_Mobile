@@ -15,9 +15,11 @@ import type {
   ChatMessageType,
   CountryPack,
   CountryStatus,
+  CustomerCharge,
   Dispute,
   DisputeStatus,
   GeoPoint,
+  JobEarnings,
   JobRequest,
   JobStatus,
   KycStepKind,
@@ -28,6 +30,7 @@ import type {
   OfferStatus,
   Payment,
   PaymentMethod,
+  PaymentQuote,
   PaymentStatus,
   PaymentVerification,
   PayoutAccount,
@@ -36,7 +39,6 @@ import type {
   PayoutRail,
   PlaceRef,
   PriceBand,
-  PriceBreakdown,
   NearbyProviders,
   RankedOffer,
   Rating,
@@ -290,6 +292,12 @@ export function countryPackFromBootstrap(
           (m): m is string => typeof m === 'string',
         )
       : [],
+    paymentMethods: paymentMethodsFromWire(client['payment_methods']),
+    mobileMoneyNetworks: Array.isArray(client['mobile_money_networks'])
+      ? (client['mobile_money_networks'] as unknown[]).filter(
+          (n): n is string => typeof n === 'string' && n.trim() !== '',
+        )
+      : [],
   };
 }
 
@@ -444,34 +452,22 @@ function moneyOrNull(value: unknown, currency: string): Money | undefined {
     : { amountMinor: SupabaseGateway.asMinorUnits(value), currency };
 }
 
-/** The `jobs` row joined to a request, mapped to the agreed-price breakdown.
- * Money columns stay null until the payment phase — the breakdown only exists
- * once the server has computed the commission (contract: jobs table). */
-export function breakdownFromJobRow(
-  jobRow: Row | null,
-): PriceBreakdown | undefined {
-  if (jobRow === null) return undefined;
-  const gross = jobRow['agreed_amount_minor'];
-  const commission = jobRow['commission_minor'];
-  const net = jobRow['net_minor'];
-  if (gross == null || commission == null || net == null) return undefined;
-  const currency = (jobRow['currency'] as string | null) ?? 'NGN';
+/** A `get_job_earnings` row: the provider's side of a job's money. Commission
+ * and net stay null until the payment starts. No row without a price, since
+ * there is nothing to show for it. */
+export function jobEarningsFromRow(row: Row): JobEarnings | undefined {
+  if (row['agreed_amount_minor'] == null) return undefined;
+  const currency = (row['currency'] as string | null) ?? 'NGN';
   return {
-    gross: { amountMinor: SupabaseGateway.asMinorUnits(gross), currency },
-    platformCommission: {
-      amountMinor: SupabaseGateway.asMinorUnits(commission),
-      currency,
-    },
-    net: { amountMinor: SupabaseGateway.asMinorUnits(net), currency },
-    // The jobs table's net IS the provider payout basis (contract: jobs).
-    providerPayout: { amountMinor: SupabaseGateway.asMinorUnits(net), currency },
-    commissionRateBps: intOr(jobRow['commission_rate_bps'], 0),
-    estimatedGatewayFee: moneyOrNull(
-      jobRow['estimated_gateway_fee_minor'],
-      currency,
-    ),
-    actualGatewayFee: moneyOrNull(jobRow['actual_gateway_fee_minor'], currency),
-    tip: moneyOrNull(jobRow['tip_minor'], currency),
+    jobId: SupabaseGateway.asId(row['request_id']),
+    price: { amountMinor: SupabaseGateway.asMinorUnits(row['agreed_amount_minor']), currency },
+    commissionRateBps:
+      row['commission_rate_bps'] == null ? undefined : intOr(row['commission_rate_bps'], 0),
+    commission: moneyOrNull(row['commission_minor'], currency),
+    net: moneyOrNull(row['net_minor'], currency),
+    estimatedGatewayFee: moneyOrNull(row['estimated_gateway_fee_minor'], currency),
+    actualGatewayFee: moneyOrNull(row['actual_gateway_fee_minor'], currency),
+    tip: moneyOrNull(row['tip_minor'], currency),
   };
 }
 
@@ -507,7 +503,6 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
   } else if (Array.isArray(jobsRaw) && jobsRaw.length > 0) {
     jobRow = jobsRaw[0] as Row;
   }
-  const breakdown = breakdownFromJobRow(jobRow);
   const destinationLabel = row['destination_label'] as string | null;
   return {
     id: SupabaseGateway.asId(row['id']),
@@ -543,7 +538,7 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
       jobRow === null
         ? undefined
         : moneyOrNull(jobRow['agreed_amount_minor'], currency),
-    agreedBreakdown: breakdown,
+    tip: jobRow === null ? undefined : moneyOrNull(jobRow['tip_minor'], currency),
     providerId: (jobRow?.['provider_id'] as string | null) ?? undefined,
     expiresAt:
       row['expires_at'] == null
@@ -595,8 +590,8 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
       row['expires_at'] == null
         ? undefined
         : SupabaseGateway.asTimestamp(row['expires_at']),
-    // distanceMeters / etaMinutes / payoutEstimate stay undefined — W9.10
-    // confirmed rank_offers does not return them; nothing on the wire does.
+    // distanceMeters / etaMinutes stay undefined — W9.10 confirmed
+    // rank_offers does not return them; nothing on the wire does.
   };
 }
 
@@ -677,17 +672,77 @@ export function paymentMethodToWire(method: PaymentMethod): string {
   return method;
 }
 
+const PAYMENT_METHODS: readonly PaymentMethod[] = ['card', 'bank_transfer', 'mobile_money', 'ussd'];
+
+/** A pack's `payment_methods`, in its order. A method this build does not
+ * know is dropped, never read as card the way `paymentMethodFromWire` reads
+ * one: a country only offers what it names. */
+function paymentMethodsFromWire(value: unknown): PaymentMethod[] {
+  if (!Array.isArray(value)) return [];
+  const methods: PaymentMethod[] = [];
+  for (const raw of value) {
+    const method = PAYMENT_METHODS.find((m) => m === raw);
+    if (method && !methods.includes(method)) methods.push(method);
+  }
+  return methods;
+}
+
+function minorOrZero(value: unknown): number {
+  return value == null ? 0 : SupabaseGateway.asMinorUnits(value);
+}
+
+/** A `get_payment_quote` row: the customer's lines before anything is charged. */
+export function paymentQuoteFromRow(row: Row): PaymentQuote {
+  const currency = (row['currency'] as string | null) ?? 'NGN';
+  const money = (key: string): Money => ({ amountMinor: minorOrZero(row[key]), currency });
+  return {
+    price: money('price_minor'),
+    discount: money('discount_minor'),
+    serviceChargeBps:
+      row['service_charge_bps'] == null ? undefined : intOr(row['service_charge_bps'], 0),
+    serviceCharge: money('service_charge_minor'),
+    goodsMoney: money('float_minor'),
+    goodsMoneyFee: money('float_surcharge_minor'),
+    total: money('total_minor'),
+  };
+}
+
+/**
+ * The lines a job payment was charged in, from its own snapshot. The price is
+ * the job amount plus the discount, because `job_amount_minor` is the price
+ * less the promo; the total is `amount_minor`, as charged. A payment from
+ * before the service charge has no rate and a zero charge.
+ */
+function chargeFromPaymentRow(row: Row, currency: string): CustomerCharge | undefined {
+  if (row['job_amount_minor'] == null || (row['kind'] != null && row['kind'] !== 'job')) {
+    return undefined;
+  }
+  const money = (amountMinor: number): Money => ({ amountMinor, currency });
+  const discount = minorOrZero(row['discount_minor']);
+  return {
+    price: money(SupabaseGateway.asMinorUnits(row['job_amount_minor']) + discount),
+    discount: money(discount),
+    serviceChargeBps:
+      row['service_charge_bps'] == null ? undefined : intOr(row['service_charge_bps'], 0),
+    serviceCharge: money(minorOrZero(row['service_charge_minor'])),
+    goodsMoney: money(minorOrZero(row['float_minor'])),
+    goodsMoneyFee: money(minorOrZero(row['float_surcharge_minor'])),
+    total: money(SupabaseGateway.asMinorUnits(row['amount_minor'])),
+  };
+}
+
 /** A `payments` row. Column grants deliberately exclude `checkout_url` (it
  * comes from `get_payment_checkout`), so the entity never carries it.
  * `method` is nullable on the wire until start_payment fills it in; the safe
  * default renders as card. */
 export function paymentFromRow(row: Row): Payment {
+  const currency = (row['currency'] as string | null) ?? 'NGN';
   return {
     id: SupabaseGateway.asId(row['id']),
     jobId: SupabaseGateway.asId(row['request_id']),
     amount: {
       amountMinor: SupabaseGateway.asMinorUnits(row['amount_minor']),
-      currency: (row['currency'] as string | null) ?? 'NGN',
+      currency,
     },
     method: paymentMethodFromWire(row['method']),
     status: paymentStatusFromWire(row['status']),
@@ -702,6 +757,7 @@ export function paymentFromRow(row: Row): Payment {
         ? undefined
         : SupabaseGateway.asTimestamp(row['expires_at']),
     failureReasonKey: (row['failed_reason_key'] as string | null) ?? undefined,
+    charge: chargeFromPaymentRow(row, currency),
   };
 }
 

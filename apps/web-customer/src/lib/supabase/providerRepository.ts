@@ -13,6 +13,7 @@ import {
   type DocumentExpiryWarning,
   type GeoPoint,
   type HandoverPinKind,
+  type JobEarnings,
   type JobRequest,
   type JobStatus,
   type Money,
@@ -26,6 +27,7 @@ import {
 
 import { SupabaseGateway, type Row } from './gateway';
 import {
+  jobEarningsFromRow,
   jobRequestFromRow,
   jobStatusFromWire,
   offerFromRow,
@@ -220,6 +222,21 @@ export class SupabaseProviderRepository {
       .map((row) => jobRequestFromRow(row))
       .filter((request) => isTerminalJobStatus(request.status))
       .slice(0, limit);
+  }
+
+  /**
+   * The provider's side of each job's money (`get_job_earnings`): the price,
+   * the commission and the net. Rows come back only for jobs the caller is
+   * the provider or worker on, and never carry the customer's service charge.
+   */
+  async getJobEarnings(jobIds: string[]): Promise<JobEarnings[]> {
+    if (jobIds.length === 0) return [];
+    const rows = (await this.gateway.rpc('get_job_earnings', {
+      p_request_ids: jobIds,
+    })) as Row[];
+    return rows
+      .map((row) => jobEarningsFromRow(row))
+      .filter((earnings): earnings is JobEarnings => earnings !== undefined);
   }
 
   async submitOffer(options: {

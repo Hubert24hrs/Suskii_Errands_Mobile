@@ -6,7 +6,7 @@
 // callers get ERR_OFFER_NOT_ACTIVE / ERR_OFFER_EXPIRED /
 // ERR_OFFER_NOT_YOUR_TURN.
 
-import { roundHalfEven, simulateQuote } from '../behavior';
+import { roundHalfEven } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type { MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
@@ -280,12 +280,6 @@ export class MockOfferRepository extends MockRepo {
             message: 'I can start immediately.',
             distanceMeters: c[5],
             etaMinutes: c[6],
-            payoutEstimate: simulateQuote(amount, {
-              estimatedGatewayFee: {
-                amountMinor: roundHalfEven(amount.amountMinor * 15, 1000),
-                currency: amount.currency,
-              },
-            }),
             expiresAt: new Date(this.now().getTime() + this.offerTtlMs(current.categoryId)),
           };
           (this.db.offers[requestId] ??= []).push(offer);
@@ -464,7 +458,6 @@ export class MockOfferRepository extends MockRepo {
         ...request,
         status: 'agreed',
         agreedPrice: accepted.amount,
-        agreedBreakdown: simulateQuote(accepted.amount),
         providerId: accepted.providerId,
       };
       this.db.requests[requestId] = updated;
@@ -565,7 +558,6 @@ export class MockOfferRepository extends MockRepo {
           ...request,
           status: 'agreed',
           agreedPrice: accepted.amount,
-          agreedBreakdown: simulateQuote(accepted.amount),
           providerId: accepted.providerId,
         };
         this.db.requests[requestId] = updated;

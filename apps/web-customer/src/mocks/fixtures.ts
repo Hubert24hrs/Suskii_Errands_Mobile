@@ -3,14 +3,16 @@
 // the spec's required edge cases: expired offer, disputed job, draft,
 // payment-pending TTL, unverified persona, empty lists.
 
-import { Emitter, simulateQuote } from './behavior';
+import { Emitter, simulateCustomerCharge, simulateJobEarnings } from './behavior';
 import type {
   AppNotification,
   AppUser,
   ChatMessage,
   CountryPack,
   Dispute,
+  JobEarnings,
   JobRequest,
+  JobStatus,
   NotificationPreferences,
   Offer,
   Payment,
@@ -44,6 +46,23 @@ export const kMockVoiceLanguages: Record<string, boolean> = {
   en: true,
 };
 
+/** Job states a payment has been started in, so the commission is set. */
+const PAYMENT_STARTED: ReadonlySet<JobStatus> = new Set<JobStatus>([
+  'payment_pending',
+  'paid_held',
+  'assigned',
+  'en_route',
+  'arrived',
+  'in_progress',
+  'completed_by_provider',
+  'confirmed',
+  'settlement_pending',
+  'settled',
+  'closed',
+  'disputed',
+  'refunded',
+]);
+
 function minutesFrom(base: number, minutes: number): Date {
   return new Date(base + minutes * 60_000);
 }
@@ -76,6 +95,10 @@ export class MockDatabase {
   /** Payments by id, plus the jobId → paymentId index (one payment per job). */
   payments: Record<string, Payment> = {};
   paymentByJob: Record<string, string> = {};
+
+  /** The provider's side of each job (`get_job_earnings`), by job id:
+   * snapshotted when the payment starts, as the server does on `jobs`. */
+  jobEarnings: Record<string, JobEarnings> = {};
 
   /** Ratings per job (both directions live in one list). */
   ratings: Record<string, Rating[]> = {};
@@ -290,6 +313,8 @@ export class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         minWithdrawal: { amountMinor: 100000, currency: 'NGN' },
+        // Never mobile money in Nigeria (owner, 2026-12-08).
+        paymentMethods: ['card', 'bank_transfer', 'ussd'],
         serviceAreas: [
           { code: 'abia', name: 'Abia' },
           { code: 'adamawa', name: 'Adamawa' },
@@ -434,10 +459,6 @@ export class MockDatabase {
         status: 'in_progress',
         createdAt: minutesFrom(now, -40),
         agreedPrice: { amountMinor: 320000, currency: 'NGN' },
-        agreedBreakdown: simulateQuote(
-          { amountMinor: 320000, currency: 'NGN' },
-          { estimatedGatewayFee: { amountMinor: 4800, currency: 'NGN' } },
-        ),
         providerId: 'provider-musa',
       },
       // Disputed (disp-1 is in review against it).
@@ -457,10 +478,6 @@ export class MockDatabase {
         status: 'disputed',
         createdAt: hoursFrom(now, -27),
         agreedPrice: { amountMinor: 450000, currency: 'NGN' },
-        agreedBreakdown: simulateQuote(
-          { amountMinor: 450000, currency: 'NGN' },
-          { estimatedGatewayFee: { amountMinor: 6750, currency: 'NGN' } },
-        ),
         providerId: 'provider-swift',
         declaredValue: { amountMinor: 5000000, currency: 'NGN' },
       },
@@ -477,13 +494,7 @@ export class MockDatabase {
         status: 'confirmed',
         createdAt: daysFrom(now, -6),
         agreedPrice: { amountMinor: 2500000, currency: 'NGN' },
-        agreedBreakdown: simulateQuote(
-          { amountMinor: 2500000, currency: 'NGN' },
-          {
-            estimatedGatewayFee: { amountMinor: 37500, currency: 'NGN' },
-            tip: { amountMinor: 200000, currency: 'NGN' },
-          },
-        ),
+        tip: { amountMinor: 200000, currency: 'NGN' },
         providerId: 'provider-ngozi',
       },
       // Draft (custom category, scheduled).
@@ -518,10 +529,6 @@ export class MockDatabase {
         status: 'payment_pending',
         createdAt: minutesFrom(now, -25),
         agreedPrice: { amountMinor: 400000, currency: 'NGN' },
-        agreedBreakdown: simulateQuote(
-          { amountMinor: 400000, currency: 'NGN' },
-          { estimatedGatewayFee: { amountMinor: 6000, currency: 'NGN' } },
-        ),
         providerId: 'provider-swift',
         expiresAt: minutesFrom(now, 9),
       },
@@ -545,10 +552,6 @@ export class MockDatabase {
         status: 'agreed',
         createdAt: hoursFrom(now, -3),
         agreedPrice: { amountMinor: 750000, currency: 'NGN' },
-        agreedBreakdown: simulateQuote(
-          { amountMinor: 750000, currency: 'NGN' },
-          { estimatedGatewayFee: { amountMinor: 11250, currency: 'NGN' } },
-        ),
         providerId: 'provider-ngozi',
       },
       // Paid and held — chat window just opened.
@@ -564,10 +567,6 @@ export class MockDatabase {
         status: 'paid_held',
         createdAt: hoursFrom(now, -2),
         agreedPrice: { amountMinor: 600000, currency: 'NGN' },
-        agreedBreakdown: simulateQuote(
-          { amountMinor: 600000, currency: 'NGN' },
-          { estimatedGatewayFee: { amountMinor: 9000, currency: 'NGN' } },
-        ),
         providerId: 'provider-musa',
       },
     };
@@ -586,10 +585,6 @@ export class MockDatabase {
           createdAt: minutesFrom(now, -8),
           message: 'I dey near Spar now, I fit do am quick.',
           distanceMeters: 900,
-          payoutEstimate: simulateQuote(
-            { amountMinor: 650000, currency: 'NGN' },
-            { estimatedGatewayFee: { amountMinor: 9750, currency: 'NGN' } },
-          ),
           expiresAt: minutesFrom(now, 9),
         },
         {
@@ -607,10 +602,6 @@ export class MockDatabase {
           round: 3,
           createdAt: minutesFrom(now, -5),
           distanceMeters: 2400,
-          payoutEstimate: simulateQuote(
-            { amountMinor: 580000, currency: 'NGN' },
-            { estimatedGatewayFee: { amountMinor: 8700, currency: 'NGN' } },
-          ),
           expiresAt: minutesFrom(now, 6),
         },
         {
@@ -659,11 +650,16 @@ export class MockDatabase {
       ],
     };
 
+    // A held payment charged the price plus the service charge, as
+    // `start_payment` does, with the lines kept on the payment.
+    const charged = (jobId: string, priceMinor: number) => {
+      const charge = simulateCustomerCharge({ amountMinor: priceMinor, currency: 'NGN' });
+      return { jobId, amount: charge.total, charge };
+    };
     this.payments = {
       'pay-2': {
         id: 'pay-2',
-        jobId: 'req-2',
-        amount: { amountMinor: 320000, currency: 'NGN' },
+        ...charged('req-2', 320000),
         method: 'card',
         status: 'held',
         createdAt: minutesFrom(now, -35),
@@ -672,8 +668,7 @@ export class MockDatabase {
       },
       'pay-3': {
         id: 'pay-3',
-        jobId: 'req-3',
-        amount: { amountMinor: 450000, currency: 'NGN' },
+        ...charged('req-3', 450000),
         method: 'bank_transfer',
         status: 'held',
         createdAt: hoursFrom(now, -26),
@@ -682,8 +677,7 @@ export class MockDatabase {
       },
       'pay-4': {
         id: 'pay-4',
-        jobId: 'req-4',
-        amount: { amountMinor: 2500000, currency: 'NGN' },
+        ...charged('req-4', 2500000),
         method: 'card',
         status: 'held',
         createdAt: daysFrom(now, -6),
@@ -692,8 +686,7 @@ export class MockDatabase {
       },
       'pay-8': {
         id: 'pay-8',
-        jobId: 'req-8',
-        amount: { amountMinor: 600000, currency: 'NGN' },
+        ...charged('req-8', 600000),
         method: 'ussd',
         status: 'held',
         createdAt: hoursFrom(now, -1),
@@ -930,6 +923,12 @@ export class MockDatabase {
     };
 
     this.seedProviderSide(now);
+
+    // The provider's side of every job whose payment has started.
+    for (const job of Object.values(this.requests)) {
+      if (!job.agreedPrice || job.directPayment || !PAYMENT_STARTED.has(job.status)) continue;
+      this.jobEarnings[job.id] = simulateJobEarnings(job.id, job.agreedPrice, { tip: job.tip });
+    }
   }
 
   /**
@@ -1017,7 +1016,6 @@ export class MockDatabase {
         status: 'paid_held',
         createdAt: hoursFrom(now, -1),
         agreedPrice: ngn(450000),
-        agreedBreakdown: simulateQuote(ngn(450000), { estimatedGatewayFee: ngn(6750) }),
         providerId: 'user-ada',
       },
       // Underway: arrived at pickup, the PIN starts the work.
@@ -1033,7 +1031,6 @@ export class MockDatabase {
         status: 'arrived',
         createdAt: hoursFrom(now, -2),
         agreedPrice: ngn(500000),
-        agreedBreakdown: simulateQuote(ngn(500000), { estimatedGatewayFee: ngn(7500) }),
         itemFloat: ngn(1500000),
         providerId: 'user-ada',
       },
@@ -1051,7 +1048,6 @@ export class MockDatabase {
         status: 'closed',
         createdAt: daysFrom(now, -3),
         agreedPrice: ngn(400000),
-        agreedBreakdown: simulateQuote(ngn(400000), { estimatedGatewayFee: ngn(6000) }),
         providerId: 'user-ada',
       },
     };

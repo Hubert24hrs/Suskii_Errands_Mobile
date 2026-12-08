@@ -17,7 +17,7 @@ the same signatures. Wired so far: auth + user profile.
 |---|---|
 | `types.ts` | Entities + string-literal union enums (snake_case wire values). `Money = { amountMinor: number; currency: string }` — integer minor units, never floats. |
 | `errors.ts` | `AppError` + `ErrorCodes` (the mobile codes plus the marketplace/chat codes from the state-machine docs). |
-| `behavior.ts` | `mockBehavior` switches (latency, offline, failNextCalls, failNextPayment, failLiveness, delays, per-currency withdrawal approval thresholds), the `gate()`, `Emitter`, `IdempotencyStore`, and `simulateQuote` / `roundHalfEven` — the only place money math happens. |
+| `behavior.ts` | `mockBehavior` switches (latency, offline, failNextCalls, failNextPayment, failLiveness, delays, per-currency withdrawal approval thresholds), the `gate()`, `Emitter`, `IdempotencyStore`, and `simulateCustomerCharge` / `simulateJobEarnings` / `applyBps` / `roundHalfEven` — the only place money math happens. |
 | `fixtures.ts` | `MockDatabase` seed + event channels; `db` shared instance, `createMockDatabase()` for isolated tests/resets. |
 | `repos/*.ts` | Repository implementations (see below). |
 | `repositories.ts` | Barrel: classes + ready-made singletons over `db`/`mockBehavior`. |
@@ -50,13 +50,16 @@ the same signatures. Wired so far: auth + user profile.
   chat `msg-1..3`, tracking) · `req-3` disputed (dispute `disp-1` in review) ·
   `req-4` confirmed (rateable, chat open <24h) · `req-5` draft (custom) ·
   `req-6` payment_pending (TTL ticking) · `req-7` agreed (ready to pay) ·
-  `req-8` paid_held (chat just opened). Payments `pay-2/3/4/8` are held.
+  `req-8` paid_held (chat just opened). Payments `pay-2/3/4/8` are held, each
+  charged the price plus the service charge, with its lines on `charge`.
 - Promos `WELCOME10` (active) / `FESTIVE20` (expired) — redeeming either an
   unknown, expired or redeemed code yields the single `ERR_PROMO_INVALID`.
 - Support ticket `ticket-1` with an AI-triage reply; new tickets get an AI
   triage reply after `supportTriageDelayMs`.
 - Country packs NG (live) / KE / GH / ZA / UG (beta) / US (disabled →
-  `ERR_COUNTRY_NOT_SUPPORTED`). Voice languages: `{ en: true }`.
+  `ERR_COUNTRY_NOT_SUPPORTED`). Voice languages: `{ en: true }`. NG lists its
+  payment methods (card, bank transfer, USSD, never mobile money); the others
+  list none, so the pay screen offers card.
 
 ## Semantic notes
 
@@ -74,6 +77,13 @@ the same signatures. Wired so far: auth + user profile.
 - **Payments**: `initializePayment` is verification-gated, 15-minute TTL,
   simulated webhook → `held` (job → `paid_held`) or `failed` (job → `agreed`
   for retry). A pending payment past its TTL fails with `paymentTtlExpired`.
+  It charges what `getPaymentQuote` shows (ADR-0040): the agreed price, less
+  any promo, plus a 5% service charge on the price before the promo
+  (half-even), plus any goods money with no fee on it, and refuses a method
+  the country pack does not list (`ERR_INVALID_ARGUMENT`). Starting the first
+  payment also sets the provider's side, a 10% commission and the net, which
+  `providerRepository.getJobEarnings` returns to the job's provider only. The
+  customer is never shown the commission; the provider never the charge.
 - **Completion**: `jobProgressRepository.confirmCompletion(jobId, key)` is
   customer-only and only legal from `completed_by_provider` (ERR_INVALID_STATE
   otherwise), idempotent by key. It records `jobConfirmedAt` (drives the chat
