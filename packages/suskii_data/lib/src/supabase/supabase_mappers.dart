@@ -1258,10 +1258,19 @@ ConciergeMessage conciergeMessageFromRow(Map<String, dynamic> row) =>
       createdAt: SupabaseGateway.asTimestamp(row['created_at']),
       structuredDraft: conciergeDraftFromWire(row['structured_draft']),
       proposedAction: conciergeActionFromWire(row['proposed_action']),
-      actionTarget: row['action_target'] == null
-          ? null
-          : SupabaseGateway.asId(row['action_target']),
+      actionTarget:
+          conciergePageFromWire(row['proposed_action']) ??
+          (row['action_target'] == null
+              ? null
+              : SupabaseGateway.asId(row['action_target'])),
     );
+
+/// The page key of an `open_page:<key>` action, or null.
+String? conciergePageFromWire(Object? value) {
+  if (value is! String || !value.startsWith('open_page:')) return null;
+  final key = value.substring('open_page:'.length);
+  return RegExp(r'^[a-z_]{2,40}$').hasMatch(key) ? key : null;
+}
 
 ConciergeProposedAction conciergeActionFromWire(Object? value) =>
     switch (value) {
@@ -1273,6 +1282,8 @@ ConciergeProposedAction conciergeActionFromWire(Object? value) =>
       'open_request' => ConciergeProposedAction.openRequest,
       'open_support' => ConciergeProposedAction.openSupport,
       'open_settings' => ConciergeProposedAction.openSettings,
+      _ when conciergePageFromWire(value) != null =>
+        ConciergeProposedAction.openPage,
       _ => ConciergeProposedAction.none,
     };
 

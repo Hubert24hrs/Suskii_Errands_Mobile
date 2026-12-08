@@ -384,6 +384,14 @@
   "conciergeOpenRequest": "Open this request",
   "conciergeOpenSupport": "Open help and support",
   "conciergeOpenSettings": "Open settings",
+  "conciergeOpenPage": "Open {page}",
+  "@conciergeOpenPage": {
+    "placeholders": {
+      "page": {
+        "type": "String"
+      }
+    }
+  },
   "conciergePinNeeded": "Put the pin on the pickup point first.",
   "conciergePinAt": "Pin is at {address}",
   "@conciergePinAt": {

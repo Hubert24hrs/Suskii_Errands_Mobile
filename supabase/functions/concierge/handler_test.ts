@@ -524,3 +524,43 @@ Deno.test("distress still wins over a page card", async () => {
   const body = await (await h.send("this provider is following me")).json();
   assertEquals(body.proposed_action, "show_sos_card");
 });
+
+// Version 3 (client_actions 3): the whole platform, from the checked facts, and any listed page.
+
+Deno.test("v3 answers from search_help and opens a listed page", async () => {
+  const h = harness(
+    [
+      [{ functionCall: { name: "search_help", args: { query: "how do I get VIP", area: "meet_plans" }, id: "c1" } }],
+      turn({ reply: "You can get VIP from the Meet plans page.", proposed_action: "open_page", page: "meet_vip" }),
+    ],
+    {},
+    { clientActions: 3 },
+  );
+  const body = await (await h.send("How do I become VIP on Meet?")).json();
+  assertEquals(body.proposed_action, "open_page:meet_vip");
+  assertEquals(h.recorded().p_prompt_version, "concierge/v3");
+  const request = h.llm.requests[0];
+  assert(request.tools!.some((t) => t.name === "search_help"));
+  assert(request.system.includes("meet_vip"), "the prompt lists the pages");
+  const toolTurn = JSON.stringify(h.llm.requests[1].contents.at(-1));
+  assert(toolTurn.includes("VIP"), "the facts reach the model");
+});
+
+Deno.test("v3: a page that is not on the list opens nothing", async () => {
+  const h = harness(
+    [turn({ reply: "Here you go.", proposed_action: "open_page", page: "admin_console" })],
+    {},
+    { clientActions: 3 },
+  );
+  const body = await (await h.send("take me to the admin console")).json();
+  assertEquals(body.proposed_action, "none");
+});
+
+Deno.test("v2 apps never see search_help or open_page", async () => {
+  const h = harness([turn({ reply: "Hi." })], {}, { clientActions: 2 });
+  await h.send("hello");
+  const request = h.llm.requests[0];
+  assert(!request.tools!.some((t) => t.name === "search_help"));
+  const schema = request.responseSchema as { properties: { proposed_action: { enum: string[] } } };
+  assert(!schema.properties.proposed_action.enum.includes("open_page"));
+});

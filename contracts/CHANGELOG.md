@@ -6,6 +6,14 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Ask Suskii v3 (`20261208120800_ask_suskii_open_page`, ADR-0046). An app that sends
+`client_actions: 3` to the `concierge` function may receive `proposed_action = 'open_page:<key>'`, where
+`<key>` is one of 42 pages listed in the function's `knowledge.ts` and in the `ai_messages` CHECK; the
+mobile app keeps the same list (`concierge_pages.dart`, tested against the migration). Older apps
+are sent nothing new. Also data only: `countries.commission_rate_bps` is 1000 everywhere
+(`20261208120700`), matching the 10% payments already charge (ADR-0034), so `get_bootstrap` no longer
+reports 12.5%.
+
 **PATCH**: review fixes (`20261208120500_review_money_fixes`, `20261208120600_meet_sync_claim`). No
 signature changed. `admin_overview`'s held figure is now price plus service charge (as
 `admin_finance_summary`); `record_chargeback` refuses with `ERR_CHARGEBACK_NEEDS_REVIEW` when a dispute

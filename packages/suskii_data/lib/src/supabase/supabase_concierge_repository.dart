@@ -70,9 +70,10 @@ class SupabaseConciergeRepository implements ConciergeRepository {
       'conversation_id': conversationId,
       'text': text,
       'idempotency_key': idempotencyKey,
-      // This app shows the publish card and the cards that open a page
-      // (20261202140000); without this the function sends the first three.
-      'client_actions': 2,
+      // This app shows the publish card, the cards that open a page
+      // (20261202140000) and a card for any listed page (v3, 20261208120800);
+      // without this the function sends the first three.
+      'client_actions': 3,
     });
     // The reply is written before the function answers; read it now rather
     // than at the next broadcast or tick.

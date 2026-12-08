@@ -109,7 +109,7 @@ SELECT throws_ok(
          (SELECT id FROM cc WHERE name = 'rate')),
   '42501', NULL, 'and the same person cannot sign twice, which no CHECK could see');
 RESET ROLE;
-SELECT is((SELECT commission_rate_bps FROM public.countries WHERE code = 'NG'), 1250,
+SELECT is((SELECT commission_rate_bps FROM public.countries WHERE code = 'NG'), 1000,
   'so the rate has not moved');
 
 SELECT pg_temp.act('a3333333-3333-4333-8333-333333333333');

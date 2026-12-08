@@ -13,6 +13,7 @@ import '../../app/labels.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'concierge_pages.dart';
 
 final _messagesProvider = StreamProvider.family<List<ConciergeMessage>, String>(
   (ref, conversationId) =>
@@ -332,6 +333,23 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
           () => unawaited(context.push(AppRoutes.customerSupport)),
         ),
       ],
+      ConciergeProposedAction.openPage
+          when target != null && conciergePages.containsKey(target) =>
+        <Widget>[
+          go(
+            'page.$target',
+            Icons.open_in_new_rounded,
+            l10n.conciergeOpenPage(conciergePages[target]!.title),
+            () {
+              final page = conciergePages[target]!;
+              if (page.tab) {
+                context.go(page.route);
+              } else {
+                unawaited(context.push(page.route));
+              }
+            },
+          ),
+        ],
       ConciergeProposedAction.openSettings => <Widget>[
         go(
           'settings',

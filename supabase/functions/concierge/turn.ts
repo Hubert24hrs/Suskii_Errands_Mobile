@@ -18,6 +18,8 @@ export const ACTIONS = [
   "open_support",
   "open_settings",
 ] as const;
+/** Version 3 (client_actions 3): also a card that opens one of the pages in help.ts. */
+export const ACTIONS_V3 = [...ACTIONS, "open_page"] as const;
 export const SLOT_KEYS = [
   "category_key",
   "custom_category_label",
@@ -56,7 +58,7 @@ const SLOT_LENGTH: Partial<Record<typeof SLOT_KEYS[number], [number, number]>> =
 };
 const MONEY = /price|amount|float|value|budget|minor|cost|fee/i;
 
-export type Action = typeof ACTIONS[number];
+export type Action = typeof ACTIONS_V3[number];
 export type Flag = typeof FLAGS[number];
 export type Slots = Partial<Record<typeof SLOT_KEYS[number], string>>;
 
@@ -68,6 +70,8 @@ export interface Turn {
   safetyFlags: Flag[];
   /** With `open_request`: a request id a tool returned this turn, or the list opens instead. */
   requestId: string | null;
+  /** With `open_page`: a key from help.ts's page list. */
+  page: string | null;
 }
 
 export interface Category {
@@ -82,22 +86,29 @@ export interface Category {
 // thinking budget, the model sometimes emitted them empty before it had read the message.
 export const RESPONSE_SCHEMA = responseSchema(1);
 
-export function responseSchema(version: 1 | 2) {
-  const actions = version === 2 ? ACTIONS : ACTIONS_V1;
+export function responseSchema(version: 1 | 2 | 3, pageKeys: readonly string[] = []) {
+  const actions = version === 3 ? ACTIONS_V3 : version === 2 ? ACTIONS : ACTIONS_V1;
   const order = ["reply", "language", "slot_updates", "proposed_action", "safety_flags"];
   return {
     type: "OBJECT",
-    propertyOrdering: version === 2 ? [...order, "request_id"] : order,
+    propertyOrdering: version === 3
+      ? [...order, "request_id", "page"]
+      : version === 2
+      ? [...order, "request_id"]
+      : order,
     properties: {
       ...baseProperties(),
       proposed_action: { type: "STRING", enum: [...actions] },
-      ...(version === 2
+      ...(version >= 2
         ? {
           request_id: {
             type: "STRING",
             description: "Only with open_request: the request_id find_my_requests returned for it.",
           },
         }
+        : {}),
+      ...(version === 3
+        ? { page: { type: "STRING", enum: [...pageKeys], description: "Only with open_page: the page to open." } }
         : {}),
     },
     required: ["reply", "language", "proposed_action"],
@@ -126,6 +137,8 @@ export interface ValidateOptions {
   actions?: readonly string[];
   /** Request ids a tool returned in this turn: the only ones `open_request` may name. */
   requestIds?: ReadonlySet<string>;
+  /** The pages `open_page` may name. */
+  pageKeys?: ReadonlySet<string>;
 }
 
 export function validateTurn(raw: unknown, categories: Category[], opts: ValidateOptions = {}): Validation {
@@ -167,9 +180,16 @@ export function validateTurn(raw: unknown, categories: Category[], opts: Validat
     if (id && opts.requestIds?.has(id)) requestId = id;
     else action = "open_requests";
   }
+  let page: string | null = null;
+  if (action === "open_page") {
+    // A page that is not on the list opens nothing: the reply still stands on its own.
+    const key = typeof o.page === "string" ? o.page.trim() : "";
+    if (key && opts.pageKeys?.has(key)) page = key;
+    else action = "none";
+  }
   return {
     ok: true,
-    turn: { reply, language: o.language, slotUpdates, proposedAction: action, safetyFlags: flags, requestId },
+    turn: { reply, language: o.language, slotUpdates, proposedAction: action, safetyFlags: flags, requestId, page },
   };
 }
 

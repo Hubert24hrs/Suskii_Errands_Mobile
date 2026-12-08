@@ -477,6 +477,12 @@ enum ConciergeProposedAction {
   openSupport,
   @JsonValue('open_settings')
   openSettings,
+
+  /// A page from a fixed list (concierge v3, 20261208120800): the page's key
+  /// is in [ConciergeMessage.actionTarget]. On the wire it is
+  /// `open_page:<key>`.
+  @JsonValue('open_page')
+  openPage,
 }
 
 enum VoiceEventKind {

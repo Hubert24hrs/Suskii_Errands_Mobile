@@ -10,13 +10,22 @@ import type { Content, LlmGateway, Part, Route, Usage } from "../_shared/ai/llm.
 import { LlmUnavailable } from "../_shared/ai/llm.ts";
 import { redact } from "../_shared/ai/redact.ts";
 import { filterReply } from "./filter.ts";
-import { PROMPT_VERSION, PROMPT_VERSION_V2, systemPrompt, systemPromptV2 } from "./prompt.ts";
+import {
+  PROMPT_VERSION,
+  PROMPT_VERSION_V2,
+  PROMPT_VERSION_V3,
+  systemPrompt,
+  systemPromptV2,
+  systemPromptV3,
+} from "./prompt.ts";
+import { PAGE_KEYS, pageList } from "./help.ts";
 import { limitReply, looksLikeDistress, sosReply, unavailableReply } from "./safety.ts";
-import { DECLARATIONS, DECLARATIONS_V2, type Rpc, runTool, type ToolOutcome } from "./tools.ts";
+import { DECLARATIONS, DECLARATIONS_V2, DECLARATIONS_V3, type Rpc, runTool, type ToolOutcome } from "./tools.ts";
 import {
   type Action,
   ACTIONS,
   ACTIONS_V1,
+  ACTIONS_V3,
   applySlots,
   type Category,
   type Flag,
@@ -102,7 +111,8 @@ export function createConciergeHandler(deps: ConciergeDeps) {
 
     // What the asking app can show. An app from before 2026-12-02 sends nothing and gets exactly
     // the three actions, the prompt and the tools it was built for.
-    const v2 = typeof body.client_actions === "number" && body.client_actions >= 2;
+    const clientActions = typeof body.client_actions === "number" ? body.client_actions : 1;
+    const version: 1 | 2 | 3 = clientActions >= 3 ? 3 : clientActions >= 2 ? 2 : 1;
 
     const started = now();
     let begin: Begin | null = null;
@@ -134,7 +144,7 @@ export function createConciergeHandler(deps: ConciergeDeps) {
           `limited_${begin.limited}`,
         );
       } else {
-        outcome = await converse(deps, begin, userBody, language, spent, v2);
+        outcome = await converse(deps, begin, userBody, language, spent, version);
       }
 
       const { state, draft, missing } = applySlots(begin.state ?? {}, outcome.slotUpdates, begin.categories);
@@ -149,10 +159,16 @@ export function createConciergeHandler(deps: ConciergeDeps) {
         p_language: outcome.language,
         p_state: state,
         p_draft: draft,
-        p_proposed_action: outcome.action,
+        // A page travels in the action itself ("open_page:meet_vip"), checked against the same
+        // list by the table's CHECK (20261208120800), so no function signature had to change.
+        p_proposed_action: outcome.action === "open_page" && outcome.page
+          ? `open_page:${outcome.page}`
+          : outcome.action,
         p_safety_flags: outcome.flags,
         p_model_id: outcome.model,
-        p_prompt_version: outcome.model ? (v2 ? PROMPT_VERSION_V2 : PROMPT_VERSION) : null,
+        p_prompt_version: outcome.model
+          ? (version === 3 ? PROMPT_VERSION_V3 : version === 2 ? PROMPT_VERSION_V2 : PROMPT_VERSION)
+          : null,
         p_tokens_in: outcome.usage.input,
         p_tokens_out: outcome.usage.output,
         p_tokens_thought: outcome.usage.thought,
@@ -232,6 +248,7 @@ interface Outcome {
   source: string;
   /** With `open_request`: the request to open. */
   requestId?: string | null;
+  page?: string | null;
 }
 
 function fixed(reply: string, language: "en" | "pcm", action: Action, flags: Flag[], source: string): Outcome {
@@ -270,7 +287,7 @@ async function converse(
   userBody: string,
   language: "en" | "pcm",
   spent: Spend,
-  v2: boolean,
+  version: 1 | 2 | 3,
 ): Promise<Outcome> {
   const routes = validRoutes(begin.routes);
   const limits: Limits = { ...DEFAULT_LIMITS, ...(begin.limits ?? {}) };
@@ -279,10 +296,14 @@ async function converse(
     currencyCode: begin.currency.code,
     categories: begin.categories.map((c) => c.key),
   };
-  const system = v2 ? systemPromptV2(promptContext) : systemPrompt(promptContext);
-  const declarations = v2 ? DECLARATIONS_V2 : DECLARATIONS;
-  const schema = responseSchema(v2 ? 2 : 1);
-  const actions: readonly string[] = v2 ? ACTIONS : ACTIONS_V1;
+  const system = version === 3
+    ? systemPromptV3(promptContext, pageList())
+    : version === 2
+    ? systemPromptV2(promptContext)
+    : systemPrompt(promptContext);
+  const declarations = version === 3 ? DECLARATIONS_V3 : version === 2 ? DECLARATIONS_V2 : DECLARATIONS;
+  const schema = responseSchema(version, [...PAGE_KEYS]);
+  const actions: readonly string[] = version === 3 ? ACTIONS_V3 : version === 2 ? ACTIONS : ACTIONS_V1;
   const requestIds = new Set<string>();
   const current: Content = {
     role: "user",
@@ -381,7 +402,7 @@ async function converse(
       } catch {
         parsed = null;
       }
-      const v = validateTurn(parsed, begin.categories, { actions, requestIds });
+      const v = validateTurn(parsed, begin.categories, { actions, requestIds, pageKeys: PAGE_KEYS });
       if (!v.ok) {
         // ai-design §5.3: two rejections and the customer finishes on the form.
         if (++rejected >= 2) break;
@@ -401,7 +422,7 @@ async function converse(
           role: "user",
           parts: [{
             text:
-              "That reply quoted an amount no tool returned. Quote amounts only exactly as estimate_price_band returned them, or none.",
+              "That reply quoted an amount no tool returned. Quote amounts only exactly as a tool returned them, or none.",
           }],
         });
         continue;
@@ -424,6 +445,7 @@ async function converse(
         toolCalls,
         source: "model",
         requestId: action === "open_request" ? v.turn.requestId : null,
+        page: action === "open_page" ? v.turn.page : null,
       };
     }
   } catch (err) {

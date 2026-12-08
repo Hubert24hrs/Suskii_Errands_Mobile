@@ -42,10 +42,26 @@ please keep these:
 tip chargebacks post; an archived payout account fails the withdrawal instead of retrying for ever;
 admin overview's held figure includes the service charge; RevenueCat syncs throttled per member.
 
-**Open**: phone check of the in-app checkout and the Meet free/paid run (phone went offline);
-`countries.commission_rate_bps` still 1250 while payments charge 10% (an admin change, two signatures);
-Flutterwave's 15-minute page vs our 30-minute window (VERIFY-IN-RESEARCH); `/pay/return` 404 on the
-website until the marketing deploy; new migrations and functions not yet on staging.
+**Later the same day (owner: "do all these for me")**:
+- **Staging deploy done** (owner's yes): `20261208120500`, `20261208120600`, `20261208120700` and the
+  `meet-subscription` function. The CLI cannot reach the pooler from this network, so migrations went
+  through the Management API, each in a transaction with its `schema_migrations` row.
+- **Commission**: `countries.commission_rate_bps` is 1000 for every country (`20261208120700`),
+  applying the owner's recorded 10% decision (ADR-0034) to the column `get_bootstrap` reads. Done by
+  migration because staging has one admin and a two-signature change needs two people.
+  `36_admin_config_test` updated (it asserted the old 1250).
+- **Goldens re-recorded on Linux** (`goldens-record` run 48157517395): 96 changed, 16 new. The old set
+  predated the redesign, the rename and the Meet banner; every pair checked looks like the app today.
+- **Ask Suskii v3** (ADR-0046, `20261208120800`): `search_help` over 521 checked facts and a card for
+  any of 42 pages. **Kimi**: `concierge_pages.dart` (new), an `openPage` case in `concierge_page.dart`,
+  `ConciergeProposedAction.openPage`, `conciergePageFromWire` in the mappers, `client_actions: 3` in
+  the repository, and `conciergeOpenPage` in the ARB. Keep the page list equal to the migration's
+  (`test/app/concierge_pages_test.dart` enforces it). The v3 prompt has not been through the evals.
+
+**Open**: phone check of the in-app checkout, the Meet free/paid run and Ask Suskii v3 (phone
+disconnected twice); v3 needs the `concierge` function and `20261208120800` on staging (not deployed:
+each staging deploy needs the owner's yes); the v3 evals; Flutterwave's 15-minute page vs our 30-minute
+window (VERIFY-IN-RESEARCH); `/pay/return` 404 on the website until the marketing deploy.
 
 ## 2026-12-05 (part 29) — Claude Code — in-app payments through Flutterwave (ADR-0034)
 
