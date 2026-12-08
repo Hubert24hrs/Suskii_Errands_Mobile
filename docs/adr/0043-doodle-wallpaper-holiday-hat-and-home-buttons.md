@@ -1,4 +1,4 @@
-# ADR-0043: The doodle wallpaper, the holiday hat, the Meet banner and the lens buttons
+# ADR-0043: The doodle wallpaper, the holiday hat, the Meet banner and the home buttons
 
 | | |
 |---|---|
@@ -6,7 +6,7 @@
 | Date | 2026-12-08 |
 | Deciders | Owner, for the client, in writing (2026-12-08), with reference images and two supplied components |
 | Supersedes | The plain page background; the home screen's three rectangular buttons |
-| Related | `packages/suskii_design` (`doodle.dart`, `holiday_hat.dart`, `sticker_flood.dart`, `meet/meet_banner.dart`, `lens.dart`, `particle_text.dart`), `apps/mobile/tool/brand/holiday_icons.py`, the websites' `HolidayHat.tsx`, `packages/design-tokens/tokens.json` `color.doodle` |
+| Related | `packages/suskii_design` (`doodle.dart`, `holiday_hat.dart`, `sticker_flood.dart`, `meet/meet_banner.dart`, `hero_button.dart`, `particle_text.dart`, `art.dart`, `assets/art/service_tools.jpg`), `apps/mobile/tool/brand/holiday_icons.py`, the websites' `HolidayHat.tsx`, `packages/design-tokens/tokens.json` `color.doodle` |
 
 ## Context
 
@@ -20,7 +20,10 @@ On 2026-12-08 the owner asked for five changes to how the app looks:
    "Everything new & naughty", and stickers that pour in round the words, from a combined
    reference image and a supplied React component (`StickerFlood`).
 4. The Suskii AI and New request buttons in a long lens shape, from a hand sketch. The Meet card
-   between them stays rectangular.
+   between them stays rectangular. **Later the same day** the owner asked for the rectangles back,
+   keeping the effects; for New request in deep black like the services picker, over very faint
+   pictures of the tools Suskii's providers use, generated with Higgsfield; and for the services
+   picker in black with white words and icons under a heavier heading.
 5. On the Suskii AI button, four lines in turn ("Suskii AI", "Ask Suskii for errands & other
    services", "Ask Suskii for Suskii Meet related questions", "What can Suskii help you with
    today?"), each dissolving into dust that gathers into the next, from a supplied React
@@ -54,9 +57,18 @@ The supplied components are React and canvas or WebGL. The app is Flutter.
    corners and flow round the words, which are a shape they cannot enter. A finger pushes
    through them, and holding it down pours more. A tap still opens Meet: the stickers never
    take a pointer. The banner keeps its own colours in light and dark, as a picture does.
-5. **The lens buttons** are `SLensButton` on `SLensBorder`. The outline is two cubic arches that
-   meet at a fixed angle, so the points look the same on every screen. The Suskii AI button's
-   lines are `SParticleText`:
+5. **The home buttons** are `SHeroButton`: the `SButton` rounded rectangle, taller, able to hold
+   content of its own. The lens (`SLensBorder`) was built first from the sketch and removed the
+   same day at the owner's request, before anything shipped; the particle lines stayed.
+   - **New request** is `SColors.brandNavy`, the black of the services picker, with white words,
+     a hairline edge and `SArt.serviceTools` at 18% behind them: a wrench, hammer, paint roller,
+     broom, toolbox, shopping bag, parcel, keys and helmet in grey on black. The picture was
+     generated for the owner with Higgsfield (`gpt_image_2_6`) from a written prompt, its two rows
+     laid end to end so a wide, short button shows whole tools, and stored in greyscale (39 KB).
+   - **The services picker** on the home screen (`ServicePickerField(dark: true)`) is the same
+     black with white words, search icon and arrow, under an `SSectionHeader` one weight heavier.
+     The request form keeps the light field that matches its other inputs.
+   - The Suskii AI button's lines are `SParticleText`:
    - Each line holds about 3.6 s. Its dissolve and the next line's gathering take 2.2 s each.
    - It draws nothing between travels and asks for no frames, while the component ran its loop
      continuously.

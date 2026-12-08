@@ -89,17 +89,11 @@ class CustomerHomePage extends ConsumerWidget {
                 const SizedBox(height: SSpacing.xl),
                 const ProviderVerifyReminder(),
                 SGlass(
-                  // The two lens buttons reach further across the card than
-                  // the Meet banner between them (owner's sketch,
-                  // 2026-12-08); the banner keeps its old inset.
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SSpacing.sm,
-                    vertical: SSpacing.xl,
-                  ),
+                  padding: const EdgeInsets.all(SSpacing.xl),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      SLensButton(
+                      SHeroButton(
                         key: const ValueKey<String>('home.askSuskii'),
                         label: l10n.homeSuskiiAi,
                         semanticsHint: l10n.homeSuskiiAiHint,
@@ -129,32 +123,32 @@ class CustomerHomePage extends ConsumerWidget {
                       const SizedBox(height: SSpacing.md),
                       // The owner's banner (2026-12-08): stickers pour in
                       // round the name, and a finger pushes through them.
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: SSpacing.xl - SSpacing.sm,
-                        ),
-                        child: SMeetBanner(
-                          key: const ValueKey<String>('home.suskiiMeet'),
-                          title: l10n.homeSuskiiMeet,
-                          tagline: l10n.homeSuskiiMeetTagline,
-                          hint: l10n.homeSuskiiMeetHint,
-                          animate: ref.watch(decorativeMotionProvider),
-                          // Meet v5 is its own shell, entered with go; with
-                          // Meet off (or not known yet) /meet is today's
-                          // meet-ups page, pushed as in 1.4.0.
-                          onTap: () =>
-                              (ref.read(meetAccessProvider).value?.v5 ?? false)
-                              ? context.go(AppRoutes.meet)
-                              : context.push(AppRoutes.meet),
-                        ),
+                      SMeetBanner(
+                        key: const ValueKey<String>('home.suskiiMeet'),
+                        title: l10n.homeSuskiiMeet,
+                        tagline: l10n.homeSuskiiMeetTagline,
+                        hint: l10n.homeSuskiiMeetHint,
+                        animate: ref.watch(decorativeMotionProvider),
+                        // Meet v5 is its own shell, entered with go; with
+                        // Meet off (or not known yet) /meet is today's
+                        // meet-ups page, pushed as in 1.4.0.
+                        onTap: () =>
+                            (ref.read(meetAccessProvider).value?.v5 ?? false)
+                            ? context.go(AppRoutes.meet)
+                            : context.push(AppRoutes.meet),
                       ),
                       const SizedBox(height: SSpacing.md),
-                      SLensButton(
+                      // Black like the services picker, over the tools of the
+                      // trades, faint (owner, 2026-12-08).
+                      SHeroButton(
                         key: const ValueKey<String>('home.newRequest'),
                         label: l10n.createTitle,
                         icon: Icons.add_rounded,
-                        variant: SButtonVariant.secondary,
-                        height: 60,
+                        height: 72,
+                        color: SColors.brandNavy,
+                        foreground: Colors.white,
+                        image: SArt.serviceTools,
+                        imageOpacity: 0.18,
                         onPressed: () =>
                             context.push(AppRoutes.customerRequestsNew),
                       ),

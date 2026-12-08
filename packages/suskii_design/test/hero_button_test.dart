@@ -29,69 +29,14 @@ Future<void> _frames(WidgetTester tester, Duration total) async {
 }
 
 void main() {
-  group('SLensBorder', () {
-    const rect = Rect.fromLTWH(0, 0, 300, 72);
-    final path = SLensBorder.lensPath(rect);
-
-    test('is a lens: full height in the middle, points at the ends', () {
-      expect(path.contains(rect.center), isTrue);
-      expect(path.contains(const Offset(150, 2)), isTrue);
-      expect(path.contains(const Offset(150, 70)), isTrue);
-      for (final corner in <Offset>[
-        rect.topLeft + const Offset(4, 4),
-        rect.topRight + const Offset(-4, 4),
-        rect.bottomLeft + const Offset(4, -4),
-        rect.bottomRight + const Offset(-4, -4),
-      ]) {
-        expect(path.contains(corner), isFalse, reason: '$corner');
-      }
-      // Touches the box at the middle of each side, and goes no further.
-      expect(path.contains(const Offset(150, 0.5)), isTrue);
-      expect(path.contains(const Offset(150, -0.5)), isFalse);
-      expect(path.contains(const Offset(150, 71.5)), isTrue);
-      expect(path.contains(const Offset(150, 72.5)), isFalse);
-      expect(path.contains(const Offset(1, 36)), isTrue);
-      expect(path.contains(const Offset(-0.5, 36)), isFalse);
-      expect(path.contains(const Offset(299, 36)), isTrue);
-      expect(path.contains(const Offset(300.5, 36)), isFalse);
-    });
-
-    test('halfHeightAt follows the outline, the same at both ends', () {
-      const size = Size(300, 72);
-      expect(SLensBorder.halfHeightAt(size, 150), moreOrLessEquals(36));
-      expect(
-        SLensBorder.halfHeightAt(size, 0),
-        moreOrLessEquals(0, epsilon: 1e-6),
-      );
-      expect(
-        SLensBorder.halfHeightAt(size, 40),
-        moreOrLessEquals(SLensBorder.halfHeightAt(size, 260)),
-      );
-      for (final x in <double>[20, 40, 80, 120]) {
-        final h = SLensBorder.halfHeightAt(size, x);
-        expect(path.contains(Offset(x, 36 - h + 1)), isTrue, reason: 'x $x');
-        expect(path.contains(Offset(x, 36 - h - 1)), isFalse, reason: 'x $x');
-      }
-    });
-
-    test('a right-angled tip is an ellipse-like round end', () {
-      const size = Size(300, 72);
-      expect(
-        SLensBorder.halfHeightAt(size, 10, tipAngle: 90),
-        greaterThan(SLensBorder.halfHeightAt(size, 10)),
-      );
-    });
-  });
-
-  group('SLensButton', () {
-    testWidgets('a tap acts; it reads as one button with a hint', (
-      tester,
-    ) async {
+  group('SHeroButton', () {
+    testWidgets('a rounded rectangle; a tap acts; it reads as one button '
+        'with a hint', (tester) async {
       final semantics = tester.ensureSemantics();
       var taps = 0;
       await tester.pumpWidget(
         _app(
-          SLensButton(
+          SHeroButton(
             label: 'Suskii AI',
             semanticsHint: 'Ask Suskii for anything',
             icon: Icons.auto_awesome_rounded,
@@ -99,8 +44,19 @@ void main() {
           ),
         ),
       );
-      expect(tester.getSize(find.byType(SLensButton)).height, 72);
-      await tester.tap(find.byType(SLensButton));
+      expect(tester.getSize(find.byType(SHeroButton)).height, 64);
+      final box = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byType(SHeroButton),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final shape = (box.decoration as ShapeDecoration).shape;
+      expect(shape, isA<RoundedRectangleBorder>());
+      expect((shape as RoundedRectangleBorder).borderRadius, SRadius.borderMd);
+      // Near a corner is still the button: no point cut off.
+      final rect = tester.getRect(find.byType(SHeroButton));
+      await tester.tapAt(rect.topLeft + const Offset(6, 6));
       await tester.pumpAndSettle();
       expect(taps, 1);
       expect(
@@ -114,21 +70,82 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('a fill of its own: white words over black and the art '
+        'faint behind them', (tester) async {
+      const art = AssetImage('missing.png');
+      await tester.pumpWidget(
+        _app(
+          SHeroButton(
+            label: 'New request',
+            icon: Icons.add_rounded,
+            height: 72,
+            color: SColors.brandNavy,
+            foreground: Colors.white,
+            image: art,
+            imageOpacity: 0.18,
+            onPressed: () {},
+          ),
+        ),
+      );
+      final decoration =
+          tester
+                  .widget<DecoratedBox>(
+                    find.descendant(
+                      of: find.byType(SHeroButton),
+                      matching: find.byType(DecoratedBox),
+                    ),
+                  )
+                  .decoration
+              as ShapeDecoration;
+      expect(decoration.color, SColors.brandNavy);
+      expect(decoration.gradient, isNull);
+      expect(decoration.image?.image, art);
+      expect(decoration.image?.opacity, 0.18);
+      final label = tester.widget<RichText>(
+        find.descendant(
+          of: find.text('New request'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(label.text.style?.color, Colors.white);
+      expect(
+        tester
+            .widget<IconTheme>(
+              find
+                  .ancestor(
+                    of: find.byIcon(Icons.add_rounded),
+                    matching: find.byType(IconTheme),
+                  )
+                  .first,
+            )
+            .data
+            .color,
+        Colors.white,
+      );
+      // The missing test asset fails to load quietly; nothing else throws.
+      tester.takeException();
+    });
+
     testWidgets('without onPressed it is disabled', (tester) async {
       await tester.pumpWidget(
         _app(
-          const SLensButton(
+          const SHeroButton(
             label: 'New request',
             onPressed: null,
             variant: SButtonVariant.secondary,
           ),
         ),
       );
-      await tester.tap(find.byType(SLensButton), warnIfMissed: false);
+      await tester.tap(find.byType(SHeroButton), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('New request'), findsOneWidget);
     });
+  });
+
+  test('the tools art ships with the package', () {
+    expect(SArt.serviceTools.assetName, 'assets/art/service_tools.jpg');
+    expect(SArt.serviceTools.package, 'suskii_design');
   });
 
   group('SParticleText', () {
@@ -167,7 +184,7 @@ void main() {
         'sleeps while a line is whole', (tester) async {
       await tester.pumpWidget(
         _app(
-          SLensButton(
+          SHeroButton(
             label: 'Suskii AI',
             onPressed: () {},
             child: const SParticleText(texts: _lines),

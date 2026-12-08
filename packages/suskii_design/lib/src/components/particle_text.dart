@@ -26,7 +26,7 @@ class SParticleGlow {
 /// styles, the bowed paths and the timing curves are the component's.
 ///
 /// Decoration only: wrap it in something that says what it is for, as
-/// [SLensButton] does. With [animate] false, or the platform's reduce-motion
+/// [SHeroButton] does. With [animate] false, or the platform's reduce-motion
 /// setting on, it shows [stillText] as plain text.
 class SParticleText extends StatefulWidget {
   const SParticleText({

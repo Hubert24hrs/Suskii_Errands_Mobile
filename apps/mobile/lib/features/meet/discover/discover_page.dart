@@ -378,7 +378,7 @@ class _Chips extends StatelessWidget {
                   const SizedBox(width: SSpacing.xs + 2),
                   Text(
                     label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13.5,
                       color: dark ? Colors.white : scheme.onSurface,

@@ -5,6 +5,7 @@
 /// OFL notices appear in the licence page.
 library;
 
+export 'src/components/art.dart';
 export 'src/components/buttons.dart';
 export 'src/components/cards.dart';
 export 'src/components/chips.dart';
@@ -12,9 +13,9 @@ export 'src/components/countdown.dart';
 export 'src/components/doodle.dart';
 export 'src/components/feedback.dart';
 export 'src/components/glass.dart';
+export 'src/components/hero_button.dart';
 export 'src/components/holiday_hat.dart';
 export 'src/components/inputs.dart';
-export 'src/components/lens.dart';
 export 'src/components/meet/meet_banner.dart';
 export 'src/components/meet/meet_card.dart';
 export 'src/components/meet/meet_chat.dart';
