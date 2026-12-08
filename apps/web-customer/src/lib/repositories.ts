@@ -30,6 +30,7 @@ import {
   meetProfileRepository as mockMeetProfileRepository,
   meetSafetyRepository as mockMeetSafetyRepository,
   walletRepository as mockWalletRepository,
+  payoutAccountRepository as mockPayoutAccountRepository,
   authRepository as mockAuthRepository,
   placesRepository as mockPlacesRepository,
   userRepository as mockUserRepository,
@@ -57,6 +58,7 @@ import {
 import { SupabaseOfferRepository } from './supabase/offerRepository';
 import { SupabasePlacesRepository } from './supabase/placesRepository';
 import { SupabasePaymentRepository } from './supabase/paymentRepository';
+import { SupabasePayoutAccountRepository } from './supabase/payoutAccountRepository';
 import {
   SupabaseConciergeRepository,
   SupabasePromoRepository,
@@ -139,6 +141,11 @@ export const referralRepository = supabaseGateway
 export const disputeRepository = supabaseGateway
   ? new SupabaseDisputeRepository(supabaseGateway)
   : mockDisputeRepository;
+
+// Payout accounts (ADR-0034): where earnings and referral money are paid.
+export const payoutAccountRepository = supabaseGateway
+  ? new SupabasePayoutAccountRepository(supabaseGateway)
+  : mockPayoutAccountRepository;
 
 // Wired (W9.7): chat + tracking.
 export const chatRepository = supabaseGateway

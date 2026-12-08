@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { rememberPayReturn } from '@/lib/payReturn';
 import { serverClockOffsetMs } from '@/lib/serverClock';
 import { isAppError, paymentRepository, requestRepository } from '@/lib/repositories';
 import type {
@@ -98,14 +99,94 @@ export function PayClient({
   const [payment, setPayment] = useState<Payment | undefined>(undefined);
   useEffect(() => paymentRepository.watchPaymentForJob(jobId, setPayment), [jobId]);
 
-  // One idempotency key per payment intent: reused on retry, regenerated
-  // after success or when the chosen method changes.
+  // One idempotency key per payment intent (M3.14): a retried tap replays the
+  // same initialization instead of creating a second payment. A new method or
+  // promo is a new intent, and so is trying again after a failed attempt.
   const [method, setMethod] = useState<PaymentMethod>('card');
   const [payKey, setPayKey] = useState(() => newIdempotencyKey());
   const [session, setSession] = useState<PaymentSession | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verificationRequired, setVerificationRequired] = useState(false);
+
+  // The server took the money but finance is reviewing it (a short or wrong
+  // currency capture). Nothing for the customer to redo.
+  const [underReview, setUnderReview] = useState(false);
+
+  // A failed attempt is over: trying again is a new payment, so a new key
+  // (the old one would replay the failed attempt) and no old checkout page.
+  const lastStatus = useRef<Payment['status'] | undefined>(undefined);
+  useEffect(() => {
+    const status = payment?.status;
+    if (status === 'failed' && lastStatus.current !== 'failed') {
+      setPayKey(newIdempotencyKey());
+      setSession(undefined);
+      setUnderReview(false);
+    }
+    lastStatus.current = status;
+  }, [payment?.status]);
+
+  // Coming back from the gateway's page is the moment to ask the server to
+  // check (`payments-client` verify) rather than waiting for the webhook:
+  // on arrival, and whenever the tab regains focus. Throttled server-side;
+  // the watch carries the authoritative status, so a failure here is silent.
+  const verifying = useRef(false);
+  const verify = useCallback(async () => {
+    if (verifying.current || !payment || payment.status !== 'pending') return;
+    verifying.current = true;
+    try {
+      const result = await paymentRepository.verifyPayment(payment.id);
+      setUnderReview(result.underReview);
+    } catch {
+      // The watch is the source of truth; nothing to tell the customer.
+    } finally {
+      verifying.current = false;
+    }
+  }, [payment]);
+  const pendingId = payment?.status === 'pending' ? payment.id : undefined;
+  useEffect(() => {
+    if (pendingId === undefined) return;
+    void verify();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void verify();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // Once per pending attempt; `verify` reads the latest payment itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingId]);
+
+  /** The gateway's hosted page, in this tab: its redirect brings the
+   * customer back to /pay/return, which returns here. */
+  const openCheckout = (paymentId: string, url: string) => {
+    rememberPayReturn({ paymentId, jobId });
+    window.location.assign(url);
+  };
+
+  /** The hosted page again: from this attempt if it had one, else asked for
+   * (after a reload, or when the first answer came back without one). */
+  const resumeCheckout = async (current: Payment) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const url =
+        session?.checkoutUrl ??
+        (await paymentRepository.getCheckoutUrl({ paymentId: current.id, jobId }));
+      if (url) {
+        openCheckout(current.id, url);
+      } else {
+        setError(dict.payment.checkoutOpenFailed);
+      }
+    } catch (e) {
+      setError(errorText(dict, e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // A promo the server accepted, and what it takes off (the server's number).
   const [promoInput, setPromoInput] = useState('');
@@ -152,7 +233,9 @@ export function PayClient({
         promoCode: promo?.code,
       });
       setSession(result);
-      setPayKey(newIdempotencyKey());
+      // Card and mobile money complete on the gateway's hosted page; open it
+      // straight away rather than making the customer find it (audit Y.7).
+      if (result.checkoutUrl) openCheckout(result.payment.id, result.checkoutUrl);
     } catch (e) {
       if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) {
         setVerificationRequired(true);
@@ -303,7 +386,7 @@ export function PayClient({
     );
   }
 
-  // --- Pending: waiting on the simulated gateway webhook within the TTL. ---
+  // --- Pending: on the gateway's page, or waiting for its confirmation within the TTL. ---
   if (payment?.status === 'pending') {
     const reference = session?.reference ?? payment.gatewayReference;
     return (
@@ -318,9 +401,12 @@ export function PayClient({
             />
           ) : null}
           <p className="mt-md text-body-large text-ink-primary dark:text-ink-dark-primary">
-            {dict.payment.waiting}
+            {underReview ? dict.payment.underReviewTitle : dict.payment.waiting}
           </p>
-          {payment.expiresAt ? (
+          <p className="mt-xs text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+            {underReview ? dict.payment.underReviewBody : dict.payment.waitingHint}
+          </p>
+          {payment.expiresAt && !underReview ? (
             <p className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
               {dict.payment.ttlLabel}{' '}
               <CountdownTimer
@@ -331,26 +417,37 @@ export function PayClient({
               />
             </p>
           ) : null}
-          {session?.checkoutUrl &&
-          (payment.method === 'card' || payment.method === 'mobile_money') ? (
+          {/* Every method finishes on the gateway's page, bank transfer and USSD included. */}
+          {!underReview ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg text-left dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.checkoutLinkLabel}
               </p>
-              <a
-                href={session.checkoutUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-xs block break-all text-body-medium text-brand-primary underline dark:text-brand-secondary"
-              >
-                {session.checkoutUrl}
-              </a>
               <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.checkoutLinkHint}
               </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void resumeCheckout(payment)}
+                className="mt-md w-full rounded-md border border-brand-primary px-xl py-sm text-label-large text-brand-primary transition-colors duration-normal ease-standard hover:bg-brand-primary/10 disabled:opacity-50 dark:border-brand-secondary dark:text-brand-secondary"
+                data-testid="pay-open-checkout"
+              >
+                {busy ? dict.common.loading : dict.payment.openCheckout}
+              </button>
+              {session?.checkoutUrl ? (
+                <a
+                  href={session.checkoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-sm block break-all text-body-small text-brand-primary underline dark:text-brand-secondary"
+                >
+                  {session.checkoutUrl}
+                </a>
+              ) : null}
             </div>
           ) : null}
-          {payment.method === 'ussd' ? (
+          {payment.method === 'ussd' && session?.ussdCode ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.ussdInstructionLabel}
@@ -365,7 +462,7 @@ export function PayClient({
               </p>
             </div>
           ) : null}
-          {payment.method === 'bank_transfer' ? (
+          {payment.method === 'bank_transfer' && session?.reference ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg text-left dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.transferInstructionLabel}
@@ -379,6 +476,11 @@ export function PayClient({
                 </p>
               ) : null}
             </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
+              {error}
+            </p>
           ) : null}
         </section>
         <div className="mt-lg">{backLink}</div>

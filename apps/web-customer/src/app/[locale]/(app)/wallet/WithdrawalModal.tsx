@@ -1,18 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { isUsablePayoutAccount } from '@/lib/payoutAccounts';
+import { isAppError, payoutAccountRepository } from '@/lib/repositories';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
-import { errorText } from './_shared';
+import { PAYOUT_ACCOUNTS_KEY, errorText } from './_shared';
 
 /**
  * Withdrawal sheet shared by the wallet and referrals routes. The form is
  * mounted only while the sheet is open, so each open starts a fresh
- * idempotency key (one key per user intent — reused on retry, regenerated
- * when the amount changes).
+ * idempotency key (one key per user intent: reused on retry, regenerated
+ * when the amount changes). Payouts go to the default account, which the
+ * gateway must have verified; without one the server refuses, so the sheet
+ * says so before the attempt and points to the payout accounts page.
  */
 export function WithdrawalModal({
   open,
@@ -69,9 +75,17 @@ function WithdrawalForm({
   onSuccess: () => void;
   onClose: () => void;
 }) {
+  const { locale } = useParams<{ locale: string }>();
+  const queryClient = useQueryClient();
   const [amountMinor, setAmountMinor] = useState<number | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey());
   const [done, setDone] = useState(false);
+
+  const accounts = useQuery({
+    queryKey: PAYOUT_ACCOUNTS_KEY,
+    queryFn: () => payoutAccountRepository.getMyAccounts(),
+  });
+  const noAccount = accounts.data !== undefined && !accounts.data.some(isUsablePayoutAccount);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -81,6 +95,11 @@ function WithdrawalForm({
     onSuccess: () => {
       setDone(true);
       onSuccess();
+    },
+    onError: (error) => {
+      if (isAppError(error, 'ERR_PAYOUT_ACCOUNT_NOT_FOUND')) {
+        void queryClient.invalidateQueries({ queryKey: PAYOUT_ACCOUNTS_KEY });
+      }
     },
   });
 
@@ -116,6 +135,21 @@ function WithdrawalForm({
       }}
       className="flex flex-col gap-lg"
     >
+      {noAccount ? (
+        <div className="rounded-md border border-warning bg-warning/10 p-md dark:border-warning-dark dark:bg-warning-dark/20">
+          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {dict.payout.noUsableAccount}
+          </p>
+          <Link
+            href={`/${locale}/wallet/payout-accounts`}
+            onClick={onClose}
+            className="mt-sm inline-block rounded-md border border-brand-primary px-lg py-xs text-label-large text-brand-primary hover:bg-brand-primary/10 dark:border-brand-secondary dark:text-brand-secondary"
+            data-testid="withdraw-payout-accounts"
+          >
+            {dict.payout.manage}
+          </Link>
+        </div>
+      ) : null}
       <MoneyField
         label={dict.wallet.withdrawal.amountLabel}
         currency={currency}

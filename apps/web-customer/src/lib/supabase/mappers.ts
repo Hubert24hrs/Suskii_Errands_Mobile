@@ -29,6 +29,11 @@ import type {
   Payment,
   PaymentMethod,
   PaymentStatus,
+  PaymentVerification,
+  PayoutAccount,
+  PayoutInstitution,
+  PayoutNameCheck,
+  PayoutRail,
   PlaceRef,
   PriceBand,
   PriceBreakdown,
@@ -698,6 +703,75 @@ export function paymentFromRow(row: Row): Payment {
         : SupabaseGateway.asTimestamp(row['expires_at']),
     failureReasonKey: (row['failed_reason_key'] as string | null) ?? undefined,
   };
+}
+
+/** `payments-client` `verify`: `{status, under_review?}`. */
+export function paymentVerificationFromJson(body: Row): PaymentVerification {
+  return {
+    status: paymentStatusFromWire(body['status']),
+    underReview: body['under_review'] === true,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payout accounts (ADR-0034)
+// ---------------------------------------------------------------------------
+
+export function payoutRailFromWire(value: unknown): PayoutRail {
+  return value === 'mobile_money' ? 'mobile_money' : 'bank';
+}
+
+export function payoutRailToWire(rail: PayoutRail): string {
+  return rail;
+}
+
+/** Undefined for anything unrecognized: an account whose check the client
+ * cannot read is shown as still being checked rather than as verified. */
+export function payoutNameCheckFromWire(value: unknown): PayoutNameCheck | undefined {
+  switch (value) {
+    case 'matched':
+    case 'not_available':
+    case 'failed':
+      return value;
+    default:
+      return undefined;
+  }
+}
+
+export function payoutAccountFromRow(row: Row): PayoutAccount {
+  return {
+    id: SupabaseGateway.asId(row['id']),
+    countryCode: ((row['country_code'] as string | null) ?? '').trim(),
+    rail: payoutRailFromWire(row['rail']),
+    institutionCode: (row['institution_code'] as string | null) ?? '',
+    institutionName: (row['institution_name'] as string | null) ?? undefined,
+    holderName: (row['holder_name'] as string | null) ?? '',
+    accountMasked: (row['account_masked'] as string | null) ?? undefined,
+    isDefault: row['is_default'] === true,
+    verifiedAt:
+      row['verified_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['verified_at']),
+    nameCheck: payoutNameCheckFromWire(row['name_check']),
+    archivedAt:
+      row['archived_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['archived_at']),
+    createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+  };
+}
+
+/** `payments-client` `institutions`: `{institutions: [{code, name, rail}]}`,
+ * mobile money operators first. Entries missing a code or name are dropped. */
+export function payoutInstitutionsFromJson(body: Row): PayoutInstitution[] {
+  const list = body['institutions'];
+  if (!Array.isArray(list)) return [];
+  const out: PayoutInstitution[] = [];
+  for (const item of list as unknown[]) {
+    if (item === null || typeof item !== 'object') continue;
+    const entry = item as Row;
+    const code = entry['code'];
+    const name = entry['name'];
+    if (typeof code !== 'string' || code === '' || typeof name !== 'string' || name === '') continue;
+    out.push({ code, name, rail: payoutRailFromWire(entry['rail']) });
+  }
+  return out;
 }
 
 /** A `ratings` row (RLS scopes visibility to rater/ratee). `tags` are the
