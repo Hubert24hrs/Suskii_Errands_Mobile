@@ -13,6 +13,8 @@ SELECT plan(42);
 -- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.
 UPDATE public.remote_config SET value = '1250' WHERE key = 'commission_rate_bps' AND country_code IS NULL;
 UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
+-- Written before the customer service charge (ADR-0040), which 100_service_charge_test covers.
+UPDATE public.remote_config SET value = '0' WHERE key = 'service_charge_bps' AND country_code IS NULL;
 
 INSERT INTO auth.users (id, phone) VALUES
   ('d1111111-1111-4111-8111-777777777777', '2348000000221'),   -- customer
@@ -183,12 +185,14 @@ SELECT is((SELECT count(*)::int FROM ledger.reconcile()), 0,
 SELECT is(private.recognise_due_earnings(), 0,
   'a settled job is not settled again');
 
--- The provider can see what is being held and paid on their own job.
+-- The provider sees their own money, and the payment stays the payer's record: with the
+-- customer's service charge inside it, the row would tell a provider what the customer paid on
+-- top (ADR-0040). Their figures are on the job.
 SELECT set_config('request.jwt.claims',
   '{"sub": "d2222222-2222-4222-8222-777777777777", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.payments), 1,
-  'the provider reads the payment on their job, and nothing else');
+SELECT is((SELECT count(*)::int FROM public.payments), 0,
+  'the provider does not read the payment on their job: it is the payer''s record');
 SELECT is((SELECT (SELECT balance_minor FROM public.my_balances()
                    WHERE account_type = 'provider_earnings')), 423000::bigint,
   'and their own balance, positive: it is money owed to them, not a credit in our books');

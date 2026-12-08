@@ -18,6 +18,26 @@
 > example below is kept at the Phase 5 terms (12.5%, provider-borne collection fee) because the
 > Phase 5 pgTAP files test the mechanics with it; `98_flutterwave_payments_test.sql` tests the new terms.
 
+> **ADR-0040 (2026-12-08) adds the customer's 5% service charge.** The customer pays the price plus
+> `service_charge_bps` (500) of the price before any promo, the whole payment is held, and the charge
+> becomes revenue in its own account, `service_charge_revenue`, in the same posting as the commission.
+> The owner's example as `100_service_charge_test.sql` posts it (NGN, a 1.4% collection fee):
+>
+> | Posting | Account | Amount | Why |
+> |---|---|---:|---|
+> | 1a | `gateway_pending` | +103,530.00 | what the gateway will settle |
+> | 1a | `gateway_fees` | +1,470.00 | the platform's cost (ADR-0034) |
+> | 1a | `held_funds` | −105,000.00 | the price and the service charge, held |
+> | 1c | `held_funds` | +105,000.00 | release the hold |
+> | 1c | `provider_earnings` | −90,000.00 | the price less the 10% commission, no fee |
+> | 1c | `platform_revenue` | −10,000.00 | the commission |
+> | 1c | `service_charge_revenue` | −5,000.00 | the customer's service charge |
+>
+> Both postings sum to zero. On the way back the charge follows the price: a partial refund (5a, 6a)
+> returns the same share of it, a fault-free cancellation (5b) all of it, a late cancellation keeps
+> only the charge on the fee, and a chargeback (7) takes back everything (OD-67). Goods money (3a–3d)
+> and tips (2) carry no charge, and the goods-money surcharge is zero while the platform bears fees.
+
 This document shows, for every money path the spec names, what the gateway does and exactly which ledger entries are posted. It is the reference the Phase 5 posting functions are tested against.
 
 ## Conventions

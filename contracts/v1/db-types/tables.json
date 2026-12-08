@@ -4090,6 +4090,22 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "service_charge_bps",
+          "type": {
+            "type": "integer"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "service_charge_minor",
+          "type": {
+            "type": "integer"
+          },
+          "nullable": false,
+          "server_default": true
         }
       ],
       "privileges": {
@@ -4113,6 +4129,8 @@
             "method",
             "payer_id",
             "request_id",
+            "service_charge_bps",
+            "service_charge_minor",
             "status",
             "updated_at"
           ]

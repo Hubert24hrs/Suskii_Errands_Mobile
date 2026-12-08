@@ -66,8 +66,13 @@ tax:
   platform_vat_collection_agent: counsel_required   # Ministerial Order 004/26/10/TC (29 Apr 2026) brings non-resident digital suppliers into VAT [S]
   withholding_on_referral_payouts: counsel_required
 payments:
-  mode: direct              # ADR-0025, as Nigeria: the customer pays the provider; the platform holds nothing
-  enabled_methods: [mobile_money_momo, mobile_money_airtel, cash, bank_transfer]   # [A] off-platform
+  mode: direct              # ADR-0025 in production today. Staging runs in_app (ADR-0034) for testing
+  enabled_methods: [mobile_money_momo, mobile_money_airtel, cash, bank_transfer]   # [A] off-platform, direct mode
+  # In the app (ADR-0041, 2026-12-08): mobile money (MTN MoMo, Airtel Money) and card, built as
+  # config.client.payment_methods ["mobile_money", "card"] and payment_options "mobilemoneyrwanda,card".
+  # No bank transfer or bank USSD: Flutterwave collects neither in Rwanda (OD-66).
+  in_app_methods: [mobile_money, card]
+  service_charge_bps: 500   # ADR-0040, rounded to whole francs
   notes: >-
     Mobile money: 86% of adults own or have used it (FinScope 2024) [V]; MTN ~64%, Airtel ~36% of
     active lines [S]. eKash links MoMo, Airtel Money and banks at most RWF 20 per transfer [S].

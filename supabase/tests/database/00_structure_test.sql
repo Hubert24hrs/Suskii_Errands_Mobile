@@ -172,6 +172,10 @@ SELECT is(
        -- finance console's exceptions and summary, each checking the caller inside.
        'public.archive_payout_account', 'public.set_default_payout_account',
        'public.resolve_payment_exception', 'public.admin_finance_summary',
+       -- The customer service charge (ADR-0040, 20261208120100): the customer's own quote, and
+       -- the payer check the refunds policy calls, which answers only for auth.uid(), and the
+       -- provider's earnings on a job, which a customer is never given.
+       'public.get_payment_quote', 'private.is_payment_payer', 'public.get_job_earnings',
        'public.request_withdrawal', 'public.approve_withdrawal',
        'public.my_referral_code', 'public.claim_referral_code',
        'public.my_referral_summary', 'public.my_referrals',

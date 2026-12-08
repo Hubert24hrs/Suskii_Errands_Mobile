@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(57);
+SELECT plan(58);
 
 CREATE FUNCTION pg_temp.admin_claims(p_user text) RETURNS text LANGUAGE sql STABLE AS $fn$
   SELECT jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal2',
@@ -171,15 +171,16 @@ INSERT INTO fw VALUES ('job', pg_temp.agreed_job('a0000001', 1000000));
 SELECT is((SELECT net_minor FROM public.jobs WHERE request_id = (SELECT id FROM fw WHERE name = 'job')),
   900000::bigint, 'a 10,000.00 job leaves 9,000.00 for the provider');
 
-SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1000000, 'USD', 14000, '555'),
+-- The customer pays the price and the 5% service charge on top (ADR-0040): 10,500.00.
+SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1050000, 'USD', 14000, '555'),
   'exception:currency_mismatch', 'paid in the wrong currency: recorded, not held');
-SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 999900, 'NGN', 14000, '555'),
-  'exception:amount_mismatch', 'paid short: recorded, not held');
+SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1000000, 'NGN', 14000, '555'),
+  'exception:amount_mismatch', 'paid the price without the service charge: recorded, not held');
 SELECT is((SELECT status FROM public.payments WHERE gateway_reference = 'suskii-a0000001'),
   'pending'::public.payment_status, 'and the payment is still waiting');
-SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1000000, 'NGN', 14000, '555'),
+SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1050000, 'NGN', 14000, '555'),
   'held', 'the right amount in the right currency is held');
-SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1000000, 'NGN', 14000, '555'),
+SELECT is(private.capture_payment('flutterwave', 'suskii-a0000001', 1050000, 'NGN', 14000, '555'),
   'already_held', 'and the webhook''s retry changes nothing');
 SELECT is((SELECT gateway_charge_id FROM public.payments WHERE gateway_reference = 'suskii-a0000001'),
   '555', 'the charge id a refund will need is kept');
@@ -199,6 +200,10 @@ SELECT is((SELECT -b.balance_minor FROM ledger.balances b
            WHERE a.owner_id = 'f2222222-2222-4222-8222-222222222222'
              AND a.account_type = 'provider_earnings' AND a.currency = 'NGN'), 900000::bigint,
   'the provider is owed exactly 90%');
+SELECT is((SELECT -b.balance_minor FROM ledger.balances b
+           JOIN ledger.accounts a ON a.id = b.account_id
+           WHERE a.account_type = 'service_charge_revenue' AND a.currency = 'NGN'), 50000::bigint,
+  'and the customer''s 500.00 service charge is the platform''s own revenue');
 SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');
 
 -- ---------------------------------------------------------------------------
@@ -242,7 +247,7 @@ SELECT ok(private.fail_gateway_payment('flutterwave', 'suskii-a0000002', 'gatewa
   'a declined charge ends the attempt');
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM fw WHERE name = 'job2')),
   'agreed'::public.job_status, 'and the customer can try again');
-SELECT is(private.capture_payment('flutterwave', 'suskii-a0000002', 500000, 'NGN', 7000, '777'),
+SELECT is(private.capture_payment('flutterwave', 'suskii-a0000002', 525000, 'NGN', 7000, '777'),
   'exception:late_capture', 'money that arrives after that goes to finance to refund');
 
 -- ---------------------------------------------------------------------------

@@ -128,9 +128,9 @@ SELECT is((SELECT version FROM public.countries WHERE code = 'NG'), 2,
 -- ---------------------------------------------------------------------------
 SELECT set_eq(
   $$SELECT unnest(private.country_pack_gaps('KE'))$$,
-  ARRAY['config.server.payment_providers', 'config.server.payout_providers',
-        'legal.privacy', 'legal.terms'],
-  'Kenya is missing the four things that would make it live in name only');
+  ARRAY['config.client.payment_methods', 'config.server.payment_providers',
+        'config.server.payout_providers', 'legal.privacy', 'legal.terms'],
+  'Kenya is missing the five things that would make it live in name only');
 
 SELECT pg_temp.act('a1111111-1111-4111-8111-333333333333');
 SET LOCAL ROLE authenticated;
@@ -162,9 +162,10 @@ SELECT is((SELECT status FROM public.config_changes
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at) VALUES
   ('KE', 'terms',   1, 'en', 'https://suskii.invalid/ke/terms/v1',   now()),
   ('KE', 'privacy', 1, 'en', 'https://suskii.invalid/ke/privacy/v1', now());
-UPDATE public.countries SET config = jsonb_set(jsonb_set(config,
+UPDATE public.countries SET config = jsonb_set(jsonb_set(jsonb_set(config,
     '{server,payment_providers}', '["flutterwave", "paystack"]'::jsonb),
-    '{server,payout_providers}', '["flutterwave"]'::jsonb)
+    '{server,payout_providers}', '["flutterwave"]'::jsonb),
+    '{client,payment_methods}', '["mobile_money", "card", "bank_transfer"]'::jsonb)
 WHERE code = 'KE';
 SELECT is(cardinality(private.country_pack_gaps('KE')), 0, 'now the pack is complete');
 

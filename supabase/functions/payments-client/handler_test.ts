@@ -1,6 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { ConsolePaymentProvider } from "../_shared/payments/provider.ts";
-import { type ClientDeps, createPaymentsClientHandler, type PaymentRow } from "./handler.ts";
+import { type ClientDeps, createPaymentsClientHandler, directoryOrder, type PaymentRow } from "./handler.ts";
 
 const PAYMENT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = Date.parse("2026-12-05T10:00:00Z");
@@ -194,4 +194,42 @@ Deno.test("institutions: Rwanda lists MoMo and Airtel first, then banks", async 
     { code: "CONSOLE", name: "Console Bank", rail: "bank" },
   ]);
   assertEquals((await call(handle, { action: "institutions", country_code: "ZZ" })).body.institutions, []);
+});
+
+Deno.test("institutions: a console payout still lists the collecting gateway's banks", async () => {
+  // Staging Nigeria: Flutterwave collects and console pays out (ADR-0039). The provider still
+  // sees the real banks, digital banks included, and no mobile money operator.
+  const banks = [
+    { code: "011", name: "First Bank of Nigeria", rail: "bank" as const },
+    { code: "999992", name: "OPay", rail: "bank" as const },
+  ];
+  const gateway = new ConsolePaymentProvider("development");
+  gateway.listBanks = () => Promise.resolve(banks);
+  const { handle } = setup(null, {
+    providers: new Map([["console", new ConsolePaymentProvider("development")], ["flutterwave", gateway]]),
+    routes: () =>
+      Promise.resolve([{
+        countryCode: "NG",
+        providers: ["flutterwave"],
+        byMethod: {},
+        bands: [],
+        payoutProviders: ["console"],
+        mobileMoneyOperators: [],
+      }]),
+  });
+  const r = await call(handle, { action: "institutions", country_code: "NG" });
+  assertEquals(r.body.institutions, banks);
+});
+
+Deno.test("institutions: a gateway that pays out answers before one that only collects", () => {
+  assertEquals(
+    directoryOrder({
+      countryCode: "NG",
+      providers: ["flutterwave", "console"],
+      byMethod: {},
+      bands: [],
+      payoutProviders: ["console", "paystack"],
+    }),
+    ["paystack", "flutterwave", "console"],
+  );
 });

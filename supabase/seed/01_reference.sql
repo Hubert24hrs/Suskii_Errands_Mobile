@@ -7,8 +7,9 @@ INSERT INTO public.countries
   (code, name, status, currency_code, calling_code, default_language, supported_languages, config)
 VALUES
   ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"]},
-     "server": {"sms_providers": ["console"]}}'),
+   '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"],
+                "payment_methods": ["card", "bank_transfer", "ussd"]},
+     "server": {"sms_providers": ["console"], "payment_options": "card,banktransfer,ussd"}}'),
   ('KE', 'Kenya',        'beta', 'KES', '254', 'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["national_id", "passport"]}, "server": {"sms_providers": ["console"]}}'),
   ('GH', 'Ghana',        'beta', 'GHS', '233', 'en', ARRAY['en'],
@@ -26,8 +27,10 @@ VALUES
                                       {"label_key": "emergencyAmbulance", "number": "912"},
                                       {"label_key": "emergencyFire", "number": "111"},
                                       {"label_key": "emergencyGbv", "number": "3512"},
-                                      {"label_key": "emergencyChildHelpline", "number": "116"}]},
-     "server": {"sms_providers": ["console"],
+                                      {"label_key": "emergencyChildHelpline", "number": "116"}],
+                "payment_methods": ["mobile_money", "card"],
+                "mobile_money_networks": ["MTN MoMo", "Airtel Money"]},
+     "server": {"sms_providers": ["console"], "payment_options": "mobilemoneyrwanda,card",
                 "mobile_money_operators": [{"id": "mtn", "name": "MTN MoMo", "code": "MTN"},
                                            {"id": "airtel", "name": "Airtel Money", "code": "MPS"}]}}')
 -- The migration creates every country `disabled` (production goes live through the four-eyes

@@ -370,6 +370,28 @@ async function doTransfer(
     chosen.name,
     result.gatewayReference,
   );
+  // Then asked once straight away, so a transfer the gateway finishes at once is final now rather
+  // than at the next reconcile (owner, 2026-12-08: withdrawals should arrive immediately). The
+  // answer is the gateway's, as in `reconcile`; if asking fails, `reconcile` asks again later.
+  if (result.transferId && deps.recordPayoutFinal) {
+    try {
+      const checked = await chosen.verifyTransfer(result.transferId, AbortSignal.timeout(TIMEOUT_MS));
+      if (checked.ok && (checked.status === "succeeded" || checked.status === "failed")) {
+        await deps.recordPayoutFinal(
+          payoutId,
+          checked.status,
+          chosen.name,
+          checked.status === "succeeded" ? checked.feeMinor ?? 0 : 0,
+          checked.status === "failed" ? "transfer_failed" : undefined,
+        );
+      }
+    } catch (error) {
+      deps.log("warn", "payments.worker.transfer_check_failed", {
+        payout_id: payoutId,
+        reason: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }
   return "done";
 }
 

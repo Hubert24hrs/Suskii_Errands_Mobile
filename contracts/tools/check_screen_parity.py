@@ -33,6 +33,9 @@ ALIASES = {
     ("providerJob", "verifyHandoverPin"): ("jobProgress", "verifyHandoverPin"),
     ("providerJob", "publishProviderLocation"): ("tracking", "publishProviderLocation"),
     ("provider", "reportPosition"): ("tracking", "reportPosition"),
+    # The provider's side of a job's money (ADR-0040): the website's provider pages batch it with
+    # the provider's other reads; the app reads it on the job screen.
+    ("provider", "getJobEarnings"): ("jobProgress", "getJobEarnings"),
 }
 
 # One side only, on purpose: the same feature reached the way each platform reaches it.

@@ -146,8 +146,8 @@ The competitive invariant: **a provider never reads another provider's offer amo
 
 | Table / function | User | Participant | Support | Finance | Dispute | Super admin |
 |---|---|---|---|---|---|---|
-| `payments` | R:own (customer) | R:part (status, amount) | R:scope | R + F (`reconcile`) | R:scope | R |
-| `refunds` | R:own | R:part | R:scope | R + F (`approve_refund`) | R + F (`resolve_dispute` creates) | R |
+| `payments` | R:own (the payer) | — (rev. 2026-12-07, ADR-0040: the row carries the customer's service charge, which the provider never sees; the provider's figures come from `get_job_earnings`) | R:scope | R + F (`reconcile`) | R:scope | R |
+| `refunds` | R:own (the payer) | — (rev. 2026-12-07, ADR-0040: a refund's amount includes the service charge it returns; `cancel_job` and the dispute notification tell the provider in the job's own terms) | R:scope | R + F (`approve_refund`) | R + F (`resolve_dispute` creates) | R |
 | `payouts` | R:own (beneficiary) | — | R:scope | R + F (`approve_payout`, four-eyes above threshold) | — | R |
 | `withdrawals` | R:own, F (`request_withdrawal` — KYC, name match, min balance, biometric/PIN confirm on device, integrity token) | — | R:scope | R + F (approve) | — | R |
 | `tips` | R:own, F (`add_tip`) | R:part | R:scope | R | R:scope | R |
@@ -156,7 +156,8 @@ The competitive invariant: **a provider never reads another provider's offer amo
 | `promo_redemptions` | R:own | — | R:scope | R | — | R |
 | `webhook_events` | — | — | — | R | — | R |
 | `my_balances()`, `available_balance()`, `my_wallet_transactions()` → balances, what is spendable, history (rev. 2026-10-13) | own | — | scope | scope | — | yes |
-| price breakdown: the `payments` row's own columns (`job_amount_minor`, `float_minor`, `discount_minor`, fees), not a function (rev. 2026-10-13) | own/part | part | scope | scope | scope | yes |
+| price breakdown, customer side: `get_payment_quote(request, promo)` before paying, then the `payments` row's own columns (`job_amount_minor`, `service_charge_minor`, `float_minor`, `discount_minor`), never the commission (rev. 2026-12-07, ADR-0040) | own (the customer) | — | scope | scope | scope | yes |
+| price breakdown, provider side: `get_job_earnings(request_ids)` (price, commission, net), never the service charge (rev. 2026-12-07, ADR-0040) | — | provider or assigned worker only | — | scope | scope | yes |
 
 **Four-eyes** (spec): `approvals.approved_by <> requested_by` is a table `CHECK`, so it holds even if a function has a bug. Applies to payouts and withdrawals above the country threshold, commission changes, country-pack changes, promo budgets and admin role grants.
 

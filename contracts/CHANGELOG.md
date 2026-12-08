@@ -6,6 +6,38 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MAJOR**: the customer service charge and payment methods per country (ADR-0040, ADR-0041; owner
+2026-12-07 and 2026-12-08; `20261208120000` … `20261208120300`). Breaking only in who may read a
+payment; migration note in `HANDOFF.md` (2026-12-08).
+
+### Changed (breaking)
+- **`payments` and `refunds` are the payer's records.** A job's provider no longer reads them (a
+  provider's figures are `get_job_earnings`, which never carry the customer's service charge). A
+  provider screen that read a payment gets no rows; the job's status (`paid_held`) says the same.
+- **`start_payment`** refuses a method the country's pack does not name (`ERR_INVALID_ARGUMENT`):
+  Nigeria takes `card`, `bank_transfer`, `ussd`; Rwanda `mobile_money`, `card`. Its `amount_minor`
+  now includes the service charge.
+
+### Added
+- **`get_payment_quote(p_request_id, p_promo_code DEFAULT NULL)`** → `price_minor, discount_minor,
+  service_charge_bps, service_charge_minor, float_minor, float_surcharge_minor, total_minor,
+  currency`: the customer's lines before paying, checked exactly as `start_payment` checks them.
+  Replaces `preview_promo` for the apps (which stays, for older apps).
+- **`get_job_earnings(p_request_ids uuid[])`** → the provider's side (price, commission rate and
+  amount, net, fees, tip) for the caller's own jobs, at most 200 ids.
+- **`payments.service_charge_bps`**, **`payments.service_charge_minor`** (payer-readable).
+- **`get_bootstrap`** `country_pack.client.payment_methods` and `mobile_money_networks`.
+- **`admin_finance_summary`** appends `service_charge_minor, commission_revenue_minor,
+  service_charge_revenue_minor, processing_fees_minor, net_revenue_minor`;
+  **`dispute_resolution_quote`** appends `service_charge_refund_minor, customer_refund_minor,
+  service_charge_kept_minor, promo_minor`. Existing columns unchanged.
+- Ledger account type **`service_charge_revenue`**.
+
+### Fixed
+- A failed or expired payment releases its promo redemption and budget (`20261208120300`), so a
+  customer whose card was declined can use the code on the retry.
+- `resolve_dispute` can resolve a dispute on a promo job (its postings did not balance).
+
 **MAJOR**: in-app payments through Flutterwave (`20261205120000_flutterwave_payments`, ADR-0034,
 owner 2026-12-05). Breaking for one function only, which no client had ever called successfully;
 migration note in `HANDOFF.md` (2026-12-05).

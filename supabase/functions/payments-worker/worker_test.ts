@@ -108,6 +108,55 @@ Deno.test("a payout request becomes a transfer that is pending, never successful
   assertEquals(calls, ["payout:po-1:pending", "complete:2"]);
 });
 
+const payoutEvent: ClaimedEvent = {
+  id: 2,
+  aggregate: "payout",
+  aggregate_id: "po-1",
+  event_type: "payout.requested",
+  payload: { payout_id: "po-1", amount_minor: 9000000, currency: "NGN" },
+  attempts: 1,
+};
+
+Deno.test("a transfer is asked about at once, so one the gateway has finished is final now", async () => {
+  const seen: string[] = [];
+  const { deps: d, calls } = deps([payoutEvent], {
+    recordPayoutFinal: (id, status, gateway, fee) => {
+      seen.push(`final:${id}:${status}:${gateway}:${fee}`);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["payout:po-1:pending", "complete:2"]);
+  assertEquals(seen, ["final:po-1:succeeded:console:0"]);
+});
+
+Deno.test("a transfer still pending, or a question that fails, is left for reconcile", async () => {
+  const answers: Array<() => Promise<{ ok: boolean; status?: "pending" }>> = [
+    () => Promise.resolve({ ok: true, status: "pending" }),
+    () => Promise.reject(new Error("timeout")),
+  ];
+  for (const answer of answers) {
+    const provider = new ConsolePaymentProvider("development");
+    provider.verifyTransfer = answer;
+    const seen: string[] = [];
+    const warnings: string[] = [];
+    const { deps: d, calls } = deps([payoutEvent], {
+      providers: new Map([["console", provider]]),
+      recordPayoutFinal: (id, status) => {
+        seen.push(`final:${id}:${status}`);
+        return Promise.resolve();
+      },
+      log: (level, message) => {
+        if (level === "warn") warnings.push(message);
+      },
+    });
+    await createPaymentsWorker(d)();
+    assertEquals(calls, ["payout:po-1:pending", "complete:2"]);
+    assertEquals(seen, []);
+    assertEquals(warnings.length, answer === answers[1] ? 1 : 0);
+  }
+});
+
 Deno.test("a name enquiry records its answer, including a negative one", async () => {
   const { deps: d, calls } = deps([{
     id: 3,
