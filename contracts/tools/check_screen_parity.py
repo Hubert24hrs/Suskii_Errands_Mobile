@@ -65,6 +65,9 @@ PLATFORM.update({
         "reorderPhotos", "savePrompt", "removePrompt", "getProfile", "giveLocationConsent")},
     **{("meetSafety", m): _MEET_IN_APP for m in (
         "report", "block", "verificationPose", "submitVerification")},
+    # Suskii Meet VIP is bought in the app through Play Billing or Apple IAP (RevenueCat).
+    **{("meetSubscription", m): _MEET_IN_APP for m in (
+        "getMySubscription", "syncFromStore", "customerRef", "getMyEntitlements")},
 })
 
 # Whole repositories that are app-only by an owner decision, not by a screen nobody built yet:
@@ -80,6 +83,8 @@ PLATFORM_REPOSITORIES: dict[str, str] = {
     "meetChat": _MEET_APP_ONLY,
     "meetStatus": _MEET_APP_ONLY,
     "meetGame": _MEET_APP_ONLY,
+    # Explore, boosts, activity, direct requests and the member's basics (ADR-0036, ADR-0038).
+    "meetExplore": _MEET_APP_ONLY,
 }
 
 

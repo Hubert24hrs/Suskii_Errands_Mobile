@@ -27,6 +27,9 @@ class MeetSwipeCard extends StatefulWidget {
     this.onOpen,
     this.onMore,
     this.railWidth = 0,
+    this.pills = const <Widget>[],
+    this.badge,
+    this.moodLine,
   });
 
   final List<String> photoPaths;
@@ -56,6 +59,16 @@ class MeetSwipeCard extends StatefulWidget {
 
   /// Room on the right for the action buttons over the card.
   final double railWidth;
+
+  /// Pills over the photo, top left ("Online", "Trending"); they replace
+  /// [tagLabel] when given.
+  final List<Widget> pills;
+
+  /// A mark after the name (the VIP badge).
+  final Widget? badge;
+
+  /// "Feeling chill" and the like, under the place line.
+  final String? moodLine;
 
   @override
   State<MeetSwipeCard> createState() => _MeetSwipeCardState();
@@ -160,7 +173,18 @@ class _MeetSwipeCardState extends State<MeetSwipeCard> {
                   ),
                 ),
               ),
-              if (widget.tagLabel != null)
+              if (widget.pills.isNotEmpty)
+                Positioned(
+                  top: SSpacing.xl + SSpacing.xs,
+                  left: SSpacing.lg,
+                  right: SSpacing.xxxl,
+                  child: Wrap(
+                    spacing: SSpacing.xs,
+                    runSpacing: SSpacing.xs,
+                    children: widget.pills,
+                  ),
+                )
+              else if (widget.tagLabel != null)
                 Positioned(
                   top: SSpacing.xl + SSpacing.xs,
                   left: SSpacing.lg,
@@ -238,6 +262,10 @@ class _Details extends StatelessWidget {
                 const SizedBox(width: SSpacing.sm),
                 SVerifiedTick(size: 20, semanticLabel: widget.verifiedLabel),
               ],
+              if (widget.badge != null) ...<Widget>[
+                const SizedBox(width: SSpacing.sm),
+                widget.badge!,
+              ],
             ],
           ),
         ),
@@ -256,6 +284,15 @@ class _Details extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ],
+        if (widget.moodLine != null) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Text(
+            widget.moodLine!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
           ),
         ],
         if (widget.status != null) ...<Widget>[
@@ -363,6 +400,8 @@ class MeetSwipeRail extends StatelessWidget {
     required this.chatLabel,
     required this.likeLabel,
     required this.passLabel,
+    this.onRewind,
+    this.rewindLabel,
   });
 
   static const double width = 72;
@@ -375,6 +414,10 @@ class MeetSwipeRail extends StatelessWidget {
   final String chatLabel;
   final String likeLabel;
   final String passLabel;
+
+  /// Rewind (Gold): brings back the last pass. Shown only when given.
+  final VoidCallback? onRewind;
+  final String? rewindLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -436,6 +479,18 @@ class MeetSwipeRail extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          if (onRewind != null) ...<Widget>[
+            disc(
+              key: 'meet.rewind',
+              size: 40,
+              icon: Icons.replay_rounded,
+              label: rewindLabel ?? '',
+              onTap: onRewind,
+              solid: false,
+              iconColor: m.cowrieGold,
+            ),
+            const SizedBox(height: SSpacing.md),
+          ],
           disc(
             key: 'meet.superInterest',
             size: 46,

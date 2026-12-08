@@ -137,9 +137,30 @@ Built as migration `20261201120000_rwanda_country_pack`; the pack is `docs/resea
 | OD-59 | Rwandan ID types and the police-clearance document | `["national_id", "passport"]` [A]. The national ID is 16 digits and its check digits are secret, so only its shape can be checked; the Single Digital ID replaces it from Oct 2026 – Jun 2027 (format unpublished). Police clearance: the NPPA Criminal Record Certificate or the RIB clearance, both via IremboGov [V]. The app's ID-type pickers are still Nigeria's lists, a frontend item filed in HANDOFF | Proposed | Owner + counsel | Rwandan provider verification | RW.yaml `kyc` |
 | OD-60 | The automatic threshold hold that stands in for moderators (ADR-0031) | **3 reporters in good standing within 30 days** (each eligible for 7 days, accounts that shared a handset counted once) hold the person, silently; the hold is **sticky** until a person resolves every report behind it, and follows the handset to a new account. All numbers `[A]`, chosen by Claude Code, in `meet.reports.auto_hold`. Please confirm the three numbers and that a hold should stay until somebody reviews it rather than lapse after a time | Proposed | Owner | Before Meet goes general | ADR-0031 Decision and Consequences |
 
+## Raised by Meet VIP through RevenueCat (OD-61 … OD-63, 2026-12-06)
+
+The owner chose Google Play Billing, Apple IAP and RevenueCat for the Meet VIP subscription on
+2026-12-05 ([ADR-0035](adr/0035-meet-vip-revenuecat.md)). Built as migration
+`20261206120000_meet_vip_revenuecat` and the `revenuecat-webhook` and `meet-subscription` functions.
+
+| ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-61 | RevenueCat as a processor in the privacy notice and the DPIA | RevenueCat receives an opaque customer id we mint and the store's purchase metadata; never a name, phone or Supabase id. The privacy notice's processor list and the DPIA need one line each `[A]` on wording | Open | Owner + counsel | Before `meet.vip` leaves testers | ADR-0035 §Consequences |
+| OD-62 | The VIP price, plans and perks | Plans and prices are set in Play Console and App Store Connect, not by us; the app shows the store's own price. **Built perks: 200 likes and 100 winks a day** (the `vip` figures in `meet.limits.*` since M1). The rest of design §5's VIP perks are not built and not advertised. Sandbox purchases count while `meet.vip.accept_sandbox` is true | Proposed | Owner | Before `meet.vip` is switched on | ADR-0035 D4, D6; OD-45 |
+| OD-63 | Rwanda's withdrawal minimum and approval thresholds | **RWF 1,000 minimum; one approver from RWF 500,000, two from RWF 2,000,000** `[A]`, the Nigerian figures converted and rounded (migration `20261206130000`, PR #158). Before it, the global value meant RWF 100,000 | Proposed | Owner | Before live Rwandan payouts | Phone end-to-end test 2026-12-06 |
+
+## Raised by Meet subscription tiers (OD-64 … OD-65, 2026-12-06)
+
+Premium, Gold and VIP ([ADR-0036](adr/0036-meet-subscription-tiers.md), migration `20261206150000_meet_tiers`).
+
+| ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-64 | Four tier perks that conflict with Meet safety decisions | **Answered 2026-12-06: "use safer version".** Visitors with browse-privately and no blocked viewers; Active today, not Online; city counts, not pins; read control free, seeing receipts VIP | Answered | Owner | — | ADR-0037, migration `20261206160000` |
+| OD-65 | Tier figures not in the brief | **Answered 2026-12-06: "use your recommendation".** Premium 200 likes / 100 winks / 50 chats a day; Gold 300 / 150 / 100 (the ceiling); members 50 / 10 / 20. Event tickets without a fee for Gold stay **unset** until paid events exist | Answered | Owner | — | ADR-0036, ADR-0037 |
+
 ## Raised by the service charge and payment methods (OD-66 … OD-67, 2026-12-08)
 
-OD-61 … OD-65 are taken by the Meet Explore work on its own branch.
+OD-61 … OD-65 are Meet's, above.
 
 | ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|

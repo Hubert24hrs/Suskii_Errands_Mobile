@@ -9,9 +9,12 @@ import '../media_object_names.dart';
 import 'fixtures.dart';
 import 'fixtures_meet.dart';
 import 'mock_behavior.dart';
+import 'mock_subscription_store.dart';
 import 'server_sim.dart';
 
 part 'mock_meet_repositories.dart';
+part 'mock_meet_explore.dart';
+part 'mock_meet_subscription.dart';
 
 /// Mock record ids. The millisecond clock alone is not unique: two records
 /// minted in the same millisecond collide, and because these ids key the

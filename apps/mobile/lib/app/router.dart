@@ -25,19 +25,25 @@ import '../features/customer/support_ticket_page.dart';
 import '../features/customer/tracking_page.dart';
 import '../features/customer/voice_concierge_page.dart';
 import '../features/customer/wallet_page.dart';
+import '../features/meet/account/account_page.dart';
+import '../features/meet/activity/activity_page.dart';
 import '../features/meet/chat/meet_chat_page.dart';
 import '../features/meet/chats/chats_page.dart';
 import '../features/meet/common/meet_common.dart';
 import '../features/meet/create_meet_page.dart';
 import '../features/meet/discover/discover_page.dart';
 import '../features/meet/discover/filters_page.dart';
+import '../features/meet/events/events_page.dart';
+import '../features/meet/explore/card_stack_page.dart';
+import '../features/meet/explore/explore_page.dart';
 import '../features/meet/games/game_round_page.dart';
 import '../features/meet/gate/meet_gate_page.dart';
-import '../features/meet/likes/likes_page.dart';
 import '../features/meet/match/match_page.dart';
+import '../features/meet/me/basics_page.dart';
 import '../features/meet/me/blocked_page.dart';
 import '../features/meet/me/edit_profile_page.dart';
 import '../features/meet/me/me_page.dart';
+import '../features/meet/me/member_prefs_page.dart';
 import '../features/meet/me/notifications_page.dart';
 import '../features/meet/me/photos_page.dart';
 import '../features/meet/me/privacy_page.dart';
@@ -46,11 +52,13 @@ import '../features/meet/meet_detail_page.dart';
 import '../features/meet/nearby/nearby_page.dart';
 import '../features/meet/onboarding/meet_onboarding_page.dart';
 import '../features/meet/profile/meet_profile_page.dart';
+import '../features/meet/requests/requests_page.dart';
 import '../features/meet/safety/safety_centre_page.dart';
 import '../features/meet/shell/meet_entry_page.dart';
 import '../features/meet/shell/meet_shell.dart';
 import '../features/meet/statuses/status_composer_page.dart';
 import '../features/meet/statuses/status_viewer_page.dart';
+import '../features/meet/vip/meet_vip_page.dart';
 import '../features/onboarding/address_setup_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/onboarding/role_selection_page.dart';
@@ -138,10 +146,15 @@ abstract final class AppRoutes {
   static const String meetDetail = '/meet/events/:id';
   static String meetDetailPath(String id) => '/meet/events/$id';
 
+  /// Events (Meet redesign): what is on in the city, then the map.
+  static const String meetEvents = '/meet/events';
+  static const String meetEventsMap = '/meet/events/map';
+
   // Meet v5 shell tabs.
   static const String meetDiscover = '/meet/discover';
   static const String meetChats = '/meet/chats';
   static const String meetNearby = '/meet/nearby';
+  static const String meetExplore = '/meet/explore';
   static const String meetLikes = '/meet/likes';
   static const String meetMe = '/meet/me';
 
@@ -162,6 +175,15 @@ abstract final class AppRoutes {
   static const String meetMeNotifications = '/meet/me/notifications';
   static const String meetMeBlocked = '/meet/me/blocked';
   static const String meetMeVerify = '/meet/me/verify';
+  static const String meetMeVip = '/meet/me/vip';
+  static const String meetMeSettings = '/meet/me/settings';
+  static const String meetMeBasics = '/meet/me/basics';
+  static const String meetMePrefs = '/meet/me/prefs';
+  static const String meetRequests = '/meet/requests';
+  static const String meetStack = '/meet/stack/:tab';
+  static String meetStackPath(ExploreTab tab) => '/meet/stack/${tab.wire}';
+  static String meetPaywallPath(MeetTier tier) =>
+      '/meet/me/vip?tab=${tier.wire}';
 
   static String meetProfilePath(String id) => '/meet/profile/$id';
   static String meetMatchPath(String id) => '/meet/matches/$id';
@@ -525,6 +547,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const CreateMeetPage(),
       ),
       GoRoute(
+        path: AppRoutes.meetEvents,
+        builder: (context, state) => const MeetFrame(child: MeetEventsPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetEventsMap,
+        builder: (context, state) =>
+            const MeetFrame(child: MeetEventsMapPage()),
+      ),
+      GoRoute(
         path: AppRoutes.meetDetail,
         builder: (context, state) =>
             MeetDetailPage(meetupId: state.pathParameters['id']!),
@@ -625,6 +656,51 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) =>
             const MeetFrame(secure: true, child: MeetVerifyPage()),
       ),
+      GoRoute(
+        path: AppRoutes.meetMeVip,
+        builder: (context, state) => MeetFrame(
+          child: MeetVipPage(
+            initialTier:
+                MeetTier.fromWire(state.uri.queryParameters['tab']) ??
+                MeetTier.gold,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMeSettings,
+        builder: (context, state) => const MeetFrame(child: MeetMePage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMeBasics,
+        builder: (context, state) => const MeetFrame(child: MeetBasicsPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetMePrefs,
+        builder: (context, state) =>
+            const MeetFrame(child: MeetMemberPrefsPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetRequests,
+        builder: (context, state) => const MeetFrame(child: MeetRequestsPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.meetStack,
+        builder: (context, state) => MeetFrame(
+          secure: true,
+          child: MeetCardStackPage(
+            tab:
+                ExploreTab.values
+                    .where((t) => t.wire == state.pathParameters['tab'])
+                    .firstOrNull ??
+                ExploreTab.nearby,
+          ),
+        ),
+      ),
+      // The People-by-band page Explore replaced; still reachable.
+      GoRoute(
+        path: AppRoutes.meetNearby,
+        builder: (context, state) => const MeetFrame(child: MeetNearbyPage()),
+      ),
       // M5 routes — declared before the shells like the M3/M4 routes.
       GoRoute(
         path: AppRoutes.customerWallet,
@@ -695,7 +771,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
         ),
       ),
-      // Suskii Meet v5: Discover, Chats, Nearby, Likes, Me.
+      // Suskii Meet v5: Home, Chats, Explore, Activity, Account.
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             MeetShell(navigationShell: navigationShell),
@@ -720,8 +796,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: <RouteBase>[
               GoRoute(
-                path: AppRoutes.meetNearby,
-                builder: (context, state) => const MeetNearbyPage(),
+                path: AppRoutes.meetExplore,
+                builder: (context, state) =>
+                    const SecureScreen(child: MeetExplorePage()),
               ),
             ],
           ),
@@ -729,7 +806,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: AppRoutes.meetLikes,
-                builder: (context, state) => const MeetLikesPage(),
+                builder: (context, state) => const MeetActivityPage(),
               ),
             ],
           ),
@@ -737,7 +814,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: AppRoutes.meetMe,
-                builder: (context, state) => const MeetMePage(),
+                builder: (context, state) => const MeetAccountPage(),
               ),
             ],
           ),
@@ -896,6 +973,7 @@ String? meetRedirect(
     _ when loc.startsWith('/meet/games') => MeetFeature.games,
     _ when loc.startsWith('/meet/chats/') => MeetFeature.chat,
     AppRoutes.meetMeVerify => MeetFeature.photoVerification,
+    AppRoutes.meetMeVip => MeetFeature.vip,
     _ => null,
   };
   if (needs != null && !access.has(needs)) return AppRoutes.meetDiscover;

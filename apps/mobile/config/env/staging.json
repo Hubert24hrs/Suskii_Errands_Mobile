@@ -11,5 +11,7 @@
   "SUPPORT_EMAIL": "support@staging.suskii-errands.example",
   "GOOGLE_WEB_CLIENT_ID": "",
   "GOOGLE_IOS_CLIENT_ID": "",
-  "GOOGLE_REVERSED_CLIENT_ID": ""
+  "GOOGLE_REVERSED_CLIENT_ID": "",
+  "REVENUECAT_ANDROID_KEY": "",
+  "REVENUECAT_IOS_KEY": ""
 }

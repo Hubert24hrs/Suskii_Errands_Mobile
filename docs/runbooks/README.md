@@ -65,6 +65,7 @@ not exist yet and mark those steps inline: **RB-05** (`[VENDOR]`, no identity ve
 | [RB-17](RB-17-meet-moderation-child-safety.md) | Meet moderation and child safety | Meet v5 M1 | The review queues and SLAs, the photo checklist, a child-safety report, suspected CSAM, two-person bans, appeals, the filter's monthly false-positive review, the tester rollout (ADR-0026). **Draft 2026-11-26**, written before M1 exists; the CSAM reporting route waits on counsel (OD-42) |
 | RB-18 | Play Billing, RTDN, clawback and monthly reconciliation | Meet v5 M2 | Not written; lands in M2-PR1 with ADR-0028's acceptance |
 | RB-19 | Meet call billing and disconnect | Meet v5 M3 | Not written; lands in M3-PR1 with spike S-16 and ADR-0029 |
+| [RB-20](RB-20-meet-vip-subscriptions.md) | Meet VIP: a purchase did not unlock VIP, or VIP did not end (RevenueCat) | ADR-0035 | Written 2026-12-06; not rehearsed |
 
 ## Template
 

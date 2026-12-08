@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import 'meet_providers.dart';
 import 'providers.dart';
 import 'push_notifications.dart';
 import 'router.dart';
@@ -26,22 +27,24 @@ class SuskiiApp extends ConsumerWidget {
     });
 
     return PushNotificationsScope(
-      child: MaterialApp.router(
-        onGenerateTitle: (context) => AppLocalizations.of(context).appName,
-        theme: SAppTheme.light(doodle: true),
-        darkTheme: SAppTheme.dark(doodle: true),
-        themeMode: themeMode,
-        // Each page carries the wallpaper in its transition; this is the one
-        // behind pages that open without a transition of their own.
-        builder: (context, child) => SHolidayScope(
-          hat: hat,
-          child: SDoodleBackground(child: child ?? const SizedBox.shrink()),
+      child: MeetBillingScope(
+        child: MaterialApp.router(
+          onGenerateTitle: (context) => AppLocalizations.of(context).appName,
+          theme: SAppTheme.light(doodle: true),
+          darkTheme: SAppTheme.dark(doodle: true),
+          themeMode: themeMode,
+          // Each page carries the wallpaper in its transition; this is the one
+          // behind pages that open without a transition of their own.
+          builder: (context, child) => SHolidayScope(
+            hat: hat,
+            child: SDoodleBackground(child: child ?? const SizedBox.shrink()),
+          ),
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+          debugShowCheckedModeBanner: false,
         ),
-        locale: locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        routerConfig: router,
-        debugShowCheckedModeBanner: false,
       ),
     );
   }

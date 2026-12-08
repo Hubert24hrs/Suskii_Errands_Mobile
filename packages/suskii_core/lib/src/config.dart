@@ -20,6 +20,8 @@ class AppConfig {
     required this.firebaseAppId,
     required this.firebaseMessagingSenderId,
     required this.firebaseProjectId,
+    required this.revenueCatAndroidKey,
+    required this.revenueCatIosKey,
   });
 
   final AppFlavor flavor;
@@ -72,6 +74,13 @@ class AppConfig {
       firebaseMessagingSenderId.isNotEmpty &&
       firebaseProjectId.isNotEmpty;
 
+  /// RevenueCat public SDK keys (`goog_…`, `appl_…`), one per store, for the
+  /// Suskii Meet VIP subscription. Public client keys, never the `sk_` secret
+  /// key. Empty: subscriptions are not offered on that platform and nothing
+  /// calls RevenueCat.
+  final String revenueCatAndroidKey;
+  final String revenueCatIosKey;
+
   bool get isProd => flavor == AppFlavor.prod;
 
   /// True when no backend is configured and every repository is the mock:
@@ -102,6 +111,10 @@ class AppConfig {
         'FIREBASE_MESSAGING_SENDER_ID',
       ),
       firebaseProjectId: const String.fromEnvironment('FIREBASE_PROJECT_ID'),
+      revenueCatAndroidKey: const String.fromEnvironment(
+        'REVENUECAT_ANDROID_KEY',
+      ),
+      revenueCatIosKey: const String.fromEnvironment('REVENUECAT_IOS_KEY'),
     );
   }
 }

@@ -5,7 +5,9 @@ openapi: 3.1.0
 #
 # The headline for a client developer: apps call `device-integrity` and, since ADR-0034,
 # `payments-client` (the checkout link, the check on return from checkout, and the payout
-# institutions list); the admin console calls `kyc-document-url`. `payments-webhook` is called by
+# institutions list) and, since ADR-0035, `meet-subscription` (the Meet VIP check after a
+# purchase); the admin console calls `kyc-document-url`. `revenuecat-webhook` is called by
+# RevenueCat with a fixed Authorization value. `payments-webhook` is called by
 # the gateway with its own signature, the workers are invoked on a schedule with a named secret,
 # and `health` answers monitoring. Functions added after v1.0.0 that are not listed in `paths`
 # below are documented in their own folders. An app that
@@ -403,6 +405,71 @@ paths:
       responses:
         '200': { description: Accepted for delivery. }
         '401': { $ref: '#/components/responses/Error' }
+
+  /meet-subscription:
+    post:
+      tags: [app]
+      operationId: meetSubscription
+      security:
+        - supabaseJwt: []
+      summary: Meet VIP — ask RevenueCat what the caller has now (ADR-0035).
+      description: >
+        One action, `sync`. Call after a Google Play or App Store purchase or restore made through
+        the RevenueCat SDK, which the app must log in with `meet_billing_customer_ref()` as the app
+        user id. The server asks RevenueCat's API for the caller's subscriptions and stores the
+        answer; the store receipt never comes here and nothing in the body can name a customer or
+        grant anything. Within 10 s of the last check the stored state is returned without asking
+        RevenueCat again. `503 ERR_SUBSCRIPTIONS_UNAVAILABLE` when RevenueCat is not configured or
+        did not answer; the webhook applies the purchase when it arrives.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [sync] }
+      responses:
+        '200':
+          description: The same row `my_meet_subscription()` returns.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [is_vip]
+                properties:
+                  is_vip: { type: boolean }
+                  status: { type: [string, 'null'] }
+                  store: { type: [string, 'null'] }
+                  product_id: { type: [string, 'null'] }
+                  environment: { type: [string, 'null'], enum: [production, sandbox, null] }
+                  current_period_ends_at: { type: [string, 'null'], format: date-time }
+                  will_renew: { type: [boolean, 'null'] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+
+  /revenuecat-webhook:
+    post:
+      tags: [platform]
+      operationId: revenuecatWebhook
+      security: []
+      summary: RevenueCat subscription events for Meet VIP (ADR-0035). Not for apps.
+      description: >
+        Authenticated by the fixed Authorization value set in RevenueCat's webhook settings
+        (REVENUECAT_WEBHOOK_AUTH), compared in constant time; unset refuses everything with 503.
+        Stored raw (subscriber attributes dropped) and de-duplicated on `event.id`. The event is a
+        doorbell: the handler re-reads the customer's subscriptions from RevenueCat's API and
+        stores that, so a replayed or out-of-order event cannot change the outcome. 500 asks
+        RevenueCat to retry (API unreachable); TEST events and app user ids we never minted are
+        acknowledged and change nothing.
+      responses:
+        '200': { description: Processed, duplicate or ignored. }
+        '400': { description: Not a RevenueCat event. }
+        '401': { description: Wrong Authorization value. }
+        '500': { description: Retry. }
+        '503': { description: Not configured on this environment. }
 
   /payments-client:
     post:

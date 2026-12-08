@@ -14,7 +14,8 @@ import '../shell/meet_shell.dart';
 
 /// Me (design §6.3 item 12): your card as others see it, how complete it
 /// is, verification, and every setting, ending with the way back to Suskii
-/// Errands. Nothing here costs anything in M1.
+/// Errands. With `meet.vip` on, the way to Suskii Meet VIP, marked "VIP"
+/// for a subscriber.
 class MeetMePage extends ConsumerWidget {
   const MeetMePage({super.key});
 
@@ -67,7 +68,7 @@ class MeetMePage extends ConsumerWidget {
     final guidelines = access?.guidelines?.url;
     return Scaffold(
       backgroundColor: context.meetPageColor,
-      appBar: AppBar(title: Text(l10n.meetTabMe)),
+      appBar: AppBar(title: Text(l10n.meetSettingsTitle)),
       body: MeetAsync<MeetMyProfile>(
         value: me,
         onRetry: () => ref.invalidate(meetMyProfileProvider),
@@ -136,6 +137,12 @@ class MeetMePage extends ConsumerWidget {
                 icon: Icons.edit_outlined,
                 label: l10n.meetEditProfile,
                 onTap: () => context.push(AppRoutes.meetMeEdit),
+              ),
+              _Row(
+                keyName: 'basics',
+                icon: Icons.badge_outlined,
+                label: l10n.meetBasicsTitle,
+                onTap: () => context.push(AppRoutes.meetMeBasics),
               ),
               _Row(
                 keyName: 'photos',

@@ -174,6 +174,17 @@
       "client_action": "App bug."
     },
     {
+      "code": "ERR_SUBSCRIPTIONS_UNAVAILABLE",
+      "status": "implemented",
+      "category": "features",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": 503,
+      "retryable": true,
+      "description": "The meet-subscription Edge Function could not ask RevenueCat what the caller has: RevenueCat is not configured on this environment (REVENUECAT_V2_SECRET_KEY, REVENUECAT_PROJECT_ID) or did not answer (ADR-0035). The store purchase itself is unaffected, and the RevenueCat webhook applies it when it arrives.",
+      "client_action": "Keep the purchase as made; show VIP once my_meet_subscription says so, and offer to check again later."
+    },
+    {
       "code": "ERR_RATE_LIMITED",
       "status": "implemented",
       "category": "request",
@@ -1844,6 +1855,50 @@
       "retryable": false,
       "description": "A guarded Meet flag was switched on beyond what the readiness checklist allows (design D23): meet.v5 for anybody but testers before every m1 item is done, or meet.purchases / meet.vip before the m2_testers (testers-only) or m2 items are. Raised by the trigger on feature_flags, so it catches a review_config_change apply too, which leaves the proposal pending. The detail lists the missing items. Only a widening is checked: switching a flag off is never refused, and nor is a change to a flag already on that admits nobody new (a lower rollout_pct, back to testers-only, a client_visible edit).",
       "client_action": "Console: show the missing items from the detail and the /meet/readiness checklist; keep the proposal for when they are done."
+    },
+    {
+      "code": "ERR_MEET_PERK_REQUIRED",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "The caller's tiers do not carry the perk this action needs (ADR-0036; perks are asked through `meet.tiers`). The exception DETAIL names the perk, e.g. `rewind`, `see_likes`, `weekly_boost`, `profile_visitors`, `extra_tabs`, `full_map`, `direct_requests`, `chat_themes`.",
+      "client_action": "Open the paywall on the tier that carries the perk."
+    },
+    {
+      "code": "ERR_MEET_NOTHING_TO_REWIND",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "meet_rewind found no pass by the caller within `meet.rewind.window_hours` that can be undone.",
+      "client_action": "Disable the rewind button until the next pass."
+    },
+    {
+      "code": "ERR_MEET_BOOST_UNAVAILABLE",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "meet_boost: a boost is running, or the weekly free boost was used within `meet.boost.weekly_free_days`.",
+      "client_action": "Show meet_boost_status (active_until, next_free_at)."
+    },
+    {
+      "code": "ERR_MEET_REACH_NOT_FOUND",
+      "status": "implemented",
+      "category": "meet",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "meet_respond_reach_request: no pending, unexpired request with that id addressed to the caller from somebody they may still see. Indistinguishable on purpose.",
+      "client_action": "Refresh the requests inbox."
     }
   ]
 }

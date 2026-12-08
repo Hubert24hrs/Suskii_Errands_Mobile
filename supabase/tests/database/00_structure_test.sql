@@ -136,6 +136,7 @@ SELECT is(
        -- Meet v5 M1 (20261126120100; matrix §11): every client and admin RPC of design §4.2 and
        -- §4.3. The skeleton built the last four and M1-PR3 (20261126120200) the first sixteen;
        -- the rest are stubs until their own PR lands.
+       'public.meet_billing_customer_ref', 'public.my_meet_subscription',
        'public.meet_get_state', 'public.meet_check_in', 'public.meet_accept_guidelines',
        'public.meet_save_profile', 'public.meet_set_area', 'public.meet_set_discovery_prefs',
        'public.meet_get_my_profile', 'public.meet_submit_photo', 'public.meet_remove_photo',
@@ -152,6 +153,14 @@ SELECT is(
        'public.meet_answer_daily_question', 'public.meet_report', 'public.meet_block',
        'public.meet_unblock', 'public.meet_blocked_profiles', 'public.meet_verification_pose',
        'public.meet_submit_verification',
+       -- Tier perks (20261206160000, ADR-0037); each checks the caller's perk inside.
+       'public.meet_member_prefs', 'public.meet_set_member_prefs', 'public.meet_rewind',
+       'public.meet_likes_received', 'public.meet_boost', 'public.meet_boost_status',
+       'public.meet_profile_visitors', 'public.meet_discover_tab', 'public.meet_area_map',
+       'public.meet_send_reach_request', 'public.meet_reach_requests',
+       'public.meet_respond_reach_request', 'public.my_meet_entitlements',
+       -- Explore (20261206170000, ADR-0038).
+       'public.meet_set_basics', 'public.meet_set_mood', 'public.meet_explore', 'public.meet_featured', 'public.meet_activity_counts',
        'public.admin_meet_moderation_queue', 'public.admin_meet_decide_case',
        'public.admin_meet_decide_photo', 'public.admin_meet_report_queue',
        'public.admin_meet_report_detail', 'public.admin_meet_resolve_report',
