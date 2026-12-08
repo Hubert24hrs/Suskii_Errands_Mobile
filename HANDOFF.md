@@ -90,8 +90,11 @@ PC = provider Chidi Okafor through `pcserver.mjs`):
   `20261208120200` header warns about. Back on the first checkout page closes it and loses the typed card.
   Android offers to save the test card to Google (system autofill).
 
-**Open**: Ask Suskii on the phone (flag off; v3 needs the `concierge` function and `20261208120800` on
-staging, each staging deploy needs the owner's yes); the v3 evals; Flutterwave's dashboard
+**Owner's yes, 2026-12-09 00:2x WAT**: `20261208120800` applied to staging and the v3 `concierge`
+function deployed there. The `concierge.text` flag was **not** switched on (the permission check refused
+a direct flag write); the owner turns it on.
+
+**Open**: Ask Suskii on the phone, once `concierge.text` is on in staging; the v3 evals; Flutterwave's dashboard
 `payment_options` setting and its 15-minute page vs our 30-minute window (VERIFY-IN-RESEARCH);
 `/pay/return` 404 on the website until the marketing deploy.
 
