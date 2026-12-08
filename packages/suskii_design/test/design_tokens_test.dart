@@ -151,6 +151,19 @@ void main() {
       );
     });
 
+    test('doodle wallpaper', () {
+      final doodle = color['doodle'] as Map<String, dynamic>;
+      for (final (String theme, Color paper, Color ink)
+          in <(String, Color, Color)>[
+            ('light', SColors.doodleBackgroundLight, SColors.doodleInkLight),
+            ('dark', SColors.doodleBackgroundDark, SColors.doodleInkDark),
+          ]) {
+        final j = doodle[theme] as Map<String, dynamic>;
+        same('doodle.$theme.background', j['background'] as String, paper);
+        same('doodle.$theme.ink', j['ink'] as String, ink);
+      }
+    });
+
     test('spacing and radius', () {
       final spacing = json['spacing'] as Map<String, dynamic>;
       final radius = json['radius'] as Map<String, dynamic>;

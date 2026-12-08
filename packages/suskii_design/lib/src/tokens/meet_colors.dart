@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'colors.dart';
+
 /// Suskii Meet colour tokens (design §6.4), mirrored by hand into
 /// `packages/design-tokens/tokens.json` under `color.meet`.
 ///
@@ -175,4 +177,11 @@ extension MeetColorsContext on BuildContext {
   MeetColors get meetColors => Theme.of(this).brightness == Brightness.dark
       ? MeetColors.dark
       : MeetColors.light;
+
+  /// A Meet page's own background: see-through over the doodle wallpaper,
+  /// [MeetColors.background] everywhere else.
+  Color get meetPageColor =>
+      Theme.of(this).extension<SuskiiColors>()?.doodleInk != null
+      ? Colors.transparent
+      : meetColors.background;
 }

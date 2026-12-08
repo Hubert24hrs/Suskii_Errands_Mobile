@@ -27,7 +27,7 @@ class MeetChatsPage extends ConsumerWidget {
         if (m.counting) m,
     ];
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(title: Text(l10n.meetTabChats)),
       body: RefreshIndicator(
         onRefresh: () async {

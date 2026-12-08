@@ -1,5 +1,10 @@
 """Launcher icons and launch images for Android and iOS, from the design tokens.
 
+SUPERSEDED: the shipped icons are now the Suskii logo (packages/suskii_design/assets/brand/
+suskii_logo.png), not this gradient-and-bolt mark, and running this would overwrite them.
+The seasonal Santa hat on those icons is holiday_icons.py (`hat` / `restore`). Kept for
+the launch-image half and as the record of how the interim mark was drawn.
+
 The mark is interim: the brand gradient from packages/design-tokens/tokens.json with the bolt
 the app shows beside its name. When the client delivers final artwork (RB-15, client action),
 replace `draw_mark` or feed the delivered 1024 px master through `from_master` and re-run:

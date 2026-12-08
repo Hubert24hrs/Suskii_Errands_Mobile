@@ -41,7 +41,7 @@ class MeetGatePage extends ConsumerWidget {
       body = _CheckIn(guidelines: state.guidelines);
     }
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         leading: IconButton(

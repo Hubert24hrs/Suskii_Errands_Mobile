@@ -296,7 +296,6 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final m = context.meetColors;
     final access = ref.watch(meetAccessProvider).value;
     final conversations = ref.watch(meetConversationsProvider);
     ref.watch(meetMatchesProvider);
@@ -319,7 +318,7 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
     final activity = MeetLabels.activity(l10n, c?.profile.active);
 
     return Scaffold(
-      backgroundColor: m.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(
         titleSpacing: 0,
         title: c == null

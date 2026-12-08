@@ -578,12 +578,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.meetStatusNew,
         builder: (context, state) =>
-            const MeetFrame(child: MeetStatusComposerPage()),
+            const MeetFrame(immersive: true, child: MeetStatusComposerPage()),
       ),
       GoRoute(
         path: AppRoutes.meetStatusView,
         builder: (context, state) => MeetFrame(
           secure: true,
+          immersive: true,
           child: MeetStatusViewerPage(
             profileId: state.pathParameters['profileId']!,
           ),

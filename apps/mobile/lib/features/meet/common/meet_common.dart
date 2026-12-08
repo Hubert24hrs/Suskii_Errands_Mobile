@@ -19,20 +19,40 @@ import '../../../app/providers.dart';
 import '../../../app/router.dart';
 import '../../../app/secure_screen.dart';
 
-/// Every Meet screen sits in this frame: always dark (design §6.2), with the
-/// photo loader for `SNetworkPhoto`, and FLAG_SECURE where a screen shows
-/// other people's photos or messages (§8.5).
+/// Every Meet screen sits in this frame: Meet's theme, the photo loader for
+/// `SNetworkPhoto`, and FLAG_SECURE where a screen shows other people's
+/// photos or messages (§8.5).
+///
+/// Over the doodle wallpaper (owner, 2026-12-08) Meet is light or dark with
+/// the rest of the app, on the same wallpaper. Without it, Meet is always
+/// dark (design §6.2).
 class MeetFrame extends ConsumerWidget {
-  const MeetFrame({required this.child, this.secure = false, super.key});
+  const MeetFrame({
+    required this.child,
+    this.secure = false,
+    this.immersive = false,
+    super.key,
+  });
 
   final Widget child;
   final bool secure;
 
+  /// A full-screen photo or colour (a status being viewed or written): dark
+  /// whatever the app is, with no wallpaper behind it.
+  final bool immersive;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(meetPollProvider);
+    final ambient = Theme.of(context);
+    final doodle =
+        !immersive && ambient.extension<SuskiiColors>()?.doodleInk != null;
     final framed = Theme(
-      data: SAppTheme.dark(),
+      data: !doodle
+          ? SAppTheme.dark()
+          : ambient.brightness == Brightness.dark
+          ? SAppTheme.dark(doodle: true)
+          : SAppTheme.light(doodle: true),
       child: MeetPhotoScope(
         loader: ref.watch(meetPhotoLoaderProvider),
         session: ref.watch(sessionUserIdProvider) ?? '',

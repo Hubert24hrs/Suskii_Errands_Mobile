@@ -66,7 +66,7 @@ class MeetMePage extends ConsumerWidget {
     final verifyOn = access?.has(MeetFeature.photoVerification) ?? false;
     final guidelines = access?.guidelines?.url;
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(title: Text(l10n.meetTabMe)),
       body: MeetAsync<MeetMyProfile>(
         value: me,

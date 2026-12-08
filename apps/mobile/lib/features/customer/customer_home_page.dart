@@ -89,36 +89,72 @@ class CustomerHomePage extends ConsumerWidget {
                 const SizedBox(height: SSpacing.xl),
                 const ProviderVerifyReminder(),
                 SGlass(
-                  padding: const EdgeInsets.all(SSpacing.xl),
+                  // The two lens buttons reach further across the card than
+                  // the Meet banner between them (owner's sketch,
+                  // 2026-12-08); the banner keeps its old inset.
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SSpacing.sm,
+                    vertical: SSpacing.xl,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      SButton(
-                        label: l10n.homeAskConcierge,
+                      SLensButton(
+                        key: const ValueKey<String>('home.askSuskii'),
+                        label: l10n.homeSuskiiAi,
+                        semanticsHint: l10n.homeSuskiiAiHint,
                         icon: Icons.auto_awesome_rounded,
                         onPressed: () =>
                             context.push(AppRoutes.customerConcierge),
+                        // The owner's four lines, each dissolving into dust
+                        // that gathers into the next.
+                        child: SParticleText(
+                          texts: <String>[
+                            l10n.homeSuskiiAi,
+                            l10n.homeAskSuskiiErrands,
+                            l10n.homeAskSuskiiMeet,
+                            l10n.homeAskSuskiiToday,
+                          ],
+                          stillText: l10n.homeAskSuskiiErrands,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          page: context
+                              .sColors
+                              .gradient[context.sColors.gradient.length ~/ 2],
+                          animate: ref.watch(decorativeMotionProvider),
+                        ),
                       ),
-                      const SizedBox(height: SSpacing.sm),
-                      SButton(
-                        key: const ValueKey<String>('home.suskiiMeet'),
-                        label: l10n.homeSuskiiMeet,
-                        leading: const SMeetMark(size: 22),
-                        variant: SButtonVariant.secondary,
-                        // Meet v5 is its own shell, entered with go; with
-                        // Meet off (or not known yet) /meet is today's
-                        // meet-ups page, pushed as in 1.4.0.
-                        onPressed: () =>
-                            (ref.read(meetAccessProvider).value?.v5 ?? false)
-                            ? context.go(AppRoutes.meet)
-                            : context.push(AppRoutes.meet),
+                      const SizedBox(height: SSpacing.md),
+                      // The owner's banner (2026-12-08): stickers pour in
+                      // round the name, and a finger pushes through them.
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: SSpacing.xl - SSpacing.sm,
+                        ),
+                        child: SMeetBanner(
+                          key: const ValueKey<String>('home.suskiiMeet'),
+                          title: l10n.homeSuskiiMeet,
+                          tagline: l10n.homeSuskiiMeetTagline,
+                          hint: l10n.homeSuskiiMeetHint,
+                          animate: ref.watch(decorativeMotionProvider),
+                          // Meet v5 is its own shell, entered with go; with
+                          // Meet off (or not known yet) /meet is today's
+                          // meet-ups page, pushed as in 1.4.0.
+                          onTap: () =>
+                              (ref.read(meetAccessProvider).value?.v5 ?? false)
+                              ? context.go(AppRoutes.meet)
+                              : context.push(AppRoutes.meet),
+                        ),
                       ),
-                      const SizedBox(height: SSpacing.sm),
-                      SButton(
+                      const SizedBox(height: SSpacing.md),
+                      SLensButton(
                         key: const ValueKey<String>('home.newRequest'),
                         label: l10n.createTitle,
                         icon: Icons.add_rounded,
                         variant: SButtonVariant.secondary,
+                        height: 60,
                         onPressed: () =>
                             context.push(AppRoutes.customerRequestsNew),
                       ),
@@ -129,7 +165,12 @@ class CustomerHomePage extends ConsumerWidget {
                 // One dropdown of every service (owner, 2026-11-04), the same
                 // picker as the request form: choosing a service starts a
                 // request with it already selected.
-                SSectionHeader(title: l10n.servicesAllAvailable),
+                // A step heavier than the other headings, over a black field
+                // with white words (owner, 2026-12-08).
+                SSectionHeader(
+                  title: l10n.servicesAllAvailable,
+                  weight: FontWeight.w700,
+                ),
                 const SizedBox(height: SSpacing.md),
                 categories.when(
                   loading: () => const SSkeletonCard(height: 56),
@@ -143,6 +184,7 @@ class CustomerHomePage extends ConsumerWidget {
                     key: const ValueKey<String>('home.services'),
                     categories: data,
                     selectedId: null,
+                    dark: true,
                     onChanged: (String? id) {
                       if (id == null) return;
                       unawaited(
@@ -181,6 +223,7 @@ class CustomerHomePage extends ConsumerWidget {
                             index: i,
                             child: JobCard(
                               job: job,
+                              customerView: true,
                               categoryLabel: _categoryLabelFor(
                                 l10n,
                                 cats,

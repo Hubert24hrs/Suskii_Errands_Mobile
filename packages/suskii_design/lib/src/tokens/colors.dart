@@ -93,6 +93,15 @@ abstract final class SColors {
   static const Color errorContainerLight = Color(0xFFFFDDE4);
   static const Color onErrorContainerLight = Color(0xFF5C0A1E);
   static const Color infoLight = Color(0xFF1760C4);
+
+  // ------------------------------------------------------------- doodle ---
+  // The wallpaper behind every screen (owner, 2026-12-08): warm paper with
+  // thin beige line drawings, and the same at night on the navy. The ink is
+  // decoration, deliberately below any contrast a reader needs.
+  static const Color doodleBackgroundLight = Color(0xFFF3EFE8);
+  static const Color doodleInkLight = Color(0xFFE2D4BE);
+  static const Color doodleBackgroundDark = brandNavy;
+  static const Color doodleInkDark = Color(0xFF16213A);
 }
 
 /// Colors the Material [ColorScheme] has no slot for — semantic status,
@@ -112,6 +121,7 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
     required this.glow,
     required this.shimmerBase,
     required this.shimmerHighlight,
+    this.doodleInk,
   });
 
   final Color background;
@@ -134,6 +144,10 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
   final Color glow;
   final Color shimmerBase;
   final Color shimmerHighlight;
+
+  /// The doodle wallpaper's line colour, or null when the theme has none.
+  /// With it, [background] is the wallpaper's paper.
+  final Color? doodleInk;
 
   static const SuskiiColors dark = SuskiiColors(
     background: SColors.backgroundDark,
@@ -165,6 +179,18 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
     shimmerHighlight: SColors.surfaceRaisedLight,
   );
 
+  /// [light] with the doodle wallpaper.
+  static final SuskiiColors lightDoodle = light.copyWith(
+    background: SColors.doodleBackgroundLight,
+    doodleInk: SColors.doodleInkLight,
+  );
+
+  /// [dark] with the doodle wallpaper.
+  static final SuskiiColors darkDoodle = dark.copyWith(
+    background: SColors.doodleBackgroundDark,
+    doodleInk: SColors.doodleInkDark,
+  );
+
   @override
   SuskiiColors copyWith({
     Color? background,
@@ -179,6 +205,7 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
     Color? glow,
     Color? shimmerBase,
     Color? shimmerHighlight,
+    Color? doodleInk,
   }) => SuskiiColors(
     background: background ?? this.background,
     surfaceRaised: surfaceRaised ?? this.surfaceRaised,
@@ -192,6 +219,7 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
     glow: glow ?? this.glow,
     shimmerBase: shimmerBase ?? this.shimmerBase,
     shimmerHighlight: shimmerHighlight ?? this.shimmerHighlight,
+    doodleInk: doodleInk ?? this.doodleInk,
   );
 
   @override
@@ -221,6 +249,7 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
         other.shimmerHighlight,
         t,
       )!,
+      doodleInk: Color.lerp(doodleInk, other.doodleInk, t),
     );
   }
 }

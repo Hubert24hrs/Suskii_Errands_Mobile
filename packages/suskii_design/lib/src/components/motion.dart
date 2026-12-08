@@ -98,22 +98,34 @@ class SSectionHeader extends StatelessWidget {
     super.key,
     this.actionLabel,
     this.onAction,
+    this.weight,
   });
 
   final String title;
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// A heavier title than the heading style's own, for a section that should
+  /// stand out.
+  final FontWeight? weight;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final base = theme.textTheme.titleLarge;
+    final style = weight == null
+        ? base
+        : base?.copyWith(
+            fontWeight: weight,
+            // The fonts are variable: the axis, not the enum, sets the stroke.
+            fontVariations: <FontVariation>[
+              FontVariation.weight(weight!.value.toDouble()),
+            ],
+          );
     return Row(
       children: <Widget>[
         Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(title, style: theme.textTheme.titleLarge),
-          ),
+          child: Semantics(header: true, child: Text(title, style: style)),
         ),
         if (actionLabel != null && onAction != null)
           TextButton(onPressed: onAction, child: Text(actionLabel!)),

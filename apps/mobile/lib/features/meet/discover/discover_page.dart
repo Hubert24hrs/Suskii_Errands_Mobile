@@ -267,7 +267,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     // takes the colour of whoever is showing.
     final backdrop = cards.firstOrNull?.photos.firstOrNull?.thumbPath;
     return Scaffold(
-      backgroundColor: m.background,
+      backgroundColor: context.meetPageColor,
       body: Stack(
         children: <Widget>[
           if (backdrop != null)
@@ -279,9 +279,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 ),
               ),
             ),
-          Positioned.fill(
-            child: ColoredBox(color: m.background.withValues(alpha: 0.72)),
-          ),
+          if (backdrop != null)
+            Positioned.fill(
+              child: ColoredBox(color: m.background.withValues(alpha: 0.72)),
+            ),
           SafeArea(
             bottom: false,
             child: Column(
@@ -325,6 +326,9 @@ class _Chips extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final m = context.meetColors;
+    // White on glass over the dark frost; ink on white over light paper.
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     Widget chip({
       required String key,
       required IconData icon,
@@ -337,10 +341,14 @@ class _Chips extends StatelessWidget {
       selected: on,
       child: Material(
         key: ValueKey<String>(key),
-        color: on ? Colors.white : const Color(0x26FFFFFF),
+        color: dark
+            ? (on ? Colors.white : const Color(0x26FFFFFF))
+            : (on ? scheme.onSurface : scheme.surface),
         shape: StadiumBorder(
           side: BorderSide(
-            color: Colors.white.withValues(alpha: on ? 1 : 0.16),
+            color: dark
+                ? Colors.white.withValues(alpha: on ? 1 : 0.16)
+                : (on ? scheme.onSurface : scheme.outlineVariant),
           ),
         ),
         child: InkWell(
@@ -360,7 +368,9 @@ class _Chips extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 13.5,
-                      color: on ? const Color(0xFF0B1636) : Colors.white,
+                      color: dark
+                          ? (on ? const Color(0xFF0B1636) : Colors.white)
+                          : (on ? scheme.surface : scheme.onSurface),
                     ),
                   ),
                 ],
@@ -441,15 +451,21 @@ class _VerifyBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final m = context.meetColors;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: SSpacing.lg),
       child: Container(
         key: const ValueKey<String>('meet.verifyBanner'),
         padding: const EdgeInsets.all(SSpacing.md),
         decoration: BoxDecoration(
-          color: const Color(0x1FFFFFFF),
+          color: dark ? const Color(0x1FFFFFFF) : scheme.surface,
           borderRadius: SRadius.borderLg,
-          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          border: Border.all(
+            color: dark
+                ? Colors.white.withValues(alpha: 0.14)
+                : scheme.outlineVariant,
+          ),
         ),
         child: Row(
           children: <Widget>[
@@ -473,8 +489,8 @@ class _VerifyBanner extends StatelessWidget {
                 children: <Widget>[
                   Text(
                     l10n.meetVerifyBannerTitle,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: dark ? Colors.white : scheme.onSurface,
                       fontWeight: FontWeight.w800,
                       fontSize: 15,
                     ),
@@ -482,7 +498,10 @@ class _VerifyBanner extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     l10n.meetVerifyBannerBody,
-                    style: TextStyle(color: m.onPhotoMuted, fontSize: 13),
+                    style: TextStyle(
+                      color: dark ? m.onPhotoMuted : scheme.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ),
@@ -490,7 +509,7 @@ class _VerifyBanner extends StatelessWidget {
             const SizedBox(width: SSpacing.sm),
             Material(
               key: const ValueKey<String>('meet.verifyBanner.action'),
-              color: Colors.white,
+              color: dark ? Colors.white : scheme.onSurface,
               shape: const StadiumBorder(),
               child: InkWell(
                 customBorder: const StadiumBorder(),
@@ -505,8 +524,10 @@ class _VerifyBanner extends StatelessWidget {
                       widthFactor: 1,
                       child: Text(
                         l10n.meetVerifyBannerAction,
-                        style: const TextStyle(
-                          color: Color(0xFF0B1636),
+                        style: TextStyle(
+                          color: dark
+                              ? const Color(0xFF0B1636)
+                              : scheme.surface,
                           fontWeight: FontWeight.w800,
                         ),
                       ),

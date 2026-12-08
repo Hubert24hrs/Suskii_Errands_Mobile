@@ -23,7 +23,7 @@ class MeetLikesPage extends ConsumerWidget {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        backgroundColor: context.meetColors.background,
+        backgroundColor: context.meetPageColor,
         appBar: AppBar(
           title: Text(l10n.meetTabLikes),
           bottom: TabBar(

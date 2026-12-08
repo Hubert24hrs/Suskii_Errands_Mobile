@@ -15,6 +15,7 @@ class SuskiiApp extends ConsumerWidget {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeControllerProvider);
     final locale = ref.watch(localeControllerProvider);
+    final hat = ref.watch(holidayHatProvider);
 
     // Seed the active mode once the first bootstrap arrives.
     ref.listen(bootstrapProvider, (previous, next) {
@@ -27,9 +28,15 @@ class SuskiiApp extends ConsumerWidget {
     return PushNotificationsScope(
       child: MaterialApp.router(
         onGenerateTitle: (context) => AppLocalizations.of(context).appName,
-        theme: SAppTheme.light(),
-        darkTheme: SAppTheme.dark(),
+        theme: SAppTheme.light(doodle: true),
+        darkTheme: SAppTheme.dark(doodle: true),
         themeMode: themeMode,
+        // Each page carries the wallpaper in its transition; this is the one
+        // behind pages that open without a transition of their own.
+        builder: (context, child) => SHolidayScope(
+          hat: hat,
+          child: SDoodleBackground(child: child ?? const SizedBox.shrink()),
+        ),
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,

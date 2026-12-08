@@ -6,6 +6,7 @@ import '../tokens/colors.dart';
 import '../tokens/elevation.dart';
 import '../tokens/radius.dart';
 import '../tokens/spacing.dart';
+import 'holiday_hat.dart';
 
 /// A frosted-glass surface: blurred backdrop, translucent fill, hairline
 /// border. The signature container of the design system.
@@ -61,6 +62,8 @@ class SAuroraBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.sColors;
+    // Over the doodle wallpaper the wallpaper is the backdrop.
+    if (palette.doodleInk != null) return child;
     return DecoratedBox(
       decoration: BoxDecoration(color: palette.background),
       child: CustomPaint(
@@ -123,13 +126,18 @@ class SBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // The logo is taller than it is wide (677 x 768); [size] is its height.
-    final mark = Image.asset(
+    Widget mark = Image.asset(
       'assets/brand/suskii_logo.png',
       package: 'suskii_design',
       height: size,
       width: size * 677 / 768,
       fit: BoxFit.contain,
     );
+    // In season it wears a Santa hat (owner, 2026-12-08), dropped onto the
+    // first logo the app shows and already on every one after that.
+    if (SHolidayScope.hatOf(context)) {
+      mark = SSantaHatLogo(drop: !SSantaHatLogo.hasLanded, child: mark);
+    }
     return Semantics(
       excludeSemantics: true,
       child: heroTag == null ? mark : Hero(tag: heroTag!, child: mark),

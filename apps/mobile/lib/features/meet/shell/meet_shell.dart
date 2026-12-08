@@ -90,7 +90,9 @@ class _MeetNavTheme extends StatelessWidget {
       data: NavigationBarThemeData(
         height: 72,
         backgroundColor: m.surface,
-        indicatorColor: Colors.white.withValues(alpha: 0.12),
+        indicatorColor: Theme.of(context).brightness == Brightness.dark
+            ? Colors.white.withValues(alpha: 0.12)
+            : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
         indicatorShape: const RoundedRectangleBorder(
           borderRadius: SRadius.borderMd,
         ),

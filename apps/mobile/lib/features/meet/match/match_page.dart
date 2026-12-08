@@ -28,7 +28,7 @@ class MeetMatchPage extends ConsumerWidget {
         .firstOrNull
         ?.profile;
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         // Report and block within two taps of the match screen (§8.4).
