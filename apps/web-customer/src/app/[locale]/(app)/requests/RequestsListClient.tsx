@@ -13,7 +13,7 @@ import {
   categoryLabel,
   errorText,
   formatDateTime,
-  statusLabel,
+  customerStatusLabel,
   statusTone,
 } from './_shared';
 
@@ -37,7 +37,7 @@ function RequestCard({
         <span className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
           {categoryLabel(dict, categories, request.categoryId)}
         </span>
-        <StatusChip label={statusLabel(dict, request.status)} tone={statusTone(request.status)} />
+        <StatusChip label={customerStatusLabel(dict, request.status)} tone={statusTone(request.status)} />
       </div>
       <p className="mt-sm line-clamp-2 text-body-large text-ink-primary dark:text-ink-dark-primary">
         {request.description}

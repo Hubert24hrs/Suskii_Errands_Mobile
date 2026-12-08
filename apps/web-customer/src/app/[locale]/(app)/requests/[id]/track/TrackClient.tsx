@@ -12,7 +12,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { SosButton } from '@/components/SosButton';
-import { errorText, statusLabel, statusTone } from '../../_shared';
+import { errorText, customerStatusLabel, statusTone } from '../../_shared';
 
 /** States in which a job is in contact and live tracking makes sense. */
 const TRACKABLE: ReadonlySet<JobStatus> = new Set([
@@ -256,7 +256,7 @@ export function TrackClient({
           {dict.tracking.title}
         </h1>
         <div className="flex items-center gap-md">
-          <StatusChip label={statusLabel(dict, job.status)} tone={statusTone(job.status)} />
+          <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
           {active ? <SosButton jobId={job.id} dict={dict} /> : null}
         </div>
       </div>

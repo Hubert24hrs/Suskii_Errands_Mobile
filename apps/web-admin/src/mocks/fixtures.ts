@@ -31,6 +31,7 @@ import type {
   ManagedWorker,
   Money,
   PaymentAdminView,
+  PaymentAmounts,
   PromoCampaign,
   ReferralAttribution,
   ReferralCampaign,
@@ -55,15 +56,59 @@ function money(amountMinor: number, currency: string): Money {
   return { amountMinor, currency };
 }
 
-/** Server-style quote: commission rounded half-even, net = gross − commission. */
-function quote(amountMinor: number, currency: string, rateBps: number) {
-  const gross = money(amountMinor, currency);
-  const commission = money(roundHalfEven(amountMinor * rateBps, 10000), currency);
+/** A rate in basis points of an amount, rounded half-even as the server's ledger does it. */
+function bpsOf(amountMinor: number, rateBps: number): number {
+  return roundHalfEven(amountMinor * rateBps, 10000);
+}
+
+/**
+ * A customer's job payment as the server records it (ADR-0040): the agreed price less any
+ * promo, plus the service charge on the price before the promo. The gateway's fee is the
+ * platform's cost (ADR-0034), so nothing is taken off for it.
+ */
+function customerPayment(
+  priceMinor: number,
+  currency: string,
+  serviceChargeBps: number,
+  feeMinor: number,
+  discountMinor = 0,
+): PaymentAmounts {
+  const job = priceMinor - discountMinor;
+  const serviceCharge = bpsOf(priceMinor, serviceChargeBps);
   return {
-    gross,
-    platformCommission: commission,
-    net: money(amountMinor - commission.amountMinor, currency),
+    total: money(job + serviceCharge, currency),
+    purpose: 'job',
+    job: money(job, currency),
+    promoDiscount: money(discountMinor, currency),
+    serviceCharge: money(serviceCharge, currency),
+    serviceChargeBps,
+    goodsMoney: money(0, currency),
+    goodsMoneyFee: money(0, currency),
+    processingFee: money(feeMinor, currency),
   };
+}
+
+/** A job's settlement to its provider: the price, the commission, and what the provider earns. */
+function settlement(priceMinor: number, currency: string, commissionBps: number): PaymentAmounts {
+  const commission = bpsOf(priceMinor, commissionBps);
+  return {
+    total: money(priceMinor, currency),
+    commission: money(commission, currency),
+    commissionBps,
+    providerEarnings: money(priceMinor - commission, currency),
+  };
+}
+
+/**
+ * What `dispute_resolution_quote` reads besides the case, kept here for the mock: the payment's
+ * service charge and promo, the job's commission rate, and any collection fee the provider bore
+ * under the legacy terms. The real backend keeps these on `payments` and `jobs`.
+ */
+export interface MockDisputeMoneyTerms {
+  serviceChargeMinor: number;
+  discountMinor: number;
+  commissionBps: number;
+  providerGatewayFeeMinor: number;
 }
 
 /** Deterministic pseudo-random in [0,1) from a string seed + index (LCG). */
@@ -122,6 +167,8 @@ export class MockDatabase {
 
   // Trust & safety
   disputes: Record<string, DisputeCase> = {};
+  /** Keyed by dispute id: the payment and job figures the resolution quote needs. */
+  disputeMoneyTerms: Record<string, MockDisputeMoneyTerms> = {};
   tickets: Record<string, SupportTicketAdmin> = {};
   sosAlerts: Record<string, SosAlertAdmin> = {};
   riskCases: Record<string, RiskCase> = {};
@@ -348,26 +395,28 @@ export function createMockDatabase(): MockDatabase {
 
   // ------------------------------------------------------------- payments
   const payments: PaymentAdminView[] = [
-    { id: 'pay-hold-1', kind: 'hold', country: 'NG', referenceId: 'job-1', counterpartyName: 'Ada Okafor → Emeka Obi', quote: quote(850_000, 'NGN', 1250), status: 'held', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(4) },
-    { id: 'pay-hold-2', kind: 'hold', country: 'KE', referenceId: 'job-2', counterpartyName: 'Wanjiru Kamau → Kamau Njoroge', quote: quote(120_000, 'KES', 1200), status: 'held', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(7) },
-    { id: 'pay-set-1', kind: 'settlement', country: 'KE', referenceId: 'job-6', counterpartyName: 'Kamau Njoroge', quote: quote(280_000, 'KES', 1200), status: 'completed', approval: { state: 'none', approverIds: [] }, createdAt: daysAgo(4) },
-    { id: 'pay-pay-1', kind: 'payout', country: 'NG', referenceId: 'mp-6', counterpartyName: 'Chiamaka Ude', quote: { gross: money(1_250_000, 'NGN'), net: money(1_250_000, 'NGN') }, status: 'completed', approval: { state: 'none', approverIds: [] }, createdAt: daysAgo(3) },
-    { id: 'pay-pay-2', kind: 'payout', country: 'KE', referenceId: 'mp-2', counterpartyName: 'Kamau Njoroge', quote: { gross: money(96_400, 'KES'), net: money(96_400, 'KES') }, status: 'processing', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(18) },
+    { id: 'pay-hold-1', kind: 'hold', country: 'NG', referenceId: 'job-1', counterpartyName: 'Ada Okafor → Emeka Obi', amounts: customerPayment(850_000, 'NGN', 500, 12_495), status: 'held', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(4) },
+    // A promo comes off the price; the service charge stays on the price agreed.
+    { id: 'pay-hold-2', kind: 'hold', country: 'KE', referenceId: 'job-2', counterpartyName: 'Wanjiru Kamau → Kamau Njoroge', amounts: customerPayment(120_000, 'KES', 500, 3_420, 12_000), status: 'held', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(7) },
+    { id: 'pay-set-1', kind: 'settlement', country: 'KE', referenceId: 'job-6', counterpartyName: 'Kamau Njoroge', amounts: settlement(280_000, 'KES', 1000), status: 'completed', approval: { state: 'none', approverIds: [] }, createdAt: daysAgo(4) },
+    // A payout reaches the provider whole; the transfer fee is the platform's, known once it lands.
+    { id: 'pay-pay-1', kind: 'payout', country: 'NG', referenceId: 'mp-6', counterpartyName: 'Chiamaka Ude', amounts: { total: money(1_250_000, 'NGN'), processingFee: money(5_375, 'NGN') }, status: 'completed', approval: { state: 'none', approverIds: [] }, createdAt: daysAgo(3) },
+    { id: 'pay-pay-2', kind: 'payout', country: 'KE', referenceId: 'mp-2', counterpartyName: 'Kamau Njoroge', amounts: { total: money(96_400, 'KES') }, status: 'processing', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(18) },
     {
       id: 'pay-wd-1', kind: 'withdrawal', country: 'NG', referenceId: 'mp-1', counterpartyName: 'Emeka Obi',
-      quote: { gross: money(3_000_000, 'NGN'), net: money(3_000_000, 'NGN') }, status: 'pending',
+      amounts: { total: money(3_000_000, 'NGN') }, status: 'pending',
       approval: { state: 'awaiting_second', approverIds: ['admin-zainab'], requestedAt: hoursAgo(2) },
       createdAt: hoursAgo(6),
     },
     {
       id: 'pay-wd-2', kind: 'withdrawal', country: 'GH', referenceId: 'mp-3', counterpartyName: 'Yaw Darko',
-      quote: { gross: money(450_000, 'GHS'), net: money(450_000, 'GHS') }, status: 'pending',
+      amounts: { total: money(450_000, 'GHS') }, status: 'pending',
       approval: { state: 'single_pending', approverIds: [], requestedAt: hoursAgo(10) },
       createdAt: hoursAgo(12),
     },
     {
       id: 'pay-wd-3', kind: 'withdrawal', country: 'NG', referenceId: 'mp-6', counterpartyName: 'Chiamaka Ude',
-      quote: { gross: money(800_000, 'NGN'), net: money(800_000, 'NGN') }, status: 'completed',
+      amounts: { total: money(800_000, 'NGN') }, status: 'completed',
       approval: { state: 'approved', approverIds: ['admin-zainab', 'admin-amina'], requestedAt: daysAgo(5), decidedAt: daysAgo(5) },
       createdAt: daysAgo(5),
     },
@@ -376,7 +425,7 @@ export function createMockDatabase(): MockDatabase {
       // approveWithdrawal refuses it with ERR_APPROVAL_REQUIRED so the UI
       // exercises the requestApproval → confirmApproval flow from scratch.
       id: 'pay-wd-4', kind: 'withdrawal', country: 'NG', referenceId: 'mb-1', counterpartyName: 'SwiftErrands Ltd',
-      quote: { gross: money(4_500_000, 'NGN'), net: money(4_500_000, 'NGN') }, status: 'pending',
+      amounts: { total: money(4_500_000, 'NGN') }, status: 'pending',
       approval: { state: 'single_pending', approverIds: [], requestedAt: hoursAgo(1) },
       createdAt: hoursAgo(2),
     },
@@ -436,6 +485,16 @@ export function createMockDatabase(): MockDatabase {
     },
   ];
   for (const d of disputes) db.disputes[d.id] = d;
+  // disp-1: a 25,000.00 job with no promo. disp-2: a 4,500.00 job with 300.00 off by promo, so
+  // 4,200.00 is held for it; its service charge is on the 4,500.00 agreed.
+  db.disputeMoneyTerms['disp-1'] = {
+    serviceChargeMinor: bpsOf(2_500_000, 500), discountMinor: 0, commissionBps: 1000,
+    providerGatewayFeeMinor: 0,
+  };
+  db.disputeMoneyTerms['disp-2'] = {
+    serviceChargeMinor: bpsOf(450_000, 500), discountMinor: 30_000, commissionBps: 1000,
+    providerGatewayFeeMinor: 0,
+  };
 
   // -------------------------------------------------------------- support
   const tickets: SupportTicketAdmin[] = [

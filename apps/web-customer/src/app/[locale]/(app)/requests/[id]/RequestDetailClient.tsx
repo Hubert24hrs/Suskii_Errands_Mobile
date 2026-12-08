@@ -25,7 +25,7 @@ import {
   errorText,
   formatDateTime,
   mediaName,
-  statusLabel,
+  customerStatusLabel,
   statusTone,
   urgencyLabel,
 } from '../_shared';
@@ -430,7 +430,7 @@ export function RequestDetailClient({
         <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
           {dict.requests.detail.title}
         </h1>
-        <StatusChip label={statusLabel(dict, job.status)} tone={statusTone(job.status)} />
+        <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
       </div>
 
       {milestone !== null ? (

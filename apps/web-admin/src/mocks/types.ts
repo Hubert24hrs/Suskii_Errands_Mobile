@@ -283,6 +283,48 @@ export interface ApprovalRecord {
   decidedAt?: Date;
 }
 
+/** What a customer payment was for (`payments.kind`). */
+export type CustomerPaymentPurpose = 'job' | 'tip' | 'float_top_up';
+
+/**
+ * The amounts the server recorded for one money movement, displayed as they are and never
+ * derived from one another. Which lines exist depends on the kind.
+ *
+ * The platform bears every gateway and transfer fee (ADR-0034), so no line is an amount "less
+ * the fee": a payout reaches the provider whole, and the fee on a customer payment is the
+ * platform's cost. The customer's service charge and the provider's commission are the
+ * platform's two halves of its revenue (ADR-0040); each side only ever sees its own.
+ */
+export interface PaymentAmounts {
+  /**
+   * What moved. A hold: everything the customer paid. A settlement: the job's price. A payout:
+   * what was sent to the provider. A withdrawal: what was asked for.
+   */
+  total: Money;
+  /** Holds: what the customer paid for. A kind this console does not know arrives as-is. */
+  purpose?: CustomerPaymentPurpose | (string & {});
+  /** Holds: the job's part of the payment, the agreed price less any promo. */
+  job?: Money;
+  /** Holds: the promo taken off the price, which the platform funds. */
+  promoDiscount?: Money;
+  /** Holds: charged to the customer on top of the price. The provider never sees it. */
+  serviceCharge?: Money;
+  /** The service charge's rate as charged, in basis points (500 = 5%). Absent before ADR-0040. */
+  serviceChargeBps?: number;
+  /** Holds: money for goods bought on the customer's behalf. */
+  goodsMoney?: Money;
+  /** Holds: the customer's share of the gateway fee on the goods money, where one applies. */
+  goodsMoneyFee?: Money;
+  /** Settlements: the platform's commission, taken from the provider's earnings. */
+  commission?: Money;
+  /** The commission's rate in basis points (1000 = 10%). */
+  commissionBps?: number;
+  /** Settlements: what the provider earns, the price less the commission. */
+  providerEarnings?: Money;
+  /** Holds and payouts: what the gateway charged to collect or send it. The platform's cost. */
+  processingFee?: Money;
+}
+
 export interface PaymentAdminView {
   id: string;
   kind: PaymentAdminKind;
@@ -291,12 +333,8 @@ export interface PaymentAdminView {
    *  provider/business id for withdrawals. */
   referenceId: string;
   counterpartyName: string;
-  /** Server-computed breakdown — the admin console displays, never derives. */
-  quote: {
-    gross: Money;
-    platformCommission?: Money;
-    net: Money;
-  };
+  /** Server-recorded amounts: the admin console displays them, never derives them. */
+  amounts: PaymentAmounts;
   status: PaymentAdminStatus;
   approval: ApprovalRecord;
   /** Signatures this withdrawal needs (the country pack's threshold decides one or two). */
@@ -412,25 +450,61 @@ export interface DisputeCase {
   openedAt: Date;
   assignedToAdminId?: string;
   evidence: DisputeEvidenceRef[];
-  /** Amount held (never "escrow", ADR-0002) — input to the resolution quote. */
+  /**
+   * The job's part of the payment that is held (never "escrow", ADR-0002): the price less any
+   * promo, without the customer's service charge. Input to the resolution quote.
+   */
   heldAmount: Money;
-  resolution?: {
-    action: DisputeResolutionAction;
-    quote: DisputeResolutionQuote;
-    byAdminId: string;
-    at: Date;
-  };
+  resolution?: DisputeResolutionRecord;
 }
 
 /**
- * Server-computed resolution quote: the admin picks an action (and for
- * partial refunds a percentage), the server returns exact amounts.
+ * Server-computed resolution quote (`dispute_resolution_quote`): the admin picks an action (and
+ * for partial refunds a percentage), the server returns exact amounts.
+ *
+ * The decision is in the job's terms and the customer's refund is not. The customer paid the
+ * price (less any promo) plus a service charge, and a refund of part of the job's payment takes
+ * the same share of the charge back with it (ADR-0040). So there are two refund figures, and
+ * they must never be swapped:
+ *  - `jobRefund` is the decision: what `resolve_dispute` takes as `p_refund_minor`, and what
+ *    the provider is told.
+ *  - `customerRefund` is what the customer is paid back: `jobRefund` plus
+ *    `serviceChargeRefund`, as the server added them.
  */
 export interface DisputeResolutionQuote {
   action: DisputeResolutionAction;
-  refundToCustomer: Money;
+  /** The job's part of the payment that is held: the price less any promo, no service charge. */
+  heldForJob: Money;
+  /** The decision in the job's terms, passed to resolve_dispute. Not what the customer receives. */
+  jobRefund: Money;
+  /** The share of the customer's service charge that goes back with `jobRefund`. */
+  serviceChargeRefund: Money;
+  /** What the customer receives: `jobRefund` plus `serviceChargeRefund`. */
+  customerRefund: Money;
+  /** What the provider is owed on what is kept, after commission and any fee they bear. */
   releaseToProvider: Money;
-  platformRetained: Money;
+  /** The platform's commission on what is kept, taken from the provider's side. */
+  commission: Money;
+  /** The customer's service charge the platform keeps. */
+  serviceChargeKept: Money;
+  /** The promo the platform funds on what is kept. */
+  promoFunded: Money;
+  /** A collection fee the provider bears under the legacy terms; zero when the platform bears fees. */
+  providerGatewayFee: Money;
+}
+
+/** A decided dispute as the server recorded it. The split itself is in the ledger. */
+export interface DisputeResolutionRecord {
+  action: DisputeResolutionAction;
+  /** The decision in the job's terms (`disputes.refund_minor`). Not what the customer received. */
+  jobRefund: Money;
+  /**
+   * The refund the resolution created for the customer, service charge share included, and how
+   * far it has got at the gateway. Absent when nothing was refunded.
+   */
+  customerRefund?: { amount: Money; status: 'pending' | 'succeeded' | 'failed' };
+  byAdminId: string;
+  at: Date;
 }
 
 // ---------------------------------------------------------------------------

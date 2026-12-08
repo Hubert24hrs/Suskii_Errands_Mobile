@@ -2,6 +2,10 @@
 // and withdrawals waiting for finance. Withdrawals are approved through
 // approve_withdrawal, whose four eyes live in `approvals`: the country pack decides
 // whether one signature or two, and the second must be a different person.
+//
+// Amounts are shown as each table records them (financeMappers): a customer payment with
+// its parts, service charge included, and the fee the platform bears; a payout sent whole.
+// Nothing is "amount less fee", because no fee is taken from the provider (ADR-0034).
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { PaymentFilter } from '@/mocks/repositories';
@@ -11,7 +15,12 @@ import type {
   PaymentAdminView,
 } from '@/mocks/types';
 
-import { SupabaseAdminRepo, money } from './base';
+import { SupabaseAdminRepo } from './base';
+import {
+  mapCustomerPaymentAmounts,
+  mapPayoutAmounts,
+  mapWithdrawalAmounts,
+} from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
 
 const PAYMENT_STATUS: Record<string, PaymentAdminStatus> = {
@@ -49,7 +58,7 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
         ? Promise.resolve([])
         : this.gw.selectList(
             'payments',
-            'id, request_id, payer_id, amount_minor, currency, status, fee_minor, created_at',
+            'id, request_id, payer_id, kind, amount_minor, job_amount_minor, discount_minor, service_charge_bps, service_charge_minor, float_minor, float_surcharge_minor, fee_minor, currency, status, created_at',
             { orderBy: 'created_at', ascending: false, limit: 200 },
           ),
       filter?.kind && filter.kind !== 'payout'
@@ -159,15 +168,13 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
   }
 
   private paymentView(row: Row, profile: Row | undefined): PaymentAdminView {
-    const gross = money(row['amount_minor'], row['currency']);
-    const fee = SupabaseGateway.asMinorUnits(row['fee_minor'] ?? 0);
     return {
       id: String(row['id']),
       kind: 'hold',
       country: String(profile?.['country_code'] ?? ''),
       referenceId: String(row['request_id']),
       counterpartyName: String(profile?.['display_name'] ?? '—'),
-      quote: { gross, net: { amountMinor: gross.amountMinor - fee, currency: gross.currency } },
+      amounts: mapCustomerPaymentAmounts(row),
       status: PAYMENT_STATUS[String(row['status'])] ?? 'pending',
       approval: { state: 'none', approverIds: [] },
       createdAt: SupabaseGateway.asTimestamp(row['created_at']),
@@ -175,15 +182,13 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
   }
 
   private payoutView(row: Row, profile: Row | undefined): PaymentAdminView {
-    const gross = money(row['amount_minor'], row['currency']);
-    const fee = SupabaseGateway.asMinorUnits(row['fee_minor'] ?? 0);
     return {
       id: String(row['id']),
       kind: 'payout',
       country: String(profile?.['country_code'] ?? ''),
       referenceId: String(row['beneficiary_id']),
       counterpartyName: String(profile?.['display_name'] ?? '—'),
-      quote: { gross, net: { amountMinor: gross.amountMinor - fee, currency: gross.currency } },
+      amounts: mapPayoutAmounts(row),
       status: PAYOUT_STATUS[String(row['status'])] ?? 'processing',
       approval: { state: 'none', approverIds: [] },
       createdAt: SupabaseGateway.asTimestamp(row['created_at']),
@@ -191,14 +196,13 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
   }
 
   private withdrawalView(row: Row, profile: Row | undefined, approvals: Row[]): PaymentAdminView {
-    const amount = money(row['amount_minor'], row['currency']);
     return {
       id: String(row['id']),
       kind: 'withdrawal',
       country: String(profile?.['country_code'] ?? ''),
       referenceId: String(row['user_id']),
       counterpartyName: String(profile?.['display_name'] ?? '—'),
-      quote: { gross: amount, net: amount },
+      amounts: mapWithdrawalAmounts(row),
       status: WITHDRAWAL_STATUS[String(row['status'])] ?? 'pending',
       approval: this.approval(row, approvals),
       approvalsRequired: Number(row['approvals_required'] ?? 1),

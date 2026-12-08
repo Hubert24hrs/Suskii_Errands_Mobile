@@ -54,9 +54,25 @@ export function PaymentsClient() {
       key: 'amount',
       label: dict.payments.columns.amount,
       render: (p) => (
-        <MoneyText amountMinor={p.quote.gross.amountMinor} currency={p.quote.gross.currency} />
+        <MoneyText amountMinor={p.amounts.total.amountMinor} currency={p.amounts.total.currency} />
       ),
     },
+    // Only a customer payment carries a service charge; the amount above already includes it.
+    ...(tab === 'holds'
+      ? [
+          {
+            key: 'serviceCharge',
+            label: dict.payments.columns.serviceCharge,
+            render: (p: PaymentAdminView) =>
+              p.amounts.serviceCharge ? (
+                <MoneyText
+                  amountMinor={p.amounts.serviceCharge.amountMinor}
+                  currency={p.amounts.serviceCharge.currency}
+                />
+              ) : null,
+          },
+        ]
+      : []),
     {
       key: 'status',
       label: dict.payments.columns.status,

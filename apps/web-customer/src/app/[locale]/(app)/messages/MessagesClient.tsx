@@ -18,7 +18,7 @@ import {
   categoryLabel,
   errorText,
   formatDateTime,
-  statusLabel,
+  customerStatusLabel,
   statusTone,
 } from '../requests/_shared';
 
@@ -139,7 +139,7 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
                       ) : null}
                       {unread ? <span className="sr-only">{dict.messages.unread}</span> : null}
                       <StatusChip
-                        label={statusLabel(dict, job.status)}
+                        label={customerStatusLabel(dict, job.status)}
                         tone={statusTone(job.status)}
                       />
                     </div>

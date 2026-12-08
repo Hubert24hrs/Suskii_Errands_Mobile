@@ -1,11 +1,20 @@
-// Row → view mapping for the finance console. Pure and import-free at runtime (type
-// imports only), so `node --test` can load it without the Next.js toolchain.
+// Row → view mapping for the money the console shows: the finance summary and payment
+// exceptions, the amounts recorded on a payment, payout or withdrawal, and the dispute
+// resolution quote. Pure and import-free at runtime (type imports only), so `node --test` can
+// load it without the Next.js toolchain.
 //
 // bigint columns arrive from PostgREST as JSON numbers, `numeric` as strings; both are
-// parsed as integers. Money is never added across rows here: each row is one currency.
+// parsed as integers. Money is never added across rows here: each row is one currency. Nor is
+// a figure derived from others: every amount below is the server's own.
 
 import type { FinanceSummaryRow, PaymentException } from '@/mocks/repos/finance';
-import type { Money } from '@/mocks/types';
+import type {
+  DisputeResolutionAction,
+  DisputeResolutionQuote,
+  DisputeResolutionRecord,
+  Money,
+  PaymentAmounts,
+} from '@/mocks/types';
 
 type Row = Record<string, unknown>;
 
@@ -28,18 +37,39 @@ function trimmed(value: unknown): string {
   return value === null || value === undefined ? '' : String(value).trim();
 }
 
+/** `char(3)` may arrive space-padded. */
+function currencyOf(row: Row): string {
+  return trimmed(row['currency']).toUpperCase();
+}
+
+/**
+ * A column the server must have sent. Absent means a backend older than ADR-0040, and a zero
+ * shown in its place would read as a fact about money, so it is an error instead.
+ */
+function required(row: Row, column: string, currency: string, source: string): Money {
+  if (row[column] === undefined) throw new Error(`${source} returned no ${column}`);
+  return money(row[column], currency);
+}
+
 /** One admin_finance_summary row. `char(n)` values may arrive space-padded. */
 export function mapFinanceSummaryRow(row: Row): FinanceSummaryRow {
-  const currency = trimmed(row['currency']).toUpperCase();
+  const currency = currencyOf(row);
+  const summary = 'admin_finance_summary';
   return {
     country: trimmed(row['country_code']).toUpperCase(),
     currency,
     paymentsCount: asInteger(row['payments_count']),
     collected: money(row['collected_minor'], currency),
+    serviceCharge: required(row, 'service_charge_minor', currency, summary),
     gatewayFees: money(row['gateway_fees_minor'], currency),
     commission: money(row['commission_minor'], currency),
     providerShare: money(row['provider_share_minor'], currency),
     refunded: money(row['refunded_minor'], currency),
+    commissionRevenue: required(row, 'commission_revenue_minor', currency, summary),
+    serviceChargeRevenue: required(row, 'service_charge_revenue_minor', currency, summary),
+    processingFees: required(row, 'processing_fees_minor', currency, summary),
+    // The books' answer, not recomputed from the lines above it.
+    netRevenue: required(row, 'net_revenue_minor', currency, summary),
     payoutsSucceededCount: asInteger(row['payouts_succeeded_count']),
     payoutsSucceeded: money(row['payouts_succeeded_minor'], currency),
     payoutsFailedCount: asInteger(row['payouts_failed_count']),
@@ -59,7 +89,7 @@ function optionalString(value: unknown): string | undefined {
 
 /** One payment_exceptions row. Amount is absent when the gateway did not say. */
 export function mapPaymentException(row: Row): PaymentException {
-  const currency = trimmed(row['currency']).toUpperCase();
+  const currency = currencyOf(row);
   const amount =
     row['amount_minor'] === null || row['amount_minor'] === undefined || currency === ''
       ? undefined
@@ -90,4 +120,110 @@ export function sortPaymentExceptions(rows: readonly PaymentException[]): Paymen
     if (open !== 0) return open;
     return b.createdAt.getTime() - a.createdAt.getTime();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Payments, payouts and withdrawals
+// ---------------------------------------------------------------------------
+
+/**
+ * A customer payment as recorded (`payments`). `amount_minor` is everything the customer paid:
+ * the job's part (the price less any promo), the service charge, and any goods money with its
+ * fee. `fee_minor` is what the gateway took, which the platform bears under the current terms;
+ * it is NULL until the gateway confirms the capture and says what it took.
+ */
+export function mapCustomerPaymentAmounts(row: Row): PaymentAmounts {
+  const currency = currencyOf(row);
+  const bps = row['service_charge_bps'];
+  const fee = row['fee_minor'];
+  return {
+    total: money(row['amount_minor'], currency),
+    purpose: trimmed(row['kind']) || 'job',
+    job: money(row['job_amount_minor'], currency),
+    promoDiscount: money(row['discount_minor'], currency),
+    serviceCharge: money(row['service_charge_minor'], currency),
+    serviceChargeBps: bps === null || bps === undefined ? undefined : asInteger(bps),
+    goodsMoney: money(row['float_minor'], currency),
+    goodsMoneyFee: money(row['float_surcharge_minor'], currency),
+    processingFee: fee === null || fee === undefined ? undefined : money(fee, currency),
+  };
+}
+
+/**
+ * A payout as recorded (`payouts`). The provider is sent `amount_minor` whole: the transfer fee
+ * is the platform's (ADR-0034), recorded when the transfer lands, so until then it reads 0 and
+ * means "not known yet" rather than "free".
+ */
+export function mapPayoutAmounts(row: Row): PaymentAmounts {
+  const currency = currencyOf(row);
+  const fee = asInteger(row['fee_minor']);
+  return {
+    total: money(row['amount_minor'], currency),
+    processingFee:
+      fee > 0 || trimmed(row['status']) === 'succeeded' ? money(fee, currency) : undefined,
+  };
+}
+
+/** A withdrawal as recorded (`withdrawals`): what was asked for. It carries no fee of its own. */
+export function mapWithdrawalAmounts(row: Row): PaymentAmounts {
+  return { total: money(row['amount_minor'], currencyOf(row)) };
+}
+
+// ---------------------------------------------------------------------------
+// Disputes
+// ---------------------------------------------------------------------------
+
+function quoted(row: Row, column: string, currency: string): Money {
+  return required(row, column, currency, 'dispute_resolution_quote');
+}
+
+/**
+ * One dispute_resolution_quote row. Two refund figures come back and must never be swapped:
+ * `refund_minor` is the decision in the job's terms, which is what resolve_dispute takes, and
+ * `customer_refund_minor` is what the customer is paid back, the service charge's share
+ * included. A missing column is an error rather than a zero, because a wrong figure here
+ * would be shown as what somebody is owed.
+ */
+export function mapDisputeResolutionQuote(
+  row: Row,
+  action: DisputeResolutionAction,
+): DisputeResolutionQuote {
+  const currency = currencyOf(row);
+  return {
+    action,
+    heldForJob: quoted(row, 'held_minor', currency),
+    jobRefund: quoted(row, 'refund_minor', currency),
+    serviceChargeRefund: quoted(row, 'service_charge_refund_minor', currency),
+    customerRefund: quoted(row, 'customer_refund_minor', currency),
+    releaseToProvider: quoted(row, 'provider_minor', currency),
+    commission: quoted(row, 'commission_minor', currency),
+    serviceChargeKept: quoted(row, 'service_charge_kept_minor', currency),
+    promoFunded: quoted(row, 'promo_minor', currency),
+    providerGatewayFee: quoted(row, 'gateway_fee_minor', currency),
+  };
+}
+
+/**
+ * The refund a dispute's resolution created, from the request's `refunds` rows: the one whose
+ * reason is the resolution key, newest first, preferring one that has not failed. Its amount
+ * is what the customer is paid back, service charge share included (ADR-0040), unlike
+ * `disputes.refund_minor`, which is the decision in the job's terms.
+ */
+export function pickResolutionRefund(
+  rows: readonly Row[],
+  requestId: string,
+  resolutionKey: string,
+): DisputeResolutionRecord['customerRefund'] {
+  const mine = rows
+    .filter(
+      (r) => String(r['request_id']) === requestId && trimmed(r['reason_code']) === resolutionKey,
+    )
+    .sort((a, b) => Date.parse(String(b['created_at'])) - Date.parse(String(a['created_at'])));
+  const row = mine.find((r) => trimmed(r['status']) !== 'failed') ?? mine[0];
+  if (!row) return undefined;
+  const status = trimmed(row['status']);
+  return {
+    amount: money(row['amount_minor'], currencyOf(row)),
+    status: status === 'succeeded' || status === 'failed' ? status : 'pending',
+  };
 }

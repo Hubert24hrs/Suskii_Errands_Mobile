@@ -36,7 +36,7 @@ export function resolutionActionLabel(action: DisputeResolutionAction): string {
 }
 
 /** Labels for the server-computed quote lines. */
-export function quoteLineLabel(key: 'refundToCustomer' | 'releaseToProvider' | 'platformRetained') {
+export function quoteLineLabel(key: keyof typeof dict.disputes.detail.quote) {
   return dict.disputes.detail.quote[key];
 }
 

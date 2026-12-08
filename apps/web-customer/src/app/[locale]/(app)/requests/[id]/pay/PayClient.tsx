@@ -20,7 +20,7 @@ import { CountdownTimer } from '@/components/CountdownTimer';
 import { MoneyText, formatMoney } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { errorText, statusLabel, statusTone } from '../../_shared';
+import { errorText, customerStatusLabel, statusTone } from '../../_shared';
 
 const METHODS: readonly PaymentMethod[] = ['card', 'bank_transfer', 'mobile_money', 'ussd'];
 
@@ -225,7 +225,7 @@ export function PayClient({
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.payment.title}
       </h1>
-      <StatusChip label={statusLabel(dict, job.status)} tone={statusTone(job.status)} />
+      <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
     </div>
   );
 

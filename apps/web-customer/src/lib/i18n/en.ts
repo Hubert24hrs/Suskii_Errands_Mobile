@@ -268,6 +268,7 @@ const en = {
       settlement_pending: 'Settlement pending',
       settled: 'Settled',
       closed: 'Closed',
+      completed: 'Completed',
       cancelled: 'Cancelled',
       expired: 'Expired',
       disputed: 'Disputed',

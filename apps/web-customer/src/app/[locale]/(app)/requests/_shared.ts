@@ -25,6 +25,24 @@ export function statusLabel(dict: Dictionary, status: JobStatus): string {
   return table[status] ?? status;
 }
 
+/**
+ * The label a customer sees. Once they confirm, the errand is done for them:
+ * settling the provider's earnings is between Suskii and the provider, so the
+ * states after confirmation all read as completed (owner, 2026-12-08; the app
+ * does the same in customerJobStatusLabel).
+ */
+export function customerStatusLabel(dict: Dictionary, status: JobStatus): string {
+  switch (status) {
+    case 'confirmed':
+    case 'settlement_pending':
+    case 'settled':
+    case 'closed':
+      return dict.requests.statuses.completed;
+    default:
+      return statusLabel(dict, status);
+  }
+}
+
 export function statusTone(status: JobStatus): ChipTone {
   switch (status) {
     case 'published':

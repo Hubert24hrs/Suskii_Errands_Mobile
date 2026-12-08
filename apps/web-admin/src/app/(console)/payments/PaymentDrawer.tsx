@@ -23,7 +23,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
-import { kindLabel, paymentStatusChip } from './_shared';
+import { amountLines, kindLabel, paymentStatusChip, type AmountLine } from './_shared';
 
 /** Reason keys the backend stores and the apps localise — never free text. */
 const REJECTION_REASONS = Object.keys(dict.payments.rejectionReasons);
@@ -41,26 +41,42 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function MoneyRow({
-  label,
-  amountMinor,
-  currency,
-}: {
-  label: string;
-  amountMinor: number;
-  currency: string;
-}) {
+function AmountRow({ line }: { line: AmountLine }) {
+  const valueClass = `${line.strong ? 'text-title-medium' : 'text-body-medium'} text-ink-primary dark:text-ink-dark-primary`;
   return (
-    <div className="flex flex-wrap justify-between gap-md py-sm">
+    <div className="flex flex-wrap items-baseline justify-between gap-md py-sm">
       <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-        {label}
+        {line.label}
       </span>
-      <MoneyText
-        amountMinor={amountMinor}
-        currency={currency}
-        className="text-body-medium text-ink-primary dark:text-ink-dark-primary"
-      />
+      {typeof line.value === 'string' ? (
+        <span className={valueClass}>{line.value}</span>
+      ) : (
+        <MoneyText
+          amountMinor={line.value.amountMinor}
+          currency={line.value.currency}
+          className={valueClass}
+        />
+      )}
     </div>
+  );
+}
+
+function AmountsSection({ payment }: { payment: PaymentAdminView }) {
+  const { lines, note } = amountLines(payment);
+  return (
+    <section className="flex flex-col gap-sm">
+      <h3 className="text-label-large text-ink-primary dark:text-ink-dark-primary">
+        {dict.payments.detail.amountsTitle}
+      </h3>
+      <div className="divide-y divide-outline rounded-lg border border-outline px-lg dark:divide-outline-dark dark:border-outline-dark">
+        {lines.map((line) => (
+          <AmountRow key={line.key} line={line} />
+        ))}
+      </div>
+      {note ? (
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{note}</p>
+      ) : null}
+    </section>
   );
 }
 
@@ -357,26 +373,8 @@ export function PaymentDrawer({
             <DetailRow label={dict.audit.columns.time} value={formatDateTime(payment.createdAt)} />
           </div>
 
-          {/* Server quote object — displayed, never derived. */}
-          <div className="divide-y divide-outline rounded-lg border border-outline px-lg dark:divide-outline-dark dark:border-outline-dark">
-            <MoneyRow
-              label={dict.payments.detail.gross}
-              amountMinor={payment.quote.gross.amountMinor}
-              currency={payment.quote.gross.currency}
-            />
-            {payment.quote.platformCommission ? (
-              <MoneyRow
-                label={dict.payments.detail.commission}
-                amountMinor={payment.quote.platformCommission.amountMinor}
-                currency={payment.quote.platformCommission.currency}
-              />
-            ) : null}
-            <MoneyRow
-              label={dict.payments.detail.net}
-              amountMinor={payment.quote.net.amountMinor}
-              currency={payment.quote.net.currency}
-            />
-          </div>
+          {/* The server's recorded amounts: displayed, never derived. */}
+          <AmountsSection payment={payment} />
 
           {approvalSection(payment)}
 

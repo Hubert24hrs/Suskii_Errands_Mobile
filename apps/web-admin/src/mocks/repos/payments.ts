@@ -1,7 +1,7 @@
 // Payments repository: holds / settlements / payouts / withdrawals with
 // single-approval and two-person approval flows. All amounts arrive as
-// server-style quote objects — the console never derives them. Approval
-// actions are sensitive (reauth within 5 min) and finance-gated.
+// server-recorded amounts (PaymentAmounts); the console never derives them.
+// Approval actions are sensitive (reauth within 5 min) and finance-gated.
 
 import { AppError, ErrorCodes } from '../errors';
 import type { PaymentAdminKind, PaymentAdminStatus, PaymentAdminView } from '../types';
@@ -52,10 +52,10 @@ export class MockPaymentsRepository extends MockRepo {
         throw new AppError(ErrorCodes.approvalRequired);
       }
       const threshold =
-        this.behavior.twoPersonApprovalThresholds[payment.quote.gross.currency];
+        this.behavior.twoPersonApprovalThresholds[payment.amounts.total.currency];
       if (
         threshold !== undefined &&
-        payment.quote.gross.amountMinor >= threshold
+        payment.amounts.total.amountMinor >= threshold
       ) {
         throw new AppError(ErrorCodes.approvalRequired, {
           details: 'amount requires the two-person flow — call requestApproval',

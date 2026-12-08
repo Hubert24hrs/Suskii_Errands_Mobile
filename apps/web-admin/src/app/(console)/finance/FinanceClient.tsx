@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
@@ -63,19 +63,51 @@ function countryName(code: string): string {
   return (dict.finance.countries as Record<string, string>)[code] ?? code;
 }
 
-function Line({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Line({
+  label,
+  value,
+  hint,
+  strong = false,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  strong?: boolean;
+}) {
   return (
-    <div className="flex flex-wrap justify-between gap-md py-xs">
-      <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary" title={hint}>
-        {label}
-      </span>
-      <span className="text-body-medium tabular-nums text-ink-primary dark:text-ink-dark-primary">
-        {value}
-      </span>
+    <div className="flex flex-col gap-xs py-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-md">
+        <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+          {label}
+        </span>
+        <span
+          className={`${strong ? 'text-title-medium' : 'text-body-medium'} tabular-nums text-ink-primary dark:text-ink-dark-primary`}
+        >
+          {value}
+        </span>
+      </div>
+      {hint ? (
+        <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{hint}</span>
+      ) : null}
     </div>
   );
 }
 
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-xs">
+      <h4 className="text-label-large text-ink-primary dark:text-ink-dark-primary">{title}</h4>
+      {note ? (
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{note}</p>
+      ) : null}
+      <div className="divide-y divide-outline dark:divide-outline-dark">{children}</div>
+    </div>
+  );
+}
+
+// Every figure is the server's, net included: the console adds nothing up itself. The two
+// revenue streams stay apart because they come from different people, the service charge from
+// customers and the commission from providers' earnings.
 function SummaryCard({ row }: { row: FinanceSummaryRow }) {
   const s = dict.finance.summary;
   return (
@@ -83,21 +115,46 @@ function SummaryCard({ row }: { row: FinanceSummaryRow }) {
       <h3 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
         {countryName(row.country)} · {row.currency}
       </h3>
-      <div className="divide-y divide-outline dark:divide-outline-dark">
-        <Line label={s.payments} value={String(row.paymentsCount)} />
-        <Line label={s.collected} value={fmt(row.collected)} />
-        <Line label={s.gatewayFees} value={fmt(row.gatewayFees)} />
-        <Line label={s.commission} value={fmt(row.commission)} />
-        <Line label={s.providerShare} value={fmt(row.providerShare)} />
-        <Line label={s.refunded} value={fmt(row.refunded)} />
-        <Line
-          label={s.payoutsSucceeded}
-          value={`${row.payoutsSucceededCount} · ${fmt(row.payoutsSucceeded)}`}
-        />
-        <Line label={s.payoutsFailed} value={String(row.payoutsFailedCount)} />
-        <Line label={s.payoutsInFlight} value={fmt(row.payoutsInFlight)} />
-        <Line label={s.heldNow} value={fmt(row.heldNow)} hint={s.heldNowHint} />
-        <Line label={s.openExceptions} value={String(row.openExceptions)} />
+      <div className="flex flex-col gap-lg">
+        <Section title={s.sections.collections}>
+          <Line label={s.payments} value={String(row.paymentsCount)} />
+          <Line label={s.collected} value={fmt(row.collected)} hint={s.collectedHint} />
+          <Line label={s.serviceCharge} value={fmt(row.serviceCharge)} hint={s.serviceChargeHint} />
+          <Line label={s.gatewayFees} value={fmt(row.gatewayFees)} hint={s.gatewayFeesHint} />
+          <Line label={s.commission} value={fmt(row.commission)} hint={s.commissionHint} />
+          <Line label={s.providerShare} value={fmt(row.providerShare)} hint={s.providerShareHint} />
+          <Line label={s.refunded} value={fmt(row.refunded)} hint={s.refundedHint} />
+        </Section>
+        <Section title={s.sections.revenue} note={s.revenueNote}>
+          <Line
+            label={s.commissionRevenue}
+            value={fmt(row.commissionRevenue)}
+            hint={s.commissionRevenueHint}
+          />
+          <Line
+            label={s.serviceChargeRevenue}
+            value={fmt(row.serviceChargeRevenue)}
+            hint={s.serviceChargeRevenueHint}
+          />
+          <Line
+            label={s.processingFees}
+            value={fmt(row.processingFees)}
+            hint={s.processingFeesHint}
+          />
+          <Line label={s.netRevenue} value={fmt(row.netRevenue)} hint={s.netRevenueHint} strong />
+        </Section>
+        <Section title={s.sections.payouts}>
+          <Line
+            label={s.payoutsSucceeded}
+            value={`${row.payoutsSucceededCount} · ${fmt(row.payoutsSucceeded)}`}
+          />
+          <Line label={s.payoutsFailed} value={String(row.payoutsFailedCount)} />
+          <Line label={s.payoutsInFlight} value={fmt(row.payoutsInFlight)} />
+        </Section>
+        <Section title={s.sections.now}>
+          <Line label={s.heldNow} value={fmt(row.heldNow)} hint={s.heldNowHint} />
+          <Line label={s.openExceptions} value={String(row.openExceptions)} />
+        </Section>
       </div>
     </section>
   );
