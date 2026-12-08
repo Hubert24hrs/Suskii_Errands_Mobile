@@ -158,7 +158,7 @@ class _CheckInState extends ConsumerState<_CheckIn> {
           label: Text(
             date == null
                 ? l10n.meetGateDob
-                : MaterialLocalizations.of(context).formatMediumDate(date),
+                : MaterialLocalizations.of(context).formatFullDate(date),
           ),
         ),
         const SizedBox(height: SSpacing.xs),

@@ -59,6 +59,23 @@ CheckoutNavigation decideCheckoutNavigation(Uri uri, {bool mainFrame = true}) {
   }
 }
 
+/// The narrowest screen, in logical pixels, that Flutterwave's hosted page
+/// fits at 100%. Its payment column is 40.4rem on a 10px root, about 404px,
+/// measured on the test checkout 2026-12-08; on a 360px-wide phone it ran
+/// past the edge and hid the amount and the fourth PIN box.
+/// VERIFY-IN-RESEARCH when Flutterwave changes the page.
+const double checkoutFitWidth = 408;
+
+/// The text zoom that fits the hosted page on a screen [width] logical pixels
+/// wide. The page sizes its layout in rem, so the text zoom scales the layout
+/// with the text. Never above 100 (the phone's own large-font setting is what
+/// first pushed the page off the screen) and never below 75, past which the
+/// text is too small to read.
+int checkoutTextZoom(double width) {
+  if (width <= 0 || width >= checkoutFitWidth) return 100;
+  return (100 * width / checkoutFitWidth).floor().clamp(75, 100);
+}
+
 /// The gateway's hosted checkout inside the app.
 ///
 /// In the phone's browser, a large system font scaled Flutterwave's page past
@@ -138,9 +155,7 @@ class _CheckoutWebViewPageState extends ConsumerState<CheckoutWebViewPage> {
     );
     final platform = _controller.platform;
     if (platform is AndroidWebViewController) {
-      // 100% whatever the phone's font setting: the system scale is what
-      // pushed the gateway's fixed-width rows off the screen.
-      unawaited(platform.setTextZoom(100));
+      // The text zoom is set from the screen width in didChangeDependencies.
       unawaited(platform.setMixedContentMode(MixedContentMode.neverAllow));
       unawaited(platform.setAllowFileAccess(false));
       unawaited(platform.setAllowContentAccess(false));
@@ -148,6 +163,21 @@ class _CheckoutWebViewPageState extends ConsumerState<CheckoutWebViewPage> {
       unawaited(platform.setMediaPlaybackRequiresUserGesture(true));
     }
     unawaited(_controller.loadRequest(widget.url));
+  }
+
+  int? _textZoom;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Whatever the phone's font setting, and scaled down on a screen narrower
+    // than the gateway's page (checkoutTextZoom).
+    final zoom = checkoutTextZoom(MediaQuery.sizeOf(context).width);
+    final platform = _controller.platform;
+    if (zoom != _textZoom && platform is AndroidWebViewController) {
+      _textZoom = zoom;
+      unawaited(platform.setTextZoom(zoom));
+    }
   }
 
   @override

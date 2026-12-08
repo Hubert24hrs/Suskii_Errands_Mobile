@@ -58,10 +58,42 @@ admin overview's held figure includes the service charge; RevenueCat syncs throt
   the repository, and `conciergeOpenPage` in the ARB. Keep the page list equal to the migration's
   (`test/app/concierge_pages_test.dart` enforces it). The v3 prompt has not been through the evals.
 
-**Open**: phone check of the in-app checkout, the Meet free/paid run and Ask Suskii v3 (phone
-disconnected twice); v3 needs the `concierge` function and `20261208120800` on staging (not deployed:
-each staging deploy needs the owner's yes); the v3 evals; Flutterwave's 15-minute page vs our 30-minute
-window (VERIFY-IN-RESEARCH); `/pay/return` 404 on the website until the marketing deploy.
+**Phone + PC run, night of 2026-12-08** (Tecno CG7, `.staging` debug build; phone = customer Ada Test,
+PC = provider Chidi Okafor through `pcserver.mjs`):
+
+- **Errands, passed end to end.** Request → provider offer ₦6,000 → customer counter ₦5,000 → provider
+  ₦5,500 → accepted → in-app checkout ₦5,775 (₦5,500 + "Platform service charge (5%)" ₦275) → Flutterwave
+  test card, PIN, OTP → the checkout closed itself, payment `held`, verified server-side → en route,
+  arrived, PIN 6 digits, proof photo, done → customer confirmed and rated 5 → earnings ₦4,950 (10%
+  commission) → withdrawal ₦4,950 to GTBank ••••6781 `paid`, payout `succeeded`, balance 0. The provider
+  cannot read the customer's payment. Ledger: this run's 3 transactions and every currency sum to 0.
+- **Meet, passed for a new free member and for Gold.** Gate → 7-step profile → discovery; Rewind and the
+  51st like open the Gold paywall; the second super interest of the day says the limit (no tier raises
+  it, so no paywall is right); Likes you locked with a count, super interests named; the people map
+  locked; paid boosts "coming soon"; Events join (1 going / 29 left); text status (matches, 24h); a mutual
+  like makes a match and a chat; a phone number in chat is refused. Gold bought through the Test Store
+  (server `gives_access` true by webhook) unlocks Likes you, Rewind and the people map.
+- **Fixed on the phone (apps/, for Kimi; recorded under the 2026-12-08 audit instruction):**
+  1. `checkout_webview_page.dart`: Flutterwave's payment column is 40.4rem (≈404px) and a 360dp phone cut
+     off the amount, the card logo and the PIN boxes. The text zoom now scales the page to the screen
+     (`checkoutTextZoom`, 88% on 360dp, never under 75, 100 on 408dp+). Measured through WebView DevTools,
+     verified on the phone. Tests in `checkout_navigation_test.dart`.
+  2. `meet_gate_page.dart`: the date of birth, which can never be changed, showed without its year.
+  3. `activity_page.dart`: the empty Likes you state could not be pulled to refresh, so a like that
+     arrived while the tab was open needed an app restart.
+  4. `meet_vip_page.dart`: after a purchase, screens the server had refused (people map, likes,
+     visitors, Nearby) kept their refusal; they are read again now.
+- **Not tested:** Ask Suskii. `concierge.text` has been **off on staging since 2026-10-26**, so the app
+  says "not available yet". Turning it on, and deploying v3, are the owner's call.
+- **Noticed, not changed:** Flutterwave ignores our `payment_options` (it offered "Bank", which we never
+  send, and opened on Bank Transfer after the customer chose Card); that is the dashboard setting the
+  `20261208120200` header warns about. Back on the first checkout page closes it and loses the typed card.
+  Android offers to save the test card to Google (system autofill).
+
+**Open**: Ask Suskii on the phone (flag off; v3 needs the `concierge` function and `20261208120800` on
+staging, each staging deploy needs the owner's yes); the v3 evals; Flutterwave's dashboard
+`payment_options` setting and its 15-minute page vs our 30-minute window (VERIFY-IN-RESEARCH);
+`/pay/return` 404 on the website until the marketing deploy.
 
 ## 2026-12-05 (part 29) — Claude Code — in-app payments through Flutterwave (ADR-0034)
 

@@ -115,7 +115,15 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
           ..invalidate(meetEntitlementsProvider)
           ..invalidate(meetActivityCountsProvider)
           ..invalidate(meetBoostStatusProvider)
-          ..invalidate(meetMemberPrefsProvider);
+          ..invalidate(meetMemberPrefsProvider)
+          // Screens the server refused before the purchase hold that refusal
+          // until they are read again (found on the phone: the people map
+          // still said "Get Gold" after Gold was bought).
+          ..invalidate(meetAreaMapProvider)
+          ..invalidate(meetLikesProvider)
+          ..invalidate(meetLikesReceivedProvider)
+          ..invalidate(meetVisitorsProvider)
+          ..invalidate(meetNearbyProvider);
         if (restoring) {
           return (now?.topTier != null)
               ? l10n.meetVipRestored

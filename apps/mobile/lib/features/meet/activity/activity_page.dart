@@ -93,17 +93,30 @@ class _Likes extends ConsumerWidget {
           for (final c in summary?.winks ?? const <MeetCardLite>[])
             _Named(card: c, line: l10n.meetWinkFrom(c.firstName)),
         ];
+        Future<void> refresh() async {
+          ref
+            ..invalidate(meetActivityCountsProvider)
+            ..invalidate(meetLikesReceivedProvider)
+            ..invalidate(meetLikesProvider);
+        }
+
         if (counts.likes == 0 && named.isEmpty) {
-          return ListView(
-            children: <Widget>[
-              MeetGetDiscovered(
-                key: const ValueKey<String>('meet.activity.likes.empty'),
-                lead: l10n.meetActivityEmptyLead,
-                emphasis: l10n.meetActivityEmptyLikes,
-                body: l10n.meetActivityEmptyBody,
-                onPressed: () => unawaited(showMeetBoostSheet(context)),
-              ),
-            ],
+          // Pullable too: a like that arrives while this tab is open must be
+          // reachable without restarting the app.
+          return RefreshIndicator(
+            onRefresh: refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: <Widget>[
+                MeetGetDiscovered(
+                  key: const ValueKey<String>('meet.activity.likes.empty'),
+                  lead: l10n.meetActivityEmptyLead,
+                  emphasis: l10n.meetActivityEmptyLikes,
+                  body: l10n.meetActivityEmptyBody,
+                  onPressed: () => unawaited(showMeetBoostSheet(context)),
+                ),
+              ],
+            ),
           );
         }
         final Widget people;
@@ -147,12 +160,7 @@ class _Likes extends ConsumerWidget {
           );
         }
         return RefreshIndicator(
-          onRefresh: () async {
-            ref
-              ..invalidate(meetActivityCountsProvider)
-              ..invalidate(meetLikesReceivedProvider)
-              ..invalidate(meetLikesProvider);
-          },
+          onRefresh: refresh,
           child: CustomScrollView(
             slivers: <Widget>[
               const SliverToBoxAdapter(child: SizedBox(height: SSpacing.md)),

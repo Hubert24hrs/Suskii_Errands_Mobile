@@ -92,4 +92,23 @@ void main() {
       expect(_decide('https:///pay/return'), CheckoutNavigation.block);
     });
   });
+
+  group('checkoutTextZoom', () {
+    test('a screen as wide as the page keeps 100%', () {
+      expect(checkoutTextZoom(412), 100);
+      expect(checkoutTextZoom(checkoutFitWidth), 100);
+    });
+
+    test('a 360-wide phone scales the page to fit', () {
+      // The Tecno CG7 the overflow was found on: 1080 px at density 3.
+      final zoom = checkoutTextZoom(360);
+      expect(zoom, 88);
+      expect(404.125 * zoom / 100, lessThanOrEqualTo(360));
+    });
+
+    test('never below 75, and 100 before the screen is measured', () {
+      expect(checkoutTextZoom(200), 75);
+      expect(checkoutTextZoom(0), 100);
+    });
+  });
 }
