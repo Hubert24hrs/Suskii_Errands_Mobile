@@ -145,6 +145,14 @@ enum JobStatus {
       this == JobStatus.expired ||
       this == JobStatus.refunded;
 
+  /// The customer has confirmed the work (or it was confirmed for them).
+  /// What follows is settlement between Suskii and the provider.
+  bool get isFinished =>
+      this == JobStatus.confirmed ||
+      this == JobStatus.settlementPending ||
+      this == JobStatus.settled ||
+      this == JobStatus.closed;
+
   /// States where the job banner must stay visible across both app modes.
   bool get needsAttention =>
       this == JobStatus.agreed ||

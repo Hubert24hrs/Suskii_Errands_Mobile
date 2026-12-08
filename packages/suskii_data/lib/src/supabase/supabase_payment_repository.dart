@@ -18,7 +18,9 @@ class SupabasePaymentRepository implements PaymentRepository {
   static const String _columns =
       'id, request_id, payer_id, gateway, gateway_reference, method, '
       'amount_minor, currency, status, expires_at, confirmed_at, '
-      'failed_reason_key, created_at';
+      'failed_reason_key, created_at, job_amount_minor, discount_minor, '
+      'float_minor, float_surcharge_minor, service_charge_bps, '
+      'service_charge_minor';
 
   @override
   Future<Payment?> getPaymentForJob(String jobId) async {
@@ -71,6 +73,22 @@ class SupabasePaymentRepository implements PaymentRepository {
       SupabaseGateway.asMinorUnits(rows.first['discount_minor']),
       rows.first['currency'] as String,
     );
+  }
+
+  @override
+  Future<PaymentQuote> getPaymentQuote({
+    required String jobId,
+    String? promoCode,
+  }) async {
+    final code = promoCode?.trim();
+    final rows = List<Map<String, dynamic>>.from(
+      await _gateway.rpc('get_payment_quote', <String, Object?>{
+        'p_request_id': jobId,
+        'p_promo_code': code == null || code.isEmpty ? null : code,
+      }) as List<dynamic>,
+    );
+    if (rows.isEmpty) throw const AppError(ErrorCodes.invalidState);
+    return paymentQuoteFromRow(rows.first);
   }
 
   @override

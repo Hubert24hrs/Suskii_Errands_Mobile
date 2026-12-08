@@ -85,8 +85,10 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     JobStatus.inProgress,
   };
 
+  // The server takes a rating in all four (`submit_rating`).
   static const Set<JobStatus> _rateableStates = <JobStatus>{
     JobStatus.confirmed,
+    JobStatus.settlementPending,
     JobStatus.settled,
     JobStatus.closed,
   };
@@ -271,7 +273,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           children: <Widget>[
             SStatusChip(
               status: request.status,
-              label: jobStatusLabel(l10n, request.status),
+              label: customerJobStatusLabel(l10n, request.status),
             ),
             const Spacer(),
             Text(
@@ -292,7 +294,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
               for (var i = 0; i < _milestones.length; i++)
                 SStatusStep(
                   // A direct job is hired, not paid: no "paid" step.
-                  label: jobStatusLabel(
+                  label: customerJobStatusLabel(
                     l10n,
                     direct && _milestones[i] == JobStatus.paidHeld
                         ? JobStatus.assigned

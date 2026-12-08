@@ -804,6 +804,12 @@ class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         minWithdrawal: Money(100000, 'NGN'),
+        // As the server's pack: never mobile money in Nigeria.
+        paymentMethods: <PaymentMethod>[
+          PaymentMethod.card,
+          PaymentMethod.bankTransfer,
+          PaymentMethod.ussd,
+        ],
         // The 36 states and the FCT, as `cities` rows carry them.
         serviceAreas: <ServiceArea>[
           ServiceArea(code: 'abia', name: 'Abia'),
@@ -1171,6 +1177,7 @@ class MockDatabase {
         urgency: Urgency.standard,
         status: JobStatus.confirmed,
         createdAt: now.subtract(const Duration(days: 2)),
+        finishedAt: now.subtract(const Duration(days: 1)),
         agreedPrice: const Money(300000, 'NGN'),
         agreedBreakdown: simulateQuote(
           const Money(300000, 'NGN'),

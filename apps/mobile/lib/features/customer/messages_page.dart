@@ -61,7 +61,7 @@ class MessagesPage extends ConsumerWidget {
                 ),
                 trailing: SStatusChip(
                   status: job.status,
-                  label: jobStatusLabel(l10n, job.status),
+                  label: customerJobStatusLabel(l10n, job.status),
                 ),
                 onTap: () => unawaited(
                   context.push(AppRoutes.customerRequestChatPath(job.id)),

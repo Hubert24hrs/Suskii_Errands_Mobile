@@ -145,8 +145,29 @@ CountryPack countryPackFromBootstrap(
       for (final m in client['sign_in_methods'] as List<dynamic>? ?? const [])
         if (m is String) m,
     ],
+    paymentMethods: <PaymentMethod>[
+      for (final m in client['payment_methods'] as List<dynamic>? ?? const [])
+        if (knownPaymentMethodFromWire(m) case final PaymentMethod method)
+          method,
+    ],
+    mobileMoneyNetworks: <String>[
+      for (final n
+          in client['mobile_money_networks'] as List<dynamic>? ?? const [])
+        if (n is String) n,
+    ],
   );
 }
+
+/// A pack's method name, or null for one this app does not know: unlike
+/// [paymentMethodFromWire] it never falls back to card, so a pack can only
+/// ever narrow what the payment screen offers.
+PaymentMethod? knownPaymentMethodFromWire(Object? value) => switch (value) {
+  'card' => PaymentMethod.card,
+  'bank_transfer' => PaymentMethod.bankTransfer,
+  'mobile_money' => PaymentMethod.mobileMoney,
+  'ussd' => PaymentMethod.ussd,
+  _ => null,
+};
 
 /// A `notifications` row. NOTE (M9 alignment, tracked in HANDOFF): the wire
 /// carries title_key/body_key/params and never text; the domain model still
@@ -399,6 +420,9 @@ JobRequest jobRequestFromRow(
     goodsSpent: jobRow == null
         ? null
         : moneyOrNull(jobRow['goods_spent_minor'], currency),
+    finishedAt: jobRow?['confirmed_at'] == null
+        ? null
+        : SupabaseGateway.asTimestamp(jobRow!['confirmed_at']),
   );
 }
 
@@ -552,7 +576,32 @@ Payment paymentFromRow(Map<String, dynamic> row) => Payment(
       ? null
       : SupabaseGateway.asTimestamp(row['expires_at']),
   failureReasonKey: row['failed_reason_key'] as String?,
+  jobAmount: moneyOrNull(row['job_amount_minor'], _currencyOf(row)),
+  discount: moneyOrNull(row['discount_minor'], _currencyOf(row)),
+  itemFloat: moneyOrNull(row['float_minor'], _currencyOf(row)),
+  floatSurcharge: moneyOrNull(row['float_surcharge_minor'], _currencyOf(row)),
+  serviceCharge: moneyOrNull(row['service_charge_minor'], _currencyOf(row)),
+  serviceChargeBps: (row['service_charge_bps'] as num?)?.toInt(),
 );
+
+String _currencyOf(Map<String, dynamic> row) =>
+    row['currency'] as String? ?? 'NGN';
+
+/// A `get_payment_quote` row: every line the customer is shown before paying.
+PaymentQuote paymentQuoteFromRow(Map<String, dynamic> row) {
+  final currency = row['currency'] as String? ?? 'NGN';
+  Money m(String column) =>
+      Money(SupabaseGateway.asMinorUnits(row[column] ?? 0), currency);
+  return PaymentQuote(
+    price: m('price_minor'),
+    discount: m('discount_minor'),
+    serviceChargeBps: (row['service_charge_bps'] as num?)?.toInt() ?? 0,
+    serviceCharge: m('service_charge_minor'),
+    itemFloat: m('float_minor'),
+    floatSurcharge: m('float_surcharge_minor'),
+    total: m('total_minor'),
+  );
+}
 
 /// A `proofs` row. `device_point` is the same GeoJSON shape as the request
 /// points; the domain keeps lat/lng as plain doubles.

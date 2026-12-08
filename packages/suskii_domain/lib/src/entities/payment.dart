@@ -27,10 +27,60 @@ abstract class Payment with _$Payment {
 
     /// Localizable reason key when [status] is failed.
     String? failureReasonKey,
+
+    /// What the charge was made of, as the server snapshotted it when the
+    /// payment started (ADR-0040). Null on a payment read before the server
+    /// recorded them. A provider never reads a payment, so none of this is
+    /// ever shown to one.
+    Money? jobAmount,
+    Money? discount,
+    Money? itemFloat,
+    Money? floatSurcharge,
+    Money? serviceCharge,
+    int? serviceChargeBps,
   }) = _Payment;
 
   factory Payment.fromJson(Map<String, dynamic> json) =>
       _$PaymentFromJson(json);
+}
+
+extension PaymentCharge on Payment {
+  /// The lines this payment was charged as, for showing beside a pending or
+  /// failed attempt. Null when the snapshot is missing.
+  PaymentQuote? get charge {
+    final job = jobAmount;
+    final service = serviceCharge;
+    if (job == null || service == null) return null;
+    final zero = Money(0, amount.currencyCode);
+    final off = discount ?? zero;
+    return PaymentQuote(
+      price: job + off,
+      discount: off,
+      serviceChargeBps: serviceChargeBps ?? 0,
+      serviceCharge: service,
+      itemFloat: itemFloat ?? zero,
+      floatSurcharge: floatSurcharge ?? zero,
+      total: amount,
+    );
+  }
+}
+
+/// What the customer will be charged, line by line, before paying
+/// (`get_payment_quote`, ADR-0040): the agreed price, a promo's discount, the
+/// service charge on the price, goods money and its fee, and the total. The
+/// server computes every figure; the screen shows them and adds nothing up.
+/// A customer's view only: the provider's commission is not in it.
+@freezed
+abstract class PaymentQuote with _$PaymentQuote {
+  const factory PaymentQuote({
+    required Money price,
+    required Money discount,
+    required int serviceChargeBps,
+    required Money serviceCharge,
+    required Money itemFloat,
+    required Money floatSurcharge,
+    required Money total,
+  }) = _PaymentQuote;
 }
 
 /// Result of server-side payment initialization: the created [Payment] plus

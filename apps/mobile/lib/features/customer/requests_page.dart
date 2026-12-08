@@ -51,6 +51,7 @@ class CustomerRequestsPage extends ConsumerWidget {
             for (final JobRequest job in jobs)
               JobCard(
                 job: job,
+                customerView: true,
                 categoryLabel: categoryLabelFor(job.categoryId),
                 onTap: () =>
                     context.push(AppRoutes.customerRequestDetailPath(job.id)),

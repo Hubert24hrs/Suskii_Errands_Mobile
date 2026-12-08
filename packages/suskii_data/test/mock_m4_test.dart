@@ -75,13 +75,53 @@ void main() {
         code: 'welcome10',
       );
       expect(discount, const Money(50000, 'NGN'));
+      // The quote is what the customer is shown (ADR-0040): the 5% service
+      // charge is on the price before the promo, so 5,000.00 less 500.00
+      // plus 250.00, and the 15,000.00 of goods money on top.
+      final quote = await repo.getPaymentQuote(
+        jobId: 'req-1',
+        promoCode: 'welcome10',
+      );
+      expect(quote.price, const Money(500000, 'NGN'));
+      expect(quote.discount, const Money(50000, 'NGN'));
+      expect(quote.serviceChargeBps, 500);
+      expect(quote.serviceCharge, const Money(25000, 'NGN'));
+      expect(quote.itemFloat, const Money(1500000, 'NGN'));
+      expect(quote.floatSurcharge, const Money(0, 'NGN'));
+      expect(quote.total, const Money(1975000, 'NGN'));
       final session = await repo.initializePayment(
         jobId: 'req-1',
         method: PaymentMethod.card,
         idempotencyKey: newIdempotencyKey(),
         promoCode: 'welcome10',
       );
-      expect(session.payment.amount, const Money(450000, 'NGN'));
+      expect(session.payment.amount, quote.total);
+      expect(session.payment.charge, quote);
+    });
+
+    test("the quote is the customer's, the earnings the provider's", () async {
+      agreeReq1();
+      final payments = MockPaymentRepository(db, behavior);
+      final jobs = MockJobProgressRepository(db, behavior);
+      final quote = await payments.getPaymentQuote(jobId: 'req-1');
+      expect(quote.total, const Money(2025000, 'NGN'));
+      expect(
+        await jobs.getJobEarnings('req-1'),
+        isNull,
+        reason: 'the customer is never shown the commission',
+      );
+      db.requests['req-1'] = db.requests['req-1']!.copyWith(
+        providerId: 'user-chidi',
+      );
+      behavior.currentUserId = 'user-chidi';
+      final earnings = await jobs.getJobEarnings('req-1');
+      expect(earnings?.gross, const Money(500000, 'NGN'));
+      expect(earnings?.platformCommission, const Money(50000, 'NGN'));
+      expect(earnings?.net, const Money(450000, 'NGN'));
+      await expectThrows(
+        () => payments.getPaymentQuote(jobId: 'req-1'),
+        ErrorCodes.permissionDenied,
+      );
     });
 
     test('only the customer pays', () async {

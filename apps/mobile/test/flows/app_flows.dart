@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -77,6 +78,7 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'the provider dashboard hides the balance until asked, then pays out':
       _providerDashboard,
   'first run asks how the account will be used, once': _chooseRole,
+  'first run: the Suskii Meet card opens Meet': _chooseMeet,
   'the service picker finds a service by search': _servicePickerSearch,
   'Ask Suskii shows what is left of the allowance': _conciergeUsage,
   'Ask Suskii: a card opens the form with what it gathered':
@@ -392,7 +394,8 @@ Future<void> _payHeld(WidgetTester tester) async {
 Future<void> _payWithPromo(WidgetTester tester) async {
   final app = await _signedInApp(tester);
   await _go(tester, app, AppRoutes.customerRequestPayPath('req-6'));
-  final agreed = app.database.requests['req-6']!.agreedPrice!;
+  final request = app.database.requests['req-6']!;
+  final agreed = request.agreedPrice!;
   await _enter(tester, l10n.payPromoTitle, 'welcome10');
   await _tapText(tester, l10n.payPromoApply);
   await settle(tester, timeout: const Duration(seconds: 5));
@@ -400,11 +403,18 @@ Future<void> _payWithPromo(WidgetTester tester) async {
   var off = agreed.minorUnits ~/ 10;
   if (off > 200000) off = 200000;
   final discount = Money(off, agreed.currencyCode);
-  final due = Money(agreed.minorUnits - off, agreed.currencyCode);
+  // The server's total: the price less the promo, plus the 5% service charge
+  // on the price before the promo (ADR-0040), plus any goods money.
+  final due = simulatePaymentQuote(
+    agreed,
+    discount: discount,
+    itemFloat: request.itemFloat,
+  ).total;
   expect(
     find.text(l10n.payPromoApplied('welcome10', discount.format())),
     findsOneWidget,
   );
+  expect(find.text(l10n.payServiceCharge('5%')), findsOneWidget);
   final pay = find.byWidgetPredicate(
     (Widget w) => w is SButton && w.label == l10n.payNow(due.format()),
   );
@@ -672,7 +682,8 @@ Future<void> _withdraw(WidgetTester tester) async {
   await _enter(tester, '${l10n.walletWithdrawAmount} (NGN)', '1000');
   await _tapText(tester, l10n.walletWithdrawCta);
   await settle(tester, timeout: const Duration(seconds: 5));
-  _expectToast(l10n.walletWithdrawDone);
+  // Below the approval threshold a withdrawal leaves at once (20261208120400).
+  _expectToast(l10n.walletWithdrawSent);
   await app.dispose(tester);
 }
 
@@ -937,12 +948,12 @@ Future<void> _providerDashboard(WidgetTester tester) async {
   await _enter(tester, '${l10n.walletWithdrawAmount} (NGN)', '1000');
   await _tapText(tester, l10n.walletWithdrawCta);
   await settle(tester, timeout: const Duration(seconds: 5));
-  _expectToast(l10n.walletWithdrawDone);
-  await _tap(
-    tester,
+  _expectToast(l10n.walletWithdrawSent);
+  // Withdraw is the only way out, and it is instant: no second button.
+  expect(
     find.byKey(const ValueKey<String>('providerDash.instantPayout')),
+    findsNothing,
   );
-  expect(find.text(l10n.toolsInstantPayoutBody), findsOneWidget);
   await app.dispose(tester);
 }
 
@@ -975,6 +986,32 @@ Future<void> _chooseRole(WidgetTester tester) async {
   // Not asked again.
   await _go(tester, app, AppRoutes.customerHome);
   expect(find.text(l10n.roleTitle), findsNothing);
+  await app.dispose(tester);
+}
+
+/// The third card (owner, 2026-12-08): a customer account that opens in
+/// Meet, where the person signs up.
+Future<void> _chooseMeet(WidgetTester tester) async {
+  final app = await TestApp.pump(
+    tester,
+    prefs: const <String, Object>{'welcome_seen': true},
+  );
+  final me = app.behavior.currentUserId;
+  app.database.users[me] = app.database.users[me]!.copyWith(
+    roleSelected: false,
+  );
+  await signInThroughUi(tester);
+  expect(find.text(l10n.roleMeetTitle), findsOneWidget);
+  expect(find.text(l10n.roleMeetBody), findsOneWidget);
+  await _tap(tester, find.byKey(const Key('role-meet')));
+  await settle(tester);
+  final user = app.database.users[me]!;
+  expect(user.roleSelected, isTrue);
+  expect(user.signupRole, UserMode.customer);
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    startsWith(AppRoutes.meet),
+  );
   await app.dispose(tester);
 }
 

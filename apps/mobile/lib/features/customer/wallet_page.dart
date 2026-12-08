@@ -216,7 +216,7 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
           (Money a, String key) => ref
               .read(walletRepositoryProvider)
               .requestWithdrawal(a, idempotencyKey: key);
-      await submit(amount, _withdrawKey!);
+      final sent = await submit(amount, _withdrawKey!);
       _withdrawKey = null;
       ref
         ..invalidate(walletSummaryProvider)
@@ -225,7 +225,13 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
         Navigator.of(context).pop();
-        showSToast(context, l10n.walletWithdrawDone);
+        // Below the approval threshold it has already left (20261208120400).
+        showSToast(
+          context,
+          sent.descriptionKey == 'txnWithdrawalAwaitingApproval'
+              ? l10n.walletWithdrawDone
+              : l10n.walletWithdrawSent,
+        );
       }
     } on Object catch (error) {
       if (error is AppError && error.code == ErrorCodes.payoutAccountNotFound) {

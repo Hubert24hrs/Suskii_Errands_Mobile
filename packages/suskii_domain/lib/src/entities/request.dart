@@ -55,10 +55,29 @@ abstract class JobRequest with _$JobRequest {
     /// recorded the goods cost, which the customer repays with the agreed
     /// price. Null until recorded.
     Money? goodsSpent,
+
+    /// When the customer confirmed the work, or it was confirmed for them.
+    /// Null until then.
+    DateTime? finishedAt,
   }) = _JobRequest;
 
   factory JobRequest.fromJson(Map<String, dynamic> json) =>
       _$JobRequestFromJson(json);
+}
+
+/// How long a finished job stays among the active ones before it moves to
+/// history (owner, 2026-12-08: "should stay for only one week").
+const Duration finishedJobStaysActive = Duration(days: 7);
+
+extension JobRequestLists on JobRequest {
+  /// Whether the job belongs among the active ones rather than in history:
+  /// anything still under way, and a finished job for a week after it was
+  /// confirmed. Cancelled, expired and refunded jobs go straight to history.
+  bool showsAmongActive(DateTime now) {
+    if (!status.isFinished) return !status.isTerminal;
+    final at = finishedAt;
+    return at != null && now.difference(at) < finishedJobStaysActive;
+  }
 }
 
 extension JobRequestDirectPayment on JobRequest {

@@ -28,7 +28,8 @@ class PaymentPage extends ConsumerStatefulWidget {
 }
 
 class _PaymentPageState extends ConsumerState<PaymentPage> {
-  PaymentMethod _method = PaymentMethod.card;
+  /// The customer's pick, if any; otherwise the country's first method.
+  PaymentMethod? _method;
   bool _busy = false;
   bool _leaving = false;
 
@@ -115,12 +116,30 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     }
   });
 
+  /// The ways to pay in the customer's country, in the pack's order: card,
+  /// bank transfer and USSD in Nigeria, mobile money and card in Rwanda.
+  List<PaymentMethod> get _offeredMethods =>
+      ref.read(bootstrapProvider).value?.countryPack.offeredPaymentMethods ??
+      const <PaymentMethod>[PaymentMethod.card];
+
+  PaymentMethod get _chosenMethod {
+    final offered = _offeredMethods;
+    final picked = _method;
+    return picked != null && offered.contains(picked) ? picked : offered.first;
+  }
+
+  ({String jobId, String? promoCode}) get _quoteKey =>
+      (jobId: widget.jobId, promoCode: _promoCode);
+
   Future<void> _applyPromo() => _run(() async {
     final code = _promoController.text.trim();
     if (code.isEmpty) return;
-    final discount = await ref
+    // The quote checks the code exactly as paying will, and says what it
+    // takes off.
+    final quote = await ref
         .read(paymentRepositoryProvider)
-        .previewPromo(jobId: widget.jobId, code: code);
+        .getPaymentQuote(jobId: widget.jobId, promoCode: code);
+    final discount = quote.discount;
     if (!mounted) return;
     setState(() {
       _promoCode = code;
@@ -143,7 +162,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         .read(paymentRepositoryProvider)
         .initializePayment(
           jobId: widget.jobId,
-          method: _method,
+          method: _chosenMethod,
           idempotencyKey: _payKey!,
           promoCode: _promoCode,
         );
@@ -217,10 +236,17 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       }
     });
 
+    // The next attempt is paid at the server's quote; a pending one shows
+    // what it was charged as, so it needs none.
     final showPayBar =
         job.value?.agreedPrice != null &&
+        payment.hasValue &&
         payment.value?.status != PaymentStatus.pending &&
         payment.value?.status != PaymentStatus.held;
+    final quote = showPayBar
+        ? ref.watch(paymentQuoteProvider(_quoteKey))
+        : null;
+    final total = quote?.value?.total;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.payTitle)),
@@ -256,23 +282,16 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               child: Padding(
                 padding: const EdgeInsets.all(SSpacing.lg),
                 child: SButton(
-                  label: l10n.payNow(_due(job.value!.agreedPrice!).format()),
-                  onPressed: _busy ? null : _pay,
-                  loading: _busy,
+                  label: total == null
+                      ? l10n.payTitle
+                      : l10n.payNow(total.format()),
+                  onPressed: _busy || total == null ? null : _pay,
+                  loading: _busy || (quote?.isLoading ?? false),
                 ),
               ),
             )
           : null,
     );
-  }
-
-  /// The agreed price less an applied promo; the server charges the same.
-  Money _due(Money agreed) {
-    final discount = _discount;
-    if (discount == null || discount.currencyCode != agreed.currencyCode) {
-      return agreed;
-    }
-    return Money(agreed.minorUnits - discount.minorUnits, agreed.currencyCode);
   }
 
   Widget _promoSection(AppLocalizations l10n, ThemeData theme) {
@@ -323,11 +342,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
   ) {
     final theme = Theme.of(context);
     final clock = ref.watch(serverClockProvider);
-    // What the server charged (the float, its surcharge and a promo all move
-    // it off the agreed price); the agreed price only until a payment exists.
-    final agreed = request.agreedPrice;
-    final amount = payment?.amount ?? (agreed == null ? null : _due(agreed));
-    if (amount == null) {
+    if (request.agreedPrice == null) {
       return SErrorState(
         title: l10n.stateErrorGeneric,
         message: l10n.errInvalidState,
@@ -343,6 +358,17 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       );
     }
     final failed = payment != null && payment.status == PaymentStatus.failed;
+    // Every figure is the server's (ADR-0040): a pending attempt shows what
+    // it was charged as, and the next attempt the quote it will be charged
+    // at. Nothing is added up here.
+    final pending = payment != null && payment.status == PaymentStatus.pending;
+    final quote = pending ? null : ref.watch(paymentQuoteProvider(_quoteKey));
+    final PaymentQuote? lines = pending ? payment.charge : quote?.value;
+    final Money? amount = pending ? payment.amount : lines?.total;
+    final offered = _offeredMethods;
+    final networks =
+        ref.watch(bootstrapProvider).value?.countryPack.mobileMoneyNetworks ??
+        const <String>[];
 
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
@@ -378,7 +404,21 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         ],
         Text(l10n.payAmountDue, style: theme.textTheme.titleMedium),
         const SizedBox(height: SSpacing.xs),
-        Text(amount.format(), style: theme.textTheme.displaySmall),
+        if (amount != null)
+          Text(amount.format(), style: theme.textTheme.displaySmall)
+        else if (quote != null && quote.hasError)
+          SErrorState(
+            title: l10n.stateErrorGeneric,
+            message: localizedError(l10n, quote.error!),
+            retryLabel: l10n.actionRetry,
+            onRetry: () => ref.invalidate(paymentQuoteProvider(_quoteKey)),
+          )
+        else
+          const SSkeletonListTile(),
+        if (lines != null) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          _ChargeLines(lines: lines),
+        ],
         if (payment != null &&
             payment.status == PaymentStatus.pending &&
             payment.expiresAt != null) ...<Widget>[
@@ -476,18 +516,25 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
           Text(l10n.payMethodTitle, style: theme.textTheme.titleMedium),
           const SizedBox(height: SSpacing.sm),
           RadioGroup<PaymentMethod>(
-            groupValue: _method,
+            groupValue: _chosenMethod,
             onChanged: (PaymentMethod? m) {
-              if (!_busy) {
-                setState(() => _method = m ?? PaymentMethod.card);
+              if (!_busy && m != null) {
+                setState(() => _method = m);
               }
             },
             child: Column(
               children: <Widget>[
-                for (final method in PaymentMethod.values)
+                // Only the country's own methods: Nigeria is never offered
+                // mobile money, and the server refuses one it does not list.
+                for (final method in offered)
                   RadioListTile<PaymentMethod>(
                     value: method,
                     title: Text(paymentMethodLabel(l10n, method)),
+                    subtitle:
+                        method == PaymentMethod.mobileMoney &&
+                            networks.isNotEmpty
+                        ? Text(networks.join(', '))
+                        : null,
                     secondary: Icon(switch (method) {
                       PaymentMethod.card => Icons.credit_card,
                       PaymentMethod.bankTransfer =>
@@ -501,6 +548,58 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The charge line by line, exactly as the server gave it: the price, a
+/// promo, goods money, the service charge and the total. The provider's
+/// commission is not the customer's business and is never in it.
+class _ChargeLines extends StatelessWidget {
+  const _ChargeLines({required this.lines});
+
+  final PaymentQuote lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    Widget row(String label, String value, {bool total = false}) {
+      final style = total
+          ? theme.textTheme.titleSmall
+          : theme.textTheme.bodyMedium;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: SSpacing.xs),
+        child: Row(
+          children: <Widget>[
+            Expanded(child: Text(label, style: style)),
+            Text(value, style: style),
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        child: Column(
+          children: <Widget>[
+            row(l10n.payServicePrice, lines.price.format()),
+            if (!lines.discount.isZero)
+              row(l10n.payPromoDiscount, '-${lines.discount.format()}'),
+            if (!lines.itemFloat.isZero)
+              row(l10n.payGoodsMoney, lines.itemFloat.format()),
+            if (!lines.floatSurcharge.isZero)
+              row(l10n.payGoodsMoneyFee, lines.floatSurcharge.format()),
+            row(
+              l10n.payServiceCharge(formatBpsPercent(lines.serviceChargeBps)),
+              lines.serviceCharge.format(),
+            ),
+            const Divider(),
+            row(l10n.payTotal, lines.total.format(), total: true),
+          ],
+        ),
+      ),
     );
   }
 }

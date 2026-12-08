@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
@@ -111,7 +112,10 @@ class SupabaseProviderRepository implements ProviderRepository {
             _gateway,
             SupabaseGateway.asId(row['request_id']),
           );
-          if (request != null && !request.status.isTerminal) jobs.add(request);
+          // Under way, or finished within the week (owner, 2026-12-08).
+          if (request != null && request.showsAmongActive(clock.now())) {
+            jobs.add(request);
+          }
         }
         jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
         return List<JobRequest>.unmodifiable(jobs);
@@ -147,7 +151,7 @@ class SupabaseProviderRepository implements ProviderRepository {
     );
     return rows
         .map(jobRequestFromRow)
-        .where((request) => request.status.isTerminal)
+        .where((request) => !request.showsAmongActive(clock.now()))
         .take(limit)
         .toList(growable: false);
   }

@@ -1,7 +1,9 @@
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
+import 'package:suskii_design/suskii_design.dart' show SHolidaySeason;
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'livekit_call_adapter.dart';
@@ -26,6 +28,17 @@ final loggerProvider = Provider<AppLogger>((ref) => const ConsoleAppLogger());
 /// "1.2.0 (42)", from the platform (pubspec version + build number). The
 /// default is for tests; `main()` overrides it.
 final appVersionProvider = Provider<String>((ref) => '0.0.0 (0)');
+
+/// Whether the logo wears its Christmas hat: in season, by the device's
+/// calendar. Tests pin it off, so no screenshot depends on the day it ran.
+final holidayHatProvider = Provider<bool>(
+  (ref) => SHolidaySeason.contains(clock.now()),
+);
+
+/// Motion that is only decoration, such as the stickers pouring into the
+/// Suskii Meet banner. Tests pin it off, so a screenshot never depends on
+/// where a particle simulation happened to be.
+final decorativeMotionProvider = Provider<bool>((ref) => true);
 
 /// The Supabase gateway, or null when the flavor has no project credentials
 /// (the default until a project is provisioned) — the app then runs on mocks.
@@ -538,6 +551,23 @@ final paymentForJobProvider = StreamProvider.family<Payment?, String>(
   (ref, jobId) =>
       ref.watch(paymentRepositoryProvider).watchPaymentForJob(jobId),
 );
+
+/// What the customer will pay for a job, line by line (ADR-0040), with the
+/// promo code applied, if any. The server's figures, never worked out here.
+final paymentQuoteProvider = FutureProvider.autoDispose
+    .family<PaymentQuote, ({String jobId, String? promoCode})>(
+      (ref, key) => ref
+          .watch(paymentRepositoryProvider)
+          .getPaymentQuote(jobId: key.jobId, promoCode: key.promoCode),
+    );
+
+/// The provider's side of a job's money: the price, the commission and what
+/// they receive. Null for anybody else, the customer included.
+final jobEarningsProvider = FutureProvider.autoDispose
+    .family<PriceBreakdown?, String>(
+      (ref, jobId) =>
+          ref.watch(jobProgressRepositoryProvider).getJobEarnings(jobId),
+    );
 
 final chatMessagesProvider = StreamProvider.family<List<ChatMessage>, String>(
   (ref, jobId) => ref.watch(chatRepositoryProvider).watchMessages(jobId),

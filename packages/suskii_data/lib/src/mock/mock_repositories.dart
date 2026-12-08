@@ -432,7 +432,7 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
     return db.requests.values
         .where(
           (JobRequest r) =>
-              r.customerId == currentUser.id && !r.status.isTerminal,
+              r.customerId == currentUser.id && r.showsAmongActive(clock.now()),
         )
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -448,7 +448,8 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
         db.requests.values
             .where(
               (JobRequest r) =>
-                  r.customerId == currentUser.id && r.status.isTerminal,
+                  r.customerId == currentUser.id &&
+                  !r.showsAmongActive(clock.now()),
             )
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1041,7 +1042,8 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
       db.requests.values
           .where(
             (JobRequest r) =>
-                r.providerId == currentUser.id && !r.status.isTerminal,
+                r.providerId == currentUser.id &&
+                r.showsAmongActive(clock.now()),
           )
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1074,7 +1076,8 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         db.requests.values
             .where(
               (JobRequest r) =>
-                  r.providerId == currentUser.id && r.status.isTerminal,
+                  r.providerId == currentUser.id &&
+                  !r.showsAmongActive(clock.now()),
             )
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1234,6 +1237,19 @@ class MockJobProgressRepository extends _MockRepo
     });
   }
 
+  /// Mirrors `get_job_earnings`: the job's provider sees the price, the
+  /// commission and their net; anybody else, the customer included, nothing.
+  @override
+  Future<PriceBreakdown?> getJobEarnings(String jobId) async {
+    await gate();
+    final job = db.requests[jobId];
+    final agreed = job?.agreedPrice;
+    if (job == null || agreed == null || job.providerId != currentUser.id) {
+      return null;
+    }
+    return job.agreedBreakdown ?? simulateQuote(agreed);
+  }
+
   /// Mirrors `record_goods_receipt`: a direct job with a goods cap, while
   /// IN_PROGRESS, at most the cap, with a receipt for anything spent.
   @override
@@ -1369,7 +1385,10 @@ class MockJobProgressRepository extends _MockRepo
       if (request.status != JobStatus.completedByProvider) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
-      final updated = request.copyWith(status: JobStatus.confirmed);
+      final updated = request.copyWith(
+        status: JobStatus.confirmed,
+        finishedAt: clock.now(),
+      );
       db.requests[jobId] = updated;
       db.jobEvents.add(updated);
       return updated;
@@ -1610,6 +1629,29 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
   }
 
   @override
+  Future<PaymentQuote> getPaymentQuote({
+    required String jobId,
+    String? promoCode,
+  }) async {
+    await gate();
+    final job = db.requests[jobId];
+    final agreed = job?.agreedPrice;
+    if (job == null || agreed == null) {
+      throw const AppError(ErrorCodes.invalidState);
+    }
+    if (job.customerId != currentUser.id) {
+      throw const AppError(ErrorCodes.permissionDenied);
+    }
+    return simulatePaymentQuote(
+      agreed,
+      discount: promoCode == null || promoCode.trim().isEmpty
+          ? null
+          : _promoDiscount(promoCode, agreed),
+      itemFloat: job.itemFloat,
+    );
+  }
+
+  @override
   Future<PaymentSession> initializePayment({
     required String jobId,
     required PaymentMethod method,
@@ -1648,16 +1690,23 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
       final discount = promoCode == null || promoCode.trim().isEmpty
           ? null
           : _promoDiscount(promoCode, agreed);
+      // What the customer was shown is what they are charged (ADR-0040).
+      final quote = simulatePaymentQuote(
+        agreed,
+        discount: discount,
+        itemFloat: job.itemFloat,
+      );
       final id = _mockId('pay');
       final payment = Payment(
         id: id,
         jobId: jobId,
-        amount: discount == null
-            ? agreed
-            : Money(
-                agreed.minorUnits - discount.minorUnits,
-                agreed.currencyCode,
-              ),
+        amount: quote.total,
+        jobAmount: quote.price - quote.discount,
+        discount: quote.discount,
+        itemFloat: quote.itemFloat,
+        floatSurcharge: quote.floatSurcharge,
+        serviceCharge: quote.serviceCharge,
+        serviceChargeBps: quote.serviceChargeBps,
         method: method,
         status: PaymentStatus.pending,
         createdAt: serverNow(),
