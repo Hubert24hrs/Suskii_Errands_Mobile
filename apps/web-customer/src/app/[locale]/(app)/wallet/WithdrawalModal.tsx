@@ -85,7 +85,16 @@ function WithdrawalForm({
     queryKey: PAYOUT_ACCOUNTS_KEY,
     queryFn: () => payoutAccountRepository.getMyAccounts(),
   });
-  const noAccount = accounts.data !== undefined && !accounts.data.some(isUsablePayoutAccount);
+  // The default account is the one the withdrawal names. A verified account
+  // that is not the default does not help: adding a second account makes the
+  // new, unchecked one the default.
+  const defaultAccount = accounts.data?.find((a) => a.isDefault);
+  const accountWarning =
+    accounts.data === undefined || (defaultAccount && isUsablePayoutAccount(defaultAccount))
+      ? null
+      : defaultAccount
+        ? dict.payout.defaultNotReady
+        : dict.payout.noUsableAccount;
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -135,10 +144,10 @@ function WithdrawalForm({
       }}
       className="flex flex-col gap-lg"
     >
-      {noAccount ? (
+      {accountWarning ? (
         <div className="rounded-md border border-warning bg-warning/10 p-md dark:border-warning-dark dark:bg-warning-dark/20">
           <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-            {dict.payout.noUsableAccount}
+            {accountWarning}
           </p>
           <Link
             href={`/${locale}/wallet/payout-accounts`}

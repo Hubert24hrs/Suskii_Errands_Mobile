@@ -404,6 +404,16 @@ class _ProviderJobExecutionPageState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final job = ref.watch(requestDetailProvider(widget.jobId));
+    // The commission is written when the customer starts paying, so the
+    // earnings are asked for again whenever the status moves on.
+    ref.listen<JobStatus?>(
+      requestDetailProvider(widget.jobId).select((j) => j.value?.status),
+      (JobStatus? previous, JobStatus? next) {
+        if (previous != null && previous != next) {
+          ref.invalidate(jobEarningsProvider(widget.jobId));
+        }
+      },
+    );
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myJobsTitle)),
       body: SafeArea(

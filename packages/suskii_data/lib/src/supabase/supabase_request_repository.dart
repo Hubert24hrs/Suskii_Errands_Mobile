@@ -101,22 +101,36 @@ class SupabaseRequestRepository implements RequestRepository {
   }) async {
     // Cursor is the last row's created_at (ISO-8601) — an opaque page token,
     // same as the mock's use of the last row's id.
-    final rows = await _gateway.selectList(
-      'requests',
-      requestRowColumns,
-      inColumn: 'status',
-      inValues: _historyCandidateStatuses,
-      ltColumn: cursor == null ? null : 'created_at',
-      ltValue: cursor,
-      orderBy: 'created_at',
-      ascending: false,
-      limit: limit,
-    );
+    //
+    // A job finished within the week is still among the active ones, and
+    // only the app can tell: so the week filter runs before the page limit,
+    // reading on until `limit` rows pass it or the server runs out.
     final now = clock.now();
-    return rows
-        .map(jobRequestFromRow)
-        .where((JobRequest request) => !request.showsAmongActive(now))
-        .toList(growable: false);
+    final out = <JobRequest>[];
+    Object? after = cursor;
+    while (out.length < limit) {
+      final rows = await _gateway.selectList(
+        'requests',
+        requestRowColumns,
+        inColumn: 'status',
+        inValues: _historyCandidateStatuses,
+        ltColumn: after == null ? null : 'created_at',
+        ltValue: after,
+        orderBy: 'created_at',
+        ascending: false,
+        limit: limit,
+      );
+      out.addAll(
+        rows
+            .map(jobRequestFromRow)
+            .where((JobRequest request) => !request.showsAmongActive(now))
+            .take(limit - out.length),
+      );
+      if (rows.length < limit) break;
+      after = rows.last['created_at'];
+      if (after == null) break;
+    }
+    return out.toList(growable: false);
   }
 
   @override

@@ -53,8 +53,8 @@ const List<String> providerRoutes = <String>[
   AppRoutes.providerOrg,
 ];
 
-/// Suskii Meet v5 (design §6.10), with `meet.v5` on in the mock. Always
-/// dark, whatever the app theme.
+/// Suskii Meet v5 (design §6.10), with `meet.v5` on in the mock. Light or
+/// dark with the app over the doodle wallpaper.
 const List<String> meetRoutes = <String>[
   AppRoutes.meetWelcome,
   AppRoutes.meetOnboarding,

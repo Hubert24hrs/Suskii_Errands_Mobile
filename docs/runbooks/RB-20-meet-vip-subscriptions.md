@@ -16,7 +16,7 @@
 
 ## Impact
 
-Meet allowances only (likes, winks). No errand money is involved. The store holds the money and
+Meet tier perks only: Premium and Gold allowances (likes, winks, chats) and VIP's badge, chat themes, read receipts and priority. No errand money is involved. The store holds the money and
 refunds through its own flows.
 
 ## Immediate actions (first 5 minutes)
@@ -88,7 +88,8 @@ subscription exists yet. Verified against the deployed functions: `sync` answers
 `ERR_SUBSCRIPTIONS_UNAVAILABLE` without a RevenueCat project; an `INITIAL_PURCHASE` webhook whose
 body claims VIP is stored without its subscriber attributes, left unprocessed and answered 500, and
 grants nothing; a client cannot call `gateway_meet_subscription_apply` or read `meet_subscriptions`.
-With RevenueCat's v2 answer simulated through the service-role door: active → VIP (likes 50 → 200,
+With RevenueCat's v2 answer simulated through the service-role door (a check made before
+`20261206150000`, when VIP still lifted the allowances; since then Premium and Gold do): active → VIP (likes 50 → 200,
 winks 10 → 100), cancelled → VIP to period end with `will_renew` false, expired → not VIP.
 
 ## Tiers: Premium, Gold and VIP (ADR-0036)
@@ -112,6 +113,13 @@ select private.meet_entitlements('<uuid>');   -- inclusions expanded
 
 Store products are created at the USD base prices in ADR-0036; Play Console and App Store Connect
 localise them per country. Never put a price in config or code.
+
+**Groups and upgrades (ADR-0045).** App Store Connect: **two subscription groups** — Premium and
+Gold in one, with Gold ranked above Premium, and VIP alone in the other. A product's group cannot be
+changed after it is created, and a single group would make VIP replace the member's Premium or Gold
+instead of stacking. Play Console: one subscription per tier (`meet_premium`, `meet_gold`,
+`meet_vip`); the app asks Play to *replace* an active Premium when the member buys Gold, so check
+an upgrade on an internal-testing build ends with one Play subscription, not two.
 
 ## Perks (ADR-0037)
 

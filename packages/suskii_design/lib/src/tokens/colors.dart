@@ -249,7 +249,10 @@ class SuskiiColors extends ThemeExtension<SuskiiColors> {
         other.shimmerHighlight,
         t,
       )!,
-      doodleInk: Color.lerp(doodleInk, other.doodleInk, t),
+      // Snapped, not blended: the wallpaper caches one rendered tile per
+      // ink for the life of the app, so a blended ink would leave a
+      // full-screen texture behind for every frame of a theme switch.
+      doodleInk: t < 0.5 ? doodleInk : other.doodleInk,
     );
   }
 }

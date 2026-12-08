@@ -205,4 +205,11 @@ abstract interface class SubscriptionStore {
   /// [StorePurchased]; [StorePurchased.entitled] says whether any of them
   /// carries the `vip` entitlement.
   Future<StorePurchaseOutcome> restore();
+
+  /// The store's own id for the active subscription that grants
+  /// [entitlement] (`premium`, `gold`, `vip`) in the store this device buys
+  /// from (on Play the subscription id, `meet_gold`), or null when none
+  /// does. Only for opening the store's management page: the server's
+  /// `product_id` is RevenueCat's internal id, which no store recognises.
+  Future<String?> heldProductId(String entitlement);
 }

@@ -45,11 +45,15 @@ const payoutEn = {
   addLimit: "You've added as many accounts as you can for now. Remove one, or try again tomorrow.",
   institutionsEmpty: "Payouts aren't available in your country yet.",
   noUsableAccount: 'Add a verified payout account before you withdraw.',
+  defaultNotReady:
+    "Withdrawals go to your default payout account, and it isn't verified yet. Make a verified account the default, or wait for the check to finish.",
   back: 'Back',
   payReturn: {
     title: 'Checking your payment',
     body: 'We are confirming your payment with the gateway. This page moves on by itself.',
     held: 'Payment received. Suskii holds it until the job is done.',
+    pending: 'Your payment is still being confirmed. Open your request to see where it stands.',
+    notCompleted: 'This payment was not completed. Open your request to try again.',
     unknown: 'We could not find that payment. Open your request to see where it stands.',
     toRequests: 'Go to my requests',
   },

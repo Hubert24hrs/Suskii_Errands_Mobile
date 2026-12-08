@@ -268,7 +268,9 @@ export function PayClient({
     verifying.current = true;
     try {
       const result = await paymentRepository.verifyPayment(payment.id);
-      setUnderReview(result.underReview);
+      // Only ever raised: an answer from inside the server's throttle window
+      // leaves the flag out, and the failed-status effect above clears it.
+      if (result.underReview) setUnderReview(true);
     } catch {
       // The watch is the source of truth; nothing to tell the customer.
     } finally {

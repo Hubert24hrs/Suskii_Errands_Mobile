@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
@@ -493,6 +495,18 @@ final providerJobsHistoryProvider = FutureProvider<List<JobRequest>>(
 final jobProofsProvider = FutureProvider.family<List<Proof>, String>(
   (ref, jobId) => ref.watch(jobProgressRepositoryProvider).getProofs(jobId),
 );
+
+/// A proof photo's bytes, by storage path. Read through the authenticated
+/// object endpoint, so the `job-proofs` policy decides on every fetch and no
+/// shareable URL is ever minted (as Meet photos are read). Null on the mock
+/// backend, which has no storage. A new session reads afresh.
+final proofPhotoProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, path) async {
+      ref.watch(sessionUserIdProvider);
+      final gateway = ref.watch(supabaseGatewayProvider);
+      if (gateway == null) return null;
+      return gateway.authenticatedObject('job-proofs', path);
+    });
 
 final walletSummaryProvider = FutureProvider<WalletSummary>(
   (ref) => ref.watch(walletRepositoryProvider).getSummary(),

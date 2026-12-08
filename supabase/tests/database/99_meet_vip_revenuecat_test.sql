@@ -1,6 +1,7 @@
 -- Meet VIP through RevenueCat (ADR-0035, migration 20261206120000): the app can only ask; the
--- subscription is written by service_role from RevenueCat's own answer; VIP lifts the daily
--- allowances to their `vip` figure; a sandbox purchase counts only while config says so.
+-- subscription is written by service_role from RevenueCat's own answer; a sandbox purchase counts
+-- only while config says so. (Written before `20261206150000`: VIP alone no longer lifts the daily
+-- allowances, which are Premium's and Gold's; see 100_meet_tiers_test.)
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;

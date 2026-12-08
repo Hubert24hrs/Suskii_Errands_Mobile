@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,6 +92,18 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     JobStatus.settlementPending,
     JobStatus.settled,
     JobStatus.closed,
+  };
+
+  /// From the provider's completion on: the proof is what the customer
+  /// confirms against, and stays readable after, when it is what a dispute
+  /// would turn on.
+  static const Set<JobStatus> _proofStates = <JobStatus>{
+    JobStatus.completedByProvider,
+    JobStatus.confirmed,
+    JobStatus.settlementPending,
+    JobStatus.settled,
+    JobStatus.closed,
+    JobStatus.disputed,
   };
 
   /// States in which a dispute can be opened (mirrors the mock's set — the
@@ -452,6 +465,10 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             hasDestination: request.destination != null,
           ),
         ],
+        if (_proofStates.contains(request.status)) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          _ProofSection(jobId: widget.jobId),
+        ],
         if (request.status == JobStatus.completedByProvider) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           Card(
@@ -770,12 +787,240 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
           child: Text(label, style: theme.textTheme.bodySmall),
         ),
         Expanded(
-          child: Text(
-            pin,
-            style: theme.textTheme.displaySmall?.copyWith(letterSpacing: 8),
+          // Six digits on one line however narrow the phone or large its
+          // font: a wrapped PIN reads as two numbers.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              pin,
+              maxLines: 1,
+              softWrap: false,
+              style: theme.textTheme.displaySmall?.copyWith(letterSpacing: 8),
+            ),
           ),
         ),
       ],
     );
   }
+}
+
+/// The provider's proof of execution, each with the server's receipt time:
+/// what the customer checks before confirming (PRD, customer: review the
+/// proof and confirm). Photos are read through the authenticated storage
+/// endpoint; nothing here can be saved or shared.
+class _ProofSection extends ConsumerWidget {
+  const _ProofSection({required this.jobId});
+
+  final String jobId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final proofs = ref.watch(jobProofsProvider(jobId));
+    return Card(
+      key: const Key('request-proofs'),
+      child: Padding(
+        padding: const EdgeInsets.all(SSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(l10n.detailProofTitle, style: theme.textTheme.titleMedium),
+            const SizedBox(height: SSpacing.sm),
+            proofs.when(
+              loading: () => const SSkeletonListTile(),
+              error: (Object _, StackTrace _) => Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      l10n.detailProofLoadFailed,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref.invalidate(jobProofsProvider(jobId)),
+                    child: Text(l10n.payTryAgain),
+                  ),
+                ],
+              ),
+              data: (List<Proof> list) => list.isEmpty
+                  ? Text(l10n.detailProofNone, style: theme.textTheme.bodySmall)
+                  : Wrap(
+                      spacing: SSpacing.sm,
+                      runSpacing: SSpacing.md,
+                      children: <Widget>[
+                        for (final proof in list) _ProofTile(proof: proof),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProofTile extends ConsumerWidget {
+  const _ProofTile({required this.proof});
+
+  final Proof proof;
+
+  static const double _size = 96;
+
+  String _kind(AppLocalizations l10n) => switch (proof.kind) {
+    ProofKind.photo => l10n.detailProofKindPhoto,
+    ProofKind.receipt => l10n.detailProofKindReceipt,
+    ProofKind.signature => l10n.detailProofKindSignature,
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final material = MaterialLocalizations.of(context);
+    final local = proof.createdAt.toLocal();
+    final received =
+        '${material.formatMediumDate(local)}, '
+        '${material.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+    final kind = _kind(l10n);
+    final bytes = ref.watch(proofPhotoProvider(proof.storagePath));
+    final loaded = bytes.value;
+    final placeholder = ColoredBox(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Icon(
+        bytes.hasError ? Icons.broken_image_outlined : Icons.image_outlined,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    Widget picture;
+    if (loaded != null) {
+      picture = Image.memory(
+        loaded,
+        // Decoded at tile size: a camera photo at full size is tens of MB.
+        cacheWidth: (_size * MediaQuery.devicePixelRatioOf(context)).round(),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => placeholder,
+      );
+    } else if (bytes.isLoading) {
+      picture = Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          placeholder,
+          const Center(
+            child: SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ],
+      );
+    } else {
+      picture = placeholder;
+    }
+    return SizedBox(
+      width: _size,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Semantics(
+            button: loaded != null,
+            label: l10n.detailProofOpen(kind, received),
+            excludeSemantics: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(SRadius.sm),
+              onTap: loaded == null
+                  ? null
+                  : () => _showProofViewer(context, loaded, kind, received),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(SRadius.sm),
+                child: SizedBox.square(dimension: _size, child: picture),
+              ),
+            ),
+          ),
+          const SizedBox(height: SSpacing.xs),
+          Text(
+            kind,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium,
+          ),
+          Text(
+            l10n.detailProofReceived(received),
+            maxLines: 3,
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One proof full screen, pinch to zoom, with what it is and when the server
+/// received it.
+Future<void> _showProofViewer(
+  BuildContext context,
+  Uint8List bytes,
+  String kind,
+  String received,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (BuildContext context) {
+      final l10n = AppLocalizations.of(context);
+      final theme = Theme.of(context);
+      return Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: SafeArea(
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: InteractiveViewer(
+                  maxScale: 5,
+                  child: Center(
+                    child: Image.memory(
+                      bytes,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => Text(
+                        l10n.detailProofPhotoUnavailable,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: SSpacing.sm,
+                left: SSpacing.sm,
+                child: IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.white,
+                  ),
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+              Positioned(
+                left: SSpacing.md,
+                right: SSpacing.md,
+                bottom: SSpacing.md,
+                child: Text(
+                  '$kind · ${l10n.detailProofReceived(received)}',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }

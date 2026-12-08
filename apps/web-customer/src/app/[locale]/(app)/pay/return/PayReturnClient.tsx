@@ -44,7 +44,9 @@ export function PayReturnClient({
         }
       }
       if (cancelled) return;
-      if (jobId) {
+      // Under review stays here: the payment page would ask again within the
+      // server's throttle window, and that answer leaves the flag out.
+      if (jobId && !result?.underReview) {
         router.replace(`/${locale}/requests/${jobId}/pay`);
         return;
       }
@@ -58,11 +60,17 @@ export function PayReturnClient({
   const message =
     outcome === null
       ? t.body
-      : outcome !== 'unknown' && outcome.status === 'held'
-        ? t.held
-        : outcome !== 'unknown' && outcome.underReview
-          ? dict.payment.underReviewBody
-          : t.unknown;
+      : outcome === 'unknown'
+        ? t.unknown
+        : outcome.status === 'held'
+          ? t.held
+          : outcome.underReview
+            ? dict.payment.underReviewBody
+            : outcome.status === 'pending'
+              ? t.pending
+              : outcome.status === 'failed'
+                ? t.notCompleted
+                : t.unknown;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">

@@ -493,8 +493,8 @@ const en = {
     servicePriceLabel: 'Service price',
     goodsMoneyLabel: 'Goods money',
     goodsMoneyFeeLabel: 'Goods money fee',
-    serviceChargeLabel: 'Service charge',
-    serviceChargeRateLabel: 'Service charge ({percent})',
+    serviceChargeLabel: 'Platform service charge',
+    serviceChargeRateLabel: 'Platform service charge ({percent})',
     totalLabel: 'Total',
     methodTitle: 'Pay with',
     methods: {

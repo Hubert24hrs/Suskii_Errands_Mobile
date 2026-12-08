@@ -94,7 +94,12 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                     ? l10n.meetEventsHeadlineAnywhere
                     : l10n.meetEventsHeadline(city),
                 key: const ValueKey<String>('meet.events.headline'),
-                style: meetDisplayStyle(28, m.onPhoto),
+                style: meetDisplayStyle(
+                  28,
+                  theme.brightness == Brightness.dark
+                      ? m.onPhoto
+                      : theme.colorScheme.onSurface,
+                ),
               ),
             ),
             const SizedBox(height: SSpacing.md),

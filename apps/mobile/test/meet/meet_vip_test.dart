@@ -95,8 +95,31 @@ void main() {
       find.byKey(const ValueKey<String>('meet.vip.manage')),
       findsOneWidget,
     );
+    // Manage links the store's own product, never the server's RevenueCat
+    // product id, which no store recognises.
+    expect(await store.heldProductId('gold'), 'meet_gold:gold-monthly');
 
     await go(tester, app, AppRoutes.meetMe);
+    // Gold carries no VIP: the Me tab names the tier and shows no badge.
+    expect(find.text(l10n.meetTierGold), findsOneWidget);
+    expect(
+      find.text(l10n.meetPaywallActive(l10n.meetTierGold)),
+      findsOneWidget,
+    );
+    expect(find.text(l10n.meetVipEntryActive), findsNothing);
+    expect(find.byType(MeetVipBadge), findsNothing);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a VIP purchase shows the VIP badge on Account', (tester) async {
+    final app = await open(tester);
+    await go(tester, app, AppRoutes.meetPaywallPath(MeetTier.vip));
+    await tapKey(tester, r'meet.vip.package.vip/$rc_weekly');
+    await tapKey(tester, 'meet.vip.subscribe');
+    expect(fakeStore(app).purchases, <String>[r'vip/$rc_weekly']);
+
+    await go(tester, app, AppRoutes.meetMe);
+    expect(find.text(l10n.meetVipEntryActive), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('meet.me.vipBadge')),
       findsOneWidget,

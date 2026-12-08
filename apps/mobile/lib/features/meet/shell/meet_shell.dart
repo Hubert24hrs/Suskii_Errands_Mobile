@@ -11,10 +11,10 @@ import '../../../app/router.dart';
 import '../../shared/app_shell.dart';
 import '../common/meet_common.dart';
 
-/// Suskii Meet's shell: Home, Chats, Explore, Activity and Account, always dark
-/// (design §6.2). Entering Meet lands on Discover. Android back at a tab's
-/// root leaves Meet for the errands home of the current mode, never the
-/// system home.
+/// Suskii Meet's shell: Home, Chats, Explore, Activity and Account, in
+/// [MeetFrame]'s theme. Entering Meet lands on Discover. Android back at a
+/// tab's root leaves Meet for the errands home of the current mode, never
+/// the system home.
 class MeetShell extends ConsumerWidget {
   const MeetShell({required this.navigationShell, super.key});
 
@@ -88,13 +88,15 @@ class _MeetNavTheme extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.meetColors;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return NavigationBarTheme(
       data: NavigationBarThemeData(
         height: 72,
         backgroundColor: m.surface,
-        indicatorColor: Theme.of(context).brightness == Brightness.dark
+        indicatorColor: dark
             ? Colors.white.withValues(alpha: 0.12)
-            : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
+            : scheme.onSurface.withValues(alpha: 0.08),
         indicatorShape: const RoundedRectangleBorder(
           borderRadius: SRadius.borderMd,
         ),
@@ -104,7 +106,9 @@ class _MeetNavTheme extends StatelessWidget {
             size: 26,
             color: states.contains(WidgetState.selected)
                 ? m.love
-                : m.onPhotoMuted,
+                : dark
+                ? m.onPhotoMuted
+                : scheme.onSurfaceVariant,
           ),
         ),
         labelTextStyle: WidgetStateProperty.resolveWith(
@@ -114,8 +118,8 @@ class _MeetNavTheme extends StatelessWidget {
                 ? FontWeight.w800
                 : FontWeight.w600,
             color: states.contains(WidgetState.selected)
-                ? m.onPhoto
-                : m.onPhotoMuted,
+                ? (dark ? m.onPhoto : scheme.onSurface)
+                : (dark ? m.onPhotoMuted : scheme.onSurfaceVariant),
           ),
         ),
       ),

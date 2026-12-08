@@ -267,15 +267,14 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
     final theme = Theme.of(context);
     // Payouts go to the default account, which the gateway must have
     // verified. Without one the server refuses; say so before the attempt.
+    // A verified account that is not the default does not help: adding a
+    // second account makes the new, unchecked one the default.
+    final accounts = ref.watch(payoutAccountsProvider).value;
     final noAccount =
-        ref
-            .watch(payoutAccountsProvider)
-            .whenData(
-              (List<PayoutAccount> accounts) =>
-                  !accounts.any((PayoutAccount a) => a.isUsable),
-            )
-            .value ??
-        false;
+        accounts != null &&
+        !accounts.any((PayoutAccount a) => a.isDefault && a.isUsable);
+    final hasUsableAccount =
+        accounts?.any((PayoutAccount a) => a.isUsable) ?? false;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -297,7 +296,9 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        l10n.walletNoPayoutAccount,
+                        hasUsableAccount
+                            ? l10n.walletDefaultAccountNotReady
+                            : l10n.walletNoPayoutAccount,
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: SSpacing.sm),

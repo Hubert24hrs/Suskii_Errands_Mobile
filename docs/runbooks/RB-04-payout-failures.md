@@ -220,3 +220,14 @@ What changed for whoever is on call:
 - `103_instant_withdrawals_test` (24 assertions) covers the trigger on both paths, the retry and
   the chosen account. Staging carries the migration. *Last rehearsed* is unchanged: a transfer
   that Flutterwave accepts still waits on ADR-0039.
+
+### Archived payout account (2026-12-08, `20261208120500`)
+
+ADR-0042 retries a failed dispatch every five minutes and never refuses. One case is now an exception:
+if the account a withdrawal names has been **archived**, the withdrawal fails with
+`rejection_reason_key = 'withdrawal_account_invalid'`, the provider is notified
+(`notification.withdrawal.rejected.*`), `withdrawal.failed` is emitted and the amount is available again.
+Retrying could never succeed, and the balance was reserved for ever. A live account that is merely still
+being name-checked is retried as before. Fix: the provider adds or picks a verified account and withdraws
+again. Note: if a finance officer's `approve_withdrawal` triggers this, its answer still says `approved`;
+reload the row.

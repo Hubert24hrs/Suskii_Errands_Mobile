@@ -66,7 +66,9 @@ class MockMeetSubscriptionRepository extends _MockMeetRepo
             active: true,
             status: 'active',
             store: 'play_store',
-            productId: 'meet_${e.key}',
+            // RevenueCat's own product id, as REST v2 reports it: never a
+            // store sku.
+            productId: 'prod_${e.key}_1a2b3c',
             currentPeriodEndsAt: e.value,
             willRenew: true,
           ),

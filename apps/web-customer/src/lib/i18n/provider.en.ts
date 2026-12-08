@@ -52,7 +52,6 @@ const providerEn = {
     hideBalance: 'Hide balance',
     balanceSplit: '{available} available · {pending} on its way',
     withdraw: 'Withdraw',
-    instantPayout: 'Instant payout',
   },
   documents: {
     docPoliceClearance: 'Police clearance',
@@ -190,13 +189,6 @@ const providerEn = {
     to: 'To',
     day: 'Day',
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
-    instantPayout: 'Instant payout',
-    instantPayoutBody: 'Get your available balance in minutes for a small fee.',
-    instantPayoutAmount: 'Amount',
-    instantPayoutQuoteCta: 'Get a quote',
-    instantPayoutQuote: 'Fee {fee}. You receive {net} within {minutes} minutes.',
-    instantPayoutCta: 'Pay me now',
-    instantPayoutDone: 'Payout requested.',
   },
   business: {
     title: 'Business',

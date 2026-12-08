@@ -6,9 +6,17 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: review fixes (`20261208120500_review_money_fixes`, `20261208120600_meet_sync_claim`). No
+signature changed. `admin_overview`'s held figure is now price plus service charge (as
+`admin_finance_summary`); `record_chargeback` refuses with `ERR_CHARGEBACK_NEEDS_REVIEW` when a dispute
+decision or a cancellation already released the hold, and can reverse a tip; a withdrawal whose named
+payout account was archived fails with `rejection_reason_key = 'withdrawal_account_invalid'` instead of
+retrying for ever; `gateway_meet_claim_sync` (service_role only) throttles RevenueCat syncs per member.
+
 **MAJOR**: the customer service charge and payment methods per country (ADR-0040, ADR-0041; owner
-2026-12-07 and 2026-12-08; `20261208120000` … `20261208120300`). Breaking only in who may read a
-payment; migration note in `HANDOFF.md` (2026-12-08).
+2026-12-07 and 2026-12-08; `20261208120000` … `20261208120300`), with instant withdrawals
+(`20261208120400`, ADR-0042) released alongside. Breaking only in who may read a payment; migration
+note in `HANDOFF.md` (2026-12-08, "customer service charge and payment methods per country").
 
 ### Changed (breaking)
 - **`payments` and `refunds` are the payer's records.** A job's provider no longer reads them (a
@@ -17,6 +25,13 @@ payment; migration note in `HANDOFF.md` (2026-12-08).
 - **`start_payment`** refuses a method the country's pack does not name (`ERR_INVALID_ARGUMENT`):
   Nigeria takes `card`, `bank_transfer`, `ussd`; Rwanda `mobile_money`, `card`. Its `amount_minor`
   now includes the service charge.
+
+### Changed
+- **A withdrawal leaves when it is approved** (`20261208120400`, ADR-0042): below the country's
+  single-approver threshold `request_withdrawal` starts the transfer at once, above it the last
+  approval does. The payout goes to the account the withdrawal names, not the default. No signature
+  changed; the separate instant-payout entry in the apps is gone, since every withdrawal is now
+  instant.
 
 ### Added
 - **`get_payment_quote(p_request_id, p_promo_code DEFAULT NULL)`** → `price_minor, discount_minor,

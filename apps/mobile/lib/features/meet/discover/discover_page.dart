@@ -181,6 +181,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     ];
     final cards = remaining;
     final m = context.meetColors;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
 
     final topBar = STopBar(
       leading: SPhotoIconButton(
@@ -200,7 +202,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               key: const ValueKey<String>('meet.discover.title'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: meetDisplayStyle(22, m.onPhoto),
+              style: meetDisplayStyle(22, dark ? m.onPhoto : scheme.onSurface),
             ),
           ),
         ],

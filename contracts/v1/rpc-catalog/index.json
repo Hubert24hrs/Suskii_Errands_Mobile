@@ -2164,7 +2164,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261126120000_meet_v5_enum_values.sql"
+      "defined_in": "20261208120500_review_money_fixes.sql"
     },
     {
       "name": "admin_promo_codes",

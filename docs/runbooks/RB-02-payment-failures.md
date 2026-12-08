@@ -211,5 +211,50 @@ What the run found, and what changed:
   were closed with `private.fail_outbox(id, 'payment_not_pending (stale test event, closed
   2026-12-07)', false)`; the worker change above stops new ones.
 
-Still not run in test mode: a card payment with 3-D Secure or OTP, a payment that fails, an
-expired checkout, a refund through `POST /v3/transactions/:id/refund`, and anything in Rwanda.
+Still not run in test mode (as of 2026-12-07): a card payment with 3-D Secure or OTP, a payment
+that fails, an expired checkout, a refund through `POST /v3/transactions/:id/refund`, and anything
+in Rwanda.
+
+## Card with PIN and OTP, phone as customer (2026-12-08)
+
+The whole errand on staging with the phone as the customer and the PC as the provider: a request,
+an offer of ₦5,000, counters at ₦4,000 and ₦4,500, accepted; ₦4,725 charged (the ₦4,500 price and
+the 5% platform service charge of ₦225, ADR-0040), paid with Flutterwave's published test
+Mastercard, its PIN and its OTP, and **held**. Then on the way, arrived, the six-digit handover PIN,
+proof, finished, confirmed and rated; earnings recognised at ₦4,050 after the 10% commission; a
+₦4,050 withdrawal paid through the console payout provider, leaving a balance of 0. A provider
+reading the customer's `payments` rows gets none. That ticks **a card payment with OTP** off the
+list above; failure, expiry, refunds and Rwanda remain.
+
+What the run found:
+
+- **The gateway's page ran off the side of the phone.** Opened in Chrome, Flutterwave's page was
+  laid out wider than the screen: the amount in its header ("NGN 4,7…"), the end of its test-mode
+  banner, its Cancel link and the fourth PIN box were cut off, with no way to scroll to them. The
+  app now opens the hosted page in its own view (`checkout_webview_page.dart`): text at 100%
+  whatever the phone's font setting, the page fitted to the screen's width, the host and a padlock
+  in the bar, "Open in browser" kept as the way out. Only https loads; `tel:` goes to the dialler
+  for USSD codes; every other scheme is refused. When Flutterwave sends the customer to our
+  `/pay/return` the view closes and the app asks the server, so **the return page's 404 no longer
+  reaches app customers**; it still reaches website customers until PR #158's marketing deploy.
+- **Flutterwave's session is shorter than ours.** The hosted page counts down 15 minutes; our
+  `payment_ttl_minutes` is 30. A customer who lets the page lapse sees Flutterwave's expiry while the
+  app still shows time left. "Open secure checkout" fetches the page again and recovered it here.
+  `VERIFY-IN-RESEARCH`: whether the hosted link's lifetime can be set per checkout.
+- **A transient DNS failure for `ravesandboxapi.flutterwave.com`** on the phone at the OTP step
+  left a blank page; reloading did not help, a fresh checkout from the app did. External, and the
+  in-app view now shows "The payment page didn't load" with Try again and Open in browser.
+- **The six-digit handover PIN wrapped onto two lines** on the customer's request page, so it read
+  as two numbers. It now scales down on one line.
+- **The customer could not see the proof before confirming**, which the PRD's customer story
+  requires. The request page now shows each proof with the server's receipt time, full screen on
+  tap, read through the authenticated storage endpoint.
+- The request stayed `settlement_pending` after the withdrawal, and that is by design: the hourly
+  `payout-settled-jobs` sweep (minute 29) found the earnings already withdrawn and moved it to
+  `settled` at 12:29 UTC with reason `paid_by_withdrawal`. Nothing to fix.
+
+**Chargebacks that need a person (2026-12-08, `20261208120500`).** `record_chargeback` now refuses with
+`ERR_CHARGEBACK_NEEDS_REVIEW` when the hold was already released by a dispute decision or a
+cancellation (even one whose refund failed): posting it would release held funds twice. The webhook then
+fails and the gateway retries until someone settles it by hand, as for float jobs and already-refunded
+payments. A chargeback on a **tip** is now posted (posting 2 reversed from the ledger).

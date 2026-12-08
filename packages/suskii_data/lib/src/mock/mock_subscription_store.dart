@@ -112,6 +112,11 @@ class MockSubscriptionStore implements SubscriptionStore {
   final List<String> purchases = <String>[];
   int restores = 0;
 
+  /// The product bought per billing reference and tier, as the store
+  /// remembers it.
+  final Map<String, Map<String, String>> _products =
+      <String, Map<String, String>>{};
+
   @override
   bool get isAvailable => available;
 
@@ -174,6 +179,8 @@ class MockSubscriptionStore implements SubscriptionStore {
       };
       db.meet.storeTiers.putIfAbsent(ref, () => <String, DateTime>{})[tier!] =
           clock.now().toUtc().add(Duration(days: days));
+      _products.putIfAbsent(ref, () => <String, String>{})[tier] =
+          tierPackage.productId;
       return const StorePurchased(entitled: true);
     }
     final package = packages.where((p) => p.id == packageId).firstOrNull;
@@ -186,6 +193,8 @@ class MockSubscriptionStore implements SubscriptionStore {
     db.meet.storeEntitlements[ref] = clock.now().toUtc().add(
       Duration(days: days),
     );
+    _products.putIfAbsent(ref, () => <String, String>{})[MeetTier.vip.wire] =
+        package.productId;
     return const StorePurchased(entitled: true);
   }
 
@@ -202,5 +211,22 @@ class MockSubscriptionStore implements SubscriptionStore {
           (ends != null && ends.isAfter(now)) ||
           (tiers?.values.any((e) => e.isAfter(now)) ?? false),
     );
+  }
+
+  @override
+  Future<String?> heldProductId(String entitlement) async {
+    _check();
+    final ref = customerRef;
+    if (ref == null) return null;
+    final now = clock.now().toUtc();
+    bool live(DateTime? ends) => ends != null && ends.isAfter(now);
+    final held =
+        live(db.meet.storeTiers[ref]?[entitlement]) ||
+        (entitlement == MeetTier.vip.wire &&
+            live(db.meet.storeEntitlements[ref]));
+    if (!held) return null;
+    // A subscription a test seeded straight into the store names no plan:
+    // the subscription id alone.
+    return _products[ref]?[entitlement] ?? 'meet_$entitlement';
   }
 }

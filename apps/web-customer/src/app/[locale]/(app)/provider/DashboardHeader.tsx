@@ -3,7 +3,7 @@
 // The account header of the provider dashboard, laid out after the sportsbook
 // account panels the owner pointed at (2026-10-24): who you are and your tier,
 // progress towards the earnings goal, the balance hidden until asked for, and
-// the two ways money leaves. Mirrors apps/mobile/lib/features/provider/
+// the way money leaves. Mirrors apps/mobile/lib/features/provider/
 // provider_dashboard_header.dart.
 
 import Link from 'next/link';
@@ -15,9 +15,7 @@ import { SERVED_COUNTRIES } from '@/lib/deviceCountry';
 import { formatMoney } from '@/lib/money';
 import { providerToolsRepository, userRepository, walletRepository } from '@/lib/repositories';
 import type { AppUser, GoalPeriod, TrustLevel } from '@/mocks/types';
-import { Modal } from '@/components/Modal';
 import { WithdrawalModal } from '../wallet/WithdrawalModal';
-import { InstantPayout } from './tools/ToolsClient';
 import { card, fill, labelClass, mutedText } from './_shared';
 
 const DIAL_CODES: Record<(typeof SERVED_COUNTRIES)[number], string> = {
@@ -58,8 +56,6 @@ const TIERS: Record<TrustLevel, string> = { new: 'I', verified: 'II', trusted: '
 
 const successFilled =
   'flex-1 rounded-md bg-success px-lg py-sm text-center text-label-large text-white transition-opacity duration-normal ease-standard hover:opacity-90 disabled:opacity-50 dark:bg-success-dark dark:text-surface-dark-background';
-const successOutlined =
-  'flex-1 rounded-md border-2 border-success px-lg py-sm text-center text-label-large text-success transition-colors duration-normal ease-standard hover:bg-success/10 disabled:opacity-50 dark:border-success-dark dark:text-success-dark';
 
 export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider.dashboard;
@@ -67,7 +63,6 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
   // Hidden on every visit: a balance on the first screen is read over a shoulder more often than it is needed.
   const [revealed, setRevealed] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
-  const [payoutOpen, setPayoutOpen] = useState(false);
 
   const profile = useQuery({ queryKey: ['user', 'me'], queryFn: () => userRepository.getProfile() });
   const wallet = useQuery({ queryKey: ['wallet', 'summary'], queryFn: () => walletRepository.getSummary() });
@@ -194,7 +189,9 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
         ) : null}
       </div>
 
-      <div className="flex gap-md">
+      {/* One button: a withdrawal leaves as soon as it is approved (ADR-0042), so
+          the separate "Instant payout", which no server ever offered, is gone. */}
+      <div className="flex">
         <button
           type="button"
           disabled={!summary}
@@ -203,9 +200,6 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
           data-testid="dashboard-withdraw"
         >
           {t.withdraw}
-        </button>
-        <button type="button" onClick={() => setPayoutOpen(true)} className={successOutlined} data-testid="dashboard-instant-payout">
-          {t.instantPayout}
         </button>
       </div>
 
@@ -224,9 +218,6 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
           onSuccess={() => void queryClient.invalidateQueries({ queryKey: ['wallet'] })}
         />
       ) : null}
-      <Modal open={payoutOpen} onClose={() => setPayoutOpen(false)} title={t.instantPayout} closeLabel={dict.common.close}>
-        {payoutOpen ? <InstantPayout dict={dict} bare /> : null}
-      </Modal>
     </section>
   );
 }

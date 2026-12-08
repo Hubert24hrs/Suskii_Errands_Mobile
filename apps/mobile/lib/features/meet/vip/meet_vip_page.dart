@@ -128,6 +128,28 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
     }
   }
 
+  /// Opens the store's page for the subscription behind this tab. The
+  /// server's `product_id` is RevenueCat's own id and no store sku, so the
+  /// store names the product; when it holds none, its subscription list.
+  Future<void> _manage(SubscriptionStore store) async {
+    String? productId;
+    if (store.isAvailable) {
+      try {
+        productId = await store.heldProductId(_tier.wire);
+      } on Object {
+        // Without the product the store's own list still opens.
+      }
+    }
+    if (!mounted) return;
+    await openExternalUrl(
+      meetVipManageUrl(
+        platform: defaultTargetPlatform,
+        packageName: ref.read(appPackageNameProvider),
+        productId: productId,
+      ),
+    );
+  }
+
   String _storeError(AppLocalizations l10n, String code) => switch (code) {
     StoreErrorCodes.network => l10n.errNetwork,
     StoreErrorCodes.notAllowed => l10n.meetVipErrNotAllowed,
@@ -413,16 +435,10 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
                 onPressed: () => openExternalUrl(config.privacyPolicyUrl),
                 child: Text(l10n.meetPaywallPrivacy),
               ),
-              if (holds || sub?.productId != null)
+              if (holds || sub != null)
                 TextButton(
                   key: const ValueKey<String>('meet.vip.manage'),
-                  onPressed: () => openExternalUrl(
-                    meetVipManageUrl(
-                      platform: defaultTargetPlatform,
-                      packageName: ref.read(appPackageNameProvider),
-                      productId: sub?.productId ?? selected?.productId,
-                    ),
-                  ),
+                  onPressed: () => _manage(store),
                   child: Text(l10n.meetVipManage),
                 ),
             ],
@@ -443,10 +459,15 @@ class _Tabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final m = context.meetColors;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
+        color: dark
+            ? Colors.white.withValues(alpha: 0.08)
+            : scheme.onSurface.withValues(alpha: 0.06),
         borderRadius: SRadius.borderPill,
       ),
       child: Row(
@@ -475,7 +496,9 @@ class _Tabs extends StatelessWidget {
                           fontWeight: FontWeight.w800,
                           color: t == tier
                               ? const Color(0xFF0B1636)
-                              : m.onPhotoMuted,
+                              : dark
+                              ? m.onPhotoMuted
+                              : scheme.onSurfaceVariant,
                         ),
                       ),
                     ),

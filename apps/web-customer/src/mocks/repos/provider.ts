@@ -15,7 +15,6 @@ import {
   type GeoPoint,
   type GoalPeriod,
   type HandoverPinKind,
-  type InstantPayoutQuote,
   type JobEarnings,
   type JobRequest,
   type JobStatus,
@@ -36,7 +35,6 @@ import {
   type ProviderOnboardingInput,
   type UploadBucket,
   type Vehicle,
-  type WalletTransaction,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
 
@@ -593,17 +591,6 @@ export class MockProviderToolsRepository extends MockRepo {
       avgResponseTimeSeconds: 80,
       periodDays: 30,
     };
-  }
-
-  /** Instant payout needs a payment gateway (client action 4): the same answer the real backend gives. */
-  async quoteInstantPayout(_amount: Money): Promise<InstantPayoutQuote> {
-    await this.gate();
-    throw new AppError(ErrorCodes.featureUnavailable);
-  }
-
-  async requestInstantPayout(_amount: Money, _idempotencyKey: string): Promise<WalletTransaction> {
-    await this.gate();
-    throw new AppError(ErrorCodes.featureUnavailable);
   }
 }
 

@@ -157,7 +157,7 @@ The competitive invariant: **a provider never reads another provider's offer amo
 | `webhook_events` | — | — | — | R | — | R |
 | `my_balances()`, `available_balance()`, `my_wallet_transactions()` → balances, what is spendable, history (rev. 2026-10-13) | own | — | scope | scope | — | yes |
 | price breakdown, customer side: `get_payment_quote(request, promo)` before paying, then the `payments` row's own columns (`job_amount_minor`, `service_charge_minor`, `float_minor`, `discount_minor`), never the commission (rev. 2026-12-07, ADR-0040) | own (the customer) | — | scope | scope | scope | yes |
-| price breakdown, provider side: `get_job_earnings(request_ids)` (price, commission, net), never the service charge (rev. 2026-12-07, ADR-0040) | — | provider or assigned worker only | — | scope | scope | yes |
+| price breakdown, provider side: `get_job_earnings(request_ids)` (price, commission, net), never the service charge (rev. 2026-12-07, ADR-0040; Support `scope` 2026-12-08, as the function admits it and as `jobs` already gives Support the same columns) | — | provider or assigned worker only | scope | scope | scope | yes |
 
 **Four-eyes** (spec): `approvals.approved_by <> requested_by` is a table `CHECK`, so it holds even if a function has a bug. Applies to payouts and withdrawals above the country threshold, commission changes, country-pack changes, promo budgets and admin role grants.
 

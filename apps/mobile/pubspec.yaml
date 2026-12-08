@@ -30,6 +30,10 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   image_picker: ^1.2.3
   url_launcher: ^6.3.2
+  # The gateway's hosted checkout inside the app (customer/checkout_webview_page.dart).
+  # First-party Flutter packages; the Android implementation is named for its text-zoom setting.
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
   package_info_plus: ^10.2.1
   shared_preferences: ^2.5.5
   sentry_flutter: ^9.30.1

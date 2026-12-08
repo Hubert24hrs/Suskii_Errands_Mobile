@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:suskii_core/suskii_core.dart';
@@ -125,6 +126,44 @@ class RevenueCatSubscriptionStore implements SubscriptionStore {
   static bool _entitled(CustomerInfo info) => info.entitlements.active.values
       .any((e) => e.isActive && meetEntitlements.contains(e.identifier));
 
+  /// The store this build sells through, which is the only one whose
+  /// products it can replace or link to.
+  static Store? get _deviceStore => switch (defaultTargetPlatform) {
+    TargetPlatform.android => Store.playStore,
+    TargetPlatform.iOS => Store.appStore,
+    _ => null,
+  };
+
+  /// [entitlement] as this device's store holds it, or null: one bought on
+  /// the other platform or in the Test Store is not this store's to touch.
+  static EntitlementInfo? _heldHere(CustomerInfo info, String entitlement) {
+    final held = info.entitlements.active[entitlement];
+    return held != null && held.isActive && held.store == _deviceStore
+        ? held
+        : null;
+  }
+
+  /// Gold on Play replaces a Premium held there (ADR-0045): Play has no
+  /// subscription groups, so a plain purchase bills both, and Gold already
+  /// includes Premium. Time proration is accepted for every pair, a Gold
+  /// that costs less per day included. VIP stacks and a boost is one-off,
+  /// so neither replaces anything; Apple upgrades within its group itself.
+  static Future<StoreProductChangeInfo?> _productChange(
+    String packageId,
+  ) async {
+    if (defaultTargetPlatform != TargetPlatform.android ||
+        !packageId.startsWith('gold/')) {
+      return null;
+    }
+    final premium = _heldHere(await Purchases.getCustomerInfo(), 'premium');
+    if (premium == null) return null;
+    // On Play this is the subscription id; the SDK drops any base plan.
+    return StoreProductChangeInfo(
+      premium.productIdentifier,
+      replacementMode: StoreReplacementMode.withTimeProration,
+    );
+  }
+
   @override
   Future<StorePurchaseOutcome> purchase(String packageId) async {
     try {
@@ -138,7 +177,12 @@ class RevenueCatSubscriptionStore implements SubscriptionStore {
       if (package == null) {
         return const StorePurchaseFailed(StoreErrorCodes.unavailable);
       }
-      final result = await Purchases.purchase(PurchaseParams.package(package));
+      final result = await Purchases.purchase(
+        PurchaseParams.package(
+          package,
+          productChangeInfo: await _productChange(packageId),
+        ),
+      );
       return StorePurchased(entitled: _entitled(result.customerInfo));
     } on PlatformException catch (e) {
       return _outcome(PurchasesErrorHelper.getErrorCode(e));
@@ -153,6 +197,18 @@ class RevenueCatSubscriptionStore implements SubscriptionStore {
       return StorePurchased(entitled: _entitled(info));
     } on PlatformException catch (e) {
       return _outcome(PurchasesErrorHelper.getErrorCode(e));
+    }
+  }
+
+  @override
+  Future<String?> heldProductId(String entitlement) async {
+    try {
+      await configure();
+      final info = await Purchases.getCustomerInfo();
+      return _heldHere(info, entitlement)?.productIdentifier;
+    } on PlatformException {
+      // Only a deep link hangs on it: the store's own list still works.
+      return null;
     }
   }
 
@@ -212,4 +268,7 @@ class UnavailableSubscriptionStore implements SubscriptionStore {
 
   @override
   Future<StorePurchaseOutcome> restore() async => _refuse();
+
+  @override
+  Future<String?> heldProductId(String entitlement) async => _refuse();
 }

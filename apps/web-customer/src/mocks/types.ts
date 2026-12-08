@@ -1195,12 +1195,6 @@ export interface ProviderInsights {
   periodDays: number;
 }
 
-export interface InstantPayoutQuote {
-  fee: Money;
-  net: Money;
-  arrivesWithinMinutes: number;
-}
-
 export type BusinessRole = 'owner' | 'dispatcher' | 'worker';
 
 export interface Organization {

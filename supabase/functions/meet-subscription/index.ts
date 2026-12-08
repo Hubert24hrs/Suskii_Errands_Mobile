@@ -7,9 +7,10 @@ import { sentryReporterFromEnv } from "../_shared/sentry.ts";
 import { fetchSubscriptions, revenueCatConfigFromEnv } from "../_shared/revenuecat/client.ts";
 import { createMeetSubscriptionHandler } from "./handler.ts";
 
-// Called by the app with the user's session; withSupabase auth "user" verifies the JWT. Reads run
-// as the caller; only the apply runs as service_role, with the customer id the caller's own
-// session produced. Without REVENUECAT_V2_SECRET_KEY / REVENUECAT_PROJECT_ID a sync answers 503.
+// Called by the app with the user's session; withSupabase auth "user" verifies the JWT. The state
+// is read as the caller. The claim and the apply run as service_role: the claim for the user that
+// session verified, the apply with the customer id the claim returned. Without
+// REVENUECAT_V2_SECRET_KEY / REVENUECAT_PROJECT_ID a sync answers 503.
 const admin = createAdminClient();
 const config = revenueCatConfigFromEnv((k) => Deno.env.get(k));
 
@@ -18,17 +19,12 @@ export default {
     "meet-subscription",
     withSupabase({ auth: "user" }, (req, ctx) =>
       createMeetSubscriptionHandler({
-        async customerRef() {
-          const { data, error } = await ctx.supabase.rpc("meet_billing_customer_ref");
+        async claimSync() {
+          const { data, error } = await admin.rpc("gateway_meet_claim_sync", {
+            p_user: ctx.userClaims!.id,
+          });
           if (error) throw new Error(error.message);
-          return String(data);
-        },
-        async lastCheckedAt() {
-          // One row per tier held (ADR-0036): the newest check is the one the throttle needs.
-          const { data, error } = await ctx.supabase.from("meet_subscriptions").select("checked_at")
-            .order("checked_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
-          if (error) throw new Error(error.message);
-          return data?.checked_at ? new Date(data.checked_at as string) : null;
+          return data ? String(data) : null;
         },
         async current() {
           const { data, error } = await ctx.supabase.rpc("my_meet_subscription");

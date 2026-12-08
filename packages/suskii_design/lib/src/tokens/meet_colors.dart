@@ -5,9 +5,10 @@ import 'colors.dart';
 /// Suskii Meet colour tokens (design §6.4), mirrored by hand into
 /// `packages/design-tokens/tokens.json` under `color.meet`.
 ///
-/// Meet is a dark photo UI: the Meet shell always forces the dark theme, so
-/// [MeetColors.dark] is the one that ships. [MeetColors.light] exists for the
-/// few Meet surfaces the website shows (settings, never photos).
+/// Meet is a photo UI that follows the app's brightness over the doodle
+/// wallpaper and is dark without it, so both sets ship. Text that sits on a
+/// photo uses [onPhoto]; text on a page uses the theme's own colours, since
+/// [onPhoto] is white in both sets.
 ///
 /// The love gradient carries navy text, never white: white on #FF4D2E is
 /// 3.3:1, which is fine for a glyph and not for words (WCAG AA), and is what

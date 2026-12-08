@@ -5,6 +5,48 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-08 (part 30) — Claude Code — customer service charge and payment methods per country; end-to-end run; review fixes
+
+**Contracts MAJOR migration note** (cited by `contracts/CHANGELOG.md`, `20261208120000` … `20261208120600`):
+`payments` and `refunds` are readable only by the payer and scoped admins (a provider's query returns
+no rows; a provider's figures come from `get_job_earnings(p_request_ids)`, at most 200 ids).
+`payments.amount_minor` now includes the service charge; new payer-readable `service_charge_bps`,
+`service_charge_minor`. `start_payment` raises `ERR_INVALID_ARGUMENT` for a method the country pack does
+not name (NG card, bank_transfer, ussd; RW mobile_money, card). Apps call `get_payment_quote` before
+paying. Withdrawals leave on approval and pay the account they name (ADR-0042).
+
+**End-to-end on staging, phone as customer, PC as provider** (RB-02 has the detail): request → offers
+and counters → ₦4,725 paid with Flutterwave's test card, PIN and OTP → held → en route, arrived, PIN,
+proof, finished → confirmed and rated → ₦4,050 earnings after 10% → withdrawn → settled by the hourly
+sweep. Passed.
+
+**Changed in apps/ and packages/ on the owner's instruction (2026-12-08, "fix any issues")** — Kimi,
+please keep these:
+- "Platform service charge" on the app and website pay screens (owner's wording).
+- The gateway's hosted checkout opens **inside the app** (`checkout_webview_page.dart`, new dependency
+  `webview_flutter`): in Chrome a large font pushed Flutterwave's amount and fourth PIN box off the
+  screen. https only, `tel:` throttled to the dialler, every other scheme refused, closes on our
+  `/pay/return` or when the payment leaves pending, host elided from the start, back steps back.
+- The customer sees the provider's proof (server receipt time, full screen) before confirming (PRD).
+- The handover PIN stays on one line. The withdraw sheet checks the **default** account (app and web).
+  The under-review flag is only ever raised (app and web). The dead Instant payout card and dashboard
+  button are gone (app and web).
+- Meet: Gold replaces an active Play Premium instead of billing both (ADR-0045); Manage subscription
+  opens the store's real product; Me tab no longer says VIP to Premium/Gold; light-theme Meet text;
+  VIP chat themes draw in the dark scheme; doodle ink no longer leaks tiles on theme switch.
+- Provider earnings refresh when the job status moves; customer history fills its page after the
+  one-week filter.
+- **Light Meet catalog goldens will change** (names, titles, nav bar were invisible); re-record on Linux.
+
+**Backend review fixes** (`20261208120500`, `20261208120600`): chargeback cannot release a hold twice;
+tip chargebacks post; an archived payout account fails the withdrawal instead of retrying for ever;
+admin overview's held figure includes the service charge; RevenueCat syncs throttled per member.
+
+**Open**: phone check of the in-app checkout and the Meet free/paid run (phone went offline);
+`countries.commission_rate_bps` still 1250 while payments charge 10% (an admin change, two signatures);
+Flutterwave's 15-minute page vs our 30-minute window (VERIFY-IN-RESEARCH); `/pay/return` 404 on the
+website until the marketing deploy; new migrations and functions not yet on staging.
+
 ## 2026-12-05 (part 29) — Claude Code — in-app payments through Flutterwave (ADR-0034)
 
 The owner's brief: the customer pays Suskii, the money is held, 10% commission, the provider's 90%

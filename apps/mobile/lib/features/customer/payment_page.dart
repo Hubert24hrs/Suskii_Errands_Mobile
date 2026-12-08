@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,7 @@ import '../../app/external_links.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'checkout_webview_page.dart';
 
 /// Payment checkout for an AGREED job (M4). Server-initialized only: the
 /// page picks a method and asks; the payment status arrives over
@@ -84,8 +86,11 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       final result = await ref
           .read(paymentRepositoryProvider)
           .verifyPayment(payment.id);
-      if (mounted && result.underReview != _underReview) {
-        setState(() => _underReview = result.underReview);
+      // Only ever raised here: a throttled answer says nothing about review,
+      // and the server never takes it back while the payment is pending. A
+      // failed attempt clears it (the payment listener below).
+      if (mounted && result.underReview && !_underReview) {
+        setState(() => _underReview = true);
       }
       if (result.status != payment.status) {
         ref.invalidate(paymentForJobProvider(widget.jobId));
@@ -173,7 +178,26 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     if (url != null) await _openCheckout(url);
   });
 
+  /// The hosted page in the app's own view, which fits it to the screen on
+  /// any phone; the browser on the web build, which has no such view. The
+  /// same rule either way: https and a host, or nothing opens.
   Future<void> _openCheckout(String url) async {
+    if (!mounted) return;
+    final uri = Uri.tryParse(url);
+    if (!kIsWeb &&
+        uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty) {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => CheckoutWebViewPage(url: uri, jobId: widget.jobId),
+        ),
+      );
+      // The app never left the foreground, so the resume check will not run.
+      if (mounted) unawaited(_verify());
+      return;
+    }
     final opened = await openExternalUrl(url);
     if (!opened && mounted) {
       showSToast(

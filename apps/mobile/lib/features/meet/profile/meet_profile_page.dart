@@ -159,7 +159,12 @@ class _Body extends StatelessWidget {
                     child: Text(
                       meetTitle(l10n, card.firstName, card.age),
                       key: const ValueKey<String>('meet.profile.name'),
-                      style: meetDisplayStyle(30, m.onPhoto),
+                      style: meetDisplayStyle(
+                        30,
+                        theme.brightness == Brightness.dark
+                            ? m.onPhoto
+                            : theme.colorScheme.onSurface,
+                      ),
                     ),
                   ),
                   if (card.verified) ...<Widget>[

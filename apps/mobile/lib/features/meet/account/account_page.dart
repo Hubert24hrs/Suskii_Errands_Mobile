@@ -136,7 +136,12 @@ class MeetAccountPage extends ConsumerWidget {
                     child: Text(
                       profile?.firstName ?? '',
                       key: const ValueKey<String>('meet.account.name'),
-                      style: meetDisplayStyle(26, m.onPhoto),
+                      style: meetDisplayStyle(
+                        26,
+                        theme.brightness == Brightness.dark
+                            ? m.onPhoto
+                            : theme.colorScheme.onSurface,
+                      ),
                     ),
                   ),
                   if (profile?.verified ?? false) ...<Widget>[
@@ -292,6 +297,9 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.meetColors;
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final muted = dark ? m.onPhotoMuted : theme.colorScheme.onSurfaceVariant;
     return Material(
       key: ValueKey<String>('meet.account.$keyName'),
       color: m.surface,
@@ -303,7 +311,7 @@ class _Tile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: SSpacing.md),
           child: Row(
             children: <Widget>[
-              Icon(icon, color: onTap == null ? m.onPhotoMuted : m.loveText),
+              Icon(icon, color: onTap == null ? muted : m.loveText),
               const SizedBox(width: SSpacing.sm),
               Expanded(
                 child: Text(
@@ -312,7 +320,7 @@ class _Tile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: onTap == null ? m.onPhotoMuted : null,
+                    color: onTap == null ? muted : null,
                   ),
                 ),
               ),
@@ -323,7 +331,9 @@ class _Tile extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
+                    color: dark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : theme.colorScheme.onSurface.withValues(alpha: 0.08),
                     borderRadius: SRadius.borderPill,
                   ),
                   child: Text(badge!, style: const TextStyle(fontSize: 11)),
@@ -348,6 +358,8 @@ class _Membership extends ConsumerWidget {
     final held =
         ref.watch(meetEntitlementsProvider).value ?? MeetEntitlements.none;
     final top = held.topTier;
+    // Only VIP carries the badge; Gold includes Premium but not VIP.
+    final vip = held.holds(MeetTier.vip);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -373,12 +385,16 @@ class _Membership extends ConsumerWidget {
                 ? l10n.meetMembershipFree
                 : MeetExLabels.tier(l10n, top),
           ),
-          subtitle: Text(
-            top == null ? l10n.meetMembershipFreeBody : l10n.meetVipEntryActive,
-          ),
-          trailing: top == null
-              ? const Icon(Icons.chevron_right_rounded)
-              : const MeetVipBadge(key: ValueKey<String>('meet.me.vipBadge')),
+          subtitle: Text(switch (top) {
+            null => l10n.meetMembershipFreeBody,
+            MeetTier.vip => l10n.meetVipEntryActive,
+            final MeetTier tier => l10n.meetPaywallActive(
+              MeetExLabels.tier(l10n, tier),
+            ),
+          }),
+          trailing: vip
+              ? const MeetVipBadge(key: ValueKey<String>('meet.me.vipBadge'))
+              : const Icon(Icons.chevron_right_rounded),
           onTap: () =>
               unawaited(openMeetPaywall(context, tier: top ?? MeetTier.gold)),
         ),

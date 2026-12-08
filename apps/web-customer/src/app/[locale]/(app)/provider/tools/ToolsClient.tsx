@@ -7,7 +7,7 @@ import type { Locale } from '@/lib/i18n';
 import { providerToolsRepository, walletRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney } from '@/lib/money';
-import type { AvailabilitySlot, GoalPeriod, InstantPayoutQuote } from '@/mocks/types';
+import type { AvailabilitySlot, GoalPeriod } from '@/mocks/types';
 import { MoneyField } from '@/components/MoneyField';
 import { StateBlock } from '@/components/StateBlock';
 import {
@@ -50,7 +50,6 @@ export function ToolsClient({ locale, dict }: { locale: Locale; dict: Dictionary
       <Goal dict={dict} />
       <Heatmap dict={dict} />
       <Availability dict={dict} />
-      <InstantPayout dict={dict} />
     </ProviderPage>
   );
 }
@@ -305,86 +304,6 @@ function Availability({ dict }: { dict: Dictionary }) {
           </div>
         </>
       )}
-      <Notice text={notice?.text} tone={notice?.tone} />
-    </section>
-  );
-}
-
-/** Also opened from the dashboard header, in a modal that carries the title (`bare`). */
-export function InstantPayout({ dict, bare = false }: { dict: Dictionary; bare?: boolean }) {
-  const t = dict.provider.tools;
-  const queryClient = useQueryClient();
-  const summary = useQuery({ queryKey: ['wallet', 'summary'], queryFn: () => walletRepository.getSummary() });
-  const currency = summary.data?.available.currency ?? 'NGN';
-  const [amount, setAmount] = useState<number | null>(null);
-  const [quote, setQuote] = useState<InstantPayoutQuote>();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const key = useRef<string>(undefined);
-
-  async function getQuote() {
-    if (amount === null || amount <= 0) return;
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      setQuote(await providerToolsRepository.quoteInstantPayout({ amountMinor: amount, currency }));
-    } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function request() {
-    if (amount === null) return;
-    setBusy(true);
-    setNotice(undefined);
-    key.current ??= newIdempotencyKey();
-    try {
-      await providerToolsRepository.requestInstantPayout({ amountMinor: amount, currency }, key.current);
-      key.current = undefined;
-      setQuote(undefined);
-      setNotice({ text: t.instantPayoutDone, tone: 'success' });
-      await queryClient.invalidateQueries({ queryKey: ['wallet'] });
-    } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className={`${bare ? '' : card} flex flex-col gap-md`} data-testid="tools-instant-payout">
-      {bare ? null : <h2 className={sectionTitle}>{t.instantPayout}</h2>}
-      <p className={mutedText}>{t.instantPayoutBody}</p>
-      <MoneyField
-        label={t.instantPayoutAmount}
-        currency={currency}
-        valueMinor={amount}
-        onChange={(value) => {
-          setAmount(value);
-          setQuote(undefined);
-        }}
-      />
-      {quote ? (
-        <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-          {fill(t.instantPayoutQuote, {
-            fee: formatMoney(quote.fee),
-            net: formatMoney(quote.net),
-            minutes: quote.arrivesWithinMinutes,
-          })}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-sm">
-        <button type="button" data-testid="instant-payout-quote" disabled={busy || amount === null || amount <= 0} onClick={() => void getQuote()} className={btnSecondary}>
-          {t.instantPayoutQuoteCta}
-        </button>
-        {quote ? (
-          <button type="button" disabled={busy} onClick={() => void request()} className={btnPrimary}>
-            {t.instantPayoutCta}
-          </button>
-        ) : null}
-      </div>
       <Notice text={notice?.text} tone={notice?.tone} />
     </section>
   );
