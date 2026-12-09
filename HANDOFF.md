@@ -5,6 +5,48 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-09 (part 32) — Claude Code — the Meet selfie review screen in the admin console
+
+**Kimi: this changes `apps/web-admin`**, on the owner's instruction of 2026-12-09 ("fix any issues").
+A submitted Meet verification selfie could never be reviewed: `admin_meet_verification_queue`,
+`admin_meet_verification_access` and `admin_meet_decide_verification` (`20261126120800`, no later
+definition) had no caller anywhere in the console.
+
+- **New page `/meet-verification`** ("Meet selfies", Trust & safety), built the way `/verification` is:
+  `MeetVerificationClient` (the queue, oldest first) and `MeetVerificationReview` (a wide drawer).
+  The reviewer sees the pose the person was asked for (the app's own words, `meetPose*`), then
+  "Show the selfie and photos": the selfie through `kyc-document-url` with
+  `subject: 'meet_verification'` (so `admin_meet_verification_access` writes `audit.kyc_access`
+  before any URL exists), then the profile photos signed with the officer's own token against
+  `meet-media` (the read policy admits a verification officer only while that profile's attempt
+  waits). Photos are signed **after** the selfie, so nothing shows unless the audited read worked.
+  URLs live in the drawer's state only: not in React Query, not in the repository; they are dropped
+  at expiry (300 s), on close and after a decision. Approve and Reject stay disabled until the
+  pictures are on screen.
+- **Reject reasons are the SQL's list**, `MEET_VERIFICATION_REJECT_REASONS` in `mocks/types.ts`;
+  `not_same_person` and `underage_appearance` say what they do (tick removed; profile held and an
+  urgent child safety review) before the reviewer confirms.
+- **Idempotency**: one key per intent (`approve:<id>`, `reject:<id>:<reason>`), kept across the
+  step-up retry, dropped on success, as `VerificationClient` does. Both the image read and the
+  decision need a TOTP code from the last five minutes; `ReauthModal` asks and retries.
+- **`meet_moderator` was unknown to the console**: `parseRoles` filtered it out, so a Meet moderator
+  with no other role could not sign in at all. It is now an `AdminRole` (label "Meet moderator",
+  so it also appears in the invite list). The three new actions (`meetVerification.read/view/review`)
+  are granted to `super_admin`, `verification_officer` and `meet_moderator`, exactly the roles the
+  three functions check. Nobody reviews or opens their own attempt (the server's rule).
+- `SupabaseGateway.rpc` takes `{ keepNull: true }`: `p_reason_code` has no default, so an approval
+  must send it as SQL NULL rather than omit it. `SupabaseGateway.signedUrls` signs a batch as the
+  caller. `dashboard.countries` gains `RW`.
+- Mock repository and fixtures (two waiting selfies with drawn placeholders); 3 unit tests for the
+  row mapper (`tests/meetVerificationMappers.test.mjs`); `/meet-verification` added to `web-smoke`.
+- **Not covered by an end-to-end test**: seeding a submitted attempt needs SQL (no client role, not
+  even the service role, may write `meet_verifications`), and `tests/web-admin-e2e` seeds through
+  PostgREST only. Worth adding with a SQL seed step.
+
+**To reach the deployed console**: merging does not deploy it. Run `web-deploy` with `app=web-admin`
+and approve `web-production` (it builds against the sandbox `slfbtdwzoijgzqszfufp`). The sandbox's
+`kyc-document-url` must be the M1-PR9 version that knows `subject: 'meet_verification'`.
+
 ## 2026-12-09 (part 31) — Claude Code — Ask Suskii in-app only, Rwanda through Flutterwave, the payout relay, what production needs
 
 - **Ask Suskii** answered with direct-payment facts. Fixed by `20261209120000`, which gives the turn the

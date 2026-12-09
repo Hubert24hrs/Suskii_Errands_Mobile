@@ -67,11 +67,20 @@ export class SupabaseGateway {
     }
   }
 
-  /** Calls an RPC with named arguments, omitting null-valued ones. */
-  async rpc(fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  /**
+   * Calls an RPC with named arguments, omitting null-valued ones. `keepNull` sends a null as
+   * a SQL NULL instead, for a parameter that has no default and means something when empty.
+   */
+  async rpc(
+    fn: string,
+    args: Record<string, unknown> = {},
+    options: { keepNull?: boolean } = {},
+  ): Promise<unknown> {
     try {
       const params = Object.fromEntries(
-        Object.entries(args).filter(([, v]) => v !== null && v !== undefined),
+        Object.entries(args).filter(
+          ([, v]) => v !== undefined && (options.keepNull === true || v !== null),
+        ),
       );
       const { data, error } = await this.client.rpc(fn, params);
       if (error) throw error;
@@ -134,6 +143,31 @@ export class SupabaseGateway {
       const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
+    } catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  /**
+   * Signed URLs for objects in a private bucket, as the signed-in user: the bucket's read
+   * policy decides which paths are signed. A path the policy refuses comes back as null.
+   */
+  async signedUrls(
+    bucket: string,
+    paths: string[],
+    ttlSeconds: number,
+  ): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    if (paths.length === 0) return out;
+    try {
+      const { data, error } = await this.client.storage
+        .from(bucket)
+        .createSignedUrls(paths, ttlSeconds);
+      if (error) throw error;
+      for (const entry of data ?? []) {
+        if (entry.path) out.set(entry.path, entry.error ? null : entry.signedUrl || null);
+      }
+      return out;
     } catch (error) {
       throw mapSupabaseError(error);
     }

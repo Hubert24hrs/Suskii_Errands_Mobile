@@ -29,6 +29,7 @@ const NAV: ReadonlyArray<{
   { href: '/disputes', label: dict.nav.disputes, group: dict.nav.groups.trustSafety, action: 'disputes.read' },
   { href: '/support', label: dict.nav.support, group: dict.nav.groups.trustSafety, action: 'support.read' },
   { href: '/risk', label: dict.nav.risk, group: dict.nav.groups.trustSafety, action: 'risk.read' },
+  { href: '/meet-verification', label: dict.nav.meetVerification, group: dict.nav.groups.trustSafety, action: 'meetVerification.read' },
   { href: '/config', label: dict.nav.config, group: dict.nav.groups.system, action: 'config.read' },
   { href: '/analytics', label: dict.nav.analytics, group: dict.nav.groups.system, action: 'analytics.read' },
   { href: '/ai-usage', label: dict.nav.aiUsage, group: dict.nav.groups.system, action: 'aiUsage.people' },
