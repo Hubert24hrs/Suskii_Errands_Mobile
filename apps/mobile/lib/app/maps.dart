@@ -24,7 +24,7 @@ import 'providers.dart';
         centre: const GeoPoint(latitude: -1.9403, longitude: 29.8739),
         zoom: 8,
       ),
-      // Wave 1 (ADR-0047): the one served city in each, Côte d'Ivoire's
+      // Wave 1 (ADR-0048): the one served city in each, Côte d'Ivoire's
       // middle since it serves ten.
       'GH' => (
         centre: const GeoPoint(latitude: 5.6037, longitude: -0.1870),

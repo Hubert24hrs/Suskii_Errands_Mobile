@@ -23,7 +23,7 @@ import type { GeoPoint, NearbyArea } from '@/mocks/types';
  */
 const MAP_STARTS: Record<string, { centre: GeoPoint; zoom: number }> = {
   RW: { centre: { latitude: -1.9403, longitude: 29.8739 }, zoom: 8 },
-  // Wave 1 (ADR-0047): the one served city in each, Côte d'Ivoire's middle since it serves ten.
+  // Wave 1 (ADR-0048): the one served city in each, Côte d'Ivoire's middle since it serves ten.
   GH: { centre: { latitude: 5.6037, longitude: -0.187 }, zoom: 10 },
   KE: { centre: { latitude: -1.2921, longitude: 36.8219 }, zoom: 10 },
   UG: { centre: { latitude: 0.3476, longitude: 32.5825 }, zoom: 10 },

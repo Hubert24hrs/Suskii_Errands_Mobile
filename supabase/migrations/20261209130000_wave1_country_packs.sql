@@ -1,6 +1,6 @@
 -- Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (owner, 2026-12-09: open all four, then
 -- Côte d'Ivoire the same day; data-protection and regulatory risk accepted in writing, as for
--- Rwanda). ADR-0047 extends ADR-0029 to these five. Built the way Rwanda was
+-- Rwanda). ADR-0048 extends ADR-0029 to these five. Built the way Rwanda was
 -- (20261201120000, 20261201120100, 20261206130000, 20261208120200), with one difference the
 -- owner asked for: they open taking payment in the app through Flutterwave (ADR-0034), which
 -- Rwanda reached by configuration later.

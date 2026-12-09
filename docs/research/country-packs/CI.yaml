@@ -1,5 +1,5 @@
 # Country pack — Côte d'Ivoire. Owner, 2026-12-09: open Côte d'Ivoire with Ghana, Kenya, Uganda and
-# South Africa, under the same decision and risk acceptance (ADR-0047).
+# South Africa, under the same decision and risk acceptance (ADR-0048).
 # There was no Phase 0 research for CI: this file was written on 2026-12-09 from the sources
 # named inline, so expect gaps. Built as migration 20261209130000_wave1_country_packs.
 # Evidence tags inline: [V] primary source, [S] secondary, [A] assumption. Nothing [A] is a fact.
@@ -36,7 +36,7 @@ tax:
   platform_vat_collection_agent: counsel_required
   withholding_on_referral_payouts: counsel_required
 payments:
-  mode: in_app              # owner, 2026-12-09: in-app through Flutterwave (ADR-0034, ADR-0047)
+  mode: in_app              # owner, 2026-12-09: in-app through Flutterwave (ADR-0034, ADR-0048)
   in_app_methods: [card]    # built as config.client.payment_methods ["card"], payment_options "card"
   notes: >-
     Card for XOF is listed [V: developer.flutterwave.com/docs/collections-inflow/payment-methods,

@@ -5,7 +5,7 @@
 | Owner | Claude Code / ops / the client |
 | Severity | Not an incident. A planned change with a rollback, run to a checklist |
 | Last rehearsed | **2026-10-26, on staging**, the database half with a fake country (`ZZ`) taken `disabled → beta → live → disabled` through the four-eyes flow by three temporary super admins, inside a block that rolled itself back (rehearsal record below). Everything refused what it should and applied what it should. **Finding:** `countries.approved_by` recorded the proposer, not the approver (fixed in `…20261026195000_country_approved_by`). Not rehearsed: the sign-offs in *The things the gap check cannot see*, the week of watching, and the apps seeing the change at their next bootstrap |
-| Related | OD-07, OD-12, OD-14, OD-23, OD-24, OD-54 … OD-59 (Rwanda), ADR-0029, OD-68 … OD-71 and ADR-0047 (wave 1); `docs/research/country-packs/*.yaml`; ADR-0001; RB-13, RB-14, RB-01 |
+| Related | OD-07, OD-12, OD-14, OD-23, OD-24, OD-54 … OD-59 (Rwanda), ADR-0029, OD-68 … OD-71 and ADR-0048 (wave 1); `docs/research/country-packs/*.yaml`; ADR-0001; RB-13, RB-14, RB-01 |
 
 ## What "live" means
 
@@ -188,7 +188,7 @@ are not gated by country**, so Rwandan accounts can use them from `beta`; if cou
 must wait, that is new work (OD-58), not a config change. Scope Rwandan staff with
 `propose_config_change('admin_user', …)` and `country_scope ['RW']`.
 
-## Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (added 2026-12-09, ADR-0047)
+## Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (added 2026-12-09, ADR-0048)
 
 Migration `20261209130000_wave1_country_packs` leaves all five `disabled` with an empty gap list:
 `payment_mode: in_app` with `payment_providers` and `payout_providers` `["flutterwave"]`,

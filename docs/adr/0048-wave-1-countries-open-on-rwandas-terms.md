@@ -1,4 +1,4 @@
-# ADR-0047 — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire open on Rwanda's terms, paying in the app
+# ADR-0048 — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire open on Rwanda's terms, paying in the app
 
 | | |
 |---|---|

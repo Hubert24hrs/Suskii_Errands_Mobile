@@ -13,7 +13,7 @@ environment, status, refund outcome, dates). `meet-subscription` takes a second 
 `boost_sync` with `transaction_id`, answering `{ outcome, boost }`. `gateway_meet_boost_purchase_apply`
 is service_role only. Additive: older apps are unaffected.
 
-**PATCH**: wave-1 country packs (`20261209130000_wave1_country_packs`, ADR-0047). Data only, plus
+**PATCH**: wave-1 country packs (`20261209130000_wave1_country_packs`, ADR-0048). Data only, plus
 one restated function. GH, KE, UG, ZA and the new CI (currency XOF, exponent 0, calling code 225) carry
 `payment_mode` `in_app`, `sign_in_methods`, `payment_methods`, `emergency_numbers` and, for KE and UG,
 `mobile_money_networks`; `get_bootstrap` serves them once a country is opened. `add_payout_account` keeps

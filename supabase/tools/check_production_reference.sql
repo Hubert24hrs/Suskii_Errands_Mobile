@@ -72,7 +72,7 @@ BEGIN
     RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
 
-  -- Wave 1 (20261209130000, ADR-0047): Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire
+  -- Wave 1 (20261209130000, ADR-0048): Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire
   -- open taking payment in the app through Flutterwave, email and Google sign-in, the same
   -- published pages, and nothing left but the four-eyes approval. XOF has no minor unit.
   IF private.currency_exponent('XOF') IS DISTINCT FROM 0 THEN

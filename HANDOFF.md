@@ -5,7 +5,7 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
-## 2026-12-09 (part 33) — Claude Code — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (ADR-0047)
+## 2026-12-09 (part 33) — Claude Code — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (ADR-0048)
 
 The owner decided on 2026-12-09 to open GH, KE, UG and ZA, then added CI the same day, with the
 data-protection and regulatory risk accepted in writing as for Rwanda. **A PR only: nothing deployed to
@@ -31,7 +31,7 @@ staging or production.**
   console's `MoneyText` reads the shared exponent table (its copy lacked XOF, the RWF bug again); the
   console's country maps and labels know CI; concierge filter, redaction and formatting know CFA and
   +225. New strings: `countryCi`, `payoutMobileNumberHintKe`. CI needs an app release.
-- **Docs.** ADR-0047, OD-14 resolved, OD-68 … OD-71, RB-08 section, R-36, `CI.yaml` (new) and the four
+- **Docs.** ADR-0048, OD-14 resolved, OD-68 … OD-71, RB-08 section, R-36, `CI.yaml` (new) and the four
   packs' `built` blocks with sources.
 - **Owner to do:** the five registrations (OD-70: DPC, ODPC, PDPO, Information Regulator + TPPP, ARTCI
   under Law 2013-450); approve `beta` per country on staging; Play countries only after `beta`; decide
