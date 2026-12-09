@@ -5,7 +5,7 @@
 | Owner | Claude Code / ops / the client |
 | Severity | Not an incident. A planned change with a rollback, run to a checklist |
 | Last rehearsed | **2026-10-26, on staging**, the database half with a fake country (`ZZ`) taken `disabled → beta → live → disabled` through the four-eyes flow by three temporary super admins, inside a block that rolled itself back (rehearsal record below). Everything refused what it should and applied what it should. **Finding:** `countries.approved_by` recorded the proposer, not the approver (fixed in `…20261026195000_country_approved_by`). Not rehearsed: the sign-offs in *The things the gap check cannot see*, the week of watching, and the apps seeing the change at their next bootstrap |
-| Related | OD-07, OD-12, OD-14, OD-23, OD-24, OD-54 … OD-59 (Rwanda), ADR-0029; `docs/research/country-packs/*.yaml`; ADR-0001; RB-13, RB-14, RB-01 |
+| Related | OD-07, OD-12, OD-14, OD-23, OD-24, OD-54 … OD-59 (Rwanda), ADR-0029, OD-68 … OD-71 and ADR-0047 (wave 1); `docs/research/country-packs/*.yaml`; ADR-0001; RB-13, RB-14, RB-01 |
 
 ## What "live" means
 
@@ -187,6 +187,43 @@ global rollout in Rwanda, as in Nigeria (owner 2026-12-01, OD-58, ADR-0030; migr
 are not gated by country**, so Rwandan accounts can use them from `beta`; if counsel says they
 must wait, that is new work (OD-58), not a config change. Scope Rwandan staff with
 `propose_config_change('admin_user', …)` and `country_scope ['RW']`.
+
+## Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (added 2026-12-09, ADR-0047)
+
+Migration `20261209130000_wave1_country_packs` leaves all five `disabled` with an empty gap list:
+`payment_mode: in_app` with `payment_providers` and `payout_providers` `["flutterwave"]`,
+`sign_in_methods: ["email", "google"]`, each country's `payment_methods` and `payment_options`
+(KE `mpesa,card`, UG `mobilemoneyuganda,card`, GH, ZA and CI `card`), Kenya's M-Pesa payout operator,
+the SOS numbers, withdrawal limits, the four legal pages, and Meet's automatic photo approval. Côte
+d'Ivoire also gets XOF (exponent 0) and ten cities in `Africa/Abidjan`. `check_production_reference.sql`
+asserts it. The steps, per country, on any project:
+
+1. **Apply the migration** (`supabase db push`, RB-14). `SELECT * FROM public.country_pack_readiness();`
+   must say `ready = true` for each. **On the testers' sandbox only**, also run the wave-1 block at the
+   end of `supabase/seed/02_catalog.sql` (`ON CONFLICT DO NOTHING`) so the five have placeholder price
+   guardrails; check `SELECT country_code, count(*) FROM public.pricing_guardrails GROUP BY 1;`.
+   **If a pack was already edited by hand on that project** (it has `sign_in_methods`), the migration
+   leaves it alone on purpose: compare it with the migration and fix it by a proposal, not by SQL.
+2. **Settle what OD-71 lists for that country in Flutterwave test mode**: one checkout per method, and
+   one payout per configured rail. Ghana and Uganda bank payouts and every South African payout need
+   payments-worker work first (branch code, `meta`); until it ships, providers there can be paid but
+   not paid out, so do not take those countries past `beta`.
+3. **Beta** — one signature: `propose_config_change(<key>, 'country', '<CC>', '{"status": "beta"}', NULL,
+   '<Country> beta')`, then a second super admin reviews it.
+4. **Only then** let the app reach the country: add it under Play Console → Production →
+   Countries/regions (and the App Store when there is one). A phone in a country the server does not
+   serve is placed in Nigeria for good (OD-57). Côte d'Ivoire also needs the app release that knows
+   `CI` (device detection, the map, the console's XOF display).
+5. Update Ask Suskii's knowledge ("Suskii is open in …", the countries' payment methods and
+   withdrawal limits) the same day, or it keeps saying Nigeria and Rwanda.
+6. Watch (section 3), then **live** with two more signatures, after the country's registration (OD-70)
+   and terms (OD-68) are where the owner wants them.
+
+Do not propose `config.client` or `config.server` for these countries without restating every key
+they hold: a proposal replaces the object whole. The gates in *The things the gap check cannot see*
+apply as they are, plus each country's regulator (OD-70): Ghana's DPC, Kenya's ODPC, Uganda's PDPO,
+South Africa's Information Regulator and PASA TPPP, Côte d'Ivoire's ARTCI (Law 2013-450). Scope
+local staff with `propose_config_change('admin_user', …)` and the country in `country_scope`.
 
 ## Backout
 

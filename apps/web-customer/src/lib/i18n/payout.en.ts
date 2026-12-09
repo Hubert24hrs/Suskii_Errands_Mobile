@@ -36,6 +36,7 @@ const payoutEn = {
   mobileNumberLabel: 'Mobile money number',
   accountNumberHintNg: '10 digits',
   mobileNumberHintRw: '07xxxxxxxx',
+  mobileNumberHintKe: '07xxxxxxxx or 01xxxxxxxx',
   accountNumberInvalid: "Check the number. It doesn't look right for this account type.",
   holderNameLabel: 'Name on the account',
   holderNameInvalid: 'Enter the name on the account.',

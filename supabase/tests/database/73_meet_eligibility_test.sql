@@ -371,10 +371,12 @@ UPDATE public.remote_config SET value = '18' WHERE key = 'meet.min_age' AND coun
 -- The guidelines version.
 -- ---------------------------------------------------------------------------
 -- 20261202120100 publishes v1 of the guidelines and the CSAE standards page for Nigeria and
--- Rwanda at their live URLs (Meet v5 design §8.10, §8.11).
+-- Rwanda at their live URLs (Meet v5 design §8.10, §8.11); 20261209130000 does the same for the
+-- wave-1 countries, which 106_wave1_country_packs_test covers.
 SELECT results_eq(
   $$SELECT country_code::text, type, version, locale, url FROM public.legal_documents
     WHERE type IN ('meet_guidelines', 'child_safety') AND published_at <= now()
+      AND country_code IN ('NG', 'RW')
     ORDER BY country_code, type$$,
   $$VALUES ('NG', 'child_safety', 1, 'en', 'https://suskiierrand.com/en/legal/child-safety'),
            ('NG', 'meet_guidelines', 1, 'en', 'https://suskiierrand.com/en/legal/meet-guidelines'),

@@ -1,6 +1,29 @@
 # Country pack DRAFT — Kenya. Phase 0 research artefact, not seed data.
 country_code: KE
-status: beta
+status: disabled        # migration 20261209130000 (ADR-0047, owner 2026-12-09); beta then live are the admins' four-eyes approval (RB-08)
+# BUILT 2026-12-09 (20261209130000_wave1_country_packs), which is what the database holds; where it
+# differs from the research below, the block below wins. Sources read 2026-12-09.
+built:
+  payment_mode: in_app                      # through Flutterwave (ADR-0034); payment_providers and payout_providers ["flutterwave"]
+  sign_in_methods: [email, google]          # no SMS vendor contracted, so the research's otp_routing is not built
+  legal: same suskiierrand.com terms, privacy, meet-guidelines and child-safety pages as Nigeria (OD-68)
+  meet: follows the global rollout; meet.photos.auto_approve true (ADR-0030, ADR-0047)
+  payment_methods: [mobile_money, card]     # payment_options "mpesa,card" [V]; network M-Pesa
+  payouts: >-
+    M-Pesa payouts, `account_bank` MPS, number 2547…/2541… or local 07…/01… [V:
+    /docs/payout-outflow/mobile-money-transfer]; configured as the one operator. The page's callout also
+    asks for `meta` sender details and the API reference for first/last name and email on M-Pesa
+    transfers; the payments worker does not send them yet, so the first test-mode transfer decides
+    (OD-71, RB-04). KES bank transfers are "not available by default" [V].
+  withdrawal_limits_minor: { min: 20000, single_approver: 5000000, second_approver: 20000000 }
+  emergency_numbers:   # [V] Communications Authority numbering plan, April 2026
+    - { label: general,        number: "999" }
+    - { label: general,        number: "112" }
+    - { label: ambulance,      number: "1199", note: "Kenya Red Cross" }
+    - { label: gbv,            number: "1195" }
+    - { label: child_helpline, number: "116" }
+  emergency_not_built:
+    - { label: fire, reason: "no national number; fire brigades are county-run" }
 launch:
   cities:
     - code: NBO

@@ -21,8 +21,19 @@ import type { GeoPoint, NearbyArea } from '@/mocks/types';
  * pinCountsAsChosen); it used to be Lagos Island at street zoom, and a customer
  * in Anambra who did not move the map posted an errand in Lagos (B2).
  */
+const MAP_STARTS: Record<string, { centre: GeoPoint; zoom: number }> = {
+  RW: { centre: { latitude: -1.9403, longitude: 29.8739 }, zoom: 8 },
+  // Wave 1 (ADR-0047): the one served city in each, Côte d'Ivoire's middle since it serves ten.
+  GH: { centre: { latitude: 5.6037, longitude: -0.187 }, zoom: 10 },
+  KE: { centre: { latitude: -1.2921, longitude: 36.8219 }, zoom: 10 },
+  UG: { centre: { latitude: 0.3476, longitude: 32.5825 }, zoom: 10 },
+  ZA: { centre: { latitude: -26.2041, longitude: 28.0473 }, zoom: 10 },
+  CI: { centre: { latitude: 7.54, longitude: -5.5471 }, zoom: 6 },
+};
+
 export function defaultMapStart(countryCode?: string): { centre: GeoPoint; zoom: number } {
-  if (countryCode?.toUpperCase() === 'RW') return { centre: { latitude: -1.9403, longitude: 29.8739 }, zoom: 8 };
+  const start = MAP_STARTS[countryCode?.toUpperCase() ?? ''];
+  if (start) return start;
   return { centre: { latitude: 9.082, longitude: 8.6753 }, zoom: 6 };
 }
 

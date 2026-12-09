@@ -10,14 +10,58 @@ VALUES
    '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"],
                 "payment_methods": ["card", "bank_transfer", "ussd"]},
      "server": {"sms_providers": ["console"], "payment_options": "card,banktransfer,ussd"}}'),
+  -- Ghana, Kenya, South Africa, Uganda and Côte d'Ivoire carry their production packs
+  -- (20261209130000: in-app through Flutterwave, email and Google), with the console SMS provider.
   ('KE', 'Kenya',        'beta', 'KES', '254', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["national_id", "passport"]}, "server": {"sms_providers": ["console"]}}'),
+   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "in_app",
+                "sign_in_methods": ["email", "google"],
+                "payment_methods": ["mobile_money", "card"], "mobile_money_networks": ["M-Pesa"],
+                "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "999"},
+                                      {"label_key": "emergencyGeneral", "number": "112"},
+                                      {"label_key": "emergencyAmbulance", "number": "1199"},
+                                      {"label_key": "emergencyGbv", "number": "1195"},
+                                      {"label_key": "emergencyChildHelpline", "number": "116"}]},
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "mpesa,card",
+                "mobile_money_operators": [{"id": "mpesa", "name": "M-Pesa", "code": "MPS"}]}}'),
   ('GH', 'Ghana',        'beta', 'GHS', '233', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["ghana_card", "passport"]}, "server": {"sms_providers": ["console"]}}'),
+   '{"client": {"accepted_id_types": ["ghana_card", "passport"], "payment_mode": "in_app",
+                "sign_in_methods": ["email", "google"], "payment_methods": ["card"],
+                "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"},
+                                      {"label_key": "emergencyPolice", "number": "191"},
+                                      {"label_key": "emergencyFire", "number": "192"},
+                                      {"label_key": "emergencyGbv", "number": "0551000900"}]},
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "card"}}'),
   ('ZA', 'South Africa', 'beta', 'ZAR', '27',  'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["sa_id", "passport"]}, "server": {"sms_providers": ["console"]}}'),
+   '{"client": {"accepted_id_types": ["sa_id", "passport"], "payment_mode": "in_app",
+                "sign_in_methods": ["email", "google"], "payment_methods": ["card"],
+                "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"},
+                                      {"label_key": "emergencyPolice", "number": "10111"},
+                                      {"label_key": "emergencyAmbulance", "number": "10177"},
+                                      {"label_key": "emergencyGbv", "number": "0800428428"},
+                                      {"label_key": "emergencyChildHelpline", "number": "116"}]},
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "card"}}'),
   ('UG', 'Uganda',       'beta', 'UGX', '256', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["national_id", "passport"]}, "server": {"sms_providers": ["console"]}}'),
+   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "in_app",
+                "sign_in_methods": ["email", "google"],
+                "payment_methods": ["mobile_money", "card"],
+                "mobile_money_networks": ["MTN MoMo", "Airtel Money"],
+                "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "999"},
+                                      {"label_key": "emergencyGeneral", "number": "112"},
+                                      {"label_key": "emergencyChildHelpline", "number": "116"}]},
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "mobilemoneyuganda,card"}}'),
+  ('CI', 'Côte d''Ivoire', 'beta', 'XOF', '225', 'en', ARRAY['en'],
+   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "in_app",
+                "sign_in_methods": ["email", "google"], "payment_methods": ["card"],
+                "emergency_numbers": [{"label_key": "emergencyPolice", "number": "170"},
+                                      {"label_key": "emergencyFire", "number": "180"},
+                                      {"label_key": "emergencyAmbulance", "number": "185"},
+                                      {"label_key": "emergencyChildHelpline", "number": "116"}]},
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "card"}}'),
   -- Rwanda keeps its production terms (direct payment, email and Google, migration
   -- 20261201120000) because no test relies on it taking payment in the app.
   ('RW', 'Rwanda',       'beta', 'RWF', '250', 'en', ARRAY['en'],
@@ -38,7 +82,8 @@ VALUES
 ON CONFLICT (code) DO UPDATE SET status = EXCLUDED.status, config = EXCLUDED.config;
 
 -- The cities and Nigeria's 37 states are reference data: migration 20261024150000; Rwanda's 30
--- districts and its legal pages: migration 20261201120000.
+-- districts and its legal pages: migration 20261201120000; Côte d'Ivoire's ten cities and the
+-- wave-1 legal pages: migration 20261209130000.
 
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at) VALUES
   ('NG', 'terms',                   1, 'en', 'https://suskii.invalid/ng/terms/v1',             now()),

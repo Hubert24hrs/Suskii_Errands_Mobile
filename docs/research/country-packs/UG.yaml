@@ -1,7 +1,28 @@
 # Country pack DRAFT — Uganda. Phase 0 research artefact, not seed data.
 # NOTE: UGX has ISO 4217 exponent 0 — minor units == shillings.
 country_code: UG
-status: beta
+status: disabled        # migration 20261209130000 (ADR-0047, owner 2026-12-09); beta then live are the admins' four-eyes approval (RB-08)
+# BUILT 2026-12-09 (20261209130000_wave1_country_packs), which is what the database holds; where it
+# differs from the research below, the block below wins. Sources read 2026-12-09.
+built:
+  payment_mode: in_app                      # through Flutterwave (ADR-0034); payment_providers and payout_providers ["flutterwave"]
+  sign_in_methods: [email, google]          # no SMS vendor contracted, so the research's otp_routing is not built
+  legal: same suskiierrand.com terms, privacy, meet-guidelines and child-safety pages as Nigeria (OD-68)
+  meet: follows the global rollout; meet.photos.auto_approve true (ADR-0030, ADR-0047)
+  payment_methods: [mobile_money, card]     # payment_options "mobilemoneyuganda,card" [V]; MTN and Airtel
+  payouts: >-
+    UGX bank transfers are supported [V] but need `destination_branch_code`, which the payments
+    worker does not send yet. Mobile money payouts exist for AIRTEL and MTN [V] but their
+    `account_bank` codes are not documented (the one UGX sample shows MPS with a Ghanaian number), so
+    no operator is configured (OD-71).
+  withdrawal_limits_minor: { min: 5000, single_approver: 2000000, second_approver: 8000000 }
+  emergency_numbers:
+    - { label: general,        number: "999", tag: "[V] upf.go.ug 'Emergency: 999 / 112'" }
+    - { label: general,        number: "112", tag: "[V] upf.go.ug" }
+    - { label: child_helpline, number: "116", tag: "[V] masindi.go.ug: Sauti 116, Ministry of Gender, child abuse and GBV" }
+  emergency_not_built:
+    - { label: ambulance, number: "912",          reason: "[S] Ministry of Health dispatch code, little known; VERIFY-IN-RESEARCH" }
+    - { label: fire,      number: "0800 121 222", reason: "[S] 2018 police list; VERIFY-IN-RESEARCH" }
 launch:
   cities:
     - code: KLA

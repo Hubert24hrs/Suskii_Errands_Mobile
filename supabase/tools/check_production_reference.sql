@@ -6,8 +6,8 @@ DO $$
 DECLARE
   v_gaps text[];
 BEGIN
-  IF (SELECT count(*) FROM public.countries) <> 6 THEN
-    RAISE EXCEPTION 'expected the six pack countries, found %', (SELECT count(*) FROM public.countries);
+  IF (SELECT count(*) FROM public.countries) <> 7 THEN
+    RAISE EXCEPTION 'expected the seven pack countries, found %', (SELECT count(*) FROM public.countries);
   END IF;
   IF EXISTS (SELECT 1 FROM public.countries WHERE status <> 'disabled') THEN
     RAISE EXCEPTION 'a country is open without the four-eyes approval: %',
@@ -72,11 +72,31 @@ BEGIN
     RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
 
-  -- The other four still take payment in the app, so they still need every provider.
-  IF NOT private.country_pack_gaps('KE') @> ARRAY['config.server.payment_providers',
-                                                  'config.server.sms_providers'] THEN
-    RAISE EXCEPTION 'an in-app country lost its payment or SMS gap: %',
-      private.country_pack_gaps('KE');
+  -- Wave 1 (20261209130000, ADR-0047): Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire
+  -- open taking payment in the app through Flutterwave, email and Google sign-in, the same
+  -- published pages, and nothing left but the four-eyes approval. XOF has no minor unit.
+  IF private.currency_exponent('XOF') IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'XOF must have exponent 0';
+  END IF;
+  IF (SELECT count(*) FROM public.cities WHERE country_code = 'CI' AND timezone = 'Africa/Abidjan') <> 10 THEN
+    RAISE EXCEPTION 'Côte d''Ivoire needs its ten cities in Africa/Abidjan, found %',
+      (SELECT count(*) FROM public.cities WHERE country_code = 'CI');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.countries c
+             WHERE c.code IN ('GH', 'KE', 'UG', 'ZA', 'CI')
+               AND (c.config -> 'client' ->> 'payment_mode' IS DISTINCT FROM 'in_app'
+                    OR c.config -> 'client' -> 'sign_in_methods' IS DISTINCT FROM '["email", "google"]'::jsonb
+                    OR c.config -> 'server' -> 'payment_providers' IS DISTINCT FROM '["flutterwave"]'::jsonb
+                    OR c.config -> 'server' -> 'payout_providers' IS DISTINCT FROM '["flutterwave"]'::jsonb
+                    OR cardinality(private.country_pack_gaps(c.code)) > 0
+                    OR c.commission_rate_bps <> 1000)) THEN
+    RAISE EXCEPTION 'a wave-1 pack is incomplete: %',
+      (SELECT string_agg(c.code || '=' || private.country_pack_gaps(c.code)::text, ', ')
+       FROM public.countries c WHERE c.code IN ('GH', 'KE', 'UG', 'ZA', 'CI'));
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.feature_flags
+             WHERE key = 'meet.v5' AND country_code IN ('GH', 'KE', 'UG', 'ZA', 'CI')) THEN
+    RAISE EXCEPTION 'a wave-1 country has a Meet override; it should follow the global rollout';
   END IF;
 
   -- Meet v5 arrives dark (20261126120100): every Meet flag off, meet.v5 testers-only, nobody a
@@ -106,19 +126,20 @@ BEGIN
     RAISE EXCEPTION 'the migrations create Meet people';
   END IF;
   -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
-  -- (20261202120100, M1-PR13); the Cowrie terms and the daily reward rules are M2's and must not
+  -- (20261202120100, M1-PR13) and the wave-1 countries (20261209130000); the Cowrie terms and the daily reward rules are M2's and must not
   -- appear before their pages do.
   IF EXISTS (SELECT 1 FROM public.legal_documents WHERE type IN ('meet_terms', 'meet_reward_rules')) THEN
     RAISE EXCEPTION 'a Meet legal page is in the migrations before it is live';
   END IF;
   IF (SELECT count(*) FROM public.legal_documents
       WHERE type IN ('meet_guidelines', 'child_safety') AND version = 1 AND locale = 'en'
-        AND country_code IN ('NG', 'RW') AND published_at IS NOT NULL
+        AND country_code IN ('NG', 'RW', 'GH', 'KE', 'UG', 'ZA', 'CI') AND published_at IS NOT NULL
         AND url = 'https://suskiierrand.com/en/legal/'
-                  || CASE type WHEN 'child_safety' THEN 'child-safety' ELSE 'meet-guidelines' END) <> 4
+                  || CASE type WHEN 'child_safety' THEN 'child-safety' ELSE 'meet-guidelines' END) <> 14
      OR EXISTS (SELECT 1 FROM public.legal_documents
-                WHERE type IN ('meet_guidelines', 'child_safety') AND country_code NOT IN ('NG', 'RW')) THEN
-    RAISE EXCEPTION 'the Meet guidelines and child-safety pages are not published for NG and RW only';
+                WHERE type IN ('meet_guidelines', 'child_safety')
+                  AND country_code NOT IN ('NG', 'RW', 'GH', 'KE', 'UG', 'ZA', 'CI')) THEN
+    RAISE EXCEPTION 'the Meet guidelines and child-safety pages are not published for every pack country';
   END IF;
   -- Meet v5 M1-PR4 (20261126120300): the contact filter's rules and number words ship as
   -- reference data (an empty rule table would still block numbers, emails and links, but not a
@@ -144,5 +165,5 @@ BEGIN
   IF EXISTS (SELECT 1 FROM auth.users) THEN
     RAISE EXCEPTION 'the migrations create user accounts';
   END IF;
-  RAISE NOTICE 'production reference data: ok (NG and RW go-live gaps: %)', v_gaps;
+  RAISE NOTICE 'production reference data: ok (NG, RW and wave-1 go-live gaps: %)', v_gaps;
 END $$;

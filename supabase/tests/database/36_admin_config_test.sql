@@ -126,6 +126,13 @@ SELECT is((SELECT version FROM public.countries WHERE code = 'NG'), 2,
 -- ---------------------------------------------------------------------------
 -- A country is live only when its pack is complete.
 -- ---------------------------------------------------------------------------
+-- Kenya's pack is complete since 20261209130000; take it back to an unfinished one here.
+DELETE FROM public.legal_documents WHERE country_code = 'KE' AND type IN ('terms', 'privacy');
+UPDATE public.countries
+SET config = jsonb_build_object(
+      'client', (config -> 'client') - 'payment_methods' - 'payment_mode',
+      'server', (config -> 'server') - 'payment_providers' - 'payout_providers')
+WHERE code = 'KE';
 SELECT set_eq(
   $$SELECT unnest(private.country_pack_gaps('KE'))$$,
   ARRAY['config.client.payment_methods', 'config.server.payment_providers',
