@@ -52,6 +52,12 @@ variable "cpu" {
   default = "1"
 }
 
+# CPU only while a request is being served. Cloud Run refuses less than 512Mi without it.
+variable "cpu_idle" {
+  type    = bool
+  default = null
+}
+
 variable "memory" {
   type    = string
   default = "512Mi"
@@ -133,6 +139,7 @@ resource "google_cloud_run_v2_service" "this" {
           cpu    = var.cpu
           memory = var.memory
         }
+        cpu_idle = var.cpu_idle
       }
 
       dynamic "env" {
