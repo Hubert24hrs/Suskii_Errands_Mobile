@@ -16,6 +16,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 
 const URL_ = process.env.SUPABASE_URL;
 const ANON = process.env.SUPABASE_ANON_KEY;
@@ -23,6 +24,9 @@ const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const WEBHOOK_SECRET = process.env.CONSOLE_WEBHOOK_SECRET ?? 'console-secret';
 const SQL_RUNNER = process.env.SQL_RUNNER;
 const COUNTRIES = (process.env.COUNTRIES ?? 'NG,RW').split(',');
+const GATEWAY = process.env.PROVIDER ?? 'console';
+// Flutterwave mode: the checkout link is written here for a person to pay in a browser.
+const LINK_FILE = process.env.CHECKOUT_LINK_FILE;
 if (!URL_ || !ANON || !SERVICE) throw new Error('SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are required');
 
 const PASSWORD = `E2e-${randomUUID()}`;
@@ -121,6 +125,8 @@ async function pay(cc, customer, job) {
   check(`${cc}: the charge is in ${k.currency} for the agreed price`, pay.amount_minor === k.price && pay.currency === k.currency,
     `${fmt(pay.amount_minor, cc)} via ${pay.gateway}`);
 
+  if (GATEWAY === 'flutterwave') return await payByHand(cc, customer, job, checkout.body?.checkout_url);
+
   // A forged webhook is refused.
   const forged = JSON.stringify({ event_id: `forged-${run}`, kind: 'charge.succeeded', reference: pay.gateway_reference,
     amount_minor: k.price, currency: k.currency });
@@ -146,6 +152,26 @@ async function pay(cc, customer, job) {
   check(`${cc}: the customer's return-from-checkout check says held`, verify.body?.status === 'held',
     `HTTP ${verify.status} ${JSON.stringify(verify.body)}`);
   return fee;
+}
+
+// The customer pays on Flutterwave's own page (test mode); Flutterwave's signed webhook, not this
+// script, moves the payment to held. Waits up to 15 minutes.
+async function payByHand(cc, customer, job, url) {
+  check(`${cc}: the checkout is Flutterwave's`, /flutterwave/i.test(url ?? ''), (url ?? '').split('?')[0]);
+  if (LINK_FILE) writeFileSync(LINK_FILE, url ?? '');
+  console.log(`      waiting for the payment on Flutterwave's page${LINK_FILE ? ' (link written to CHECKOUT_LINK_FILE)' : ''}`);
+  let status = 'pending';
+  for (let i = 0; i < 90 && status !== 'held'; i++) {
+    await sleep(10000);
+    status = (await must('payment', service.from('payments').select('status').eq('id', job.paymentId).single())).status;
+  }
+  check(`${cc}: Flutterwave's webhook moved the payment to held`, status === 'held', status);
+  const verify = await callClient(customer.c, { action: 'verify', payment_id: job.paymentId });
+  check(`${cc}: the customer's return-from-checkout check says held`, verify.body?.status === 'held',
+    `HTTP ${verify.status} ${JSON.stringify(verify.body)}`);
+  const row = await must('payment', service.from('payments').select('amount_minor, currency, gateway, method').eq('id', job.paymentId).single());
+  check(`${cc}: charged ${fmt(row.amount_minor, cc)} via ${row.gateway}`, row.gateway === 'flutterwave', row.method ?? '');
+  return null;
 }
 
 async function runCountry(cc) {
@@ -218,6 +244,8 @@ async function runCountry(cc) {
   }
 
   // Job 2: paid, then cancelled by the customer before the provider set out: a full refund.
+  // The refund half pays a second job; by hand on Flutterwave that is a second checkout, so skip it.
+  if (GATEWAY === 'flutterwave') return;
   const job2 = await agreedJob(cc, customer, provider, 'refund');
   await pay(cc, customer, job2);
   const cancel = await customer.c.rpc('cancel_job', { p_idempotency_key: key(), p_request_id: job2.requestId,

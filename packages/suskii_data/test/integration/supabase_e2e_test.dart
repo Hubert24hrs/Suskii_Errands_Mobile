@@ -664,7 +664,9 @@ void main() {
           idempotencyKey: newIdempotencyKey(),
           promoCode: promoCode.toLowerCase(),
         );
-        expect(session.payment.amount, const Money(280000, 'NGN'));
+        // 3,000.00 less the 200.00 promo, plus the 5% service charge worked out
+        // on the price before the discount (150.00): 2,950.00.
+        expect(session.payment.amount, const Money(295000, 'NGN'));
         final reference = 'e2e-org-$run';
         await service.rpc<dynamic>(
           'gateway_record_checkout',

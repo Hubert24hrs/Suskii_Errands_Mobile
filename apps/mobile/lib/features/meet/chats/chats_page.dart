@@ -162,9 +162,8 @@ class _Tile extends StatelessWidget {
     final last = c.lastMessage;
     final time = last == null
         ? null
-        : MaterialLocalizations.of(
-            context,
-          ).formatTimeOfDay(TimeOfDay.fromDateTime(last.at.toLocal()));
+        : MaterialLocalizations.of(context)
+              .formatTimeOfDay(TimeOfDay.fromDateTime(last.at.toLocal()));
     final expires = c.matchExpiresAt;
     return SChatTile(
       key: ValueKey<String>('meet.chat.${c.conversationId}'),

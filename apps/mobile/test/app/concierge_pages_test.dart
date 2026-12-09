@@ -10,9 +10,10 @@ void main() {
     final sql = File(
       '../../supabase/migrations/20261208120800_ask_suskii_open_page.sql',
     ).readAsStringSync();
-    final keys = RegExp(
-      r"'open_page:([a-z_]+)'",
-    ).allMatches(sql).map((m) => m.group(1)!).toSet();
+    final keys = RegExp(r"'open_page:([a-z_]+)'")
+        .allMatches(sql)
+        .map((m) => m.group(1)!)
+        .toSet();
     expect(keys, conciergePages.keys.toSet());
   });
 
