@@ -71,6 +71,7 @@ jobs:
           MONTHLY_BUDGET_USD: ${{ vars.MONTHLY_BUDGET_USD }}
           HEALTH_CHECK_API_KEY: ${{ secrets.HEALTH_CHECK_API_KEY }}
           BACKUP_WORKER_IMAGE: ${{ vars.BACKUP_WORKER_IMAGE }}
+          FLW_RELAY_IMAGE: ${{ vars.FLW_RELAY_IMAGE }}
         run: |
           set -euo pipefail
           if [ -n "$BILLING_ACCOUNT_ID" ]; then echo "TF_VAR_billing_account_id=$BILLING_ACCOUNT_ID" >> "$GITHUB_ENV"; fi
@@ -85,6 +86,12 @@ jobs:
             [[ "$BACKUP_WORKER_IMAGE" =~ ^europe-west2-docker\.pkg\.dev/[a-z0-9-]+/suskii/backup-worker@sha256:[0-9a-f]{64}$ ]] \
               || { echo "::error::BACKUP_WORKER_IMAGE must be a registry image pinned by digest"; exit 1; }
             echo "TF_VAR_backup_worker_image=$BACKUP_WORKER_IMAGE" >> "$GITHUB_ENV"
+          fi
+          # The Flutterwave relay (ADR-0039) and its static IP exist only once this is set.
+          if [ -n "$FLW_RELAY_IMAGE" ]; then
+            [[ "$FLW_RELAY_IMAGE" =~ ^europe-west2-docker\.pkg\.dev/[a-z0-9-]+/suskii/flw-relay@sha256:[0-9a-f]{64}$ ]] \
+              || { echo "::error::FLW_RELAY_IMAGE must be a registry image pinned by digest"; exit 1; }
+            echo "TF_VAR_flw_relay_image=$FLW_RELAY_IMAGE" >> "$GITHUB_ENV"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

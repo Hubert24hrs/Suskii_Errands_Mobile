@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted, 2026-12-09 (owner: "i want flutterwave to be able to make payout"); option 1 |
 | Date | 2026-12-07 |
 | Deciders | Owner, for the client (spending, and where the relay runs) |
 | Supersedes | ADR-0034's consequence "Test mode is not affected" (it is) |
@@ -51,7 +51,17 @@ money path stays testable.
 
 ## Decision
 
-Pending the owner. The recommendation is option 1, staging first, with the whitelisted address
+**Option 1, accepted by the owner on 2026-12-09**, after the Rwandan test-mode run paid in through
+Flutterwave and had its payout refused with `gateway_ip_not_allowed`. Built the same day:
+`services/flw-relay` (Node, no dependencies; forwards `POST /v3/transfers`, `GET /v3/transfers/{id}`
+and `POST /v3/accounts/resolve` only, refuses callers without `x-relay-secret`, logs no bodies or
+headers), `modules/environment` (network `egress`, Cloud NAT with one reserved address, the relay on
+Cloud Run with Direct VPC egress, all created only when `flw_relay_image` is set), the
+`services-flw-relay` workflow (tests, then a pushed image and its digest on demand) and
+`FLW_RELAY_URL` + `FLW_RELAY_SECRET` in the adapter (only the whitelisted calls go through the relay).
+Applying it is a spend and waits for the owner's yes per environment.
+
+Earlier text, kept: Pending the owner. The recommendation is option 1, staging first, with the whitelisted address
 recorded in RB-04. Production gets its own address and its own Flutterwave whitelist entry when
 live mode is authorised.
 

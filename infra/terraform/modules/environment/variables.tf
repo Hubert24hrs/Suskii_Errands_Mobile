@@ -91,6 +91,7 @@ variable "runtime_secret_ids" {
     "vertex-service-account",
     "livekit-credentials",
     "sentry-dsn-ai-service",
+    "flw-relay-secret",
     "supabase-service-role-key",
     "supabase-db-password",
     "supabase-db-backup-url",
@@ -160,4 +161,10 @@ variable "storage_sync_buckets" {
   description = "Supabase Storage bucket ids to mirror. kyc-docs goes to its own bucket."
   type        = list(string)
   default     = ["avatars", "request-media", "chat-media", "proofs", "receipts", "kyc-docs"]
+}
+
+variable "flw_relay_image" {
+  description = "Image digest of services/flw-relay (ADR-0039). Null keeps the relay, its network and its static IP uncreated."
+  type        = string
+  default     = null
 }

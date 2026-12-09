@@ -34,11 +34,22 @@ export interface FlutterwaveConfig {
   defaultRedirectUrl: string;
   logoUrl?: string;
   baseUrl?: string;
+  /**
+   * The fixed-address relay (ADR-0039) that transfer calls go through, because Flutterwave only
+   * accepts them from a whitelisted IP and Edge Functions have none. Absent: direct, as before.
+   */
+  relay?: { url: string; secret: string };
   /** Injected by tests. */
   fetch?: typeof fetch;
 }
 
 const DEFAULT_BASE = "https://api.flutterwave.com/v3";
+
+/** The calls Flutterwave checks against the IP whitelist; the relay forwards these and no others. */
+export function needsRelay(method: "GET" | "POST", path: string): boolean {
+  if (method === "POST" && (path === "/transfers" || path === "/accounts/resolve")) return true;
+  return method === "GET" && /^\/transfers\/[^/]+$/.test(path);
+}
 
 interface FlwEnvelope<T> {
   status?: string;
@@ -74,13 +85,17 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
   ): Promise<Outcome<T>> {
     let response: Response;
     try {
-      response = await this.http(`${this.base}${path}`, {
+      const relay = this.config.relay && needsRelay(method, path) ? this.config.relay : undefined;
+      const headers: Record<string, string> = {
+        authorization: `Bearer ${this.config.secretKey}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      };
+      if (relay) headers["x-relay-secret"] = relay.secret;
+      const base = relay ? `${relay.url.replace(/\/$/, "")}/v3` : this.base;
+      response = await this.http(`${base}${path}`, {
         method,
-        headers: {
-          authorization: `Bearer ${this.config.secretKey}`,
-          "content-type": "application/json",
-          accept: "application/json",
-        },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
       });

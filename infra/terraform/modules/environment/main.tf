@@ -15,6 +15,7 @@ locals {
     "billingbudgets.googleapis.com",
     "cloudscheduler.googleapis.com",
     "cloudresourcemanager.googleapis.com",
+    "compute.googleapis.com",
     "fcm.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
@@ -108,6 +109,8 @@ resource "google_project_iam_member" "terraform" {
     "roles/secretmanager.admin",
     "roles/storage.admin",
     "roles/monitoring.admin",
+    # Editor cannot set a service's IAM policy, which the public relay (ADR-0039) needs.
+    "roles/run.admin",
   ])
   project = var.project_id
   role    = each.value
@@ -648,4 +651,94 @@ module "ai_service" {
   secret_env = {
     SENTRY_DSN = google_secret_manager_secret.runtime["sentry-dsn-ai-service"].secret_id
   }
+}
+
+# ---------------------------------------------------------------------------
+# Flutterwave relay (ADR-0039). Flutterwave accepts transfers only from whitelisted IP addresses,
+# in test mode too, and Edge Functions have no fixed address. The relay leaves through Cloud NAT
+# with one reserved IP, which is the address to whitelist on the Flutterwave dashboard.
+# Created only once an image exists.
+# ---------------------------------------------------------------------------
+locals {
+  flw_relay = var.flw_relay_image == null ? 0 : 1
+}
+
+resource "google_compute_network" "egress" {
+  count                   = local.flw_relay
+  project                 = var.project_id
+  name                    = "egress"
+  auto_create_subnetworks = false
+  depends_on              = [google_project_service.apis]
+}
+
+resource "google_compute_subnetwork" "egress" {
+  count                    = local.flw_relay
+  project                  = var.project_id
+  name                     = "egress-${var.region}"
+  region                   = var.region
+  network                  = google_compute_network.egress[0].id
+  ip_cidr_range            = "10.10.0.0/26"
+  private_ip_google_access = true
+}
+
+resource "google_compute_address" "egress" {
+  count        = local.flw_relay
+  project      = var.project_id
+  name         = "egress-${var.region}"
+  region       = var.region
+  address_type = "EXTERNAL"
+  network_tier = "PREMIUM"
+  labels       = local.labels
+}
+
+resource "google_compute_router" "egress" {
+  count   = local.flw_relay
+  project = var.project_id
+  name    = "egress-${var.region}"
+  region  = var.region
+  network = google_compute_network.egress[0].id
+}
+
+resource "google_compute_router_nat" "egress" {
+  count                              = local.flw_relay
+  project                            = var.project_id
+  name                               = "egress-${var.region}"
+  region                             = var.region
+  router                             = google_compute_router.egress[0].name
+  nat_ip_allocate_option             = "MANUAL_ONLY"
+  nat_ips                            = [google_compute_address.egress[0].self_link]
+  source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
+  subnetwork {
+    name                    = google_compute_subnetwork.egress[0].id
+    source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
+  }
+  log_config {
+    enable = true
+    filter = "ERRORS_ONLY"
+  }
+}
+
+module "flw_relay" {
+  source = "../cloud_run_service"
+  count  = local.flw_relay
+
+  project_id    = var.project_id
+  region        = var.region
+  name          = "flw-relay"
+  image         = var.flw_relay_image
+  environment   = var.environment
+  labels        = local.labels
+  min_instances = 0
+  max_instances = 2
+  memory        = "256Mi"
+  # Edge Functions cannot present a Google identity; the relay checks its own shared secret.
+  public_invoker = true
+  vpc_egress = {
+    network    = google_compute_network.egress[0].id
+    subnetwork = google_compute_subnetwork.egress[0].id
+  }
+  secret_env = {
+    RELAY_SECRET = google_secret_manager_secret.runtime["flw-relay-secret"].secret_id
+  }
+  depends_on = [google_compute_router_nat.egress, google_project_iam_member.terraform]
 }

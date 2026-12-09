@@ -30,6 +30,9 @@ export function providersFromEnv(env: (name: string) => string | undefined): Map
         secretHash: env("FLW_SECRET_HASH") ?? "",
         defaultRedirectUrl: env("FLW_REDIRECT_URL") ?? `${site.replace(/\/$/, "")}/pay/return`,
         logoUrl: env("FLW_LOGO_URL"),
+        relay: env("FLW_RELAY_URL") && env("FLW_RELAY_SECRET")
+          ? { url: env("FLW_RELAY_URL")!, secret: env("FLW_RELAY_SECRET")! }
+          : undefined,
       }),
     );
   }
