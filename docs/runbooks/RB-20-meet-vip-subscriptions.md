@@ -128,3 +128,37 @@ an upgrade on an internal-testing build ends with one Play subscription, not two
 - "I can't see read ticks": seeing the other person's marker is VIP, and the other person must not have turned receipts off.
 - A requests complaint: `meet_reach_requests` holds the note and its status. A declined sender cannot ask again for `meet.reach.decline_cooldown_days`.
 - Visits older than `meet.visitors.retention_days` are deleted nightly by the `meet-visits-purge` cron job.
+
+## Paid boosts (ADR-0047)
+
+**Store setup (owner).** One-time consumable products `meet_boost_30`, `meet_boost_45` and
+`meet_boost_60` (USD 1.25, 1.45 and 2.00) in Play Console and App Store Connect, and in the
+RevenueCat Test Store for debug builds. In RevenueCat: import or create the three products, attach
+**no** entitlement, and put them in an offering with the identifier `boosts`, one package each with
+the custom identifier equal to the product id. Do not mark them non-consumable. The v2 secret key
+needs `customer_information:purchases:read` in addition to the subscription permissions.
+
+**"I paid for a boost and nothing happened."**
+
+1. `SELECT status, not_credited_reason, refund_outcome, minutes, created_at
+   FROM public.meet_boost_purchases WHERE user_id = '<uuid>' ORDER BY created_at DESC;`
+   - `credited`: look at `meet_boosts` for the row (`source = 'purchase'`). It may be queued behind
+     a boost already running.
+   - `not_credited` / `no_profile`: they bought before having a Meet profile. `not_credited` /
+     `sandbox`: `meet.vip.accept_sandbox` was false. Refund through the store; there is no operator
+     grant.
+   - No row: RevenueCat did not find the purchase. Check unprocessed `revenuecat` events
+     (Immediate actions, step 3) and the webhook log line `revenuecat.webhook.purchase_not_found`.
+     If every purchase hits it, the store transaction id the webhook sends is not what the
+     purchases search matches (ADR-0047, VERIFY-IN-RESEARCH): stop selling (set
+     `meet.boost.paid.enabled` to false) and raise it.
+2. Resending the event from RevenueCat's dashboard re-reads the purchase; it can never credit twice.
+
+**Refunds.** A store refund arrives as `CANCELLATION`. The server re-reads the purchase and takes
+back what is left of the boost; the row's `refund_outcome` says what happened.
+
+**Test on the staging debug build (RevenueCat Test Store).** With `meet.vip` on for the tester and
+the `boosts` offering set up: open Meet, tap the rocket, pick a length, buy. Expect the sheet to
+close with "Boosted until …" and a `credited` row with the product's minutes. Then check
+`webhook_events` for the `NON_RENEWING_PURCHASE` event processed without error. Refund testing
+needs a real store sandbox (Play license tester or Apple sandbox), not the Test Store.

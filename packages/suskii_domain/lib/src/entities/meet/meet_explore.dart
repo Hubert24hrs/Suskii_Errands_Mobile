@@ -219,6 +219,7 @@ class MeetBoostStatus {
     this.activeUntil,
     this.nextFreeAt,
     this.minutes = 30,
+    this.paidEnabled = false,
   });
 
   factory MeetBoostStatus.fromJson(Map<String, dynamic> json) =>
@@ -227,6 +228,7 @@ class MeetBoostStatus {
         activeUntil: _time(json['active_until']),
         nextFreeAt: _time(json['next_free_at']),
         minutes: _int(json['minutes']) ?? 30,
+        paidEnabled: json['paid_enabled'] == true,
       );
 
   final bool hasPerk;
@@ -238,6 +240,10 @@ class MeetBoostStatus {
   final DateTime? nextFreeAt;
   final int minutes;
 
+  /// The server credits paid boosts for this person (ADR-0047). The sheet
+  /// sells one only when this holds and the store offers a package.
+  final bool paidEnabled;
+
   bool activeAt(DateTime now) =>
       activeUntil != null && activeUntil!.isAfter(now);
 
@@ -246,6 +252,29 @@ class MeetBoostStatus {
       hasPerk &&
       !activeAt(now) &&
       (nextFreeAt == null || !nextFreeAt!.isAfter(now));
+}
+
+/// What `meet-subscription` `boost_sync` made of a paid boost (ADR-0047).
+enum MeetBoostSyncOutcome {
+  /// The server credited it (now, or before this call).
+  credited,
+
+  /// The store refunded it.
+  refunded,
+
+  /// Paid for but not credited (no Meet profile, or a sandbox purchase the
+  /// server does not accept); support can see it.
+  notCredited,
+
+  /// Not confirmed yet: the webhook credits it when RevenueCat has it.
+  pending;
+
+  static MeetBoostSyncOutcome fromWire(Object? wire) => switch (wire) {
+    'credited' => credited,
+    'refunded' => refunded,
+    'not_credited' => notCredited,
+    _ => pending,
+  };
 }
 
 /// `meet_boost`.

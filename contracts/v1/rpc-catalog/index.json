@@ -9703,7 +9703,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261210120000_meet_paid_boosts.sql"
     },
     {
       "name": "meet_check_in",

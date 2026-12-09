@@ -8,6 +8,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../../app/error_l10n.dart';
 import '../../../app/meet_providers.dart';
 import '../common/meet_common.dart';
 import '../common/meet_perks.dart';
@@ -16,7 +17,10 @@ import '../common/meet_perks.dart';
 const List<int> kMeetBoostMinutes = <int>[30, 45, 60];
 
 /// The `boosts` offering's package for [minutes]: its identifier or product
-/// names the length (`boost_45`, `$rc_custom_45min`), else the order.
+/// names the length (`meet_boost_45`, `$rc_custom_45min`), else the order.
+/// The store products are `meet_boost_30`, `meet_boost_45` and
+/// `meet_boost_60` (ADR-0047); the server, not this match, decides how many
+/// minutes a purchase is worth.
 StorePackage? meetBoostPackage(List<StorePackage> packages, int minutes) {
   for (final p in packages) {
     if (p.id.contains('$minutes') || p.productId.contains('$minutes')) {
@@ -53,6 +57,7 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
   Timer? _timer;
   int _minutes = 45;
   bool _busy = false;
+  bool _buying = false;
 
   @override
   void initState() {
@@ -96,6 +101,87 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
     Navigator.of(context).maybePop();
   }
 
+  /// Buys [package] through the store, then asks the server to credit it.
+  /// Nothing is granted here: the boost shows once `meet_boost_status` says
+  /// so, from the server's own check with RevenueCat or from the webhook.
+  Future<void> _buy(StorePackage package) async {
+    _touched();
+    if (_busy) return;
+    setState(() => _busy = _buying = true);
+    final l10n = AppLocalizations.of(context);
+    String? message;
+    var done = false;
+    try {
+      // Never buy as an anonymous store customer: the purchase would not
+      // reach this account.
+      await ref.read(meetBillingIdentityProvider).ensure();
+      final outcome = await ref
+          .read(subscriptionStoreProvider)
+          .purchase(package.id);
+      switch (outcome) {
+        case StorePurchaseCancelled():
+          message = null;
+        case StorePurchasePending():
+          message = l10n.meetBoostPending;
+        case StorePurchaseFailed(:final code):
+          message = _storeError(l10n, code);
+        case StorePurchased(:final transactionId):
+          var synced = MeetBoostSyncOutcome.pending;
+          if (transactionId != null) {
+            try {
+              synced = await ref
+                  .read(meetSubscriptionRepositoryProvider)
+                  .syncBoostPurchase(transactionId: transactionId);
+            } on AppError {
+              // Rate limited or the server cannot reach RevenueCat: the
+              // webhook still credits it, so the purchase is not lost.
+            }
+          }
+          ref
+            ..invalidate(meetBoostStatusProvider)
+            ..invalidate(meetFeaturedProvider);
+          DateTime? until;
+          try {
+            until = (await ref.read(meetBoostStatusProvider.future))
+                .activeUntil;
+          } on Object {
+            // Paid and synced; the sheet's own read will show the state.
+          }
+          switch (synced) {
+            case MeetBoostSyncOutcome.credited when until != null:
+              if (!mounted) return;
+              message = l10n.meetBoostStarted(
+                MaterialLocalizations.of(context)
+                    .formatTimeOfDay(TimeOfDay.fromDateTime(until.toLocal())),
+              );
+              done = true;
+            case MeetBoostSyncOutcome.credited || MeetBoostSyncOutcome.pending:
+              message = l10n.meetBoostConfirming;
+              done = true;
+            case MeetBoostSyncOutcome.notCredited:
+              message = l10n.meetBoostNotCredited;
+            case MeetBoostSyncOutcome.refunded:
+              message = l10n.meetBoostRefunded;
+          }
+      }
+    } on Object catch (error) {
+      message = localizedError(l10n, error);
+    } finally {
+      if (mounted) setState(() => _busy = _buying = false);
+    }
+    if (!mounted) return;
+    if (message != null) showMeetMessage(context, message);
+    if (done) Navigator.of(context).maybePop();
+  }
+
+  static String _storeError(AppLocalizations l10n, String code) =>
+      switch (code) {
+        StoreErrorCodes.network => l10n.errNetwork,
+        StoreErrorCodes.notAllowed => l10n.meetVipErrNotAllowed,
+        StoreErrorCodes.unavailable => l10n.meetVipUnavailable,
+        _ => l10n.meetVipErrFailed,
+      };
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -116,7 +202,9 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
     final active = status?.activeAt(now) ?? false;
     final free = status?.freeAvailableAt(now) ?? false;
     final selected = meetBoostPackage(packages, _minutes);
-    final soon = packages.isEmpty;
+    // On sale only when the server credits paid boosts and the store has
+    // packages; otherwise "Coming soon", as before ADR-0047.
+    final soon = packages.isEmpty || !(status?.paidEnabled ?? false);
 
     return Listener(
       onPointerDown: (_) => _touched(),
@@ -230,7 +318,7 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
                     key: const ValueKey<String>('meet.boost.free'),
                     label: l10n.meetBoostUseFree,
                     icon: Icons.rocket_launch_rounded,
-                    loading: _busy,
+                    loading: _busy && !_buying,
                     onPressed: _busy ? null : _useFree,
                   ),
                 ],
@@ -243,7 +331,9 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: _Tile(
                             minutes: min,
-                            price: meetBoostPackage(packages, min)?.priceString,
+                            price: soon
+                                ? null
+                                : meetBoostPackage(packages, min)?.priceString,
                             best: min == 45,
                             selected: _minutes == min,
                             enabled: !soon,
@@ -254,9 +344,8 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
                   ],
                 ),
                 const SizedBox(height: SSpacing.lg),
-                // Paid boosts are store consumables the server cannot credit
-                // yet: the price is shown when the store has one, but the
-                // purchase stays closed until the server can grant it.
+                // A store consumable the server credits (ADR-0047). The price
+                // is only ever the store's own localised string.
                 SButton(
                   key: const ValueKey<String>('meet.boost.buy'),
                   label: soon || selected == null
@@ -265,8 +354,10 @@ class _MeetBoostSheetState extends ConsumerState<MeetBoostSheet> {
                   variant: free
                       ? SButtonVariant.secondary
                       : SButtonVariant.primary,
-                  // Always disabled: the server cannot credit a paid boost
-                  // yet, so there is nothing to buy.
+                  loading: _buying,
+                  onPressed: soon || selected == null || _busy
+                      ? null
+                      : () => _buy(selected),
                 ),
                 const SizedBox(height: SSpacing.sm),
                 Text(

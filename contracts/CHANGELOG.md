@@ -6,6 +6,13 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: paid Meet boosts (`20261210120000_meet_paid_boosts`, ADR-0047). `meet_boost_status()` also
+returns `paid_enabled` (boolean); `active_until` now runs to the end of a paid boost queued behind
+the running one. New table `meet_boost_purchases`, readable by its buyer only (product, minutes,
+environment, status, refund outcome, dates). `meet-subscription` takes a second action,
+`boost_sync` with `transaction_id`, answering `{ outcome, boost }`. `gateway_meet_boost_purchase_apply`
+is service_role only. Additive: older apps are unaffected.
+
 **PATCH**: `concierge_begin_turn` (`20261209120000_ask_suskii_payment_mode`) also returns
 `payment_mode` (`in_app` or `direct`, from `private.country_payment_mode`). It is called by the
 `concierge` Edge Function only; no app reads it. Same signature and grants.

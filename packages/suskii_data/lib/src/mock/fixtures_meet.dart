@@ -62,6 +62,17 @@ class MockMeetDatabase {
   /// rewind.
   final Map<String, List<(DateTime, DateTime)>> boosts =
       <String, List<(DateTime, DateTime)>>{};
+
+  /// Paid boosts (ADR-0047): what the store sold per billing reference
+  /// (transaction id → product id), the transactions the server has
+  /// credited, and the starts of the paid boosts in [boosts], which the free
+  /// weekly boost does not count. [paidBoostsEnabled] is the server's
+  /// `paid_enabled`.
+  final Map<String, Map<String, String>> storeBoostPurchases =
+      <String, Map<String, String>>{};
+  final Set<String> creditedBoostTransactions = <String>{};
+  final Set<(String, DateTime)> paidBoostStarts = <(String, DateTime)>{};
+  bool paidBoostsEnabled = true;
   final Map<String, Map<String, DateTime>> visits =
       <String, Map<String, DateTime>>{};
   final Map<String, MeetMemberPrefs> memberPrefs = <String, MeetMemberPrefs>{};

@@ -421,6 +421,15 @@ paths:
         grant anything. Within 10 s of the last check the stored state is returned without asking
         RevenueCat again. `503 ERR_SUBSCRIPTIONS_UNAVAILABLE` when RevenueCat is not configured or
         did not answer; the webhook applies the purchase when it arrives.
+
+        Since ADR-0047 a second action, `boost_sync`, takes the `transaction_id` the store returned
+        for a paid boost (`StoreTransaction.transactionIdentifier`). The server looks the
+        transaction up in RevenueCat's purchases API and credits RevenueCat's record of it, and
+        only when that record belongs to the caller; the id is a lookup key and nothing else in the
+        body is read. The product decides the minutes. Same 10 s window as `sync`. The answer is
+        an `outcome` (`credited`, `refunded`, `not_credited`, or `pending` when RevenueCat does not
+        have the purchase yet or the window is closed; the webhook then credits it) and the
+        caller's `meet_boost_status()`.
       requestBody:
         required: true
         content:
@@ -429,16 +438,23 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [sync] }
+                action: { type: string, enum: [sync, boost_sync] }
+                transaction_id:
+                  type: string
+                  pattern: '^[!-~]{1,255}$'
+                  description: Required for `boost_sync`.
       responses:
         '200':
-          description: The same row `my_meet_subscription()` returns.
+          description: >
+            For `sync`, the same row `my_meet_subscription()` returns. For `boost_sync`,
+            `{ outcome, boost }` where `boost` is `meet_boost_status()`.
           content:
             application/json:
               schema:
                 type: object
-                required: [is_vip]
                 properties:
+                  outcome: { type: string, enum: [credited, refunded, not_credited, pending] }
+                  boost: { type: object }
                   is_vip: { type: boolean }
                   status: { type: [string, 'null'] }
                   store: { type: [string, 'null'] }
@@ -455,7 +471,7 @@ paths:
       tags: [platform]
       operationId: revenuecatWebhook
       security: []
-      summary: RevenueCat subscription events for Meet VIP (ADR-0035). Not for apps.
+      summary: RevenueCat events for Meet VIP (ADR-0035) and paid boosts (ADR-0047). Not for apps.
       description: >
         Authenticated by the fixed Authorization value set in RevenueCat's webhook settings
         (REVENUECAT_WEBHOOK_AUTH), compared in constant time; unset refuses everything with 503.

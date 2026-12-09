@@ -360,11 +360,19 @@ class MockMeetExploreRepository extends _MockMeetRepo
     _require(feature: MeetFeature.discovery);
     final now = _now;
     final mine = meet.boosts[_me.profileId] ?? const <(DateTime, DateTime)>[];
-    final active = mine
-        .where((b) => !now.isBefore(b.$1) && now.isBefore(b.$2))
-        .map((b) => b.$2)
-        .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+    final running = mine.any((b) => !now.isBefore(b.$1) && now.isBefore(b.$2));
+    // A paid boost queued behind the running one extends what is shown.
+    final active = !running
+        ? null
+        : mine
+              .where((b) => now.isBefore(b.$2))
+              .map((b) => b.$2)
+              .fold<DateTime?>(
+                null,
+                (a, b) => a == null || b.isAfter(a) ? b : a,
+              );
     final last = mine
+        .where((b) => !meet.paidBoostStarts.contains((_me.profileId, b.$1)))
         .map((b) => b.$1)
         .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
     final next = last?.add(_boostEvery);
@@ -373,6 +381,7 @@ class MockMeetExploreRepository extends _MockMeetRepo
       activeUntil: active,
       nextFreeAt: next != null && next.isAfter(now) ? next : null,
       minutes: _boostLength.inMinutes,
+      paidEnabled: meet.paidBoostsEnabled,
     );
   }
 

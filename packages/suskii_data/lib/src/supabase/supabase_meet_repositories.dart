@@ -787,6 +787,20 @@ class SupabaseMeetSubscriptionRepository implements MeetSubscriptionRepository {
   );
 
   @override
+  Future<MeetBoostSyncOutcome> syncBoostPurchase({
+    required String transactionId,
+  }) async {
+    final answer = await _gw.invokeFunction(
+      'meet-subscription',
+      <String, Object?>{
+        'action': 'boost_sync',
+        'transaction_id': transactionId,
+      },
+    );
+    return MeetBoostSyncOutcome.fromWire(answer['outcome']);
+  }
+
+  @override
   Future<String> customerRef() async {
     final ref = await _gw.rpc('meet_billing_customer_ref');
     if (ref is String && ref.isNotEmpty) return ref;
