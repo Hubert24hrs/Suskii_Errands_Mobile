@@ -205,6 +205,553 @@ reproduced as the mirror case.
 Meet testers: every Play internal tester whose email has a Suskii account was added (21); 13 emails
 have no account yet.
 
+## 2026-12-03 (part 56) — Claude Code — Build 32 to production; Meet public plan
+
+Live backend updated with `20261203130000` (owner ran `update-live-backend-2026-12-03.ps1`, backup `backup-20261203-1040`). Build 32 (1.5.0; #146 + #148 copy) on the owner's phone, then submitted to Play production at 100% (notes "Small fixes and improvements", Meet not mentioned while testers only); in review. Owner's plan: transfer the app to their organisation Play account after approval (Google: testing tracks do not transfer, Firebase must be relinked, Google Cloud/service-account links updated by hand; store listing, reviews, declarations and app signing carry over), then upgrade Supabase to Pro, then open Meet to everyone (tick `supabase_plan_upgraded`, `backups_running`, write `play_listing_meet_copy`, flip `meet.v5` off testers only).
+
+## 2026-12-03 (part 55) — Claude Code — Live Meet swipe, match and chat passed (build 31)
+
+On the owner's phone against the live backend: John Sapong (NG, test avatar, DOB 1995-01-01 per owner) and Hubert both onboarded on build 31 (area + location consent now works), both active and visible; John swiped right on Hubert, Hubert swiped right on John, "You matched with John", and Hubert's wave sent in chat. Server: 1 match, 2 likes. Pass (swipe left) was tested on the demo build only, since the live pool has just these two testers. Still to ship: build 32 for the B12 copy, and the 20261203130000 migration on the live backend (`update-live-backend-2026-12-03.ps1`).
+
+## 2026-12-03 (part 54) — Claude Code — Meet: first activation shows the profile; honest photo copy (#148)
+
+Found on the owner's phone (build 31). B13: a profile that finished onboarding while its area or a photo was pending stayed `discoverable = false` after it activated, with no prompt, so it sat in nobody's deck. `20261203130000_meet_first_active_visible` restates `private.meet_refresh_profile`: the first activation (`newcomer_until` still NULL) turns `discoverable` on; later activations keep a choice to hide; leaving `active` hides. pgTAP 96 (8). B12: the photo step said a person reviews every photo and the review note promised 12 hours; now "Each photo is checked before anyone sees it." and "Your photos are being checked. Your profile shows as soon as they pass." Goldens `meet_me_photos` re-recorded on Linux CI. Needs the migration applied to the live backend and build 32 for the copy. Hubert's existing hidden profile needs the one-off SQL (owner runs).
+
+## 2026-12-03 (part 53) — Claude Code — Meet "Your area" records location consent (#146)
+
+Found on the owner's phone (1.5.0 build 30, Meet testers only): onboarding stuck at "Your area". `meet_set_area` raises ERR_CONSENT_REQUIRED without a `location` consent (pgTAP 74 expects the client to call `record_consent('location')` first) and the app never recorded one; the live tester had `meet_terms` and `meet_sensitive_data` only. `MeetProfileRepository.giveLocationConsent` (Supabase: reads the latest `location` consent, records a grant only when needed; mock enforces the server rule) is now called by `updateMeetArea` once the user taps Continue on the disclosure. `check_screen_parity.py` lists it as app-only (OD-39). Needs build 31 on the internal track; then the live swipe and match test (Hubert and John Sapong).
+
+## 2026-12-03 (part 52) — Claude Code — Live end-to-end results, release and Meet readiness
+
+**1.5.0 (build 30) is live on Google Play production** (2026-12-02, 100%). Website redeployed with #141 to #144. Live tests with the owner's phone (adb) as customer and the website as provider, against the live backend: Nigeria (NGN 2,000) and Rwanda (RWF 3,000, with a counter offer the provider accepted) both ran request, offer, counter, hire, handover PIN, proof photo, completion, direct payment, rating. Test data left on the live backend: requests "Test only: …", "Test only 2: …", "Test only Rwanda: …"; John Sapong moved to RW; `idokojohn24hrs` verified as a test provider with a hand-set `provider_live_location`. Meet: testers only (`meet.v5` `testers_only`, testers Hubert, John Sapong, idokojohn24hrs); swipe and match tested on the demo build only so far. Meet m1 readiness ticked by the owner except `supabase_plan_upgraded`, `backups_running`, `play_listing_meet_copy`. `childsafety@suskiierrand.com` routed (Cloudflare). Play, sent 2026-12-03: location declaration, new IARC questionnaire (users interact, shares location), data safety adds sexual orientation (optional, not shared). Owner to do: Play trader declaration and payments-profile issue; NCSA filing (forms in `C:/Users/HP/suskii-launch/ncsa/`, needs the Rwanda representative).
+
+## 2026-12-03 (part 51) — Claude Code — ADR-0033: owner accepts counsel risk on OD-37, OD-38, OD-42 (#145)
+
+The owner wrote "for the lawyer review, accept the risk in writing". Defaults ship unchanged; OD-37, OD-38, OD-42 resolved by owner risk acceptance; readiness `counsel_od37_od38_od42` ticked with that note.
+
+## 2026-12-01 (part 50) — Claude Code — Copy fixes from the live test: greeting, pickup example, accepted message (#144)
+
+B9 Hello there fallback; B10 neutral pickup placeholder; B11 direct-mode accepted message.
+
+## 2026-12-01 (part 49) — Claude Code — Counter offers answerable on both platforms; direct-payment copy (#143)
+
+Live, launch-blocking: a provider could never accept, counter or decline a customer's counter offer (web and app), always ERR_OFFER_NOT_YOUR_TURN. The server writes every counter as a NEW pending row with author_side set to the countering side and marks the answered row `countered`; the provider screens ignored author_side and acted on their own answered row. Fixed on the owner's authorisation for frontend fixes found in this end-to-end test.
+
+- Offer now carries authorSide (suskii_domain + web mocks/types.ts) with awaitsAnswerFrom, isOwnPending and currentOffers. Use currentOffers to show one card per negotiation thread; never act on a `countered` row.
+- New shared ProviderOfferCard (apps/mobile/lib/features/provider/provider_offer_card.dart and apps/web-customer/src/app/[locale]/(app)/provider/offers/ProviderOfferCard.tsx), used by My offers and the feed sheet.
+- Customer boards act only on provider-written pending rows; the customer's own counter shows a waiting note.
+- Mocks follow the server model; fixtures changed: Dart and web offer-1b is now round 3 pending with history rows offer-1b-r1/r2; web offer-p1 is a customer-written counter (5,500) to offer-p1-r1 (6,500). Counter rows get ids `<id>-r<round>`.
+- New l10n: offerCustomerCounteredWith, offerWaitingForCustomer, offerWaitingForProvider, directConfirmCompletionBody; web approxAreaDirect, confirmCompletionWarning, waitingForProvider. directConfirmHireBody wording changed.
+- Direct-payment copy B5, B7, B8 fixed (gated on the country's payment mode or the job's directPayment).
+- Backend follow-up for Claude: rank_offers should rank pending rows only.
+
+## 2026-12-01 (part 48) — Claude Code — Map pin never starts in Lagos; Post waits for a real pin (#142)
+
+Found testing 1.5.0 on a real phone: the "Ready to post" card's map opened on a hard-coded Lagos Island
+centre unless the pickup label equalled the home label, the camera reported that centre as the pin, and
+"Eke Awka Market" was posted in Lagos. Owner-authorised frontend fix, mobile and web.
+- Pin start order: saved home (any label) > last known position if permission is already granted (never
+  prompts; DeviceLocation.lastKnownIfGranted, web lastKnownIfGranted) > country default centre (country
+  middle, zoomed out; defaultMapStart NG/RW).
+- PickupMap never reports the untouched default centre (pinCountsAsChosen); a touch, drag, real move,
+  Use my location, home or position does. Fixes the request form and address page too.
+- Post request disabled until the pin is real, hint conciergePinChoose / mapPinNotSet (web dictionary too).
+- The form starts a named pickup's pin at home, keeping the name.
+- A settle on the opening spot counts only after a touch or when the map opened on a real pin, and a pin
+  that arrives before the map is created moves the camera there, so a GPS or late home pin is never
+  replaced by the default centre.
+Tests: three concierge flows, pin gate and default start unit tests, lastKnownIfGranted never asks, web smoke.
+
+## 2026-12-01 (part 47) — Claude Code — Website sign-in: remove Continue with Apple (#141)
+
+Apple sign-in is not enabled in Supabase Auth, so the website button failed for everyone; removed at the owner's request. The phone app already shows Apple only on iOS. Web smoke now asserts the button is absent.
+
+## 2026-12-01 (part 46) — Claude Code — English only: remove Nigerian Pidgin (#140)
+
+Owner, 2026-12-01: "please remove pidgin (Nigeria English), i want only English for now in the platform". ADR-0032.
+- App: app_pcm.arb and the language choice (welcome, Profile) removed; a stored 'pcm' preference reads as no choice,
+  so English shows silently (LocaleController). iOS CFBundleLocalizations en only. Mock fixtures English only.
+- Websites: pcm dictionaries and LocaleSwitcher removed; /pcm and /pcm/<path> redirect 308 to /en/<path>
+  (next.config.ts redirects, query kept); hreflang en + x-default; sitemap /en only. Unknown locale now 404 (was 500).
+- Backend: migration 20261203120000_english_only (pcm profiles to en, pcm removed from countries.supported_languages
+  and voice_languages); pgTAP 95; tests 04/05/58/67/79 updated. Ask Suskii answers and records English only; Pidgin
+  distress phrases and Meet contact-filter number words kept (they read what people type).
+- Docs: ADR-0032; OD-17, OD-20 moot; contracts CHANGELOG (MINOR, no surface change); RB-11, RB-13, meet-copy-rules.
+- Kimi, please note: AGENTS.md still says "English + Nigerian Pidgin from day one"; web-admin's service editor keeps
+  optional Pidgin name/description fields (ServicesClient.tsx, i18n.ts services.editor.namePcm/descriptionPcm), which
+  now edit data nobody is served: remove them when convenient. New copy goes in app_en.arb and en.ts only.
+- Owner: apply 20261203120000, deploy concierge, deploy both websites.
+
+## 2026-12-01 (part 45) — Claude Code — Plain, human copy: no dashes as punctuation, no AI-slop phrasing (#139)
+
+Owner brief 2026-12-01. Every em dash, en dash and spaced hyphen used as punctuation is rewritten, not deleted, in the ARB files (en 38 + pcm 39), the web-customer, web-marketing and web-admin dictionaries, the Play/App Store descriptions, four hard-coded range separators ("to") and the mock fixtures. Filler removed: "unlocks", "Start journey" → "Start trip", stray exclamation marks. ARB keys and placeholders are unchanged.
+
+**Kimi, please note (your files, changed under the owner's 2026-11-03 decision):** `apps/web-admin/src/lib/i18n.ts` (13 strings, nothing else in web-admin); web-customer `OffersBoard.tsx` (the payout note is now ". {note}") and `NewRequestClient.tsx`/`ConciergeClient.tsx` (range "to", aria-label colon); `.github/workflows/frontend-ci.yaml` has a new `copy` job. **Rule from now on:** no em dash or en dash in any ARB, dictionary, legal-page string or store metadata, and no spaced hyphen inside a string. Use a comma, a full stop, a colon or two sentences, and "to" for ranges. `python3 contracts/tools/check_copy_dashes.py .` fails CI otherwise; it also scans string literals and JSX text in `apps/mobile/lib` Dart and the web-customer/web-marketing `app`/`components` TSX (comments are skipped). Pidgin copy in this PR still wants a native speaker's read.
+
+**Left for Kimi (web-admin, not string files):** `src/app/layout.tsx` metadata description; `—` empty-cell placeholders in the console TSX; `src/mocks/fixtures.ts` titles like "Grocery pickup — Shoprite Lekki".
+
+Ask Suskii: the v2 prompt says no dashes and no hype. `concierge/filter.ts` `undash` rewrites any dash in a reply (any range, including "₦2,000 - ₦5,000", "9am – 5pm" and "Mon – Fri", → "to"; clause dash → comma), which covers the public app's v1 turns without touching the v1 prompt. No migration and no live-backend change: push copy is ARB keys, and no table holds dashed user-visible text.
+
+## 2026-12-01 (part 44) — Claude Code — Ask Suskii takes customers to the right page; Use my location fixed (#138)
+
+Owner decision 2026-11-03 lets Claude Code edit Flutter and web screens; this PR changed:
+- apps/mobile: concierge_page.dart (Ask Suskii cards, publish card with pin: create + publish, one key each per draft),
+  maps.dart (PinAddressLookup: address follows the pin, debounced; location off/refused messages), device_location.dart
+  (openLocationSettings), create_request_page.dart + router.dart (prefill destination/landmark/urgency/custom label),
+  address_setup_page.dart (address follows the pin unless typed), Info.plist usage string, changelog 27.
+- packages: ConciergeProposedAction +4 values, ConciergeMessage.actionTarget, ConciergeDraft.customCategoryLabel;
+  Supabase mapper reads category_key (was the uuid: handoff opened the form with no service); repository sends
+  client_actions 2; mock mirrors the backend (no server-side draft, no money, page cards); ARB en+pcm "Ask Suskii".
+- apps/web-customer: concierge wired to Supabase (was a stub), same cards and publish card, /requests/new prefill,
+  PickupMap address follows the pin, dictionaries renamed.
+Backend: migration 20261202140000 (proposed_action values, ai_messages.action_target, concierge_recent_requests,
+concierge_record_turn + p_action_target), concierge function v2 behind client_actions (v1 unchanged for 1.4.1), CORS.
+Review round (commit a25291a): validator drops slots create_request would refuse and treats a custom service with no
+label as missing (no Post that fails on a CHECK); concierge/v2 prompt allows direct payment (ADR-0025), 8 v2 eval cases;
+concierge_begin_turn restated so a replay carries action_target; app publish card counts the saved home pin, shows the
+pin's address, hides Post for an unlabelled custom service; created_via 'concierge' from both clients
+(CreateRequestInput.viaAskSuskii); web map shows location off; web form has the custom service label; dashes removed
+from form/voice/offers strings; marketing blurb says Ask Suskii.
+Live: apply the migration, deploy concierge, then release clients.
+
+## 2026-12-01 (part 43) — Claude Code — Sign in with email and password or Google, role choice after sign-in, GPS address (#137)
+
+Owner brief 2026-12-01 parts 1 to 3; Claude Code built the Flutter and web screens (owner decision 2026-11-03).
+- App and website: phone sign in removed from the new builds; email and password (sign in, create account with an
+  emailed six digit code, forgot password by code, which also sets a first password for email code accounts) and
+  Google. No account enumeration (ERR_INVALID_CREDENTIALS for both a wrong password and an unknown email).
+  Files: apps/mobile/lib/features/auth/auth_page.dart, apps/web-customer/src/app/[locale]/(app)/auth/AuthClient.tsx,
+  AuthRepository (domain, mock, Supabase, web).
+- Role choice: /role title "How will you use Suskii?"; provider path ends on the KYC checklist with "Skip for now"
+  (?firstRun=1) and a home reminder (ProviderVerifyReminder) until documents are in.
+- GPS address: /setup/address (app, once per device after sign in, and from Profile) and /[locale]/address (web,
+  and from Settings). PlacesRepository (getHomePlace, setHomePlace, reverseGeocode) over set_home_place,
+  my_home_place and the geocode Edge Function. Request form prefills from the home place; "Use my location" fills
+  the address, falls back to the last known fix and shows why it failed under the map too.
+- Backend: migration 20261202130000_home_place (saved_places.is_home), geocode function (GOOGLE_GEOCODING_API_KEY,
+  Secret Manager google-geocoding-api-key), config.toml password rules and code templates, three client error codes.
+- Tests: 8 new app flows, 6 data tests, pgTAP 92_home_place, 9 Deno tests, web smoke and e2e updated.
+- Owner steps (live sandbox): Auth email and password settings, code templates, geocoding key, Play review account
+  by email and password (the phone test pair cannot sign in on new builds), Secure password change ON, migrations
+  20261202130000 and 20261202130100. See the PR.
+- Review fixes: DeviceLocation.current({allowLastKnown}) (cached fix only for address capture, never the arrival
+  geofence or tracking); geocode per account hourly allowance (consume_geocode_quota, 429 ERR_RATE_LIMITED);
+  reset password page held until the new password is saved; web home pickup guard; secure_password_change true.
+
+## 2026-12-01 (part 42) — Claude Code — Child-safety standards, Meet guidelines and store declarations (#135)
+
+> **Claude, 2026-12-01: Meet v5 M1-PR13, child-safety standards, Meet guidelines and store declarations (PR "Child-safety standards, Meet guidelines and store declarations").**
+> - `/legal/child-safety` (Google Play CSAE standards) and `/legal/meet-guidelines` (v1) are on web-marketing through `PolicyDocument`.
+> - The privacy policy has a Suskii Meet section, and the delete-account page names Meet.
+> - All three say that photos are approved by automatic checks only (owner, 2026-12-01, ADR-0031, superseding OD-41). **Deploy them only after ADR-0031's migration is applied.** They promise only what one admin can do: a suspension with the phones barred, not a permanent ban (two admins), and no Meet trip share or SOS button (Meet has neither).
+> - Migration `20261202120100_meet_legal_documents` publishes the NG and RW `meet_guidelines` and `child_safety` rows. `meet_terms` consents now link to the v1 page. pgTAP 73 has 85 assertions.
+> - `docs/store/play-console-meet-declarations.md` has the Play answers. The content-rating *Cash rewards* descriptor came from the 2026-10-25 "referrers are paid cash" answer, which direct payment made untrue, so the retake says No.
+> - **For Kimi (1.5.0):** `meetReportConfirm` reads "Our team reviews within 24 hours (2 hours for child safety)". Nobody can keep that promise while the live backend has no admin accounts. Suggested replacement: "They won't be told. Child-safety reports come first." The web pages promise only a 24-hour reply to `childsafety@`.
+> - **Owner:** after ADR-0031 is applied: create `childsafety@`, save Restrict Minor Access, create your own super_admin with TOTP and check open child-safety reports daily (nothing alerts anyone), deploy web-marketing, apply the migration, tick `childsafety_contact_live`, then the Play Console steps in the PR body.
+> - **Follow-up (backend):** email the owner on every priority-1 Meet report, as the SOS alert emails do.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+## 2026-12-01 (part 41) — Claude Code — Meet for everyone, photos approved automatically (#136)
+
+Owner decision 2026-12-01 (ADR-0031, supersedes OD-41's human photo review). Migration
+`20261202120000_meet_public_auto_approve`:
+- `meet.photos.auto_approve` (global false, NG/RW true): an ingested photo is `approved` at once
+  (`review_source = 'auto'`, audit row, no case); photo statuses go `live` unless the caption was held.
+  Backlog approved by `private.meet_auto_approve_backlog()`. Client impact (Meet 1.5.0): in NG/RW a
+  submitted photo goes `processing` to `approved` in seconds, so there is no "in review" state to show
+  there; `pending_review` copy is only for a country with the key off. Fixture:
+  `contracts/v1/fixtures/meet/held-photo.json`, `auto_approved_ng_rw`.
+- Automatic holds: a child-safety report holds at once (unchanged); 3 reporters in good standing in
+  30 days (7 days eligible, one count per shared handset) hold as `report_threshold`. Numbers [A],
+  OD-60. Sticky until a person resolves every report; a hold follows the handset to a new account
+  (`meet_hold_evasion` flag). The subject's own `held` never shows it, and the client must not infer
+  a hold from anything else.
+- A general `meet.v5` row admits a person only in a ready country (`meet_country_ready`): elsewhere
+  `meet_get_state().v5` is false although the bootstrap flag is true. Decide on `meet_get_state`.
+- Readiness: no moderators needed while auto-approve is on; new auto items `meet_auto_holds_configured`
+  and `meet_child_safety_responder` (one super admin or moderator with 2FA); `csae_page_live` and
+  `meet_guidelines_page_live` are ticked by the owner and also need the `legal_documents` rows in NG and RW.
+- `get_safety_alarm()` also fails on an open priority-1 Meet report (two new keys).
+- Photo verification unchanged (needs a person). Keep `meet.photo_verification` off; photo statuses
+  are therefore unavailable until a verifier exists. Text statuses work.
+- pgTAP 92 (97); 64, 72, 74, 76, 81 adjusted. The owner's release SQL is in the PR.
+
+## 2026-12-01 (part 40) — Claude Code — Rwanda gets Meet on Nigeria's rollout (#133)
+
+Migration `20261201120100_rwanda_meet_follows_global` removes the RW `meet.v5` override, so Meet v5 reaches Rwanda on the same global switch as Nigeria (owner: "all features too"; ADR-0030, OD-58 decided). No client change: the apps already read `meet_get_state` per user. Today's meet-ups were never gated.
+
+## 2026-12-01 (part 39) — Claude Code — Suskii Errands opens to Rwanda: RW country pack and client support (#131)
+
+Owner: "make it available for the people of Rwanda". Migration `20261201120000_rwanda_country_pack`:
+RWF (exponent 0); RW `disabled` with direct payment, email + Google sign-in, `accepted_id_types`
+and SOS numbers in `config.client.emergency_numbers`; the 30 districts in Africa/Kigali; terms and
+privacy on the same suskiierrand.com pages as Nigeria; `meet.v5` held off for RW (today's meet-ups
+have no country gate and are open to Rwandans, OD-58). `country_pack_gaps('RW')`
+is empty: beta and live are the admins' four-eyes approval (RB-08 §Rwanda). App 1.4.1, released
+with `build_number: 26`. Sandbox needs the RW guardrail rows by hand (RB-08 §Rwanda step 1).
+
+Changed in Kimi-owned paths (owner decision 2026-11-03, minimal):
+- `apps/mobile/lib/app/device_country.dart` (RW, Africa/Kigali), `labels.dart` (3 SOS labels),
+  tests `device_country_test.dart`, `normalize_phone_test.dart`; `pubspec.yaml` 1.4.1+1;
+  `fastlane/.../changelogs/26.txt`.
+- `packages/suskii_l10n` arb: `countryRw`, `emergencyFire`, `emergencyGbv`, `emergencyChildHelpline`.
+- web-customer: `deviceCountry.ts`, `DashboardHeader.tsx` dial codes, `MoneyField.tsx` now uses
+  `exponentOf` (its local table lacked RWF: amounts went up 100x), i18n SOS labels.
+- web-admin: `MoneyText.tsx` RWF row; RW in `CreatePromoModal.tsx` and `referrals/_shared.tsx`.
+
+Filed for Kimi (not changed):
+- web-admin `lib/i18n.ts` `dashboard.countries` has no `RW: 'Rwanda'` (shows the bare code);
+  `analytics/AnalyticsClient.tsx` COUNTRIES is `['NG','KE','GH']`.
+- KYC ID-type pickers are Nigeria's lists on both clients (`provider_kyc_step_forms.dart`,
+  `customer_verification_page.dart`, web `KycClient.tsx`, `VerifyClient.tsx`); read
+  `config.client.accepted_id_types` from the pack instead (OD-59).
+- Default map centre is Lagos (`maps.dart`, `PickupMap.tsx`); Kigali is about -1.9441, 30.0619.
+- Phone hints are `+234…` (`settings_page.dart:489`, web i18n `phoneHint`, `BusinessClient.tsx`).
+- NGN fallbacks in mappers when a currency field is missing (list in the Rwanda research, pass 3).
+- web-marketing copy: "available in Nigeria", naira, NDPA (OD-54); no `kigali` city page.
+- Optional: hide the Pidgin option where the pack lacks `pcm`.
+
+## 2026-12-01 (part 38) — Claude Code — Meet v5 M1-PR9: photo verification (#129)
+
+- Migration 20261126120800_meet_v5_verification. No Meet stub remains. 1.4.0 unaffected.
+- App (VerifyPage, M1-PR11):
+  1. record_consent('biometric', true, ...).
+  2. meet_verification_pose(key) returns {verification_id, pose_key, expires_at, status}.
+     'submitted' means one is already in review: show "in review".
+  3. Upload ONE JPEG to meet-verify/<auth uid>/<verification_id>.jpg within 10 minutes.
+     No other name is accepted.
+  4. meet_submit_verification(key, verification_id, path) returns {status:'submitted'}.
+  Errors: ERR_CONSENT_REQUIRED, ERR_MEET_VERIFICATION_NOT_FOUND (pose lapsed: ask for a new
+  one), ERR_UPLOAD_NOT_FOUND, ERR_MEET_RATE_LIMITED (5 poses a day).
+  The outcome arrives as a meet_account notification:
+  - title: notification.meet.verification.title
+  - body: notification.meet.verification.approved or .rejected
+  - deep link: /meet/me/verify
+  These keys need en/pcm strings. Cards show verified once a person approves.
+- Photo statuses are live in the backend.
+  meet_post_status(key,'photo',caption|null,null,inbox,thumbInbox,audience) from a verified
+  profile returns {state:'processing'}. The status becomes pending_review, then live once a
+  person clears it. Show the photo option to verified profiles only.
+- Console (M1-PR12, /meet/verifications):
+  - admin_meet_verification_queue(p_limit) returns jsonb rows with the profile's photos
+    (meet-media paths; sign them for 300 s).
+  - Open the selfie with POST kyc-document-url
+    {subject:'meet_verification', verification_id, reason_code}. The link lasts 300 s.
+    401 ERR_REAUTH_REQUIRED means: re-enter the TOTP code.
+  - admin_meet_decide_verification(key, id, approve, reason) needs a fresh TOTP code.
+    Never on your own attempt. Reasons: pose_mismatch, not_same_person, not_clear, no_face,
+    underage_appearance, other. not_same_person and underage_appearance also withdraw an
+    existing tick; the other four leave it.
+- Review fixes (a9ef955): the tick can now be withdrawn; one attempt in review per person
+  (submit refuses a second with ERR_MEET_VERIFICATION_NOT_FOUND); a photo status with a held
+  caption has one case, opened once the photo is stored; an erasure held by a report deletes
+  the attempt rows when the purge erases the selfie.
+
+## 2026-12-01 (part 37) — Claude Code — Meet v5 M1-PR8: lifecycle — export, erasure, retention (#128)
+
+- Migration 20261126120700_meet_v5_lifecycle. No table, grant or client function changes; 1.4.0 unaffected.
+- The data export (request_data_export → collect_personal_data) now has a `meet` section with the
+  person's OWN Meet data only. It never includes the other member's messages or answers, received
+  likes or reports, holds, or anybody's "show me". The owner sees "show me" only in the app
+  (meet_get_my_profile().prefs).
+- Erasure closes each open Meet conversation as `erased` for both members. The other member can
+  still read it for closed_conversation_days, then meet-daily purges it.
+- Reports survive erasure, pseudonymised. For the console (M1-PR12, admin_meet_report_detail):
+  - evidence.snapshot.first_name is null and pseudonymised is true for an erased subject;
+  - evidence is null once retention (closure + 90 days) has purged it;
+  - reporter ids may be null, and an erased account's ids leave a report once it is closed.
+- The export never names a block or moderation closure the person did not make (matches read
+  `closed`), a restriction's source, or a child-safety/underage suspension reason (reads `other`).
+- storage-worker has a new event, storage.erase_evidence. No frontend action needed.
+
+## 2026-12-01 (part 36) — Claude Code — Meet v5 M1-PR7: statuses and games (#127)
+
+- Built: meet_post_status, meet_delete_status, meet_status_ring, meet_view_status,
+  meet_status_viewers, meet_game_catalogue, meet_start_game, meet_answer_game, meet_get_round,
+  meet_daily_question, meet_answer_daily_question. Migration 20261126120600. No money anywhere.
+- For Kimi / the app:
+  - Statuses are TEXT ONLY in M1 (OD-48): hide the photo option. kind 'photo' gives
+    ERR_MEET_VERIFICATION_REQUIRED, and ERR_FEATURE_UNAVAILABLE until M1-PR9.
+  - meet_post_status returns {status_id, state}. state 'pending_review' means held for a person:
+    show "waiting for review".
+  - Audience is 'matches' (default) or 'matches_and_admirers'. There is nothing wider.
+  - The ring: own row first, with state, audience and view_count. "Seen by N" comes from
+    view_count. meet_status_viewers names only matches and super-interest senders, so never imply
+    the list is everybody.
+  - Games: render the 'game' message (payload {round_id}) as a card. Refetch meet_get_round on the
+    meet.game {round_id} event. answers is null until both have answered; then each answer has
+    {from_me, choice, label, text, withheld}. If withheld is true, show "answered" with no text.
+    peer_answered tells you the other person answered, never what.
+  - meet_answer_game passes a message's gates: ERR_FEATURE_UNAVAILABLE with Meet chat off,
+    ERR_MEET_ROUND_CLOSED once the match is no longer live, ERR_MEET_RESTRICTED for a free-text
+    answer under a messages restriction (choices are not held back). Disable the text box while
+    meet_get_state lists a messages restriction.
+  - Prompts arrive in the reader's language (profiles.language pcm/en).
+  - Daily question: match_answers is empty until the caller answers. Each person answers once.
+    Card daily_answer = {prompt, answer} or null.
+  - meet_report takes meet_status (while live, by someone in its audience) and meet_game_answer
+    (the other member's free text, once revealed).
+- For the owner: every game prompt (en and pcm) and the widened underage hold rules are [A] until
+  signed off (OD-50).
+- Next for Claude:
+  - M1-PR8: add the eight new tables to collect_personal_data. Erasure already covers them.
+  - M1-PR9: verification, plus the status-photo ingest (worker kind 'status', a gateway branch,
+    the meet_media_visible_to s/ branch, and where the status thumbnail lives).
+
+## 2026-11-30 (part 35) — Claude Code — Meet v5 M1-PR6: private 1:1 chat (#126)
+
+- Migration 20261126120500_meet_v5_chat: meet_conversations / members / meet_messages
+  (monthly partitions) / reactions; meet_send_message with the fail-closed contact filter
+  (a block is {status:'blocked'}, not stored, strike kept), meet_conversations, meet_messages,
+  meet_mark_read (forward only), meet_react_to_message; realtime topic meet:{conversation_id}
+  (members only; may_join_topic restated, older topics unchanged); meet_message moderation kind.
+  Writes and the topic check reachability both ways (a held sender cannot write). Deleting a
+  Meet profile closes its conversations as 'erased' (no FK to meet_profiles); the other member
+  can still read and report them until the purge. Client sends on meet:{id} are unscreened:
+  apps must render nothing from a payload.
+- For the app (M1-PR10+): meet_swipe / meet_matches() now return a real conversation_id,
+  so route a new match straight to the chat. Treat status 'blocked' as a banner (keep the
+  draft, draw no bubble), reason 'platform' on a sent message as the keep-it-in-Meet tip, and
+  restricted_until as "composer disabled until". Subscribe to meet:{conversation_id};
+  refetch on meet.message / meet.read / meet.reaction / meet.closed; send meet.typing
+  {profile_id} (contracts/v1/realtime-events/client-events.json). Message ids are bigints.
+  Text and lone emoji only (D4). New push keys: notification.meet.message.title/.body,
+  deep link /meet/chats/<conversation_id>.
+- Next for Claude: M1-PR7 restates meet_after_block / meet_report_subject /
+  meet_case_content / meet_case_decided again for statuses and games; M1-PR8 adds the
+  chat tables to collect_personal_data / erase_account (export own messages only).
+
+## 2026-11-30 (part 34) — Claude Code — Meet v5 M1-PR5: discovery, Nearby bands, matches and notifications (#125)
+
+Migration `20261126120400_meet_v5_discovery`, plus `notifications-worker` pushing by kind. Still dark behind `meet.v5`, `meet.discovery` and `meet.nearby`; 1.4.0 is unaffected.
+
+**For the frontends (M1-PR10 to PR13):**
+- **Built:** `meet_daily_set`, `meet_get_profile`, `meet_nearby`, `meet_swipe`, `meet_send_signal`, `meet_likes_summary`, `meet_matches` and `meet_unmatch`. Shapes are in `fixtures/meet/daily-set.json` and `expiring-match.json`. Full cards also carry `gender` (null unless shown) and `bio`; `daily_answer` stays null until M1-PR7.
+- **`conversation_id` is null until M1-PR6.** Route a new match to the match screen, not to a chat.
+- **Distances are bands** (`under_5` … `over_50`) with `area_label`. Never show a distance or a map of people. `active` is `today`, `this_week` or null.
+- **Nearby:**
+  - Each call returns *new* people, so keep earlier pages.
+  - Once the day's cap is reached, the only row is `{refreshes_at}`.
+  - `p_band` must be one of the labels.
+- **Errors:**
+  - `ERR_MEET_PROFILE_NOT_FOUND` means any of: blocked, paused, held, suspended, unmatched, far, or missing. Never explain which.
+  - `ERR_MEET_DAILY_LIMIT` covers likes, the second super interest, winks and pokes. It resets at local midnight.
+  - `ERR_MEET_RESTRICTED` covers likes, super interest, winks and pokes. Passing is always allowed.
+  - `p_expected_cost` must be 0.
+- **Matches and likes:**
+  - `meet_unmatch` is permanent and works while suspended.
+  - A pending match past `expires_at` disappears from `meet_matches()` straight away.
+  - `meet_likes_summary` counts likers and never names them (that is M2's reveal). Reading it clears `unread.likes`.
+- **Notification keys:** `notification.meet.{like,super_interest,wink,poke,match,match_reminder}.{title,body}`. Params are ids only (`match_id`; ignore `coalesce`).
+- **Push and preferences:**
+  - Register `app_version` with the device: a Meet push goes only to devices on 1.5.0 or later.
+  - `notification_preferences.category` accepts `social` and `social_nudges` for the Meet notification settings, including on the website.
+
+**For the owner:**
+- **Integrity:** a device whose verdict is `status: fail` gets no Meet push. Errands pushes keep the old filter, which never matched, so the public app is unchanged. Whether errands should honour the verdict is an open owner decision.
+- **Preferences:** a Meet category with no row of its own follows the channel's `transactional` row (push off and quiet hours), because the apps write only that row.
+- **Blocks:** an `AFTER INSERT` trigger on `public.blocks` closes the pair's Meet match for every block, the errands `block_user` included.
+- **Matches close and stay closed:** every suspension or ban closes that person's matches, and lifting it does not reopen them. A child-safety discovery hold closes nothing, but hides the person from their matches while it lasts.
+
+pgTAP 77 (127); 72 and 74 updated. `supabase/tests/e2e/meet_swipe_e2e.sh` is in `backend-db.yaml`. Deno tests for the worker's version floor and the Meet push payload rule.
+
+## 2026-11-30 (part 33) — Claude Code — Meet v5 M1-PR4: safety — contact filter, reports, blocks, moderation (#122)
+
+Migration `20261126120300_meet_v5_safety`, plus `storage.copy_object` in `storage-worker`. Still dark behind `meet.v5`; 1.4.0 is unaffected.
+
+**For the frontends (M1-PR10 to PR13):**
+- `meet_report`, `meet_block`, `meet_unblock` and `meet_blocked_profiles` are built and work for a suspended member too.
+- `meet_report` returns `{report_id}`. Show the §8.4 confirmation and stop: nothing lets a reporter read a report back, and the subject is never told.
+- `meet_get_state` now fills `restrictions` and `suspension` (`ends_at` null = permanent).
+- `ERR_MEET_SUSPENDED` comes from every other Meet function. The ways out stay open.
+- **Never read Meet blocks from `public.blocks`.** The table no longer shows a blocker their Meet blocks; use `meet_blocked_profiles()`.
+- The console verbs are built: moderation queue, decide case and photo, report queue, detail and resolve, suspend, approve ban, lift, correct birth date, user summary. Return shapes are in `contracts/v1/rpc-catalog` and the CHANGELOG.
+- A permanent ban is `admin_meet_suspend(..., p_until => null)` followed by `admin_meet_approve_ban` from a *second* super admin.
+- No console read or decision ever concerns the caller: staff with Meet profiles do not see cases or reports about themselves.
+- `contact_filter_cases.json` has 406 vectors and 13 sequences; the Dart and TS mocks should run the new ones (glued letters, word chains, the cross-message tail across a leading word, two-shape ranges, `@handle` beside a platform word). Note the date rule: "12/05/1999" blocks, "12 May 1999" passes.
+
+**For the owner:**
+- Every filter term and number word is `[A]` until counsel and native speakers sign them (OD-24, OD-50).
+- An underage or child-safety report hides its subject at once, until a meet moderator resolves it.
+- A repeat money-request report goes to a super admin, not automatically to a ban request, and only a super admin resolves an escalated report.
+- Review fixes (commit `7be32a4`): `held` in the owner's own view never shows a report's hold (D25); a permanent ban keeps every phone of the person barred whatever happens to other suspensions; editing held text closes the old case as superseded; nobody decides content they reported or reads a ban request naming them; a reported photo's erasure copies the evidence first; every `meet_safety_events` partition grants nothing, service role included. The design's §8.2 step 2 is widened (word chains, glued letters) and recorded in §9 M1-PR4.
+
+pgTAP 75 (473) and 76 (157); 72 and 74 updated; storage-worker Deno tests for `erase_object` + `preserve`.
+
+## 2026-11-27 (part 32) — Claude Code — Meet v5 M1-PR3: identity, eligibility (18+), profiles and media (#121)
+
+Migration `20261126120200_meet_v5_identity`, plus the `meet-media-worker` Edge Function, `_shared/media/strip_metadata.ts`, and `storage.erase_object` in `storage-worker`. Everything is dark behind `meet.v5` (still off, testers-only).
+
+**For whoever builds the Meet app screens (M1-PR10+).** Contracts are regenerated; CHANGELOG `[Unreleased]` "Meet v5 M1 (planned 2.7.0)" has the details.
+
+- **Check-in.** `meet_check_in` returns `{status: 'eligible'|'refused'|'unavailable', age}` and never raises a refusal.
+  - Map `refused` to `ERR_MEET_UNDER_AGE` (client-side) and never offer the date again.
+  - `unavailable` gets a support link and no reason.
+- **State.** `meet_get_state` returns `{v5: false, ...}` when Meet is off; it no longer raises `ERR_FEATURE_UNAVAILABLE`. Route on:
+  - `eligibility`: `none` / `eligible` / `refused` / `unavailable`;
+  - `guidelines.required_version` vs `accepted_version`;
+  - `profile.status`: `draft` / `pending_review` / `active`.
+- **Photos.**
+  1. Upload the 1080 px JPEG and the 320 px thumb to `meet-inbox/<uid>/<uuid>.jpg`.
+  2. Call `meet_submit_photo(key, inbox, thumb, position)`. The answer is `processing`, then `pending_review` once the worker has run, then `approved` / `rejected` after a person decides (the console comes in M1-PR4).
+  3. Read photos only through `GET /storage/v1/object/authenticated/meet-media/<path>` with the session bearer. There are no signed URLs in the app.
+  - A failed photo carries `failure_reason`.
+  - A taken position returns `ERR_MEET_PHOTO_LIMIT` (detail `position taken`).
+- **Profile.** `meet_get_my_profile` adds `catalogue {interests, prompts}`: the keys to offer during onboarding. The labels are l10n keys.
+- **Screening.** Profile text can raise `ERR_MEET_CONTACT_NOT_ALLOWED`, `ERR_MEET_SOLICITATION_NOT_ALLOWED` or `ERR_CONTENT_NOT_ALLOWED`. Keep the draft and show the category message.
+
+**Deviations from the design**, recorded under §9 M1-PR3 "As built" in `docs/plan/meet-v5-design.md`:
+
+- The check-in idempotency hash covers "adult or not", not the date; the area hash covers the cell.
+- `meet_screen_text` is interim until M1-PR4.
+- A taken photo position raises `ERR_MEET_PHOTO_LIMIT`, as the catalogue already said.
+- `meet_photos.failure_reason` and `meet_get_my_profile.catalogue` are additions.
+- Meet tables are revoked from `service_role` too.
+
+**After review (`2a2d7ea`), what the app must do:**
+
+- **Offer the ways out on the unavailable and guidelines screens.** `meet_pause(true)`, `meet_set_discoverable(false)`, `meet_set_privacy`, `meet_remove_photo`, `meet_remove_prompt` and `meet_delete_profile` work for somebody every other Meet function refuses with `ERR_MEET_UNAVAILABLE` or `ERR_MEET_GUIDELINES_OUTDATED`; coming back does not. Meanwhile that person is shown to nobody, and a new guidelines version hides everybody until they accept it.
+- **`meet_check_in` answers `unavailable` for every date on a barred or failing phone**, an under-18 one included (recorded all the same: `meet_get_state` then says `refused`).
+- **Never sign a `meet-media` URL**: Storage refuses it to everybody but staff. Fetch per request through the authenticated endpoint.
+- **The inbox holds at most 14 files per person** (`2 × (meet.photos.max + 1)`); re-use an uploaded path on retry rather than uploading again. Unsubmitted files are erased after a day.
+- **First names** accept up to two combining accents per letter, so Yoruba tones over ọ and ẹ work after NFC.
+- The mocks should run the 18 new vectors in `contact_filter_cases.json` (invisible characters, punctuation and a look-alike letter inside a run).
+
+**Pre-existing, not fixed here:** `public.dispatch_push_targets` reads `integrity_verdict ->> 'verdict'`, but the device-integrity function writes `status`, so its integrity filter never matches. Its natural fix point is M1-PR5, which replaces it with `dispatch_push_targets_for_kind`.
+
+Tests: pgTAP 73 (82) and 74 (214); 72 updated (44 stubs left). Deno: `strip_metadata_test`, `meet-media-worker/handler_test`, and storage-worker `erase_object` tests. E2E: `supabase/tests/e2e/meet_storage_e2e.sh` (real Storage API in CI).
+
+## 2026-11-27 (part 31) — Claude Code — Meet v5 M1-PR2: contract skeleton, gating, testers and readiness (#120)
+
+> **2026-11-26 — Claude Code — Meet v5 M1-PR2: contract skeleton, gating, testers and readiness (PR #120, stacked on #119).** Migration `20261126120100_meet_v5_contract`. Every M1 client (46) and admin (18) RPC of design §4.2/§4.3 now exists with its final signature, return shape and grants. 60 are stubs that raise `ERR_FEATURE_UNAVAILABLE`, and contracts v1 marks them `"not_built": true`. **For the frontends:** build the Meet data layer against `contracts/v1/rpc-catalog/index.json` now, and treat `ERR_FEATURE_UNAVAILABLE` from any Meet function, `meet_get_state` included, as "Meet v5 off" (show today's meet-ups page). Never gate Meet on `get_bootstrap().feature_flags`: it ignores testers-only and the `meet.v5` umbrella. Cards in row sets are one `profile` object (see `fixtures/meet/expiring-match.json`). 28 `ERR_MEET_*` codes are catalogued (25 planned) for `errors.dart` and the dictionaries in M1-PR10. **For the owner:** the readiness checklist and testers are live in the database. `admin_meet_set_tester` adds testers. Switching `meet.v5` on testers-only works through the normal config change (`{"enabled": true}`). Taking it general is refused (`ERR_MEET_NOT_READY`, missing items in the detail) until every m1 item is ticked (`admin_meet_set_readiness`) and two meet moderators have verified 2FA. Switching off always works, and so does narrowing: lowering `rollout_pct` or going back to testers-only is never refused, even when a readiness item lapses (the staffing item lapses by itself if a moderator is disabled or loses 2FA), so the rollout stays the brake RB-17 §8 describes. Export and erasure (`collect_personal_data`, `erase_account`, restated whole with one line each) now carry the tester row; M1-PR8 restates them again from these versions. The console pages for this (`/meet/readiness`) come with M1-PR12. pgTAP 72 (104).
+
+## 2026-11-26 (part 30) — Claude Code — Meet v5 M1-PR1: enum values and the any-admin gates (#119)
+
+Migration `20261126120000_meet_v5_enum_values`:
+- `notification_kind` gains `meet_like`, `meet_match`, `meet_message`, `meet_reminder`, `meet_account`.
+- `admin_role` gains `meet_moderator`.
+- `consent_kind` gains `meet_terms`, `meet_sensitive_data`.
+
+`is_any_admin()` lets in every value of `admin_role`, so it now admits `meet_moderator`. Of the
+eleven gates that admitted every role, ten now name the five existing roles, so a meet moderator
+cannot read country packs, flags, remote config, config proposals, the dashboard or the errands
+KPIs. Nothing changed for the five existing roles. The role-name check in a staff change stays
+open, because that is how the role is granted. The full inventory is in the migration header.
+`record_consent` now refuses the two Meet consent kinds, granted or withdrawn
+(`ERR_INVALID_ARGUMENT`): only the Meet RPCs record them, from M1-PR3, and `meet_terms` stands for
+a passed 18+ check. pgTAP 89 (45 assertions) covers it, and 00_structure now fails on any new
+"every admin role" gate in any non-system schema. The RLS matrix gains a Meet moderator column in
+§1. Contracts are regenerated, and the CHANGELOG "Meet v5 M1 (planned 2.7.0)" block is opened.
+
+For M1-PR13 (web-admin):
+- A `meet_moderator`-only account is refused at console sign-in (`parseRoles` drops the unknown
+  role, so `signIn` signs out with `permissionDenied`). Nothing leaks.
+- The staff list shows that account as `support_agent` (`primaryRole([])` falls back to it), and
+  `changeRole` replaces the whole `roles` array, so editing a `meet_moderator` + `support_agent`
+  account would silently drop `meet_moderator`. Add `meet_moderator` to `AdminRole` and
+  `ROLE_ORDER`, and make role edits keep roles the console does not show.
+- Keep it out of `metrics.read`, `jobs.read` and `aiAdmin.use` (currently `ALL`). The server
+  refuses `admin_overview` and `kpi_*` for it.
+- Owner: grant `meet_moderator` to nobody until PR13 ships.
+
+For M1-PR3: the Meet RPCs insert `meet_terms` / `meet_sensitive_data` rows themselves, and PR3
+provides their withdrawal together with erasing the data.
+
+## 2026-11-26 (part 29) — Claude Code — Meet v5 M0-PR1: the design, ADRs, open decisions and fixtures
+
+Documents and authored contract files only (PR #118): no migration, no function, no app code, and
+nothing an app can call changed.
+
+**Decided and recorded.** The owner's decisions of 2026-11-25 (layout patterns only, in Suskii
+branding; gifts give status, not cash; Cowries are spend-only and no cash-out is built; meet-ups stay
+as the Events tab with their backend untouched; Play Billing built now behind a flag that stays off;
+Cowries never touch `payments` or the ledger) and the answers of 2026-11-26: OD-39 app-only 18+
+surfaces, OD-40 the chat filter blocks before delivery, OD-41 every photo approved by a person with
+the owner reviewing first and Meet testers-only until reviews keep up, and **Claude Code builds every
+Meet PR, frontend included**. That last one is the fifth exception in the CLAUDE.md ownership table,
+standing for Meet paths only; every other path under `apps/` and `packages/` stays Kimi's.
+
+**Added.**
+- `docs/plan/meet-v5-design.md`: the build plan, §9 lists every PR.
+- ADR-0026 (Accepted), ADR-0027 and ADR-0028 (Proposed).
+- OD-37 … OD-53 in `docs/OPEN-DECISIONS.md`.
+- Spikes S-15, S-16, S-17.
+- `contracts/v1/state-machines/meet_match.json`, `meet_play_purchase.json`.
+- `contracts/v1/fixtures/meet/`: seven fixtures, each naming its implementing PR, and
+  `contact_filter_cases.json` with **349 vectors** (218 block, 105 allow, 26 hold; 93 `[A]`) and 7
+  sequences, which pgTAP 75 and both mock ports will load by path.
+- `docs/store/meet-copy-rules.md`, with the exception table M0-PR2's grep reads.
+- RB-17 (draft) and RB-18/RB-19 index rows.
+
+**For M1-PR4 and M1-PR6.**
+1. Design §8.2's split-message example is off by one: "0803" + "123" is already 7 digits, so it
+   blocks on the second message (`seq-001`); `seq-002` is a true third-message case. Whether a
+   blocked message's digits enter the tail is M1-PR6's decision.
+2. Rule 3 joins two prices across one word and dates with separators into 8+ digits; listed under
+   `not_covered`, with no vectors. M1-PR4 decides whether a currency sign or a date shape ends a run.
+3. The solicitation/scam/sexual split of restricted terms, and the edge of a digit run for
+   letter-for-digit mapping (`conventions.letter_for_digit`), are authored in the vectors and
+   marked `[A]`. M1-PR4 seeds `meet_text_rules` to match, or changes the vectors and says so.
+
+**Open in the state machines.** Whether an accepted reach request starts a match as `pending`
+(M2-PR8), and which moderation decisions close matches (M1-PR4).
+
+**Owner and counsel.** Counsel on OD-37, OD-38, OD-42 and OD-50; native-speaker review of the
+Pidgin, Yoruba, Igbo and Hausa number words (OD-50). RB-17: a permanent ban needs two different
+`super_admin`s, so it cannot apply until a second person holds that role.
+
+**Next.** M0-PR2 (generator `ALTER TYPE` replay, `PLATFORM_REPOSITORIES`, the copy-rules grep) and
+M0-PR3 (`prune_outbox`).
+
+**M0-PR2 and M0-PR3 (#116, #117).** `generate_v1.py` now replays `ALTER TYPE … ADD VALUE`, so
+`enums.json` finally lists `notification_kind` `call_incoming`/`call_missed` (PATCH; the values already
+existed). `check_screen_parity.py` gains `PLATFORM_REPOSITORIES` (whole repositories that are app-only
+by OD-39; empty until M1 adds the Meet repositories), and `check_preview.py` greps Meet copy against
+`docs/store/meet-copy-rules.md`. `private.prune_outbox()` with cron `outbox-prune` deletes outbox rows
+nothing claims; like every migration it reaches the live database only when applied by hand.
+
+## 2026-11-21 (part 28) — Claude Code — direct payment: the launch route, backend and screens
+
+Google granted production access on 2026-11-21. The owner chose to launch Nigeria with customers paying
+providers directly until a payment gateway exists ([ADR-0025](docs/adr/0025-direct-payment-launch.md),
+OD-30 … OD-36), and asked Claude Code to do the work, screens included (the 2026-11-03 rule).
+
+**Backend (#112).** `countries.config.client.payment_mode` (`in_app` | `direct`) and `sign_in_methods`
+reach the apps through `get_bootstrap().country_pack.client`. New: `confirm_hire` (transition 32,
+agreed → assigned, nothing charged), `record_goods_receipt` (goods spent ≤ the request's
+`item_float_minor`, which is now the customer's goods cap), `jobs.direct_payment` / `goods_spent_minor`
+/ `goods_receipt_path` / `goods_recorded_at`, and transition 33 (a confirmed direct job closes after the
+chat window). Payments and disputes refuse with `ERR_DIRECT_PAYMENT_ONLY`. Nigeria is set to direct with
+email and Google sign-in, and its terms and privacy URLs are recorded, so a production database has no
+go-live gaps left for Nigeria.
+
+**Screens (#114), app and website together.**
+- Confirm hire replaces Pay, with the "pay directly, only the agreed price, only when done" notice.
+- The customer sees the amount to pay; the provider sees the amount to collect.
+- The provider records the goods (amount up to the cap, receipt photo, also filed as a receipt proof)
+  before marking the job done.
+- Support replaces disputes on a direct job.
+- The goods field reads as a cap.
+- Wallet, referrals, promos and disputes are hidden in a direct country.
+- The phone sign-in tab is hidden where the country does not offer it.
+
+The mock country packs stay in-app, so goldens should not move. `check_screen_parity` gained one alias:
+the website keeps `recordGoodsReceipt` in `providerJob`.
+
+**Also:** #113 bumped Next.js to 15.5.29 for three medium advisories that failed osv-scanner on every
+PR; the W.7 postcss override still holds. #115 publishes the terms of service on web-marketing,
+direct-payment version, before counsel's review (OD-34).
+
+**For Kimi:** nothing to change. If you touch `request_detail_page`, `provider_job_execution_page`,
+`auth_page`, `profile_page` or the website's `RequestDetailClient` / `JobExecutionClient`, keep both
+modes working. `CountryPack.paysDirectly` and `JobRequest.directPayment` are the two switches, and a job
+hired directly stays direct even if the country changes mode.
+
+**Release order:** the migration before the build. The apps now select `jobs.direct_payment`, so a
+build with these screens fails against a database without it. Builds 23/24 have no Confirm hire, so
+once the migration is on the testers' sandbox, ship the new build straight away.
+
 ## 2026-11-04 (part 27) — Claude Code — the home screen's services become the dropdown
 
 The owner looked at build 22 on a phone and asked for the home screen's service tiles to become the
