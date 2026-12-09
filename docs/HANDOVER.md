@@ -166,7 +166,7 @@ whitelists that IP on the Flutterwave dashboard.
 
 | # | Item | Who | Status |
 |---|---|---|---|
-| 1 | Prove payouts on staging: the relay live, the IP whitelisted, the stuck RWF 4,500 payout (`4d446898…`) paid, and a Nigerian withdrawal paid | Claude Code; the owner whitelists the IP | In progress |
+| 1 | Prove payouts on staging: the relay live, the IP whitelisted, the stuck RWF 4,500 payout (`4d446898…`) paid, and a Nigerian withdrawal paid | Claude Code; the owner whitelists the IP | **Blocked on Flutterwave**: the relay is live, but on 2026-12-09 the dashboard's Settings → Whitelist IP page answered "Not approved to use this feature" for SUSKII.COM LTD (test mode; the Home page still asks for profile details to fully verify the account). The owner asks Flutterwave support to enable whitelisting and add 35.246.102.218 |
 | 2 | **Create the production Supabase project from the migrations alone.** The public app still talks to the sandbox `slfbtdwzoijgzqszfufp`, which holds dev seed data and has a field-encryption key generated in place (§2, RB-15 §3.4) | Owner pays and creates; Claude Code migrates | Not started |
 | 3 | Paid Supabase plan and **daily backups** on that project; rehearse RB-09 restore once | Owner pays; Claude Code rehearses | Not started |
 | 4 | **Flutterwave live mode**: the business approved for live, live keys loaded by the owner with `set_flutterwave_keys.py`, and the live webhook secret. **Never switched without the owner's explicit go-ahead** | Owner | Not started |

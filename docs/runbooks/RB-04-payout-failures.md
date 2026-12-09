@@ -161,7 +161,9 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   dashboard; then set `payout_providers` to `["flutterwave"]`. A payout stuck with
   `gateway_ip_not_allowed` retries by itself once the whitelist is right.
   **Staging, 2026-12-09**: the relay is live (`https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP
-  `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's. Production: `docs/HANDOVER.md` §8. Staging Nigeria collects through Flutterwave and pays out through `console`.
+  `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's.
+  The dashboard's whitelist page said "Not approved to use this feature" (2026-12-09), so the
+  whitelist has to be enabled by Flutterwave support first. Production: `docs/HANDOVER.md` §8. Staging Nigeria collects through Flutterwave and pays out through `console`.
 - **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
   account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
   payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),
