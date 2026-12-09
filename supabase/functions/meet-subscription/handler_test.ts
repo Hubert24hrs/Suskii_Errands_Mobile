@@ -139,7 +139,7 @@ const purchase = (over: Record<string, unknown> = {}) => ({
   id: "rc-p-1",
   customer_id: "ref-1",
   original_customer_id: "ref-1",
-  product_id: "meet_boost_30",
+  product_id: "prodc17b09a4a9",
   status: "owned",
   store: "play_store",
   store_purchase_identifier: "GPA.1",
@@ -158,6 +158,7 @@ function boostHarness(over: Partial<MeetSubscriptionDeps> = {}) {
       applied.push(`${ref}:${p.id}:${p.product_id}`);
       return Promise.resolve("credited");
     },
+    productStoreIdentifier: (id) => Promise.resolve(id === "prodc17b09a4a9" ? "meet_boost_30" : null),
     boostStatus: () => Promise.resolve(BOOSTED),
     ...over,
   });
@@ -202,4 +203,20 @@ Deno.test("boost_sync refuses a missing or malformed transaction id and reports 
   assertEquals((await unconfigured.post({ action: "boost_sync", transaction_id: "GPA.1" })).status, 503);
   const down = boostHarness({ searchPurchases: () => Promise.reject(new Error("revenuecat 503")) });
   assertEquals((await down.post({ action: "boost_sync", transaction_id: "GPA.1" })).status, 503);
+});
+
+Deno.test("boost_sync maps RevenueCat's product id to the store's; a failed lookup is unavailable", async () => {
+  const unknown = boostHarness({ productStoreIdentifier: () => Promise.resolve(null) });
+  assertEquals(
+    (await (await unknown.post({ action: "boost_sync", transaction_id: "GPA.1" })).json()).outcome,
+    "pending",
+  );
+  assertEquals(unknown.applied, []);
+  const down = boostHarness({ productStoreIdentifier: () => Promise.reject(new Error("revenuecat 429")) });
+  const res = await down.post({ action: "boost_sync", transaction_id: "GPA.1" });
+  assertEquals(res.status, 503);
+  assertEquals((await res.json()).error.code, "ERR_SUBSCRIPTIONS_UNAVAILABLE");
+  assertEquals(down.applied, []);
+  const none = boostHarness({ productStoreIdentifier: null });
+  assertEquals((await none.post({ action: "boost_sync", transaction_id: "GPA.1" })).status, 503);
 });

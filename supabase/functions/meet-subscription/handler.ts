@@ -32,6 +32,8 @@ export interface MeetSubscriptionDeps {
   apply(customerRef: string, subscriptions: unknown[]): Promise<string>;
   /** Null when RevenueCat is not configured on this environment. */
   searchPurchases?: ((storeTransactionId: string) => Promise<unknown[]>) | null;
+  /** Null when RevenueCat is not configured on this environment. */
+  productStoreIdentifier?: ((rcProductId: string) => Promise<string | null>) | null;
   /** As service_role: `gateway_meet_boost_purchase_apply`. */
   applyBoost?: (customerRef: string, purchase: SlimPurchase) => Promise<string>;
   /** As the caller: `meet_boost_status()`. */
@@ -76,8 +78,10 @@ export function createMeetSubscriptionHandler(deps: MeetSubscriptionDeps) {
     if (typeof transactionId !== "string" || !STORE_TRANSACTION_ID.test(transactionId)) {
       return errorResponse(400, "ERR_INVALID_ARGUMENT");
     }
-    const { searchPurchases, applyBoost, boostStatus } = deps;
-    if (!searchPurchases || !applyBoost || !boostStatus) return errorResponse(503, "ERR_SUBSCRIPTIONS_UNAVAILABLE");
+    const { searchPurchases, productStoreIdentifier, applyBoost, boostStatus } = deps;
+    if (!searchPurchases || !productStoreIdentifier || !applyBoost || !boostStatus) {
+      return errorResponse(503, "ERR_SUBSCRIPTIONS_UNAVAILABLE");
+    }
     const ref = await deps.claimSync();
     if (ref === null) return json({ outcome: "pending", boost: await boostStatus() });
     let outcome: string;
@@ -85,6 +89,7 @@ export function createMeetSubscriptionHandler(deps: MeetSubscriptionDeps) {
       const { found, results } = await creditBoostPurchases(
         {
           searchPurchases,
+          productStoreIdentifier,
           resolveCustomer: (r) => Promise.resolve(r === ref ? ref : null),
           apply: (r, purchase) => applyBoost(r, purchase),
         },

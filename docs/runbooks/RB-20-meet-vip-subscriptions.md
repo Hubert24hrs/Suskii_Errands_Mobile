@@ -136,7 +136,16 @@ an upgrade on an internal-testing build ends with one Play subscription, not two
 RevenueCat Test Store for debug builds. In RevenueCat: import or create the three products, attach
 **no** entitlement, and put them in an offering with the identifier `boosts`, one package each with
 the custom identifier equal to the product id. Do not mark them non-consumable. The v2 secret key
-needs `customer_information:purchases:read` in addition to the subscription permissions.
+needs `customer_information:purchases:read` **and `project_configuration:products:read`** in
+addition to the subscription permissions (ADR-0049). The second one is how the server learns a
+purchase's store product id. Without it every boost fails the lookup: the webhook answers 500 and
+RevenueCat retries, and `boost_sync` answers `ERR_SUBSCRIPTIONS_UNAVAILABLE`. Look for
+`revenuecat.webhook` errors with status 403 in the function logs. Nothing is lost. Once the key is
+fixed, the next retry or sync credits the purchase once.
+
+A purchase whose product RevenueCat does not know (deleted, or an empty store identifier) logs
+`unknown_product` in `revenuecat.webhook.boost` / `meet.boost.synced` results and is not credited.
+Check the product in the RevenueCat dashboard.
 
 **"I paid for a boost and nothing happened."**
 

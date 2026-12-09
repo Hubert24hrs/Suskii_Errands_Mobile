@@ -4,7 +4,12 @@ import { createAdminClient } from "@supabase/server/core";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
-import { fetchSubscriptions, revenueCatConfigFromEnv, searchPurchases } from "../_shared/revenuecat/client.ts";
+import {
+  fetchProductStoreIdentifier,
+  fetchSubscriptions,
+  revenueCatConfigFromEnv,
+  searchPurchases,
+} from "../_shared/revenuecat/client.ts";
 import { createMeetSubscriptionHandler } from "./handler.ts";
 
 // Called by the app with the user's session; withSupabase auth "user" verifies the JWT. The state
@@ -42,6 +47,7 @@ export default {
           return String(data);
         },
         searchPurchases: config ? (tx) => searchPurchases(config, tx) : null,
+        productStoreIdentifier: config ? (id) => fetchProductStoreIdentifier(config, id) : null,
         async applyBoost(ref, purchase) {
           const { data, error } = await admin.rpc("gateway_meet_boost_purchase_apply", {
             p_customer_ref: ref,

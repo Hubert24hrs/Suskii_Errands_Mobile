@@ -36,6 +36,8 @@ export interface RevenueCatWebhookDeps {
   apply(customerRef: string, subscriptions: unknown[], eventId: string): Promise<string>;
   /** RevenueCat's one-time purchases for a store transaction id; null when the API is not configured. */
   searchPurchases: ((storeTransactionId: string) => Promise<unknown[]>) | null;
+  /** The store identifier for a RevenueCat product id; null when the API is not configured. */
+  productStoreIdentifier: ((rcProductId: string) => Promise<string | null>) | null;
   /** `gateway_meet_boost_purchase_apply`. */
   applyBoost(customerRef: string, purchase: SlimPurchase, eventId: string): Promise<string>;
   log(level: "info" | "warn" | "error", event: string, fields?: Record<string, unknown>): void;
@@ -107,11 +109,12 @@ export function createRevenueCatWebhookHandler(deps: RevenueCatWebhookDeps) {
       deps.log("info", "revenuecat.webhook.unknown_customer", { type });
       return new Response("ok", { status: 200 });
     }
-    if (!deps.fetchSubscriptions || !deps.searchPurchases) {
+    if (!deps.fetchSubscriptions || !deps.searchPurchases || !deps.productStoreIdentifier) {
       deps.log("error", "revenuecat.webhook.api_not_configured", { type });
       return new Response("api not configured", { status: 500 });
     }
     const search = deps.searchPurchases;
+    const storeIdentifier = deps.productStoreIdentifier;
     const transactionId = typeof event.transaction_id === "string" &&
         STORE_TRANSACTION_ID.test(event.transaction_id)
       ? event.transaction_id
@@ -127,6 +130,7 @@ export function createRevenueCatWebhookHandler(deps: RevenueCatWebhookDeps) {
         const boost = await creditBoostPurchases(
           {
             searchPurchases: search,
+            productStoreIdentifier: storeIdentifier,
             resolveCustomer: deps.resolveCustomer,
             apply: (ref, purchase, id) => deps.applyBoost(ref, purchase, id ?? eventId),
           },
