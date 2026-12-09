@@ -47,6 +47,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'mode switch to provider and back': _modeSwitch,
   'create and publish a request': _createRequest,
   'offers arrive ranked and one is accepted': _acceptOffer,
+  "a counter above the provider's price asks before sending":
+      _counterAboveAskConfirms,
   'pay into held funds': _payHeld,
   'a promo code takes the server-quoted discount off the payment':
       _payWithPromo,
@@ -367,6 +369,30 @@ Future<void> _acceptOffer(WidgetTester tester) async {
     app.database.requests['req-1']!.status,
     isIn(<JobStatus>[JobStatus.agreed, JobStatus.paymentPending]),
   );
+  await app.dispose(tester);
+}
+
+/// 2026-12-09 on staging: a stray digit sent NGN 160,006,164 against a
+/// NGN 17,000 offer. Above the provider's price, the app asks first; Cancel
+/// sends nothing and Send anyway sends the counter.
+Future<void> _counterAboveAskConfirms(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  await _go(tester, app, AppRoutes.customerRequestDetailPath('req-1'));
+  await _reveal(tester, find.text(l10n.offersClosestHint));
+  final rows = app.database.offers['req-1']!.length;
+  final counter = find.widgetWithText(InkWell, l10n.offersCounter);
+  await _tap(tester, counter.first);
+  await _enter(tester, l10n.offersCounterAmountLabel, '99999999');
+  await _tapText(tester, l10n.offersCounterSend);
+  expect(find.text(l10n.offersCounterAboveAskTitle), findsOneWidget);
+  await _tapText(tester, l10n.actionCancel);
+  expect(app.database.offers['req-1']!.length, rows);
+  await _tap(tester, counter.first);
+  await _enter(tester, l10n.offersCounterAmountLabel, '99999999');
+  await _tapText(tester, l10n.offersCounterSend);
+  await _tapText(tester, l10n.offersCounterSendAnyway);
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(app.database.offers['req-1']!.length, rows + 1);
   await app.dispose(tester);
 }
 

@@ -5,6 +5,43 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-10 — Claude Code — fixes from the promo-video run on staging
+
+The end-to-end run for the promo video (2026-12-09/10, staging, phone as customer and PC as
+provider) found five problems. Three are fixed here, two are dashboard settings for the owner.
+
+- **No price cap anywhere outside dev.** `pricing_guardrails` and the hard-cap check in
+  `create_offer` / `counter_offer` (`private.offer_guardrail_check`) exist since 20260918120100, but
+  the only writer was `supabase/seed/02_catalog.sql`, which never runs on staging or production. The
+  table was empty there, "no row, no cap" meant no cap, and a ₦160,006,164 counter on a ₦15,000
+  errand went through. Migration `20261210140000_pricing_guardrails_from_packs` loads the seed's
+  values (the country packs' OD-23 placeholders) in every environment, `ON CONFLICT DO NOTHING` so
+  an operator's value is kept; `99_pricing_guardrails_loaded_test` asserts every beta/live country
+  has a cap. NG shopping is now capped at ₦500,000.
+- **Counter above the provider's price** (`offers_board.dart`, **Kimi's file, changed on the owner's
+  instruction to fix what the run found**): the customer's counter sheet now asks "Higher than they
+  asked" before sending a counter above the offer on the table; Cancel sends nothing. New flow test
+  `a counter above the provider's price asks before sending`; three strings in `app_en.arb`.
+- **"This feature is not available yet" on the sign-in screen** (`social_sign_in.dart`,
+  `auth_page.dart`, Kimi's): that message is what "Continue with Google" throws when the build has
+  no `GOOGLE_WEB_CLIENT_ID`, and only the `prod` GitHub environment defines it, so every staging and
+  local build offered a button that could only fail. `SocialSignIn.googleAvailable` now hides it
+  (and the "or continue with" divider when nothing is left). Separately, signing in before
+  confirming now moves to the code step **before** resending, so a failed resend (staging's mail
+  limit, 429) shows where a code that already arrived can be typed, instead of stranding the person
+  on sign-in. 195 app tests and 62 flows pass; analyzer clean.
+- **Owner: sign-up codes do not arrive on staging.** Staging sends auth mail through Supabase's
+  built-in sender, which delivers only to the project's team members and about two messages an hour
+  (`over_email_send_rate_limit`). Needs custom SMTP set on the dashboard (Authentication → Emails →
+  SMTP settings), not `config push`. Production needs the same before any wider launch.
+- **Owner: withdrawals stuck at `gateway_ip_not_allowed`.** The ₦14,400 test payout is approved and
+  retrying every minute. Flutterwave must enable IP whitelisting on the account (the dashboard said
+  "Not approved to use this feature"), then whitelist the staging relay `35.246.102.218`; the payout
+  goes through on its own after that (RB-04).
+- Not deployed: the migration needs the owner's yes for staging.
+
+---
+
 ## 2026-12-09 (part 34) — Claude Code — Paid boosts: map RevenueCat's product id to the store's (ADR-0049)
 
 The first staging purchase of a boost (Test Store, `meet_boost_30`) was found and then refused as

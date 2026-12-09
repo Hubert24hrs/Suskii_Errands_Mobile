@@ -168,12 +168,15 @@ class _AuthPageState extends ConsumerState<AuthPage> {
         await auth.signInWithPassword(email, _password.text);
         unawaited(HapticFeedback.mediumImpact());
       } on AppError catch (error) {
-        // The password was right and the email is not confirmed yet: send
-        // the code again and ask for it, rather than leave them stuck.
+        // The password was right and the email is not confirmed yet: ask for
+        // the code first, then send it again. A failed resend (the mail
+        // provider's rate limit) then shows on the code step, where a code
+        // that already arrived can still be typed, rather than on sign-in.
         if (error.code != ErrorCodes.emailNotConfirmed) rethrow;
-        await auth.resendSignUpCode(email);
         if (!mounted) return;
         _go(AuthStep.confirm);
+        await auth.resendSignUpCode(email);
+        if (!mounted) return;
         _startCooldown();
       }
     });
@@ -568,6 +571,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     final small = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final social = ref.watch(socialSignInProvider);
     switch (_step) {
       case AuthStep.signIn:
         return <Widget>[
@@ -585,26 +589,29 @@ class _AuthPageState extends ConsumerState<AuthPage> {
               child: Text(l10n.authNoAccount),
             ),
           ),
-          const SizedBox(height: SSpacing.md),
-          Row(
-            children: <Widget>[
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SSpacing.md),
-                child: Text(l10n.authOrContinueWith, style: small),
-              ),
-              const Expanded(child: Divider()),
-            ],
-          ),
-          const SizedBox(height: SSpacing.lg),
-          SButton(
-            key: const ValueKey<String>('auth.google'),
-            label: l10n.authContinueWithGoogle,
-            icon: Icons.g_mobiledata_rounded,
-            variant: SButtonVariant.secondary,
-            onPressed: _busy ? null : () => _social(SocialProvider.google),
-          ),
-          if (ref.watch(socialSignInProvider).appleAvailable) ...<Widget>[
+          if (social.googleAvailable || social.appleAvailable) ...<Widget>[
+            const SizedBox(height: SSpacing.md),
+            Row(
+              children: <Widget>[
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: SSpacing.md),
+                  child: Text(l10n.authOrContinueWith, style: small),
+                ),
+                const Expanded(child: Divider()),
+              ],
+            ),
+            const SizedBox(height: SSpacing.lg),
+          ],
+          if (social.googleAvailable)
+            SButton(
+              key: const ValueKey<String>('auth.google'),
+              label: l10n.authContinueWithGoogle,
+              icon: Icons.g_mobiledata_rounded,
+              variant: SButtonVariant.secondary,
+              onPressed: _busy ? null : () => _social(SocialProvider.google),
+            ),
+          if (social.appleAvailable) ...<Widget>[
             const SizedBox(height: SSpacing.sm),
             SButton(
               key: const ValueKey<String>('auth.apple'),
