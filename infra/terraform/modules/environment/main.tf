@@ -109,6 +109,8 @@ resource "google_project_iam_member" "terraform" {
     "roles/secretmanager.admin",
     "roles/storage.admin",
     "roles/monitoring.admin",
+    # Editor cannot set a service's IAM policy, which the public relay (ADR-0039) needs.
+    "roles/run.admin",
   ])
   project = var.project_id
   role    = each.value
@@ -738,5 +740,5 @@ module "flw_relay" {
   secret_env = {
     RELAY_SECRET = google_secret_manager_secret.runtime["flw-relay-secret"].secret_id
   }
-  depends_on = [google_compute_router_nat.egress]
+  depends_on = [google_compute_router_nat.egress, google_project_iam_member.terraform]
 }
