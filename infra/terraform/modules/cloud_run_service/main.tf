@@ -69,6 +69,21 @@ variable "secret_env" {
   default     = {}
 }
 
+variable "vpc_egress" {
+  description = "Send all outbound traffic through this subnetwork (Direct VPC egress), e.g. to leave by a Cloud NAT address. Null: Cloud Run's own egress."
+  type = object({
+    network    = string
+    subnetwork = string
+  })
+  default = null
+}
+
+variable "public_invoker" {
+  description = "Let anyone reach the service; it must then authenticate callers itself."
+  type        = bool
+  default     = false
+}
+
 resource "google_service_account" "runtime" {
   project      = var.project_id
   account_id   = "${var.name}-run"
@@ -93,6 +108,17 @@ resource "google_cloud_run_v2_service" "this" {
 
   template {
     service_account = google_service_account.runtime.email
+
+    dynamic "vpc_access" {
+      for_each = var.vpc_egress == null ? [] : [var.vpc_egress]
+      content {
+        egress = "ALL_TRAFFIC"
+        network_interfaces {
+          network    = vpc_access.value.network
+          subnetwork = vpc_access.value.subnetwork
+        }
+      }
+    }
 
     scaling {
       min_instance_count = var.min_instances
@@ -138,6 +164,15 @@ resource "google_cloud_run_v2_service" "this" {
   }
 
   depends_on = [google_secret_manager_secret_iam_member.runtime_access]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  count    = var.public_invoker ? 1 : 0
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.this.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
 }
 
 output "uri" {

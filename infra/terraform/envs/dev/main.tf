@@ -38,6 +38,7 @@ module "environment" {
   deploy_ai_service   = var.deploy_ai_service
   ai_service_image    = var.ai_service_image
   backup_worker_image = var.backup_worker_image
+  flw_relay_image     = var.flw_relay_image
 }
 
 output "workload_identity_provider" {
@@ -54,4 +55,12 @@ output "terraform_service_account" {
 
 output "artifact_registry" {
   value = module.environment.artifact_registry
+}
+
+output "flw_relay_url" {
+  value = module.environment.flw_relay_url
+}
+
+output "flw_relay_egress_ip" {
+  value = module.environment.flw_relay_egress_ip
 }

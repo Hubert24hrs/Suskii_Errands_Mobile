@@ -28,3 +28,13 @@ output "kyc_backup_bucket" {
 output "secret_ids" {
   value = [for s in google_secret_manager_secret.runtime : s.secret_id]
 }
+
+output "flw_relay_url" {
+  description = "Set as FLW_RELAY_URL on the environment's Supabase functions."
+  value       = local.flw_relay == 1 ? module.flw_relay[0].uri : null
+}
+
+output "flw_relay_egress_ip" {
+  description = "The address to whitelist on the Flutterwave dashboard (Settings, IP whitelisting)."
+  value       = local.flw_relay == 1 ? google_compute_address.egress[0].address : null
+}

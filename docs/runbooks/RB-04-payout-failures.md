@@ -150,9 +150,16 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   that are not on the merchant's whitelist, and on 2026-12-07 it did so **in test mode** (the
   earlier line here, "test mode works without one", was wrong). Supabase Edge Functions have no
   fixed outbound IP, so no Flutterwave transfer can run from any environment until the relay in
-  ADR-0039 exists (Proposed, the owner decides). Until then **no country pack may list
+  ADR-0039 is applied (accepted 2026-12-09; built, applied per environment with the owner's yes).
+  Until then **no country pack may list
   `flutterwave` in `payout_providers`**: a withdrawal would be approved and then refused on every
-  attempt. Staging Nigeria collects through Flutterwave and pays out through `console`.
+  attempt. **Switching an environment on**: run `services-flw-relay` (workflow_dispatch) for the
+  environment and set the printed digest as `FLW_RELAY_IMAGE` on `infra-<env>`; run `infra-deploy`
+  plan, then apply; add a 40+ character value to the `flw-relay-secret` secret in Secret Manager and
+  set the same value as `FLW_RELAY_SECRET`, and the output `flw_relay_url` as `FLW_RELAY_URL`, on the
+  Supabase project's functions; whitelist the output `flw_relay_egress_ip` on the Flutterwave
+  dashboard; then set `payout_providers` to `["flutterwave"]`. A payout stuck with
+  `gateway_ip_not_allowed` retries by itself once the whitelist is right. Staging Nigeria collects through Flutterwave and pays out through `console`.
 - **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
   account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
   payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),

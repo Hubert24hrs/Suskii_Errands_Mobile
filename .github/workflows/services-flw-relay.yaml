@@ -1,0 +1,73 @@
+name: services-flw-relay
+
+# The Flutterwave relay (ADR-0039): tests and an image build on every change; on demand, the image
+# is pushed to the environment's Artifact Registry and its digest printed, which becomes the
+# FLW_RELAY_IMAGE variable that infra-deploy reads.
+
+on:
+  pull_request:
+    paths:
+      - services/flw-relay/**
+      - .github/workflows/services-flw-relay.yaml
+  push:
+    branches: [main]
+    paths:
+      - services/flw-relay/**
+      - .github/workflows/services-flw-relay.yaml
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Push the image to this environment's registry
+        required: true
+        type: choice
+        options: [dev, staging, prod]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Tests
+        working-directory: services/flw-relay
+        run: node --test
+      - name: The image builds and refuses to start without a secret
+        run: |
+          set -euo pipefail
+          docker build -t flw-relay:ci services/flw-relay
+          if docker run --rm flw-relay:ci; then echo "::error::started without RELAY_SECRET"; exit 1; fi
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - name: Build and push
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          image="europe-west2-docker.pkg.dev/${PROJECT}/suskii/flw-relay"
+          gcloud auth configure-docker europe-west2-docker.pkg.dev --quiet
+          docker build -t "${image}:${GITHUB_SHA}" services/flw-relay
+          docker push "${image}:${GITHUB_SHA}"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${image}:${GITHUB_SHA}")
+          echo "FLW_RELAY_IMAGE=${digest}"
+          { echo "### flw-relay image"; echo; echo "Set \`FLW_RELAY_IMAGE\` on \`infra-${{ inputs.environment }}\` to:"; echo; echo "\`${digest}\`"; } >> "$GITHUB_STEP_SUMMARY"

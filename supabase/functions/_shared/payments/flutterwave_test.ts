@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { chargeVerification, failureReason, FlutterwavePaymentProvider } from "./flutterwave.ts";
+import { chargeVerification, failureReason, FlutterwavePaymentProvider, needsRelay } from "./flutterwave.ts";
 import { fromMajor, toMajor } from "./money.ts";
 import { providersFromEnv } from "./registry.ts";
 
@@ -392,4 +392,42 @@ Deno.test("registry: no key, no flutterwave; a live key needs explicit permissio
     true,
   );
   assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x", SUSKII_ENV: "production" })));
+});
+
+Deno.test("relay (ADR-0039): only the whitelisted calls go through it, with its secret", async () => {
+  const seen: Array<{ url: string; relaySecret: string | null; auth: string | null }> = [];
+  const p = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-abc-X",
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    relay: { url: "https://relay.example/", secret: "relay-secret" },
+    fetch: (input, init) => {
+      const h = new Headers(init?.headers);
+      seen.push({ url: String(input), relaySecret: h.get("x-relay-secret"), auth: h.get("authorization") });
+      const body = String(input).includes("/transfers/")
+        ? { status: "success", data: { status: "SUCCESSFUL", fee: 0, currency: "RWF" } }
+        : { status: "success", data: { id: 7, status: "NEW", fee: 0, link: "https://checkout.example/x" } };
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    },
+  });
+  await p.createTransfer({
+    payoutId: "po1",
+    amountMinor: 4500,
+    currency: "RWF",
+    countryCode: "RW",
+    rail: "mobile_money",
+    institutionCode: "MTN",
+    accountNumber: "250781234567",
+    holderName: "A PROVIDER",
+    reference: "suskii-payout-po1",
+  }, signal());
+  await p.verifyTransfer("7", signal());
+  assertEquals(seen[0].url, "https://relay.example/v3/transfers");
+  assertEquals(seen[0].relaySecret, "relay-secret");
+  // The Flutterwave key still travels per request; the relay holds no copy of it.
+  assertEquals(seen[0].auth, "Bearer FLWSECK_TEST-abc-X");
+  assertEquals(seen[1].url, "https://relay.example/v3/transfers/7");
+  assertEquals(needsRelay("POST", "/payments"), false);
+  assertEquals(needsRelay("GET", "/transactions/1/verify"), false);
+  assertEquals(needsRelay("POST", "/accounts/resolve"), true);
 });

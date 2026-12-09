@@ -41,3 +41,9 @@ variable "backup_worker_image" {
   type    = string
   default = null
 }
+
+variable "flw_relay_image" {
+  description = "Image digest of services/flw-relay (ADR-0039); null until the owner approves the relay for this environment."
+  type        = string
+  default     = null
+}
