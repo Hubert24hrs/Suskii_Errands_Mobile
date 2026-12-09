@@ -134,7 +134,7 @@ month** from 2026-05-01 [S: Google's alerting cost guide]; there are two conditi
 
 | Gap | Waiting on | Where it is written |
 |---|---|---|
-| Payments (Flutterwave, Paystack adapters) | Merchant accounts (client action 4), OD-12, OD-29 | Phase 5 in `CLAUDE.md` |
+| Live payments and payouts through Flutterwave | §8: live keys, the production relay and its whitelisted IP, OD-12 | §8, RB-04 |
 | Identity verification vendor | A contract (client action 7) | RB-05 |
 | SOS partner | Client action 12 | RB-06 |
 | Phone sign-in by SMS | Termii resumed with a CAC-backed sender ID | §1 |
@@ -147,3 +147,37 @@ month** from 2026-05-01 [S: Google's alerting cost guide]; there are two conditi
 The open decisions themselves live in `docs/OPEN-DECISIONS.md`, with the default the build uses
 until each is answered. Read that file before changing anything about money, verification or a
 country.
+
+## 8. Before production: in-app payments (as of 2026-12-09)
+
+Everything built for in-app payments is merged into `main` and runs on **staging**. On 2026-12-09
+the owner asked when it goes to production. It does not yet, because of the items below. Work through them in
+order; nothing on this list may be skipped by deploying anyway.
+
+**Where staging stands.** Nigeria and Rwanda are `in_app`, with `payment_providers` and
+`payout_providers` both `["flutterwave"]` in Flutterwave **test mode**. Proven end to end: Nigeria
+on 2026-12-08 (checkout, held, job, confirm, 10% commission, withdrawal). Rwanda on 2026-12-09, 15 of 16
+checks: RWF 5,250 held and RWF 4,500 earned, but **the payout was refused** with
+`gateway_ip_not_allowed`. Flutterwave refuses transfers from IP addresses that are not whitelisted,
+test mode included, and Edge Functions have no fixed address (ADR-0039). The relay that fixes this
+(ADR-0039 option 1, accepted 2026-12-09) is **live on staging**, with outbound IP **35.246.102.218**,
+its secrets set and the payment functions redeployed. Staging withdrawals keep failing until the owner
+whitelists that IP on the Flutterwave dashboard.
+
+| # | Item | Who | Status |
+|---|---|---|---|
+| 1 | Prove payouts on staging: the relay live, the IP whitelisted, the stuck RWF 4,500 payout (`4d446898…`) paid, and a Nigerian withdrawal paid | Claude Code; the owner whitelists the IP | In progress |
+| 2 | **Create the production Supabase project from the migrations alone.** The public app still talks to the sandbox `slfbtdwzoijgzqszfufp`, which holds dev seed data and has a field-encryption key generated in place (§2, RB-15 §3.4) | Owner pays and creates; Claude Code migrates | Not started |
+| 3 | Paid Supabase plan and **daily backups** on that project; rehearse RB-09 restore once | Owner pays; Claude Code rehearses | Not started |
+| 4 | **Flutterwave live mode**: the business approved for live, live keys loaded by the owner with `set_flutterwave_keys.py`, and the live webhook secret. **Never switched without the owner's explicit go-ahead** | Owner | Not started |
+| 5 | The production relay: `services-flw-relay` for `prod`, `FLW_RELAY_IMAGE` on `infra-prod`, `infra-deploy` prod apply, the secret in Secret Manager and on the production functions, and the production IP **whitelisted on the live dashboard** (RB-04) | Claude Code; the owner approves the apply and whitelists | Not started |
+| 6 | **Counsel signs off holding customers' money** (OD-12: gateway merchant balance with payment-collection-agent terms) for Nigeria and Rwanda; tax treatment of payouts (OD-18) | Owner and counsel | Open |
+| 7 | Play: the Faberon organisation account invites the owner and the CI service account (`PLAY_SERVICE_ACCOUNT_JSON`); the financial-features declaration updated for in-app payments | Owner | Open |
+| 8 | Meet subscriptions as real Play products (Premium, Gold, VIP). RevenueCat's Test Store works in debug builds only (RB-20) | Owner in Play Console; Claude Code wires the IDs | Not started |
+| 9 | Release in order, each step approved on GitHub: `deploy-production` (migrations, then functions), country packs `in_app` with Flutterwave (the owner runs the SQL), `mobile-release` to internal, then the owner promotes it, then `web-deploy` | Claude Code; the owner approves | After 1 to 8 |
+| 10 | One supervised real low-value payment and payout in each country before anything is announced | Owner and Claude Code | After 9 |
+
+**Still untested and not blocking money:** the Meet Verify selfie (needs a real face), paid boosts
+(no store products yet), and Ghana, Kenya, Uganda and South Africa, which stay `disabled` until each
+goes through RB-08.
+

@@ -159,7 +159,9 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   set the same value as `FLW_RELAY_SECRET`, and the output `flw_relay_url` as `FLW_RELAY_URL`, on the
   Supabase project's functions; whitelist the output `flw_relay_egress_ip` on the Flutterwave
   dashboard; then set `payout_providers` to `["flutterwave"]`. A payout stuck with
-  `gateway_ip_not_allowed` retries by itself once the whitelist is right. Staging Nigeria collects through Flutterwave and pays out through `console`.
+  `gateway_ip_not_allowed` retries by itself once the whitelist is right.
+  **Staging, 2026-12-09**: the relay is live (`https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP
+  `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's. Production: `docs/HANDOVER.md` §8. Staging Nigeria collects through Flutterwave and pays out through `console`.
 - **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
   account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
   payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),
