@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(53);
+SELECT plan(55);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('a1111111-1111-4111-8111-333333333333', '2348000000401'),   -- super admin, proposes
@@ -191,6 +191,19 @@ WHERE code = 'GH';
 SELECT ok('config.server.payment_providers.console_only'
           = ANY (private.country_pack_gaps('GH')),
   'and routing a live country to the console provider is itself a gap');
+
+-- Payouts the same (owner, 2026-12-09: Flutterwave everywhere, never the test gateway).
+UPDATE public.countries
+SET config = jsonb_set(config, '{server,payout_providers}', '["console"]'::jsonb)
+WHERE code = 'GH';
+SELECT ok('config.server.payout_providers.console_only'
+          = ANY (private.country_pack_gaps('GH')),
+  'and so is paying providers out through the console provider');
+UPDATE public.countries
+SET config = jsonb_set(config, '{server,payout_providers}', '["flutterwave"]'::jsonb)
+WHERE code = 'GH';
+SELECT ok(NOT ('config.server.payout_providers.console_only' = ANY (private.country_pack_gaps('GH'))),
+  'which a real payout provider clears');
 
 -- ---------------------------------------------------------------------------
 -- A rejection, and who may look.
