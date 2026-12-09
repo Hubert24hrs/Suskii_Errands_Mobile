@@ -5,6 +5,15 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-09 (part 35) — Claude Code — Staging: paid boosts verified, wave-1 countries in beta
+
+**Paid boosts work end to end on staging.** After #173 deployed, the owner bought `meet_boost_30` in the RevenueCat Test Store: `meet_boost_purchases` row `credited` (30 min), `meet_boosts` row `source = purchase` 04:31–05:01 UTC, the `NON_RENEWING_PURCHASE` webhook processed with no error. Prices: 30 min $1.25, 45 min $1.45, 60 min $2.00 (Test Store products `prodc17b09a4a9`, `prodaede1540c8`, `prodb0dd230168`; offering `boosts`). The staging v2 key now has `customer_information` (subscriptions, purchases) read **and** `project_configuration:products:read`.
+
+- The three test purchases made before #173 stay uncredited, on the owner's say-so: the webhook marked them processed (`not_a_boost`) and RevenueCat never resends a processed event, and `boost_sync` checks only the transaction the app just bought — it does **not** re-check on opening the boost sheet. A real customer caught by a bug of that shape would need a manual credit; there is no automatic replay.
+- Deploy note: `pipeline-main`'s staging job applies migrations, then fails at `config push` (free tier cannot change email templates) and never reaches the functions. Since 2026-12-05 every function change is deployed by hand from `origin/main`. Needs a real fix (skip templates on free tier, or upgrade).
+
+**Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire are `beta` on staging** (owner-approved 2026-12-09). Four-eyes flow through `propose_config_change` / `review_config_change`, proposed as the owner's admin and signed by a second `super_admin` created for it (`b0000000-0000-4000-8000-00000000b002`, `second-admin.staging@suskii.invalid`, no sign-in method), disabled again straight after; the RB-08 rehearsal method (aal2 + TOTP `amr` in the JWT claims). Five changes `applied`, `countries.approved_by` = the second admin. `get_bootstrap` now offers CI, GH, KE, NG, RW, ZA, UG. A phone sign-up simulated in each (hook → `auth.users` insert → profile, rolled back): accepted, profile in the right country, currency GHS/KES/UGX/ZAR/XOF; a US number still refused. **Production is untouched**: going live there needs the owner's re-confirmation and the registrations listed under ADR-0048.
+
 ## 2026-12-09 (part 34) — Claude Code — Paid boosts: map RevenueCat's product id to the store's (ADR-0049)
 
 The first staging purchase of a boost (Test Store, `meet_boost_30`) was found and then refused as
