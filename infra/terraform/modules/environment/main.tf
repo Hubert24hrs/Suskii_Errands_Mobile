@@ -731,6 +731,7 @@ module "flw_relay" {
   min_instances = 0
   max_instances = 2
   memory        = "256Mi"
+  cpu_idle      = true
   # Edge Functions cannot present a Google identity; the relay checks its own shared secret.
   public_invoker = true
   vpc_egress = {
