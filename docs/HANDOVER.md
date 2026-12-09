@@ -160,10 +160,9 @@ on 2026-12-08 (checkout, held, job, confirm, 10% commission, withdrawal). Rwanda
 checks: RWF 5,250 held and RWF 4,500 earned, but **the payout was refused** with
 `gateway_ip_not_allowed`. Flutterwave refuses transfers from IP addresses that are not whitelisted,
 test mode included, and Edge Functions have no fixed address (ADR-0039). The relay that fixes this
-(ADR-0039 option 1, accepted 2026-12-09) is merged. On staging its network, Cloud NAT and reserved IP
-**35.246.102.218** exist. Every staging withdrawal fails until all of these are done: the relay
-service is applied, `FLW_RELAY_URL` and `FLW_RELAY_SECRET` are set on the staging functions, and
-that IP is whitelisted on the Flutterwave dashboard.
+(ADR-0039 option 1, accepted 2026-12-09) is **live on staging**, with outbound IP **35.246.102.218**,
+its secrets set and the payment functions redeployed. Staging withdrawals keep failing until the owner
+whitelists that IP on the Flutterwave dashboard.
 
 | # | Item | Who | Status |
 |---|---|---|---|

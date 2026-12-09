@@ -17,8 +17,9 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
   Claude Code's mistake: payouts were switched to Flutterwave before RB-04's rule was checked.
 - **The relay** (ADR-0039 accepted, option 1): `services/flw-relay`, Terraform (network, Cloud NAT,
   reserved IP, Cloud Run with Direct VPC egress), `services-flw-relay` workflow, adapter routing for
-  transfers and account checks only. #165 merged; #166 sets `cpu_idle`. On staging the IP
-  **35.246.102.218** exists; the relay service, its secrets and the whitelist are next (RB-04).
+  transfers and account checks only. #165 merged; #166 sets `cpu_idle`. Live on staging:
+  `https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP **35.246.102.218**, secrets set, payment
+  functions redeployed. Next: the owner whitelists the IP on Flutterwave (RB-04).
 - `20261209120100`: a pack whose only payout provider is the console is not complete for go-live.
 - **Production**: not yet. The ordered list is `docs/HANDOVER.md` §8.
 
