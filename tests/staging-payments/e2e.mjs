@@ -122,14 +122,17 @@ async function pay(cc, customer, job) {
     `HTTP ${checkout.status} ${checkout.body?.error?.code ?? ''}`);
   const pay = await must('payment', service.from('payments')
     .select('status, amount_minor, currency, gateway, gateway_reference').eq('id', job.paymentId).single());
-  check(`${cc}: the charge is in ${k.currency} for the agreed price`, pay.amount_minor === k.price && pay.currency === k.currency,
+  // The agreed price plus the customer's 5% service charge (20261208120100).
+  const charge = k.price + Math.round((k.price * 500) / 10000);
+  check(`${cc}: the charge is in ${k.currency} for the agreed price plus the 5% service charge`,
+    pay.amount_minor === charge && pay.currency === k.currency,
     `${fmt(pay.amount_minor, cc)} via ${pay.gateway}`);
 
   if (GATEWAY === 'flutterwave') return await payByHand(cc, customer, job, checkout.body?.checkout_url);
 
   // A forged webhook is refused.
   const forged = JSON.stringify({ event_id: `forged-${run}`, kind: 'charge.succeeded', reference: pay.gateway_reference,
-    amount_minor: k.price, currency: k.currency });
+    amount_minor: pay.amount_minor, currency: k.currency });
   const forgedRes = await fetch(`${URL_}/functions/v1/payments-webhook/console`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-console-signature': 'deadbeef' }, body: forged,
   });
@@ -140,10 +143,10 @@ async function pay(cc, customer, job) {
 
   const fee = Math.round(k.price * 0.014);
   const status = await webhook({ event_id: `evt-${job.paymentId}`, kind: 'charge.succeeded',
-    reference: pay.gateway_reference, amount_minor: k.price, currency: k.currency, fee_minor: fee });
+    reference: pay.gateway_reference, amount_minor: pay.amount_minor, currency: k.currency, fee_minor: fee });
   check(`${cc}: the signed "customer paid" webhook is accepted`, status === 200, `HTTP ${status}`);
   const again = await webhook({ event_id: `evt-${job.paymentId}`, kind: 'charge.succeeded',
-    reference: pay.gateway_reference, amount_minor: k.price, currency: k.currency, fee_minor: fee });
+    reference: pay.gateway_reference, amount_minor: pay.amount_minor, currency: k.currency, fee_minor: fee });
   check(`${cc}: the same webhook delivered twice is harmless`, again === 200, `HTTP ${again}`);
 
   const after = await must('payment', service.from('payments').select('status').eq('id', job.paymentId).single());
