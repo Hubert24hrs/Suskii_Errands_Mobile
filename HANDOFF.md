@@ -5,6 +5,34 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-09 — Claude Code — paid Meet boosts (ADR-0047), PR only, not deployed
+
+- **Owner prices, 2026-12-09**: 30 min USD 1.25, 45 min USD 1.45, 60 min USD 2.00. Store consumables
+  `meet_boost_30`, `meet_boost_45`, `meet_boost_60` in a RevenueCat offering `boosts` (package ids =
+  product ids, no entitlement, consumable). **Not created yet**: the owner and the lead set them up in
+  Play, App Store Connect and the RevenueCat Test Store (RB-20 "Paid boosts").
+- `20261210120000_meet_paid_boosts`: `meet_boost_purchases` (forced RLS, the buyer reads their own
+  rows; RevenueCat and store ids not client-readable), `gateway_meet_boost_purchase_apply`
+  (service_role only; unique on RevenueCat's purchase id and on the store transaction), product →
+  minutes in `meet.boost.paid`, a paid boost queued behind the running one, refunds take back what is
+  left. `meet_boost_status()` gains `paid_enabled` (`meet.vip` flag + `meet.boost.paid.enabled`).
+  pgTAP `106_meet_paid_boosts_test.sql`.
+- `revenuecat-webhook`: on `NON_RENEWING_PURCHASE`, `CANCELLATION` and `REFUND_REVERSED` it looks the
+  event's `transaction_id` up in RevenueCat's v2 purchases search and applies that record, never the
+  event body. `meet-subscription` gains `boost_sync` (the app's transaction id is only a lookup key;
+  credited only if RevenueCat's record names the caller). The v2 key needs
+  `customer_information:purchases:read`.
+- **App** (owner-authorised for this task): the boost sheet buys through RevenueCat, calls
+  `boost_sync`, refreshes `meet_boost_status`; never grants locally; "Coming soon" when the store has
+  no package or the server has paid boosts off. `StorePurchased.transactionId`,
+  `MeetBoostStatus.paidEnabled`, `MeetSubscriptionRepository.syncBoostPurchase`, mock store and repo,
+  four new strings, `test/meet/meet_boost_test.dart`.
+- **VERIFY-IN-RESEARCH**: that the purchases search matches the webhook's `transaction_id` and the SDK's
+  `transactionIdentifier`; Test Store support for consumables. The first staging purchase settles both.
+
+**Kimi**: `boost_sheet.dart`, `revenuecat_store.dart`, the mock store/repo and the domain additions
+above are mine for this task; please keep them.
+
 ## 2026-12-09 (part 32) — Claude Code — the Meet selfie review screen in the admin console
 
 **Kimi: this changes `apps/web-admin`**, on the owner's instruction of 2026-12-09 ("fix any issues").

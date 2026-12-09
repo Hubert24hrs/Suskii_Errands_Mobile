@@ -40,7 +40,8 @@ class MockSubscriptionStore implements SubscriptionStore {
   ];
 
   /// The three tier offerings (ADR-0036) as the store would format them.
-  /// There is no `boosts` offering: the boost consumables are not set up.
+  /// There is no `boosts` offering by default, as before the consumables
+  /// are set up; [boostOffering] is what a test adds to sell them.
   Map<String, List<StorePackage>> offerings = <String, List<StorePackage>>{
     'premium': const <StorePackage>[
       StorePackage(
@@ -101,6 +102,28 @@ class MockSubscriptionStore implements SubscriptionStore {
       ),
     ],
   };
+
+  /// The `boosts` offering as the store would format it (ADR-0047).
+  static const List<StorePackage> boostOffering = <StorePackage>[
+    StorePackage(
+      id: r'boosts/meet_boost_30',
+      productId: 'meet_boost_30',
+      title: 'Meet boost, 30 minutes',
+      priceString: r'$1.25',
+    ),
+    StorePackage(
+      id: r'boosts/meet_boost_45',
+      productId: 'meet_boost_45',
+      title: 'Meet boost, 45 minutes',
+      priceString: r'$1.45',
+    ),
+    StorePackage(
+      id: r'boosts/meet_boost_60',
+      productId: 'meet_boost_60',
+      title: 'Meet boost, 60 minutes',
+      priceString: r'$2.00',
+    ),
+  ];
 
   /// The next purchase answers this instead of succeeding, then resets.
   StorePurchaseOutcome? nextOutcome;
@@ -170,6 +193,17 @@ class MockSubscriptionStore implements SubscriptionStore {
     final tierPackage = tier == null
         ? null
         : offerings[tier]?.where((p) => p.id == packageId).firstOrNull;
+    if (tier == 'boosts' && tierPackage != null) {
+      // A consumable: the store records the sale; only the server's sync
+      // turns it into a boost.
+      if (ref == null) return const StorePurchaseFailed(StoreErrorCodes.failed);
+      final tx = 'GPA.mock-${purchases.length}';
+      db.meet.storeBoostPurchases.putIfAbsent(
+        ref,
+        () => <String, String>{},
+      )[tx] = tierPackage.productId;
+      return StorePurchased(entitled: false, transactionId: tx);
+    }
     if (tierPackage != null) {
       if (ref == null) return const StorePurchaseFailed(StoreErrorCodes.failed);
       final days = switch (tierPackage.period) {

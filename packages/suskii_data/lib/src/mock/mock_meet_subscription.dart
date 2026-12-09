@@ -76,6 +76,46 @@ class MockMeetSubscriptionRepository extends _MockMeetRepo
     );
   }
 
+  /// The minutes per boost product, as the server's `meet.boost.paid`.
+  static const Map<String, int> boostProducts = <String, int>{
+    'meet_boost_30': 30,
+    'meet_boost_45': 45,
+    'meet_boost_60': 60,
+  };
+
+  /// `boost_sync`: credits the caller's own store transaction once, queued
+  /// behind a boost already running, as `gateway_meet_boost_purchase_apply`.
+  @override
+  Future<MeetBoostSyncOutcome> syncBoostPurchase({
+    required String transactionId,
+  }) async {
+    await gate();
+    final ref = meet.billingRefs[_uid];
+    final product = ref == null
+        ? null
+        : meet.storeBoostPurchases[ref]?[transactionId];
+    final minutes = product == null ? null : boostProducts[product];
+    if (minutes == null) return MeetBoostSyncOutcome.pending;
+    if (meet.creditedBoostTransactions.contains(transactionId)) {
+      return MeetBoostSyncOutcome.credited;
+    }
+    final profile = meet.profileOf[_uid];
+    if (profile == null) return MeetBoostSyncOutcome.notCredited;
+    final now = _now;
+    final mine = meet.boosts.putIfAbsent(
+      profile,
+      () => <(DateTime, DateTime)>[],
+    );
+    final start = mine
+        .map((b) => b.$2)
+        .where((end) => end.isAfter(now))
+        .fold<DateTime>(now, (a, b) => b.isAfter(a) ? b : a);
+    mine.add((start, start.add(Duration(minutes: minutes))));
+    meet.paidBoostStarts.add((profile, start));
+    meet.creditedBoostTransactions.add(transactionId);
+    return MeetBoostSyncOutcome.credited;
+  }
+
   @override
   Future<String> customerRef() async {
     await gate();

@@ -4,12 +4,14 @@ import { createAdminClient } from "@supabase/server/core";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
-import { fetchSubscriptions, revenueCatConfigFromEnv } from "../_shared/revenuecat/client.ts";
+import { fetchSubscriptions, revenueCatConfigFromEnv, searchPurchases } from "../_shared/revenuecat/client.ts";
 import { createRevenueCatWebhookHandler } from "./handler.ts";
 
 // Called by RevenueCat, not by an app (config.toml sets verify_jwt = false). Secrets:
 // REVENUECAT_WEBHOOK_AUTH (the Authorization value set in RevenueCat's webhook settings),
-// REVENUECAT_V2_SECRET_KEY and REVENUECAT_PROJECT_ID. Never logged.
+// REVENUECAT_V2_SECRET_KEY and REVENUECAT_PROJECT_ID. Never logged. The v2 key needs
+// `customer_information:subscriptions:read` and, for paid boosts (ADR-0047),
+// `customer_information:purchases:read`.
 const admin = createAdminClient();
 const env = (k: string) => Deno.env.get(k);
 const config = revenueCatConfigFromEnv(env);
@@ -40,6 +42,16 @@ const handler = createRevenueCatWebhookHandler({
     const { data, error } = await admin.rpc("gateway_meet_subscription_apply", {
       p_customer_ref: ref,
       p_subscriptions: subscriptions,
+      p_event_id: eventId,
+    });
+    if (error) throw new Error(error.message);
+    return String(data);
+  },
+  searchPurchases: config ? (tx) => searchPurchases(config, tx) : null,
+  async applyBoost(ref, purchase, eventId) {
+    const { data, error } = await admin.rpc("gateway_meet_boost_purchase_apply", {
+      p_customer_ref: ref,
+      p_purchase: purchase,
       p_event_id: eventId,
     });
     if (error) throw new Error(error.message);

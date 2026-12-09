@@ -291,6 +291,14 @@ abstract interface class MeetSubscriptionRepository {
   /// ERR_SUBSCRIPTIONS_UNAVAILABLE when the server has no store set up.
   Future<MeetSubscription> syncFromStore();
 
+  /// `meet-subscription` `boost_sync` (ADR-0047): asks the server to look up
+  /// the store transaction a paid boost returned and credit RevenueCat's own
+  /// record of it. Nothing the app sends chooses the minutes. Raises
+  /// ERR_SUBSCRIPTIONS_UNAVAILABLE when the server has no store set up.
+  Future<MeetBoostSyncOutcome> syncBoostPurchase({
+    required String transactionId,
+  });
+
   /// `meet_billing_customer_ref()`: the store customer id for the caller.
   Future<String> customerRef();
 

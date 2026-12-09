@@ -65,9 +65,11 @@ PLATFORM.update({
         "reorderPhotos", "savePrompt", "removePrompt", "getProfile", "giveLocationConsent")},
     **{("meetSafety", m): _MEET_IN_APP for m in (
         "report", "block", "verificationPose", "submitVerification")},
-    # Suskii Meet VIP is bought in the app through Play Billing or Apple IAP (RevenueCat).
+    # Suskii Meet VIP and paid boosts (ADR-0047) are bought in the app through Play Billing or
+    # Apple IAP (RevenueCat).
     **{("meetSubscription", m): _MEET_IN_APP for m in (
-        "getMySubscription", "syncFromStore", "customerRef", "getMyEntitlements")},
+        "getMySubscription", "syncFromStore", "customerRef", "getMyEntitlements",
+        "syncBoostPurchase")},
 })
 
 # Whole repositories that are app-only by an owner decision, not by a screen nobody built yet:
