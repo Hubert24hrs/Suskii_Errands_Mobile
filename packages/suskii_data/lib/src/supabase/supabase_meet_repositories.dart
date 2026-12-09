@@ -759,3 +759,210 @@ Stream<T> _distinct<T>(
   );
   return controller.stream;
 }
+
+/// Suskii Meet VIP, the server's side (the store purchase itself goes
+/// through `SubscriptionStore`). The server decides the perks from the
+/// RevenueCat webhook and its own REST check; `sync` only asks it to look
+/// now instead of waiting for the webhook.
+class SupabaseMeetSubscriptionRepository implements MeetSubscriptionRepository {
+  SupabaseMeetSubscriptionRepository(this._gw);
+
+  final SupabaseGateway _gw;
+
+  @override
+  Future<MeetSubscription> getMySubscription() async {
+    final answer = await _gw.rpc('my_meet_subscription');
+    // A set-returning function arrives as a list of one row.
+    final row = answer is List
+        ? _list(answer).firstOrNull
+        : (answer is Map ? Map<String, dynamic>.from(answer) : null);
+    return row == null ? MeetSubscription.none : MeetSubscription.fromJson(row);
+  }
+
+  @override
+  Future<MeetSubscription> syncFromStore() async => MeetSubscription.fromJson(
+    await _gw.invokeFunction('meet-subscription', <String, Object?>{
+      'action': 'sync',
+    }),
+  );
+
+  @override
+  Future<String> customerRef() async {
+    final ref = await _gw.rpc('meet_billing_customer_ref');
+    if (ref is String && ref.isNotEmpty) return ref;
+    throw const AppError(ErrorCodes.unknown);
+  }
+
+  @override
+  Future<MeetEntitlements> getMyEntitlements() async =>
+      MeetEntitlements.fromJson(_object(await _gw.rpc('my_meet_entitlements')));
+}
+
+/// Explore and the tier perks (ADR-0036, ADR-0038). Perk refusals arrive as
+/// ERR_MEET_PERK_REQUIRED with the perk in the error details.
+class SupabaseMeetExploreRepository implements MeetExploreRepository {
+  SupabaseMeetExploreRepository(this._gw);
+
+  final SupabaseGateway _gw;
+
+  List<ExploreCard> _cards(Object? rows) => <ExploreCard>[
+    for (final row in _list(rows)) ExploreCard.fromJson(row),
+  ];
+
+  @override
+  Future<ExplorePage> explore({
+    ExploreTab tab = ExploreTab.nearby,
+    int offset = 0,
+    int limit = 24,
+  }) async => ExplorePage.fromJson(
+    _object(
+      await _gw.rpc('meet_explore', <String, Object?>{
+        'p_tab': tab.wire,
+        'p_offset': offset,
+        'p_limit': limit,
+      }),
+    ),
+  );
+
+  @override
+  Future<List<ExploreCard>> featured({int limit = 20}) async => _cards(
+    await _gw.rpc('meet_featured', <String, Object?>{'p_limit': limit}),
+  );
+
+  @override
+  Future<MeetActivityCounts> activityCounts() async =>
+      MeetActivityCounts.fromJson(
+        _object(await _gw.rpc('meet_activity_counts')),
+      );
+
+  @override
+  Future<List<ExploreCard>> likesReceived({int limit = 30}) async => _cards(
+    await _gw.rpc('meet_likes_received', <String, Object?>{'p_limit': limit}),
+  );
+
+  @override
+  Future<List<ExploreCard>> profileVisitors({int limit = 30}) async => _cards(
+    await _gw.rpc('meet_profile_visitors', <String, Object?>{'p_limit': limit}),
+  );
+
+  @override
+  Future<MeetMemberDetails> memberDetails(String profileId) async {
+    final row = await _gw.rpc('meet_get_profile', <String, Object?>{
+      'p_profile_id': profileId,
+    });
+    if (row == null) throw const AppError(ErrorCodes.meetProfileNotFound);
+    return MeetMemberDetails.fromJson(_object(row));
+  }
+
+  @override
+  Future<MeetBasics> setBasics(
+    MeetBasics basics, {
+    MeetBasics? before,
+    List<String>? languages,
+    bool sensitiveConsent = false,
+  }) async {
+    final answer = await _gw.rpc('meet_set_basics', <String, Object?>{
+      'p_basics': <String, Object?>{
+        ...basics.toJsonChangedFrom(before),
+        'languages': ?languages,
+      },
+      'p_sensitive_consent': sensitiveConsent,
+    });
+    return MeetBasics.fromJson(
+      answer is Map ? Map<String, dynamic>.from(answer) : null,
+    );
+  }
+
+  @override
+  Future<MeetMoodResult> setMood(String? mood) async => MeetMoodResult.fromJson(
+    _object(
+      await _gw.rpc('meet_set_mood', <String, Object?>{'p_mood': mood}, true),
+    ),
+  );
+
+  @override
+  Future<MeetBoostStatus> boostStatus() async =>
+      MeetBoostStatus.fromJson(_object(await _gw.rpc('meet_boost_status')));
+
+  @override
+  Future<MeetBoostResult> boost({required String idempotencyKey}) async =>
+      MeetBoostResult.fromJson(
+        _object(
+          await _gw.rpc('meet_boost', <String, Object?>{
+            'p_idempotency_key': idempotencyKey,
+          }),
+        ),
+      );
+
+  @override
+  Future<MeetRewindResult> rewind({required String idempotencyKey}) async =>
+      MeetRewindResult.fromJson(
+        _object(
+          await _gw.rpc('meet_rewind', <String, Object?>{
+            'p_idempotency_key': idempotencyKey,
+          }),
+        ),
+      );
+
+  @override
+  Future<MeetMemberPrefs> memberPrefs() async =>
+      MeetMemberPrefs.fromJson(_object(await _gw.rpc('meet_member_prefs')));
+
+  @override
+  Future<MeetMemberPrefs> setMemberPrefs(MeetMemberPrefsPatch patch) async =>
+      MeetMemberPrefs.fromJson(
+        _object(
+          await _gw.rpc('meet_set_member_prefs', <String, Object?>{
+            'p_prefs': patch.toJson(),
+          }),
+        ),
+      );
+
+  @override
+  Future<MeetReachSendResult> sendReachRequest({
+    required String profileId,
+    required String message,
+    required String idempotencyKey,
+  }) async => MeetReachSendResult.fromJson(
+    _object(
+      await _gw.rpc('meet_send_reach_request', <String, Object?>{
+        'p_idempotency_key': idempotencyKey,
+        'p_profile_id': profileId,
+        'p_message': message,
+      }),
+    ),
+  );
+
+  @override
+  Future<List<MeetReachRequest>> reachRequests({bool inbox = true}) async =>
+      <MeetReachRequest>[
+        for (final row in _list(
+          await _gw.rpc('meet_reach_requests', <String, Object?>{
+            'p_box': inbox ? 'inbox' : 'sent',
+          }),
+        ))
+          MeetReachRequest.fromJson(row),
+      ];
+
+  @override
+  Future<String?> respondReachRequest({
+    required String requestId,
+    required bool accept,
+    required String idempotencyKey,
+  }) async {
+    final answer = _object(
+      await _gw.rpc('meet_respond_reach_request', <String, Object?>{
+        'p_idempotency_key': idempotencyKey,
+        'p_request_id': requestId,
+        'p_accept': accept,
+      }),
+    );
+    return answer['conversation_id'] as String?;
+  }
+
+  @override
+  Future<List<MeetAreaCount>> areaMap() async => <MeetAreaCount>[
+    for (final row in _list(await _gw.rpc('meet_area_map')))
+      MeetAreaCount.fromJson(row),
+  ];
+}

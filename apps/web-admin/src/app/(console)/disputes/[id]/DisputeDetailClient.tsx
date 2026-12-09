@@ -11,6 +11,7 @@ import type {
   DisputeCase,
   DisputeResolutionAction,
   DisputeResolutionQuote,
+  Money,
 } from '@/mocks/types';
 import { MoneyText } from '@/components/MoneyText';
 import { ReauthModal } from '@/components/ReauthModal';
@@ -58,46 +59,103 @@ function uploadedByLabel(uploadedBy: 'customer' | 'provider' | 'system'): string
   return dict.disputes.detail.evidence.uploadedBy[uploadedBy];
 }
 
-function QuoteCard({ quote }: { quote: DisputeResolutionQuote }) {
+function MoneyLine({
+  label,
+  money,
+  hint,
+  strong = false,
+}: {
+  label: string;
+  money: Money;
+  hint?: string;
+  strong?: boolean;
+}) {
   return (
-    <div className="flex flex-col gap-sm">
-      <h3 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-        {dict.disputes.detail.quoteCardTitle}
-      </h3>
-      <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-        {dict.disputes.detail.quoteServerNote}
-      </p>
+    <div className="flex flex-col gap-xs py-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-md">
+        <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+          {label}
+        </span>
+        <MoneyText
+          amountMinor={money.amountMinor}
+          currency={money.currency}
+          className={`${strong ? 'text-title-medium' : 'text-body-medium'} text-ink-primary dark:text-ink-dark-primary`}
+        />
+      </div>
+      {hint ? (
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function QuoteGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-xs">
+      <h4 className="text-label-large text-ink-primary dark:text-ink-dark-primary">{title}</h4>
       <div className="divide-y divide-outline rounded-lg border border-outline px-lg dark:divide-outline-dark dark:border-outline-dark">
-        <DetailRow
-          label={quoteLineLabel('refundToCustomer')}
-          value={
-            <MoneyText
-              amountMinor={quote.refundToCustomer.amountMinor}
-              currency={quote.refundToCustomer.currency}
-            />
-          }
-        />
-        <DetailRow
-          label={quoteLineLabel('releaseToProvider')}
-          value={
-            <MoneyText
-              amountMinor={quote.releaseToProvider.amountMinor}
-              currency={quote.releaseToProvider.currency}
-            />
-          }
-        />
-        <DetailRow
-          label={quoteLineLabel('platformRetained')}
-          value={
-            <MoneyText
-              amountMinor={quote.platformRetained.amountMinor}
-              currency={quote.platformRetained.currency}
-            />
-          }
-        />
+        {children}
       </div>
     </div>
   );
+}
+
+// Every figure is the server's. The two refund lines are different numbers on purpose: the
+// decision is on the job price, and the customer also gets back the same share of the service
+// charge they paid, so `customerRefund` is the one to read out to the customer.
+function QuoteCard({ quote }: { quote: DisputeResolutionQuote }) {
+  const { quoteGroups, quoteHints } = dict.disputes.detail;
+  return (
+    <div className="flex flex-col gap-md">
+      <div className="flex flex-col gap-xs">
+        <h3 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
+          {dict.disputes.detail.quoteCardTitle}
+        </h3>
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.disputes.detail.quoteServerNote}
+        </p>
+      </div>
+      <MoneyLine label={quoteLineLabel('heldForJob')} money={quote.heldForJob} />
+      <QuoteGroup title={quoteGroups.customer}>
+        <MoneyLine
+          label={quoteLineLabel('jobRefund')}
+          money={quote.jobRefund}
+          hint={quoteHints.jobRefund}
+        />
+        <MoneyLine label={quoteLineLabel('serviceChargeRefund')} money={quote.serviceChargeRefund} />
+        <MoneyLine
+          label={quoteLineLabel('customerRefund')}
+          money={quote.customerRefund}
+          hint={quoteHints.customerRefund}
+          strong
+        />
+      </QuoteGroup>
+      <QuoteGroup title={quoteGroups.provider}>
+        <MoneyLine
+          label={quoteLineLabel('releaseToProvider')}
+          money={quote.releaseToProvider}
+          strong
+        />
+        {quote.providerGatewayFee.amountMinor > 0 ? (
+          <MoneyLine
+            label={quoteLineLabel('providerGatewayFee')}
+            money={quote.providerGatewayFee}
+          />
+        ) : null}
+      </QuoteGroup>
+      <QuoteGroup title={quoteGroups.platform}>
+        <MoneyLine label={quoteLineLabel('commission')} money={quote.commission} />
+        <MoneyLine label={quoteLineLabel('serviceChargeKept')} money={quote.serviceChargeKept} />
+        {quote.promoFunded.amountMinor > 0 ? (
+          <MoneyLine label={quoteLineLabel('promoFunded')} money={quote.promoFunded} />
+        ) : null}
+      </QuoteGroup>
+    </div>
+  );
+}
+
+function refundStatusLabel(status: 'pending' | 'succeeded' | 'failed'): string {
+  return dict.disputes.detail.resolvedRefunds.statuses[status];
 }
 
 function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
@@ -184,8 +242,27 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
         <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
           {dict.disputes.detail.resolvedNote}
         </p>
-        <QuoteCard quote={resolution.quote} />
         <div className="divide-y divide-outline dark:divide-outline-dark">
+          <MoneyLine
+            label={dict.disputes.detail.resolvedRefunds.jobRefund}
+            money={resolution.jobRefund}
+            hint={dict.disputes.detail.quoteHints.jobRefund}
+          />
+          {resolution.customerRefund ? (
+            <DetailRow
+              label={dict.disputes.detail.resolvedRefunds.customerRefund}
+              value={
+                <>
+                  <MoneyText
+                    amountMinor={resolution.customerRefund.amount.amountMinor}
+                    currency={resolution.customerRefund.amount.currency}
+                    className="text-title-medium"
+                  />{' '}
+                  ({refundStatusLabel(resolution.customerRefund.status)})
+                </>
+              }
+            />
+          ) : null}
           <DetailRow label={dict.payments.approval.approvedBy} value={resolution.byAdminId} />
           <DetailRow label={dict.audit.columns.time} value={formatDateTime(resolution.at)} />
         </div>
@@ -397,7 +474,7 @@ export function DisputeDetailClient({ disputeId }: { disputeId: string }) {
                 value={disputeReasonLabel(dispute.reasonKey)}
               />
               <DetailRow
-                label={dict.payments.columns.amount}
+                label={dict.disputes.detail.heldForJob}
                 value={
                   <MoneyText
                     amountMinor={dispute.heldAmount.amountMinor}

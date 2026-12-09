@@ -157,3 +157,104 @@ ten payments individually before declaring it over.
   hash. Fix the secret; the stored events are evidence, not work to replay.
 - **Secrets.** `FLW_SECRET_KEY`, `FLW_SECRET_HASH` via `supabase secrets set`; never in an app or a
   file. A live key is refused without `FLW_ALLOW_LIVE=true`.
+- **Putting a project in test mode.** `python supabase/tools/set_flutterwave_keys.py <project-ref>`
+  asks for the TEST secret key with hidden input and refuses a live one, checks it with Flutterwave
+  over HTTPS, makes a webhook secret hash (or takes the one already on the dashboard), and sets both
+  secrets through a private temporary file; nothing is printed. Then, on the dashboard in test mode,
+  Settings → Webhooks: URL `https://<ref>.supabase.co/functions/v1/payments-webhook/flutterwave` and
+  the hash. A country only routes to Flutterwave once its pack's `payment_providers` and
+  `payout_providers` name `flutterwave`.
+
+## Staging end to end (2026-12-06)
+
+The owner's phone as the customer (staging build, Nigeria) and the PC as the provider, through the
+console provider, which stands in for the card network on staging: request, an offer of ₦5,000,
+counters to ₦4,000 and ₦4,500, accept, pay → **held**, on the way, arrived, PIN, proof, done, the
+customer confirms ("releases the held payment") and rates. Earnings ₦4,050 after the 10%
+commission; withdrawal of ₦4,050 auto-approved under the single-approver limit, paid out by the
+hourly dispatch (since ADR-0042, 2026-12-08, an approved withdrawal is dispatched at once; see
+RB-04), payout `succeeded`, withdrawal `paid`. **Flutterwave test mode is not yet run**:
+it waits for the test secret key; then repeat the pay and withdraw steps after the helper above.
+
+## Staging in Flutterwave test mode (2026-12-07)
+
+The test secret key and the webhook hash were set with the helper above, and Nigeria's staging
+`payment_providers` is `["flutterwave"]`. The same errand as the day before, a ₦5,000 job: the
+payment opened Flutterwave's hosted page (in test mode it lives on
+`checkout-v2.dev-flutterwave.com` and says every transaction is mocked), a mocked bank transfer
+completed by itself, the `charge.completed` webhook arrived with a valid `verif-hash`, was stored,
+verified by reference and **held** within seconds. Then on the way, arrived, PIN, proof, the
+customer's confirmation and rating, and earnings of ₦4,500 after the 10% commission. A second
+"finish" from the provider was refused, as it should be. The withdrawal is RB-04's: Flutterwave
+refused the transfer because staging's address is not whitelisted (ADR-0039).
+
+What the run found, and what changed:
+
+- **The return page did not exist.** Flutterwave sends the customer back to
+  `PUBLIC_SITE_URL/pay/return`, and the marketing site answered 404. It now has that page, which
+  says the server is confirming the payment (it never says the payment succeeded: the query string
+  is the gateway's and proves nothing) and offers the customer web app's own return page to people
+  who paid on the website. Live once the marketing site is deployed with PR #158.
+- **Bank transfer and USSD were dead ends** in the app and on the web. Both waited for a USSD code
+  or a transfer reference that the backend never sends (CR-20260923-02), so a customer who picked
+  either could not pay. Every method now opens Flutterwave's page, where the customer can pay by
+  bank transfer, card, USSD or bank.
+- **`payment_options` does nothing on this account** (research doc, "Observed on staging"), so the
+  method picked in the app is a preference, not a constraint. `payments.method` records what the
+  app asked for; the webhook's `data.payment_type` says what was actually used.
+- **A second checkout page per payment.** The app asks `payments-client` for the page as soon as the
+  payment starts, and the worker then made another for the same payment. The worker now skips a
+  payment that already has a page or is no longer pending. Both pages carried the same `tx_ref`, so
+  nothing could have been paid twice, but there were two live links.
+- **Stale events.** Sixteen `payment.requested` events from 2026-12-05 had used up their attempts on
+  payments that were no longer pending, and held `outbox_stuck` (and so the health check) red. They
+  were closed with `private.fail_outbox(id, 'payment_not_pending (stale test event, closed
+  2026-12-07)', false)`; the worker change above stops new ones.
+
+Still not run in test mode (as of 2026-12-07): a card payment with 3-D Secure or OTP, a payment
+that fails, an expired checkout, a refund through `POST /v3/transactions/:id/refund`, and anything
+in Rwanda.
+
+## Card with PIN and OTP, phone as customer (2026-12-08)
+
+The whole errand on staging with the phone as the customer and the PC as the provider: a request,
+an offer of ₦5,000, counters at ₦4,000 and ₦4,500, accepted; ₦4,725 charged (the ₦4,500 price and
+the 5% platform service charge of ₦225, ADR-0040), paid with Flutterwave's published test
+Mastercard, its PIN and its OTP, and **held**. Then on the way, arrived, the six-digit handover PIN,
+proof, finished, confirmed and rated; earnings recognised at ₦4,050 after the 10% commission; a
+₦4,050 withdrawal paid through the console payout provider, leaving a balance of 0. A provider
+reading the customer's `payments` rows gets none. That ticks **a card payment with OTP** off the
+list above; failure, expiry, refunds and Rwanda remain.
+
+What the run found:
+
+- **The gateway's page ran off the side of the phone.** Opened in Chrome, Flutterwave's page was
+  laid out wider than the screen: the amount in its header ("NGN 4,7…"), the end of its test-mode
+  banner, its Cancel link and the fourth PIN box were cut off, with no way to scroll to them. The
+  app now opens the hosted page in its own view (`checkout_webview_page.dart`): text at 100%
+  whatever the phone's font setting, the page fitted to the screen's width, the host and a padlock
+  in the bar, "Open in browser" kept as the way out. Only https loads; `tel:` goes to the dialler
+  for USSD codes; every other scheme is refused. When Flutterwave sends the customer to our
+  `/pay/return` the view closes and the app asks the server, so **the return page's 404 no longer
+  reaches app customers**; it still reaches website customers until PR #158's marketing deploy.
+- **Flutterwave's session is shorter than ours.** The hosted page counts down 15 minutes; our
+  `payment_ttl_minutes` is 30. A customer who lets the page lapse sees Flutterwave's expiry while the
+  app still shows time left. "Open secure checkout" fetches the page again and recovered it here.
+  `VERIFY-IN-RESEARCH`: whether the hosted link's lifetime can be set per checkout.
+- **A transient DNS failure for `ravesandboxapi.flutterwave.com`** on the phone at the OTP step
+  left a blank page; reloading did not help, a fresh checkout from the app did. External, and the
+  in-app view now shows "The payment page didn't load" with Try again and Open in browser.
+- **The six-digit handover PIN wrapped onto two lines** on the customer's request page, so it read
+  as two numbers. It now scales down on one line.
+- **The customer could not see the proof before confirming**, which the PRD's customer story
+  requires. The request page now shows each proof with the server's receipt time, full screen on
+  tap, read through the authenticated storage endpoint.
+- The request stayed `settlement_pending` after the withdrawal, and that is by design: the hourly
+  `payout-settled-jobs` sweep (minute 29) found the earnings already withdrawn and moved it to
+  `settled` at 12:29 UTC with reason `paid_by_withdrawal`. Nothing to fix.
+
+**Chargebacks that need a person (2026-12-08, `20261208120500`).** `record_chargeback` now refuses with
+`ERR_CHARGEBACK_NEEDS_REVIEW` when the hold was already released by a dispute decision or a
+cancellation (even one whose refund failed): posting it would release held funds twice. The webhook then
+fails and the gateway retries until someone settles it by hand, as for float jobs and already-refunded
+payments. A chargeback on a **tip** is now posted (posting 2 reversed from the ledger).

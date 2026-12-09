@@ -18,10 +18,17 @@ import type {
 } from '@/mocks/types';
 
 import { SupabaseAdminRepo, money } from './base';
+import { mapDisputeResolutionQuote, pickResolutionRefund } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
 
 // ---------------------------------------------------------------------------
 // Disputes
+//
+// A decision is made in the job's terms and the customer is refunded in theirs (ADR-0040):
+// resolve_dispute takes the refund on the job's part of the payment, and returns the same
+// share of the customer's service charge with it. The quote carries both figures, and so
+// does a resolved case: `disputes.refund_minor` is the decision, the refund row is what the
+// customer gets back.
 // ---------------------------------------------------------------------------
 
 const DISPUTE_STATUS: Record<string, DisputeCaseStatus> = {
@@ -110,13 +117,7 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
         p_refund_bps: refundBps(action, partialPercent),
       }),
     );
-    const currency = row['currency'];
-    return {
-      action,
-      refundToCustomer: money(row['refund_minor'], currency),
-      releaseToProvider: money(row['provider_minor'], currency),
-      platformRetained: money(row['commission_minor'], currency),
-    };
+    return mapDisputeResolutionQuote(row, action);
   }
 
   /**
@@ -137,7 +138,9 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
       p_idempotency_key: idempotencyKey,
       p_dispute_id: disputeId,
       p_resolution_key: RESOLUTION_KEY[action],
-      p_refund_minor: quote.refundToCustomer.amountMinor,
+      // The job's terms, never the customer's refund: the server adds the service charge's
+      // share itself, so passing customerRefund would return that share twice.
+      p_refund_minor: quote.jobRefund.amountMinor,
       p_note: note,
     });
     return this.getDispute(disputeId);
@@ -167,13 +170,20 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
       ...requests.map((r) => r['customer_id']),
       ...jobs.map((j) => j['provider_id']),
     ]);
-    const evidence = detail
-      ? await this.gw.selectList(
-          'dispute_evidence',
-          'id, dispute_id, kind, note, submitted_by, created_at',
-          { inColumn: 'dispute_id', inValues: rows.map((r) => r['id']), orderBy: 'created_at' },
-        )
-      : [];
+    const [evidence, refunds] = detail
+      ? await Promise.all([
+          this.gw.selectList(
+            'dispute_evidence',
+            'id, dispute_id, kind, note, submitted_by, created_at',
+            { inColumn: 'dispute_id', inValues: rows.map((r) => r['id']), orderBy: 'created_at' },
+          ),
+          this.gw.selectList(
+            'refunds',
+            'request_id, amount_minor, currency, reason_code, status, created_at',
+            { inColumn: 'request_id', inValues: requestIds },
+          ),
+        ])
+      : [[], []];
 
     return rows.map((row): DisputeCase => {
       const requestId = String(row['request_id']);
@@ -215,17 +225,13 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
             uploadedAt: SupabaseGateway.asTimestamp(e['created_at']),
           })),
         heldAmount: money(payment?.['job_amount_minor'] ?? job?.['agreed_amount_minor'] ?? 0, currency),
+        // What was released and kept is the ledger's to say; the case records the decision.
         resolution:
-          action && row['resolved_at']
+          action && resolutionKey && row['resolved_at']
             ? {
                 action,
-                quote: {
-                  action,
-                  refundToCustomer: money(row['refund_minor'] ?? 0, currency),
-                  // What was released is the ledger's to say; the case records the refund.
-                  releaseToProvider: money(0, currency),
-                  platformRetained: money(0, currency),
-                },
+                jobRefund: money(row['refund_minor'] ?? 0, currency),
+                customerRefund: pickResolutionRefund(refunds, requestId, resolutionKey),
                 byAdminId: String(row['assigned_officer_id'] ?? ''),
                 at: SupabaseGateway.asTimestamp(row['resolved_at']),
               }

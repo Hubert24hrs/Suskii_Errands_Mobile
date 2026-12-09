@@ -21,7 +21,10 @@ enum MeetFeature {
   chat('chat'),
   statuses('statuses'),
   games('games'),
-  photoVerification('photo_verification');
+  photoVerification('photo_verification'),
+
+  /// M2: the VIP subscription can be offered (`meet.vip`).
+  vip('vip');
 
   const MeetFeature(this.wire);
   final String wire;

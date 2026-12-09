@@ -49,6 +49,10 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   ErrorCodes.meetupLimitReached => l10n.errMeetupLimit,
   ErrorCodes.meetupTimeInvalid => l10n.errMeetupTime,
   ErrorCodes.meetEligibilityRequired => l10n.errMeetEligibilityRequired,
+  ErrorCodes.meetPerkRequired => l10n.errMeetPerkRequired,
+  ErrorCodes.meetNothingToRewind => l10n.errMeetNothingToRewind,
+  ErrorCodes.meetBoostUnavailable => l10n.errMeetBoostUnavailable,
+  ErrorCodes.meetReachNotFound => l10n.errMeetReachNotFound,
   ErrorCodes.meetUnderAge => l10n.errMeetUnderAge,
   ErrorCodes.meetUnavailable => l10n.errMeetUnavailable,
   ErrorCodes.meetAgeAlreadySet => l10n.errMeetAgeAlreadySet,
@@ -125,6 +129,7 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   'ERR_DIRECT_PAYMENT_ONLY' => l10n.errDirectPaymentOnly,
   'ERR_PAYMENT_REQUIRED' => l10n.errPaymentRequired,
   'ERR_GOODS_OVER_CAP' => l10n.errGoodsOverCap,
+  ErrorCodes.subscriptionsUnavailable => l10n.meetVipUnavailable,
   _ => null,
 };
 

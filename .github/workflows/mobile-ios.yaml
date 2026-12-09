@@ -59,4 +59,4 @@ jobs:
           app=build/ios/iphoneos/Runner.app
           test -f "$app/PrivacyInfo.xcprivacy"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" | grep -x 'com.suskiierrands.app'
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist" | grep -x 'Suskii Errands'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist" | grep -x 'Suskii : E&M'

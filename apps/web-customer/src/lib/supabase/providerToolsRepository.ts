@@ -4,8 +4,7 @@
 // `set_availability`), the earnings goal (`my_earnings_goal` /
 // `set_earnings_goal`, progress computed server-side), insights
 // (`my_provider_insights`) and the demand heatmap (`provider_demand_heatmap`:
-// coarse cells, never pickups, none below the k-anonymity floor). Instant
-// payout needs a payment gateway and says so.
+// coarse cells, never pickups, none below the k-anonymity floor).
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type {
@@ -13,10 +12,8 @@ import type {
   DemandZone,
   EarningsGoal,
   GoalPeriod,
-  InstantPayoutQuote,
   Money,
   ProviderInsights,
-  WalletTransaction,
 } from '@/mocks/types';
 
 import { SupabaseGateway, type Row } from './gateway';
@@ -121,13 +118,5 @@ export class SupabaseProviderToolsRepository {
     const rows = (await this.gateway.rpc('my_provider_insights')) as Row[];
     if (rows.length === 0) throw new AppError(ErrorCodes.unknown);
     return providerInsightsFromRow(rows[0]);
-  }
-
-  async quoteInstantPayout(_amount: Money): Promise<InstantPayoutQuote> {
-    throw new AppError(ErrorCodes.featureUnavailable);
-  }
-
-  async requestInstantPayout(_amount: Money, _idempotencyKey: string): Promise<WalletTransaction> {
-    throw new AppError(ErrorCodes.featureUnavailable);
   }
 }

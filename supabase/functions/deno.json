@@ -12,7 +12,9 @@
     "./payments-webhook",
     "./payments-worker",
     "./notifications-worker",
-    "./storage-worker"
+    "./storage-worker",
+    "./meet-subscription",
+    "./revenuecat-webhook"
   ],
   "imports": {
     "@std/assert": "jsr:@std/assert@1",

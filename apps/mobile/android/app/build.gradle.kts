@@ -69,7 +69,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        manifestPlaceholders["appName"] = define("APP_NAME", "Suskii Errands")
+        manifestPlaceholders["appName"] = define("APP_NAME", "Suskii : E&M")
         manifestPlaceholders["appLinkHost"] = define("APP_LINK_HOST", "suskii-errands.example")
         // From a CI secret, never the committed define file; empty means no map on this build.
         manifestPlaceholders["googleMapsApiKey"] = define("GOOGLE_MAPS_API_KEY", "")

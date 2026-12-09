@@ -317,8 +317,10 @@ export interface JobRequest {
   itemFloat?: Money;
   declaredValue?: Money;
   agreedPrice?: Money;
-  /** Server-computed money breakdown for the agreed price. Null until agreed. */
-  agreedBreakdown?: PriceBreakdown;
+  /** The tip on the job, once one is paid. The job's own economics
+   * (commission, net) are the provider's alone, from `get_job_earnings`, and
+   * what the customer pays is the payment's own snapshot (ADR-0040). */
+  tip?: Money;
   providerId?: string;
   expiresAt?: Date;
   /** Hired with Confirm hire, not paid on the site (ADR-0025). */
@@ -407,8 +409,6 @@ export interface Offer {
   distanceMeters?: number;
   /** Estimated minutes for the provider to reach pickup (server-computed). */
   etaMinutes?: number;
-  /** Server-computed estimated payout shown to the provider. */
-  payoutEstimate?: PriceBreakdown;
   expiresAt?: Date;
 }
 
@@ -435,23 +435,6 @@ export function isOwnPending(offer: Offer, side: OfferSide): boolean {
  */
 export function currentOffers(offers: readonly Offer[]): Offer[] {
   return offers.filter((offer) => offer.status !== 'countered');
-}
-
-/**
- * Authoritative money breakdown. ALWAYS server-computed — the UI renders
- * these values and never derives them.
- */
-export interface PriceBreakdown {
-  gross: Money;
-  platformCommission: Money;
-  net: Money;
-  providerPayout: Money;
-  /** Commission rate snapshot in basis points (1250 = 12.5%). */
-  commissionRateBps: number;
-  estimatedGatewayFee?: Money;
-  actualGatewayFee?: Money;
-  tip?: Money;
-  referralCommissionTotal?: Money;
 }
 
 /**
@@ -500,6 +483,7 @@ export interface OfferRankFactors {
 export interface Payment {
   id: string;
   jobId: string;
+  /** The total charged: the sum of `charge`'s lines. */
   amount: Money;
   method: PaymentMethod;
   status: PaymentStatus;
@@ -510,6 +494,54 @@ export interface Payment {
   expiresAt?: Date;
   /** Localizable reason key when status is failed. */
   failureReasonKey?: string;
+  /** What the charge was made of, snapshotted when the payment started. */
+  charge?: CustomerCharge;
+}
+
+/**
+ * What the customer is charged for a job, line by line, as the server worked
+ * it out: `get_payment_quote` before a payment exists, the payment's own
+ * snapshot after. The site shows these lines and never adds them up itself.
+ * The provider is never shown any of it (ADR-0040).
+ */
+export interface CustomerCharge {
+  /** The agreed price, before any promo. */
+  price: Money;
+  /** The promo discount. Zero when none applies. */
+  discount: Money;
+  /** The service charge rate in basis points (500 = 5%). Undefined on a
+   * payment made before the service charge existed. */
+  serviceChargeBps?: number;
+  /** On the price before the promo. */
+  serviceCharge: Money;
+  /** The goods money collected with the job (the item float). Zero when none. */
+  goodsMoney: Money;
+  /** The fee on the goods money. Zero while the platform bears the fees. */
+  goodsMoneyFee: Money;
+  /** What the customer pays. */
+  total: Money;
+}
+
+/** `get_payment_quote`: what starting a payment would charge right now. */
+export type PaymentQuote = CustomerCharge;
+
+/**
+ * One `get_job_earnings` row: the provider's side of a job's money, which
+ * the customer is never shown. Commission and net are snapshotted when the
+ * payment starts, so they are undefined before then.
+ */
+export interface JobEarnings {
+  jobId: string;
+  /** The agreed price. */
+  price: Money;
+  /** Commission rate snapshot in basis points (1000 = 10%). */
+  commissionRateBps?: number;
+  commission?: Money;
+  /** What the provider receives: the price less the commission. */
+  net?: Money;
+  estimatedGatewayFee?: Money;
+  actualGatewayFee?: Money;
+  tip?: Money;
 }
 
 export interface PaymentSession {
@@ -521,6 +553,71 @@ export interface PaymentSession {
   ussdCode?: string;
   /** Reference to quote on a bank transfer (method = bank_transfer). */
   reference?: string;
+}
+
+/**
+ * What `payments-client` `verify` answered when the customer came back from
+ * the gateway's page. The server asks the gateway and moves the money; this
+ * only tells the screen what to show while the payment stream catches up.
+ */
+export interface PaymentVerification {
+  status: PaymentStatus;
+  /** The gateway took the money but it did not match what was asked (short,
+   * wrong currency): finance reviews it. The customer has nothing to redo. */
+  underReview: boolean;
+}
+
+/** How money reaches a payout account (`payout_rail`). */
+export type PayoutRail = 'bank' | 'mobile_money';
+
+/** What the gateway's name enquiry said (`payout_accounts.name_check`).
+ * `not_available` is the honest answer where the gateway has no enquiry for
+ * the rail (Rwanda): the account is usable, but nobody confirmed the name. */
+export type PayoutNameCheck = 'matched' | 'not_available' | 'failed';
+
+/** The state a screen shows for an account, derived from the server's
+ * `verified_at` and `name_check` (never decided by the client). */
+export type PayoutAccountStatus = 'checking' | 'verified' | 'verified_name_unchecked' | 'failed';
+
+/**
+ * Where a provider's earnings (and anybody's referral earnings) are paid.
+ * The account number is sealed server-side and never read back; the client
+ * sees the masked tail only.
+ */
+export interface PayoutAccount {
+  id: string;
+  countryCode: string;
+  rail: PayoutRail;
+  institutionCode: string;
+  institutionName?: string;
+  holderName: string;
+  /** The account number's last four digits behind a mask, e.g. `******6789`. */
+  accountMasked?: string;
+  isDefault: boolean;
+  verifiedAt?: Date;
+  nameCheck?: PayoutNameCheck;
+  archivedAt?: Date;
+  createdAt: Date;
+}
+
+/** A bank or mobile money operator a country pays out to (`payments-client`
+ * action `institutions`). */
+export interface PayoutInstitution {
+  code: string;
+  name: string;
+  rail: PayoutRail;
+}
+
+/** What the add-account form sends. `accountNumber` is as typed; the server
+ * normalizes it (and so does canonicalPayoutAccountNumber for the form). */
+export interface NewPayoutAccount {
+  rail: PayoutRail;
+  institutionCode: string;
+  institutionName: string;
+  accountNumber: string;
+  holderName: string;
+  /** Defaults to true, as in the app. */
+  makeDefault?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -747,12 +844,23 @@ export interface CountryPack {
   /** The ways this country signs people in (`phone`, `email`, `google`,
    * `apple`). Empty or absent means every way the site has. */
   signInMethods?: string[];
+  /** How customers here pay, in the order to offer them. `start_payment`
+   * refuses a method the pack does not list. See `paymentMethodsFor`. */
+  paymentMethods?: PaymentMethod[];
+  /** The networks shown under mobile money (Rwanda: MTN MoMo, Airtel Money). */
+  mobileMoneyNetworks?: string[];
 }
 
 export type PaymentMode = 'in_app' | 'direct';
 
 export function paysDirectly(pack: CountryPack | undefined | null): boolean {
   return pack?.paymentMode === 'direct';
+}
+
+/** The methods a pay screen offers: the pack's list, else card alone. */
+export function paymentMethodsFor(pack: CountryPack | undefined | null): PaymentMethod[] {
+  const methods = pack?.paymentMethods ?? [];
+  return methods.length > 0 ? methods : ['card'];
 }
 
 export function offersSignIn(pack: CountryPack | undefined | null, method: string): boolean {
@@ -1085,12 +1193,6 @@ export interface ProviderInsights {
   fiveStarShare: number;
   avgResponseTimeSeconds: number;
   periodDays: number;
-}
-
-export interface InstantPayoutQuote {
-  fee: Money;
-  net: Money;
-  arrivesWithinMinutes: number;
 }
 
 export type BusinessRole = 'owner' | 'dispatcher' | 'worker';

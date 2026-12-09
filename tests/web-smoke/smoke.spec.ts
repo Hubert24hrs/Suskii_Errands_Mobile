@@ -376,6 +376,8 @@ test.describe('provider mode', () => {
     await go(page, '/en/provider/tools');
     await page.getByTestId('tools-goal').getByRole('button', { name: 'Save goal' }).click();
     await expect(page.getByText('Goal saved.')).toBeVisible();
+    // Every withdrawal is instant (ADR-0042): no separate Instant payout card.
+    await expect(page.getByTestId('tools-instant-payout')).toHaveCount(0);
     await go(page, '/en/provider/business');
     await page.getByTestId('invitation-accept-org-swift').click();
     await expect(page.getByTestId('business-summary')).toContainText('SwiftErrands Ltd');
@@ -401,8 +403,59 @@ test.describe('provider mode', () => {
     await page.getByTestId('dashboard-withdraw').click();
     await expect(page.getByRole('dialog')).toContainText('Withdraw funds');
     await page.keyboard.press('Escape');
-    await page.getByTestId('dashboard-instant-payout').click();
-    await expect(page.getByRole('dialog').getByTestId('tools-instant-payout')).toBeVisible();
+    // One way out (ADR-0042): Withdraw is instant, so there is no separate Instant payout.
+    await expect(page.getByTestId('dashboard-instant-payout')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-08: withdrawals go to the default account, and adding an account makes the new,
+  // unchecked one the default. The sheet warned only when no account at all was verified, so it
+  // stayed silent here and the server refused. The mock checks a new account in three seconds.
+  test('a new default payout account is checked before a withdrawal can use it', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/wallet/payout-accounts');
+    await page.getByTestId('payout-add').click();
+    await page.getByLabel('Account number').fill('0123456780');
+    await page.getByLabel('Name on the account').fill('Adaeze Obi');
+    await page.getByTestId('payout-save').click();
+    await expect(page.getByText("Account added. We're checking it now.")).toBeVisible();
+    await go(page, '/en/provider');
+    await page.getByTestId('dashboard-withdraw').click();
+    await expect(page.getByRole('dialog')).toContainText(
+      "Withdrawals go to your default payout account, and it isn't verified yet.",
+    );
+    await expect(page.getByTestId('withdraw-payout-accounts')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// The gateway sends the customer back to /pay/return. The pay page remembers, in this tab, which
+// job it sent there; the mock gateway has no hosted page, so the test remembers it instead.
+test.describe('customer: back from the payment page', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  async function push(page: Page, path: string) {
+    await page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+  }
+
+  test('a remembered payment returns to its job; one the server cannot find says so', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+    await page.evaluate(() =>
+      window.sessionStorage.setItem('suskii.payReturn', JSON.stringify({ paymentId: 'pay-2', jobId: 'req-2' })),
+    );
+    await push(page, '/en/pay/return');
+    await page.waitForURL(`${base}/en/requests/req-2/pay`);
+    await expect(page.getByText('Payment received', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.sessionStorage.removeItem('suskii.payReturn'));
+    await push(page, '/en/pay/return');
+    await expect(
+      page.getByText('We could not find that payment. Open your request to see where it stands.'),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Go to my requests' })).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

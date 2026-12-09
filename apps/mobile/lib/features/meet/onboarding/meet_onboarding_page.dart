@@ -124,6 +124,21 @@ class _MeetOnboardingPageState extends ConsumerState<MeetOnboardingPage> {
       _busy = false;
       if (ok) _step = _Step.values[_step.index + 1];
     });
+    if (ok && _step == _Step.area) _promptForArea();
+  }
+
+  /// Arriving at "Your area" without one opens the location flow straight
+  /// away, so the phone's own permission prompt follows the disclosure
+  /// without a hunt for the button. The disclosure's Continue is still the
+  /// consent the server records.
+  void _promptForArea() {
+    final area = ref.read(meetMyProfileProvider).value?.profile?.area?.label;
+    if (area != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _step == _Step.area) {
+        unawaited(updateMeetArea(context, ref));
+      }
+    });
   }
 
   Future<void> _finish() async {

@@ -165,7 +165,7 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
     JobStatus.enRoute => l10n.trackingEnRoute,
     JobStatus.arrived => l10n.trackingArrived,
     JobStatus.inProgress => l10n.trackingInProgress,
-    _ => jobStatusLabel(l10n, status),
+    _ => customerJobStatusLabel(l10n, status),
   };
 }
 

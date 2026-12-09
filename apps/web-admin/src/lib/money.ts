@@ -82,6 +82,19 @@ export function formatMoney(
   return `${sign}${symbol}${grouped}.${frac}`;
 }
 
+/**
+ * A rate the server keeps in basis points, as a percentage: 500 is `5%`, 1250 is `12.5%`.
+ * Integer math only, like the money above, so a rate is shown exactly as it is charged.
+ */
+export function formatBps(bps: number): string {
+  if (!Number.isSafeInteger(bps)) throw new Error(`not a whole number of basis points: ${bps}`);
+  const sign = bps < 0 ? '-' : '';
+  const abs = Math.abs(bps);
+  const whole = Math.floor(abs / 100);
+  const fraction = (abs % 100).toString().padStart(2, '0').replace(/0+$/, '');
+  return `${sign}${whole}${fraction ? `.${fraction}` : ''}%`;
+}
+
 /** Whole major units → minor units (integer input only). */
 export function minorUnitsFromMajor(majorUnits: number, currency: string): number {
   if (!Number.isInteger(majorUnits)) {

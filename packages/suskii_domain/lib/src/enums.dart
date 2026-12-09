@@ -145,6 +145,14 @@ enum JobStatus {
       this == JobStatus.expired ||
       this == JobStatus.refunded;
 
+  /// The customer has confirmed the work (or it was confirmed for them).
+  /// What follows is settlement between Suskii and the provider.
+  bool get isFinished =>
+      this == JobStatus.confirmed ||
+      this == JobStatus.settlementPending ||
+      this == JobStatus.settled ||
+      this == JobStatus.closed;
+
   /// States where the job banner must stay visible across both app modes.
   bool get needsAttention =>
       this == JobStatus.agreed ||
@@ -469,6 +477,12 @@ enum ConciergeProposedAction {
   openSupport,
   @JsonValue('open_settings')
   openSettings,
+
+  /// A page from a fixed list (concierge v3, 20261208120800): the page's key
+  /// is in [ConciergeMessage.actionTarget]. On the wire it is
+  /// `open_page:<key>`.
+  @JsonValue('open_page')
+  openPage,
 }
 
 enum VoiceEventKind {

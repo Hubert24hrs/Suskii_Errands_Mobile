@@ -1,5 +1,5 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { chargeVerification, FlutterwavePaymentProvider } from "./flutterwave.ts";
+import { chargeVerification, failureReason, FlutterwavePaymentProvider } from "./flutterwave.ts";
 import { fromMajor, toMajor } from "./money.ts";
 import { providersFromEnv } from "./registry.ts";
 
@@ -224,10 +224,44 @@ Deno.test("transfer: test keys get the mock suffix; mobile money names the benef
     amount: 450000,
     currency: "RWF",
     debit_currency: "RWF",
-    narration: "Suskii Errands payout",
+    narration: "Suskii payout",
     reference: "suskii-payout-po1_PMCKDU_1",
     beneficiary_name: "A PROVIDER",
   });
+});
+
+Deno.test("failureReason: the gateway's text becomes a key and never travels itself", () => {
+  assertEquals(failureReason(400, "Insufficient funds in customer wallet"), "gateway_insufficient_balance");
+  assertEquals(failureReason(400, "Please enable IP Whitelisting to access this service"), "gateway_ip_not_allowed");
+  assertEquals(failureReason(400, "Duplicate reference"), "gateway_duplicate_reference");
+  assertEquals(failureReason(400, "Account resolve failed for 0123456789"), "gateway_account_invalid");
+  assertEquals(failureReason(400, "Invalid bank code"), "gateway_account_invalid");
+  assertEquals(failureReason(400, "Amount is below the minimum"), "gateway_amount_limit");
+  assertEquals(failureReason(400, "Transfers are not enabled for this merchant"), "gateway_not_enabled");
+  // Nothing recognisable: the status code alone, as before.
+  assertEquals(failureReason(400, "Invalid for Jane Doe 0123456789"), "gateway_http_400");
+  // A rejected key is a key problem whatever the text says.
+  assertEquals(failureReason(401, "Insufficient permission"), "gateway_http_401");
+  assertEquals(failureReason(502, undefined), "gateway_http_502");
+});
+
+Deno.test("transfer: a refusal says why, as a key", async () => {
+  const { p } = provider(() => ({
+    status: 400,
+    body: { status: "error", message: "Insufficient funds in customer wallet", data: null },
+  }));
+  const r = await p.createTransfer({
+    payoutId: "po9",
+    amountMinor: 450000,
+    currency: "NGN",
+    countryCode: "NG",
+    rail: "bank",
+    institutionCode: "058",
+    accountNumber: "0123456781",
+    holderName: "A PROVIDER",
+    reference: "suskii-payout-po9",
+  }, signal());
+  assertEquals(r, { ok: false, reason: "gateway_insufficient_balance" });
 });
 
 Deno.test("transfer: a live key sends the reference untouched", async () => {

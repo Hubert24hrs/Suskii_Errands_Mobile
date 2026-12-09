@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../components/doodle.dart';
 import '../tokens/colors.dart';
 import '../tokens/radius.dart';
 import '../tokens/spacing.dart';
@@ -10,8 +11,49 @@ import '../tokens/typography.dart';
 /// a token owns; screens style themselves through this theme and the
 /// [SuskiiColors] extension, never with literal colors.
 abstract final class SAppTheme {
-  static ThemeData light() => _base(_lightScheme(), SuskiiColors.light);
-  static ThemeData dark() => _base(_darkScheme(), SuskiiColors.dark);
+  /// With [doodle], pages are see-through over the doodle wallpaper
+  /// ([SDoodleBackground]), which each route paints behind itself.
+  static ThemeData light({bool doodle = false}) => _base(
+    _lightScheme(),
+    doodle ? SuskiiColors.lightDoodle : SuskiiColors.light,
+  );
+  static ThemeData dark({bool doodle = false}) => _base(
+    _darkScheme(),
+    doodle ? SuskiiColors.darkDoodle : SuskiiColors.dark,
+  );
+
+  static const PageTransitionsTheme _transitions = PageTransitionsTheme(
+    builders: <TargetPlatform, PageTransitionsBuilder>{
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+      // Keep the native swipe-back on Apple platforms.
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+    },
+  );
+
+  /// The same transitions, each page carrying the wallpaper with it.
+  static PageTransitionsTheme _doodleTransitions(Color paper) {
+    // Between two fading pages the paper shows, never black.
+    final android = SDoodlePageTransitionsBuilder(
+      FadeForwardsPageTransitionsBuilder(backgroundColor: paper),
+    );
+    const apple = SDoodlePageTransitionsBuilder(
+      CupertinoPageTransitionsBuilder(),
+    );
+    return PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: android,
+        TargetPlatform.fuchsia: android,
+        TargetPlatform.linux: android,
+        TargetPlatform.windows: android,
+        TargetPlatform.iOS: apple,
+        TargetPlatform.macOS: apple,
+      },
+    );
+  }
 
   static ColorScheme _lightScheme() => const ColorScheme(
     brightness: Brightness.light,
@@ -86,6 +128,7 @@ abstract final class SAppTheme {
   );
 
   static ThemeData _base(ColorScheme scheme, SuskiiColors extra) {
+    final doodle = extra.doodleInk != null;
     final textTheme = STypography.textTheme(
       scheme.onSurface,
       scheme.onSurfaceVariant,
@@ -105,25 +148,25 @@ abstract final class SAppTheme {
       textTheme: textTheme,
       fontFamily: STypography.bodyFamily,
       package: STypography.package,
-      scaffoldBackgroundColor: extra.background,
+      scaffoldBackgroundColor: doodle ? Colors.transparent : extra.background,
       canvasColor: extra.background,
       extensions: <ThemeExtension<dynamic>>[extra],
       splashFactory: InkSparkle.splashFactory,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-          // Keep the native swipe-back on Apple platforms.
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-        },
-      ),
+      pageTransitionsTheme: doodle
+          ? _doodleTransitions(extra.background)
+          : _transitions,
       appBarTheme: AppBarTheme(
-        backgroundColor: extra.background,
+        // Over the wallpaper the bar is see-through until something scrolls
+        // under it; then it is paper, so the title never sits on content.
+        backgroundColor: doodle
+            ? WidgetStateColor.resolveWith(
+                (states) => states.contains(WidgetState.scrolledUnder)
+                    ? extra.background.withValues(alpha: 0.96)
+                    : Colors.transparent,
+              )
+            : extra.background,
         foregroundColor: scheme.onSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,

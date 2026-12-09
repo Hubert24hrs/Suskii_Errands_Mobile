@@ -39,6 +39,8 @@ export const ErrorCodes = {
   insufficientBalance: 'ERR_INSUFFICIENT_BALANCE',
   withdrawalBelowMinimum: 'ERR_WITHDRAWAL_BELOW_MINIMUM',
   payoutAccountNotFound: 'ERR_PAYOUT_ACCOUNT_NOT_FOUND',
+  paymentNotFound: 'ERR_PAYMENT_NOT_FOUND',
+  rateLimited: 'ERR_RATE_LIMITED',
 
   // Verification
   otpInvalid: 'ERR_OTP_INVALID',
@@ -72,6 +74,7 @@ export const ErrorCodes = {
   illegalTransition: 'ERR_ILLEGAL_TRANSITION',
   invalidArgument: 'ERR_INVALID_ARGUMENT',
   requestNotFound: 'ERR_REQUEST_NOT_FOUND',
+  jobNotFound: 'ERR_JOB_NOT_FOUND',
   uploadNotFound: 'ERR_UPLOAD_NOT_FOUND',
   cityNotFound: 'ERR_CITY_NOT_FOUND',
   identityAlreadyRegistered: 'ERR_IDENTITY_ALREADY_REGISTERED',

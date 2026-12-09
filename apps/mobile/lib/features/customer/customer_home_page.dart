@@ -69,8 +69,15 @@ class CustomerHomePage extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         l10n.appName,
+                        // Heavier and in the full text colour (owner,
+                        // 2026-12-08). The font is variable, so the weight
+                        // axis moves with fontWeight.
                         style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w800,
+                          fontVariations: const <FontVariation>[
+                            FontVariation.weight(800),
+                          ],
                         ),
                       ),
                     ),
@@ -88,48 +95,78 @@ class CustomerHomePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: SSpacing.xl),
                 const ProviderVerifyReminder(),
-                SGlass(
-                  padding: const EdgeInsets.all(SSpacing.xl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      SButton(
-                        label: l10n.homeAskConcierge,
-                        icon: Icons.auto_awesome_rounded,
-                        onPressed: () =>
-                            context.push(AppRoutes.customerConcierge),
-                      ),
-                      const SizedBox(height: SSpacing.sm),
-                      SButton(
-                        key: const ValueKey<String>('home.suskiiMeet'),
-                        label: l10n.homeSuskiiMeet,
-                        leading: const SMeetMark(size: 22),
-                        variant: SButtonVariant.secondary,
-                        // Meet v5 is its own shell, entered with go; with
-                        // Meet off (or not known yet) /meet is today's
-                        // meet-ups page, pushed as in 1.4.0.
-                        onPressed: () =>
-                            (ref.read(meetAccessProvider).value?.v5 ?? false)
-                            ? context.go(AppRoutes.meet)
-                            : context.push(AppRoutes.meet),
-                      ),
-                      const SizedBox(height: SSpacing.sm),
-                      SButton(
-                        key: const ValueKey<String>('home.newRequest'),
-                        label: l10n.createTitle,
-                        icon: Icons.add_rounded,
-                        variant: SButtonVariant.secondary,
-                        onPressed: () =>
-                            context.push(AppRoutes.customerRequestsNew),
-                      ),
+                // Three buttons straight on the wallpaper, each its own
+                // thing, with no card holding them together (owner,
+                // 2026-12-08).
+                SHeroButton(
+                  key: const ValueKey<String>('home.askSuskii'),
+                  label: l10n.homeSuskiiAi,
+                  semanticsHint: l10n.homeSuskiiAiHint,
+                  // No sparkle icon: the lines have the button to themselves
+                  // (owner, 2026-12-08).
+                  onPressed: () => context.push(AppRoutes.customerConcierge),
+                  // The owner's four lines, each dissolving into dust
+                  // that gathers into the next.
+                  child: SParticleText(
+                    texts: <String>[
+                      l10n.homeSuskiiAi,
+                      l10n.homeAskSuskiiErrands,
+                      l10n.homeAskSuskiiMeet,
+                      l10n.homeAskSuskiiToday,
                     ],
+                    stillText: l10n.homeAskSuskiiErrands,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    page: context
+                        .sColors
+                        .gradient[context.sColors.gradient.length ~/ 2],
+                    animate: ref.watch(decorativeMotionProvider),
                   ),
+                ),
+                const SizedBox(height: SSpacing.lg),
+                // The owner's banner (2026-12-08): stickers pour in
+                // round the name, and a finger pushes through them.
+                SMeetBanner(
+                  key: const ValueKey<String>('home.suskiiMeet'),
+                  title: l10n.homeSuskiiMeet,
+                  tagline: l10n.homeSuskiiMeetTagline,
+                  hint: l10n.homeSuskiiMeetHint,
+                  animate: ref.watch(decorativeMotionProvider),
+                  // Meet v5 is its own shell, entered with go; with
+                  // Meet off (or not known yet) /meet is today's
+                  // meet-ups page, pushed as in 1.4.0.
+                  onTap: () => (ref.read(meetAccessProvider).value?.v5 ?? false)
+                      ? context.go(AppRoutes.meet)
+                      : context.push(AppRoutes.meet),
+                ),
+                const SizedBox(height: SSpacing.lg),
+                // Black like the services picker, over the tools of the
+                // trades, faint (owner, 2026-12-08).
+                SHeroButton(
+                  key: const ValueKey<String>('home.newRequest'),
+                  label: l10n.createTitle,
+                  icon: Icons.add_rounded,
+                  height: 72,
+                  color: SColors.brandNavy,
+                  foreground: Colors.white,
+                  image: SArt.serviceTools,
+                  imageOpacity: 0.18,
+                  // A step bolder than the theme's label (owner, 2026-12-08).
+                  labelWeight: FontWeight.w800,
+                  onPressed: () => context.push(AppRoutes.customerRequestsNew),
                 ),
                 const SizedBox(height: SSpacing.xxl),
                 // One dropdown of every service (owner, 2026-11-04), the same
                 // picker as the request form: choosing a service starts a
                 // request with it already selected.
-                SSectionHeader(title: l10n.servicesAllAvailable),
+                // A step heavier than the other headings, over a black field
+                // with white words (owner, 2026-12-08).
+                SSectionHeader(
+                  title: l10n.servicesAllAvailable,
+                  weight: FontWeight.w700,
+                ),
                 const SizedBox(height: SSpacing.md),
                 categories.when(
                   loading: () => const SSkeletonCard(height: 56),
@@ -143,6 +180,7 @@ class CustomerHomePage extends ConsumerWidget {
                     key: const ValueKey<String>('home.services'),
                     categories: data,
                     selectedId: null,
+                    dark: true,
                     onChanged: (String? id) {
                       if (id == null) return;
                       unawaited(
@@ -181,6 +219,7 @@ class CustomerHomePage extends ConsumerWidget {
                             index: i,
                             child: JobCard(
                               job: job,
+                              customerView: true,
                               categoryLabel: _categoryLabelFor(
                                 l10n,
                                 cats,

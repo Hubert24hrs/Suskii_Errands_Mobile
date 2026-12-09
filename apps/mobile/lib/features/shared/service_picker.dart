@@ -17,6 +17,7 @@ class ServicePickerField extends StatelessWidget {
     required this.selectedId,
     required this.onChanged,
     super.key,
+    this.dark = false,
   });
 
   /// The whole catalogue; inactive services are left out of the list.
@@ -24,10 +25,16 @@ class ServicePickerField extends StatelessWidget {
   final String? selectedId;
   final ValueChanged<String?> onChanged;
 
+  /// A black field with white words and icons, in either theme (owner,
+  /// 2026-12-08, for the home screen's picker). The request form keeps the
+  /// light field that matches its other inputs.
+  final bool dark;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final muted = dark ? Colors.white : theme.colorScheme.onSurfaceVariant;
     ServiceCategory? selected;
     for (final c in categories) {
       if (c.id == selectedId) selected = c;
@@ -47,22 +54,18 @@ class ServicePickerField extends StatelessWidget {
       return _FieldFrame(
         key: const Key('service-picker-field'),
         onTap: () => unawaited(open()),
+        dark: dark,
         child: Row(
           children: <Widget>[
-            Icon(Icons.search, color: theme.colorScheme.onSurfaceVariant),
+            Icon(Icons.search, color: muted),
             const SizedBox(width: SSpacing.sm),
             Expanded(
               child: Text(
                 l10n.servicePickerPlaceholder,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: theme.textTheme.bodyLarge?.copyWith(color: muted),
               ),
             ),
-            Icon(
-              Icons.arrow_drop_down,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            Icon(Icons.arrow_drop_down, color: muted),
           ],
         ),
       );
@@ -73,9 +76,13 @@ class ServicePickerField extends StatelessWidget {
       key: const Key('service-picker-field'),
       onTap: () => unawaited(open()),
       selected: true,
+      dark: dark,
       child: Row(
         children: <Widget>[
-          Icon(serviceIcon(selected.iconKey), color: theme.colorScheme.primary),
+          Icon(
+            serviceIcon(selected.iconKey),
+            color: dark ? Colors.white : theme.colorScheme.primary,
+          ),
           const SizedBox(width: SSpacing.sm),
           Expanded(
             child: Column(
@@ -83,7 +90,9 @@ class ServicePickerField extends StatelessWidget {
               children: <Widget>[
                 Text(
                   serviceName(l10n, selected),
-                  style: theme.textTheme.titleSmall,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: dark ? Colors.white : null,
+                  ),
                 ),
                 if (description != null)
                   Text(
@@ -91,7 +100,9 @@ class ServicePickerField extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: dark
+                          ? Colors.white.withValues(alpha: 0.78)
+                          : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
               ],
@@ -99,12 +110,16 @@ class ServicePickerField extends StatelessWidget {
           ),
           TextButton(
             key: const Key('service-picker-change'),
+            style: dark
+                ? TextButton.styleFrom(foregroundColor: Colors.white)
+                : null,
             onPressed: () => unawaited(open()),
             child: Text(l10n.servicePickerChange),
           ),
           IconButton(
             key: const Key('service-picker-remove'),
             tooltip: l10n.servicePickerRemove,
+            color: dark ? Colors.white : null,
             icon: const Icon(Icons.close),
             onPressed: () => onChanged(null),
           ),
@@ -203,12 +218,14 @@ class _FieldFrame extends StatelessWidget {
     required this.child,
     required this.onTap,
     this.selected = false,
+    this.dark = false,
     super.key,
   });
 
   final Widget child;
   final VoidCallback onTap;
   final bool selected;
+  final bool dark;
 
   @override
   Widget build(BuildContext context) {
@@ -217,17 +234,27 @@ class _FieldFrame extends StatelessWidget {
     return Semantics(
       button: true,
       child: Material(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        color: dark
+            ? SColors.brandNavy
+            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(
             color: selected
                 ? theme.colorScheme.primary
+                : dark
+                ? Colors.white.withValues(alpha: 0.16)
                 : theme.colorScheme.outlineVariant,
           ),
         ),
         child: InkWell(
           borderRadius: radius,
+          // The theme's ink is dark in light mode and would vanish on black.
+          overlayColor: dark
+              ? WidgetStatePropertyAll<Color>(
+                  Colors.white.withValues(alpha: 0.12),
+                )
+              : null,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 56),

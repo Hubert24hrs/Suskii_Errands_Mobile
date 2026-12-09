@@ -1,14 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { formatBpsPercent } from '@/lib/money';
+import { rememberPayReturn } from '@/lib/payReturn';
 import { serverClockOffsetMs } from '@/lib/serverClock';
-import { isAppError, paymentRepository, requestRepository } from '@/lib/repositories';
+import {
+  bootstrapRepository,
+  isAppError,
+  paymentRepository,
+  requestRepository,
+} from '@/lib/repositories';
+import { paymentMethodsFor } from '@/mocks/types';
 import type {
+  CustomerCharge,
   JobRequest,
   JobStatus,
   Money,
@@ -20,9 +29,7 @@ import { CountdownTimer } from '@/components/CountdownTimer';
 import { MoneyText, formatMoney } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { errorText, statusLabel, statusTone } from '../../_shared';
-
-const METHODS: readonly PaymentMethod[] = ['card', 'bank_transfer', 'mobile_money', 'ussd'];
+import { errorText, customerStatusLabel, statusTone } from '../../_shared';
 
 /** initializePayment is only valid in these states (first attempt / TTL retry). */
 const PAYABLE: ReadonlySet<JobStatus> = new Set(['agreed', 'payment_pending']);
@@ -44,13 +51,19 @@ function useJob(jobId: string) {
   return { query, job: live ?? query.data?.find((r) => r.id === jobId) };
 }
 
+/** The country's methods, in the pack's order. Every one finishes on the
+ * gateway's hosted page; mobile money names its networks underneath. */
 function MethodPicker({
   dict,
+  methods,
+  networks,
   method,
   onChange,
 }: {
   dict: Dictionary;
-  method: PaymentMethod;
+  methods: readonly PaymentMethod[];
+  networks: readonly string[];
+  method: PaymentMethod | undefined;
   onChange: (method: PaymentMethod) => void;
 }) {
   return (
@@ -59,9 +72,10 @@ function MethodPicker({
         {dict.payment.methodTitle}
       </legend>
       <div className="mt-sm grid grid-cols-2 gap-md">
-        {METHODS.map((m) => (
+        {methods.map((m) => (
           <label
             key={m}
+            data-testid={`pay-method-${m}`}
             className={`flex cursor-pointer items-center gap-sm rounded-md border px-lg py-md text-body-large transition-colors duration-normal ease-standard ${
               method === m
                 ? 'border-brand-primary bg-brand-primary/10 text-ink-primary dark:border-brand-secondary dark:text-ink-dark-primary'
@@ -76,11 +90,118 @@ function MethodPicker({
               onChange={() => onChange(m)}
               className="accent-brand-primary"
             />
-            {dict.payment.methods[m]}
+            <span className="flex min-w-0 flex-col">
+              <span>{dict.payment.methods[m]}</span>
+              {m === 'mobile_money' && networks.length > 0 ? (
+                <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                  {networks.join(', ')}
+                </span>
+              ) : null}
+            </span>
           </label>
         ))}
       </div>
     </fieldset>
+  );
+}
+
+function ChargeLine({
+  label,
+  money,
+  negative = false,
+  total = false,
+  testId,
+}: {
+  label: string;
+  money: Money;
+  negative?: boolean;
+  total?: boolean;
+  testId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      className={`flex flex-wrap items-center justify-between gap-md ${
+        total ? 'border-t border-outline pt-sm dark:border-outline-dark' : ''
+      }`}
+    >
+      <dt
+        className={
+          total
+            ? 'text-title-medium text-ink-primary dark:text-ink-dark-primary'
+            : 'text-body-medium text-ink-secondary dark:text-ink-dark-secondary'
+        }
+      >
+        {label}
+      </dt>
+      <dd>
+        <MoneyText
+          amountMinor={negative ? -money.amountMinor : money.amountMinor}
+          currency={money.currency}
+          className={
+            total
+              ? 'text-title-large text-ink-primary dark:text-ink-dark-primary'
+              : 'text-body-large text-ink-primary dark:text-ink-dark-primary'
+          }
+        />
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * The customer's lines exactly as the server sent them: the quote before a
+ * payment exists, the payment's own snapshot after. Nothing is added up
+ * here. The rate comes from the server too, never from the copy.
+ */
+function ChargeBreakdown({ dict, charge }: { dict: Dictionary; charge: CustomerCharge }) {
+  const t = dict.payment;
+  const bps = charge.serviceChargeBps;
+  const showServiceCharge = charge.serviceCharge.amountMinor > 0 || (bps ?? 0) > 0;
+  return (
+    <dl className="flex flex-col gap-sm" data-testid="pay-breakdown">
+      <ChargeLine label={t.servicePriceLabel} money={charge.price} testId="pay-line-price" />
+      {charge.discount.amountMinor > 0 ? (
+        <ChargeLine
+          label={t.promoDiscountLabel}
+          money={charge.discount}
+          negative
+          testId="pay-line-discount"
+        />
+      ) : null}
+      {charge.goodsMoney.amountMinor > 0 ? (
+        <ChargeLine label={t.goodsMoneyLabel} money={charge.goodsMoney} testId="pay-line-goods" />
+      ) : null}
+      {charge.goodsMoneyFee.amountMinor > 0 ? (
+        <ChargeLine
+          label={t.goodsMoneyFeeLabel}
+          money={charge.goodsMoneyFee}
+          testId="pay-line-goods-fee"
+        />
+      ) : null}
+      {showServiceCharge ? (
+        <ChargeLine
+          label={
+            bps === undefined
+              ? t.serviceChargeLabel
+              : t.serviceChargeRateLabel.replace('{percent}', formatBpsPercent(bps))
+          }
+          money={charge.serviceCharge}
+          testId="pay-line-service-charge"
+        />
+      ) : null}
+      <ChargeLine label={t.totalLabel} money={charge.total} total testId="pay-line-total" />
+    </dl>
+  );
+}
+
+/** A payment's own lines; a row without them still says what was charged. */
+function PaymentCharge({ dict, payment }: { dict: Dictionary; payment: Payment }) {
+  if (payment.charge) return <ChargeBreakdown dict={dict} charge={payment.charge} />;
+  return (
+    <dl data-testid="pay-breakdown">
+      <ChargeLine label={dict.payment.totalLabel} money={payment.amount} total testId="pay-line-total" />
+    </dl>
   );
 }
 
@@ -94,22 +215,133 @@ export function PayClient({
   dict: Dictionary;
 }) {
   const { query, job } = useJob(jobId);
+  const queryClient = useQueryClient();
 
   const [payment, setPayment] = useState<Payment | undefined>(undefined);
   useEffect(() => paymentRepository.watchPaymentForJob(jobId, setPayment), [jobId]);
 
-  // One idempotency key per payment intent: reused on retry, regenerated
-  // after success or when the chosen method changes.
-  const [method, setMethod] = useState<PaymentMethod>('card');
+  // How this country's customers pay, in the pack's order (Nigeria never
+  // lists mobile money). No pack list, or no pack at all, means card.
+  const bootstrap = useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: () => bootstrapRepository.getBootstrap(),
+  });
+  const pack = bootstrap.data?.countryPack;
+  const methods = bootstrap.isPending ? undefined : paymentMethodsFor(pack);
+  const networks = pack?.mobileMoneyNetworks ?? [];
+
+  // One idempotency key per payment intent (M3.14): a retried tap replays the
+  // same initialization instead of creating a second payment. A new method or
+  // promo is a new intent, and so is trying again after a failed attempt.
+  const [picked, setPicked] = useState<PaymentMethod | undefined>(undefined);
+  const method = picked !== undefined && methods?.includes(picked) ? picked : methods?.[0];
   const [payKey, setPayKey] = useState(() => newIdempotencyKey());
   const [session, setSession] = useState<PaymentSession | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verificationRequired, setVerificationRequired] = useState(false);
 
-  // A promo the server accepted, and what it takes off (the server's number).
+  // The server took the money but finance is reviewing it (a short or wrong
+  // currency capture). Nothing for the customer to redo.
+  const [underReview, setUnderReview] = useState(false);
+
+  // A failed attempt is over: trying again is a new payment, so a new key
+  // (the old one would replay the failed attempt) and no old checkout page.
+  const lastStatus = useRef<Payment['status'] | undefined>(undefined);
+  useEffect(() => {
+    const status = payment?.status;
+    if (status === 'failed' && lastStatus.current !== 'failed') {
+      setPayKey(newIdempotencyKey());
+      setSession(undefined);
+      setUnderReview(false);
+    }
+    lastStatus.current = status;
+  }, [payment?.status]);
+
+  // Coming back from the gateway's page is the moment to ask the server to
+  // check (`payments-client` verify) rather than waiting for the webhook:
+  // on arrival, and whenever the tab regains focus. Throttled server-side;
+  // the watch carries the authoritative status, so a failure here is silent.
+  const verifying = useRef(false);
+  const verify = useCallback(async () => {
+    if (verifying.current || !payment || payment.status !== 'pending') return;
+    verifying.current = true;
+    try {
+      const result = await paymentRepository.verifyPayment(payment.id);
+      // Only ever raised: an answer from inside the server's throttle window
+      // leaves the flag out, and the failed-status effect above clears it.
+      if (result.underReview) setUnderReview(true);
+    } catch {
+      // The watch is the source of truth; nothing to tell the customer.
+    } finally {
+      verifying.current = false;
+    }
+  }, [payment]);
+  const pendingId = payment?.status === 'pending' ? payment.id : undefined;
+  useEffect(() => {
+    if (pendingId === undefined) return;
+    void verify();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void verify();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // Once per pending attempt; `verify` reads the latest payment itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingId]);
+
+  /** The gateway's hosted page, in this tab: its redirect brings the
+   * customer back to /pay/return, which returns here. */
+  const openCheckout = (paymentId: string, url: string) => {
+    rememberPayReturn({ paymentId, jobId });
+    window.location.assign(url);
+  };
+
+  /** The hosted page again: from this attempt if it had one, else asked for
+   * (after a reload, or when the first answer came back without one). */
+  const resumeCheckout = async (current: Payment) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const url =
+        session?.checkoutUrl ??
+        (await paymentRepository.getCheckoutUrl({ paymentId: current.id, jobId }));
+      if (url) {
+        openCheckout(current.id, url);
+      } else {
+        setError(dict.payment.checkoutOpenFailed);
+      }
+    } catch (e) {
+      setError(errorText(dict, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // A promo code the server accepted. What it takes off is on the quote.
   const [promoInput, setPromoInput] = useState('');
-  const [promo, setPromo] = useState<{ code: string; discount: Money } | null>(null);
+  const [promoCode, setPromoCode] = useState<string | null>(null);
+
+  // What paying would charge, line by line, as the server works it out: asked
+  // while no payment is open, and asked again whenever the promo changes.
+  const quoteKey = (code: string | null) => ['payments', 'quote', jobId, code] as const;
+  const fetchQuote = (code: string | null) =>
+    paymentRepository.getPaymentQuote({ jobId, promoCode: code ?? undefined });
+  const quoteWanted =
+    job !== undefined &&
+    !job.directPayment &&
+    PAYABLE.has(job.status) &&
+    (payment === undefined || payment.status === 'failed');
+  const quote = useQuery({
+    queryKey: quoteKey(promoCode),
+    queryFn: () => fetchQuote(promoCode),
+    enabled: quoteWanted,
+    retry: false,
+  });
 
   const applyPromo = async () => {
     const code = promoInput.trim();
@@ -117,8 +349,9 @@ export function PayClient({
     setBusy(true);
     setError(null);
     try {
-      const discount = await paymentRepository.previewPromo({ jobId, code });
-      setPromo({ code, discount });
+      // The quote checks the code exactly as paying will.
+      await queryClient.fetchQuery({ queryKey: quoteKey(code), queryFn: () => fetchQuote(code) });
+      setPromoCode(code);
       // A different charge is a different intent.
       setPayKey(newIdempotencyKey());
     } catch (e) {
@@ -129,19 +362,20 @@ export function PayClient({
   };
 
   const removePromo = () => {
-    setPromo(null);
+    setPromoCode(null);
     setPromoInput('');
     setPayKey(newIdempotencyKey());
   };
 
   const pickMethod = (m: PaymentMethod) => {
     if (m !== method) {
-      setMethod(m);
+      setPicked(m);
       setPayKey(newIdempotencyKey());
     }
   };
 
   const pay = async () => {
+    if (method === undefined) return;
     setBusy(true);
     setError(null);
     try {
@@ -149,10 +383,12 @@ export function PayClient({
         jobId,
         method,
         idempotencyKey: payKey,
-        promoCode: promo?.code,
+        promoCode: promoCode ?? undefined,
       });
       setSession(result);
-      setPayKey(newIdempotencyKey());
+      // Card and mobile money complete on the gateway's hosted page; open it
+      // straight away rather than making the customer find it (audit Y.7).
+      if (result.checkoutUrl) openCheckout(result.payment.id, result.checkoutUrl);
     } catch (e) {
       if (isAppError(e, 'ERR_VERIFICATION_REQUIRED')) {
         setVerificationRequired(true);
@@ -203,14 +439,6 @@ export function PayClient({
     );
   }
 
-  // Server-computed amounts only: the agreed breakdown/quote, less the discount the server
-  // quoted for an applied promo, until a payment exists and says what was charged.
-  const quoted = job.agreedBreakdown?.gross ?? job.agreedPrice;
-  const amount =
-    payment?.amount ??
-    (quoted && promo && promo.discount.currency === quoted.currency
-      ? { amountMinor: quoted.amountMinor - promo.discount.amountMinor, currency: quoted.currency }
-      : quoted);
   const backLink = (
     <Link
       href={`/${locale}/requests/${job.id}`}
@@ -225,7 +453,7 @@ export function PayClient({
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.payment.title}
       </h1>
-      <StatusChip label={statusLabel(dict, job.status)} tone={statusTone(job.status)} />
+      <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
     </div>
   );
 
@@ -241,12 +469,10 @@ export function PayClient({
           <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">
             {dict.payment.successBody}
           </p>
-          {amount ? (
-            <MoneyText
-              amountMinor={amount.amountMinor}
-              currency={amount.currency}
-              className="mt-md block text-headline-medium text-ink-primary dark:text-ink-dark-primary"
-            />
+          {payment && payment.status !== 'failed' ? (
+            <div className="mx-auto mt-lg max-w-md text-left">
+              <PaymentCharge dict={dict} payment={payment} />
+            </div>
           ) : null}
           <p className="mt-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">
             {dict.payment.heldNote}
@@ -257,70 +483,23 @@ export function PayClient({
     );
   }
 
-  // --- Failure: declined or TTL-expired; the job is back to AGREED. ---
-  if (payment?.status === 'failed') {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
-        {header}
-        <section className="mt-xxl rounded-lg border border-error bg-error/10 p-xl dark:border-error-dark dark:bg-error-dark/20">
-          <h2 className="text-title-large text-error dark:text-error-dark">
-            {dict.payment.failureTitle}
-          </h2>
-          <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">
-            {dict.payment.failureBody}
-          </p>
-        </section>
-        <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-          {amount ? (
-            <div className="mb-lg flex flex-wrap items-center justify-between gap-md">
-              <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-                {dict.payment.amountDue}
-              </span>
-              <MoneyText
-                amountMinor={amount.amountMinor}
-                currency={amount.currency}
-                className="text-title-large text-ink-primary dark:text-ink-dark-primary"
-              />
-            </div>
-          ) : null}
-          <MethodPicker dict={dict} method={method} onChange={pickMethod} />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void pay()}
-            className="mt-lg w-full rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-          >
-            {dict.payment.tryAgain}
-          </button>
-          {error ? (
-            <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
-              {error}
-            </p>
-          ) : null}
-        </section>
-        <div className="mt-lg">{backLink}</div>
-      </div>
-    );
-  }
-
-  // --- Pending: waiting on the simulated gateway webhook within the TTL. ---
+  // --- Pending: on the gateway's page, or waiting for its confirmation within the TTL. ---
   if (payment?.status === 'pending') {
     const reference = session?.reference ?? payment.gatewayReference;
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         {header}
         <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl text-center dark:border-outline-dark dark:bg-surface-dark-raised">
-          {amount ? (
-            <MoneyText
-              amountMinor={amount.amountMinor}
-              currency={amount.currency}
-              className="block text-headline-medium text-ink-primary dark:text-ink-dark-primary"
-            />
-          ) : null}
+          <div className="mx-auto max-w-md text-left">
+            <PaymentCharge dict={dict} payment={payment} />
+          </div>
           <p className="mt-md text-body-large text-ink-primary dark:text-ink-dark-primary">
-            {dict.payment.waiting}
+            {underReview ? dict.payment.underReviewTitle : dict.payment.waiting}
           </p>
-          {payment.expiresAt ? (
+          <p className="mt-xs text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+            {underReview ? dict.payment.underReviewBody : dict.payment.waitingHint}
+          </p>
+          {payment.expiresAt && !underReview ? (
             <p className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
               {dict.payment.ttlLabel}{' '}
               <CountdownTimer
@@ -331,26 +510,37 @@ export function PayClient({
               />
             </p>
           ) : null}
-          {session?.checkoutUrl &&
-          (payment.method === 'card' || payment.method === 'mobile_money') ? (
+          {/* Every method finishes on the gateway's page, bank transfer and USSD included. */}
+          {!underReview ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg text-left dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.checkoutLinkLabel}
               </p>
-              <a
-                href={session.checkoutUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-xs block break-all text-body-medium text-brand-primary underline dark:text-brand-secondary"
-              >
-                {session.checkoutUrl}
-              </a>
               <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.checkoutLinkHint}
               </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void resumeCheckout(payment)}
+                className="mt-md w-full rounded-md border border-brand-primary px-xl py-sm text-label-large text-brand-primary transition-colors duration-normal ease-standard hover:bg-brand-primary/10 disabled:opacity-50 dark:border-brand-secondary dark:text-brand-secondary"
+                data-testid="pay-open-checkout"
+              >
+                {busy ? dict.common.loading : dict.payment.openCheckout}
+              </button>
+              {session?.checkoutUrl ? (
+                <a
+                  href={session.checkoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-sm block break-all text-body-small text-brand-primary underline dark:text-brand-secondary"
+                >
+                  {session.checkoutUrl}
+                </a>
+              ) : null}
             </div>
           ) : null}
-          {payment.method === 'ussd' ? (
+          {payment.method === 'ussd' && session?.ussdCode ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.ussdInstructionLabel}
@@ -365,7 +555,7 @@ export function PayClient({
               </p>
             </div>
           ) : null}
-          {payment.method === 'bank_transfer' ? (
+          {payment.method === 'bank_transfer' && session?.reference ? (
             <div className="mt-lg rounded-md bg-surface-muted p-lg text-left dark:bg-surface-dark-muted">
               <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
                 {dict.payment.transferInstructionLabel}
@@ -380,50 +570,98 @@ export function PayClient({
               ) : null}
             </div>
           ) : null}
+          {error ? (
+            <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
+              {error}
+            </p>
+          ) : null}
         </section>
         <div className="mt-lg">{backLink}</div>
       </div>
     );
   }
 
-  // --- Checkout: amount + method picker + pay CTA. ---
+  // --- A job the customer pays the provider for in person: nothing to pay here. ---
+  if (job.directPayment) {
+    return (
+      <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
+        {header}
+        <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
+          <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+            {dict.errors.ERR_DIRECT_PAYMENT_ONLY}
+          </p>
+        </section>
+        <div className="mt-lg">{backLink}</div>
+      </div>
+    );
+  }
+
+  // --- Checkout, first attempt or after a failed one: what paying would charge,
+  // line by line from the server, then the method and the pay button. ---
+  const failed = payment?.status === 'failed';
+  const total = quote.data?.total;
+  const canPay =
+    PAYABLE.has(job.status) &&
+    method !== undefined &&
+    total !== undefined &&
+    !quote.isFetching &&
+    !quote.isError;
+  const ctaLabel = failed
+    ? total
+      ? dict.payment.tryAgainTotal.replace('{amount}', formatMoney(total.amountMinor, total.currency))
+      : dict.payment.tryAgain
+    : total
+      ? dict.payment.payCtaTotal.replace('{amount}', formatMoney(total.amountMinor, total.currency))
+      : dict.payment.payCta;
+  const discount = quote.data?.discount;
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
       {header}
+      {failed ? (
+        <section className="mt-xxl rounded-lg border border-error bg-error/10 p-xl dark:border-error-dark dark:bg-error-dark/20">
+          <h2 className="text-title-large text-error dark:text-error-dark">
+            {dict.payment.failureTitle}
+          </h2>
+          <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">
+            {dict.payment.failureBody}
+          </p>
+        </section>
+      ) : null}
       <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-        {amount ? (
-          <div className="mb-lg flex flex-wrap items-center justify-between gap-md">
-            <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.payment.amountDue}
-            </span>
-            <MoneyText
-              amountMinor={amount.amountMinor}
-              currency={amount.currency}
-              className="text-title-large text-ink-primary dark:text-ink-dark-primary"
-            />
-          </div>
-        ) : null}
-        {promo && amount ? (
-          <div className="mb-lg flex flex-wrap items-center justify-between gap-md">
-            <span className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.payment.promoDiscountLabel}
-            </span>
-            <MoneyText
-              amountMinor={-promo.discount.amountMinor}
-              currency={promo.discount.currency}
-              className="text-title-medium text-ink-primary dark:text-ink-dark-primary"
-            />
-          </div>
-        ) : null}
+        <div className="mb-lg">
+          {quote.data ? (
+            <ChargeBreakdown dict={dict} charge={quote.data} />
+          ) : quoteWanted && !quote.isError ? (
+            <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.common.loading}
+            </p>
+          ) : null}
+          {quote.isError ? (
+            <div role="alert" className="mt-sm flex flex-wrap items-center justify-between gap-md">
+              <p className="text-body-small text-error dark:text-error-dark">
+                {errorText(dict, quote.error)}
+              </p>
+              <button
+                type="button"
+                onClick={() => void quote.refetch()}
+                className="text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+              >
+                {dict.common.retry}
+              </button>
+            </div>
+          ) : null}
+        </div>
         <p className="mb-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
           {dict.payment.heldNote}
         </p>
-        {verificationRequired ? null : promo ? (
+        {verificationRequired ? null : promoCode !== null ? (
           <div className="mb-lg flex flex-wrap items-center justify-between gap-md rounded-md border border-outline p-md dark:border-outline-dark">
             <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-              {dict.payment.promoApplied
-                .replace('{code}', promo.code)
-                .replace('{amount}', formatMoney(promo.discount.amountMinor, promo.discount.currency))}
+              {discount
+                ? dict.payment.promoApplied
+                    .replace('{code}', promoCode)
+                    .replace('{amount}', formatMoney(discount.amountMinor, discount.currency))
+                : promoCode}
             </span>
             <button
               type="button"
@@ -477,14 +715,23 @@ export function PayClient({
           </div>
         ) : (
           <>
-            <MethodPicker dict={dict} method={method} onChange={pickMethod} />
+            {methods ? (
+              <MethodPicker
+                dict={dict}
+                methods={methods}
+                networks={networks}
+                method={method}
+                onChange={pickMethod}
+              />
+            ) : null}
             <button
               type="button"
-              disabled={busy || !PAYABLE.has(job.status)}
+              disabled={busy || !canPay}
               onClick={() => void pay()}
+              data-testid="pay-submit"
               className="mt-lg w-full rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
             >
-              {dict.payment.payCta}
+              {ctaLabel}
             </button>
           </>
         )}

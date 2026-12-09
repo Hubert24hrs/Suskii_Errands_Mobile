@@ -83,6 +83,10 @@ abstract final class ErrorCodes {
 
   // Features
   static const String featureUnavailable = 'ERR_FEATURE_UNAVAILABLE';
+
+  /// `meet-subscription`: the server has no store (RevenueCat) configured.
+  static const String subscriptionsUnavailable =
+      'ERR_SUBSCRIPTIONS_UNAVAILABLE';
   static const String unsupportedLanguage = 'ERR_UNSUPPORTED_LANGUAGE';
   static const String promoInvalid = 'ERR_PROMO_INVALID';
 
@@ -122,6 +126,13 @@ abstract final class ErrorCodes {
   static const String meetCardRequired = 'ERR_MEET_CARD_REQUIRED';
   static const String meetRoundNotFound = 'ERR_MEET_ROUND_NOT_FOUND';
   static const String meetRoundClosed = 'ERR_MEET_ROUND_CLOSED';
+
+  /// A tier perk is needed (ADR-0036). [AppError.details] names the perk,
+  /// so the paywall opens on the tier that carries it.
+  static const String meetPerkRequired = 'ERR_MEET_PERK_REQUIRED';
+  static const String meetNothingToRewind = 'ERR_MEET_NOTHING_TO_REWIND';
+  static const String meetBoostUnavailable = 'ERR_MEET_BOOST_UNAVAILABLE';
+  static const String meetReachNotFound = 'ERR_MEET_REACH_NOT_FOUND';
 
   /// Staff only (the console); listed so every M1 code has a constant.
   static const String meetReportNotFound = 'ERR_MEET_REPORT_NOT_FOUND';

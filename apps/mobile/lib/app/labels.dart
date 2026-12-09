@@ -27,6 +27,18 @@ String jobStatusLabel(AppLocalizations l10n, JobStatus status) =>
       JobStatus.refunded => l10n.statusRefunded,
     };
 
+/// The label a customer sees. Once they confirm, the job is done for them:
+/// settling the provider's earnings is between Suskii and the provider, so
+/// the states after confirmation all read as completed (owner, 2026-12-08).
+String customerJobStatusLabel(AppLocalizations l10n, JobStatus status) =>
+    switch (status) {
+      JobStatus.confirmed ||
+      JobStatus.settlementPending ||
+      JobStatus.settled ||
+      JobStatus.closed => l10n.statusCompleted,
+      _ => jobStatusLabel(l10n, status),
+    };
+
 String categoryLabel(AppLocalizations l10n, String labelKey) =>
     switch (labelKey) {
       'catErrandsDelivery' => l10n.catErrandsDelivery,
@@ -271,6 +283,17 @@ String cancelReasonLabel(AppLocalizations l10n, String key) => switch (key) {
   'foundElsewhere' => l10n.cancelReasonFoundElsewhere,
   _ => l10n.cancelReasonOther,
 };
+
+/// A rate in basis points as people read it: 500 is "5%", 250 is "2.5%",
+/// 1250 is "12.5%". For labels only; no amount is ever worked out from it.
+String formatBpsPercent(int bps) {
+  final whole = bps ~/ 100;
+  final fraction = (bps % 100)
+      .toString()
+      .padLeft(2, '0')
+      .replaceFirst(RegExp(r'0+$'), '');
+  return fraction.isEmpty ? '$whole%' : '$whole.$fraction%';
+}
 
 String paymentMethodLabel(AppLocalizations l10n, PaymentMethod method) =>
     switch (method) {

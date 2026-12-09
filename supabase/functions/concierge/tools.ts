@@ -6,6 +6,8 @@
 import type { FunctionDeclaration } from "../_shared/ai/llm.ts";
 import { formatMinor } from "../_shared/ai/money.ts";
 import { redact } from "../_shared/ai/redact.ts";
+import { AMOUNT } from "./filter.ts";
+import { searchHelp } from "./help.ts";
 import type { Category } from "./turn.ts";
 
 export interface Rpc {
@@ -48,6 +50,23 @@ export const FIND_MY_REQUESTS: FunctionDeclaration = {
 
 export const DECLARATIONS_V2: FunctionDeclaration[] = [...DECLARATIONS, FIND_MY_REQUESTS];
 
+/** Version 3: how Suskii works, from the checked facts (help.ts). */
+export const SEARCH_HELP: FunctionDeclaration = {
+  name: "search_help",
+  description:
+    "Checked facts about how Suskii works: errands, providers, payments and withdrawals, accounts, safety and support, Suskii Meet and its plans. Call it before answering any question about the app, with the question in a few plain words. Answer only from what it returns.",
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      query: { type: "STRING" },
+      area: { type: "STRING", enum: ["account", "errands", "provider", "meet", "meet_plans", "safety"] },
+    },
+    required: ["query"],
+  },
+};
+
+export const DECLARATIONS_V3: FunctionDeclaration[] = [...DECLARATIONS_V2, SEARCH_HELP];
+
 export interface ToolContext {
   rpc: Rpc;
   categories: Category[];
@@ -64,6 +83,14 @@ export interface ToolOutcome {
 }
 
 export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
+  if (name === "search_help") {
+    const query = typeof args.query === "string" ? args.query.slice(0, 200) : "";
+    const area = typeof args.area === "string" ? args.area : undefined;
+    const facts = searchHelp(query, area);
+    // An amount in a checked fact (a fee, a limit) may be quoted as the fact states it.
+    const amounts = facts.flatMap((f) => [...f.statement.matchAll(AMOUNT)].map((m) => m[0]));
+    return { response: facts.length ? { facts } : { facts: [], note: "nothing found" }, amounts, ok: true };
+  }
   if (name === "find_my_requests") {
     // Read as the customer (SECURITY INVOKER, their own RLS): never a request they cannot open.
     const rows = await ctx.rpc("concierge_recent_requests", {}) as

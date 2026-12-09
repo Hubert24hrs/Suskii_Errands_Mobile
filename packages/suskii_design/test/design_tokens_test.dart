@@ -151,6 +151,30 @@ void main() {
       );
     });
 
+    test('doodle wallpaper', () {
+      final doodle = color['doodle'] as Map<String, dynamic>;
+      for (final (String theme, Color paper, Color ink)
+          in <(String, Color, Color)>[
+            ('light', SColors.doodleBackgroundLight, SColors.doodleInkLight),
+            ('dark', SColors.doodleBackgroundDark, SColors.doodleInkDark),
+          ]) {
+        final j = doodle[theme] as Map<String, dynamic>;
+        same('doodle.$theme.background', j['background'] as String, paper);
+        same('doodle.$theme.ink', j['ink'] as String, ink);
+      }
+    });
+
+    test('a theme switch never blends the doodle ink', () {
+      // Every ink is a cached full-screen tile: only the two tokens may
+      // ever reach it, whatever frame of the switch is being drawn.
+      for (final t in <double>[0, 0.1, 0.49, 0.5, 0.9, 1]) {
+        final ink = SuskiiColors.lightDoodle
+            .lerp(SuskiiColors.darkDoodle, t)
+            .doodleInk;
+        expect(ink, t < 0.5 ? SColors.doodleInkLight : SColors.doodleInkDark);
+      }
+    });
+
     test('spacing and radius', () {
       final spacing = json['spacing'] as Map<String, dynamic>;
       final radius = json['radius'] as Map<String, dynamic>;

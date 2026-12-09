@@ -2,6 +2,7 @@
 // (customer scope). All balances, refunds and resolutions are
 // server-decided; the client only requests and renders.
 
+import { isUsablePayoutAccount } from '../../lib/payoutAccounts';
 import { AppError, ErrorCodes } from '../errors';
 import type { MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
@@ -67,6 +68,11 @@ export class MockWalletRepository extends MockRepo {
       idempotencyKey,
       `${amount.amountMinor} ${amount.currency}`,
       async () => {
+        // Paid to the default account, which must be verified (server rule).
+        const payoutTo = (this.db.payoutAccounts[this.currentUser.id] ?? []).filter(
+          (a) => a.isDefault && isUsablePayoutAccount(a),
+        );
+        if (payoutTo.length === 0) throw new AppError(ErrorCodes.payoutAccountNotFound);
         const summary = await this.getSummary();
         const pack = this.db.countryPacks[this.currentUser.countryCode];
         const min = pack?.minWithdrawal;

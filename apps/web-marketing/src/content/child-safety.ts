@@ -18,7 +18,8 @@
  * cybertipline). Whether the Internet Watch Foundation runs a reporting portal for Nigeria or
  * Rwanda was not confirmed, so the page does not name one (VERIFY-IN-RESEARCH).
  *
- * The page names the app exactly as Google Play does: "Suskii Errands". It describes the system as
+ * The page names the app exactly as Google Play does: "Suskii : Errands & Meet" since the rename of
+ * 2026-12-08 (ADR-0044), so it is deployed once Play has approved that name. It describes the system as
  * built on 2026-12-01: photos go live after automatic checks only (owner decision of 2026-12-01,
  * superseding OD-41; ADR-0031, which must be merged and applied before this page is deployed), so
  * nothing here says a person looks at a photo first. It promises only what one admin can do: a
@@ -32,18 +33,18 @@
 import type { PolicySection } from './privacy-policy';
 
 export const childSafetyStandards: { updated: string; sections: PolicySection[] } = {
-  updated: '1 December 2026',
+  updated: '8 December 2026',
   sections: [
     {
       heading: 'Our standard',
       blocks: [
         {
           kind: 'p',
-          text: 'Suskii Errands has zero tolerance for child sexual abuse and exploitation (CSAE) and for child sexual abuse material (CSAM). This applies everywhere in the Suskii Errands app and on our websites: errands, chat, calls, Suskii Meet profiles, photos, statuses, messages and meet-ups.',
+          text: 'Suskii : Errands & Meet has zero tolerance for child sexual abuse and exploitation (CSAE) and for child sexual abuse material (CSAM). This applies everywhere in the Suskii : Errands & Meet app and on our websites: errands, chat, calls, Suskii Meet profiles, photos, statuses, messages and meet-ups.',
         },
         {
           kind: 'p',
-          text: 'Suskii Errands is for adults only. Nobody under 18 may use it, and Suskii Meet, the part of the app for meeting new people, is for adults only too.',
+          text: 'Suskii : Errands & Meet is for adults only. Nobody under 18 may use it, and Suskii Meet, the part of the app for meeting new people, is for adults only too.',
         },
       ],
     },
@@ -126,7 +127,7 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
       blocks: [
         {
           kind: 'p',
-          text: 'Our designated child-safety point of contact can be reached at childsafety@suskiierrand.com. This address is for reports from the public, from law enforcement and from Google Play about child sexual abuse and exploitation on Suskii Errands. We aim to reply within 24 hours.',
+          text: 'Our designated child-safety point of contact can be reached at childsafety@suskiierrand.com. This address is for reports from the public, from law enforcement and from Google Play about child sexual abuse and exploitation on Suskii : Errands & Meet. We aim to reply within 24 hours.',
         },
         {
           kind: 'p',

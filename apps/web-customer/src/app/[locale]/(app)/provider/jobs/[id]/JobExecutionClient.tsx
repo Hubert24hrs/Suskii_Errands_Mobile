@@ -11,12 +11,13 @@ import {
   isAppError,
   mediaUploadRepository,
   providerJobRepository,
+  providerRepository,
   requestRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import type { GeoPoint, HandoverPinKind, JobRequest, JobStatus, ProofKind } from '@/mocks/types';
 import { awaitsGoodsReceipt, directAmountDue } from '@/mocks/types';
-import { formatMoney } from '@/lib/money';
+import { formatBpsPercent, formatMoney } from '@/lib/money';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
 import { MoneyText } from '@/components/MoneyText';
@@ -84,6 +85,14 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     enabled: executing,
   });
 
+  // The provider's side of the job's money: the price, the commission and
+  // what they receive. The customer's service charge is never part of it.
+  const earnings = useQuery({
+    queryKey: ['provider', 'earnings', jobId],
+    queryFn: async () => (await providerRepository.getJobEarnings([jobId]))[0] ?? null,
+    enabled: job !== undefined && !job.directPayment,
+  });
+
   const sharing = useLiveLocation(job, t);
 
   async function transition(target: JobStatus, extra: { location?: GeoPoint; reasonCode?: string } = {}) {
@@ -131,6 +140,14 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     categories.data?.find((c) => c.id === job.categoryId)?.proofRequirements ?? {},
   ) as [ProofKind, number][];
   const proofKinds: ProofKind[] = requiredProofs.length > 0 ? requiredProofs.map(([k]) => k) : ['photo'];
+
+  // Shown only once the server has set the commission, which it does when
+  // the customer starts paying. No row, no block.
+  const earned = job.directPayment ? undefined : earnings.data;
+  const take =
+    earned?.commission && earned.net && earned.commissionRateBps !== undefined
+      ? { price: earned.price, commission: earned.commission, net: earned.net, rateBps: earned.commissionRateBps }
+      : undefined;
 
   return (
     <ProviderPage locale={locale} dict={dict}>
@@ -185,22 +202,30 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
               </dd>
             </>
           ) : null}
-          {job.agreedPrice ? (
+          {take ? (
+            <>
+              <dt className={mutedText}>{t.earningsPrice}</dt>
+              <dd data-testid="job-earnings-price">
+                <MoneyText amountMinor={take.price.amountMinor} currency={take.price.currency} />
+              </dd>
+              <dt className={mutedText}>{fill(t.commission, { percent: formatBpsPercent(take.rateBps) })}</dt>
+              <dd data-testid="job-earnings-commission">
+                <MoneyText amountMinor={-take.commission.amountMinor} currency={take.commission.currency} />
+              </dd>
+              <dt className={mutedText}>{t.youReceive}</dt>
+              <dd data-testid="job-earnings-net">
+                <MoneyText
+                  amountMinor={take.net.amountMinor}
+                  currency={take.net.currency}
+                  className="font-semibold text-ink-primary dark:text-ink-dark-primary"
+                />
+              </dd>
+            </>
+          ) : job.agreedPrice ? (
             <>
               <dt className={mutedText}>{t.agreedPrice}</dt>
               <dd>
                 <MoneyText amountMinor={job.agreedPrice.amountMinor} currency={job.agreedPrice.currency} />
-              </dd>
-            </>
-          ) : null}
-          {job.agreedBreakdown && !job.directPayment ? (
-            <>
-              <dt className={mutedText}>{t.payout}</dt>
-              <dd>
-                <MoneyText
-                  amountMinor={job.agreedBreakdown.providerPayout.amountMinor}
-                  currency={job.agreedBreakdown.providerPayout.currency}
-                />
               </dd>
             </>
           ) : null}

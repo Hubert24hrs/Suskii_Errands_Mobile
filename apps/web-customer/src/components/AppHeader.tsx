@@ -10,6 +10,7 @@ import { ModeSwitchButton } from './ModeSwitch';
 import type { AuthState } from '@/mocks/types';
 import { useShowsMoneyLink } from './MoneyLinksFilter';
 import Image from 'next/image';
+import { HolidayHat } from './HolidayHat';
 
 export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const router = useRouter();
@@ -32,7 +33,10 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
           className="flex shrink-0 items-center gap-sm text-title-large text-ink-primary dark:text-ink-dark-primary"
           aria-label={dict.header.appName}
         >
-          <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
+          <span className="relative inline-flex">
+            <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
+            <HolidayHat logoWidth={28} logoHeight={32} />
+          </span>
           {/* On a phone the logo stands alone, so the language links and sign-out fit on one line. */}
           <span className="hidden sm:inline">{dict.header.appName}</span>
         </Link>

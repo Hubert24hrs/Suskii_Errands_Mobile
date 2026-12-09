@@ -41,7 +41,7 @@ class MeetGatePage extends ConsumerWidget {
       body = _CheckIn(guidelines: state.guidelines);
     }
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         leading: IconButton(
@@ -158,7 +158,7 @@ class _CheckInState extends ConsumerState<_CheckIn> {
           label: Text(
             date == null
                 ? l10n.meetGateDob
-                : MaterialLocalizations.of(context).formatMediumDate(date),
+                : MaterialLocalizations.of(context).formatFullDate(date),
           ),
         ),
         const SizedBox(height: SSpacing.xs),

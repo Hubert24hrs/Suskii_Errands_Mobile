@@ -296,7 +296,6 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final m = context.meetColors;
     final access = ref.watch(meetAccessProvider).value;
     final conversations = ref.watch(meetConversationsProvider);
     ref.watch(meetMatchesProvider);
@@ -317,145 +316,157 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
         _peerTypingAt != null && now.difference(_peerTypingAt!).inSeconds < 5;
     final gamesOn = access?.has(MeetFeature.games) ?? false;
     final activity = MeetLabels.activity(l10n, c?.profile.active);
+    final chatTheme = ref.watch(meetMemberPrefsProvider).value?.effectiveTheme;
+    final themed = meetChatThemeBackground(chatTheme);
+    // The chat-theme colours are all dark: over one, the page is drawn in
+    // the dark scheme even when the app is light, or its text vanishes.
+    final pageTheme = themed != null && theme.brightness == Brightness.light
+        ? SAppTheme.dark(doodle: true)
+        : theme;
 
-    return Scaffold(
-      backgroundColor: m.background,
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: c == null
-            ? null
-            : InkWell(
-                onTap: () => context.push(
-                  AppRoutes.meetProfilePath(c.profile.profileId),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    SizedBox.square(
-                      dimension: 36,
-                      child: SNetworkPhoto(
-                        path: c.profile.photo?.thumbPath,
-                        borderRadius: SRadius.borderPill,
-                      ),
-                    ),
-                    const SizedBox(width: SSpacing.sm),
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  c.profile.firstName,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (c.profile.verified) ...<Widget>[
-                                const SizedBox(width: SSpacing.xs),
-                                SVerifiedTick(
-                                  size: 16,
-                                  semanticLabel: l10n.meetVerified,
-                                ),
-                              ],
-                            ],
-                          ),
-                          if (peerTyping || activity != null)
-                            Text(
-                              peerTyping ? l10n.meetTyping : activity!,
-                              style: theme.textTheme.bodySmall,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-        actions: <Widget>[
-          if (c != null)
-            MeetPersonMenu(
-              profileId: c.profile.profileId,
-              name: c.profile.firstName,
-              onBlocked: () => context.leave(AppRoutes.meetChats),
-              onExtra: (v) => unawaited(_onMenu(v, c)),
-              extra: <PopupMenuEntry<String>>[
-                PopupMenuItem<String>(
-                  value: 'profile',
-                  child: Text(l10n.meetViewProfile),
-                ),
-                if (gamesOn && !closed)
-                  PopupMenuItem<String>(
-                    value: 'game',
-                    child: Text(l10n.meetPlayIcebreaker),
+    return Theme(
+      data: pageTheme,
+      child: Scaffold(
+        // A chat theme the member chose wins; otherwise the page shows the
+        // wallpaper behind it.
+        backgroundColor: themed ?? context.meetPageColor,
+        appBar: AppBar(
+          titleSpacing: 0,
+          title: c == null
+              ? null
+              : InkWell(
+                  onTap: () => context.push(
+                    AppRoutes.meetProfilePath(c.profile.profileId),
                   ),
-                PopupMenuItem<String>(
-                  key: const ValueKey<String>('meet.menu.unmatch'),
-                  value: 'unmatch',
-                  child: Text(l10n.meetUnmatch),
-                ),
-                PopupMenuItem<String>(
-                  value: 'tips',
-                  child: Text(l10n.meetSafetyTips),
-                ),
-              ],
-            ),
-        ],
-      ),
-      body: Column(
-        children: <Widget>[
-          Expanded(
-            child: MeetAsync<MeetMessagePage>(
-              value: page,
-              onRetry: () => ref.invalidate(meetMessagesProvider(_id)),
-              data: (p) => _Messages(
-                page: p,
-                showTip: !_tipDismissed,
-                onDismissTip: () => setState(() => _tipDismissed = true),
-                onLongPress: _react,
-                onOpenRound: (id) => context.push(AppRoutes.meetGamePath(id)),
-              ),
-            ),
-          ),
-          if (_blockedReason != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: SSpacing.md),
-              child: SSafetyBanner(
-                key: const ValueKey<String>('meet.chat.blocked'),
-                message: MeetLabels.blockedReason(l10n, _blockedReason),
-              ),
-            ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.sm),
-              child: SQuickReplyBar(
-                key: const ValueKey<String>('meet.chat.composer'),
-                controller: _draft,
-                hintText: l10n.meetMessageHint,
-                sendLabel: l10n.meetSend,
-                enabled: !closed && restrictedUntil == null,
-                disabledText: closed
-                    ? l10n.meetConversationClosed
-                    : restrictedUntil == null
-                    ? null
-                    : l10n.meetComposerRestricted(
-                        MaterialLocalizations.of(context).formatTimeOfDay(
-                          TimeOfDay.fromDateTime(restrictedUntil.toLocal()),
+                  child: Row(
+                    children: <Widget>[
+                      SizedBox.square(
+                        dimension: 36,
+                        child: SNetworkPhoto(
+                          path: c.profile.photo?.thumbPath,
+                          borderRadius: SRadius.borderPill,
                         ),
                       ),
-                leading: gamesOn && !closed
-                    ? IconButton(
-                        key: const ValueKey<String>('meet.chat.games'),
-                        tooltip: l10n.meetPlayIcebreaker,
-                        icon: const Icon(Icons.casino_outlined),
-                        onPressed: _openGames,
-                      )
-                    : null,
-                onSend: _send,
+                      const SizedBox(width: SSpacing.sm),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Flexible(
+                                  child: Text(
+                                    c.profile.firstName,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (c.profile.verified) ...<Widget>[
+                                  const SizedBox(width: SSpacing.xs),
+                                  SVerifiedTick(
+                                    size: 16,
+                                    semanticLabel: l10n.meetVerified,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (peerTyping || activity != null)
+                              Text(
+                                peerTyping ? l10n.meetTyping : activity!,
+                                style: pageTheme.textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          actions: <Widget>[
+            if (c != null)
+              MeetPersonMenu(
+                profileId: c.profile.profileId,
+                name: c.profile.firstName,
+                onBlocked: () => context.leave(AppRoutes.meetChats),
+                onExtra: (v) => unawaited(_onMenu(v, c)),
+                extra: <PopupMenuEntry<String>>[
+                  PopupMenuItem<String>(
+                    value: 'profile',
+                    child: Text(l10n.meetViewProfile),
+                  ),
+                  if (gamesOn && !closed)
+                    PopupMenuItem<String>(
+                      value: 'game',
+                      child: Text(l10n.meetPlayIcebreaker),
+                    ),
+                  PopupMenuItem<String>(
+                    key: const ValueKey<String>('meet.menu.unmatch'),
+                    value: 'unmatch',
+                    child: Text(l10n.meetUnmatch),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'tips',
+                    child: Text(l10n.meetSafetyTips),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        body: Column(
+          children: <Widget>[
+            Expanded(
+              child: MeetAsync<MeetMessagePage>(
+                value: page,
+                onRetry: () => ref.invalidate(meetMessagesProvider(_id)),
+                data: (p) => _Messages(
+                  page: p,
+                  showTip: !_tipDismissed,
+                  onDismissTip: () => setState(() => _tipDismissed = true),
+                  onLongPress: _react,
+                  onOpenRound: (id) => context.push(AppRoutes.meetGamePath(id)),
+                ),
               ),
             ),
-          ),
-        ],
+            if (_blockedReason != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: SSpacing.md),
+                child: SSafetyBanner(
+                  key: const ValueKey<String>('meet.chat.blocked'),
+                  message: MeetLabels.blockedReason(l10n, _blockedReason),
+                ),
+              ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(SSpacing.sm),
+                child: SQuickReplyBar(
+                  key: const ValueKey<String>('meet.chat.composer'),
+                  controller: _draft,
+                  hintText: l10n.meetMessageHint,
+                  sendLabel: l10n.meetSend,
+                  enabled: !closed && restrictedUntil == null,
+                  disabledText: closed
+                      ? l10n.meetConversationClosed
+                      : restrictedUntil == null
+                      ? null
+                      : l10n.meetComposerRestricted(
+                          MaterialLocalizations.of(context).formatTimeOfDay(
+                            TimeOfDay.fromDateTime(restrictedUntil.toLocal()),
+                          ),
+                        ),
+                  leading: gamesOn && !closed
+                      ? IconButton(
+                          key: const ValueKey<String>('meet.chat.games'),
+                          tooltip: l10n.meetPlayIcebreaker,
+                          icon: const Icon(Icons.casino_outlined),
+                          onPressed: _openGames,
+                        )
+                      : null,
+                  onSend: _send,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -550,3 +561,14 @@ class _Messages extends StatelessWidget {
     );
   }
 }
+
+/// The chat background for a VIP chat theme (`effective_theme`, which the
+/// server lapses to `classic` when the perk ends). Null for classic.
+Color? meetChatThemeBackground(String? theme) => switch (theme) {
+  'sunset' => const Color(0xFF2A1420),
+  'ocean' => const Color(0xFF0B2233),
+  'forest' => const Color(0xFF10261A),
+  'midnight' => const Color(0xFF080B1A),
+  'rose' => const Color(0xFF2B1220),
+  _ => null,
+};

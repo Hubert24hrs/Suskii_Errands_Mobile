@@ -62,7 +62,7 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
               .firstOrNull
               ?.profile;
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(
         title: Text(
           value.value == null

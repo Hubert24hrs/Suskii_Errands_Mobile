@@ -9,6 +9,11 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(49);
+-- Written for OD-04's surcharge, which applies while the provider bears the gateway's fees, and
+-- before the customer service charge (ADR-0040). 100_service_charge_test covers both under the
+-- platform's terms, where the surcharge is zero.
+UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
+UPDATE public.remote_config SET value = '0' WHERE key = 'service_charge_bps' AND country_code IS NULL;
 
 INSERT INTO auth.users (id, phone) VALUES
   ('f1111111-1111-4111-8111-555555555555', '2348000006001'),   -- customer

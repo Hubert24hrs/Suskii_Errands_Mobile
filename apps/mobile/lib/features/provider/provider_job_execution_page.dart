@@ -61,8 +61,10 @@ class _ProviderJobExecutionPageState
     JobStatus.inProgress,
   };
 
+  // The server takes a rating in all four (`submit_rating`).
   static const Set<JobStatus> _rateableStates = <JobStatus>{
     JobStatus.confirmed,
+    JobStatus.settlementPending,
     JobStatus.settled,
     JobStatus.closed,
   };
@@ -402,6 +404,16 @@ class _ProviderJobExecutionPageState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final job = ref.watch(requestDetailProvider(widget.jobId));
+    // The commission is written when the customer starts paying, so the
+    // earnings are asked for again whenever the status moves on.
+    ref.listen<JobStatus?>(
+      requestDetailProvider(widget.jobId).select((j) => j.value?.status),
+      (JobStatus? previous, JobStatus? next) {
+        if (previous != null && previous != next) {
+          ref.invalidate(jobEarningsProvider(widget.jobId));
+        }
+      },
+    );
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myJobsTitle)),
       body: SafeArea(
@@ -522,16 +534,28 @@ class _ProviderJobExecutionPageState
             ),
           ),
         ],
-        if (!request.directPayment && request.agreedBreakdown != null)
-          _row(
-            l10n.detailAgreedPriceLabel,
-            l10n.toolsInstantPayoutQuote(
-              request.agreedBreakdown!.platformCommission.format(
-                locale: locale,
+        // The provider's half of the money (ADR-0040): price, commission and
+        // what they receive, from the one function that answers only them.
+        // The customer's service charge is never part of it.
+        if (!request.directPayment)
+          ...switch (ref.watch(jobEarningsProvider(request.id)).value) {
+            final PriceBreakdown earnings => <Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(l10n.jobEarningsTitle, style: theme.textTheme.titleSmall),
+              _row(
+                l10n.jobEarningsPrice,
+                earnings.gross.format(locale: locale),
               ),
-              request.agreedBreakdown!.providerPayout.format(locale: locale),
-            ),
-          ),
+              _row(
+                l10n.jobEarningsCommission(
+                  formatBpsPercent(earnings.commissionRateBps),
+                ),
+                '-${earnings.platformCommission.format(locale: locale)}',
+              ),
+              _row(l10n.jobEarningsNet, earnings.net.format(locale: locale)),
+            ],
+            _ => const <Widget>[],
+          },
         const SizedBox(height: SSpacing.lg),
         // Only from ASSIGNED (transition 12): a job still PAID_HELD is
         // waiting on assignment, and the server would refuse the tap.

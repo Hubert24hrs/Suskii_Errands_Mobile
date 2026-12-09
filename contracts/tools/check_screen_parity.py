@@ -33,6 +33,9 @@ ALIASES = {
     ("providerJob", "verifyHandoverPin"): ("jobProgress", "verifyHandoverPin"),
     ("providerJob", "publishProviderLocation"): ("tracking", "publishProviderLocation"),
     ("provider", "reportPosition"): ("tracking", "reportPosition"),
+    # The provider's side of a job's money (ADR-0040): the website's provider pages batch it with
+    # the provider's other reads; the app reads it on the job screen.
+    ("provider", "getJobEarnings"): ("jobProgress", "getJobEarnings"),
 }
 
 # One side only, on purpose: the same feature reached the way each platform reaches it.
@@ -49,16 +52,6 @@ PLATFORM = {
     ("user", "watchProfile"): "the app streams the profile; the website reads it (getProfile)",
 }
 
-# PENDING, not a platform difference: the app gained these with ADR-0034 (#156) and the website's
-# payout accounts and checkout follow in the next pull request, which deletes this block.
-_PENDING_WEB_PAYMENTS = "PENDING: the website side follows #156 in the next pull request (ADR-0034)"
-PLATFORM.update({
-    ("payment", "getCheckoutUrl"): _PENDING_WEB_PAYMENTS,
-    ("payment", "verifyPayment"): _PENDING_WEB_PAYMENTS,
-    **{("payoutAccount", m): _PENDING_WEB_PAYMENTS for m in (
-        "getMyAccounts", "getInstitutions", "addAccount", "archiveAccount", "setDefaultAccount")},
-})
-
 # Suskii Meet v5 (design §7.2, OD-39): profile building and in-Meet safety actions happen where the
 # content is, in the Android app. The website keeps the account controls (state, own profile
 # summary, visibility, pause, privacy, delete, blocked list and unblock).
@@ -72,6 +65,9 @@ PLATFORM.update({
         "reorderPhotos", "savePrompt", "removePrompt", "getProfile", "giveLocationConsent")},
     **{("meetSafety", m): _MEET_IN_APP for m in (
         "report", "block", "verificationPose", "submitVerification")},
+    # Suskii Meet VIP is bought in the app through Play Billing or Apple IAP (RevenueCat).
+    **{("meetSubscription", m): _MEET_IN_APP for m in (
+        "getMySubscription", "syncFromStore", "customerRef", "getMyEntitlements")},
 })
 
 # Whole repositories that are app-only by an owner decision, not by a screen nobody built yet:
@@ -87,6 +83,8 @@ PLATFORM_REPOSITORIES: dict[str, str] = {
     "meetChat": _MEET_APP_ONLY,
     "meetStatus": _MEET_APP_ONLY,
     "meetGame": _MEET_APP_ONLY,
+    # Explore, boosts, activity, direct requests and the member's basics (ADR-0036, ADR-0038).
+    "meetExplore": _MEET_APP_ONLY,
 }
 
 

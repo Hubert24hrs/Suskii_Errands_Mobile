@@ -1,11 +1,13 @@
 import '../entities/meet/discovery.dart';
 import '../entities/meet/icebreaker.dart';
 import '../entities/meet/meet_chat.dart';
+import '../entities/meet/meet_explore.dart';
 import '../entities/meet/meet_match.dart';
 import '../entities/meet/meet_profile.dart';
 import '../entities/meet/meet_safety.dart';
 import '../entities/meet/meet_state.dart';
 import '../entities/meet/meet_status.dart';
+import '../entities/meet/meet_subscription.dart';
 
 /// ---------------------------------------------------------------------------
 /// Suskii Meet v5, milestone M1 (design §4.2, §6.5). One interface per area;
@@ -275,4 +277,99 @@ abstract interface class MeetSafetyRepository {
     required String selfiePath,
     required String idempotencyKey,
   });
+}
+
+/// Suskii Meet VIP (design §5.6), as the server sees it. The store purchase
+/// itself goes through `SubscriptionStore`; this is the server's side.
+abstract interface class MeetSubscriptionRepository {
+  /// `my_meet_subscription()`: the caller's VIP standing.
+  Future<MeetSubscription> getMySubscription();
+
+  /// `meet-subscription` `sync`: asks the server to read the store's view
+  /// now rather than wait for the webhook, then answers its new standing.
+  /// Raises ERR_RATE_LIMITED within 10 s of the last call and
+  /// ERR_SUBSCRIPTIONS_UNAVAILABLE when the server has no store set up.
+  Future<MeetSubscription> syncFromStore();
+
+  /// `meet_billing_customer_ref()`: the store customer id for the caller.
+  Future<String> customerRef();
+
+  /// `my_meet_entitlements()`: the tiers held, the perks they unlock and
+  /// each subscription's period. The paywall and every perk hint read this.
+  Future<MeetEntitlements> getMyEntitlements();
+}
+
+/// Explore, boosts, activity, member preferences, direct requests, basics
+/// and moods (ADR-0036, ADR-0038). Perk-gated calls raise
+/// ERR_MEET_PERK_REQUIRED with the perk's name in the error details.
+abstract interface class MeetExploreRepository {
+  /// `meet_explore`: the spotlight, a page of the tab and the areas.
+  Future<ExplorePage> explore({
+    ExploreTab tab = ExploreTab.nearby,
+    int offset = 0,
+    int limit = 24,
+  });
+
+  /// `meet_featured`: whoever is boosted in the caller's pool.
+  Future<List<ExploreCard>> featured({int limit = 20});
+
+  Future<MeetActivityCounts> activityCounts();
+
+  /// Gold (`see_likes`): likers the caller has not answered.
+  Future<List<ExploreCard>> likesReceived({int limit = 30});
+
+  /// Premium (`profile_visitors`): who opened the caller's profile.
+  Future<List<ExploreCard>> profileVisitors({int limit = 30});
+
+  /// `meet_get_profile`, with presence, distance, basics and star signs.
+  /// Records a visit unless the caller browses privately.
+  Future<MeetMemberDetails> memberDetails(String profileId);
+
+  /// A setting: takes no key. Sends only what differs from [before], the
+  /// basics as loaded (`MeetBasics.toJsonChangedFrom`). Ethnicity needs
+  /// [sensitiveConsent] the first time (ERR_CONSENT_REQUIRED). [languages]
+  /// null leaves them alone.
+  Future<MeetBasics> setBasics(
+    MeetBasics basics, {
+    MeetBasics? before,
+    List<String>? languages,
+    bool sensitiveConsent = false,
+  });
+
+  /// Today's mood for 24 hours; null clears it.
+  Future<MeetMoodResult> setMood(String? mood);
+
+  Future<MeetBoostStatus> boostStatus();
+
+  /// The free weekly boost (Gold). ERR_MEET_BOOST_UNAVAILABLE when one is
+  /// running or this week's is used.
+  Future<MeetBoostResult> boost({required String idempotencyKey});
+
+  /// Gold: undo the most recent pass. ERR_MEET_NOTHING_TO_REWIND.
+  Future<MeetRewindResult> rewind({required String idempotencyKey});
+
+  Future<MeetMemberPrefs> memberPrefs();
+
+  /// A setting: takes no key.
+  Future<MeetMemberPrefs> setMemberPrefs(MeetMemberPrefsPatch patch);
+
+  /// Premium (`direct_requests`). A refused note is a status, not an error.
+  Future<MeetReachSendResult> sendReachRequest({
+    required String profileId,
+    required String message,
+    required String idempotencyKey,
+  });
+
+  /// `inbox` (pending, to the caller) or `sent`.
+  Future<List<MeetReachRequest>> reachRequests({bool inbox = true});
+
+  /// Returns the conversation an accepted request opened, or null.
+  Future<String?> respondReachRequest({
+    required String requestId,
+    required bool accept,
+    required String idempotencyKey,
+  });
+
+  /// Gold (`full_map`): people per city, at the city's centre.
+  Future<List<MeetAreaCount>> areaMap();
 }

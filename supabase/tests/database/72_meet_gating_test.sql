@@ -107,7 +107,13 @@ BEGIN
                             -- M1-PR9 (20261126120800), tested in 81.
                             'meet_verification_pose', 'meet_submit_verification',
                             'admin_meet_verification_queue', 'admin_meet_decide_verification',
-                            'admin_meet_verification_access')
+                            'admin_meet_verification_access',
+                            -- Tier perks (20261206160000), tested in 101.
+                            'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request',
+                            -- Explore (20261206170000), tested in 102.
+                            'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts',
+                            -- ADR-0035 (20261206120000), tested in 99_meet_vip_revenuecat.
+                            'meet_billing_customer_ref')
     ORDER BY 1
   LOOP
     BEGIN
@@ -157,16 +163,17 @@ SELECT is((SELECT count(*)::int FROM public.feature_flags
            WHERE key LIKE 'meet.%' AND NOT client_visible), 0,
   'all seven are client-visible (design 3.3)');
 SELECT is((SELECT count(*)::int FROM public.remote_config
-           WHERE key LIKE 'meet.%' AND country_code IS NULL), 36,
-  'the 32 M1 remote-config keys exist, the two M1-PR4 added and the two of ADR-0031');
+           WHERE key LIKE 'meet.%' AND country_code IS NULL), 48,
+  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch, the tier catalogue, the six perk settings, the renewal grace and Explore''s three');
 SELECT set_eq(
   $$SELECT key FROM public.remote_config WHERE key LIKE 'meet.%' AND NOT client_visible$$,
   ARRAY['meet.require_device_integrity', 'meet.limits.new_conversations_per_day',
         'meet.limits.messages_per_minute', 'meet.limits.reports_per_day',
         'meet.area.min_update_hours', 'meet.contact_filter', 'meet.retention',
         'meet.notify.max_social_per_hour', 'meet.moderation.sla_hours',
-        'meet.moderation.restrict_hours', 'meet.risk', 'meet.reports.auto_hold'],
-  'exactly the nine the design marks "server", M1-PR4''s two and ADR-0031''s hold rule stay out of the apps');
+        'meet.moderation.restrict_hours', 'meet.risk', 'meet.reports.auto_hold',
+        'meet.vip.accept_sandbox', 'meet.vip.renewal_grace_minutes'],
+  'exactly the nine the design marks "server", M1-PR4''s two, ADR-0031''s hold rule, ADR-0035''s sandbox switch and the renewal grace stay out of the apps');
 SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
                   AND NOT b -> 'remote_config' ? 'meet.contact_filter'
                   AND (b -> 'feature_flags' ->> 'meet.v5')::boolean IS FALSE
@@ -175,7 +182,8 @@ SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
 SELECT is(
   (SELECT array_agg(milestone || ':' || n ORDER BY milestone)
    FROM (SELECT milestone, count(*) n FROM private.meet_readiness GROUP BY 1) x),
-  ARRAY['m1:15', 'm2:4', 'm2_testers:4'], 'the checklist has 15 m1, 4 m2_testers and 4 m2 items');
+  ARRAY['m1:15', 'm2:4', 'm2_testers:4', 'vip_testers:2'],
+  'the checklist has 15 m1, 4 m2_testers and 4 m2 items, and ADR-0035''s two VIP items');
 SELECT set_eq(
   $$SELECT item FROM private.meet_readiness WHERE milestone = 'm1' AND 'm2' = ANY (gates)$$,
   ARRAY['supabase_plan_upgraded', 'backups_running'],
@@ -185,8 +193,8 @@ SELECT is(
   ARRAY['owner_od39_od40_od41'], 'only the owner''s three decided ODs start done');
 SELECT set_eq($$SELECT item FROM private.meet_readiness WHERE auto$$,
   ARRAY['meet_moderators_staffed', 'rtdn_test_received', 'meet_auto_holds_configured',
-        'meet_child_safety_responder'],
-  'four items are set automatically (ADR-0031 added two)');
+        'meet_child_safety_responder', 'revenuecat_webhook_received'],
+  'five items are set automatically (ADR-0031 added two, ADR-0035 one)');
 
 -- ---------------------------------------------------------------------------
 -- The surface: 64 functions, authenticated only; the private half unreachable.
@@ -215,7 +223,10 @@ SELECT set_eq(
     'admin_meet_verification_queue', 'admin_meet_decide_verification',
     'admin_meet_verification_access',
     'admin_meet_readiness', 'admin_meet_set_readiness', 'admin_meet_testers',
-    'admin_meet_set_tester'],
+    'admin_meet_set_tester',
+    'meet_billing_customer_ref',
+    'meet_member_prefs', 'meet_set_member_prefs', 'meet_rewind', 'meet_likes_received', 'meet_boost_status', 'meet_boost', 'meet_profile_visitors', 'meet_discover_tab', 'meet_area_map', 'meet_send_reach_request', 'meet_reach_requests', 'meet_respond_reach_request',
+    'meet_set_basics', 'meet_set_mood', 'meet_explore', 'meet_featured', 'meet_activity_counts'],
   'every M1 client and admin RPC in design 4.2 and 4.3 exists, and no other');
 SELECT is(
   (SELECT coalesce(array_agg(p.proname::text ORDER BY p.proname), '{}')
@@ -562,7 +573,7 @@ SELECT lives_ok(
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('b7244444-4444-4444-8444-727272727272');
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.admin_meet_readiness()), 23,
+SELECT is((SELECT count(*)::int FROM public.admin_meet_readiness()), 25,
   'a super admin reads the whole checklist');
 SELECT is(
   (SELECT array_agg(DISTINCT milestone) FROM (

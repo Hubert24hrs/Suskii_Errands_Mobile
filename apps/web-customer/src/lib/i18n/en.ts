@@ -1,4 +1,5 @@
 import meetEn from './meet.en';
+import payoutEn from './payout.en';
 import providerEn from './provider.en';
 
 const en = {
@@ -27,11 +28,11 @@ const en = {
     unavailable: 'Suskii AI is taking a short break. The form still works.',
   },
   meta: {
-    title: 'Suskii: your errands, handled',
+    title: 'Suskii : Errands & Meet',
     description: 'Request errands, track deliveries and manage your wallet on Suskii.',
   },
   header: {
-    appName: 'Suskii',
+    appName: 'Suskii : Errands & Meet',
     signIn: 'Sign in',
   },
   dashboard: {
@@ -127,6 +128,7 @@ const en = {
     ERR_ILLEGAL_TRANSITION: 'This step is not available for the job right now.',
     ERR_INVALID_ARGUMENT: 'Check the details you entered and try again.',
     ERR_REQUEST_NOT_FOUND: 'We could not find that request.',
+    ERR_JOB_NOT_FOUND: 'We could not find the job for this request.',
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
     ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',
@@ -167,6 +169,10 @@ const en = {
     ERR_INSUFFICIENT_BALANCE: 'Insufficient balance.',
     ERR_WITHDRAWAL_BELOW_MINIMUM: 'Amount is below the minimum withdrawal.',
     ERR_PAYOUT_ACCOUNT_NOT_FOUND: 'Add a payout account before withdrawing.',
+    ERR_PAYMENT_FAILED: 'Payment failed. No money left your account.',
+    ERR_PAYMENT_TTL_EXPIRED: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
+    ERR_PAYMENT_NOT_FOUND: 'We could not find that payment.',
+    ERR_RATE_LIMITED: 'Too many attempts. Wait a moment and try again.',
     ERR_CONSENT_REQUIRED: 'Please give consent before continuing.',
     ERR_KYC_STEP_INVALID: 'This step cannot be submitted right now.',
     ERR_INVALID_CREDENTIALS: 'That email or password is not right. Try again or use Forgot password.',
@@ -268,6 +274,7 @@ const en = {
       settlement_pending: 'Settlement pending',
       settled: 'Settled',
       closed: 'Closed',
+      completed: 'Completed',
       cancelled: 'Cancelled',
       expired: 'Expired',
       disputed: 'Disputed',
@@ -404,8 +411,6 @@ const en = {
     ratingCountLabel: '{count} ratings',
     ratingCountLabelOne: '{count} rating',
     expiresInLabel: 'Expires in',
-    payoutEstimateLabel: 'Provider payout estimate',
-    payoutEstimateNote: 'For display only. Suskii works out the final amount.',
     anotherProviderSelected: 'Another provider was just selected for this request.',
     withdrawn: 'Withdrawn',
     expired: 'Expired',
@@ -485,7 +490,12 @@ const en = {
   },
   payment: {
     title: 'Payment',
-    amountDue: 'Amount due',
+    servicePriceLabel: 'Service price',
+    goodsMoneyLabel: 'Goods money',
+    goodsMoneyFeeLabel: 'Goods money fee',
+    serviceChargeLabel: 'Platform service charge',
+    serviceChargeRateLabel: 'Platform service charge ({percent})',
+    totalLabel: 'Total',
     methodTitle: 'Pay with',
     methods: {
       card: 'Card',
@@ -502,6 +512,11 @@ const en = {
     checkoutLinkHint:
       'Finish paying on the secure checkout page. If it did not open, copy this link into your browser.',
     ttlLabel: 'Complete within',
+    waitingHint: 'Finish the payment on the secure checkout page. We confirm it automatically.',
+    openCheckout: 'Open secure checkout',
+    checkoutOpenFailed: "We couldn't open the checkout page. Try again.",
+    underReviewTitle: 'Payment received, being reviewed',
+    underReviewBody: "We got your payment and our team is checking it. You don't need to pay again.",
     promoLabel: 'Promo code',
     promoPlaceholder: 'Enter promo code',
     promoApply: 'Apply',
@@ -509,12 +524,14 @@ const en = {
     promoRemove: 'Remove',
     promoDiscountLabel: 'Promo discount',
     payCta: 'Pay now',
+    payCtaTotal: 'Pay now ({amount})',
     waiting: 'Waiting for payment confirmation…',
     successTitle: 'Payment received',
     successBody: 'Your money is held by Suskii until the job is done.',
     failureTitle: 'Payment failed',
     failureBody: 'Your payment was declined. No money left your account, so you can try another method.',
     tryAgain: 'Try again',
+    tryAgainTotal: 'Try again ({amount})',
     heldNote: 'Held by Suskii until you confirm completion.',
     ttlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
     failureReasons: {
@@ -872,6 +889,7 @@ const en = {
   },
   provider: providerEn,
   meetV5: meetEn,
+  payout: payoutEn,
 };
 
 export default en;

@@ -4,6 +4,8 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(22);
+-- Written before the customer service charge (ADR-0040), which 100_service_charge_test covers.
+UPDATE public.remote_config SET value = '0' WHERE key = 'service_charge_bps' AND country_code IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- T.1 — every partitioned table has partitions ahead of it, and something watches.

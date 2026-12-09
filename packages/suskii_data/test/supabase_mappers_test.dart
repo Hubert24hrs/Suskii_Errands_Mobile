@@ -93,6 +93,63 @@ void main() {
       expect(pack.emergencyNumbers, isEmpty);
       expect(pack.offerTtlSeconds, 600);
       expect(pack.maxNegotiationRounds, 5);
+      // A pack that names no methods offers card alone, never mobile money.
+      expect(pack.offeredPaymentMethods, <PaymentMethod>[PaymentMethod.card]);
+    });
+
+    test('payment methods come from the pack, in its order (2026-12-08)', () {
+      final nigeria = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'NG',
+        'status': 'live',
+        'currency': <String, dynamic>{'code': 'NGN', 'exponent': 2},
+        'client': <String, dynamic>{
+          'payment_methods': <dynamic>['card', 'bank_transfer', 'ussd'],
+        },
+      });
+      expect(nigeria.offeredPaymentMethods, <PaymentMethod>[
+        PaymentMethod.card,
+        PaymentMethod.bankTransfer,
+        PaymentMethod.ussd,
+      ]);
+      expect(
+        nigeria.offeredPaymentMethods,
+        isNot(contains(PaymentMethod.mobileMoney)),
+      );
+
+      final rwanda = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'RW',
+        'status': 'beta',
+        'currency': <String, dynamic>{'code': 'RWF', 'exponent': 0},
+        'client': <String, dynamic>{
+          // A method this app does not know is dropped, never shown as card.
+          'payment_methods': <dynamic>['mobile_money', 'card', 'paypal'],
+          'mobile_money_networks': <dynamic>['MTN MoMo', 'Airtel Money'],
+        },
+      });
+      expect(rwanda.offeredPaymentMethods, <PaymentMethod>[
+        PaymentMethod.mobileMoney,
+        PaymentMethod.card,
+      ]);
+      expect(rwanda.mobileMoneyNetworks, <String>['MTN MoMo', 'Airtel Money']);
+    });
+  });
+
+  group('paymentQuoteFromRow', () {
+    test('every line the customer is shown, in minor units (ADR-0040)', () {
+      final quote = paymentQuoteFromRow(<String, dynamic>{
+        'price_minor': 10000000,
+        'discount_minor': 0,
+        'service_charge_bps': 500,
+        'service_charge_minor': '500000',
+        'float_minor': 0,
+        'float_surcharge_minor': 0,
+        'total_minor': 10500000,
+        'currency': 'NGN',
+      });
+      expect(quote.price, const Money(10000000, 'NGN'));
+      expect(quote.serviceChargeBps, 500);
+      expect(quote.serviceCharge, const Money(500000, 'NGN'));
+      expect(quote.total, const Money(10500000, 'NGN'));
     });
   });
 
@@ -458,6 +515,32 @@ void paymentProgressMapperTests() {
       expect(payment.status, PaymentStatus.held);
       expect(payment.paidAt, DateTime.utc(2026, 9, 23, 10, 5));
       expect(payment.failureReasonKey, isNull);
+      // A row read without the snapshot columns has no lines to show.
+      expect(payment.charge, isNull);
+    });
+
+    test('the snapshot gives back the lines the customer was charged', () {
+      final payment = paymentFromRow(<String, dynamic>{
+        'id': 'pay-uuid-3',
+        'request_id': 'req-uuid-3',
+        'amount_minor': 475000,
+        'currency': 'NGN',
+        'method': 'ussd',
+        'status': 'pending',
+        'created_at': '2026-12-08T10:00:00.000Z',
+        'job_amount_minor': 450000,
+        'discount_minor': 50000,
+        'float_minor': 0,
+        'float_surcharge_minor': 0,
+        'service_charge_bps': 500,
+        'service_charge_minor': 25000,
+      });
+      final charge = payment.charge!;
+      expect(payment.method, PaymentMethod.ussd);
+      expect(charge.price, const Money(500000, 'NGN'));
+      expect(charge.discount, const Money(50000, 'NGN'));
+      expect(charge.serviceCharge, const Money(25000, 'NGN'));
+      expect(charge.total, const Money(475000, 'NGN'));
     });
 
     test('failed payments carry the localizable reason key', () {

@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
+import 'package:suskii_design/suskii_design.dart' show SHolidaySeason;
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'livekit_call_adapter.dart';
@@ -27,6 +31,23 @@ final loggerProvider = Provider<AppLogger>((ref) => const ConsoleAppLogger());
 /// default is for tests; `main()` overrides it.
 final appVersionProvider = Provider<String>((ref) => '0.0.0 (0)');
 
+/// Whether the logo wears its Christmas hat: in season, by the device's
+/// calendar. Tests pin it off, so no screenshot depends on the day it ran.
+final holidayHatProvider = Provider<bool>(
+  (ref) => SHolidaySeason.contains(clock.now()),
+);
+
+/// Motion that is only decoration, such as the stickers pouring into the
+/// Suskii Meet banner. Tests pin it off, so a screenshot never depends on
+/// where a particle simulation happened to be.
+final decorativeMotionProvider = Provider<bool>((ref) => true);
+
+/// The application id (`com.suskiierrands.app`, `.dev` on the dev flavor),
+/// for store links. The default is for tests; `main()` overrides it.
+final appPackageNameProvider = Provider<String>(
+  (ref) => 'com.suskiierrands.app',
+);
+
 /// The Supabase gateway, or null when the flavor has no project credentials
 /// (the default until a project is provisioned) — the app then runs on mocks.
 /// `Supabase.instance` is initialized in `main.dart` under the same condition,
@@ -43,11 +64,13 @@ final mockBehaviorProvider = Provider<MockBehavior>((ref) => MockBehavior());
 
 /// The demo world of a build without a backend (no SUPABASE dart-defines).
 /// Meet v5 is on in it, and the demo user (Ada) is an eligible tester with
-/// a profile, so "Suskii Meet" on the home lands on the swipe deck. A
-/// release build always has a backend and never reads this; tests pass
-/// their own database.
+/// a profile, so "Suskii Meet" on the home lands on the swipe deck, and
+/// the VIP page is on, against the fake store. A release build always has a
+/// backend and never reads this; tests pass their own database.
 final mockDatabaseProvider = Provider<MockDatabase>(
-  (ref) => MockDatabase()..meet.v5 = true,
+  (ref) => MockDatabase()
+    ..meet.v5 = true
+    ..meet.features.add(MeetFeature.vip),
 );
 
 final bootstrapRepositoryProvider = Provider<BootstrapRepository>((ref) {
@@ -473,6 +496,18 @@ final jobProofsProvider = FutureProvider.family<List<Proof>, String>(
   (ref, jobId) => ref.watch(jobProgressRepositoryProvider).getProofs(jobId),
 );
 
+/// A proof photo's bytes, by storage path. Read through the authenticated
+/// object endpoint, so the `job-proofs` policy decides on every fetch and no
+/// shareable URL is ever minted (as Meet photos are read). Null on the mock
+/// backend, which has no storage. A new session reads afresh.
+final proofPhotoProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, path) async {
+      ref.watch(sessionUserIdProvider);
+      final gateway = ref.watch(supabaseGatewayProvider);
+      if (gateway == null) return null;
+      return gateway.authenticatedObject('job-proofs', path);
+    });
+
 final walletSummaryProvider = FutureProvider<WalletSummary>(
   (ref) => ref.watch(walletRepositoryProvider).getSummary(),
 );
@@ -538,6 +573,23 @@ final paymentForJobProvider = StreamProvider.family<Payment?, String>(
   (ref, jobId) =>
       ref.watch(paymentRepositoryProvider).watchPaymentForJob(jobId),
 );
+
+/// What the customer will pay for a job, line by line (ADR-0040), with the
+/// promo code applied, if any. The server's figures, never worked out here.
+final paymentQuoteProvider = FutureProvider.autoDispose
+    .family<PaymentQuote, ({String jobId, String? promoCode})>(
+      (ref, key) => ref
+          .watch(paymentRepositoryProvider)
+          .getPaymentQuote(jobId: key.jobId, promoCode: key.promoCode),
+    );
+
+/// The provider's side of a job's money: the price, the commission and what
+/// they receive. Null for anybody else, the customer included.
+final jobEarningsProvider = FutureProvider.autoDispose
+    .family<PriceBreakdown?, String>(
+      (ref, jobId) =>
+          ref.watch(jobProgressRepositoryProvider).getJobEarnings(jobId),
+    );
 
 final chatMessagesProvider = StreamProvider.family<List<ChatMessage>, String>(
   (ref, jobId) => ref.watch(chatRepositoryProvider).watchMessages(jobId),

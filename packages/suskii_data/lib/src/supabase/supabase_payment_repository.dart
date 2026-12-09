@@ -18,7 +18,9 @@ class SupabasePaymentRepository implements PaymentRepository {
   static const String _columns =
       'id, request_id, payer_id, gateway, gateway_reference, method, '
       'amount_minor, currency, status, expires_at, confirmed_at, '
-      'failed_reason_key, created_at';
+      'failed_reason_key, created_at, job_amount_minor, discount_minor, '
+      'float_minor, float_surcharge_minor, service_charge_bps, '
+      'service_charge_minor';
 
   @override
   Future<Payment?> getPaymentForJob(String jobId) async {
@@ -74,6 +76,22 @@ class SupabasePaymentRepository implements PaymentRepository {
   }
 
   @override
+  Future<PaymentQuote> getPaymentQuote({
+    required String jobId,
+    String? promoCode,
+  }) async {
+    final code = promoCode?.trim();
+    final rows = List<Map<String, dynamic>>.from(
+      await _gateway.rpc('get_payment_quote', <String, Object?>{
+        'p_request_id': jobId,
+        'p_promo_code': code == null || code.isEmpty ? null : code,
+      }) as List<dynamic>,
+    );
+    if (rows.isEmpty) throw const AppError(ErrorCodes.invalidState);
+    return paymentQuoteFromRow(rows.first);
+  }
+
+  @override
   Future<PaymentSession> initializePayment({
     required String jobId,
     required PaymentMethod method,
@@ -95,17 +113,15 @@ class SupabasePaymentRepository implements PaymentRepository {
       column: 'id',
       value: paymentId,
     );
-    // Card/mobile-money complete on the gateway's own page. USSD /
-    // bank-transfer instructions are not in the contract yet — tracked as
-    // CR-20260923-02; the session fields stay null until then.
+    // Every method completes on the gateway's own page: Flutterwave's hosted
+    // checkout takes card, bank transfer, USSD and mobile money, so there are
+    // no in-app instructions to wait for (CR-20260923-02).
     String? checkoutUrl;
-    if (method == PaymentMethod.card || method == PaymentMethod.mobileMoney) {
-      try {
-        checkoutUrl = await getCheckoutUrl(paymentId: paymentId, jobId: jobId);
-      } on AppError {
-        // The payment exists either way; the screen offers to open the page
-        // again, and the payment stream keeps watching.
-      }
+    try {
+      checkoutUrl = await getCheckoutUrl(paymentId: paymentId, jobId: jobId);
+    } on AppError {
+      // The payment exists either way; the screen offers to open the page
+      // again, and the payment stream keeps watching.
     }
     return PaymentSession(
       payment: paymentFromRow(payment!),

@@ -18,21 +18,42 @@ import '../../../app/meet_providers.dart';
 import '../../../app/providers.dart';
 import '../../../app/router.dart';
 import '../../../app/secure_screen.dart';
+import 'meet_perks.dart';
 
-/// Every Meet screen sits in this frame: always dark (design §6.2), with the
-/// photo loader for `SNetworkPhoto`, and FLAG_SECURE where a screen shows
-/// other people's photos or messages (§8.5).
+/// Every Meet screen sits in this frame: Meet's theme, the photo loader for
+/// `SNetworkPhoto`, and FLAG_SECURE where a screen shows other people's
+/// photos or messages (§8.5).
+///
+/// Over the doodle wallpaper (owner, 2026-12-08) Meet is light or dark with
+/// the rest of the app, on the same wallpaper. Without it, Meet is always
+/// dark (design §6.2).
 class MeetFrame extends ConsumerWidget {
-  const MeetFrame({required this.child, this.secure = false, super.key});
+  const MeetFrame({
+    required this.child,
+    this.secure = false,
+    this.immersive = false,
+    super.key,
+  });
 
   final Widget child;
   final bool secure;
 
+  /// A full-screen photo or colour (a status being viewed or written): dark
+  /// whatever the app is, with no wallpaper behind it.
+  final bool immersive;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(meetPollProvider);
+    final ambient = Theme.of(context);
+    final doodle =
+        !immersive && ambient.extension<SuskiiColors>()?.doodleInk != null;
     final framed = Theme(
-      data: SAppTheme.dark(),
+      data: !doodle
+          ? SAppTheme.dark()
+          : ambient.brightness == Brightness.dark
+          ? SAppTheme.dark(doodle: true)
+          : SAppTheme.light(doodle: true),
       child: MeetPhotoScope(
         loader: ref.watch(meetPhotoLoaderProvider),
         session: ref.watch(sessionUserIdProvider) ?? '',
@@ -114,8 +135,9 @@ Future<T?> runMeetIntent<T>(
   BuildContext context,
   WidgetRef ref,
   String intent,
-  Future<T> Function(String key) action,
-) async {
+  Future<T> Function(String key) action, {
+  bool goldForDailyLimit = false,
+}) async {
   final keys = ref.read(idempotencyKeysProvider);
   final l10n = AppLocalizations.of(context);
   try {
@@ -124,7 +146,14 @@ Future<T?> runMeetIntent<T>(
     return result;
   } on Object catch (error) {
     if (meetAccessChanged(error)) ref.invalidate(meetAccessProvider);
-    if (context.mounted) showMeetMessage(context, localizedError(l10n, error));
+    if (!context.mounted) return null;
+    final tier = goldForDailyLimit ? meetGoldForLimit(ref, error) : null;
+    if (tier != null) {
+      ref.invalidate(meetEntitlementsProvider);
+      unawaited(openMeetPaywall(context, tier: tier));
+    } else {
+      showMeetMessage(context, localizedError(l10n, error));
+    }
     return null;
   }
 }
@@ -518,6 +547,55 @@ String newMeetDraftId() =>
 
 /// Sets the approximate area from the device, after saying plainly what is
 /// kept (about 5 km, never the exact spot). True when it was saved.
+/// Says why location is still missing and what fixes it. True: try again.
+Future<bool?> _askForLocationAgain(
+  BuildContext context,
+  LocationAccess access,
+  DeviceLocation location,
+) {
+  final l10n = AppLocalizations.of(context);
+  final (message, settingsLabel, openSettings) = switch (access) {
+    LocationAccess.blocked => (
+      l10n.meetLocationBlocked,
+      l10n.meetLocationOpenSettings,
+      location.openSettings,
+    ),
+    LocationAccess.serviceOff => (
+      l10n.meetLocationOff,
+      l10n.meetLocationTurnOn,
+      location.openLocationSettings,
+    ),
+    _ => (l10n.meetLocationDenied, null, null),
+  };
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (d) => AlertDialog(
+      key: const ValueKey<String>('meet.area.locationNeeded'),
+      title: Text(l10n.meetLocationNeededTitle),
+      content: Text(message),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(d).pop(false),
+          child: Text(l10n.actionCancel),
+        ),
+        if (settingsLabel != null && openSettings != null)
+          // Stays open: the person comes back from settings to Try again.
+          TextButton(
+            key: const ValueKey<String>('meet.area.openSettings'),
+            onPressed: () => unawaited(openSettings()),
+            child: Text(settingsLabel),
+          ),
+        TextButton(
+          key: const ValueKey<String>('meet.area.tryAgain'),
+          onPressed: () => Navigator.of(d).pop(true),
+          child: Text(l10n.meetLocationTryAgain),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
   final l10n = AppLocalizations.of(context);
   final go = await showDialog<bool>(
@@ -553,7 +631,17 @@ Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
     },
   );
   if (consented == null || !context.mounted) return false;
-  final reading = await ref.read(deviceLocationProvider).current();
+  final location = ref.read(deviceLocationProvider);
+  // Keep asking until location is allowed and switched on, or the person
+  // backs out: the area is what Meet's whole pool is built from.
+  while (true) {
+    final access = await location.ensureAccess();
+    if (!context.mounted) return false;
+    if (access == LocationAccess.granted) break;
+    final again = await _askForLocationAgain(context, access, location);
+    if (again != true || !context.mounted) return false;
+  }
+  final reading = await location.current();
   final point = reading.point;
   if (!context.mounted) return false;
   if (point == null) {

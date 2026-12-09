@@ -5,6 +5,8 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(49);
+-- Written before the customer service charge (ADR-0040), which 100_service_charge_test covers.
+UPDATE public.remote_config SET value = '0' WHERE key = 'service_charge_bps' AND country_code IS NULL;
 
 INSERT INTO auth.users (id, phone) VALUES
   ('c1111111-1111-4111-8111-545454545454', '2348000005401'),   -- customer

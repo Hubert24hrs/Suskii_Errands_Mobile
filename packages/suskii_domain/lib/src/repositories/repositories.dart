@@ -394,6 +394,12 @@ abstract interface class JobProgressRepository {
     required String idempotencyKey,
     String? storagePath,
   });
+
+  /// The provider's side of a job's money (`get_job_earnings`, ADR-0040): the
+  /// agreed price, the commission and what the provider receives. Null for
+  /// anybody else, the customer included, and before the commission is
+  /// snapshotted at payment. Never carries the customer's service charge.
+  Future<PriceBreakdown?> getJobEarnings(String jobId);
 }
 
 abstract interface class TrackingRepository {
@@ -446,6 +452,16 @@ abstract interface class PaymentRepository {
   /// computes it; throws AppError(ERR_PROMO_INVALID) for a code that is
   /// unknown, expired, used up or not for this country.
   Future<Money> previewPromo({required String jobId, required String code});
+
+  /// What the customer will be charged for this job, line by line, before
+  /// paying: the price, a [promoCode]'s discount, the service charge, goods
+  /// money and the total (ADR-0040). Computed by the server with the same
+  /// function that charges, so the total is what [initializePayment] asks
+  /// for. Throws AppError(ERR_PROMO_INVALID) for a code that will not apply.
+  Future<PaymentQuote> getPaymentQuote({
+    required String jobId,
+    String? promoCode,
+  });
 
   /// Throws AppError(ERR_INVALID_STATE) unless the job is AGREED (first
   /// attempt) or PAYMENT_PENDING (retry within the TTL); verification-gated

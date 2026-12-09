@@ -1,8 +1,8 @@
 const en = {
   meta: {
-    title: 'Suskii Errands: errands, shopping and deliveries in Nigeria',
+    title: 'Suskii : Errands & Meet | errands, shopping and deliveries in Nigeria',
     description:
-      'Suskii Errands connects you with verified providers for errands, shopping, deliveries, queueing and custom requests in cities across Nigeria.',
+      'Suskii : Errands & Meet connects you with verified providers for errands, shopping, deliveries, queueing and custom requests in cities across Nigeria.',
   },
   nav: {
     home: 'Home',
@@ -27,7 +27,7 @@ const en = {
     childSafety: 'Child safety standards',
     deleteAccount: 'Delete your account',
     cities: 'Cities',
-    rights: 'Suskii Errands. All rights reserved.',
+    rights: 'Suskii : Errands & Meet. All rights reserved.',
   },
   common: {
     learnMore: 'Learn more',
@@ -267,9 +267,9 @@ const en = {
     meetGuidelinesTitle: 'Suskii Meet guidelines',
     childSafetyTitle: 'Child safety standards',
     childSafetyDescription:
-      'Suskii Errands has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
+      'Suskii : Errands & Meet has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
     termsBody: [
-      'This placeholder summarises the intended terms: Suskii Errands is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
+      'This placeholder summarises the intended terms: Suskii : Errands & Meet is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
       'The binding terms, including liability, cancellations and refunds, will be published here before launch.',
     ],
   },
@@ -292,6 +292,15 @@ const en = {
     title: 'Page not found',
     body: 'The page you are looking for does not exist or has moved.',
     cta: 'Back to home',
+  },
+  payReturn: {
+    metaTitle: 'Payment',
+    title: "We're confirming your payment",
+    body: 'Go back to the Suskii app. Your request updates on its own once the payment is confirmed, usually within a minute, and Suskii holds the money until the job is done.',
+    notCompletedTitle: 'Payment not completed',
+    notCompletedBody: "If you didn't finish paying, go back to the Suskii app and try again.",
+    webPrompt: 'Paid on the Suskii website instead?',
+    webCta: 'Continue on the website',
   },
   deleteAccount: {
     title: 'Delete your Suskii account',

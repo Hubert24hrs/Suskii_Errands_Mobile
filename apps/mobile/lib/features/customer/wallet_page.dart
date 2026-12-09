@@ -216,7 +216,7 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
           (Money a, String key) => ref
               .read(walletRepositoryProvider)
               .requestWithdrawal(a, idempotencyKey: key);
-      await submit(amount, _withdrawKey!);
+      final sent = await submit(amount, _withdrawKey!);
       _withdrawKey = null;
       ref
         ..invalidate(walletSummaryProvider)
@@ -225,7 +225,13 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
         Navigator.of(context).pop();
-        showSToast(context, l10n.walletWithdrawDone);
+        // Below the approval threshold it has already left (20261208120400).
+        showSToast(
+          context,
+          sent.descriptionKey == 'txnWithdrawalAwaitingApproval'
+              ? l10n.walletWithdrawDone
+              : l10n.walletWithdrawSent,
+        );
       }
     } on Object catch (error) {
       if (error is AppError && error.code == ErrorCodes.payoutAccountNotFound) {
@@ -261,15 +267,14 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
     final theme = Theme.of(context);
     // Payouts go to the default account, which the gateway must have
     // verified. Without one the server refuses; say so before the attempt.
+    // A verified account that is not the default does not help: adding a
+    // second account makes the new, unchecked one the default.
+    final accounts = ref.watch(payoutAccountsProvider).value;
     final noAccount =
-        ref
-            .watch(payoutAccountsProvider)
-            .whenData(
-              (List<PayoutAccount> accounts) =>
-                  !accounts.any((PayoutAccount a) => a.isUsable),
-            )
-            .value ??
-        false;
+        accounts != null &&
+        !accounts.any((PayoutAccount a) => a.isDefault && a.isUsable);
+    final hasUsableAccount =
+        accounts?.any((PayoutAccount a) => a.isUsable) ?? false;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -291,7 +296,9 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        l10n.walletNoPayoutAccount,
+                        hasUsableAccount
+                            ? l10n.walletDefaultAccountNotReady
+                            : l10n.walletNoPayoutAccount,
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: SSpacing.sm),

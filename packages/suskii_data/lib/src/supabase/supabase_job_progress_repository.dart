@@ -66,6 +66,16 @@ class SupabaseJobProgressRepository implements JobProgressRepository {
     'p_storage_path': storagePath,
   }, jobId);
 
+  @override
+  Future<PriceBreakdown?> getJobEarnings(String jobId) async {
+    final rows = List<Map<String, dynamic>>.from(
+      await _gateway.rpc('get_job_earnings', <String, Object?>{
+        'p_request_ids': <String>[jobId],
+      }) as List<dynamic>,
+    );
+    return rows.isEmpty ? null : breakdownFromJobRow(rows.first);
+  }
+
   Future<JobRequest> _reloadAfter(
     String function,
     Map<String, Object?> args,

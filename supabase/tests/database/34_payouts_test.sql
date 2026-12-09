@@ -14,6 +14,8 @@ SELECT plan(44);
 -- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.
 UPDATE public.remote_config SET value = '1250' WHERE key = 'commission_rate_bps' AND country_code IS NULL;
 UPDATE public.remote_config SET value = '"provider"' WHERE key = 'gateway_fee_bearer' AND country_code IS NULL;
+-- Written before the customer service charge (ADR-0040), which 100_service_charge_test covers.
+UPDATE public.remote_config SET value = '0' WHERE key = 'service_charge_bps' AND country_code IS NULL;
 
 -- An admin session that entered its TOTP code just now: `aal2`, and the step-up the sensitive
 -- verbs ask for (audit Z.11).
@@ -220,7 +222,9 @@ SELECT throws_ok(
   'P0001', 'ERR_ILLEGAL_TRANSITION', 'and it cannot be approved twice');
 RESET ROLE;
 
-SELECT is(private.dispatch_approved_withdrawals(), 1, 'the approved withdrawal becomes a payout');
+-- Since 20261208120400 the last signature sends it; the sweep is only the retry.
+SELECT is(private.dispatch_approved_withdrawals(), 0,
+  'the approval itself made the payout, so the sweep finds nothing');
 SELECT is((SELECT status FROM public.withdrawals WHERE id = (SELECT id FROM po WHERE name = 'wd')),
   'processing'::public.withdrawal_status, 'and the withdrawal is processing');
 INSERT INTO po VALUES ('wpay', (SELECT id FROM public.payouts

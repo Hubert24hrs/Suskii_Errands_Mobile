@@ -1,6 +1,6 @@
 {
   "APP_FLAVOR": "dev",
-  "APP_NAME": "Suskii Errands",
+  "APP_NAME": "Suskii : E&M",
   "APP_LINK_HOST": "dev.suskii-errands.example",
   "SUPABASE_URL": "",
   "SUPABASE_ANON_KEY": "",
@@ -11,5 +11,7 @@
   "SUPPORT_EMAIL": "support@dev.suskii-errands.example",
   "GOOGLE_WEB_CLIENT_ID": "",
   "GOOGLE_IOS_CLIENT_ID": "",
-  "GOOGLE_REVERSED_CLIENT_ID": ""
+  "GOOGLE_REVERSED_CLIENT_ID": "",
+  "REVENUECAT_ANDROID_KEY": "",
+  "REVENUECAT_IOS_KEY": ""
 }

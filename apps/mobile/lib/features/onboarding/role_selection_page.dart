@@ -9,6 +9,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 
@@ -18,6 +19,8 @@ import '../../app/router.dart';
 ///
 /// Choosing Service Provider leads into provider onboarding. Provider mode
 /// itself opens only once the provider is approved; the server enforces it.
+/// Suskii Meet (owner, 2026-12-08) is a customer account that opens straight
+/// into Meet, where the person signs up for it.
 class RoleSelectionPage extends ConsumerStatefulWidget {
   const RoleSelectionPage({super.key});
 
@@ -28,15 +31,21 @@ class RoleSelectionPage extends ConsumerStatefulWidget {
 class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
   UserMode? _choice;
   bool _saving = false;
+  bool _openingMeet = false;
 
   /// One key per answer: kept on failure so a retry replays the same answer,
   /// replaced when the person picks the other card.
   String? _key;
 
-  Future<void> _continue() async {
-    final choice = _choice;
+  Future<void> _continue({bool meet = false}) async {
+    final choice = meet ? UserMode.customer : _choice;
     if (choice == null || _saving) return;
-    setState(() => _saving = true);
+    // Meet answers "customer"; a key kept for a provider answer is not its.
+    if (meet && _choice != UserMode.customer) _key = null;
+    setState(() {
+      _saving = true;
+      _openingMeet = meet;
+    });
     _key ??= newIdempotencyKey();
     try {
       await ref
@@ -45,6 +54,10 @@ class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
       ref.read(roleAnsweredProvider.notifier).set(true);
       ref.invalidate(bootstrapProvider);
       if (!mounted) return;
+      if (meet) {
+        await _goToMeet();
+        return;
+      }
       context.go(
         choice == UserMode.provider
             ? AppRoutes.providerOnboarding
@@ -59,7 +72,33 @@ class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _openingMeet = false;
+        });
+      }
+    }
+  }
+
+  /// As from the home screen's Meet button: Meet v5 is its own shell, entered
+  /// with go, and its router sends a newcomer to sign-up; with Meet off,
+  /// /meet is today's meet-ups page, opened over home.
+  Future<void> _goToMeet() async {
+    MeetState? access;
+    try {
+      access = await ref
+          .read(meetAccessProvider.future)
+          .timeout(const Duration(seconds: 8));
+    } on Object {
+      access = null;
+    }
+    if (!mounted) return;
+    if (access?.v5 ?? false) {
+      context.go(AppRoutes.meet);
+    } else {
+      context.go(AppRoutes.customerHome);
+      unawaited(context.push(AppRoutes.meet));
     }
   }
 
@@ -109,6 +148,17 @@ class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
               selected: _choice == UserMode.provider,
               onTap: () => _pick(UserMode.provider),
             ),
+            const SizedBox(height: SSpacing.md),
+            _RoleCard(
+              key: const Key('role-meet'),
+              mark: const SMeetMark(size: 30),
+              title: l10n.roleMeetTitle,
+              body: l10n.roleMeetBody,
+              selected: false,
+              opens: true,
+              busy: _openingMeet,
+              onTap: () => unawaited(_continue(meet: true)),
+            ),
             if (_choice == UserMode.provider) ...<Widget>[
               const SizedBox(height: SSpacing.md),
               Text(
@@ -136,18 +186,28 @@ class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
 
 class _RoleCard extends StatelessWidget {
   const _RoleCard({
-    required this.icon,
     required this.title,
     required this.body,
     required this.selected,
     required this.onTap,
+    this.icon,
+    this.mark,
+    this.opens = false,
+    this.busy = false,
     super.key,
   });
 
-  final IconData icon;
+  final IconData? icon;
+
+  /// A brand mark in place of [icon].
+  final Widget? mark;
   final String title;
   final String body;
   final bool selected;
+
+  /// Tapping goes straight on rather than selecting the card.
+  final bool opens;
+  final bool busy;
   final VoidCallback onTap;
 
   @override
@@ -184,7 +244,7 @@ class _RoleCard extends StatelessWidget {
                   foregroundColor: selected
                       ? scheme.onPrimary
                       : scheme.onSecondaryContainer,
-                  child: Icon(icon, size: 28),
+                  child: mark ?? Icon(icon, size: 28),
                 ),
                 const SizedBox(width: SSpacing.md),
                 Expanded(
@@ -202,10 +262,20 @@ class _RoleCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(
-                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                  color: selected ? scheme.primary : scheme.outline,
-                ),
+                if (busy)
+                  const SizedBox.square(
+                    dimension: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                else if (opens)
+                  Icon(Icons.arrow_forward_ios_rounded, color: scheme.outline)
+                else
+                  Icon(
+                    selected
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: selected ? scheme.primary : scheme.outline,
+                  ),
               ],
             ),
           ),

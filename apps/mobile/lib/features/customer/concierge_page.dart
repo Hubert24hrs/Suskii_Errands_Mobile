@@ -13,6 +13,7 @@ import '../../app/labels.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'concierge_pages.dart';
 
 final _messagesProvider = StreamProvider.family<List<ConciergeMessage>, String>(
   (ref, conversationId) =>
@@ -34,6 +35,12 @@ class ConciergePage extends ConsumerStatefulWidget {
 
 class _ConciergePageState extends ConsumerState<ConciergePage> {
   final _composer = TextEditingController();
+
+  /// Follows the conversation down: a reply taller than the space left on
+  /// screen landed below the fold, and nothing said it had arrived (phone
+  /// run, 2026-12-09).
+  final _scroll = ScrollController();
+  String? _followed;
   String? _conversationId;
   String? _startKey;
   Object? _startError;
@@ -64,7 +71,26 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
   @override
   void dispose() {
     _composer.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// Scrolls to the newest message once, each time the list gains one, a
+  /// reply streams in, or the action cards change; reading back up is left
+  /// alone until something new arrives.
+  void _followLatest(String signature) {
+    if (signature == _followed) return;
+    _followed = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      unawaited(
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        ),
+      );
+    });
   }
 
   Future<void> _start() async {
@@ -332,6 +358,23 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
           () => unawaited(context.push(AppRoutes.customerSupport)),
         ),
       ],
+      ConciergeProposedAction.openPage
+          when target != null && conciergePages.containsKey(target) =>
+        <Widget>[
+          go(
+            'page.$target',
+            Icons.open_in_new_rounded,
+            l10n.conciergeOpenPage(conciergePages[target]!.title),
+            () {
+              final page = conciergePages[target]!;
+              if (page.tab) {
+                context.go(page.route);
+              } else {
+                unawaited(context.push(page.route));
+              }
+            },
+          ),
+        ],
       ConciergeProposedAction.openSettings => <Widget>[
         go(
           'settings',
@@ -419,7 +462,11 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
             data: (List<ConciergeMessage> data) {
               final draft = _latestDraft(data);
               final last = data.isEmpty ? null : data.last;
+              _followLatest(
+                '${data.length}|${last?.id}|$_sending|${_streaming.length}',
+              );
               return ListView(
+                controller: _scroll,
                 padding: const EdgeInsets.all(SSpacing.lg),
                 children: <Widget>[
                   for (final ConciergeMessage m in data) _Bubble(message: m),

@@ -278,6 +278,11 @@ SELECT is((SELECT array_agg(DISTINCT k ORDER BY k) FROM realtime.messages m,
            WHERE m.topic = 'meet:' || pg_temp.id('ab')),
           ARRAY['conversation_id', 'message_id'], 'and the broadcast carries ids only, never the text');
 
+-- Seeing the other person's read marker is the `read_receipts` perk (20261206160000; tested
+-- without it in 101): both hold VIP here, so what follows is the receipts themselves.
+RESET ROLE;
+INSERT INTO public.meet_subscriptions (user_id, entitlement, gives_access)
+VALUES (pg_temp.uid('a')::uuid, 'vip', true), (pg_temp.uid('b')::uuid, 'vip', true);
 SELECT pg_temp.act(pg_temp.uid('b'));
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT c.unread FROM public.meet_conversations() c), 2, 'B has two unread');

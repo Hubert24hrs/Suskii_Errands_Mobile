@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -77,6 +78,7 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'the provider dashboard hides the balance until asked, then pays out':
       _providerDashboard,
   'first run asks how the account will be used, once': _chooseRole,
+  'first run: the Suskii Meet card opens Meet': _chooseMeet,
   'the service picker finds a service by search': _servicePickerSearch,
   'Ask Suskii shows what is left of the allowance': _conciergeUsage,
   'Ask Suskii: a card opens the form with what it gathered':
@@ -105,6 +107,12 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'Meet: deleting the Meet profile returns to onboarding': _meetDeleteProfile,
   'Meet: the area disclosure records location consent, the step completes':
       _meetAreaRecordsLocationConsent,
+  'Meet: refused location keeps asking, with Try again':
+      _meetAreaLocationRefused,
+  'Meet: the spotlight holds each person 30 s; See all asks a member for Gold':
+      _meetExploreSpotlight,
+  'Meet: Send message opens the chat, their request, or says ours is waiting':
+      _meetProfileSendMessage,
 };
 
 // ---------------------------------------------------------------------------
@@ -392,7 +400,8 @@ Future<void> _payHeld(WidgetTester tester) async {
 Future<void> _payWithPromo(WidgetTester tester) async {
   final app = await _signedInApp(tester);
   await _go(tester, app, AppRoutes.customerRequestPayPath('req-6'));
-  final agreed = app.database.requests['req-6']!.agreedPrice!;
+  final request = app.database.requests['req-6']!;
+  final agreed = request.agreedPrice!;
   await _enter(tester, l10n.payPromoTitle, 'welcome10');
   await _tapText(tester, l10n.payPromoApply);
   await settle(tester, timeout: const Duration(seconds: 5));
@@ -400,11 +409,18 @@ Future<void> _payWithPromo(WidgetTester tester) async {
   var off = agreed.minorUnits ~/ 10;
   if (off > 200000) off = 200000;
   final discount = Money(off, agreed.currencyCode);
-  final due = Money(agreed.minorUnits - off, agreed.currencyCode);
+  // The server's total: the price less the promo, plus the 5% service charge
+  // on the price before the promo (ADR-0040), plus any goods money.
+  final due = simulatePaymentQuote(
+    agreed,
+    discount: discount,
+    itemFloat: request.itemFloat,
+  ).total;
   expect(
     find.text(l10n.payPromoApplied('welcome10', discount.format())),
     findsOneWidget,
   );
+  expect(find.text(l10n.payServiceCharge('5%')), findsOneWidget);
   final pay = find.byWidgetPredicate(
     (Widget w) => w is SButton && w.label == l10n.payNow(due.format()),
   );
@@ -473,6 +489,16 @@ class _FakeLocation implements DeviceLocation {
 
   @override
   Future<bool> canAsk() async => askable;
+
+  /// Follows what [current] would give: a fix means allowed and on.
+  @override
+  Future<LocationAccess> ensureAccess() async {
+    final reading = await current(allowLastKnown: true);
+    if (reading.point != null) return LocationAccess.granted;
+    return reading.missingReason == 'location_off'
+        ? LocationAccess.serviceOff
+        : LocationAccess.denied;
+  }
 
   @override
   Future<LocationReading> current({bool allowLastKnown = false}) async =>
@@ -672,7 +698,8 @@ Future<void> _withdraw(WidgetTester tester) async {
   await _enter(tester, '${l10n.walletWithdrawAmount} (NGN)', '1000');
   await _tapText(tester, l10n.walletWithdrawCta);
   await settle(tester, timeout: const Duration(seconds: 5));
-  _expectToast(l10n.walletWithdrawDone);
+  // Below the approval threshold a withdrawal leaves at once (20261208120400).
+  _expectToast(l10n.walletWithdrawSent);
   await app.dispose(tester);
 }
 
@@ -937,12 +964,12 @@ Future<void> _providerDashboard(WidgetTester tester) async {
   await _enter(tester, '${l10n.walletWithdrawAmount} (NGN)', '1000');
   await _tapText(tester, l10n.walletWithdrawCta);
   await settle(tester, timeout: const Duration(seconds: 5));
-  _expectToast(l10n.walletWithdrawDone);
-  await _tap(
-    tester,
+  _expectToast(l10n.walletWithdrawSent);
+  // Withdraw is the only way out, and it is instant: no second button.
+  expect(
     find.byKey(const ValueKey<String>('providerDash.instantPayout')),
+    findsNothing,
   );
-  expect(find.text(l10n.toolsInstantPayoutBody), findsOneWidget);
   await app.dispose(tester);
 }
 
@@ -975,6 +1002,32 @@ Future<void> _chooseRole(WidgetTester tester) async {
   // Not asked again.
   await _go(tester, app, AppRoutes.customerHome);
   expect(find.text(l10n.roleTitle), findsNothing);
+  await app.dispose(tester);
+}
+
+/// The third card (owner, 2026-12-08): a customer account that opens in
+/// Meet, where the person signs up.
+Future<void> _chooseMeet(WidgetTester tester) async {
+  final app = await TestApp.pump(
+    tester,
+    prefs: const <String, Object>{'welcome_seen': true},
+  );
+  final me = app.behavior.currentUserId;
+  app.database.users[me] = app.database.users[me]!.copyWith(
+    roleSelected: false,
+  );
+  await signInThroughUi(tester);
+  expect(find.text(l10n.roleMeetTitle), findsOneWidget);
+  expect(find.text(l10n.roleMeetBody), findsOneWidget);
+  await _tap(tester, find.byKey(const Key('role-meet')));
+  await settle(tester);
+  final user = app.database.users[me]!;
+  expect(user.roleSelected, isTrue);
+  expect(user.signupRole, UserMode.customer);
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    startsWith(AppRoutes.meet),
+  );
   await app.dispose(tester);
 }
 
@@ -1052,12 +1105,17 @@ Future<void> _homeService(WidgetTester tester) async {
 
 String _path(TestApp app) => app.container.read(routerProvider).state.uri.path;
 
-Future<TestApp> _meetApp(WidgetTester tester) async {
+Future<TestApp> _meetApp(
+  WidgetTester tester, {
+  List<Override> overrides = const <Override>[],
+}) async {
   final app = await _signedInApp(
     tester,
-    overrides: <Override>[
-      deviceLocationProvider.overrideWithValue(const _FixedLocation()),
-    ],
+    overrides: overrides.isEmpty
+        ? <Override>[
+            deviceLocationProvider.overrideWithValue(const _FixedLocation()),
+          ]
+        : overrides,
   );
   app.database.meet.v5 = true;
   return app;
@@ -1181,8 +1239,7 @@ Future<void> _meetSwipeDeck(WidgetTester tester) async {
     );
   }
   semantics.dispose();
-  // Never presence, never a distance.
-  expect(find.textContaining(RegExp('[Oo]nline')), findsNothing);
+  // Today's set carries no distance; Online and km live in the stacks.
   expect(find.textContaining(RegExp(r'\d km away')), findsNothing);
 
   SCardDeck<DiscoveryCard> deck() => tester.widget<SCardDeck<DiscoveryCard>>(
@@ -1190,15 +1247,12 @@ Future<void> _meetSwipeDeck(WidgetTester tester) async {
   );
   final everyone = deck().items.length;
   expect(everyone, greaterThanOrEqualTo(12));
-  await tester.tap(find.byKey(const ValueKey<String>('meet.chip.verified')));
+  // A chip opens its own stack from Explore, and Home is left as it was.
+  await tester.tap(find.byKey(const ValueKey<String>('meet.chip.popular')));
   await settle(tester);
-  expect(
-    deck().items,
-    everyElement(predicate<DiscoveryCard>((c) => c.verified)),
-  );
-  expect(deck().items.length, lessThan(everyone));
-  await tester.tap(find.byKey(const ValueKey<String>('meet.chip.verified')));
-  await settle(tester);
+  expect(_path(app), AppRoutes.meetStackPath(ExploreTab.popular));
+  expect(find.byKey(const ValueKey<String>('meet.stack.title')), findsOne);
+  await _go(tester, app, AppRoutes.meetDiscover);
   expect(deck().items.length, everyone);
 
   // Photos are painted portraits, and the right of the card moves on.
@@ -1344,7 +1398,7 @@ Future<void> _meetStatusView(WidgetTester tester) async {
 /// Deleting the Meet profile sends the person back to onboarding.
 Future<void> _meetDeleteProfile(WidgetTester tester) async {
   final app = await _meetApp(tester);
-  await _go(tester, app, AppRoutes.meetMe);
+  await _go(tester, app, AppRoutes.meetMeSettings);
   await _tap(tester, find.byKey(const ValueKey<String>('meet.me.delete')));
   await tester.tap(find.byKey(const ValueKey<String>('meet.delete.confirm')));
   await settle(tester);
@@ -1371,10 +1425,7 @@ Future<void> _meetAreaRecordsLocationConsent(WidgetTester tester) async {
   expect(find.text(l10n.meetAreaUseMine), findsOneWidget);
   expect(tester.widget<SButton>(next).onPressed, isNull);
 
-  await _tap(
-    tester,
-    find.byKey(const ValueKey<String>('meet.onboarding.area')),
-  );
+  // Arriving at the step opens the disclosure by itself.
   await _tap(tester, find.byKey(const ValueKey<String>('meet.area.continue')));
   expect(meet.locationConsent, contains(uid));
   expect(
@@ -1388,6 +1439,109 @@ Future<void> _meetAreaRecordsLocationConsent(WidgetTester tester) async {
   expect(
     find.byKey(const ValueKey<String>('meet.onboarding.hideErrands')),
     findsOneWidget,
+  );
+  await app.dispose(tester);
+}
+
+/// Explore's spotlight keeps each boosted person in front for 30 seconds
+/// (owner, 2026-12-06), and See all asks somebody with no subscription for
+/// Gold rather than listing everyone.
+Future<void> _meetExploreSpotlight(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  // Subscriptions exist (`meet.vip`), and this member holds none.
+  app.database.meet.features.add(MeetFeature.vip);
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  await _go(tester, app, AppRoutes.meetExplore);
+  final spotlight = find.byKey(
+    const ValueKey<String>('meet.explore.spotlight'),
+  );
+  expect(spotlight, findsOneWidget);
+  // Rounded: the last card stops at the screen's edge, short of a whole page.
+  int front() => tester.widget<PageView>(spotlight).controller!.page!.round();
+  expect(front(), 0);
+
+  await tester.pump(const Duration(seconds: 29));
+  await settle(tester);
+  expect(front(), 0, reason: 'still the first person after 29 seconds');
+  await tester.pump(const Duration(seconds: 1));
+  await settle(tester);
+  expect(front(), 1, reason: 'the next person at 30 seconds');
+
+  await tester.tap(find.byKey(const ValueKey<String>('meet.explore.seeAll')));
+  await settle(tester);
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsOneWidget);
+  await app.dispose(tester);
+}
+
+/// Send message on a profile goes by what is already between the two
+/// (phone, 2026-12-06): a shared chat opens, their request opens Requests,
+/// and once ours is sent the button says so and a second tap explains,
+/// where the server's refusal had read "This profile isn't available".
+Future<void> _meetProfileSendMessage(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  final meet = app.database.meet;
+  meet.features.add(MeetFeature.vip);
+  meet.heldTiers[app.behavior.currentUserId] = <String, DateTime>{
+    'premium': DateTime.now().toUtc().add(const Duration(days: 30)),
+  };
+  final send = find.byKey(const ValueKey<String>('meet.profile.message'));
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+
+  // Kofi and Ada already talk.
+  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-kofi'));
+  await _tap(tester, send);
+  expect(_path(app), AppRoutes.meetChatPath('meet-c-2'));
+
+  // Amaka has asked Ada (the fixture's request).
+  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-amaka'));
+  expect(find.text(l10n.meetReachSeeTheirs), findsOneWidget);
+  await _tap(tester, send);
+  expect(_path(app), AppRoutes.meetRequests);
+
+  // Tobi: write, send, and the button says it is waiting.
+  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-tobi'));
+  await _tap(tester, send);
+  await tester.enterText(
+    find.byKey(const ValueKey<String>('meet.reach.text')),
+    'Hello Tobi',
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.reach.send')));
+  expect(find.text(l10n.meetReachSentLabel), findsOneWidget);
+  await _tap(tester, send);
+  _expectToast(l10n.meetReachWaiting('Tobi'));
+  expect(find.text(l10n.meetProfileUnavailable), findsNothing);
+  await app.dispose(tester);
+}
+
+Future<void> _meetAreaLocationRefused(WidgetTester tester) async {
+  final app = await _meetApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FakeLocation()),
+    ],
+  );
+  final uid = app.behavior.currentUserId;
+  final meet = app.database.meet;
+  meet.people[meet.profileOf[uid]]!.areaLabel = null;
+  await _go(tester, app, AppRoutes.meetOnboarding);
+  final next = find.byKey(const ValueKey<String>('meet.onboarding.next'));
+  for (var i = 0; i < 4; i++) {
+    await _tap(tester, next);
+  }
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.area.continue')));
+  final needed = find.byKey(const ValueKey<String>('meet.area.locationNeeded'));
+  expect(needed, findsOneWidget);
+  expect(find.text(l10n.meetLocationDenied), findsOneWidget);
+  // Try again asks once more and, still refused, explains again.
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.area.tryAgain')));
+  expect(needed, findsOneWidget);
+  await _tap(tester, find.text(l10n.actionCancel));
+  expect(needed, findsNothing);
+  expect(
+    find.byKey(const ValueKey<String>('meet.onboarding.areaSet')),
+    findsNothing,
   );
   await app.dispose(tester);
 }

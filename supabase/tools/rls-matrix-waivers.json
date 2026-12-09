@@ -7,11 +7,6 @@
       "action": "When support tickets can name a conversation, add the read through private.support_ticket_scope and remove this waiver."
     },
     {
-      "id": "cols:payments:SELECT",
-      "reason": "Deliberate, and narrower than it was. The matrix gives a participant `R:part (status, amount)`; the grant is wider because a provider legitimately needs the amount breakdown that decides their own earnings, and a customer needs the fee and discount lines to understand what they paid. What was genuinely wrong -- `checkout_url`, which is a capability rather than a reference -- is revoked in 20260922121400_matrix_gaps.sql and moved behind `get_payment_checkout`, which checks the caller is the payer.",
-      "action": "Correct the matrix cell to name the columns the product actually needs."
-    },
-    {
       "id": "scope:support_tickets",
       "reason": "Not a divergence. The matrix gives Support plain `R + F` on support_tickets -- they own the queue -- and the `R:scope` in that row belongs to the Dispute column, which the policy denies entirely. Narrower than specified, and fail-closed.",
       "action": "None. The heuristic reads the row, not the column."

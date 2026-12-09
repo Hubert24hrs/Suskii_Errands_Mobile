@@ -62,13 +62,18 @@ const run = createPaymentsWorker({
     rpcOrThrow((await admin.rpc("gateway_fail_outbox", { p_id: id, p_reason_key: reasonKey, p_retry: retry })).error);
   },
   async checkoutContext(paymentId) {
-    const { data, error } = await admin.from("payments").select("payer_id, expires_at").eq("id", paymentId)
-      .maybeSingle();
+    const { data, error } = await admin.from("payments").select("payer_id, expires_at, status, checkout_url")
+      .eq("id", paymentId).maybeSingle();
     rpcOrThrow(error);
     if (!data) return null;
     const { data: user } = await admin.auth.admin.getUserById(String(data.payer_id));
     const email = user?.user?.email;
-    return { email: email && email.includes("@") ? email : undefined, expiresAt: data.expires_at ?? undefined };
+    return {
+      email: email && email.includes("@") ? email : undefined,
+      expiresAt: data.expires_at ?? undefined,
+      pending: data.status === "pending",
+      hasCheckout: !!data.checkout_url,
+    };
   },
   async recordCheckout(paymentId, gateway, reference, checkoutUrl) {
     rpcOrThrow(

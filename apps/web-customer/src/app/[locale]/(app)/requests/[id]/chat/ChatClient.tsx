@@ -10,7 +10,7 @@ import { chatRepository, isAppError, requestRepository, userRepository } from '@
 import type { ChatMessage, JobRequest, JobStatus } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { errorText, formatDateTime, statusLabel, statusTone } from '../../_shared';
+import { errorText, formatDateTime, customerStatusLabel, statusTone } from '../../_shared';
 
 /**
  * Chat definitely opens at PAID_HELD and stays open while the parties are in
@@ -199,7 +199,7 @@ export function ChatClient({
         <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
           {dict.chat.title}
         </h1>
-        <StatusChip label={statusLabel(dict, job.status)} tone={statusTone(job.status)} />
+        <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
       </div>
 
       <section className="mt-xxl rounded-lg border border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">

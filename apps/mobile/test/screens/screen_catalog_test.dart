@@ -53,8 +53,8 @@ const List<String> providerRoutes = <String>[
   AppRoutes.providerOrg,
 ];
 
-/// Suskii Meet v5 (design §6.10), with `meet.v5` on in the mock. Always
-/// dark, whatever the app theme.
+/// Suskii Meet v5 (design §6.10), with `meet.v5` on in the mock. Light or
+/// dark with the app over the doodle wallpaper.
 const List<String> meetRoutes = <String>[
   AppRoutes.meetWelcome,
   AppRoutes.meetOnboarding,
@@ -74,6 +74,14 @@ const List<String> meetRoutes = <String>[
   AppRoutes.meetMePrivacy,
   AppRoutes.meetSafety,
   AppRoutes.meetFilters,
+  AppRoutes.meetExplore,
+  '/meet/stack/popular',
+  AppRoutes.meetEvents,
+  AppRoutes.meetRequests,
+  AppRoutes.meetMeSettings,
+  AppRoutes.meetMeBasics,
+  AppRoutes.meetMePrefs,
+  AppRoutes.meetMeVip,
 ];
 
 final Clock recordedAt = Clock.fixed(DateTime.utc(2026, 9, 27, 12));

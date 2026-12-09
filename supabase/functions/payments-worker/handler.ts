@@ -61,7 +61,9 @@ export interface WorkerDeps {
     nameCheck?: "matched" | "not_available" | "failed",
   ): Promise<void>;
   /** Who is paying and for how long the attempt lives; the email is the gateway's receipt address. */
-  checkoutContext?(paymentId: string): Promise<{ email?: string; name?: string; expiresAt?: string } | null>;
+  checkoutContext?(paymentId: string): Promise<
+    { email?: string; name?: string; expiresAt?: string; pending?: boolean; hasCheckout?: boolean } | null
+  >;
   recordTransferId?(payoutId: string, transferId: string): Promise<void>;
   reconcileCandidates?(limit: number): Promise<ReconcileCandidate[]>;
   markReconciled?(kind: "payment" | "payout", id: string): Promise<void>;
@@ -284,6 +286,10 @@ async function doCheckout(
 
   const paymentId = String(p.payment_id ?? event.aggregate_id);
   const context = deps.checkoutContext ? await deps.checkoutContext(paymentId) : null;
+  // The app asks `payments-client` for the page as soon as the payment starts, so usually there is
+  // one already, and a second would be a second live page for one payment. A payment that is no
+  // longer pending needs none: recording one would be refused, and the event retried for nothing.
+  if (context && (context.pending === false || context.hasCheckout)) return "ignored";
   const result = await chosen.createCheckout({
     paymentId,
     amountMinor,
@@ -364,6 +370,28 @@ async function doTransfer(
     chosen.name,
     result.gatewayReference,
   );
+  // Then asked once straight away, so a transfer the gateway finishes at once is final now rather
+  // than at the next reconcile (owner, 2026-12-08: withdrawals should arrive immediately). The
+  // answer is the gateway's, as in `reconcile`; if asking fails, `reconcile` asks again later.
+  if (result.transferId && deps.recordPayoutFinal) {
+    try {
+      const checked = await chosen.verifyTransfer(result.transferId, AbortSignal.timeout(TIMEOUT_MS));
+      if (checked.ok && (checked.status === "succeeded" || checked.status === "failed")) {
+        await deps.recordPayoutFinal(
+          payoutId,
+          checked.status,
+          chosen.name,
+          checked.status === "succeeded" ? checked.feeMinor ?? 0 : 0,
+          checked.status === "failed" ? "transfer_failed" : undefined,
+        );
+      }
+    } catch (error) {
+      deps.log("warn", "payments.worker.transfer_check_failed", {
+        payout_id: payoutId,
+        reason: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }
   return "done";
 }
 

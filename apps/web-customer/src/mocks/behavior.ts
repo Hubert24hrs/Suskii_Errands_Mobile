@@ -4,7 +4,7 @@
 // behavior/server_sim). All money math lives here — never in components.
 
 import { AppError, ErrorCodes } from './errors';
-import type { Money, PriceBreakdown } from './types';
+import type { CustomerCharge, JobEarnings, Money } from './types';
 
 export interface MockBehavior {
   latencyMs: number;
@@ -141,35 +141,62 @@ export function roundHalfEven(numerator: number, denominator: number): number {
   return quotient % 2 === 0 ? quotient : quotient + 1;
 }
 
-/** Server-side quote simulation (commission rate snapshotted per job). */
-export function simulateQuote(
-  gross: Money,
-  options?: {
-    commissionRateBps?: number;
-    estimatedGatewayFee?: Money;
-    tip?: Money;
-  },
-): PriceBreakdown {
-  const commissionRateBps = options?.commissionRateBps ?? 1250;
-  const commission: Money = {
-    amountMinor: roundHalfEven(gross.amountMinor * commissionRateBps, 10000),
-    currency: gross.currency,
-  };
-  const net: Money = {
-    amountMinor: gross.amountMinor - commission.amountMinor,
-    currency: gross.currency,
-  };
-  const gateway = options?.estimatedGatewayFee?.amountMinor ?? 0;
-  const tip = options?.tip?.amountMinor ?? 0;
+/** The service charge the server adds to the price (`service_charge_bps` in
+ * remote config, ADR-0040). The customer sees it; the provider never does. */
+export const SERVICE_CHARGE_BPS = 500;
+
+/** The commission the server takes from the price (`commission_rate_bps` in
+ * remote config). The provider sees it; the customer never does. */
+export const COMMISSION_RATE_BPS = 1000;
+
+/** `private.apply_bps`: a rate applied to an amount, rounded half-even. */
+export function applyBps(amountMinor: number, bps: number): number {
+  return roundHalfEven(amountMinor * bps, 10000);
+}
+
+/**
+ * `private.customer_charge`: what the customer pays, line by line. The
+ * service charge is on the agreed price before any promo, and the goods money
+ * carries no fee because the platform bears the gateway's fees (ADR-0034).
+ */
+export function simulateCustomerCharge(
+  price: Money,
+  options?: { discount?: Money; goodsMoney?: Money; serviceChargeBps?: number },
+): CustomerCharge {
+  const currency = price.currency;
+  const money = (amountMinor: number): Money => ({ amountMinor, currency });
+  const serviceChargeBps = options?.serviceChargeBps ?? SERVICE_CHARGE_BPS;
+  const serviceCharge = applyBps(price.amountMinor, serviceChargeBps);
+  const discount = options?.discount?.amountMinor ?? 0;
+  const goodsMoney = options?.goodsMoney?.amountMinor ?? 0;
   return {
-    gross,
-    platformCommission: commission,
-    net,
-    providerPayout: {
-      amountMinor: net.amountMinor - gateway + tip,
-      currency: gross.currency,
-    },
+    price,
+    discount: money(discount),
+    serviceChargeBps,
+    serviceCharge: money(serviceCharge),
+    goodsMoney: money(goodsMoney),
+    goodsMoneyFee: money(0),
+    total: money(price.amountMinor - discount + serviceCharge + goodsMoney),
+  };
+}
+
+/**
+ * The provider's side of a job, as `start_payment` snapshots it on the job:
+ * the commission on the agreed price and the net the provider receives.
+ */
+export function simulateJobEarnings(
+  jobId: string,
+  price: Money,
+  options?: { commissionRateBps?: number; estimatedGatewayFee?: Money; tip?: Money },
+): JobEarnings {
+  const commissionRateBps = options?.commissionRateBps ?? COMMISSION_RATE_BPS;
+  const commission = applyBps(price.amountMinor, commissionRateBps);
+  return {
+    jobId,
+    price,
     commissionRateBps,
+    commission: { amountMinor: commission, currency: price.currency },
+    net: { amountMinor: price.amountMinor - commission, currency: price.currency },
     estimatedGatewayFee: options?.estimatedGatewayFee,
     tip: options?.tip,
   };

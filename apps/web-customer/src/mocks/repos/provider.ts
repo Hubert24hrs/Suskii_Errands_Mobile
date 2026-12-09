@@ -3,7 +3,6 @@
 // provider's offers and jobs, job execution, KYC, provider tools and the
 // business console. The server decides; these simulate its answers.
 
-import { simulateQuote } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type { MockBehavior } from '../behavior';
 import type { MockDatabase } from '../fixtures';
@@ -16,7 +15,7 @@ import {
   type GeoPoint,
   type GoalPeriod,
   type HandoverPinKind,
-  type InstantPayoutQuote,
+  type JobEarnings,
   type JobRequest,
   type JobStatus,
   type KycStepInput,
@@ -36,7 +35,6 @@ import {
   type ProviderOnboardingInput,
   type UploadBucket,
   type Vehicle,
-  type WalletTransaction,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
 
@@ -126,6 +124,25 @@ export class MockProviderRepository extends MockRepo {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
+  /**
+   * `get_job_earnings`: the provider's side of each job's money (the price,
+   * the commission and the net), for the jobs the caller is the provider of.
+   * Commission and net stay undefined until the payment starts, as on the
+   * server. The customer's service charge is never part of it.
+   */
+  async getJobEarnings(jobIds: string[]): Promise<JobEarnings[]> {
+    await this.gate();
+    if (jobIds.length > 200) throw new AppError(ErrorCodes.invalidArgument);
+    const me = this.currentUser.id;
+    const rows: JobEarnings[] = [];
+    for (const id of new Set(jobIds)) {
+      const job = this.db.requests[id];
+      if (!job?.agreedPrice || job.providerId !== me) continue;
+      rows.push(this.db.jobEarnings[id] ?? { jobId: id, price: job.agreedPrice, tip: job.tip });
+    }
+    return rows;
+  }
+
   async submitOffer(options: {
     requestId: string;
     amount: Money;
@@ -168,7 +185,6 @@ export class MockProviderRepository extends MockRepo {
           round: 1,
           createdAt: this.now(),
           message,
-          payoutEstimate: simulateQuote(amount),
           expiresAt: new Date(this.now().getTime() + 10 * 60_000),
         };
         list.push(offer);
@@ -575,17 +591,6 @@ export class MockProviderToolsRepository extends MockRepo {
       avgResponseTimeSeconds: 80,
       periodDays: 30,
     };
-  }
-
-  /** Instant payout needs a payment gateway (client action 4): the same answer the real backend gives. */
-  async quoteInstantPayout(_amount: Money): Promise<InstantPayoutQuote> {
-    await this.gate();
-    throw new AppError(ErrorCodes.featureUnavailable);
-  }
-
-  async requestInstantPayout(_amount: Money, _idempotencyKey: string): Promise<WalletTransaction> {
-    await this.gate();
-    throw new AppError(ErrorCodes.featureUnavailable);
   }
 }
 

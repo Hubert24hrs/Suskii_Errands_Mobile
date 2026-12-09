@@ -55,7 +55,7 @@ class _MeetNearbyPageState extends ConsumerState<MeetNearbyPage> {
     final visible = access?.profile?.discoverable ?? false;
     final area = me?.profile?.area?.label;
     return Scaffold(
-      backgroundColor: context.meetColors.background,
+      backgroundColor: context.meetPageColor,
       appBar: AppBar(
         title: Text(peopleOn ? l10n.meetTabNearby : l10n.meetTabEvents),
         actions: <Widget>[

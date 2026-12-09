@@ -39,11 +39,15 @@ payments:
     - { method: card,          primary: flutterwave, fallback: paystack, notes: "FW 2.0% uncapped; Paystack 1.5% + NGN100 capped NGN2,000 — consider Paystack-primary above NGN100k" }
     - { method: bank_transfer, primary: flutterwave, fallback: paystack }
     - { method: ussd,          primary: flutterwave, fallback: null }
-    - { method: opay_wallet,   primary: flutterwave, fallback: null }
-  enabled_methods: [card, bank_transfer, ussd, opay_wallet]
+  # Owner, 2026-12-08 (ADR-0041): card, bank transfer and USSD; never mobile money ("Nigeria doesn't
+  # use it"). Built as config.client.payment_methods, and config.server.payment_options
+  # "card,banktransfer,ussd"; start_payment refuses anything else. The OPay wallet is dropped:
+  # OPay customers pay by card or transfer, and OPay is a payout bank below.
+  enabled_methods: [card, bank_transfer, ussd]
+  service_charge_bps: 500           # ADR-0040: the customer's 5% on top of the price; commission 1000 (ADR-0034)
   fee_bearer_setting: merchant      # FW default is customer-bears; must switch [P11]
   payout_rails:
-    - { rail: bank, networks: [NIP], primary: flutterwave, fallback: paystack }   # covers PSB/MMO NUBANs (OPay, Moniepoint)
+    - { rail: bank, networks: [NIP], primary: flutterwave, fallback: paystack }   # covers PSB/MMO NUBANs (OPay, Moniepoint, PalmPay, Kuda); the list is the gateway's own (/v3/banks/NG)
   min_withdrawal_minor: 100000      # NGN 1,000
   withdrawal_approval_thresholds_minor:
     single_approver: 50000000       # NGN 500,000

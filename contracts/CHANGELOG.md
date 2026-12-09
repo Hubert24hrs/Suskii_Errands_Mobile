@@ -6,6 +6,116 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: `concierge_begin_turn` (`20261209120000_ask_suskii_payment_mode`) also returns
+`payment_mode` (`in_app` or `direct`, from `private.country_payment_mode`). It is called by the
+`concierge` Edge Function only; no app reads it. Same signature and grants.
+
+**MINOR**: Ask Suskii v3 (`20261208120800_ask_suskii_open_page`, ADR-0046). An app that sends
+`client_actions: 3` to the `concierge` function may receive `proposed_action = 'open_page:<key>'`, where
+`<key>` is one of 42 pages listed in the function's `knowledge.ts` and in the `ai_messages` CHECK; the
+mobile app keeps the same list (`concierge_pages.dart`, tested against the migration). Older apps
+are sent nothing new. Also data only: `countries.commission_rate_bps` is 1000 everywhere
+(`20261208120700`), matching the 10% payments already charge (ADR-0034), so `get_bootstrap` no longer
+reports 12.5%.
+
+**PATCH**: review fixes (`20261208120500_review_money_fixes`, `20261208120600_meet_sync_claim`). No
+signature changed. `admin_overview`'s held figure is now price plus service charge (as
+`admin_finance_summary`); `record_chargeback` refuses with `ERR_CHARGEBACK_NEEDS_REVIEW` when a dispute
+decision or a cancellation already released the hold, and can reverse a tip; a withdrawal whose named
+payout account was archived fails with `rejection_reason_key = 'withdrawal_account_invalid'` instead of
+retrying for ever; `gateway_meet_claim_sync` (service_role only) throttles RevenueCat syncs per member.
+
+**MAJOR**: the customer service charge and payment methods per country (ADR-0040, ADR-0041; owner
+2026-12-07 and 2026-12-08; `20261208120000` … `20261208120300`), with instant withdrawals
+(`20261208120400`, ADR-0042) released alongside. Breaking only in who may read a payment; migration
+note in `HANDOFF.md` (2026-12-08, "customer service charge and payment methods per country").
+
+### Changed (breaking)
+- **`payments` and `refunds` are the payer's records.** A job's provider no longer reads them (a
+  provider's figures are `get_job_earnings`, which never carry the customer's service charge). A
+  provider screen that read a payment gets no rows; the job's status (`paid_held`) says the same.
+- **`start_payment`** refuses a method the country's pack does not name (`ERR_INVALID_ARGUMENT`):
+  Nigeria takes `card`, `bank_transfer`, `ussd`; Rwanda `mobile_money`, `card`. Its `amount_minor`
+  now includes the service charge.
+
+### Changed
+- **A withdrawal leaves when it is approved** (`20261208120400`, ADR-0042): below the country's
+  single-approver threshold `request_withdrawal` starts the transfer at once, above it the last
+  approval does. The payout goes to the account the withdrawal names, not the default. No signature
+  changed; the separate instant-payout entry in the apps is gone, since every withdrawal is now
+  instant.
+
+### Added
+- **`get_payment_quote(p_request_id, p_promo_code DEFAULT NULL)`** → `price_minor, discount_minor,
+  service_charge_bps, service_charge_minor, float_minor, float_surcharge_minor, total_minor,
+  currency`: the customer's lines before paying, checked exactly as `start_payment` checks them.
+  Replaces `preview_promo` for the apps (which stays, for older apps).
+- **`get_job_earnings(p_request_ids uuid[])`** → the provider's side (price, commission rate and
+  amount, net, fees, tip) for the caller's own jobs, at most 200 ids.
+- **`payments.service_charge_bps`**, **`payments.service_charge_minor`** (payer-readable).
+- **`get_bootstrap`** `country_pack.client.payment_methods` and `mobile_money_networks`.
+- **`admin_finance_summary`** appends `service_charge_minor, commission_revenue_minor,
+  service_charge_revenue_minor, processing_fees_minor, net_revenue_minor`;
+  **`dispute_resolution_quote`** appends `service_charge_refund_minor, customer_refund_minor,
+  service_charge_kept_minor, promo_minor`. Existing columns unchanged.
+- Ledger account type **`service_charge_revenue`**.
+
+### Fixed
+- A failed or expired payment releases its promo redemption and budget (`20261208120300`), so a
+  customer whose card was declined can use the code on the retry.
+- `resolve_dispute` can resolve a dispute on a promo job (its postings did not balance).
+
+**MINOR**: Meet Explore (`20261206170000_meet_explore`, ADR-0038). Additive.
+
+### Added
+- `meet_explore(tab, offset, limit) → {spotlight, items, next_offset, refreshes_at, areas}`; the `explore` card shape.
+- `meet_featured(limit)`, `meet_activity_counts()`, `meet_set_basics(basics, sensitive_consent)`, `meet_set_mood(mood)`.
+- Cards carry `online`, `km` and `mood`. Full cards carry `basics`, `languages`, `zodiac` and `viewer_zodiac`.
+- `meet_get_profile` on another member also carries `conversation_id` (the open chat the two share, else null) and `reach` (`sent`, `received`, `not_accepted` or null), so Send message can open the chat or say a request is waiting instead of sending one the server refuses as not found.
+- Remote config `meet.presence`, `meet.explore`, `meet.moods`.
+
+**MINOR**: Meet tier perks (`20261206160000_meet_perks`, ADR-0037). Additive.
+
+### Added
+- `meet_member_prefs()`, `meet_set_member_prefs(p_prefs)`: browse_privately, show_vip_badge, allow_requests, chat_theme (+ effective_theme, themes).
+- `meet_rewind(key)`, `meet_likes_received(limit)`, `meet_boost(key)`, `meet_boost_status()`, `meet_profile_visitors(limit)`, `meet_discover_tab(tab, limit)`, `meet_area_map()`.
+- `meet_send_reach_request(key, profile_id, message)`, `meet_reach_requests(box)`, `meet_respond_reach_request(key, request_id, accept)`.
+- Cards carry `vip`; daily-set cards carry `spotlight`.
+- Errors `ERR_MEET_PERK_REQUIRED`, `ERR_MEET_NOTHING_TO_REWIND`, `ERR_MEET_BOOST_UNAVAILABLE`, `ERR_MEET_REACH_NOT_FOUND`.
+- Notification keys `notification.meet.reach.*`, `notification.meet.reach_accepted.*` (the app maps them).
+- Remote config `meet.boost`, `meet.reach`, `meet.rewind`, `meet.visitors`, `meet.map`, `meet.chat_themes`.
+
+### Changed
+- `meet_messages.peer_last_read_id` is NULL unless the reader has `read_receipts` (VIP).
+- New conversations a day by tier: member 20, Premium 50, Gold 100.
+
+**MINOR**: Meet subscription tiers Premium, Gold and VIP (`20261206150000_meet_tiers`, ADR-0036). Additive.
+
+### Added
+- **`my_meet_entitlements() → jsonb`** `{entitlements: [...], perks: [...], subscriptions: [{entitlement,
+  active, status, store, product_id, environment, current_period_ends_at, will_renew}]}`. Gold
+  includes Premium, so a Gold member's `entitlements` lists both.
+- **`meet_subscriptions.entitlement`** is readable; the table holds one row per entitlement.
+- Remote config **`meet.tiers`** (client-visible): the perks each tier unlocks.
+
+### Changed
+- `my_meet_subscription()` reads the `vip` row only. VIP no longer lifts likes and winks; Premium and Gold do.
+
+**MINOR**: Meet VIP through Google Play Billing, Apple IAP and RevenueCat
+(`20261206120000_meet_vip_revenuecat`, ADR-0035, owner 2026-12-05). Additive only.
+
+### Added
+- **`meet_billing_customer_ref() → uuid`**: the caller's RevenueCat app user id, minted on first
+  call and stable. The app passes it to `Purchases.logIn` before any purchase.
+- **`my_meet_subscription() → (is_vip, status, store, product_id, environment,
+  current_period_ends_at, will_renew)`**: always one row; `is_vip` is the server's verdict.
+- **`meet_subscriptions`** (own row, column read): `gives_access`, `status`, `store`,
+  `product_id`, `environment`, `auto_renewal_status`, `current_period_ends_at`, `checked_at`.
+- Edge Function **`meet-subscription`** `{action: "sync"}` (app, user session) and
+  **`revenuecat-webhook`** (RevenueCat only). See `edge-functions.openapi.yaml`.
+- Error code **`ERR_SUBSCRIPTIONS_UNAVAILABLE`** (503, retryable).
+- `webhook_events.gateway` accepts `revenuecat`.
+
 **MAJOR**: in-app payments through Flutterwave (`20261205120000_flutterwave_payments`, ADR-0034,
 owner 2026-12-05). Breaking for one function only, which no client had ever called successfully;
 migration note in `HANDOFF.md` (2026-12-05).

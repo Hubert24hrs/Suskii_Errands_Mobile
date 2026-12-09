@@ -30,8 +30,51 @@ class MockMeetDatabase {
   /// demo lands on Discover; the web mocks keep it off.
   bool v5 = false;
 
-  /// The M1 feature flags that are on.
-  final Set<MeetFeature> features = MeetFeature.values.toSet();
+  /// The feature flags that are on: every M1 one. `meet.vip` (M2) is off,
+  /// as on the server until its readiness checklist is complete; tests and
+  /// the demo build opt in.
+  final Set<MeetFeature> features = MeetFeature.values
+      .where((f) => f != MeetFeature.vip)
+      .toSet();
+
+  /// Suskii Meet VIP. The billing reference by auth user id
+  /// (`meet_billing_customer_ref`), the server's view by auth user id
+  /// (`my_meet_subscription`), and the store's view by billing reference:
+  /// when the store's period ends. The server learns the store's view only
+  /// on a sync, as the real one does from RevenueCat.
+  final Map<String, String> billingRefs = <String, String>{};
+  final Map<String, MeetSubscription> subscriptions =
+      <String, MeetSubscription>{};
+  final Map<String, DateTime> storeEntitlements = <String, DateTime>{};
+  final Map<String, DateTime> lastSubscriptionSync = <String, DateTime>{};
+
+  /// The three tiers (ADR-0036). The store's view by billing reference
+  /// (tier → period end), and the server's by auth user id, learned on a
+  /// sync like [subscriptions].
+  final Map<String, Map<String, DateTime>> storeTiers =
+      <String, Map<String, DateTime>>{};
+  final Map<String, Map<String, DateTime>> heldTiers =
+      <String, Map<String, DateTime>>{};
+
+  /// Explore and the perks (ADR-0038): boosts by profile (start, end),
+  /// profile visits (viewed → viewer → when), member preferences by user,
+  /// moods by profile, direct requests, and the last pass by viewer for a
+  /// rewind.
+  final Map<String, List<(DateTime, DateTime)>> boosts =
+      <String, List<(DateTime, DateTime)>>{};
+  final Map<String, Map<String, DateTime>> visits =
+      <String, Map<String, DateTime>>{};
+  final Map<String, MeetMemberPrefs> memberPrefs = <String, MeetMemberPrefs>{};
+  final List<MockMeetReach> reach = <MockMeetReach>[];
+  final Map<String, String> lastPass = <String, String>{};
+  static const List<String> chatThemes = <String>[
+    'classic',
+    'sunset',
+    'ocean',
+    'forest',
+    'midnight',
+    'rose',
+  ];
 
   int guidelinesVersion = 1;
   static const String guidelinesUrl =
@@ -453,6 +496,29 @@ class MockMeetDatabase {
     signals.add((amaka.profileId, ada.profileId, SignalKind.wink));
     viewsToday[ada.profileId] = 4;
 
+    // Explore: Chidi shows the VIP badge, Zainab and Femi are boosted (the
+    // spotlight and the Featured row), and Amaka sent Ada a direct request.
+    chidi.vip = true;
+    for (final id in <String>['meet-p-zainab', 'meet-p-femi']) {
+      boosts[id] = <(DateTime, DateTime)>[
+        (now, now.add(const Duration(minutes: 30))),
+      ];
+    }
+    reach.add(
+      MockMeetReach(
+        id: 'meet-r-1',
+        from: amaka.profileId,
+        to: ada.profileId,
+        message: 'Hi Ada! I loved your Sunday answer. Coffee sometime?',
+        createdAt: now.subtract(const Duration(hours: 3)),
+        expiresAt: now.add(const Duration(days: 6)),
+      ),
+    );
+    visits[ada.profileId] = <String, DateTime>{
+      chidi.profileId: now.subtract(const Duration(hours: 1)),
+      zainab.profileId: now.subtract(const Duration(hours: 5)),
+    };
+
     // A pending match with Chidi, two hours left, nobody has written yet.
     _match(
       'meet-m-1',
@@ -635,6 +701,41 @@ class MockMeetPerson {
   MeetDiscoveryPrefs prefs = const MeetDiscoveryPrefs();
   bool sensitiveConsent = false;
 
+  /// Explore (ADR-0038). The mock has no geometry, so distance follows the
+  /// band; presence, mood, basics and star sign are seeded from the name so
+  /// the demo is the same on every run.
+  late bool online = active == ActivityBand.today && _seed.isEven;
+  late String? mood = _seed % 3 == 0
+      ? kMeetMoods[_seed % kMeetMoods.length]
+      : null;
+  late MeetBasics basics = MeetBasics(
+    heightCm: 155 + _seed % 35,
+    kids: MeetBasics.kidsValues[_seed % MeetBasics.kidsValues.length],
+    smoking: 'no',
+    drinking: MeetBasics.drinkingValues[_seed % 3],
+    work: MeetBasics.workValues[_seed % MeetBasics.workValues.length],
+    education:
+        MeetBasics.educationValues[_seed % MeetBasics.educationValues.length],
+    zodiac: MeetBasics.zodiacValues[_seed % 12],
+  );
+  late List<String> languages = <String>[
+    'en',
+    if (_seed.isOdd) 'yo' else 'pcm',
+  ];
+
+  /// Shows the VIP badge (a VIP who has not hidden it).
+  bool vip = false;
+
+  int get _seed => (firstName ?? profileId).codeUnits.fold(0, (a, b) => a + b);
+
+  int get km => switch (band) {
+    DistanceBand.under5 => 1 + _seed % 4,
+    DistanceBand.fiveToTen => 5 + _seed % 5,
+    DistanceBand.tenToTwentyFive => 10 + _seed % 15,
+    DistanceBand.twentyFiveToFifty => 25 + _seed % 25,
+    DistanceBand.over50 => 50 + _seed % 40,
+  };
+
   List<MeetOwnPhoto> get approvedPhotos =>
       photos.where((p) => p.status == MeetPhotoStatus.approved).toList()
         ..sort((a, b) => a.position.compareTo(b.position));
@@ -795,4 +896,27 @@ class MockMeetRound {
       : (expiresAt.isAfter(now)
             ? GameRoundState.waiting
             : GameRoundState.expired);
+}
+
+/// A direct request (Premium), `meet_reach_requests`.
+class MockMeetReach {
+  MockMeetReach({
+    required this.id,
+    required this.from,
+    required this.to,
+    required this.message,
+    required this.createdAt,
+    required this.expiresAt,
+  });
+
+  final String id;
+  final String from;
+  final String to;
+  final String message;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+
+  /// `pending`, `accepted` or `declined`.
+  String status = 'pending';
+  String? conversationId;
 }

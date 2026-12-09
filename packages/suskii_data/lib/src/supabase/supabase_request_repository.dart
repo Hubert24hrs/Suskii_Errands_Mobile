@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
@@ -8,6 +9,11 @@ import 'supabase_mappers.dart';
 /// `service_categories(key)` embeds the category key via the category_id
 /// FK (rows store the uuid; the domain carries the key). `jobs(...)` embeds
 /// the to-one job row that exists once an offer has been accepted.
+///
+/// The job's commission and net are not selected: they are the provider's
+/// alone (ADR-0040) and come from `get_job_earnings`, which answers nobody
+/// else, so a customer's screen cannot show them by mistake. The columns
+/// are revoked from clients once this app is the minimum supported version.
 const String requestRowColumns =
     'id, customer_id, is_custom_category, custom_category_label, '
     'description, urgency, status, pickup_point, pickup_label, '
@@ -15,9 +21,8 @@ const String requestRowColumns =
     'destination_landmark_note, scheduled_at, preferred_price_minor, '
     'item_float_minor, declared_value_minor, currency, expires_at, '
     'created_at, service_categories(key), '
-    'jobs(provider_id, agreed_amount_minor, currency, commission_rate_bps, '
-    'commission_minor, net_minor, estimated_gateway_fee_minor, '
-    'actual_gateway_fee_minor, tip_minor, direct_payment, goods_spent_minor)';
+    'jobs(provider_id, agreed_amount_minor, currency, tip_minor, '
+    'direct_payment, goods_spent_minor, confirmed_at)';
 
 /// Loads one request row (with embeds) and its media paths, mapped to the
 /// domain entity. Shared with the job-progress repository, whose status
@@ -57,14 +62,18 @@ class SupabaseRequestRepository implements RequestRepository {
 
   final SupabaseGateway _gateway;
 
-  static final List<String> _activeStatuses = <String>[
+  // Active: everything under way, plus closed, because a job closed within
+  // the week since it finished still shows there (owner, 2026-12-08).
+  static final List<String> _activeCandidateStatuses = <String>[
     for (final status in JobStatus.values)
-      if (!status.isTerminal) jobStatusToWire(status),
+      if (!status.isTerminal || status == JobStatus.closed)
+        jobStatusToWire(status),
   ];
 
-  static final List<String> _terminalStatuses = <String>[
+  // History: what has ended, and what finished more than a week ago.
+  static final List<String> _historyCandidateStatuses = <String>[
     for (final status in JobStatus.values)
-      if (status.isTerminal) jobStatusToWire(status),
+      if (status.isTerminal || status.isFinished) jobStatusToWire(status),
   ];
 
   @override
@@ -73,11 +82,16 @@ class SupabaseRequestRepository implements RequestRepository {
       'requests',
       requestRowColumns,
       inColumn: 'status',
-      inValues: _activeStatuses,
+      inValues: _activeCandidateStatuses,
       orderBy: 'created_at',
       ascending: false,
     );
-    return rows.map(jobRequestFromRow).toList(growable: false);
+    final now = clock.now();
+    // Newest first, as the server ordered them.
+    return rows
+        .map(jobRequestFromRow)
+        .where((JobRequest request) => request.showsAmongActive(now))
+        .toList(growable: false);
   }
 
   @override
@@ -87,18 +101,36 @@ class SupabaseRequestRepository implements RequestRepository {
   }) async {
     // Cursor is the last row's created_at (ISO-8601) — an opaque page token,
     // same as the mock's use of the last row's id.
-    final rows = await _gateway.selectList(
-      'requests',
-      requestRowColumns,
-      inColumn: 'status',
-      inValues: _terminalStatuses,
-      ltColumn: cursor == null ? null : 'created_at',
-      ltValue: cursor,
-      orderBy: 'created_at',
-      ascending: false,
-      limit: limit,
-    );
-    return rows.map(jobRequestFromRow).toList(growable: false);
+    //
+    // A job finished within the week is still among the active ones, and
+    // only the app can tell: so the week filter runs before the page limit,
+    // reading on until `limit` rows pass it or the server runs out.
+    final now = clock.now();
+    final out = <JobRequest>[];
+    Object? after = cursor;
+    while (out.length < limit) {
+      final rows = await _gateway.selectList(
+        'requests',
+        requestRowColumns,
+        inColumn: 'status',
+        inValues: _historyCandidateStatuses,
+        ltColumn: after == null ? null : 'created_at',
+        ltValue: after,
+        orderBy: 'created_at',
+        ascending: false,
+        limit: limit,
+      );
+      out.addAll(
+        rows
+            .map(jobRequestFromRow)
+            .where((JobRequest request) => !request.showsAmongActive(now))
+            .take(limit - out.length),
+      );
+      if (rows.length < limit) break;
+      after = rows.last['created_at'];
+      if (after == null) break;
+    }
+    return out.toList(growable: false);
   }
 
   @override

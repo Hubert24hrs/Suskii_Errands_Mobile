@@ -29,7 +29,7 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: 'Suskii Meet is the part of the Suskii Errands app for meeting new people nearby, in Nigeria and Rwanda. It is for adults only: you must be 18 or older. By using Meet you agree to these guidelines and to our terms of service.',
+          text: 'Suskii Meet is the part of the Suskii : Errands & Meet app for meeting new people nearby, in Nigeria and Rwanda. It is for adults only: you must be 18 or older. By using Meet you agree to these guidelines and to our terms of service.',
         },
         {
           kind: 'list',

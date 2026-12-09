@@ -186,18 +186,6 @@ function OfferCard({
         </p>
       ) : null}
 
-      {offer.payoutEstimate ? (
-        <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {dict.offers.payoutEstimateLabel}:{' '}
-          <MoneyText
-            amountMinor={offer.payoutEstimate.providerPayout.amountMinor}
-            currency={offer.payoutEstimate.providerPayout.currency}
-          />
-          {'. '}
-          {dict.offers.payoutEstimateNote}
-        </p>
-      ) : null}
-
       {waiting ? (
         <p
           data-testid={`offer-waiting-${offer.id}`}

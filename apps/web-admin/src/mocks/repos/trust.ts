@@ -9,11 +9,37 @@ import type {
   DisputeCaseStatus,
   DisputeResolutionAction,
   DisputeResolutionQuote,
+  Money,
   RiskCase,
   SosAlertAdmin,
   SupportTicketAdmin,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
+
+/** What each action refunds, in basis points of the job's part: what the real repo asks for. */
+function refundBps(action: DisputeResolutionAction, partialPercent?: number): number {
+  switch (action) {
+    case 'refund_full':
+      return 10_000;
+    case 'refund_partial': {
+      const pct = partialPercent ?? 50;
+      if (!Number.isInteger(pct) || pct <= 0 || pct >= 100) {
+        throw new AppError(ErrorCodes.invalidState);
+      }
+      return pct * 100;
+    }
+    case 'release_to_provider':
+    case 'reject':
+      return 0;
+  }
+}
+
+/** `private.proportional_share`: `part` of `whole` applied to `amount`, exact at both ends. */
+function proportionalShare(amount: number, part: number, whole: number): number {
+  if (amount <= 0 || part <= 0 || whole <= 0) return 0;
+  if (part >= whole) return amount;
+  return roundHalfEven(amount * part, whole);
+}
 
 export class MockDisputeRepository extends MockRepo {
   async listDisputes(status?: DisputeCaseStatus): Promise<DisputeCase[]> {
@@ -87,9 +113,15 @@ export class MockDisputeRepository extends MockRepo {
         }
         const quote = this.computeResolutionQuote(dispute, action, options.partialPercent);
         dispute.status = action === 'reject' ? 'rejected' : 'resolved';
+        // The case records the decision in the job's terms; the refund it creates is what the
+        // customer gets back, service charge share included.
         dispute.resolution = {
           action,
-          quote,
+          jobRefund: quote.jobRefund,
+          customerRefund:
+            quote.customerRefund.amountMinor > 0
+              ? { amount: quote.customerRefund, status: 'pending' }
+              : undefined,
           byAdminId: admin.id,
           at: this.now(),
         };
@@ -104,45 +136,47 @@ export class MockDisputeRepository extends MockRepo {
           `disputes.resolve_${action}`,
           `dispute/${disputeId}`,
           options.note ??
-            `refund ${quote.refundToCustomer.amountMinor} / release ${quote.releaseToProvider.amountMinor} ${quote.refundToCustomer.currency}`,
+            `job refund ${quote.jobRefund.amountMinor}, customer refund ${quote.customerRefund.amountMinor}, release ${quote.releaseToProvider.amountMinor} ${quote.jobRefund.currency}`,
         );
         return dispute;
       },
     );
   }
 
+  /**
+   * dispute_resolution_quote's arithmetic. The decision is a share of the job's part (the price
+   * less any promo); the same share of the customer's service charge goes back with it; the
+   * platform funds the promo on what is kept, and takes its commission from what is kept.
+   */
   private computeResolutionQuote(
     dispute: DisputeCase,
     action: DisputeResolutionAction,
     partialPercent?: number,
   ): DisputeResolutionQuote {
-    const held = dispute.heldAmount;
-    const zero = { amountMinor: 0, currency: held.currency };
-    switch (action) {
-      case 'refund_full':
-        return { action, refundToCustomer: held, releaseToProvider: zero, platformRetained: zero };
-      case 'refund_partial': {
-        const pct = partialPercent ?? 50;
-        if (pct <= 0 || pct >= 100) throw new AppError(ErrorCodes.invalidState);
-        const refund = {
-          amountMinor: roundHalfEven(held.amountMinor * pct, 100),
-          currency: held.currency,
-        };
-        return {
-          action,
-          refundToCustomer: refund,
-          releaseToProvider: {
-            amountMinor: held.amountMinor - refund.amountMinor,
-            currency: held.currency,
-          },
-          platformRetained: zero,
-        };
-      }
-      case 'release_to_provider':
-        return { action, refundToCustomer: zero, releaseToProvider: held, platformRetained: zero };
-      case 'reject':
-        return { action, refundToCustomer: zero, releaseToProvider: zero, platformRetained: zero };
-    }
+    const terms = this.db.disputeMoneyTerms[dispute.id];
+    if (!terms) throw new AppError(ErrorCodes.unknown);
+    const currency = dispute.heldAmount.currency;
+    const m = (amountMinor: number): Money => ({ amountMinor, currency });
+    const held = dispute.heldAmount.amountMinor;
+    const refund = roundHalfEven(held * refundBps(action, partialPercent), 10_000);
+    const serviceChargeRefund = proportionalShare(terms.serviceChargeMinor, refund, held);
+    const promo =
+      refund === 0 ? terms.discountMinor : proportionalShare(terms.discountMinor, held - refund, held);
+    const kept = held - refund + promo;
+    const commission = roundHalfEven(kept * terms.commissionBps, 10_000);
+    const fee = terms.providerGatewayFeeMinor;
+    return {
+      action,
+      heldForJob: m(held),
+      jobRefund: m(refund),
+      serviceChargeRefund: m(serviceChargeRefund),
+      customerRefund: m(refund + serviceChargeRefund),
+      releaseToProvider: m(kept - commission - fee),
+      commission: m(commission),
+      serviceChargeKept: m(terms.serviceChargeMinor - serviceChargeRefund),
+      promoFunded: m(promo),
+      providerGatewayFee: m(fee),
+    };
   }
 }
 

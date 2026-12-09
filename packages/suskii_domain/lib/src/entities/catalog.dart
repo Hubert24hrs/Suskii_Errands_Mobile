@@ -117,6 +117,15 @@ abstract class CountryPack with _$CountryPack {
     /// The ways this country signs people in: some of `phone`, `email`,
     /// `google`, `apple`. Empty means every way the app has.
     @Default(<String>[]) List<String> signInMethods,
+
+    /// How customers pay here, in the order to offer them
+    /// (`countries.config.client.payment_methods`): Nigeria card, bank
+    /// transfer and USSD; Rwanda mobile money and card. The server refuses a
+    /// method the pack does not name. Empty means the pack names none.
+    @Default(<PaymentMethod>[]) List<PaymentMethod> paymentMethods,
+
+    /// The mobile money networks to name under mobile money, e.g. MTN MoMo.
+    @Default(<String>[]) List<String> mobileMoneyNetworks,
   }) = _CountryPack;
 
   factory CountryPack.fromJson(Map<String, dynamic> json) =>
@@ -132,6 +141,13 @@ extension CountryPackSignIn on CountryPack {
       signInMethods.isEmpty || signInMethods.contains(method);
 
   bool get paysDirectly => paymentMode == PaymentMode.direct;
+
+  /// The methods the payment screen offers: the pack's own, or card alone
+  /// when the pack names none. Never a method the pack leaves out, so
+  /// Nigeria is never offered mobile money.
+  List<PaymentMethod> get offeredPaymentMethods => paymentMethods.isEmpty
+      ? const <PaymentMethod>[PaymentMethod.card]
+      : paymentMethods;
 }
 
 /// One blurred area on the "providers near you" map: the centre of a grid

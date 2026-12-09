@@ -14,6 +14,7 @@ class JobCard extends StatelessWidget {
     required this.categoryLabel,
     super.key,
     this.onTap,
+    this.customerView = false,
   });
 
   final JobRequest job;
@@ -22,6 +23,9 @@ class JobCard extends StatelessWidget {
   /// the category list).
   final String categoryLabel;
   final VoidCallback? onTap;
+
+  /// The customer's own requests: a confirmed job reads as completed.
+  final bool customerView;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +55,9 @@ class JobCard extends StatelessWidget {
                     ),
                     SStatusChip(
                       status: job.status,
-                      label: jobStatusLabel(l10n, job.status),
+                      label: customerView
+                          ? customerJobStatusLabel(l10n, job.status)
+                          : jobStatusLabel(l10n, job.status),
                     ),
                   ],
                 ),

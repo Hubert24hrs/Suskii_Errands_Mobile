@@ -82,6 +82,19 @@ export function formatMoney(
   return `${sign}${symbol}${grouped}.${frac}`;
 }
 
+/**
+ * A rate in basis points as a percentage without trailing zeros: 500 → `5%`,
+ * 250 → `2.5%`, 1250 → `12.5%`. Integer math, like the money above, so a
+ * rate shown on screen is always the rate the server sent.
+ */
+export function formatBpsPercent(bps: number): string {
+  const sign = bps < 0 ? '-' : '';
+  const abs = Math.abs(Math.trunc(bps));
+  const whole = Math.floor(abs / 100);
+  const frac = (abs % 100).toString().padStart(2, '0').replace(/0+$/, '');
+  return `${sign}${whole}${frac ? `.${frac}` : ''}%`;
+}
+
 /** Whole major units → minor units (integer input only). */
 export function minorUnitsFromMajor(majorUnits: number, currency: string): number {
   if (!Number.isInteger(majorUnits)) {

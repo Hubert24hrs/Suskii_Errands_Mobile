@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(53);
+SELECT plan(55);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('a1111111-1111-4111-8111-333333333333', '2348000000401'),   -- super admin, proposes
@@ -109,7 +109,7 @@ SELECT throws_ok(
          (SELECT id FROM cc WHERE name = 'rate')),
   '42501', NULL, 'and the same person cannot sign twice, which no CHECK could see');
 RESET ROLE;
-SELECT is((SELECT commission_rate_bps FROM public.countries WHERE code = 'NG'), 1250,
+SELECT is((SELECT commission_rate_bps FROM public.countries WHERE code = 'NG'), 1000,
   'so the rate has not moved');
 
 SELECT pg_temp.act('a3333333-3333-4333-8333-333333333333');
@@ -128,9 +128,9 @@ SELECT is((SELECT version FROM public.countries WHERE code = 'NG'), 2,
 -- ---------------------------------------------------------------------------
 SELECT set_eq(
   $$SELECT unnest(private.country_pack_gaps('KE'))$$,
-  ARRAY['config.server.payment_providers', 'config.server.payout_providers',
-        'legal.privacy', 'legal.terms'],
-  'Kenya is missing the four things that would make it live in name only');
+  ARRAY['config.client.payment_methods', 'config.server.payment_providers',
+        'config.server.payout_providers', 'legal.privacy', 'legal.terms'],
+  'Kenya is missing the five things that would make it live in name only');
 
 SELECT pg_temp.act('a1111111-1111-4111-8111-333333333333');
 SET LOCAL ROLE authenticated;
@@ -162,9 +162,10 @@ SELECT is((SELECT status FROM public.config_changes
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at) VALUES
   ('KE', 'terms',   1, 'en', 'https://suskii.invalid/ke/terms/v1',   now()),
   ('KE', 'privacy', 1, 'en', 'https://suskii.invalid/ke/privacy/v1', now());
-UPDATE public.countries SET config = jsonb_set(jsonb_set(config,
+UPDATE public.countries SET config = jsonb_set(jsonb_set(jsonb_set(config,
     '{server,payment_providers}', '["flutterwave", "paystack"]'::jsonb),
-    '{server,payout_providers}', '["flutterwave"]'::jsonb)
+    '{server,payout_providers}', '["flutterwave"]'::jsonb),
+    '{client,payment_methods}', '["mobile_money", "card", "bank_transfer"]'::jsonb)
 WHERE code = 'KE';
 SELECT is(cardinality(private.country_pack_gaps('KE')), 0, 'now the pack is complete');
 
@@ -190,6 +191,19 @@ WHERE code = 'GH';
 SELECT ok('config.server.payment_providers.console_only'
           = ANY (private.country_pack_gaps('GH')),
   'and routing a live country to the console provider is itself a gap');
+
+-- Payouts the same (owner, 2026-12-09: Flutterwave everywhere, never the test gateway).
+UPDATE public.countries
+SET config = jsonb_set(config, '{server,payout_providers}', '["console"]'::jsonb)
+WHERE code = 'GH';
+SELECT ok('config.server.payout_providers.console_only'
+          = ANY (private.country_pack_gaps('GH')),
+  'and so is paying providers out through the console provider');
+UPDATE public.countries
+SET config = jsonb_set(config, '{server,payout_providers}', '["flutterwave"]'::jsonb)
+WHERE code = 'GH';
+SELECT ok(NOT ('config.server.payout_providers.console_only' = ANY (private.country_pack_gaps('GH'))),
+  'which a real payout provider clears');
 
 -- ---------------------------------------------------------------------------
 -- A rejection, and who may look.

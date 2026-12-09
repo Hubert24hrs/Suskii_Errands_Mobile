@@ -139,7 +139,8 @@ export default async function seed(): Promise<void> {
     p_checkout_url: `https://checkout.example/${reference}`,
   }));
   await must('confirm', service.rpc('gateway_confirm_payment', {
-    p_gateway: 'flutterwave', p_gateway_reference: reference, p_amount_minor: 10000, p_fee_minor: 290,
+    // What start_payment charged: the price plus the customer's 5% service charge.
+    p_gateway: 'flutterwave', p_gateway_reference: reference, p_amount_minor: payment[0]!.amount_minor, p_fee_minor: 290,
   }));
   const disputeId = String(await must('open_dispute', customer.rpc('open_dispute', {
     p_idempotency_key: key(), p_request_id: requestId, p_reason_code: 'not_delivered',

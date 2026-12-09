@@ -1,12 +1,21 @@
 // Unit tests for the finance row mappers. Run: npm test -w apps/web-admin
 // (node --test with --experimental-strip-types; the mapper has type-only imports).
+//
+// The figures in the ADR-0040 tests are the ones supabase/tests/database/100_service_charge_test.sql
+// asserts against the real functions: a 100,000.00 NGN job, so the mappers are checked against
+// what the server actually returns rather than against numbers made up for the test.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
   asInteger,
+  mapCustomerPaymentAmounts,
+  mapDisputeResolutionQuote,
   mapFinanceSummaryRow,
   mapPaymentException,
+  mapPayoutAmounts,
+  mapWithdrawalAmounts,
+  pickResolutionRefund,
   sortPaymentExceptions,
 } from '../src/lib/supabase/financeMappers.ts';
 
@@ -25,6 +34,11 @@ const summaryRow = {
   payouts_in_flight_minor: 21600,
   held_now_minor: 46800,
   open_exceptions: 1,
+  service_charge_minor: 9200,
+  commission_revenue_minor: 12000,
+  service_charge_revenue_minor: 6000,
+  processing_fees_minor: 7044,
+  net_revenue_minor: 10956,
 };
 
 test('summary row keeps every amount in its own currency as integer minor units', () => {
@@ -38,7 +52,8 @@ test('summary row keeps every amount in its own currency as integer minor units'
   assert.equal(v.paymentsCount, 9);
   assert.equal(v.payoutsSucceededCount, 5);
   assert.equal(v.openExceptions, 1);
-  for (const key of ['collected', 'gatewayFees', 'commission', 'providerShare', 'refunded',
+  for (const key of ['collected', 'serviceCharge', 'gatewayFees', 'commission', 'providerShare',
+    'refunded', 'commissionRevenue', 'serviceChargeRevenue', 'processingFees', 'netRevenue',
     'payoutsSucceeded', 'payoutsInFlight', 'heldNow']) {
     assert.ok(Number.isInteger(v[key].amountMinor), key);
     assert.equal(v[key].currency, 'RWF', key);
@@ -54,6 +69,49 @@ test('summary row trims space-padded char(n) codes and upper-cases them', () => 
 test('summary row treats a null aggregate as zero', () => {
   const v = mapFinanceSummaryRow({ ...summaryRow, refunded_minor: null });
   assert.equal(v.refunded.amountMinor, 0);
+});
+
+// What admin_finance_summary returns for the 100,000.00 job: the customer paid 105,000.00, the
+// gateway took 1,470.00 and the payout's transfer fee was 53.75, both the platform's.
+const ngSummaryRow = {
+  ...summaryRow,
+  country_code: 'NG',
+  currency: 'NGN',
+  payments_count: 1,
+  collected_minor: 10500000,
+  gateway_fees_minor: 147000,
+  commission_minor: 1000000,
+  provider_share_minor: 9000000,
+  service_charge_minor: 500000,
+  commission_revenue_minor: 1000000,
+  service_charge_revenue_minor: 500000,
+  processing_fees_minor: 152375,
+  net_revenue_minor: 1347625,
+};
+
+test('summary row keeps the two revenue streams, the processing fees and the net apart', () => {
+  const v = mapFinanceSummaryRow(ngSummaryRow);
+  assert.deepEqual(v.collected, { amountMinor: 10500000, currency: 'NGN' });
+  assert.deepEqual(v.serviceCharge, { amountMinor: 500000, currency: 'NGN' });
+  assert.deepEqual(v.commissionRevenue, { amountMinor: 1000000, currency: 'NGN' });
+  assert.deepEqual(v.serviceChargeRevenue, { amountMinor: 500000, currency: 'NGN' });
+  assert.deepEqual(v.processingFees, { amountMinor: 152375, currency: 'NGN' });
+  assert.deepEqual(v.netRevenue, { amountMinor: 1347625, currency: 'NGN' });
+  assert.deepEqual(v.providerShare, { amountMinor: 9000000, currency: 'NGN' });
+});
+
+test('summary row shows the server\'s net and never works it out from the other lines', () => {
+  const v = mapFinanceSummaryRow({ ...ngSummaryRow, net_revenue_minor: '1' });
+  assert.equal(v.netRevenue.amountMinor, 1);
+});
+
+test('summary row from a backend without the service charge columns is an error, not zeros', () => {
+  for (const column of ['service_charge_minor', 'commission_revenue_minor',
+    'service_charge_revenue_minor', 'processing_fees_minor', 'net_revenue_minor']) {
+    const row = { ...ngSummaryRow };
+    delete row[column];
+    assert.throws(() => mapFinanceSummaryRow(row), new RegExp(column), column);
+  }
 });
 
 test('asInteger refuses fractions and non-numbers rather than rounding money', () => {
@@ -111,4 +169,178 @@ test('exceptions sort unresolved first, newest first within each group', () => {
   ];
   assert.deepEqual(sortPaymentExceptions(rows).map((r) => r.id), ['3', '2', '4', '1']);
   assert.deepEqual(rows.map((r) => r.id), ['1', '2', '3', '4'], 'input is not mutated');
+});
+
+// ---------------------------------------------------------------------------
+// Payments, payouts and withdrawals
+// ---------------------------------------------------------------------------
+
+const jobPaymentRow = {
+  id: 'pay-1',
+  kind: 'job',
+  amount_minor: 10500000,
+  job_amount_minor: 10000000,
+  discount_minor: 0,
+  service_charge_bps: 500,
+  service_charge_minor: 500000,
+  float_minor: 0,
+  float_surcharge_minor: 0,
+  fee_minor: 147000,
+  currency: 'NGN',
+  status: 'held',
+};
+
+test('a job payment keeps the price, the service charge and the gateway fee as recorded', () => {
+  const v = mapCustomerPaymentAmounts(jobPaymentRow);
+  const ngn = (amountMinor) => ({ amountMinor, currency: 'NGN' });
+  assert.equal(v.purpose, 'job');
+  assert.deepEqual(v.total, ngn(10500000));
+  assert.deepEqual(v.job, ngn(10000000));
+  assert.deepEqual(v.serviceCharge, ngn(500000));
+  assert.equal(v.serviceChargeBps, 500);
+  assert.deepEqual(v.promoDiscount, ngn(0));
+  assert.deepEqual(v.processingFee, ngn(147000));
+});
+
+test('a payment the gateway has not confirmed has no fee yet, rather than a zero fee', () => {
+  const v = mapCustomerPaymentAmounts({ ...jobPaymentRow, fee_minor: null, status: 'pending' });
+  assert.equal(v.processingFee, undefined);
+});
+
+test('a promo payment keeps the charge the server put on the price before the promo', () => {
+  const v = mapCustomerPaymentAmounts({
+    ...jobPaymentRow, amount_minor: 950000, job_amount_minor: 900000, discount_minor: 100000,
+    service_charge_bps: '500', service_charge_minor: 50000, fee_minor: null,
+  });
+  assert.equal(v.total.amountMinor, 950000);
+  assert.equal(v.job.amountMinor, 900000);
+  assert.equal(v.promoDiscount.amountMinor, 100000);
+  assert.equal(v.serviceCharge.amountMinor, 50000);
+  assert.equal(v.serviceChargeBps, 500);
+});
+
+test('a tip, and a job paid before the service charge, have no rate', () => {
+  const tip = mapCustomerPaymentAmounts({
+    ...jobPaymentRow, kind: 'tip', amount_minor: 200000, job_amount_minor: 0,
+    service_charge_bps: null, service_charge_minor: 0, fee_minor: 2800,
+  });
+  assert.equal(tip.purpose, 'tip');
+  assert.equal(tip.serviceChargeBps, undefined);
+  assert.equal(tip.serviceCharge.amountMinor, 0);
+  const before = mapCustomerPaymentAmounts({
+    ...jobPaymentRow, amount_minor: 10000000, service_charge_bps: null, service_charge_minor: 0,
+  });
+  assert.equal(before.purpose, 'job');
+  assert.equal(before.serviceChargeBps, undefined);
+});
+
+test('a payout reaches the provider whole, and its fee is known only once it lands', () => {
+  const row = { amount_minor: 9000000, fee_minor: 0, currency: 'NGN', status: 'pending' };
+  const inFlight = mapPayoutAmounts(row);
+  assert.deepEqual(inFlight.total, { amountMinor: 9000000, currency: 'NGN' });
+  assert.equal(inFlight.processingFee, undefined);
+  const landed = mapPayoutAmounts({ ...row, fee_minor: 5375, status: 'succeeded' });
+  assert.deepEqual(landed.total, { amountMinor: 9000000, currency: 'NGN' });
+  assert.deepEqual(landed.processingFee, { amountMinor: 5375, currency: 'NGN' });
+  const free = mapPayoutAmounts({ ...row, status: 'succeeded' });
+  assert.deepEqual(free.processingFee, { amountMinor: 0, currency: 'NGN' });
+});
+
+test('a withdrawal is the amount asked for and nothing else', () => {
+  const v = mapWithdrawalAmounts({ amount_minor: '48000', currency: 'RWF ', status: 'requested' });
+  assert.deepEqual(v, { total: { amountMinor: 48000, currency: 'RWF' } });
+});
+
+// ---------------------------------------------------------------------------
+// Disputes
+// ---------------------------------------------------------------------------
+
+// dispute_resolution_quote for half back on a 10,000.00 job with a 10% promo: 9,000.00 held for
+// the job, 500.00 of service charge on the price agreed.
+const quoteRow = {
+  currency: 'NGN',
+  held_minor: 900000,
+  refund_minor: 450000,
+  commission_minor: 50000,
+  gateway_fee_minor: 0,
+  provider_minor: 450000,
+  service_charge_refund_minor: 25000,
+  customer_refund_minor: 475000,
+  service_charge_kept_minor: 25000,
+  promo_minor: 50000,
+};
+
+test('the quote keeps the decision and what the customer receives as two figures', () => {
+  const q = mapDisputeResolutionQuote(quoteRow, 'refund_partial');
+  const ngn = (amountMinor) => ({ amountMinor, currency: 'NGN' });
+  assert.equal(q.action, 'refund_partial');
+  assert.deepEqual(q.heldForJob, ngn(900000));
+  assert.deepEqual(q.jobRefund, ngn(450000));
+  assert.deepEqual(q.serviceChargeRefund, ngn(25000));
+  assert.deepEqual(q.customerRefund, ngn(475000));
+  assert.deepEqual(q.releaseToProvider, ngn(450000));
+  assert.deepEqual(q.commission, ngn(50000));
+  assert.deepEqual(q.serviceChargeKept, ngn(25000));
+  assert.deepEqual(q.promoFunded, ngn(50000));
+  assert.deepEqual(q.providerGatewayFee, ngn(0));
+  assert.notDeepEqual(q.jobRefund, q.customerRefund);
+});
+
+test('a quote without the customer\'s refund is an error, never a zero refund', () => {
+  for (const column of ['customer_refund_minor', 'service_charge_refund_minor',
+    'service_charge_kept_minor', 'promo_minor', 'refund_minor']) {
+    const row = { ...quoteRow };
+    delete row[column];
+    assert.throws(() => mapDisputeResolutionQuote(row, 'refund_partial'), new RegExp(column),
+      column);
+  }
+});
+
+const refundRow = {
+  request_id: 'req-1',
+  amount_minor: 475000,
+  currency: 'NGN',
+  reason_code: 'partial_refund',
+  status: 'pending',
+  created_at: '2026-12-08T10:00:00Z',
+};
+
+test('the resolution\'s refund is the one with its key, and carries the charge share', () => {
+  const picked = pickResolutionRefund(
+    [
+      { ...refundRow, reason_code: 'customer_cancelled', amount_minor: 100000 },
+      { ...refundRow, request_id: 'req-2', amount_minor: 999 },
+      refundRow,
+    ],
+    'req-1',
+    'partial_refund',
+  );
+  assert.deepEqual(picked, {
+    amount: { amountMinor: 475000, currency: 'NGN' },
+    status: 'pending',
+  });
+});
+
+test('the resolution\'s refund prefers one that has not failed, then the newest', () => {
+  const picked = pickResolutionRefund(
+    [
+      { ...refundRow, status: 'failed', created_at: '2026-12-08T12:00:00Z', amount_minor: 1 },
+      { ...refundRow, status: 'succeeded', created_at: '2026-12-08T09:00:00Z' },
+    ],
+    'req-1',
+    'partial_refund',
+  );
+  assert.equal(picked.status, 'succeeded');
+  assert.equal(picked.amount.amountMinor, 475000);
+  const onlyFailed = pickResolutionRefund(
+    [{ ...refundRow, status: 'failed' }],
+    'req-1',
+    'partial_refund',
+  );
+  assert.equal(onlyFailed.status, 'failed');
+});
+
+test('a resolution that refunded nothing has no refund to show', () => {
+  assert.equal(pickResolutionRefund([refundRow], 'req-1', 'release_to_provider'), undefined);
+  assert.equal(pickResolutionRefund([], 'req-1', 'partial_refund'), undefined);
 });

@@ -12,7 +12,6 @@ import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../customer/wallet_page.dart';
-import 'provider_tools_page.dart';
 
 /// The account header of the provider dashboard, laid out after the
 /// sportsbook account panels the owner pointed at (2026-10-24): who you are
@@ -213,47 +212,28 @@ class _ProviderDashboardHeaderState
                 ),
               ),
             const SizedBox(height: SSpacing.lg),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: FilledButton(
-                    key: const ValueKey<String>('providerDash.withdraw'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.success,
-                      foregroundColor: onSuccess,
-                      minimumSize: const Size.fromHeight(48),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: SRadius.borderSm,
+            // One button: a withdrawal leaves as soon as it is approved
+            // (20261208120400), so the separate "Instant payout", which no
+            // server ever offered, is gone.
+            FilledButton(
+              key: const ValueKey<String>('providerDash.withdraw'),
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.success,
+                foregroundColor: onSuccess,
+                minimumSize: const Size.fromHeight(48),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: SRadius.borderSm,
+                ),
+              ),
+              onPressed: wallet == null
+                  ? null
+                  : () => unawaited(
+                      showWithdrawSheet(
+                        context,
+                        currencyCode: wallet.available.currencyCode,
                       ),
                     ),
-                    onPressed: wallet == null
-                        ? null
-                        : () => unawaited(
-                            showWithdrawSheet(
-                              context,
-                              currencyCode: wallet.available.currencyCode,
-                            ),
-                          ),
-                    child: Text(l10n.walletWithdraw),
-                  ),
-                ),
-                const SizedBox(width: SSpacing.md),
-                Expanded(
-                  child: OutlinedButton(
-                    key: const ValueKey<String>('providerDash.instantPayout'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.success,
-                      side: BorderSide(color: palette.success, width: 1.5),
-                      minimumSize: const Size.fromHeight(48),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: SRadius.borderSm,
-                      ),
-                    ),
-                    onPressed: () => unawaited(showInstantPayoutSheet(context)),
-                    child: Text(l10n.toolsInstantPayoutTitle),
-                  ),
-                ),
-              ],
+              child: Text(l10n.walletWithdraw),
             ),
           ],
         ),

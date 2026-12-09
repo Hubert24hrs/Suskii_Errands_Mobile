@@ -10,11 +10,10 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
-import '../../app/secure_screen.dart';
 
 /// Provider tools (M6): availability schedule, earnings goal, demand heatmap,
-/// performance insights and instant payout. Stats, progress, zone intensity
-/// and payout fees are all server-computed — the page only renders them.
+/// and performance insights. Stats, progress and zone intensity are all
+/// server-computed — the page only renders them.
 class ProviderToolsPage extends ConsumerWidget {
   const ProviderToolsPage({super.key});
 
@@ -29,8 +28,6 @@ class ProviderToolsPage extends ConsumerWidget {
           _AvailabilityCard(),
           SizedBox(height: SSpacing.lg),
           _EarningsGoalCard(),
-          SizedBox(height: SSpacing.lg),
-          _InstantPayoutCard(),
           SizedBox(height: SSpacing.lg),
           _HeatmapCard(),
           SizedBox(height: SSpacing.lg),
@@ -392,181 +389,6 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
               loading: _busy,
               onPressed: _busy ? null : _save,
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The instant payout card in a sheet, for the dashboard header's button.
-Future<void> showInstantPayoutSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (BuildContext context) => SecureScreen(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          SSpacing.lg,
-          0,
-          SSpacing.lg,
-          MediaQuery.viewInsetsOf(context).bottom + SSpacing.lg,
-        ),
-        child: const _InstantPayoutCard(),
-      ),
-    ),
-  );
-}
-
-/// Instant payout: amount → server quote (fee + net) → confirm.
-class _InstantPayoutCard extends ConsumerStatefulWidget {
-  const _InstantPayoutCard();
-
-  @override
-  ConsumerState<_InstantPayoutCard> createState() => _InstantPayoutCardState();
-}
-
-class _InstantPayoutCardState extends ConsumerState<_InstantPayoutCard> {
-  final TextEditingController _amount = TextEditingController();
-  InstantPayoutQuote? _quote;
-  bool _quoting = false;
-  bool _paying = false;
-  String? _payoutKey;
-
-  String get _currency =>
-      ref.read(walletSummaryProvider).value?.available.currencyCode ?? 'NGN';
-
-  Money? get _parsed {
-    final major = double.tryParse(_amount.text.trim());
-    if (major == null || major <= 0) return null;
-    return Money.fromMajorAmount(major, _currency);
-  }
-
-  Future<void> _getQuote() async {
-    final amount = _parsed;
-    if (amount == null) return;
-    setState(() {
-      _quoting = true;
-      _quote = null;
-    });
-    try {
-      final quote = await ref
-          .read(providerToolsRepositoryProvider)
-          .quoteInstantPayout(amount);
-      if (mounted) setState(() => _quote = quote);
-    } on Object catch (error) {
-      if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _quoting = false);
-    }
-  }
-
-  Future<void> _payout() async {
-    final amount = _parsed;
-    if (amount == null || _quote == null) return;
-    setState(() => _paying = true);
-    try {
-      _payoutKey ??= newIdempotencyKey();
-      await ref
-          .read(providerToolsRepositoryProvider)
-          .requestInstantPayout(amount, idempotencyKey: _payoutKey!);
-      _payoutKey = null;
-      ref
-        ..invalidate(walletSummaryProvider)
-        ..invalidate(walletTransactionsProvider);
-      if (mounted) {
-        final l10n = AppLocalizations.of(context);
-        showSToast(
-          context,
-          l10n.toolsInstantPayoutDone(_quote!.arrivesWithinMinutes),
-        );
-        setState(() {
-          _quote = null;
-          _amount.clear();
-        });
-      }
-    } on Object catch (error) {
-      if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _paying = false);
-    }
-  }
-
-  @override
-  void dispose() {
-    _amount.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final locale = Localizations.localeOf(context).languageCode;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(SSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              l10n.toolsInstantPayoutTitle,
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: SSpacing.xs),
-            Text(
-              l10n.toolsInstantPayoutBody,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: SSpacing.md),
-            STextField(
-              label: l10n.toolsInstantPayoutAmount,
-              controller: _amount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              onChanged: (_) => setState(() => _quote = null),
-            ),
-            const SizedBox(height: SSpacing.md),
-            if (_quote != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: SSpacing.md),
-                child: Text(
-                  l10n.toolsInstantPayoutQuote(
-                    _quote!.fee.format(locale: locale),
-                    _quote!.net.format(locale: locale),
-                  ),
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-            if (_quote == null)
-              SButton(
-                label: l10n.toolsInstantPayoutQuoteCta,
-                variant: SButtonVariant.secondary,
-                loading: _quoting,
-                onPressed: _quoting || _parsed == null ? null : _getQuote,
-              )
-            else
-              SButton(
-                label: l10n.toolsInstantPayoutCta,
-                loading: _paying,
-                onPressed: _paying ? null : _payout,
-              ),
           ],
         ),
       ),

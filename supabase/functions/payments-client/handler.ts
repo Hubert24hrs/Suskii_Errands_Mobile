@@ -98,13 +98,25 @@ async function institutions(deps: ClientDeps, country: string): Promise<PayoutIn
     name: o.name,
     rail: "mobile_money",
   }));
-  for (const name of route.payoutProviders) {
+  for (const name of directoryOrder(route)) {
     const provider = deps.providers.get(name);
     if (!provider) continue;
     const banks = await provider.listBanks(country, AbortSignal.timeout(TIMEOUT_MS));
     if (banks.length > 0) return [...operators, ...banks];
   }
   return operators;
+}
+
+/**
+ * Whose bank directory to show. A payout gateway's own list comes first, because the code saved
+ * with an account must be one that gateway can pay into. A country that pays out through the
+ * development provider (staging, until ADR-0039's relay exists) still lists the real banks from
+ * the gateway it collects through, so a provider picks the bank they actually use. The development
+ * provider's single placeholder is the answer only when no gateway gives one.
+ */
+export function directoryOrder(route: CountryPaymentRoute): string[] {
+  const names = [...new Set([...route.payoutProviders, ...route.providers])];
+  return [...names.filter((n) => n !== "console"), ...names.filter((n) => n === "console")];
 }
 
 async function checkout(deps: ClientDeps, payment: PaymentRow, userId: string): Promise<Response> {
