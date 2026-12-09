@@ -1,6 +1,7 @@
 import { assertEquals } from "@std/assert";
 import { createRevenueCatWebhookHandler, type RevenueCatWebhookDeps } from "./handler.ts";
 import {
+  fetchProductStoreIdentifier,
   fetchSubscriptions,
   RevenueCatUnavailable,
   searchPurchases,
@@ -32,6 +33,11 @@ function harness(over: Partial<RevenueCatWebhookDeps> = {}) {
       return Promise.resolve("vip");
     },
     searchPurchases: () => Promise.resolve([]),
+    // RevenueCat's product ids (the purchase's `product_id`) to the store's.
+    productStoreIdentifier: (id) =>
+      Promise.resolve(
+        ({ prodc17b09a4a9: "meet_boost_45", prod_vip: "meet_vip_weekly_699" } as Record<string, string>)[id] ?? null,
+      ),
     applyBoost(ref, purchase, eventId) {
       calls.push(`boost:${ref}:${purchase.id}:${purchase.product_id}:${purchase.status}:${eventId}`);
       return Promise.resolve("credited");
@@ -168,7 +174,7 @@ const PURCHASE = {
   id: "rc-purchase-1",
   customer_id: REF,
   original_customer_id: REF,
-  product_id: "meet_boost_45",
+  product_id: "prodc17b09a4a9", // RevenueCat's own id, as API v2 returns it
   purchased_at: 1765280000000,
   quantity: 1,
   status: "owned",
@@ -260,4 +266,88 @@ Deno.test("searchPurchases: the search path, encoded; 404 is empty; a bad id is 
     [],
   );
   assertEquals(n, 0);
+});
+
+// The purchase's product_id is RevenueCat's own id (staging, 2026-12-09); the store id comes from
+// RevenueCat's product record, never from the event body.
+Deno.test("the minutes are mapped from the product's store identifier, looked up once per product", async () => {
+  const lookups: string[] = [];
+  const { post, calls } = harness({
+    searchPurchases: () => Promise.resolve([PURCHASE, { ...PURCHASE, id: "rc-purchase-2" }]),
+    productStoreIdentifier: (id) => {
+      lookups.push(id);
+      return Promise.resolve(id === "prodc17b09a4a9" ? "meet_boost_45" : null);
+    },
+  });
+  const res = await post(ev({ type: "NON_RENEWING_PURCHASE", transaction_id: "GPA.1", product_id: "meet_boost_60" }));
+  assertEquals(res.status, 200);
+  assertEquals(lookups, ["prodc17b09a4a9"]);
+  assertEquals(calls.filter((c) => c.startsWith("boost:")), [
+    `boost:${REF}:rc-purchase-1:meet_boost_45:owned:evt-1`,
+    `boost:${REF}:rc-purchase-2:meet_boost_45:owned:evt-1`,
+  ]);
+});
+
+Deno.test("a product lookup that fails answers 500, and applies nothing", async () => {
+  const { post, calls } = harness({
+    searchPurchases: () => Promise.resolve([PURCHASE]),
+    productStoreIdentifier: () => Promise.reject(new RevenueCatUnavailable(429)),
+  });
+  assertEquals((await post(ev({ type: "NON_RENEWING_PURCHASE", transaction_id: "GPA.1" }))).status, 500);
+  assertEquals(calls.some((c) => c.startsWith("boost:") || c.startsWith("processed")), false);
+});
+
+Deno.test("a product RevenueCat does not know is not applied, whatever the event says", async () => {
+  const { post, calls } = harness({
+    searchPurchases: () => Promise.resolve([{ ...PURCHASE, product_id: "prod_gone" }]),
+  });
+  const res = await post(ev({ type: "NON_RENEWING_PURCHASE", transaction_id: "GPA.1", product_id: "meet_boost_30" }));
+  assertEquals(res.status, 200);
+  assertEquals(calls.some((c) => c.startsWith("boost:")), false);
+});
+
+Deno.test("no product lookup configured answers 500", async () => {
+  const { post } = harness({ productStoreIdentifier: null });
+  assertEquals((await post(ev({ type: "NON_RENEWING_PURCHASE", transaction_id: "GPA.1" }))).status, 500);
+});
+
+Deno.test("fetchProductStoreIdentifier: the product path, store_identifier, 404 null, errors throw", async () => {
+  const cfg = { projectId: "proj1", secretKey: "sk_test", baseUrl: "https://api.example" };
+  const urls: string[] = [];
+  const got = await fetchProductStoreIdentifier(cfg, "prodc17b09a4a9", (u, init) => {
+    urls.push(u);
+    assertEquals((init?.headers as Record<string, string>).authorization, "Bearer sk_test");
+    return Promise.resolve(Response.json({
+      object: "product",
+      id: "prodc17b09a4a9",
+      store_identifier: "meet_boost_30",
+      type: "consumable",
+    }));
+  });
+  assertEquals(got, "meet_boost_30");
+  assertEquals(urls, ["https://api.example/v2/projects/proj1/products/prodc17b09a4a9"]);
+  assertEquals(
+    await fetchProductStoreIdentifier(cfg, "p", () => Promise.resolve(new Response("", { status: 404 }))),
+    null,
+  );
+  assertEquals(
+    await fetchProductStoreIdentifier(cfg, "p", () => Promise.resolve(Response.json({ store_identifier: "" }))),
+    null,
+  );
+  let status = 0;
+  try {
+    await fetchProductStoreIdentifier(cfg, "p", () => Promise.resolve(new Response("", { status: 403 })));
+  } catch (e) {
+    status = (e as RevenueCatUnavailable).status;
+  }
+  assertEquals(status, 403, "a key without project_configuration:products:read is an outage, not a 'no'");
+  let called = 0;
+  assertEquals(
+    await fetchProductStoreIdentifier(cfg, "bad id", () => {
+      called++;
+      return Promise.resolve(Response.json({}));
+    }),
+    null,
+  );
+  assertEquals(called, 0);
 });

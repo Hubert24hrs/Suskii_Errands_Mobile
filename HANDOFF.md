@@ -5,6 +5,26 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-09 (part 34) — Claude Code — Paid boosts: map RevenueCat's product id to the store's (ADR-0049)
+
+The first staging purchase of a boost (Test Store, `meet_boost_30`) was found and then refused as
+`not_a_boost`. In an API v2 purchase, `product_id` is **RevenueCat's own product id**
+(`prodc17b09a4a9`), not the store's. **A PR only: nothing deployed.**
+
+- **Fix.** `fetchProductStoreIdentifier`: `GET /v2/projects/{project_id}/products/{product_id}`,
+  field `store_identifier`, permission `project_configuration:products:read`
+  [V: revenuecat.com/docs/api-v2/product]. `creditBoostPurchases` resolves each product once per
+  invocation and passes the store id to `gateway_meet_boost_purchase_apply` in `product_id`, with
+  RevenueCat's id as `rc_product_id`. **No migration and no contract change.**
+- **Failure.** If the lookup fails (including a 403 from a key without the permission), nothing is
+  applied. The webhook answers 500 and `boost_sync` answers `ERR_SUBSCRIPTIONS_UNAVAILABLE`. A
+  product RevenueCat does not know is `unknown_product`. The event body is never a fallback.
+- **Resolved.** ADR-0047's VERIFY item 1: searching `store_purchase_identifier` with the webhook's
+  `transaction_id` finds the purchase. Test Store transaction ids look like `test_<digits>_<uuid>`.
+- **Action (owner/coordinator).** Add `project_configuration:products:read` to the RevenueCat v2
+  secret key (RB-20) before deploying this.
+- **Kimi.** Nothing to do: the app is unchanged.
+
 ## 2026-12-09 (part 33) — Claude Code — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (ADR-0048)
 
 The owner decided on 2026-12-09 to open GH, KE, UG and ZA, then added CI the same day, with the

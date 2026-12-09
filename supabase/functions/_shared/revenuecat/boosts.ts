@@ -7,6 +7,11 @@ import { type SlimPurchase, slimPurchases } from "./client.ts";
 export interface BoostCreditDeps {
   /** RevenueCat's purchases with this store transaction id (v2 search). */
   searchPurchases(storeTransactionId: string): Promise<unknown[]>;
+  /**
+   * The store's identifier for RevenueCat's product id (`fetchProductStoreIdentifier`); null when
+   * RevenueCat has no such product. Throws when it cannot be asked, so nothing is applied.
+   */
+  productStoreIdentifier(rcProductId: string): Promise<string | null>;
   /** Our user for a RevenueCat customer id, or null for one we never minted. */
   resolveCustomer(customerRef: string): Promise<string | null>;
   /** `gateway_meet_boost_purchase_apply`. */
@@ -32,6 +37,16 @@ export async function creditBoostPurchases(
 ): Promise<BoostCreditResult> {
   const purchases = slimPurchases(await deps.searchPurchases(storeTransactionId));
   const results: string[] = [];
+  // One lookup per product per invocation: a search can return the same product many times.
+  const storeIds = new Map<string, Promise<string | null>>();
+  const storeIdOf = (rcProductId: string) => {
+    let got = storeIds.get(rcProductId);
+    if (!got) {
+      got = deps.productStoreIdentifier(rcProductId);
+      storeIds.set(rcProductId, got);
+    }
+    return got;
+  };
   for (const p of purchases) {
     const candidates = [...new Set([p.customer_id, p.original_customer_id].filter((c): c is string => !!c))];
     if (opts.onlyFor !== undefined && !candidates.includes(opts.onlyFor)) {
@@ -53,7 +68,16 @@ export async function creditBoostPurchases(
       continue;
     }
     const [ref] = [...owners.values()];
-    results.push(await deps.apply(ref, p, opts.eventId ?? null));
+    // The minutes are mapped from the store's product id, which only RevenueCat's product record
+    // gives: the purchase names RevenueCat's own id, and the event body is never trusted.
+    const storeId = p.product_id ? await storeIdOf(p.product_id) : null;
+    if (!storeId) {
+      results.push("unknown_product");
+      continue;
+    }
+    results.push(
+      await deps.apply(ref, { ...p, product_id: storeId, rc_product_id: p.product_id }, opts.eventId ?? null),
+    );
   }
   return { found: purchases.length, results };
 }
