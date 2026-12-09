@@ -5,6 +5,25 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-09 (part 31) — Claude Code — Ask Suskii in-app only, Rwanda through Flutterwave, the payout relay, what production needs
+
+- **Ask Suskii** answered with direct-payment facts. Fixed by `20261209120000`, which gives the turn the
+  country's `payment_mode`, and by rebuilding the facts for in-app payment everywhere (the owner: in-app
+  in every country). "Cash out" no longer matches "sign out". The chat scrolls to new replies
+  (`concierge_page.dart`, on the owner's instruction). Verified on the phone.
+- **Rwanda on Flutterwave** (staging, test mode, the owner's SQL): RWF 5,250 paid with the test card,
+  held, job done, confirmed, 10% commission, RWF 4,500 earned. 15 of 16 checks. **The payout was refused**
+  (`gateway_ip_not_allowed`): Flutterwave whitelists IP addresses for transfers, test mode included.
+  Claude Code's mistake: payouts were switched to Flutterwave before RB-04's rule was checked.
+- **The relay** (ADR-0039 accepted, option 1): `services/flw-relay`, Terraform (network, Cloud NAT,
+  reserved IP, Cloud Run with Direct VPC egress), `services-flw-relay` workflow, adapter routing for
+  transfers and account checks only. #165 merged; #166 sets `cpu_idle`. On staging the IP
+  **35.246.102.218** exists; the relay service, its secrets and the whitelist are next (RB-04).
+- `20261209120100`: a pack whose only payout provider is the console is not complete for go-live.
+- **Production**: not yet. The ordered list is `docs/HANDOVER.md` §8.
+
+**Kimi**: one app change, `concierge_page.dart` (follow the newest message); please keep it.
+
 ## 2026-12-08 (part 30) — Claude Code — customer service charge and payment methods per country; end-to-end run; review fixes
 
 **Contracts MAJOR migration note** (cited by `contracts/CHANGELOG.md`, `20261208120000` … `20261208120600`):
