@@ -312,7 +312,9 @@ function AddPayoutAccountForm({
       ? t.accountNumberHintNg
       : countryCode === 'RW' && mobile
         ? t.mobileNumberHintRw
-        : undefined;
+        : countryCode === 'KE' && mobile
+          ? t.mobileNumberHintKe
+          : undefined;
 
   const submit = async () => {
     setSubmitted(true);

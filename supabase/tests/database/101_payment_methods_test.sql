@@ -104,6 +104,10 @@ SELECT is(private.country_offers_payment_method('RW', 'ussd')
 SELECT is(private.country_offers_payment_method('NG', 'paypal')
           OR private.country_offers_payment_method('GH', 'paypal'), false,
   'a method no app knows is refused everywhere');
+-- Ghana names its own list since 20261210130000; take it away to see a pack without one.
+UPDATE public.countries
+SET config = jsonb_set(config, '{client}', (config -> 'client') - 'payment_methods')
+WHERE code = 'GH';
 SELECT is(private.country_offers_payment_method('GH', 'mobile_money'), true,
   'a pack with no list yet restricts only the spelling');
 

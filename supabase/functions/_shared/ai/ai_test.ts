@@ -24,6 +24,7 @@ Deno.test("money is formatted from minor units with the currency's exponent", ()
   assertEquals(formatMinor("350050", "NGN", 2), "₦3,500.50");
   assertEquals(formatMinor(50000, "UGX", 0), "USh 50,000");
   assertEquals(formatMinor(5000, "RWF", 0), "RWF 5,000");
+  assertEquals(formatMinor(5000, "XOF", 0), "CFA 5,000");
   assertEquals(amountDigits("₦3,500"), amountDigits("NGN 3500"));
 });
 
@@ -117,4 +118,10 @@ Deno.test("redaction catches Rwandan numbers, at home and international", () => 
   assertEquals(classify("078 812 3456"), "PHONE");
   assertEquals(classify("250788123456"), "PHONE");
   assertEquals(redact("call +250 788 123 456").text, "call <PHONE_1>");
+});
+
+Deno.test("redaction catches Ivorian numbers, ten digits after 225", () => {
+  assertEquals(classify("2250701234567"), "PHONE");
+  assertEquals(redact("call +225 07 01 23 45 67").text, "call <PHONE_1>");
+  assertEquals(redact("call 07 01 23 45 67").text.includes("01 23 45 67"), false);
 });

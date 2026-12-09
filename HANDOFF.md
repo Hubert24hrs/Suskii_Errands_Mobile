@@ -5,6 +5,38 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-09 (part 33) — Claude Code — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (ADR-0048)
+
+The owner decided on 2026-12-09 to open GH, KE, UG and ZA, then added CI the same day, with the
+data-protection and regulatory risk accepted in writing as for Rwanda. **A PR only: nothing deployed to
+staging or production.**
+
+- **Backend.** `20261210130000_wave1_country_packs`: XOF (exponent 0); CI with ten cities in
+  `Africa/Abidjan` and commission 1000; all five `disabled`, `in_app` through Flutterwave, email and Google,
+  the same four legal pages, SOS numbers, withdrawal limits, Meet's automatic photo approval and no
+  `meet.v5` row. `country_pack_gaps` is empty for all five, so `beta` is the admins' approval (RB-08),
+  as for Rwanda. `add_payout_account` restated whole to take a Kenyan M-Pesa number in local form.
+  Dev seed: the five `beta` with production-shaped packs, guardrails scaled from Nigeria's [A].
+  `check_production_reference` expects seven countries. pgTAP `106_wave1_country_packs_test` (36);
+  36, 73, 92 and 101 adjusted where they used KE or GH as an unfinished pack.
+- **Payment methods, verified on developer.flutterwave.com 2026-12-09**: KE `mpesa,card`, UG
+  `mobilemoneyuganda,card`; GH, ZA and CI **card only**, because the docs contradict themselves on
+  Ghana's and CI's mobile money value and ZA's EFT needs enabling (OD-71).
+- **Payouts are the gap.** Only Kenya's M-Pesa code (`MPS`) is documented, so it is the only mobile
+  money operator. GH and UG bank payouts need `destination_branch_code`, ZA needs `meta`, KE M-Pesa may
+  need sender `meta`: the payments worker sends none of these yet. No country goes `live` before a
+  test-mode payout there succeeds (RB-08 step 2).
+- **Clients (owner-authorised for this task).** App and website detect CI (`Africa/Abidjan`, +225); maps
+  open on each country instead of Nigeria; Kenyan M-Pesa numbers normalised in both; the admin
+  console's `MoneyText` reads the shared exponent table (its copy lacked XOF, the RWF bug again); the
+  console's country maps and labels know CI; concierge filter, redaction and formatting know CFA and
+  +225. New strings: `countryCi`, `payoutMobileNumberHintKe`. CI needs an app release.
+- **Docs.** ADR-0048, OD-14 resolved, OD-68 … OD-71, RB-08 section, R-36, `CI.yaml` (new) and the four
+  packs' `built` blocks with sources.
+- **Owner to do:** the five registrations (OD-70: DPC, ODPC, PDPO, Information Regulator + TPPP, ARTCI
+  under Law 2013-450); approve `beta` per country on staging; Play countries only after `beta`; decide
+  French for CI (OD-69); country terms before `live` (OD-68).
+
 ## 2026-12-09 — Claude Code — paid Meet boosts (ADR-0047), PR only, not deployed
 
 - **Owner prices, 2026-12-09**: 30 min USD 1.25, 45 min USD 1.45, 60 min USD 2.00. Store consumables

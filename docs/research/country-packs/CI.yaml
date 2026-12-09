@@ -1,0 +1,128 @@
+# Country pack — Côte d'Ivoire. Owner, 2026-12-09: open Côte d'Ivoire with Ghana, Kenya, Uganda and
+# South Africa, under the same decision and risk acceptance (ADR-0048).
+# There was no Phase 0 research for CI: this file was written on 2026-12-09 from the sources
+# named inline, so expect gaps. Built as migration 20261210130000_wave1_country_packs.
+# Evidence tags inline: [V] primary source, [S] secondary, [A] assumption. Nothing [A] is a fact.
+# NOTE: XOF has ISO 4217 exponent 0 — minor units == francs.
+country_code: CI
+status: disabled        # migration value; beta then live are the admins' four-eyes approval (RB-08)
+launch:
+  # Ten cities, not the 31 regions or 14 districts: [A] the larger towns, so a first customer has
+  # somewhere to be. Centres approximate, English Wikipedia infoboxes, read 2026-12-09 [S].
+  timezone: Africa/Abidjan   # [V] tz zone.tab "CI +0519-00402 Africa/Abidjan"; UTC+0, no DST
+  cities:
+    - { code: abidjan,      name: Abidjan,      lat: 5.3167, lng: -4.0333 }   # article body also gives 5.41667, -4.03333
+    - { code: yamoussoukro, name: Yamoussoukro, lat: 6.8161, lng: -5.2742 }   # political capital
+    - { code: bouake,       name: Bouaké,       lat: 7.6833, lng: -5.0167 }
+    - { code: daloa,        name: Daloa,        lat: 6.8833, lng: -6.4500 }
+    - { code: san-pedro,    name: San-Pédro,    lat: 4.7500, lng: -6.6333 }
+    - { code: korhogo,      name: Korhogo,      lat: 9.4167, lng: -5.6167 }
+    - { code: man,          name: Man,          lat: 7.4000, lng: -7.5500 }
+    - { code: gagnoa,       name: Gagnoa,       lat: 6.1333, lng: -5.9333 }
+    - { code: divo,         name: Divo,         lat: 5.8333, lng: -5.3667 }
+    - { code: abengourou,   name: Abengourou,   lat: 6.7333, lng: -3.4833 }
+  zones: []   # no vehicle restriction research; VERIFY-IN-RESEARCH before motorcycles carry goods for pay
+currency:
+  code: XOF                 # [V] ISO 4217 list one (SIX, published 2026-09-17): CÔTE D'IVOIRE, CFA Franc BCEAO, numeric 952, CcyMnrUnts 0
+  minor_unit_exponent: 0
+  display_prefix: "CFA "    # the apps' existing symbol table; "FCFA" is also common [A]
+commercial:
+  commission_rate: "0.10"   # owner, 2026-12-05 (ADR-0034); countries.commission_rate_bps 1000
+  referral_rate: "0.025"
+  referral_max_duration_months: null
+  promo_referral_stacking: false
+tax:
+  vat_rate: counsel_required          # VERIFY-IN-RESEARCH
+  platform_vat_collection_agent: counsel_required
+  withholding_on_referral_payouts: counsel_required
+payments:
+  mode: in_app              # owner, 2026-12-09: in-app through Flutterwave (ADR-0034, ADR-0048)
+  in_app_methods: [card]    # built as config.client.payment_methods ["card"], payment_options "card"
+  notes: >-
+    Card for XOF is listed [V: developer.flutterwave.com/docs/collections-inflow/payment-methods,
+    read 2026-12-09]. Francophone mobile money exists (direct charge `?type=mobile_money_franco`,
+    country CI, networks MTN, ORANGEMONEY, MOOV, WAVE [V: /docs/collections-inflow/mobile-money,
+    /api/charge/francophone-mobile-money]), but the hosted-checkout value is VERIFY-IN-RESEARCH: the
+    payment-methods page lists `mobilemoneyxof` and `mobilemoneyxaf` and swaps them between its own
+    two tables. Card only until a sandbox checkout settles it (OD-71). Wave also cannot complete inside
+    a WebView [V]: if it is ever offered, the checkout must open in Custom Tabs / SFSafariViewController.
+  payout_rails:
+    - rail: bank
+      provider: flutterwave
+      notes: >-
+        XOF transfers to Côte d'Ivoire bank accounts are supported [V: /docs/payout-outflow/bank-account-transfer,
+        "XOF | Côte d'Ivoire, Senegal"]: `account_bank` from Get Banks, `account_number` is the 24-character
+        IBAN (or a 12-digit Ecobank number), `beneficiary_name`, integer amount. Not yet tried in test mode.
+    - rail: mobile_money
+      provider: flutterwave
+      configured: false
+      notes: >-
+        The payout networks table lists MOOV, MTN, ORANGE, WAVE for XOF [V], but other codes (FMM) appear
+        only in sample payloads and the number format is not stated. VERIFY-IN-RESEARCH (OD-71); no
+        operator is configured, so `add_payout_account` refuses a mobile money rail in CI.
+  withdrawal_limits_minor:  # [A] Nigeria's NGN 1,000 / 500,000 / 2,000,000 at roughly XOF 0.4 to the naira, rounded
+    min: 500
+    single_approver: 200000
+    second_approver: 1000000
+kyc:
+  customer:
+    accepted_id_types: [NATIONAL_ID, PASSPORT]   # [A] built as ["national_id", "passport"]; the CNI and a passport
+  provider:
+    accepted_id_types: [NATIONAL_ID, PASSPORT]   # [A]
+    police_clearance: VERIFY-IN-RESEARCH         # the extrait de casier judiciaire; issuer, fee and validity not researched
+phone:
+  e164_prefix: "+225"       # [V] ITU-T Operational Bulletin notice for +225, reproducing ARTCI's communications of 13 Jul and 24 Dec 2020
+  nsn_length: 10            # [V] ten digits (XZABPQMCDU) since 00:00 GMT 31 Jan 2021
+  trunk_prefix: none        # [V] the leading 0 is part of the national number and is KEPT after +225
+  mobile_prefixes: { "01": Moov, "05": MTN, "07": Orange }   # [V]
+  fixed_prefixes: { "21": Moov, "25": MTN, "27": Orange }    # [V]
+  indicative_mobile_regex: '^\+2250[157]\d{8}$'   # [V, derived]
+  normalisation: not built   # sign-in is email and Google; no CI mobile money payout yet
+  otp_routing: none
+languages:
+  supported: [en]           # owner: English only (ADR-0032). The official language is French; French is OD-69
+  default: en
+legal:
+  documents:
+    - { type: terms,           version: 1, url: https://suskiierrand.com/en/legal/terms }    # owner: the same pages as Nigeria (OD-68)
+    - { type: privacy,         version: 1, url: https://suskiierrand.com/en/legal/privacy }
+    - { type: meet_guidelines, version: 1, url: https://suskiierrand.com/en/legal/meet-guidelines }
+    - { type: child_safety,    version: 1, url: https://suskiierrand.com/en/legal/child-safety }
+data_protection:
+  law: Law No. 2013-450 of 19 June 2013 on the protection of personal data   # [V] artci.ci/en/data-protection
+  regulator: ARTCI (Autorité de Régulation des Télécommunications/TIC de Côte d'Ivoire)   # [V]
+  registration: >-
+    Prior declaration for processing in principle (Art. 5) [S: DLA Piper]; prior authorisation for
+    biometric data, offence data and transfers to third countries (Art. 7) [S], and ARTCI's own FAQ says
+    "All processing involving biometric data must be subject to prior authorization from ARTCI" [V:
+    artci.ci/en/faq]. Silence after the review period counts as refusal [S]. Suskii's KYC selfie and
+    the London database (OD-15) both fall under authorisation [A, counsel to confirm]. The owner files in
+    parallel (OD-70); the fee is capped at XOF 200,000 by Decree 2015-79 [S].
+  residency: authorisation_required_for_transfer   # [S]
+safety:
+  # No gouv.ci page listing them together was found: VERIFY-IN-RESEARCH for a primary source.
+  emergency_numbers:
+    - { label: police,          number: "170", source: "[S] Government of Canada travel advice (also lists 110, 111); Belgian foreign ministry" }
+    - { label: fire,            number: "180", source: "[S] Canada; Australia Smartraveller; GSPM's own app 'Alerte Pompier 180'" }
+    - { label: ambulance,       number: "185", source: "[S] Canada; French foreign ministry ('SAMU … numéro abrégé 185')" }
+    - { label: child_helpline,  number: "116", source: "[S] Agence Ivoirienne de Presse: 'Allô Enfants en détresse', Ministry of Women, Family and Children" }
+  not_built:
+    - { label: gbv, number: "1308", reason: "single secondary source (AIP); VERIFY-IN-RESEARCH on famille.gouv.ci" }
+    - { label: police_alt, number: "110 / 111", reason: "France lists 110 as a road-harassment line; conflicting" }
+restricted: inherits the global prohibited_items list; country-specific items not researched (OD-24)
+pricing:
+  guardrails: dev seed only, Nigeria's scaled at about XOF 0.4 to the naira [A] (OD-23)
+_status:
+  currency: verified
+  phone: verified
+  launch.cities: secondary
+  payments.in_app_methods: verified   # card only
+  payments.mobile_money: VERIFY-IN-RESEARCH
+  payments.payout_rails.bank: verified
+  payments.payout_rails.mobile_money: VERIFY-IN-RESEARCH
+  payments.withdrawal_limits_minor: assumption
+  kyc: assumption
+  tax: counsel_required
+  data_protection: secondary
+  safety.emergency_numbers: secondary
+  languages: decided   # owner, English only

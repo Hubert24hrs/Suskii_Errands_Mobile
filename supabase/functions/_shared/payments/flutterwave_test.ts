@@ -36,6 +36,9 @@ const signal = () => AbortSignal.timeout(1000);
 Deno.test("money: minor and major units, by the currency's own exponent", () => {
   assertEquals(toMajor(1250050, "NGN"), 12500.5);
   assertEquals(toMajor(5000, "RWF"), 5000);
+  assertEquals(toMajor(5000, "XOF"), 5000);
+  assertEquals(toMajor(5000, "UGX"), 5000);
+  assertEquals(toMajor(250050, "KES"), 2500.5);
   assertEquals(fromMajor(12500.5, "NGN"), 1250050);
   assertEquals(fromMajor(1000.1, "NGN"), 100010);
   assertEquals(fromMajor(5000, "RWF"), 5000);

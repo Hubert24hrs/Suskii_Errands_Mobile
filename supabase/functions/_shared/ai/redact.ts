@@ -36,10 +36,12 @@ export function classify(raw: string): Kind | null {
   const digits = raw.replace(/\D/g, "");
   if (digits.length < 9) return null;
   if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return "CARD";
-  // Nigerian mobiles: 0[789][01]XXXXXXXX, or 234 for the 0. Kenya, Ghana, South Africa and
-  // Uganda numbers in international form are caught by the plus or the calling code.
+  // Nigerian mobiles: 0[789][01]XXXXXXXX, or 234 for the 0. Kenya, Ghana, South Africa, Uganda
+  // and Côte d'Ivoire numbers in international form are caught by the plus or the calling code.
   if (/^0[789][01]\d{8}$/.test(digits) || /^234[789][01]\d{8}$/.test(digits)) return "PHONE";
   if (plus || /^(254|233|27|256|250)\d{8,9}$/.test(digits)) return "PHONE";
+  // Ivorian numbers keep their leading 0 after 225: thirteen digits (ARTCI, 31 Jan 2021).
+  if (/^225[02][157]\d{8}$/.test(digits)) return "PHONE";
   // Rwandan mobiles written at home, 07[237-9]XXXXXXX: ten digits, so before the NUBAN rule.
   if (/^07[237-9]\d{7}$/.test(digits)) return "PHONE";
   if (digits.length === 11) return "GOV_ID"; // NIN and BVN are both eleven digits.

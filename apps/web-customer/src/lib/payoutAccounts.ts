@@ -36,7 +36,8 @@ export function liveFirstPayoutAccounts(all: readonly PayoutAccount[]): PayoutAc
  * The account number in the form the server stores, or null when the server
  * would refuse it. Mirrors `add_payout_account`: spaces, `+` and `-` are
  * dropped; a Nigerian bank account is a ten digit NUBAN; a Rwandan mobile
- * money number is `2507xxxxxxxx`, and its local form `07xxxxxxxx` is accepted.
+ * money number is `2507xxxxxxxx`, and its local form `07xxxxxxxx` is accepted;
+ * a Kenyan M-Pesa number is `2547…` or `2541…`, and `07…` and `01…` are accepted.
  */
 export function canonicalPayoutAccountNumber(options: {
   countryCode: string;
@@ -49,9 +50,13 @@ export function canonicalPayoutAccountNumber(options: {
   if (mobile && country === 'RW' && /^0?7\d{8}$/.test(number)) {
     number = `250${number.slice(number.length - 9)}`;
   }
+  if (mobile && country === 'KE' && /^0?[17]\d{8}$/.test(number)) {
+    number = `254${number.slice(number.length - 9)}`;
+  }
   if (!/^\d{6,20}$/.test(number)) return null;
   if (!mobile && country === 'NG' && !/^\d{10}$/.test(number)) return null;
   if (mobile && country === 'RW' && !/^2507\d{8}$/.test(number)) return null;
+  if (mobile && country === 'KE' && !/^254[17]\d{8}$/.test(number)) return null;
   if (mobile && !/^[1-9]\d{8,14}$/.test(number)) return null;
   return number;
 }

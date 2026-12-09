@@ -2,7 +2,15 @@
 // The model is given these strings and nothing to do arithmetic on; the output filter then lets an
 // amount through only if it is one of them.
 
-const SYMBOLS: Record<string, string> = { NGN: "₦", KES: "KSh ", GHS: "GH₵", ZAR: "R", UGX: "USh ", RWF: "RWF " };
+const SYMBOLS: Record<string, string> = {
+  NGN: "₦",
+  KES: "KSh ",
+  GHS: "GH₵",
+  ZAR: "R",
+  UGX: "USh ",
+  RWF: "RWF ",
+  XOF: "CFA ",
+};
 
 export function formatMinor(minor: number | string, code: string, exponent: number): string {
   const value = BigInt(String(minor));
