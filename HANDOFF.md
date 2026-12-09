@@ -100,13 +100,29 @@ direct-payment facts: no extra fees, pay the provider in cash. Wrong: payment is
 country (owner, 2026-12-09), with the 5% service charge. The knowledge base holds both modes and
 nothing told the model which one is live. Fixed in `20261209120000_ask_suskii_payment_mode`
 (`concierge_begin_turn` returns `payment_mode`) and the v3 prompt, which now names the facts that apply.
-pgTAP 67 and 45 Deno tests pass. **Not on staging yet: needs the owner's yes.**
+pgTAP 67 and 45 Deno tests pass. **Deployed to staging 2026-12-09 with the owner's yes.**
+Asked again, it still described both modes, because the facts themselves still said Nigeria and
+Rwanda pay directly. The knowledge builder now drops every direct-payment fact and states the
+"if in-app payment is switched on" facts plainly (491 facts, 0 mentioning direct payment, asserted in
+`help_test.ts`). Search fix found on the way: "cash out" as two words matched every "sign out"; it is
+joined before searching. **Retested on the phone, all correct**: fees ("agreed price plus a 5%
+platform service charge"), Gold ("currently US$6.29 a month for the first 2 months", card opens Meet
+plans on the Gold tab), cashing out (Withdraw, card opens Earnings), Nigeria's withdrawal limits.
+**App fix (Kimi's file, owner's instruction to fix what the run finds)**: `concierge_page.dart` never
+scrolled, so a long reply landed below the fold with nothing saying it had arrived; it now follows the
+newest message, verified on the phone. Noticed, not changed: for the withdrawal-limits question the
+model chose the "Provider feed" card rather than Earnings.
 Payment setup on staging, checked the same night: NG in-app on Flutterwave (card, bank transfer,
 USSD); **RW in-app but routed to `console`, the test gateway, not Flutterwave**, which the go-live gap
 check already counts as incomplete; GH, KE, UG, ZA not opened (they default to in-app).
 
-**Open**: deploy `20261209120000` and the `concierge` function (owner's yes), then ask Ask Suskii the
-fee question again; Rwanda's gateway; the v3 evals; Flutterwave's dashboard
+**Rwanda routed to Flutterwave on staging, 2026-12-09**: the owner ran the SQL (my attempt was
+refused by the permission check); `payment_providers` is `["flutterwave"]` and the go-live check
+shows no gaps. **Payouts in both countries are still `console`**, so last night's withdrawal was paid
+by the test gateway, not a Flutterwave transfer; Rwandan MoMo transfer details are VERIFY-IN-RESEARCH.
+A Rwandan in-app payment has not been run end to end (no Rwandan test customer).
+
+**Open**: a Rwandan test payment; Flutterwave payouts; Meet Verify selfie (needs a real face); the v3 evals; Flutterwave's dashboard
 `payment_options` setting and its 15-minute page vs our 30-minute window (VERIFY-IN-RESEARCH);
 `/pay/return` 404 on the website until the marketing deploy.
 

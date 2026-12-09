@@ -43,7 +43,10 @@ const SYNONYMS: Record<string, string[]> = {
 };
 
 function words(text: string): string[] {
-  return text.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/)
+  return text.toLowerCase().normalize("NFKD")
+    // "Cash out" is one idea; left as two words, "out" matches every "sign out".
+    .replace(/\bcash(?:ing|ed)?[\s-]+out\b/g, "cashout")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/)
     .filter((w) => w.length > 1 && !STOP.has(w))
     .map((w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
 }

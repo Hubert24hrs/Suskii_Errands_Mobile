@@ -667,22 +667,6 @@ export const FACTS: Fact[] = [
   },
   {
     "a": "errands",
-    "t": "errands_overview",
-    "s":
-      "In Nigeria you hire the provider in the app and pay them yourself, in cash or by transfer, when the job is done.",
-    "w": "customer",
-    "l": true,
-  },
-  {
-    "a": "errands",
-    "t": "errands_overview",
-    "s":
-      "Rwanda works the same way as Nigeria: you hire the provider in the app and pay them directly, in cash or by transfer, when the job is done. Payments are not taken in the app there.",
-    "w": "customer",
-    "l": true,
-  },
-  {
-    "a": "errands",
     "t": "request_create",
     "s":
       "To post an errand you pick a service, describe the job (3 to 2,000 characters), and give a pickup address with its point on the map. If you have saved a home address, it is filled in as the pickup when you haven't set one. For 'Something else' you also type the service's name.",
@@ -693,7 +677,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "Everything else is optional. That includes a budget (your preferred price) and, under 'More details': a destination typed as an address (2 to 200 characters, no map pin), landmark notes for the pickup (up to 300 characters), a goods amount, and the declared value of the items. In Nigeria and Rwanda, where you pay the provider directly, the goods amount is the most you'll spend on goods. The provider buys them and you repay on delivery. Where in-app payment is on, it is goods money you prepay.",
+      "Everything else is optional. That includes a budget (your preferred price) and, under 'More details': a destination typed as an address (2 to 200 characters, no map pin), landmark notes for the pickup (up to 300 characters), a goods amount, and the declared value of the items. The goods amount is goods money you prepay.",
     "w": "customer",
     "l": false,
   },
@@ -803,38 +787,6 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "In direct-payment countries you tap Confirm hire after agreeing a price, nothing is charged, and the provider can then see your address, chat with you and call you.",
-    "w": "customer",
-    "l": true,
-  },
-  {
-    "a": "errands",
-    "t": "payment",
-    "s":
-      "On a direct job you pay the provider the agreed price yourself, in cash or by transfer, only when the job is done, and no service charge is added.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "payment",
-    "s":
-      "On a direct job with a goods limit, the provider records what the goods cost, never above the limit and with a receipt if anything was bought, and you repay that on top of the agreed price.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "payment",
-    "s":
-      "Direct jobs have no in-app payment, tips, promo codes, refunds, disputes or referral rewards, so for a problem you contact support.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "payment",
-    "s":
       "Where in-app payment is switched on (it isn't in the live Nigeria and Rwanda apps today), Pay now opens the payment gateway's secure checkout page (Flutterwave), and Suskii holds your payment while the job is done. After you confirm completion, the provider's share is released after a 24-hour hold. Suskii calls these held funds; it is not escrow.",
     "w": "customer",
     "l": true,
@@ -865,7 +817,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "If in-app payment is switched on in Nigeria (today Nigerian customers pay the provider directly), the app offers card, bank transfer or USSD, each completed on the payment gateway's page. Mobile money isn't offered in Nigeria.",
+      "In Nigeria, the app offers card, bank transfer or USSD, each completed on the payment gateway's page. Mobile money isn't offered in Nigeria.",
     "w": "customer",
     "l": true,
   },
@@ -873,7 +825,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "If in-app payment is switched on in Rwanda (today Rwandan customers pay the provider directly), the app offers mobile money (MTN MoMo or Airtel Money), which you approve on your own phone, or card. There is no bank transfer option in Rwanda. Amounts in Rwandan francs are always whole francs.",
+      "In Rwanda, the app offers mobile money (MTN MoMo or Airtel Money), which you approve on your own phone, or card. There is no bank transfer option in Rwanda. Amounts in Rwandan francs are always whole francs.",
     "w": "customer",
     "l": true,
   },
@@ -952,13 +904,6 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "job_progress",
-    "s": "On a direct job, confirm completion only after you have paid the provider the agreed price.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "job_progress",
     "s":
       "A confirmed job shows as “Completed” and stays in your active list for one week before moving to History, while cancelled, expired and refunded jobs go straight to History.",
     "w": "customer",
@@ -977,14 +922,6 @@ export const FACTS: Fact[] = [
     "t": "cancellation_refunds",
     "s":
       "Before you pay in the app or confirm the hire, you can cancel your request for free from the job screen, choosing a reason. While an in-app payment attempt is open (up to 30 minutes) you can't cancel. If that attempt fails or runs out, you can cancel again.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "cancellation_refunds",
-    "s":
-      "Once you have paid in the app or confirmed the hire, the app no longer shows a cancel button. For a direct-payment job, use 'A problem with this job? Contact support.' on the job screen. If you paid in the app and something has gone wrong, open a dispute or contact Help & support.",
     "w": "customer",
     "l": false,
   },
@@ -1037,13 +974,6 @@ export const FACTS: Fact[] = [
   },
   {
     "a": "errands",
-    "t": "disputes",
-    "s": "Direct-payment jobs cannot be disputed because no money is held, so contact support instead.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
     "t": "ratings_tips",
     "s":
       "After confirmation you can rate the provider 1 to 5 stars, add tags such as Punctual or Careful, and write a comment of up to 1,000 characters.",
@@ -1080,14 +1010,6 @@ export const FACTS: Fact[] = [
       "A promo never brings the price to zero, and it does not shrink the 5% service charge, which is worked out on the price before the discount.",
     "w": "customer",
     "l": true,
-  },
-  {
-    "a": "errands",
-    "t": "referrals_promos",
-    "s":
-      "Where in-app payment is on, Profile > Referrals shows your 8-character referral code with a copy button, how many people you have invited, your total referral earnings and the amount still pending, and a Withdraw button once earnings are available. In countries where you pay providers directly (Nigeria and Rwanda today), the Referrals page isn't in the menu.",
-    "w": "everyone",
-    "l": false,
   },
   {
     "a": "errands",
@@ -1195,34 +1117,11 @@ export const FACTS: Fact[] = [
   },
   {
     "a": "errands",
-    "t": "job_progress",
-    "s":
-      "On a direct-payment job with a goods limit, the provider must record what the goods cost before marking the job done. The job screen then shows 'To pay the provider': the agreed price plus the goods cost.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
     "t": "disputes",
     "s":
       "The dispute form mentions attaching photos after opening, but the app has no button for adding evidence to a dispute yet. Describe what happened in the dispute's text.",
     "w": "customer",
     "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "ratings_tips",
-    "s": "The app has no option to tip a provider, and no tips go through the app on direct-payment jobs.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "referrals_promos",
-    "s":
-      "In countries where you pay providers directly (Nigeria and Rwanda today), the Wallet, Referrals, Promos and Disputes pages aren't in the profile menu, and promo codes and referral rewards don't apply. Help & support is always there.",
-    "w": "customer",
-    "l": true,
   },
   {
     "a": "errands",
@@ -1292,14 +1191,6 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "not_available",
     "s": "Not available yet: Promo vouchers outside a job.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "not_available",
-    "s":
-      "Not available yet: In-app payment, tips, promo codes, refunds, disputes and referral rewards in direct-payment countries.",
     "w": "everyone",
     "l": false,
   },
@@ -1471,14 +1362,6 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Before you are hired you see the service, the customer's description, the area (state or district), a rough location of the pickup and any drop-off, and the price the customer suggested; the exact address and landmark notes open only once the job is assigned to you (in a direct-payment country, when the customer confirms the hire). The customer sees only how far you are from the pickup, rounded to half a kilometre, never your position.",
-    "w": "provider",
-    "l": false,
-  },
-  {
-    "a": "provider",
-    "t": "provider_work",
-    "s":
       "To make an offer, open a request and enter your price and an optional message; you can have one waiting offer per request, up to 5 rounds of offers and counter-offers, and you cannot offer on your own request.",
     "w": "provider",
     "l": true,
@@ -1511,14 +1394,6 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "In a direct-payment country the customer confirms the hire after accepting your offer and pays you the agreed amount in cash or by transfer when the job is done, while in a country that pays in the app the customer pays first.",
-    "w": "provider",
-    "l": true,
-  },
-  {
-    "a": "provider",
-    "t": "provider_work",
-    "s":
       "Once you are assigned, tap Start journey on the job screen; the app asks for location permission and shares your position with the customer only while the job is open.",
     "w": "provider",
     "l": false,
@@ -1546,14 +1421,6 @@ export const FACTS: Fact[] = [
       "Before you can mark a job done you upload the proof its service needs: one photo for errands and delivery, cleaning and laundry, plumbing/electrical/repairs, food pickup and event assistance; two photos for moving; a photo and a receipt for shopping; a photo and a signature for document delivery. Other services need no proof.",
     "w": "provider",
     "l": true,
-  },
-  {
-    "a": "provider",
-    "t": "provider_work",
-    "s":
-      "On a direct-payment job where the customer set a goods limit (such as shopping), you record what the goods cost, up to that limit, with a photo of the receipt (none needed if you bought nothing) before marking the job done, and the customer repays the goods together with your price.",
-    "w": "provider",
-    "l": false,
   },
   {
     "a": "provider",
@@ -1614,7 +1481,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app, Suskii keeps a 10% commission, fixed for each job when payment starts, and covers the payment gateway's fees, so you receive exactly 90% of the agreed price. In-app payment is not switched on in Nigeria or Rwanda today; both use direct payment.",
+      "Suskii keeps a 10% commission, fixed for each job when payment starts, and covers the payment gateway's fees, so you receive exactly 90% of the agreed price.",
     "w": "provider",
     "l": true,
   },
@@ -1628,18 +1495,9 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "provider_money",
-    "s":
-      "Where customers pay in the app, a customer's promo code never reduces your earnings, and Suskii takes no commission on tips.",
+    "s": "A customer's promo code never reduces your earnings, and Suskii takes no commission on tips.",
     "w": "provider",
     "l": false,
-  },
-  {
-    "a": "provider",
-    "t": "provider_money",
-    "s":
-      "Where your country uses direct payment, as Nigeria and Rwanda do today, the customer pays you directly, so Suskii holds no money, takes no commission and makes no payouts for those jobs.",
-    "w": "provider",
-    "l": true,
   },
   {
     "a": "provider",
@@ -1653,7 +1511,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app, you manage where you are paid from the bank icon on the Earnings tab; you can keep up to 5 payout accounts and add at most 3 new ones in 24 hours.",
+      "You manage where you are paid from the bank icon on the Earnings tab; you can keep up to 5 payout accounts and add at most 3 new ones in 24 hours.",
     "w": "provider",
     "l": false,
   },
@@ -1661,7 +1519,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "When in-app payment is on in Nigeria, you are paid into a bank account chosen from the gateway's list, which includes digital banks; the account number must be 10 digits, and mobile money payouts are not offered. Today Nigeria uses direct payment, so customers pay you themselves.",
+      "In Nigeria, you are paid into a bank account chosen from the gateway's list, which includes digital banks; the account number must be 10 digits, and mobile money payouts are not offered.",
     "w": "provider",
     "l": false,
   },
@@ -1669,7 +1527,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "When in-app payment is on in Rwanda, you can be paid to MTN MoMo, Airtel Money or a bank account, and a mobile money number is entered as 07 followed by 8 digits. Today Rwanda uses direct payment.",
+      "In Rwanda, you can be paid to MTN MoMo, Airtel Money or a bank account, and a mobile money number is entered as 07 followed by 8 digits.",
     "w": "provider",
     "l": true,
   },
@@ -1677,7 +1535,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app, a new payout account can't receive money until the gateway has checked it: a Nigerian bank account's name is checked, while a Rwandan account's name can't be, so double-check the number; only the last 4 digits are ever shown back to you.",
+      "A new payout account can't receive money until the gateway has checked it: a Nigerian bank account's name is checked, while a Rwandan account's name can't be, so double-check the number; only the last 4 digits are ever shown back to you.",
     "w": "provider",
     "l": false,
   },
@@ -1685,7 +1543,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app, to withdraw you tap Withdraw on your provider dashboard and enter an amount up to your available balance; it goes to your default payout account, which must be verified.",
+      "To withdraw you tap Withdraw on your provider dashboard and enter an amount up to your available balance; it goes to your default payout account, which must be verified.",
     "w": "provider",
     "l": false,
   },
@@ -1693,7 +1551,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app in Nigeria, the minimum withdrawal is NGN 1,000; a withdrawal under NGN 500,000 leaves at once, from NGN 500,000 it needs one staff approval, and from NGN 2,000,000 two.",
+      "In Nigeria, the minimum withdrawal is NGN 1,000; a withdrawal under NGN 500,000 leaves at once, from NGN 500,000 it needs one staff approval, and from NGN 2,000,000 two.",
     "w": "provider",
     "l": true,
   },
@@ -1701,7 +1559,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app in Rwanda, the minimum withdrawal is RWF 1,000; under RWF 500,000 it leaves at once, from RWF 500,000 it needs one staff approval and from RWF 2,000,000 two.",
+      "In Rwanda, the minimum withdrawal is RWF 1,000; under RWF 500,000 it leaves at once, from RWF 500,000 it needs one staff approval and from RWF 2,000,000 two.",
     "w": "provider",
     "l": true,
   },
@@ -1709,7 +1567,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app, an approved withdrawal is sent immediately and usually arrives within minutes, and Suskii pays the transfer fee so you receive the full amount.",
+      "An approved withdrawal is sent immediately and usually arrives within minutes, and Suskii pays the transfer fee so you receive the full amount.",
     "w": "provider",
     "l": false,
   },
@@ -1717,16 +1575,8 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Where customers pay in the app, if a payout fails nothing is taken from your balance; if the bank reverses it later the full amount goes back to your balance and you are told; and you are notified if staff reject a withdrawal.",
+      "If a payout fails nothing is taken from your balance; if the bank reverses it later the full amount goes back to your balance and you are told; and you are notified if staff reject a withdrawal.",
     "w": "provider",
-    "l": false,
-  },
-  {
-    "a": "provider",
-    "t": "provider_money",
-    "s":
-      "Where customers pay in the app, referral earnings are withdrawn the same way as job earnings, to your default payout account; in direct-payment countries (Nigeria and Rwanda today) the Referrals screen is hidden.",
-    "w": "everyone",
     "l": false,
   },
   {
@@ -1773,36 +1623,6 @@ export const FACTS: Fact[] = [
       "Until the customer confirms the hire (or starts paying, where payment is in the app) they can cancel the request free even after accepting your offer; once you are hired neither app has a cancel button, and a problem with the job goes to support.",
     "w": "provider",
     "l": false,
-  },
-  {
-    "a": "provider",
-    "t": "provider_money",
-    "s":
-      "On a direct-payment job the job screen shows what to collect from the customer when the job is done — the agreed price plus any goods cost you recorded — in cash or by transfer, and the customer is asked to pay you before confirming the job is done.",
-    "w": "provider",
-    "l": true,
-  },
-  {
-    "a": "provider",
-    "t": "provider_money",
-    "s": "Disputes aren't available on direct-payment jobs because Suskii holds no money; a complaint goes to support.",
-    "w": "provider",
-    "l": true,
-  },
-  {
-    "a": "provider",
-    "t": "provider_money",
-    "s":
-      "In a direct-payment country your profile has no Wallet, Referrals, Promo codes or Disputes entries, because nothing is paid or earned through the app.",
-    "w": "provider",
-    "l": true,
-  },
-  {
-    "a": "provider",
-    "t": "provider_work",
-    "s": "A direct-payment job closes 24 hours after the customer confirms it, which is also when its chat closes.",
-    "w": "provider",
-    "l": true,
   },
   {
     "a": "provider",
@@ -1939,14 +1759,6 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "not_available",
     "s": "Not available yet: Payouts to a card (cards are only a way to pay), and mobile money payouts in Nigeria.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "provider",
-    "t": "not_available",
-    "s":
-      "Not available yet: Tips, promo codes, refunds and disputes on direct-payment jobs: refused, and complaints go to support.",
     "w": "everyone",
     "l": false,
   },
@@ -3521,14 +3333,6 @@ export const FACTS: Fact[] = [
   {
     "a": "safety",
     "t": "safety",
-    "s":
-      "In Nigeria and Rwanda customers currently pay providers directly. You confirm the hire in the app without being charged, then pay the agreed price in cash or by transfer only when the job is done.",
-    "w": "everyone",
-    "l": true,
-  },
-  {
-    "a": "safety",
-    "t": "safety",
     "s": "The provider can see your address, and chat with or call you, only after you confirm the hire.",
     "w": "customer",
     "l": false,
@@ -3539,38 +3343,6 @@ export const FACTS: Fact[] = [
     "s": "Never pay a provider in advance or more than the agreed price, and report any provider who asks you to.",
     "w": "everyone",
     "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "safety",
-    "s":
-      "On a direct-payment job Suskii never holds the money. It cannot refund or recover a payment, and you cannot open a dispute; use 'A problem with this job? Contact support.' on the errand screen instead.",
-    "w": "customer",
-    "l": true,
-  },
-  {
-    "a": "safety",
-    "t": "safety",
-    "s":
-      "In the app you can cancel a request only until you confirm the hire. After that, neither you nor the provider can cancel it in the app: if the errand can't go ahead, contact Suskii support (Help & support or support@suskiierrand.com). Direct-payment errands carry no cancellation fee and nothing to refund.",
-    "w": "everyone",
-    "l": true,
-  },
-  {
-    "a": "safety",
-    "t": "safety",
-    "s":
-      "For a direct-payment shopping errand, you set the most the provider may spend. They must record the cost with a receipt photo and cannot record more than your limit. On delivery you repay the goods plus the agreed price.",
-    "w": "customer",
-    "l": true,
-  },
-  {
-    "a": "safety",
-    "t": "safety",
-    "s":
-      "As a provider on a direct-payment job, you collect the agreed price, plus any goods cost recorded in the app, from the customer when the job is done, in cash or by transfer. Never ask for it in advance.",
-    "w": "provider",
-    "l": true,
   },
   {
     "a": "safety",
@@ -4039,13 +3811,6 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s": "Not available yet: Provider mode has no working Help & support or Settings.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s": "Not available yet: Direct-payment jobs have no disputes, refunds or held money.",
     "w": "everyone",
     "l": false,
   },

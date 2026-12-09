@@ -46,3 +46,13 @@ Deno.test("the v3 prompt says which way of paying applies here", async () => {
   const unknown = systemPromptV3(base, "");
   assert(!unknown.includes("Here customers pay"));
 });
+
+Deno.test("no fact describes paying the provider directly (in-app payment everywhere, owner 2026-12-09)", () => {
+  for (const f of FACTS) {
+    assert(!/providers? directly|direct[- ](jobs?|payment|hire)|cash or by transfer/i.test(f.s), f.s);
+  }
+});
+
+Deno.test('"cash out" as two words finds withdrawal facts', () => {
+  assert(searchHelp("cash out").some((h) => /withdraw/i.test(h.statement)));
+});
