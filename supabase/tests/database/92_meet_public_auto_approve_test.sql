@@ -160,7 +160,7 @@ SELECT is(
   ARRAY['--=false', 'CI=true', 'GH=true', 'KE=true', 'NG=true', 'RW=true', 'UG=true', 'ZA=true'],
   'automatic approval is on in Nigeria, Rwanda and the wave-1 countries and off by default elsewhere');
 -- From here Kenya plays a beta country that is not ready for Meet: its own approval row and its
--- Meet pages (20261209130000) are taken away for the rest of this file.
+-- Meet pages (20261210130000) are taken away for the rest of this file.
 DELETE FROM public.remote_config WHERE key = 'meet.photos.auto_approve' AND country_code = 'KE';
 DELETE FROM public.legal_documents
 WHERE country_code = 'KE' AND type IN ('child_safety', 'meet_guidelines');

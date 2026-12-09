@@ -72,7 +72,7 @@ BEGIN
     RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
 
-  -- Wave 1 (20261209130000, ADR-0048): Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire
+  -- Wave 1 (20261210130000, ADR-0048): Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire
   -- open taking payment in the app through Flutterwave, email and Google sign-in, the same
   -- published pages, and nothing left but the four-eyes approval. XOF has no minor unit.
   IF private.currency_exponent('XOF') IS DISTINCT FROM 0 THEN
@@ -126,7 +126,7 @@ BEGIN
     RAISE EXCEPTION 'the migrations create Meet people';
   END IF;
   -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
-  -- (20261202120100, M1-PR13) and the wave-1 countries (20261209130000); the Cowrie terms and the daily reward rules are M2's and must not
+  -- (20261202120100, M1-PR13) and the wave-1 countries (20261210130000); the Cowrie terms and the daily reward rules are M2's and must not
   -- appear before their pages do.
   IF EXISTS (SELECT 1 FROM public.legal_documents WHERE type IN ('meet_terms', 'meet_reward_rules')) THEN
     RAISE EXCEPTION 'a Meet legal page is in the migrations before it is live';

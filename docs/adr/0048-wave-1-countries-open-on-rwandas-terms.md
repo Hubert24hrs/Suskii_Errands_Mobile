@@ -25,7 +25,7 @@ owner asked for these five to open taking payment in the app through Flutterwave
 
 ## Decision
 
-Migration `20261209130000_wave1_country_packs`, in Rwanda's shape:
+Migration `20261210130000_wave1_country_packs`, in Rwanda's shape:
 
 1. **Disabled on arrival.** `beta` and `live` remain the admins' four-eyes approval (RB-08), exactly
    as for Rwanda. The migration leaves `country_pack_gaps` empty for all five, so that approval is

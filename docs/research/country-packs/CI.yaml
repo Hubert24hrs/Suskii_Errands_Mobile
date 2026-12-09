@@ -1,7 +1,7 @@
 # Country pack — Côte d'Ivoire. Owner, 2026-12-09: open Côte d'Ivoire with Ghana, Kenya, Uganda and
 # South Africa, under the same decision and risk acceptance (ADR-0048).
 # There was no Phase 0 research for CI: this file was written on 2026-12-09 from the sources
-# named inline, so expect gaps. Built as migration 20261209130000_wave1_country_packs.
+# named inline, so expect gaps. Built as migration 20261210130000_wave1_country_packs.
 # Evidence tags inline: [V] primary source, [S] secondary, [A] assumption. Nothing [A] is a fact.
 # NOTE: XOF has ISO 4217 exponent 0 — minor units == francs.
 country_code: CI

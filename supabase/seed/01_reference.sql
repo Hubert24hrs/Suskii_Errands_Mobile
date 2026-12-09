@@ -11,7 +11,7 @@ VALUES
                 "payment_methods": ["card", "bank_transfer", "ussd"]},
      "server": {"sms_providers": ["console"], "payment_options": "card,banktransfer,ussd"}}'),
   -- Ghana, Kenya, South Africa, Uganda and Côte d'Ivoire carry their production packs
-  -- (20261209130000: in-app through Flutterwave, email and Google), with the console SMS provider.
+  -- (20261210130000: in-app through Flutterwave, email and Google), with the console SMS provider.
   ('KE', 'Kenya',        'beta', 'KES', '254', 'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "in_app",
                 "sign_in_methods": ["email", "google"],
@@ -83,7 +83,7 @@ ON CONFLICT (code) DO UPDATE SET status = EXCLUDED.status, config = EXCLUDED.con
 
 -- The cities and Nigeria's 37 states are reference data: migration 20261024150000; Rwanda's 30
 -- districts and its legal pages: migration 20261201120000; Côte d'Ivoire's ten cities and the
--- wave-1 legal pages: migration 20261209130000.
+-- wave-1 legal pages: migration 20261210130000.
 
 INSERT INTO public.legal_documents (country_code, type, version, locale, url, published_at) VALUES
   ('NG', 'terms',                   1, 'en', 'https://suskii.invalid/ng/terms/v1',             now()),

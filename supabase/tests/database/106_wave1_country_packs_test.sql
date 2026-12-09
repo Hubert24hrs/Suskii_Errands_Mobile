@@ -1,4 +1,4 @@
--- The wave-1 packs (20261209130000, ADR-0048): Ghana, Kenya, Uganda, South Africa and Côte
+-- The wave-1 packs (20261210130000, ADR-0048): Ghana, Kenya, Uganda, South Africa and Côte
 -- d'Ivoire. The currency, the country, Côte d'Ivoire's cities, the terms each opens on, the SOS
 -- numbers, Meet following the global rollout, withdrawal limits, Kenyan M-Pesa payout numbers,
 -- and a pack the go-live check finds complete, without disturbing Nigeria or Rwanda.

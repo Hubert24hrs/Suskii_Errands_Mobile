@@ -254,7 +254,7 @@ BEGIN
   IF p_rail = 'mobile_money' AND v_country = 'RW' AND v_number ~ '^0?7[0-9]{8}$' THEN
     v_number := '250' || right(v_number, 9);
   END IF;
-  -- Changed (20261209130000): a Kenyan M-Pesa number at home, 07… or 01…, is 254 and nine digits.
+  -- Changed (20261210130000): a Kenyan M-Pesa number at home, 07… or 01…, is 254 and nine digits.
   IF p_rail = 'mobile_money' AND v_country = 'KE' AND v_number ~ '^0?[17][0-9]{8}$' THEN
     v_number := '254' || right(v_number, 9);
   END IF;

@@ -1,7 +1,7 @@
 # Country pack DRAFT — Kenya. Phase 0 research artefact, not seed data.
 country_code: KE
-status: disabled        # migration 20261209130000 (ADR-0048, owner 2026-12-09); beta then live are the admins' four-eyes approval (RB-08)
-# BUILT 2026-12-09 (20261209130000_wave1_country_packs), which is what the database holds; where it
+status: disabled        # migration 20261210130000 (ADR-0048, owner 2026-12-09); beta then live are the admins' four-eyes approval (RB-08)
+# BUILT 2026-12-09 (20261210130000_wave1_country_packs), which is what the database holds; where it
 # differs from the research below, the block below wins. Sources read 2026-12-09.
 built:
   payment_mode: in_app                      # through Flutterwave (ADR-0034); payment_providers and payout_providers ["flutterwave"]

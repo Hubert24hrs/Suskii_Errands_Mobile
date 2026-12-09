@@ -190,7 +190,7 @@ must wait, that is new work (OD-58), not a config change. Scope Rwandan staff wi
 
 ## Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (added 2026-12-09, ADR-0048)
 
-Migration `20261209130000_wave1_country_packs` leaves all five `disabled` with an empty gap list:
+Migration `20261210130000_wave1_country_packs` leaves all five `disabled` with an empty gap list:
 `payment_mode: in_app` with `payment_providers` and `payout_providers` `["flutterwave"]`,
 `sign_in_methods: ["email", "google"]`, each country's `payment_methods` and `payment_options`
 (KE `mpesa,card`, UG `mobilemoneyuganda,card`, GH, ZA and CI `card`), Kenya's M-Pesa payout operator,

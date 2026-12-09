@@ -11,7 +11,7 @@ The owner decided on 2026-12-09 to open GH, KE, UG and ZA, then added CI the sam
 data-protection and regulatory risk accepted in writing as for Rwanda. **A PR only: nothing deployed to
 staging or production.**
 
-- **Backend.** `20261209130000_wave1_country_packs`: XOF (exponent 0); CI with ten cities in
+- **Backend.** `20261210130000_wave1_country_packs`: XOF (exponent 0); CI with ten cities in
   `Africa/Abidjan` and commission 1000; all five `disabled`, `in_app` through Flutterwave, email and Google,
   the same four legal pages, SOS numbers, withdrawal limits, Meet's automatic photo approval and no
   `meet.v5` row. `country_pack_gaps` is empty for all five, so `beta` is the admins' approval (RB-08),
