@@ -79,6 +79,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/admin-users',
     '/services',
     '/ai-usage',
+    '/meet-verification',
   ],
 };
 

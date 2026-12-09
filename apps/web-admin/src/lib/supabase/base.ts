@@ -20,6 +20,7 @@ const ROLE_ORDER: readonly AdminRole[] = [
   'dispute_officer',
   'verification_officer',
   'support_agent',
+  'meet_moderator',
 ];
 
 /** The role claim the access-token hook adds (admin_roles), validated. */

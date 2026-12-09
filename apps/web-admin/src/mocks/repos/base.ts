@@ -44,6 +44,7 @@ export type AdminAction =
   | 'services.read'
   | 'aiUsage.read'
   | 'aiUsage.people'
+  | 'meetVerification.read'
   // Mutations
   | 'directory.suspend'
   | 'verification.claim'
@@ -61,7 +62,9 @@ export type AdminAction =
   | 'adminUsers.manage'
   | 'services.manage'
   | 'aiUsage.manage'
-  | 'aiUsage.controls';
+  | 'aiUsage.controls'
+  | 'meetVerification.view'
+  | 'meetVerification.review';
 
 const ALL: AdminRole[] = [
   'super_admin',
@@ -70,6 +73,8 @@ const ALL: AdminRole[] = [
   'finance_officer',
   'dispute_officer',
 ];
+
+const MEET_VERIFIERS: AdminRole[] = ['super_admin', 'verification_officer', 'meet_moderator'];
 
 /**
  * The role × action matrix. super_admin is explicitly listed everywhere.
@@ -126,6 +131,12 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'aiUsage.manage': ['super_admin', 'support_agent'],
   // admin_set_ai_budget, admin_set_ai_tier, admin_set_ai_enabled
   'aiUsage.controls': ['super_admin'],
+
+  // Meet photo verification: admin_meet_verification_queue, admin_meet_verification_access
+  // (through kyc-document-url) and admin_meet_decide_verification all check exactly these three.
+  'meetVerification.read': MEET_VERIFIERS,
+  'meetVerification.view': MEET_VERIFIERS,
+  'meetVerification.review': MEET_VERIFIERS,
 };
 
 /**
@@ -143,6 +154,8 @@ const SENSITIVE: ReadonlySet<AdminAction> = new Set([
   'services.manage',
   'aiUsage.manage',
   'aiUsage.controls',
+  'meetVerification.view',
+  'meetVerification.review',
 ]);
 
 export abstract class MockRepo {

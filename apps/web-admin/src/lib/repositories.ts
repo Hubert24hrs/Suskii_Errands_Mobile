@@ -16,6 +16,7 @@ import {
   directoryRepository as mockDirectoryRepository,
   disputeRepository as mockDisputeRepository,
   jobsRepository as mockJobsRepository,
+  meetVerificationRepository as mockMeetVerificationRepository,
   metricsRepository as mockMetricsRepository,
   paymentsRepository as mockPaymentsRepository,
   promoRepository as mockPromoRepository,
@@ -44,6 +45,7 @@ import { SupabaseFinanceRepository } from './supabase/financeRepository';
 import { SupabaseGateway } from './supabase/gateway';
 import { SupabasePromoRepository, SupabaseReferralRepository } from './supabase/growthRepository';
 import { SupabaseJobsRepository } from './supabase/jobsRepository';
+import { SupabaseMeetVerificationRepository } from './supabase/meetVerificationRepository';
 import { SupabasePaymentsRepository } from './supabase/paymentsRepository';
 import { SupabaseMetricsRepository, SupabaseSessionRepository } from './supabase/sessionRepository';
 import {
@@ -125,3 +127,7 @@ export const aiUsageRepository = gw ? new SupabaseAiUsageRepository(gw) : mockAi
 export const financeRepository = gw
   ? new SupabaseFinanceRepository(gw)
   : new MockFinanceRepository(mockDb, mockBehavior);
+// Meet photo verification: selfies waiting for a person (2026-12-09).
+export const meetVerificationRepository = gw
+  ? new SupabaseMeetVerificationRepository(gw)
+  : mockMeetVerificationRepository;
