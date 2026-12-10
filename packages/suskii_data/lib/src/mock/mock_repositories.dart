@@ -929,6 +929,28 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
   }
 
   @override
+  Future<bool> releasePick(
+    String requestId, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    return idempotent('releasePick:$requestId', idempotencyKey, () async {
+      final offers = db.offers[requestId] ?? <Offer>[];
+      var released = false;
+      for (var i = 0; i < offers.length; i++) {
+        final offer = offers[i];
+        if (offer.status == OfferStatus.pending &&
+            offer.authorSide == UserMode.customer) {
+          offers[i] = offer.copyWith(status: OfferStatus.withdrawn);
+          db.offerEvents.add(offers[i]);
+          released = true;
+        }
+      }
+      return released;
+    });
+  }
+
+  @override
   Future<Offer> counterOffer({
     required String offerId,
     required Money amount,

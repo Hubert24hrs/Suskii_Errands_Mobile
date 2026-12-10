@@ -80,6 +80,18 @@ class SupabaseOfferRepository implements OfferRepository {
   });
 
   @override
+  Future<bool> releasePick(
+    String requestId, {
+    required String idempotencyKey,
+  }) async {
+    final result = await _gateway.rpc('release_pick', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_request_id': requestId,
+    });
+    return result == true;
+  }
+
+  @override
   Future<Offer> counterOffer({
     required String offerId,
     required Money amount,

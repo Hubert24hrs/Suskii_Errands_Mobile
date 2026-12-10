@@ -85,6 +85,26 @@ Deno.test("a payment request becomes a checkout, written back", async () => {
   assertEquals(calls, ["checkout:pay-1:console:console-pay-1", "complete:1"]);
 });
 
+Deno.test("the worker's checkout opens on the method the customer chose", async () => {
+  // 2026-12-10: only payments-client narrowed the options, and the worker's page won the race,
+  // so a card payment still opened on bank transfer.
+  const provider = new ConsolePaymentProvider("development");
+  const seen: (string | undefined)[] = [];
+  const original = provider.createCheckout.bind(provider);
+  provider.createCheckout = (req) => {
+    seen.push(req.paymentOptions);
+    return original(req);
+  };
+  const routes = [{ ...ROUTES[0], paymentOptions: "card,banktransfer,ussd" }];
+  const event = { ...paymentEvent, payload: { ...paymentEvent.payload, method: "card" } };
+  const { deps: d } = deps([event], {
+    providers: new Map([["console", provider]]),
+    routes: () => Promise.resolve(routes),
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(seen, ["card"]);
+});
+
 Deno.test("a payment that already has a page, or is paid, gets no second checkout", async () => {
   for (const context of [{ pending: true, hasCheckout: true }, { pending: false, hasCheckout: false }]) {
     const { deps: d, calls } = deps([paymentEvent], { checkoutContext: () => Promise.resolve(context) });

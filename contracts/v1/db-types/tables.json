@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. Tables a client may read directly through PostgREST, with the column and column-level privileges they hold. RLS decides WHICH ROWS -- see docs/plan/rls-policy-matrix.md; these grants decide WHICH COLUMNS. A column absent from an UPDATE grant is server-owned and cannot be written from a client at all.",
-  "count": 77,
+  "count": 78,
   "tables": [
     {
       "name": "public.account_deletion_requests",
@@ -7235,6 +7235,24 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "picked_thread_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "picked_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {
@@ -7521,6 +7539,46 @@
         }
       },
       "defined_in": "20260918120000_marketplace_requests.sql"
+    },
+    {
+      "name": "public.service_category_related",
+      "columns": [
+        {
+          "name": "category_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "related_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": false,
+          "server_default": true
+        }
+      ],
+      "privileges": {
+        "SELECT": {
+          "authenticated": [
+            "*"
+          ]
+        }
+      },
+      "defined_in": "20261210190000_pick_and_negotiate.sql"
     },
     {
       "name": "public.sos_incidents",

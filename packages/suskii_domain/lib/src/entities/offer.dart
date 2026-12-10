@@ -39,6 +39,10 @@ abstract class Offer with _$Offer {
     /// Server-computed estimated payout shown to the provider before submitting.
     PriceBreakdown? payoutEstimate,
     DateTime? expiresAt,
+
+    /// The negotiation thread (one per provider per request). The customer's
+    /// counter picks a thread: see [JobRequest.pickedThreadId].
+    String? threadId,
   }) = _Offer;
 
   factory Offer.fromJson(Map<String, dynamic> json) => _$OfferFromJson(json);

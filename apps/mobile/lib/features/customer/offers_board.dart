@@ -69,6 +69,16 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
     }
   });
 
+  /// Drops the picked bid and goes back to every bid (`release_pick`).
+  Future<void> _chooseAnother() => _run('release', widget.requestId, () async {
+    await ref
+        .read(offerRepositoryProvider)
+        .releasePick(
+          widget.requestId,
+          idempotencyKey: _keyFor('release', widget.requestId),
+        );
+  });
+
   Future<void> _decline(Offer offer) => _run('decline', offer.id, () async {
     await ref
         .read(offerRepositoryProvider)
@@ -179,6 +189,12 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
     final offers = ref.watch(offersProvider(widget.requestId));
     final ranked = ref.watch(rankedOffersProvider(widget.requestId));
     final clock = ref.watch(serverClockProvider);
+    // Countering a bid picks it: every other bid is on hold until the two
+    // agree or the pick is released (2026-12-10).
+    final pickedThreadId = ref
+        .watch(requestDetailProvider(widget.requestId))
+        .value
+        ?.pickedThreadId;
     return offers.when(
       loading: () => const Column(
         children: <Widget>[SSkeletonListTile(), SSkeletonListTile()],
@@ -221,9 +237,37 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
           for (final Offer o in data)
             if (!rankedById.containsKey(o.id)) o,
         ];
+        final picked = pickedThreadId == null
+            ? null
+            : data.where((Offer o) => o.threadId == pickedThreadId).firstOrNull;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            if (picked != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: SSpacing.sm),
+                child: Card(
+                  key: const ValueKey<String>('offers.picked'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(SSpacing.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Text(l10n.offersPickedBanner(picked.providerName)),
+                        const SizedBox(height: SSpacing.sm),
+                        SButton(
+                          key: const ValueKey<String>('offers.chooseAnother'),
+                          label: l10n.offersChooseAnother,
+                          variant: SButtonVariant.secondary,
+                          onPressed: _busy.contains(widget.requestId)
+                              ? null
+                              : _chooseAnother,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (ranked.hasError)
               Padding(
                 padding: const EdgeInsets.only(
@@ -294,11 +338,15 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                     : l10n.offersEta(offer.etaMinutes!),
                 trustLabel: trustLevelLabel(l10n, offer.providerTrustLevel),
                 clockOffset: clock.offset,
-                onAccept: _actionable(offer) ? () => _accept(offer) : null,
-                onCounter: _actionable(offer)
+                onAccept: _actionable(offer, pickedThreadId)
+                    ? () => _accept(offer)
+                    : null,
+                onCounter: _actionable(offer, pickedThreadId)
                     ? () => _openCounter(offer)
                     : null,
-                onDecline: _actionable(offer) ? () => _decline(offer) : null,
+                onDecline: _actionable(offer, pickedThreadId)
+                    ? () => _decline(offer)
+                    : null,
               ),
               if (rankedById[offer.id] case final RankedOffer ranking?)
                 Padding(
@@ -362,6 +410,12 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                       l10n.offersRound(offer.round),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                    if (_onHold(offer, pickedThreadId))
+                      Text(
+                        l10n.offersOnHold,
+                        key: ValueKey<String>('offers.onHold.${offer.id}'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     if (offer.isOwnPendingFor(UserMode.customer))
                       Text(
                         l10n.offerWaitingForProvider,
@@ -398,6 +452,15 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
 
   /// Only a pending row the provider wrote is the customer's to answer; the
   /// customer's own counter waits on the provider (ERR_OFFER_NOT_YOUR_TURN).
-  bool _actionable(Offer offer) =>
-      !_busy.contains(offer.id) && offer.awaitsAnswerFrom(UserMode.customer);
+  /// While a bid is picked, the others wait (ERR_PICK_ACTIVE).
+  bool _actionable(Offer offer, String? pickedThreadId) =>
+      !_busy.contains(offer.id) &&
+      offer.awaitsAnswerFrom(UserMode.customer) &&
+      !_onHold(offer, pickedThreadId);
+
+  bool _onHold(Offer offer, String? pickedThreadId) =>
+      pickedThreadId != null &&
+      offer.threadId != null &&
+      offer.threadId != pickedThreadId &&
+      offer.status == OfferStatus.pending;
 }

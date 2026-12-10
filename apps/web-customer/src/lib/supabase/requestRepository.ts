@@ -30,7 +30,7 @@ export const requestRowColumns =
   'pickup_landmark_note, destination_point, destination_label, ' +
   'destination_landmark_note, scheduled_at, preferred_price_minor, ' +
   'item_float_minor, declared_value_minor, currency, expires_at, ' +
-  'created_at, service_categories(key), ' +
+  'created_at, picked_thread_id, service_categories(key), ' +
   'jobs(provider_id, agreed_amount_minor, currency, tip_minor, ' +
   'direct_payment, goods_spent_minor)';
 

@@ -394,6 +394,28 @@
       "client_action": "Reload offers, for example: another provider was just selected."
     },
     {
+      "code": "ERR_PICK_ACTIVE",
+      "status": "implemented",
+      "category": "marketplace",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 409,
+      "retryable": false,
+      "description": "The customer countered one provider's bid, which picks it; they cannot counter another provider while that pick stands.",
+      "client_action": "Show the picked bid; offer 'Choose another bid' (release_pick) first."
+    },
+    {
+      "code": "ERR_REQUEST_ON_HOLD",
+      "status": "implemented",
+      "category": "marketplace",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 409,
+      "retryable": false,
+      "description": "The customer picked another provider's bid; nobody else may bid or answer until the pick is released.",
+      "client_action": "Tell the provider the request is on hold; they are notified if it reopens."
+    },
+    {
       "code": "ERR_OFFER_ROUNDS_EXHAUSTED",
       "status": "implemented",
       "category": "marketplace",
