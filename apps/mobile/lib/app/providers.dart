@@ -604,6 +604,13 @@ final activeSosProvider = StreamProvider.family<SosAlert?, String>(
   (ref, jobId) => ref.watch(safetyRepositoryProvider).watchActiveSos(jobId),
 );
 
+/// The business a request was placed for (null for a personal request).
+final requestBusinessDetailsProvider =
+    FutureProvider.family<RequestBusinessDetails?, String>(
+      (ref, jobId) =>
+          ref.watch(requestRepositoryProvider).getRequestBusinessDetails(jobId),
+    );
+
 final myRatingProvider = FutureProvider.family<Rating?, String>(
   (ref, jobId) => ref.watch(ratingRepositoryProvider).getMyRatingForJob(jobId),
 );

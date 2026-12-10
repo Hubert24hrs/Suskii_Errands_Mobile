@@ -14,7 +14,7 @@ import {
 } from '@/mocks/types';
 import type { Unsubscribe } from '@/mocks/repos/base';
 
-import type { RequestBusinessDetailsInput } from '@/mocks/types';
+import type { RequestBusinessDetails, RequestBusinessDetailsInput } from '@/mocks/types';
 import { SupabaseGateway } from './gateway';
 import { jobRequestFromRow } from './mappers';
 
@@ -101,6 +101,28 @@ export class SupabaseRequestRepository {
       p_onsite_contact_phone: optional(input.onsiteContactPhone)?.replace(/[\s-]/g, ''),
       p_invoice_required: input.invoiceRequired ?? false,
     });
+  }
+
+  /** The business a request was placed for; null for a personal request (RLS decides who reads it). */
+  async getRequestBusinessDetails(jobId: string): Promise<RequestBusinessDetails | null> {
+    const row = await this.gateway.selectSingle(
+      'request_business_details',
+      'organization_id, po_reference, cost_center, onsite_contact_name, onsite_contact_phone, invoice_required, organizations(legal_name)',
+      'request_id',
+      jobId,
+    );
+    if (!row) return null;
+    const org = row['organizations'] as { legal_name?: string } | null;
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+    return {
+      organizationId: String(row['organization_id']),
+      organizationName: text(org?.legal_name),
+      poReference: text(row['po_reference']),
+      costCenter: text(row['cost_center']),
+      onsiteContactName: text(row['onsite_contact_name']),
+      onsiteContactPhone: text(row['onsite_contact_phone']),
+      invoiceRequired: row['invoice_required'] === true,
+    };
   }
 
   async getMyActiveJobs(): Promise<JobRequest[]> {

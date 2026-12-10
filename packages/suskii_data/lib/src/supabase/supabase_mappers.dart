@@ -436,7 +436,8 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     id: SupabaseGateway.asId(row['id']),
     requestId: SupabaseGateway.asId(row['request_id']),
     providerId: SupabaseGateway.asId(row['provider_id']),
-    providerName: card?['display_name'] as String? ?? '',
+    // A business provider is shown by its business name, not its owner's (2026-12-10).
+    providerName: _cardName(card),
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
     providerRating: ((card?['rating_avg_milli'] as num?)?.toInt() ?? 0) / 1000,
     providerTrustLevel: trustLevelFromWire(card?['trust_level']),
@@ -1412,3 +1413,10 @@ PaymentVerification paymentVerificationFromJson(Map<String, dynamic> body) =>
 List<PayoutAccount> liveFirstPayoutAccounts(Iterable<PayoutAccount> all) =>
     all.where((PayoutAccount a) => a.archivedAt == null).toList()
       ..sort(comparePayoutAccounts);
+
+String _cardName(Map<String, dynamic>? card) {
+  final business = (card?['business_name'] as String?)?.trim() ?? '';
+  return business.isNotEmpty
+      ? business
+      : card?['display_name'] as String? ?? '';
+}

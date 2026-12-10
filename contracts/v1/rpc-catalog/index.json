@@ -14705,7 +14705,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261024130000_nearest_first.sql"
+      "defined_in": "20261210180000_business_name_on_offers.sql"
     },
     {
       "name": "rate_job",
