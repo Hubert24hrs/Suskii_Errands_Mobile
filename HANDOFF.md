@@ -5,6 +5,33 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-10 (part 2) — Claude Code — Meet's deck and Explore loop instead of ending
+
+Owner, 2026-12-10: during the video Meet stopped showing people ("end of people for the day");
+it should loop, without touching configuration or plans.
+
+- **Swipe deck** (`20261210150000_meet_nearby_loop`): `meet_nearby` returned an empty page once
+  everybody in the pool had been swiped or shown, which on staging's 17 profiles took minutes. With
+  nobody new it now starts again: passed and already-shown people come back, least recently shown
+  first, so everyone is seen once before anybody repeats. `private.meet_pool_loop` is `meet_pool`
+  without the pass cooldown. **Unchanged**: the daily room (`meet.nearby.max_per_day`; Gold's
+  unlimited tabs), the like and super-interest allowances, and the rule that a like, a match, a
+  block or a permanent pass removes somebody for good. `99_meet_nearby_loop_test`.
+- **Explore** (`explore_page.dart`, Kimi's, on the owner's instruction): at the end of the feed it
+  starts again from the top, one appearance per person per pass. The daily limit (`refreshesAt`)
+  still ends it, as before.
+- **Staging Meet re-test, 2026-12-10** (script `suskii-test/probe/meetprobe.mjs`, Ada Test):
+  free — swipe like (matched), pass, super interest, Explore, two-way chat, meet-up create / join /
+  attendees / cancel all work; rewind, likes received, visitors and the discover tabs refuse with
+  `ERR_MEET_PERK_REQUIRED`, which is what opens the upgrade sheet. Gold (row switched on, then
+  restored) — rewind, likes received, visitors, discover tabs and the free boost all work. Ada's
+  swipes and subscription rows were restored exactly; one test match with a seed persona remains.
+- **Correction to part 1**: a payout refused with `gateway_ip_not_allowed` does **not** retry
+  forever. `claim_outbox` stops at 8 attempts, so once the whitelist is approved the stuck event
+  needs `attempts` reset to 0 (done once on 2026-12-10 for the ₦14,400 test payout; still refused).
+
+---
+
 ## 2026-12-10 — Claude Code — fixes from the promo-video run on staging
 
 The end-to-end run for the promo video (2026-12-09/10, staging, phone as customer and PC as
