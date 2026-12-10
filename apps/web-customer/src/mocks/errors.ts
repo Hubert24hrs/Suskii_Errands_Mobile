@@ -80,6 +80,11 @@ export const ErrorCodes = {
   identityAlreadyRegistered: 'ERR_IDENTITY_ALREADY_REGISTERED',
   organizationAlreadyRegistered: 'ERR_ORGANIZATION_ALREADY_REGISTERED',
   orgRoleRequired: 'ERR_ORG_ROLE_REQUIRED',
+  // Business accounts (2026-12-10)
+  organizationNotVerified: 'ERR_ORGANIZATION_NOT_VERIFIED',
+  organizationNotFound: 'ERR_ORGANIZATION_NOT_FOUND',
+  organizationSuspended: 'ERR_ORGANIZATION_SUSPENDED',
+  alreadyInOrganization: 'ERR_ALREADY_IN_ORGANIZATION',
   workerNotEligible: 'ERR_WORKER_NOT_ELIGIBLE',
   locationUnavailable: 'ERR_LOCATION_UNAVAILABLE',
   // Features

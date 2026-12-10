@@ -106,6 +106,10 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `organizations` | — | R (members) | public name via card | R:org, **U:org-owner(`legal_name`)** before verification only | R:scope | R:scope | R |
 | `organization_members` | — | R:own | — | R:org, F (`invite_member`, `set_member_role`) | R:scope | R:scope | R |
 | `vehicles` | — | R:own, F (`register_vehicle`) | vehicle type/colour via job snapshot | R:org, F | R:scope | R:scope | R |
+| `request_business_details` | — | R:own (the request's customer), F (`set_request_business_details`, draft only) | R:part (assigned provider, after funding) | R:org | R:scope | — | R |
+| `admin_onboardings` | — | — | — | — | — | — | R; a country admin reads only their own countries' rows, F (`admin_onboardings_list`) |
+
+Business accounts (20261210170100): `organizations` gains company details and `is_customer` / `is_provider`; registration goes through F (`register_business`), and a business bids only once verified (BU-01, enforced on `offer_threads`). `requests.organization_id` names the business a request is for, and owners and dispatchers read their business's requests. **Country admin** (`country_admin`, always with a `country_scope`) holds the Support and Verification columns inside their countries and onboards people and businesses (F `admin_onboarding_authorise` + the `admin-onboard` Edge Function).
 
 No human reads `provider_live_location` directly — not even super admin. Live position is personal location data (DPIA); ops sees it only through the SOS console for an open incident.
 

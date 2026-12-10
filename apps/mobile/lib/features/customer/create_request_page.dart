@@ -12,6 +12,7 @@ import '../../app/error_l10n.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
 
 /// Optional prefill when the concierge hands off to the form (A.3) or the
@@ -61,8 +62,29 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   final _priceController = TextEditingController();
   final _itemFloatController = TextEditingController();
   final _declaredValueController = TextEditingController();
+  final _poController = TextEditingController();
+  final _costCenterController = TextEditingController();
+  final _contactNameController = TextEditingController();
+  final _contactPhoneController = TextEditingController();
 
   String? _categoryId;
+
+  /// Placed for a business rather than the person (2026-12-10).
+  bool _forBusiness = false;
+
+  /// The business picked; null means "the only one there is", if exactly
+  /// one can order.
+  String? _orgId;
+  bool _invoiceRequired = false;
+
+  /// One key per business-details intent, dropped whenever the business
+  /// fields change: a different business or PO is a new intent.
+  String? _businessKey;
+
+  /// What the draft last carried (draft id + details), so a retried publish
+  /// does not send the same details twice and a draft switched back to
+  /// Individual is made personal again.
+  String? _appliedBusiness;
 
   /// Where the pickup is on the map. Matching finds the nearest providers to
   /// this point; without it a request reaches nobody.
@@ -192,6 +214,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     _priceController.dispose();
     _itemFloatController.dispose();
     _declaredValueController.dispose();
+    _poController.dispose();
+    _costCenterController.dispose();
+    _contactNameController.dispose();
+    _contactPhoneController.dispose();
     super.dispose();
   }
 
@@ -205,7 +231,59 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       _pickupController.text.trim().isNotEmpty &&
       _pickupPoint != null &&
       _categoryId != null &&
-      (!_isCustom || _customCategoryController.text.trim().isNotEmpty);
+      (!_isCustom || _customCategoryController.text.trim().isNotEmpty) &&
+      (!_forBusiness || _selectedBusiness != null);
+
+  /// Businesses the person can order for: owners and dispatchers of a
+  /// business that is not suspended.
+  List<BusinessAccount> get _orderable =>
+      (ref.read(myBusinessAccountsProvider).value ?? const <BusinessAccount>[])
+          .where((a) => a.canOrder)
+          .toList(growable: false);
+
+  BusinessAccount? get _selectedBusiness {
+    final orderable = _orderable;
+    final picked = _orgId;
+    if (picked == null) return orderable.length == 1 ? orderable.first : null;
+    return orderable.where((a) => a.organizationId == picked).firstOrNull;
+  }
+
+  void _businessChanged() => setState(() => _businessKey = null);
+
+  String? _text(TextEditingController c) {
+    final value = c.text.trim();
+    return value.isEmpty ? null : value;
+  }
+
+  RequestBusinessDetails _businessDetails() => _forBusiness
+      ? RequestBusinessDetails(
+          organizationId: _selectedBusiness?.organizationId,
+          poReference: _text(_poController),
+          costCenter: _text(_costCenterController),
+          onsiteContactName: _text(_contactNameController),
+          onsiteContactPhone: _text(_contactPhoneController),
+          invoiceRequired: _invoiceRequired,
+        )
+      : const RequestBusinessDetails();
+
+  /// Puts the business on the draft, between create and publish. Personal
+  /// drafts that never carried a business skip the call entirely.
+  Future<void> _applyBusiness(String draftId) async {
+    final details = _businessDetails();
+    final signature = '$draftId|$details';
+    if (signature == _appliedBusiness) return;
+    if (!_forBusiness && _appliedBusiness == null) return;
+    _businessKey ??= newIdempotencyKey();
+    await ref
+        .read(requestRepositoryProvider)
+        .setRequestBusinessDetails(
+          draftId,
+          details,
+          idempotencyKey: _businessKey!,
+        );
+    _appliedBusiness = signature;
+    _businessKey = null;
+  }
 
   Money? _money(int? minor) => minor == null ? null : Money(minor, _currency);
 
@@ -271,6 +349,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
 
   Future<void> _saveDraft() => _run(() async {
     final draft = await _ensureDraft();
+    await _applyBusiness(draft.id);
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createDraftSavedToast);
       unawaited(context.push(AppRoutes.customerRequestDetailPath(draft.id)));
@@ -279,6 +358,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
 
   Future<void> _publish() => _run(() async {
     final draft = await _ensureDraft();
+    await _applyBusiness(draft.id);
     _publishKey ??= newIdempotencyKey();
     final published = await ref
         .read(requestRepositoryProvider)
@@ -376,6 +456,31 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
+        SegmentedButton<bool>(
+          key: const ValueKey<String>('create.account'),
+          segments: <ButtonSegment<bool>>[
+            ButtonSegment<bool>(
+              value: false,
+              label: Text(l10n.createAccountIndividual),
+              icon: const Icon(Icons.person_outline),
+            ),
+            ButtonSegment<bool>(
+              value: true,
+              label: Text(l10n.createAccountBusiness),
+              icon: const Icon(Icons.business_outlined),
+            ),
+          ],
+          selected: <bool>{_forBusiness},
+          onSelectionChanged: (Set<bool> selection) {
+            _forBusiness = selection.first;
+            _businessChanged();
+          },
+        ),
+        if (_forBusiness) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          _buildBusiness(l10n, theme),
+        ],
+        const SizedBox(height: SSpacing.lg),
         Text(l10n.servicesAllAvailable, style: theme.textTheme.titleSmall),
         const SizedBox(height: SSpacing.sm),
         ServicePickerField(
@@ -536,6 +641,162 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
         ),
         const SizedBox(height: SSpacing.lg),
       ],
+    );
+  }
+}
+
+extension on _CreateRequestPageState {
+  Future<void> _registerBusiness() async {
+    final id = await showBusinessRegistrationSheet(
+      context,
+      purpose: BusinessPurpose.customer,
+    );
+    if (id == null || !mounted) return;
+    showSToast(context, AppLocalizations.of(context).businessRegistered);
+    _orgId = id;
+    _businessChanged();
+  }
+
+  Widget _buildBusiness(AppLocalizations l10n, ThemeData theme) {
+    final accounts = ref.watch(myBusinessAccountsProvider);
+    return accounts.when(
+      loading: () => const SSkeletonListTile(),
+      error: (Object error, _) => SErrorState(
+        title: l10n.stateErrorGeneric,
+        message: localizedError(l10n, error),
+        retryLabel: l10n.actionRetry,
+        onRetry: () => ref.invalidate(myBusinessAccountsProvider),
+      ),
+      data: (List<BusinessAccount> all) {
+        final mine = all
+            .where((a) => a.role != BusinessRole.worker)
+            .toList(growable: false);
+        if (mine.isEmpty) {
+          return Card(
+            key: const ValueKey<String>('create.business.register'),
+            child: Padding(
+              padding: const EdgeInsets.all(SSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    l10n.businessRegisterTitle,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: SSpacing.xs),
+                  Text(
+                    l10n.businessRegisterBody,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: SSpacing.md),
+                  SButton(
+                    label: l10n.businessRegisterTitle,
+                    variant: SButtonVariant.secondary,
+                    onPressed: _registerBusiness,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        final selected = _selectedBusiness;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            LayoutBuilder(
+              builder: (context, constraints) => DropdownMenu<String>(
+                key: ValueKey<String>(
+                  'create.business.pick.${mine.length}.${selected?.organizationId}',
+                ),
+                width: constraints.maxWidth,
+                label: Text(l10n.createBusinessPick),
+                hintText: l10n.createBusinessPickHint,
+                leadingIcon: const Icon(Icons.business_outlined),
+                initialSelection: selected?.organizationId,
+                dropdownMenuEntries: <DropdownMenuEntry<String>>[
+                  for (final a in mine)
+                    DropdownMenuEntry<String>(
+                      value: a.organizationId,
+                      // A suspended business is listed, so its absence is
+                      // not a mystery, and cannot be chosen.
+                      label: a.suspended
+                          ? '${a.legalName}, ${l10n.businessSuspended}'
+                          : a.legalName,
+                      enabled: a.canOrder,
+                    ),
+                ],
+                onSelected: (String? id) {
+                  _orgId = id;
+                  _businessChanged();
+                },
+              ),
+            ),
+            if (selected == null) ...<Widget>[
+              const SizedBox(height: SSpacing.xs),
+              Text(
+                l10n.createBusinessRequired,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            SwitchListTile(
+              key: const ValueKey<String>('create.business.invoice'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.createBusinessInvoice),
+              value: _invoiceRequired,
+              onChanged: (bool value) {
+                _invoiceRequired = value;
+                _businessChanged();
+              },
+            ),
+            Theme(
+              data: theme.copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                key: const ValueKey<String>('create.business.more'),
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                title: Text(
+                  l10n.createBusinessReference,
+                  style: theme.textTheme.titleSmall,
+                ),
+                subtitle: Text(
+                  l10n.createBusinessReferenceHint,
+                  style: theme.textTheme.bodySmall,
+                ),
+                children: <Widget>[
+                  STextField(
+                    key: const ValueKey<String>('create.business.po'),
+                    label: l10n.createBusinessPo,
+                    controller: _poController,
+                    onChanged: (_) => _businessChanged(),
+                  ),
+                  const SizedBox(height: SSpacing.md),
+                  STextField(
+                    label: l10n.createBusinessCostCenter,
+                    controller: _costCenterController,
+                    onChanged: (_) => _businessChanged(),
+                  ),
+                  const SizedBox(height: SSpacing.md),
+                  STextField(
+                    label: l10n.createBusinessContactName,
+                    controller: _contactNameController,
+                    onChanged: (_) => _businessChanged(),
+                  ),
+                  const SizedBox(height: SSpacing.md),
+                  STextField(
+                    label: l10n.createBusinessContactPhone,
+                    controller: _contactPhoneController,
+                    keyboardType: TextInputType.phone,
+                    onChanged: (_) => _businessChanged(),
+                  ),
+                  const SizedBox(height: SSpacing.md),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

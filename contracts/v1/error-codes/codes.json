@@ -1307,6 +1307,50 @@
       "client_action": "Say the number is already registered and route to support. Never say which business holds it."
     },
     {
+      "code": "ERR_ALREADY_IN_ORGANIZATION",
+      "status": "implemented",
+      "category": "provider",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 409,
+      "retryable": false,
+      "description": "The person already owns a different business, or already works for one. One person owns one business (register_business, admin onboarding).",
+      "client_action": "Say they already belong to a business and show it; route to support to change businesses."
+    },
+    {
+      "code": "ERR_ORGANIZATION_NOT_VERIFIED",
+      "status": "implemented",
+      "category": "provider",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "A business provider tried to bid before Suskii verified the business (BU-01). Raised when the offer thread is opened.",
+      "client_action": "Say the business is under review and offers open once it is verified. Not retryable until then."
+    },
+    {
+      "code": "ERR_ORGANIZATION_SUSPENDED",
+      "status": "implemented",
+      "category": "provider",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "The business is suspended, so it cannot order or act until reinstated.",
+      "client_action": "Say the business account is suspended and route to support."
+    },
+    {
+      "code": "ERR_ACCOUNT_EXISTS",
+      "status": "implemented",
+      "category": "account",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": 409,
+      "retryable": false,
+      "description": "admin-onboard: an account already exists for that email or phone. Onboarding never overwrites a sign-in.",
+      "client_action": "Admin console: say the person already has an account and look them up in the directory instead."
+    },
+    {
       "code": "ERR_ORGANIZATION_NOT_FOUND",
       "status": "implemented",
       "category": "provider",

@@ -14,6 +14,7 @@ import {
 } from '@/mocks/types';
 import type { Unsubscribe } from '@/mocks/repos/base';
 
+import type { RequestBusinessDetailsInput } from '@/mocks/types';
 import { SupabaseGateway } from './gateway';
 import { jobRequestFromRow } from './mappers';
 
@@ -86,6 +87,21 @@ const TERMINAL_STATUSES = JOB_STATUSES.filter((s) => isTerminalJobStatus(s));
 
 export class SupabaseRequestRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
+
+  /** Between create_request and publish_request: the request must still be a draft (ADR-0050). */
+  async setRequestBusinessDetails(input: RequestBusinessDetailsInput, idempotencyKey: string): Promise<void> {
+    const optional = (v: string | undefined) => (v && v.trim() !== '' ? v.trim() : undefined);
+    await this.gateway.rpc('set_request_business_details', {
+      p_idempotency_key: idempotencyKey,
+      p_request_id: input.requestId,
+      p_organization_id: input.organizationId,
+      p_po_reference: optional(input.poReference),
+      p_cost_center: optional(input.costCenter),
+      p_onsite_contact_name: optional(input.onsiteContactName),
+      p_onsite_contact_phone: optional(input.onsiteContactPhone)?.replace(/[\s-]/g, ''),
+      p_invoice_required: input.invoiceRequired ?? false,
+    });
+  }
 
   async getMyActiveJobs(): Promise<JobRequest[]> {
     const rows = await this.gateway.selectList('requests', requestRowColumns, {

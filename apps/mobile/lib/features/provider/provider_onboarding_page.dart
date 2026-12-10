@@ -12,6 +12,7 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
 
 /// Provider onboarding (step 1 of provider KYC): account kind, services,
@@ -27,7 +28,7 @@ class ProviderOnboardingPage extends ConsumerStatefulWidget {
 
 class _ProviderOnboardingPageState
     extends ConsumerState<ProviderOnboardingPage> {
-  final TextEditingController _businessNameController = TextEditingController();
+  final BusinessFormState _business = BusinessFormState();
 
   ProviderKind _kind = ProviderKind.individual;
   final Set<String> _categoryIds = <String>{};
@@ -36,17 +37,49 @@ class _ProviderOnboardingPageState
   bool _busy = false;
   Object? _error;
 
+  /// The business the person already owns, if any. Owned and registered to
+  /// provide: nothing is asked again. Owned but registered only to order:
+  /// the form is prefilled and the number is asked once more, because the
+  /// server never returns it and needs it to add the provider purpose.
+  BusinessAccount? _owned;
+  bool _prefilled = false;
+
+  /// One key per registration intent, dropped when the form changes.
+  String? _registerKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _business.revision.addListener(_onBusinessEdit);
+  }
+
+  void _onBusinessEdit() {
+    _registerKey = null;
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    _businessNameController.dispose();
+    _business.dispose();
     super.dispose();
   }
+
+  bool get _businessReady => (_owned?.isProvider ?? false) || _business.valid;
 
   bool get _canSave =>
       _categoryIds.isNotEmpty &&
       _areaIds.isNotEmpty &&
-      (_kind == ProviderKind.individual ||
-          _businessNameController.text.trim().isNotEmpty);
+      (_kind == ProviderKind.individual || _businessReady);
+
+  void _applyOwned(List<BusinessAccount> accounts) {
+    if (_prefilled) return;
+    final owned = accounts.where((a) => a.isOwner).firstOrNull;
+    if (owned == null) return;
+    _prefilled = true;
+    _owned = owned;
+    _kind = ProviderKind.business;
+    if (!owned.isProvider) _business.prefill(owned);
+  }
 
   /// One key per save intent (M3.14): kept on failure so a retry replays
   /// instead of writing a second onboarding record.
@@ -58,6 +91,28 @@ class _ProviderOnboardingPageState
       _error = null;
     });
     try {
+      String? businessName;
+      if (_kind == ProviderKind.business) {
+        final owned = _owned;
+        if (owned != null && owned.isProvider) {
+          businessName = owned.legalName;
+        } else {
+          // Registered first: it is what makes this a business provider,
+          // and a refusal (number taken, already in a business) should stop
+          // the flow before services are saved against the wrong account.
+          _registerKey ??= newIdempotencyKey();
+          await ref
+              .read(organizationRepositoryProvider)
+              .registerBusiness(
+                _business.toInput(BusinessPurpose.provider),
+                idempotencyKey: _registerKey!,
+              );
+          ref
+            ..invalidate(myBusinessAccountsProvider)
+            ..invalidate(myOrganizationProvider);
+          businessName = _business.legalName.text.trim();
+        }
+      }
       _saveKey ??= newIdempotencyKey();
       await ref
           .read(providerKycRepositoryProvider)
@@ -67,9 +122,7 @@ class _ProviderOnboardingPageState
               serviceCategoryIds: _categoryIds.toList(),
               serviceAreaIds: _areaIds.toList(),
               vehicleType: _vehicleType,
-              businessName: _kind == ProviderKind.business
-                  ? _businessNameController.text.trim()
-                  : null,
+              businessName: businessName,
             ),
             idempotencyKey: _saveKey!,
           );
@@ -88,6 +141,8 @@ class _ProviderOnboardingPageState
     final theme = Theme.of(context);
     final categories = ref.watch(categoriesProvider);
     final pack = ref.watch(bootstrapProvider).value?.countryPack;
+    final accounts = ref.watch(myBusinessAccountsProvider).value;
+    if (accounts != null) _applyOwned(accounts);
     // States (Nigeria's service areas), by code for the server and name for
     // people; a pack without them falls back to its launch cities.
     final areas = (pack?.serviceAreas.isNotEmpty ?? false)
@@ -124,10 +179,18 @@ class _ProviderOnboardingPageState
             ),
             if (_kind == ProviderKind.business) ...<Widget>[
               const SizedBox(height: SSpacing.lg),
-              STextField(
-                label: l10n.providerBusinessName,
-                controller: _businessNameController,
-                onChanged: (_) => setState(() {}),
+              if (_owned case final BusinessAccount owned when owned.isProvider)
+                BusinessSummaryCard(account: owned)
+              else
+                BusinessFormFields(
+                  form: _business,
+                  states: <String>[for (final area in areas) area.name],
+                  confirmNumber: _owned != null,
+                ),
+              const SizedBox(height: SSpacing.sm),
+              Text(
+                l10n.businessVerificationNote,
+                style: theme.textTheme.bodySmall,
               ),
             ],
             const SizedBox(height: SSpacing.xl),

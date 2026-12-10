@@ -1,5 +1,6 @@
 {
   "workspace": [
+    "./admin-onboard",
     "./auth-send-sms",
     "./call-token",
     "./concierge",

@@ -350,6 +350,13 @@
       "npm:standardwebhooks@1.1.1"
     ],
     "members": {
+      "admin-onboard": {
+        "dependencies": [
+          "jsr:@supabase/functions-js@2",
+          "npm:@sentry/deno@10.74.0",
+          "npm:@supabase/server@1.6.1"
+        ]
+      },
       "auth-send-sms": {
         "dependencies": [
           "jsr:@supabase/functions-js@2",

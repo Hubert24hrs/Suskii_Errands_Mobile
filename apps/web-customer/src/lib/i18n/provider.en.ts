@@ -250,6 +250,12 @@ const providerEn = {
     individual: 'On my own',
     business: 'As a business',
     businessName: 'Business name',
+    businessIntro:
+      'Register your company. Suskii verifies the business before it can send offers to customers.',
+    businessRegistered: 'Business registered. It can send offers once Suskii has verified it.',
+    businessUnderReview: '{name} is under review. It can send offers once Suskii has verified it.',
+    businessVerified: '{name} is verified.',
+    businessRejected: '{name} was not approved. Contact support to fix its details.',
     services: 'Services you offer',
     state: 'Your state',
     stateHint: 'Choose the state you work in',

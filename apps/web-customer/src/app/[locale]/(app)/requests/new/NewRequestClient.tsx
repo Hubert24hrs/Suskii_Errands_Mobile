@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
@@ -11,6 +11,7 @@ import {
   bootstrapRepository,
   catalogRepository,
   isAppError,
+  organizationRepository,
   placesRepository,
   requestRepository,
 } from '@/lib/repositories';
@@ -21,6 +22,13 @@ import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { categoryDescription, categoryLabel, errorText, mediaName } from '../_shared';
 import { PickupMap } from '@/components/PickupMap';
+import {
+  BusinessFields,
+  businessFieldsComplete,
+  emptyBusinessFields,
+  toRegisterBusinessInput,
+  type BusinessFieldValues,
+} from '@/components/BusinessFields';
 
 const URGENCY_LEVELS: Urgency[] = ['flexible', 'standard', 'urgent', 'emergency'];
 
@@ -51,6 +59,43 @@ const labelClasses = 'text-label-large text-ink-primary dark:text-ink-dark-prima
 
 export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+
+  // Ordering for a business (2026-12-10): the request is created as today,
+  // then set_request_business_details names the business before publishing.
+  const [accountType, setAccountType] = useState<'individual' | 'business'>('individual');
+  const isBusiness = accountType === 'business';
+  const businessQuery = useQuery({
+    queryKey: ['business', 'accounts'],
+    queryFn: () => organizationRepository.getMyBusinessAccounts(),
+    enabled: isBusiness,
+  });
+  const [organizationId, setOrganizationId] = useState('');
+  useEffect(() => {
+    const rows = businessQuery.data;
+    if (!rows || organizationId !== '') return;
+    const usable = rows.filter((r) => !r.suspended);
+    if (usable.length > 0) setOrganizationId(usable[0].organizationId);
+  }, [businessQuery.data, organizationId]);
+  const selectedBusiness = businessQuery.data?.find((r) => r.organizationId === organizationId);
+  const [poReference, setPoReference] = useState('');
+  const [costCenter, setCostCenter] = useState('');
+  const [onsiteName, setOnsiteName] = useState('');
+  const [onsitePhone, setOnsitePhone] = useState('');
+  const [invoiceRequired, setInvoiceRequired] = useState(false);
+  const [businessFields, setBusinessFields] = useState<BusinessFieldValues>(emptyBusinessFields);
+  const registerIntent = useIntentKey();
+  const register = useMutation({
+    mutationFn: () => {
+      const input = toRegisterBusinessInput(businessFields, 'customer');
+      return organizationRepository.registerBusiness(input, registerIntent.keyFor(JSON.stringify(input)));
+    },
+    onSuccess: async (id) => {
+      registerIntent.reset();
+      setOrganizationId(id);
+      await queryClient.invalidateQueries({ queryKey: ['business', 'accounts'] });
+    },
+  });
 
   const categoriesQuery = useQuery({
     queryKey: ['catalog', 'categories'],
@@ -184,16 +229,38 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
 
   const fingerprint = () => JSON.stringify(buildInput());
 
+  const businessDetails = () => ({
+    organizationId,
+    poReference,
+    costCenter,
+    onsiteContactName: onsiteName,
+    onsiteContactPhone: onsitePhone,
+    invoiceRequired,
+  });
+  const draftBusinessIntent = useIntentKey();
+  const publishBusinessIntent = useIntentKey();
+  /** Names the business on a draft; a personal request skips the step. */
+  const attachBusiness = async (requestId: string, intent: ReturnType<typeof useIntentKey>) => {
+    if (!isBusiness) return;
+    const details = businessDetails();
+    await requestRepository.setRequestBusinessDetails(
+      { requestId, ...details },
+      intent.keyFor(JSON.stringify({ requestId, ...details })),
+    );
+  };
+
   const saveDraft = useMutation({
     mutationFn: async () => {
       const draft = await requestRepository.createRequest(
         buildInput(),
         draftIntent.keyFor(fingerprint()),
       );
+      await attachBusiness(draft.id, draftBusinessIntent);
       return draft;
     },
     onSuccess: (draft) => {
       draftIntent.reset();
+      draftBusinessIntent.reset();
       router.push(`/${locale}/requests/${draft.id}`);
     },
   });
@@ -204,10 +271,12 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       // One intent = create the draft, then publish it, each under its own key.
       const fp = fingerprint();
       const draft = await requestRepository.createRequest(buildInput(), publishIntent.keyFor(fp));
+      await attachBusiness(draft.id, publishBusinessIntent);
       return requestRepository.publishRequest(draft.id, publishStepIntent.keyFor(fp));
     },
     onSuccess: (published) => {
       publishIntent.reset();
+      publishBusinessIntent.reset();
       publishStepIntent.reset();
       router.push(`/${locale}/requests/${published.id}`);
     },
@@ -223,7 +292,8 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     (!isCustom || customLabel.trim().length >= 2) &&
     description.trim() !== '' &&
     pickupLabel.trim() !== '' &&
-    pickupPoint !== undefined;
+    pickupPoint !== undefined &&
+    (!isBusiness || (selectedBusiness !== undefined && !selectedBusiness.suspended));
   const busy = saveDraft.isPending || publish.isPending;
   const actionError = saveDraft.error ?? publish.error;
   const band = priceBandQuery.data;
@@ -287,6 +357,134 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           if (canSubmit && !busy) publish.mutate();
         }}
       >
+        <fieldset className="flex flex-col gap-xs" data-testid="new-request-account-type">
+          <legend className={labelClasses}>{dict.newRequest.accountType}</legend>
+          <div className="flex flex-wrap gap-sm">
+            {(['individual', 'business'] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                data-testid={`new-request-account-${type}`}
+                onClick={() => setAccountType(type)}
+                aria-pressed={accountType === type}
+                className={`rounded-pill px-lg py-sm text-label-large transition-colors duration-normal ease-standard ${
+                  accountType === type
+                    ? 'bg-brand-primary text-brand-on-primary'
+                    : 'border border-outline text-ink-primary hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted'
+                }`}
+              >
+                {type === 'individual' ? dict.newRequest.accountIndividual : dict.newRequest.accountBusiness}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {isBusiness ? (
+          <section
+            data-testid="new-request-business"
+            className="flex flex-col gap-md rounded-md border border-outline p-lg dark:border-outline-dark"
+          >
+            {businessQuery.isPending ? (
+              <StateBlock variant="loading" />
+            ) : businessQuery.isError ? (
+              <p role="alert" className="text-body-medium text-error dark:text-error-dark">
+                {errorText(dict, businessQuery.error)}
+              </p>
+            ) : businessQuery.data.length === 0 ? (
+              <div className="flex flex-col gap-md" data-testid="new-request-register-business">
+                <div>
+                  <h2 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
+                    {dict.newRequest.registerTitle}
+                  </h2>
+                  <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                    {dict.newRequest.registerBody}
+                  </p>
+                </div>
+                <BusinessFields
+                  dict={dict}
+                  value={businessFields}
+                  onChange={setBusinessFields}
+                  inputClassName={inputClasses}
+                  labelClassName={labelClasses}
+                  idPrefix="new-request-business"
+                />
+                {register.error ? (
+                  <p role="alert" className="text-body-medium text-error dark:text-error-dark">
+                    {errorText(dict, register.error)}
+                  </p>
+                ) : null}
+                <button
+                  type="button"
+                  data-testid="new-request-register-save"
+                  disabled={!businessFieldsComplete(businessFields) || register.isPending}
+                  onClick={() => register.mutate()}
+                  className="w-fit rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+                >
+                  {dict.newRequest.registerSave}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-col gap-xs">
+                  <label htmlFor="business-org" className={labelClasses}>
+                    {dict.newRequest.businessPick}
+                  </label>
+                  <select
+                    id="business-org"
+                    data-testid="new-request-business-org"
+                    value={organizationId}
+                    onChange={(e) => setOrganizationId(e.target.value)}
+                    className={inputClasses}
+                  >
+                    {businessQuery.data.map((b) => (
+                      <option key={b.organizationId} value={b.organizationId} disabled={b.suspended}>
+                        {b.legalName}
+                        {b.suspended ? ` ${dict.newRequest.businessSuspended}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedBusiness ? (
+                    <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                      {dict.businessForm.status[selectedBusiness.verificationStatus]}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="grid gap-md sm:grid-cols-2">
+                  {(
+                    [
+                      ['po', dict.newRequest.poReference, poReference, setPoReference, 60, 'text'],
+                      ['cost-centre', dict.newRequest.costCenter, costCenter, setCostCenter, 60, 'text'],
+                      ['onsite-name', dict.newRequest.onsiteName, onsiteName, setOnsiteName, 80, 'text'],
+                      ['onsite-phone', dict.newRequest.onsitePhone, onsitePhone, setOnsitePhone, 20, 'tel'],
+                    ] as const
+                  ).map(([id, label, value, set, max, type]) => (
+                    <label key={id} className="flex flex-col gap-xs">
+                      <span className={labelClasses}>{label}</span>
+                      <input
+                        data-testid={`new-request-business-${id}`}
+                        type={type}
+                        value={value}
+                        maxLength={max}
+                        onChange={(e) => set(e.target.value)}
+                        className={inputClasses}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <label className="flex items-center gap-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                  <input
+                    type="checkbox"
+                    data-testid="new-request-business-invoice"
+                    checked={invoiceRequired}
+                    onChange={(e) => setInvoiceRequired(e.target.checked)}
+                  />
+                  {dict.newRequest.invoiceRequired}
+                </label>
+              </>
+            )}
+          </section>
+        ) : null}
+
         {/* One searchable list of every service (2026-11-03), as the app's picker: the search
             narrows the dropdown, and the chosen service shows its description. */}
         <div className="flex flex-col gap-xs" data-testid="service-picker">

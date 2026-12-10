@@ -71,6 +71,10 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'SOS from an active job': _sos,
   'account deletion, then keep the account': _accountDeletion,
   'a provider registers a business': _registerBusiness,
+  'a customer places a request for their business, with a PO and invoice':
+      _createBusinessRequest,
+  'a provider onboards as a business and is told it needs verifying':
+      _providerOnboardsAsBusiness,
   'an invited provider accepts and joins the business': _acceptInvitation,
   'sign in with Google': _googleSignIn,
   'a provider picks their state from the dropdown': _providerState,
@@ -816,19 +820,156 @@ Future<void> _accountDeletion(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
+/// Picks [label] from the dropdown menu keyed [key], typing [filter] first
+/// when the menu filters.
+Future<void> _pickFromMenu(
+  WidgetTester tester,
+  String key,
+  String label, {
+  String? filter,
+}) async {
+  final field = find.byKey(ValueKey<String>(key));
+  await _reveal(tester, field);
+  await tester.tap(field);
+  await settle(tester);
+  if (filter != null) {
+    await tester.enterText(
+      find.descendant(of: field, matching: find.byType(TextField)),
+      filter,
+    );
+    await settle(tester);
+  }
+  await tester.tap(
+    find.widgetWithText(MenuItemButton, label).hitTestable().last,
+  );
+  await settle(tester);
+}
+
+/// Fills the shared company-details form.
+Future<void> _fillBusinessForm(WidgetTester tester, String name) async {
+  await _enter(tester, l10n.businessLegalName, name);
+  await _enter(tester, l10n.businessRegistrationNumber, 'RC 778899');
+  await _pickFromMenu(tester, 'business.type', l10n.businessTypeLimitedCompany);
+  await _enter(tester, l10n.businessAddress, '3 Admiralty Way');
+  await _enter(tester, l10n.businessCity, 'Lekki');
+  await _pickFromMenu(tester, 'business.state', 'Lagos', filter: 'Lag');
+  await _enter(tester, l10n.businessEmail, 'hello@ada.example');
+  await _enter(tester, l10n.businessPhone, '+2348012345678');
+}
+
 Future<void> _registerBusiness(WidgetTester tester) async {
   final app = await _signedInApp(tester);
   await _switchToProvider(tester, app);
   await _go(tester, app, AppRoutes.providerOrg);
   expect(find.text(l10n.orgNoneTitle), findsOneWidget);
   await _tapText(tester, l10n.orgRegister);
-  await _enter(tester, l10n.orgRegisterLegalName, 'Ada Errands Ltd');
-  await _enter(tester, l10n.orgRegisterNumber, 'RC 778899');
-  await _tapText(tester, l10n.orgRegisterSubmit);
+  await _fillBusinessForm(tester, 'Ada Errands Ltd');
+  await _tap(tester, find.byKey(const ValueKey<String>('business.submit')));
   await settle(tester, timeout: const Duration(seconds: 5));
   _expectToast(l10n.orgRegistered);
   expect(find.text('Ada Errands Ltd'), findsOneWidget);
   expect(find.text(l10n.orgMembers), findsOneWidget);
+  // Registered to provide, waiting on Suskii, and the number never shown.
+  final orgId = app.database.organizations.values.last.id;
+  expect(app.database.businessPurposes[orgId], <BusinessPurpose>{
+    BusinessPurpose.provider,
+  });
+  expect(app.database.businessProfiles[orgId]!.stateRegion, 'Lagos');
+  expect(find.text(l10n.businessVerificationNote), findsOneWidget);
+  expect(find.textContaining('778899'), findsNothing);
+  await app.dispose(tester);
+}
+
+Future<void> _createBusinessRequest(WidgetTester tester) async {
+  final app = await _signedInApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _FixedLocation()),
+    ],
+  );
+  final me = app.behavior.currentUserId;
+  final db = app.database;
+  db.organizations['org-ada'] = Organization(
+    id: 'org-ada',
+    name: 'Ada Foods Ltd',
+    ownerId: me,
+    verificationStatus: VerificationStatus.verified,
+    payoutAccountSet: false,
+    memberCount: 1,
+    activeVehicleCount: 0,
+  );
+  db.orgMembers['org-ada'] = <OrgMember>[
+    OrgMember(
+      userId: me,
+      displayName: 'Ada',
+      role: BusinessRole.owner,
+      verificationStatus: VerificationStatus.verified,
+      jobsCompleted: 0,
+    ),
+  ];
+  db.businessPurposes['org-ada'] = <BusinessPurpose>{BusinessPurpose.customer};
+
+  await tester.tap(find.byKey(const ValueKey<String>('home.newRequest')));
+  await settle(tester);
+  // Individual is the default and asks nothing about a business.
+  expect(find.text(l10n.createBusinessInvoice), findsNothing);
+  await _tapText(tester, l10n.createAccountBusiness);
+  // The only business is chosen already.
+  expect(find.text(l10n.createBusinessRequired), findsNothing);
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('create.business.invoice')),
+  );
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('create.business.more')),
+  );
+  await _enter(tester, l10n.createBusinessPo, 'PO-2041');
+
+  await _pickService(tester, 'errands_delivery');
+  await _enter(
+    tester,
+    l10n.createDescriptionLabel,
+    'Collect the printed menus from the shop and bring them to the office.',
+  );
+  await _enter(tester, l10n.createPickupLabel, 'Lekki Phase 1 gate');
+  await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+  await _tapText(tester, l10n.createPublish);
+  await settle(tester, timeout: const Duration(seconds: 5));
+
+  final created = db.requests.values.last;
+  expect(created.status, JobStatus.published);
+  final details = db.requestBusinessDetails[created.id]!;
+  expect(details.organizationId, 'org-ada');
+  expect(details.poReference, 'PO-2041');
+  expect(details.invoiceRequired, isTrue);
+  await app.dispose(tester);
+}
+
+Future<void> _providerOnboardsAsBusiness(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  await _go(tester, app, AppRoutes.providerOnboarding);
+  // Services and state first: the company form below pushes them off screen.
+  await _tap(tester, find.byKey(const Key('service-picker-field')));
+  await _tap(tester, find.byKey(const Key('service-option-errands_delivery')));
+  await _tap(tester, find.byKey(const Key('service-picker-done')));
+  await _pickFromMenu(tester, 'onboarding.state', 'Kano', filter: 'Kan');
+  await tester.drag(_mainList, const Offset(0, 2000));
+  await settle(tester);
+  await _tapText(tester, l10n.providerKindBusiness);
+  await _fillBusinessForm(tester, 'Ada Errands Ltd');
+  await _reveal(tester, find.text(l10n.businessVerificationNote));
+  expect(find.text(l10n.businessVerificationNote), findsOneWidget);
+  await _tapText(tester, l10n.actionContinue);
+  await settle(tester, timeout: const Duration(seconds: 5));
+  final org = app.database.organizations.values.last;
+  expect(org.name, 'Ada Errands Ltd');
+  expect(org.verificationStatus, VerificationStatus.pending);
+  expect(app.database.businessPurposes[org.id], <BusinessPurpose>{
+    BusinessPurpose.provider,
+  });
+  final me = app.behavior.currentUserId;
+  expect(app.database.kycProfiles[me]!.serviceAreaIds, <String>['kano']);
   await app.dispose(tester);
 }
 

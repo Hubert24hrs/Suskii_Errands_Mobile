@@ -5,10 +5,22 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
-import { bootstrapRepository, catalogRepository, providerKycRepository } from '@/lib/repositories';
+import {
+  bootstrapRepository,
+  catalogRepository,
+  organizationRepository,
+  providerKycRepository,
+} from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import type { ProviderKind, VehicleType } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
+import {
+  BusinessFields,
+  businessFieldsComplete,
+  emptyBusinessFields,
+  toRegisterBusinessInput,
+  type BusinessFieldValues,
+} from '@/components/BusinessFields';
 import {
   Notice,
   ProviderPage,
@@ -19,6 +31,7 @@ import {
   errorText,
   inputClass,
   labelClass,
+  fill,
   mutedText,
   pageTitle,
 } from '../_shared';
@@ -34,8 +47,17 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
   const areas = bootstrap.data?.countryPack.serviceAreas ?? [];
 
+  // A business provider is a registered company (2026-12-10): register_business
+  // with purpose 'provider' makes the provider profile a business one, and
+  // the business sends offers only once an admin has verified it.
+  const businesses = useQuery({
+    queryKey: ['business', 'accounts'],
+    queryFn: () => organizationRepository.getMyBusinessAccounts(),
+  });
+  const providerBusiness = businesses.data?.find((b) => b.isProvider && b.role === 'owner');
   const [kind, setKind] = useState<ProviderKind>('individual');
-  const [businessName, setBusinessName] = useState('');
+  const [business, setBusiness] = useState<BusinessFieldValues>(emptyBusinessFields);
+  const businessKey = useRef<{ forInput: string; key: string }>(undefined);
   const [services, setServices] = useState<string[]>([]);
   const [serviceQuery, setServiceQuery] = useState('');
   const [state, setState] = useState('');
@@ -53,6 +75,30 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
     setVehicle(p.vehicleType ?? '');
   }, [profile.data]);
 
+  // A business already registered to order errands is the same company: start
+  // from its details. The registration number is sealed, so it is typed again.
+  useEffect(() => {
+    const own = businesses.data?.find((b) => b.role === 'owner');
+    if (!own) return;
+    if (own.isProvider) setKind('business');
+    setBusiness((current) =>
+      current.legalName !== ''
+        ? current
+        : {
+            ...current,
+            legalName: own.legalName,
+            businessType: own.businessType ?? '',
+            addressLine: own.addressLine ?? '',
+            city: own.city ?? '',
+            stateRegion: own.stateRegion ?? '',
+            contactEmail: own.contactEmail ?? '',
+            contactPhone: own.contactPhone ?? '',
+          },
+    );
+  }, [businesses.data]);
+
+  const registering = kind === 'business' && !providerBusiness;
+
   async function save() {
     const input = {
       kind,
@@ -60,7 +106,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
       // One state, from the dropdown: the code goes over the wire.
       serviceAreaIds: state ? [state] : [],
       vehicleType: vehicle || undefined,
-      businessName: kind === 'business' ? businessName.trim() || undefined : undefined,
+      businessName: registering ? business.legalName.trim() || undefined : undefined,
     };
     const forInput = JSON.stringify(input);
     if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
@@ -69,7 +115,17 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
     try {
       await providerKycRepository.saveOnboarding(input, key.current.key);
       key.current = undefined;
-      setNotice({ text: t.saved, tone: 'success' });
+      if (registering) {
+        const register = toRegisterBusinessInput(business, 'provider');
+        const forRegister = JSON.stringify(register);
+        if (businessKey.current?.forInput !== forRegister) {
+          businessKey.current = { forInput: forRegister, key: newIdempotencyKey() };
+        }
+        await organizationRepository.registerBusiness(register, businessKey.current.key);
+        businessKey.current = undefined;
+        await queryClient.invalidateQueries({ queryKey: ['business', 'accounts'] });
+      }
+      setNotice({ text: registering ? t.businessRegistered : t.saved, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'kyc'] });
       router.push(`/${locale}/provider/verification?firstRun=1`);
     } catch (error) {
@@ -79,7 +135,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
     }
   }
 
-  if (profile.isPending || categories.isPending) {
+  if (profile.isPending || categories.isPending || businesses.isPending) {
     return (
       <ProviderPage locale={locale} dict={dict}>
         <StateBlock variant="loading" />
@@ -117,11 +173,33 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
             ))}
           </div>
         </fieldset>
-        {kind === 'business' ? (
-          <label className="flex flex-col gap-xs">
-            <span className={labelClass}>{t.businessName}</span>
-            <input value={businessName} onChange={(e) => setBusinessName(e.target.value)} className={inputClass} />
-          </label>
+        {kind === 'business' && providerBusiness ? (
+          <p
+            data-testid="onboarding-business-status"
+            className="rounded-md border border-outline p-md text-body-medium text-ink-primary dark:border-outline-dark dark:text-ink-dark-primary"
+          >
+            {fill(
+              providerBusiness.verificationStatus === 'verified'
+                ? t.businessVerified
+                : providerBusiness.verificationStatus === 'rejected'
+                  ? t.businessRejected
+                  : t.businessUnderReview,
+              { name: providerBusiness.legalName },
+            )}
+          </p>
+        ) : null}
+        {registering ? (
+          <div className="flex flex-col gap-md" data-testid="onboarding-business">
+            <p className={mutedText}>{t.businessIntro}</p>
+            <BusinessFields
+              dict={dict}
+              value={business}
+              onChange={setBusiness}
+              inputClassName={inputClass}
+              labelClassName={labelClass}
+              idPrefix="onboarding-business"
+            />
+          </div>
         ) : null}
 
         <fieldset className="flex flex-col gap-xs" data-testid="onboarding-services">
@@ -191,7 +269,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
           <button
             type="button"
             data-testid="onboarding-save"
-            disabled={busy || services.length === 0 || !state}
+            disabled={busy || services.length === 0 || !state || (registering && !businessFieldsComplete(business))}
             onClick={() => void save()}
             className={btnPrimary}
           >

@@ -210,7 +210,12 @@ SELECT is(
        'private.chat_is_open', 'private.try_uuid', 'private.may_join_topic',
        'private.may_read_request_media', 'private.is_job_participant',
        'private.path_request_id',
-       'private.has_admin_role', 'private.is_any_admin')),
+       'private.has_admin_role', 'private.is_any_admin',
+       -- Business accounts and country admins (20261210170100).
+       'public.register_business', 'public.my_business_accounts',
+       'public.set_request_business_details', 'public.admin_me',
+       'public.admin_business_profile', 'public.admin_onboarding_authorise',
+       'public.admin_onboardings_list')),
   '{}'::text[], 'authenticated can execute only allowlisted functions');
 
 -- A gate written with `is_any_admin()` or `enum_range(NULL::public.admin_role)` admits every

@@ -4,7 +4,7 @@
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { SignedInAdmin } from '@/mocks/repositories';
-import type { AdminSession, AdminUser, CountryMetrics } from '@/mocks/types';
+import type { AdminRole, AdminSession, AdminUser, CountryMetrics } from '@/mocks/types';
 
 import { SupabaseAdminRepo, lastTotpMs, money, parseRoles, primaryRole } from './base';
 import { mapSupabaseError } from './errors';
@@ -79,14 +79,20 @@ export class SupabaseSessionRepository extends SupabaseAdminRepo {
     if (!session) return null;
     const aal = await this.gw.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal.error || aal.data?.currentLevel !== 'aal2') return null;
-    const roles = parseRoles((await this.gw.claims())?.['admin_roles']);
-    if (roles.length === 0) return null;
+    const claimed = parseRoles((await this.gw.claims())?.['admin_roles']);
+    if (claimed.length === 0) return null;
 
     const user = session.user;
-    const profile = await this.gw
-      .selectSingle('profiles', 'display_name', 'user_id', user.id)
-      .catch(() => null);
-    const displayName = profile?.['display_name'];
+    // admin_me is the server's own view (roles, country_scope); the claim is only a hint and
+    // predates any change made since the token was issued.
+    const me = await this.adminMe();
+    const roles = me && me.roles.length > 0 ? me.roles : claimed;
+    const profile = me?.displayName
+      ? null
+      : await this.gw
+          .selectSingle('profiles', 'display_name', 'user_id', user.id)
+          .catch(() => null);
+    const displayName = me?.displayName ?? profile?.['display_name'];
     const lastTotp = lastTotpMs(aal.data.currentAuthenticationMethods);
     const admin: AdminUser = {
       id: user.id,
@@ -96,6 +102,8 @@ export class SupabaseSessionRepository extends SupabaseAdminRepo {
       email: user.email ?? '',
       role: primaryRole(roles),
       roles,
+      // A super admin is never scoped, whatever the column holds.
+      countryScope: roles.includes('super_admin') ? null : (me?.countryScope ?? null),
       mfaEnrolled: true,
       active: true,
       createdAt: new Date(user.created_at),
@@ -129,6 +137,25 @@ export class SupabaseSessionRepository extends SupabaseAdminRepo {
   /** The demo persona switcher has no meaning against real accounts. */
   async switchPersona(_adminId: string): Promise<SignedInAdmin> {
     throw new AppError(ErrorCodes.featureUnavailable);
+  }
+
+  private async adminMe(): Promise<
+    { roles: AdminRole[]; countryScope: string[] | null; displayName?: string } | null
+  > {
+    try {
+      const row = (await this.gw.rpcRows('admin_me'))[0];
+      if (!row) return null;
+      const scope = row['country_scope'];
+      const name = row['display_name'];
+      return {
+        roles: parseRoles(row['roles']),
+        countryScope: Array.isArray(scope) ? scope.map((c) => String(c).trim()) : null,
+        displayName: typeof name === 'string' && name.trim() !== '' ? name : undefined,
+      };
+    } catch {
+      // A backend without admin_me yet: the claim's roles, no scope shown.
+      return null;
+    }
   }
 
   private async anyTotpFactorId(verifiedOnly = false): Promise<string | null> {

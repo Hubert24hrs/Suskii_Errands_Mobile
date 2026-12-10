@@ -4,38 +4,11 @@ import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
-import { sessionRepository, type AdminAction } from '@/lib/repositories';
+import { PERMISSIONS, sessionRepository } from '@/lib/repositories';
+import { isSuperAdmin, scopeBadge, visibleNav } from '@/lib/access';
 import { AppShell, type NavItem } from '@/components/AppShell';
 import { StateBlock } from '@/components/StateBlock';
-import { can, errorText, isSessionError, roleLabel, useAdminSession } from './_shared';
-
-/** Nav entries in group order; the required read permission gates each. */
-const NAV: ReadonlyArray<{
-  href: string;
-  label: string;
-  group: string;
-  action: AdminAction;
-}> = [
-  { href: '/', label: dict.nav.dashboard, group: dict.nav.groups.operations, action: 'metrics.read' },
-  { href: '/directory', label: dict.nav.directory, group: dict.nav.groups.operations, action: 'directory.read' },
-  { href: '/verification', label: dict.nav.verification, group: dict.nav.groups.operations, action: 'verification.read' },
-  { href: '/jobs', label: dict.nav.jobs, group: dict.nav.groups.operations, action: 'jobs.read' },
-  { href: '/sos', label: dict.nav.sos, group: dict.nav.groups.operations, action: 'sos.read' },
-  { href: '/services', label: dict.nav.services, group: dict.nav.groups.operations, action: 'services.read' },
-  { href: '/payments', label: dict.nav.payments, group: dict.nav.groups.money, action: 'payments.read' },
-  { href: '/finance', label: dict.nav.finance, group: dict.nav.groups.money, action: 'payments.read' },
-  { href: '/referrals', label: dict.nav.referrals, group: dict.nav.groups.money, action: 'referrals.read' },
-  { href: '/promos', label: dict.nav.promos, group: dict.nav.groups.money, action: 'promos.read' },
-  { href: '/disputes', label: dict.nav.disputes, group: dict.nav.groups.trustSafety, action: 'disputes.read' },
-  { href: '/support', label: dict.nav.support, group: dict.nav.groups.trustSafety, action: 'support.read' },
-  { href: '/risk', label: dict.nav.risk, group: dict.nav.groups.trustSafety, action: 'risk.read' },
-  { href: '/meet-verification', label: dict.nav.meetVerification, group: dict.nav.groups.trustSafety, action: 'meetVerification.read' },
-  { href: '/config', label: dict.nav.config, group: dict.nav.groups.system, action: 'config.read' },
-  { href: '/analytics', label: dict.nav.analytics, group: dict.nav.groups.system, action: 'analytics.read' },
-  { href: '/ai-usage', label: dict.nav.aiUsage, group: dict.nav.groups.system, action: 'aiUsage.people' },
-  { href: '/audit', label: dict.nav.auditLog, group: dict.nav.groups.system, action: 'audit.read' },
-  { href: '/admin-users', label: dict.nav.adminUsers, group: dict.nav.groups.system, action: 'adminUsers.read' },
-];
+import { countryName, errorText, isSessionError, roleLabel, useAdminSession } from './_shared';
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -84,9 +57,19 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const navItems: NavItem[] = NAV.filter((item) =>
-    can(session.admin.roles ?? session.admin.role, item.action),
-  ).map(({ href, label, group }) => ({ href, label, group }));
+  const roles = session.admin.roles ?? [session.admin.role];
+  const navItems: NavItem[] = visibleNav(roles, PERMISSIONS).flatMap((section) =>
+    section.items.map((item) => ({
+      href: item.href,
+      label: dict.nav[item.labelKey],
+      group: dict.nav.groups[section.id],
+    })),
+  );
+  const badge = scopeBadge(session.admin, {
+    role: roleLabel,
+    country: countryName,
+    allCountries: dict.nav.scope.allCountries,
+  });
 
   const signOut = async () => {
     try {
@@ -102,7 +85,8 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       appName={dict.meta.title}
       navItems={navItems}
       adminName={session.admin.name}
-      adminRoleLabel={roleLabel(session.admin.role)}
+      adminRoleLabel={badge}
+      superAdmin={isSuperAdmin(roles)}
       signOutLabel={dict.auth.signOut}
       onSignOut={() => void signOut()}
     >

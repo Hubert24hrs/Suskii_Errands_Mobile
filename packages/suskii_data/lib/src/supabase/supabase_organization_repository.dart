@@ -59,6 +59,30 @@ class SupabaseOrganizationRepository implements OrganizationRepository {
   }
 
   @override
+  Future<List<BusinessAccount>> getMyBusinessAccounts() async {
+    final rows = List<Map<String, dynamic>>.from(
+      await _gateway.rpc('my_business_accounts') as List<dynamic>,
+    );
+    return rows.map(businessAccountFromRow).toList(growable: false);
+  }
+
+  @override
+  Future<String> registerBusiness(
+    BusinessRegistrationInput input, {
+    required String idempotencyKey,
+  }) async => SupabaseGateway.asId(
+    await _gateway.rpc('register_business', <String, Object?>{
+      // The required arguments are named here so the contract check can see them.
+      'p_idempotency_key': idempotencyKey,
+      'p_purpose': input.purpose.name,
+      'p_legal_name': input.legalName.trim(),
+      'p_registration_number': input.registrationNumber.trim(),
+      'p_business_type': businessTypeToWire(input.businessType),
+      ...registerBusinessParams(input, idempotencyKey),
+    }),
+  );
+
+  @override
   Future<List<OrgInvitation>> getMyInvitations() async {
     final rows = List<Map<String, dynamic>>.from(
       await _gateway.rpc('my_organization_invitations') as List<dynamic>,
@@ -265,3 +289,72 @@ Vehicle vehicleFromRow(Map<String, dynamic> row) => Vehicle(
       ? null
       : DateTime.parse(row['documents_expire_on'] as String),
 );
+
+String? _blank(String? value) {
+  final trimmed = value?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+BusinessType? businessTypeFromWire(Object? value) => switch (value) {
+  'limited_company' => BusinessType.limitedCompany,
+  'public_company' => BusinessType.publicCompany,
+  'sole_proprietorship' => BusinessType.soleProprietorship,
+  'partnership' => BusinessType.partnership,
+  'ngo' => BusinessType.ngo,
+  'government' => BusinessType.government,
+  'other' => BusinessType.other,
+  _ => null,
+};
+
+String businessTypeToWire(BusinessType type) => switch (type) {
+  BusinessType.limitedCompany => 'limited_company',
+  BusinessType.publicCompany => 'public_company',
+  BusinessType.soleProprietorship => 'sole_proprietorship',
+  BusinessType.partnership => 'partnership',
+  BusinessType.ngo => 'ngo',
+  BusinessType.government => 'government',
+  BusinessType.other => 'other',
+};
+
+/// The `register_business` arguments; blank optional fields go as null.
+Map<String, Object?> registerBusinessParams(
+  BusinessRegistrationInput input,
+  String idempotencyKey,
+) => <String, Object?>{
+  'p_idempotency_key': idempotencyKey,
+  'p_purpose': input.purpose.name,
+  'p_legal_name': input.legalName.trim(),
+  'p_registration_number': input.registrationNumber.trim(),
+  'p_business_type': businessTypeToWire(input.businessType),
+  'p_tax_id': _blank(input.taxId),
+  'p_industry': _blank(input.industry),
+  'p_address_line': _blank(input.addressLine),
+  'p_city': _blank(input.city),
+  'p_state_region': _blank(input.stateRegion),
+  'p_contact_email': _blank(input.contactEmail),
+  'p_contact_phone': _blank(input.contactPhone),
+};
+
+/// A `my_business_accounts` row. An unknown role reads as a dispatcher (the
+/// function returns owners and dispatchers only) rather than failing.
+BusinessAccount businessAccountFromRow(Map<String, dynamic> row) =>
+    BusinessAccount(
+      organizationId: SupabaseGateway.asId(row['organization_id']),
+      legalName: row['legal_name'] as String? ?? '',
+      role: row['role'] == 'owner'
+          ? BusinessRole.owner
+          : BusinessRole.dispatcher,
+      verificationStatus: verificationFromWire(row['verification_status']),
+      businessType: businessTypeFromWire(row['business_type']),
+      isCustomer: row['is_customer'] as bool? ?? false,
+      isProvider: row['is_provider'] as bool? ?? false,
+      suspended: row['suspended'] as bool? ?? false,
+      registrationMasked: row['registration_masked'] as String?,
+      taxIdMasked: row['tax_id_masked'] as String?,
+      industry: row['industry'] as String?,
+      addressLine: row['address_line'] as String?,
+      city: row['city'] as String?,
+      stateRegion: row['state_region'] as String?,
+      contactEmail: row['contact_email'] as String?,
+      contactPhone: row['contact_phone'] as String?,
+    );

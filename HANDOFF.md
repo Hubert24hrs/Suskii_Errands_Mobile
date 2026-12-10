@@ -5,6 +5,49 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-10 (part 3) — Claude Code — Business accounts and country admins (ADR-0050)
+
+Owner brief: businesses order services as well as provide them, register with full company
+details, and the admin becomes Super admin (owner) plus per-country admins who onboard people and
+businesses. Built across the database, an Edge Function, the app, the website and the admin console
+**on the owner's explicit instruction** ("everything is both the app and the website"); the
+Kimi-owned changes are listed here.
+
+**Backend** (`20261210170000`, `20261210170100`, `supabase/functions/admin-onboard`):
+`register_business` (purpose customer/provider, sealed registration number and tax ID),
+`my_business_accounts`, `set_request_business_details` (between `create_request` and
+`publish_request`), `request_business_details` table, `requests.organization_id`, BU-01 enforced on
+`offer_threads`, `country_admin` role (must carry `country_scope`; verification + support powers in
+its countries; onboarding), country-scoped business verification, `admin_me`,
+`admin_business_profile`, `admin_onboardings_list`, `admin-onboard` (authorise as the admin, create
+a passwordless confirmed sign-in, finish in SQL, delete on refusal). pgTAP `101_business_accounts`
+(34), `19_business` and `54_business_console` verify their business before it bids. The whole suite
+passed on the local fallback.
+
+**App** (`apps/mobile`, `packages/`): New request gets Individual | Business (Organization); Business
+picks one of `my_business_accounts` (or registers one in a sheet) with PO, cost centre, on-site
+contact and an invoice switch. Become a provider → Business collects the full company form and
+calls `register_business` (provider) before `saveOnboarding`. The organisation page registers
+through the same sheet and shows type, masked number and status. New error messages for
+`ERR_ORGANIZATION_NOT_VERIFIED`, `ERR_ALREADY_IN_ORGANIZATION`, `ERR_ORGANIZATION_SUSPENDED`.
+`registerOrganization` stays in the interface, unused by the app. Golden `customer_requests_new`
+re-recorded on Linux (`goldens-record`).
+
+**Website** (`apps/web-customer`): the same toggle and business section on the new-request page,
+the full company form on provider onboarding and in the business console (both now
+`register_business`). `setRequestBusinessDetails` lives on the request repository, as in the app.
+
+**Admin console** (`apps/web-admin`): sidebar grouped into Overview / People & onboarding /
+Operations / Money / Platform with per-role visibility (`src/lib/access.ts`); badge "Super admin ·
+All countries" or "Country admin · Nigeria, Rwanda" from `admin_me()`; new `/onboarding` page
+(Individual | Business, Customer | Service provider, posts to `admin-onboard`, recent onboardings
+table); Staff & admins can propose `country_admin` with required countries; Verification shows the
+company profile before approve/reject. 49 tests.
+
+**For Kimi:** the shared tree's uncommitted W10.6 web-admin work (dispute/support repositories)
+predates this and will conflict in `i18n.ts`, `repositories.ts` and `mocks/types.ts`; rebase it on
+`main`. Existing unverified business providers on staging can no longer bid until verified.
+
 ## 2026-12-10 (part 2) — Claude Code — Meet's deck and Explore loop instead of ending
 
 Owner, 2026-12-10: during the video Meet stopped showing people ("end of people for the day");

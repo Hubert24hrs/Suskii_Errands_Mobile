@@ -75,3 +75,77 @@ abstract class Vehicle with _$Vehicle {
   factory Vehicle.fromJson(Map<String, dynamic> json) =>
       _$VehicleFromJson(json);
 }
+
+/// A business the signed-in user may act for (`my_business_accounts`): they
+/// own it or dispatch for it. The registration number and tax id arrive
+/// masked; the full values are sealed server-side and never come back.
+@freezed
+abstract class BusinessAccount with _$BusinessAccount {
+  const factory BusinessAccount({
+    required String organizationId,
+    required String legalName,
+    required BusinessRole role,
+    required VerificationStatus verificationStatus,
+    BusinessType? businessType,
+    @Default(false) bool isCustomer,
+    @Default(false) bool isProvider,
+    @Default(false) bool suspended,
+    String? registrationMasked,
+    String? taxIdMasked,
+    String? industry,
+    String? addressLine,
+    String? city,
+    String? stateRegion,
+    String? contactEmail,
+    String? contactPhone,
+  }) = _BusinessAccount;
+
+  const BusinessAccount._();
+
+  factory BusinessAccount.fromJson(Map<String, dynamic> json) =>
+      _$BusinessAccountFromJson(json);
+
+  bool get isOwner => role == BusinessRole.owner;
+
+  /// A suspended business cannot place requests or send offers.
+  bool get canOrder => !suspended && role != BusinessRole.worker;
+}
+
+/// What `register_business` takes. The registration number is sent once and
+/// sealed; nothing reads it back in full.
+@freezed
+abstract class BusinessRegistrationInput with _$BusinessRegistrationInput {
+  const factory BusinessRegistrationInput({
+    required BusinessPurpose purpose,
+    required String legalName,
+    required String registrationNumber,
+    required BusinessType businessType,
+    String? taxId,
+    String? industry,
+    String? addressLine,
+    String? city,
+    String? stateRegion,
+    String? contactEmail,
+    String? contactPhone,
+  }) = _BusinessRegistrationInput;
+
+  factory BusinessRegistrationInput.fromJson(Map<String, dynamic> json) =>
+      _$BusinessRegistrationInputFromJson(json);
+}
+
+/// A request placed for a business (`set_request_business_details`). A null
+/// [organizationId] makes the draft a personal request again.
+@freezed
+abstract class RequestBusinessDetails with _$RequestBusinessDetails {
+  const factory RequestBusinessDetails({
+    String? organizationId,
+    String? poReference,
+    String? costCenter,
+    String? onsiteContactName,
+    String? onsiteContactPhone,
+    @Default(false) bool invoiceRequired,
+  }) = _RequestBusinessDetails;
+
+  factory RequestBusinessDetails.fromJson(Map<String, dynamic> json) =>
+      _$RequestBusinessDetailsFromJson(json);
+}

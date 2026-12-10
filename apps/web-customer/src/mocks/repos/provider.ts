@@ -9,6 +9,8 @@ import type { MockDatabase } from '../fixtures';
 import {
   isTerminalJobStatus,
   type AvailabilitySlot,
+  type BusinessAccount,
+  type RegisterBusinessInput,
   type BusinessRole,
   type DemandZone,
   type EarningsGoal,
@@ -52,6 +54,26 @@ let idCounter = 0;
 function mockId(prefix: string): string {
   idCounter += 1;
   return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
+}
+
+/**
+ * What register_business records beyond `db.organizations` (2026-12-10),
+ * keyed by organization id. The registration number is kept whole here only
+ * so a second registration can be matched; it is shown masked, as the server does.
+ */
+interface MockBusinessRecord {
+  registrationNumber: string;
+  taxId?: string;
+  isCustomer: boolean;
+  isProvider: boolean;
+  details: Omit<RegisterBusinessInput, 'purpose' | 'legalName' | 'registrationNumber' | 'taxId'>;
+}
+const businessRecords: Record<string, MockBusinessRecord> = {};
+const PHONE = /^\+?[0-9]{7,15}$/;
+
+function maskTail(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  return `•••${value.slice(-3)}`;
 }
 
 export class MockProviderRepository extends MockRepo {
@@ -165,6 +187,13 @@ export class MockProviderRepository extends MockRepo {
           throw new AppError(ErrorCodes.requestNotFound);
         }
         if (request.customerId === me.id) throw new AppError(ErrorCodes.selfDealingBlocked);
+        // A business provider bids only once its business is verified.
+        const ownBusiness = Object.entries(businessRecords).find(
+          ([orgId, record]) => record.isProvider && this.db.organizations[orgId]?.ownerId === me.id,
+        );
+        if (ownBusiness && this.db.organizations[ownBusiness[0]]?.verificationStatus !== 'verified') {
+          throw new AppError(ErrorCodes.organizationNotVerified);
+        }
         if (!Number.isSafeInteger(amount.amountMinor) || amount.amountMinor <= 0) {
           throw new AppError(ErrorCodes.priceOutOfRange);
         }
@@ -672,6 +701,109 @@ export class MockOrganizationRepository extends MockRepo {
       ];
       this.db.vehicles[org.id] = [];
       return org;
+    });
+  }
+
+  async getMyBusinessAccounts(): Promise<BusinessAccount[]> {
+    await this.gate();
+    const me = this.currentUser.id;
+    return Object.entries(this.db.orgMembers).flatMap(([orgId, members]) => {
+      const role = members.find((m) => m.userId === me)?.role;
+      const org = this.db.organizations[orgId];
+      if (!org || (role !== 'owner' && role !== 'dispatcher')) return [];
+      const record = businessRecords[orgId];
+      const account: BusinessAccount = {
+        organizationId: orgId,
+        legalName: org.name,
+        role,
+        verificationStatus: org.verificationStatus,
+        businessType: record?.details.businessType,
+        isCustomer: record?.isCustomer ?? false,
+        isProvider: record?.isProvider ?? true,
+        suspended: false,
+        registrationMasked: maskTail(record?.registrationNumber),
+        taxIdMasked: maskTail(record?.taxId),
+        industry: record?.details.industry,
+        addressLine: record?.details.addressLine,
+        city: record?.details.city,
+        stateRegion: record?.details.stateRegion,
+        contactEmail: record?.details.contactEmail,
+        contactPhone: record?.details.contactPhone,
+      };
+      return [account];
+    });
+  }
+
+  async registerBusiness(input: RegisterBusinessInput, idempotencyKey: string): Promise<string> {
+    await this.gate();
+    return this.idempotent('registerBusiness', idempotencyKey, JSON.stringify(input), () => {
+      const legalName = input.legalName.trim();
+      const number = input.registrationNumber.replace(/[\s./-]/g, '');
+      const tooLong = (v: string | undefined, max: number) => (v?.trim().length ?? 0) > max;
+      if (
+        legalName.length < 2 ||
+        legalName.length > 160 ||
+        number.length < 3 ||
+        number.length > 40 ||
+        (input.contactEmail?.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.contactEmail.trim())) ||
+        (input.contactPhone?.trim() && !PHONE.test(input.contactPhone.replace(/[\s-]/g, ''))) ||
+        tooLong(input.addressLine, 200) ||
+        tooLong(input.city, 80) ||
+        tooLong(input.stateRegion, 80)
+      ) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
+      const me = this.currentUser;
+      const mine = this.myOrgId();
+      const sameNumber = Object.keys(businessRecords).find((id) => businessRecords[id].registrationNumber === number);
+      if (sameNumber && sameNumber !== mine) throw new AppError(ErrorCodes.organizationAlreadyRegistered);
+      if (mine && sameNumber !== mine) throw new AppError(ErrorCodes.alreadyInOrganization);
+      const details = {
+        businessType: input.businessType,
+        industry: input.industry?.trim() || undefined,
+        addressLine: input.addressLine?.trim() || undefined,
+        city: input.city?.trim() || undefined,
+        stateRegion: input.stateRegion?.trim() || undefined,
+        contactEmail: input.contactEmail?.trim() || undefined,
+        contactPhone: input.contactPhone?.trim() || undefined,
+      };
+      if (mine) {
+        // The same business again: add the other purpose and fill the details.
+        const record = businessRecords[mine];
+        record.isCustomer ||= input.purpose === 'customer';
+        record.isProvider ||= input.purpose === 'provider';
+        record.details = { ...record.details, ...details };
+        record.taxId = input.taxId?.trim() || record.taxId;
+        return mine;
+      }
+      const org: Organization = {
+        id: mockId('org'),
+        name: legalName,
+        ownerId: me.id,
+        verificationStatus: 'pending',
+        payoutAccountSet: false,
+        memberCount: 1,
+        activeVehicleCount: 0,
+      };
+      this.db.organizations[org.id] = org;
+      this.db.orgMembers[org.id] = [
+        {
+          userId: me.id,
+          displayName: me.displayName,
+          role: 'owner',
+          verificationStatus: me.providerVerification,
+          jobsCompleted: this.db.providers[me.id]?.completedJobs ?? 0,
+        },
+      ];
+      this.db.vehicles[org.id] = [];
+      businessRecords[org.id] = {
+        registrationNumber: number,
+        taxId: input.taxId?.trim() || undefined,
+        isCustomer: input.purpose === 'customer',
+        isProvider: input.purpose === 'provider',
+        details,
+      };
+      return org.id;
     });
   }
 

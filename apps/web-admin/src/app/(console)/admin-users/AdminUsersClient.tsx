@@ -10,17 +10,101 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { adminUsersRepository, changesNeedSecondApproval } from '@/lib/repositories';
+import {
+  adminUsersRepository,
+  changesNeedSecondApproval,
+  onboardingRepository,
+} from '@/lib/repositories';
+import { staffScopeProblem } from '@/lib/access';
 import type { AdminRole, AdminUser } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Drawer } from '@/components/Drawer';
 import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { errorText, formatDateTime, isSessionError, roleLabel, useAdminSession } from '../_shared';
+import {
+  countryName,
+  errorText,
+  formatDateTime,
+  isSessionError,
+  roleLabel,
+  useAdminSession,
+} from '../_shared';
 import { useSensitiveAction } from '../config/useSensitiveAction';
 
-const ROLES = Object.keys(dict.roles) as AdminRole[];
+// The owner's role first, then the per-country administrator, then the specialist roles.
+const ROLES: AdminRole[] = [
+  'super_admin',
+  'country_admin',
+  ...(Object.keys(dict.roles) as AdminRole[]).filter(
+    (r) => r !== 'super_admin' && r !== 'country_admin',
+  ),
+];
+
+/** "Super admin (owner, all countries)" and "Country admin (…)" spelt out; the rest as is. */
+function roleOptionLabel(role: AdminRole): string {
+  return (dict.adminUsers.roleOptions as Partial<Record<AdminRole, string>>)[role] ?? roleLabel(role);
+}
+
+/** The countries a staff member works in, as the table shows them. */
+function scopeText(admin: AdminUser): string {
+  const roles = admin.roles ?? [admin.role];
+  if (roles.includes('super_admin') || !admin.countryScope || admin.countryScope.length === 0) {
+    return dict.adminUsers.scope.all;
+  }
+  return admin.countryScope.map(countryName).join(', ');
+}
+
+function sameScope(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
+}
+
+function ScopePicker({
+  idPrefix,
+  countries,
+  value,
+  onChange,
+  showRequired,
+}: {
+  idPrefix: string;
+  countries: Array<{ code: string; name: string }>;
+  value: string[];
+  onChange: (next: string[]) => void;
+  showRequired: boolean;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-xs">
+      <legend className={labelClasses}>{dict.adminUsers.scope.label}</legend>
+      <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+        {dict.adminUsers.scope.hint}
+      </p>
+      <div className="flex flex-wrap gap-md">
+        {countries.map((c) => {
+          const id = `${idPrefix}-${c.code}`;
+          const checked = value.includes(c.code);
+          return (
+            <label key={c.code} htmlFor={id} className="flex items-center gap-xs text-body-medium text-ink-primary dark:text-ink-dark-primary">
+              <input
+                id={id}
+                type="checkbox"
+                checked={checked}
+                onChange={() =>
+                  onChange(checked ? value.filter((v) => v !== c.code) : [...value, c.code])
+                }
+              />
+              {`${c.name} (${c.code})`}
+            </label>
+          );
+        })}
+      </div>
+      {showRequired ? (
+        <p role="alert" className="text-body-small text-error dark:text-error-dark">
+          {dict.adminUsers.scope.required}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
 
 const inputClasses =
   'w-full rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary';
@@ -62,7 +146,10 @@ export function AdminUsersClient() {
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<AdminRole>('support_agent');
+  const [inviteScope, setInviteScope] = useState<string[]>([]);
   const [drawerRole, setDrawerRole] = useState<AdminRole | ''>('');
+  const [drawerScope, setDrawerScope] = useState<string[] | null>(null);
+  const [scopeTouched, setScopeTouched] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   // Against the real backend every access change waits for a second super admin.
   const [notice, setNotice] = useState<string | null>(null);
@@ -84,6 +171,14 @@ export function AdminUsersClient() {
     queryFn: () => adminUsersRepository.listAdmins(),
     enabled: isSuperAdmin,
     retry: false,
+  });
+
+  // Countries a country admin can be given: the ones accounts can be opened in.
+  const countriesQuery = useQuery({
+    queryKey: ['onboarding', 'countries'],
+    queryFn: () => onboardingRepository.listCountries(),
+    enabled: isSuperAdmin,
+    staleTime: 5 * 60_000,
   });
 
   useEffect(() => {
@@ -113,26 +208,50 @@ export function AdminUsersClient() {
     const name = inviteName.trim();
     const email = inviteEmail.trim();
     if (name === '' || email === '') return;
-    const keyName = `invite:${email.toLowerCase()}:${inviteRole}`;
+    setScopeTouched(true);
+    if (staffScopeProblem(inviteRole, inviteScope)) return;
+    const scope = inviteRole === 'country_admin' ? [...inviteScope].sort() : undefined;
+    const keyName = `invite:${email.toLowerCase()}:${inviteRole}:${(scope ?? []).join(',')}`;
     void run(
-      () => adminUsersRepository.invite({ name, email, role: inviteRole }, keyFor(keyName)),
+      () =>
+        adminUsersRepository.invite(
+          { name, email, role: inviteRole, countryScope: scope },
+          keyFor(keyName),
+        ),
       () => {
         dropKey(keyName);
         setInviteOpen(false);
         setInviteName('');
         setInviteEmail('');
         setInviteRole('support_agent');
+        setInviteScope([]);
+        setScopeTouched(false);
       },
     );
   };
 
+  const drawerScopeFor = (admin: AdminUser) => drawerScope ?? admin.countryScope ?? [];
+
+  const roleChangePending = (admin: AdminUser) => {
+    const nextRole = drawerRole === '' ? admin.role : drawerRole;
+    if (nextRole !== admin.role) return true;
+    return nextRole === 'country_admin' && !sameScope(drawerScopeFor(admin), admin.countryScope ?? []);
+  };
+
   const changeRole = (admin: AdminUser) => {
-    if (drawerRole === '' || drawerRole === admin.role) return;
-    const nextRole = drawerRole;
-    const keyName = `role:${admin.id}:${nextRole}`;
+    if (!roleChangePending(admin)) return;
+    const nextRole = drawerRole === '' ? admin.role : drawerRole;
+    setScopeTouched(true);
+    const scope = [...drawerScopeFor(admin)].sort();
+    if (staffScopeProblem(nextRole, scope)) return;
+    const sendScope = nextRole === 'country_admin' ? scope : undefined;
+    const keyName = `role:${admin.id}:${nextRole}:${(sendScope ?? []).join(',')}`;
     void run(
-      () => adminUsersRepository.changeRole(admin.id, nextRole, keyFor(keyName)),
-      () => dropKey(keyName),
+      () => adminUsersRepository.changeRole(admin.id, nextRole, keyFor(keyName), sendScope),
+      () => {
+        dropKey(keyName);
+        setScopeTouched(false);
+      },
     );
   };
 
@@ -179,6 +298,17 @@ export function AdminUsersClient() {
   }
 
   const selected = adminsQuery.data.find((a) => a.id === selectedId);
+  const scopeCountries = (() => {
+    const list = (countriesQuery.data ?? []).map((c) => ({ code: c.code, name: c.name }));
+    // A country already in somebody's scope stays visible even if it is no longer beta or live.
+    for (const code of selected?.countryScope ?? []) {
+      if (!list.some((c) => c.code === code)) list.push({ code, name: countryName(code) });
+    }
+    return list;
+  })();
+  const drawerEffectiveRole: AdminRole | undefined = selected
+    ? drawerRole === '' ? selected.role : drawerRole
+    : undefined;
 
   const columns: Column<AdminUser>[] = [
     { key: 'name', label: dict.adminUsers.columns.name },
@@ -187,6 +317,11 @@ export function AdminUsersClient() {
       key: 'role',
       label: dict.adminUsers.columns.role,
       render: (admin) => roleLabel(admin.role),
+    },
+    {
+      key: 'countries',
+      label: dict.adminUsers.columns2.countries,
+      render: (admin) => scopeText(admin),
     },
     {
       key: 'mfa',
@@ -233,6 +368,8 @@ export function AdminUsersClient() {
         onRowClick={(admin) => {
           setActionError(null);
           setDrawerRole('');
+          setDrawerScope(null);
+          setScopeTouched(false);
           setSelectedId(admin.id);
         }}
       />
@@ -262,6 +399,9 @@ export function AdminUsersClient() {
               <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
                 {formatDateTime(selected.createdAt)}
               </p>
+              <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                {`${dict.adminUsers.scope.label}: ${scopeText(selected)}`}
+              </p>
             </div>
 
             <div className="flex flex-col gap-xs">
@@ -272,24 +412,40 @@ export function AdminUsersClient() {
                 <select
                   id="drawer-role"
                   value={drawerRole === '' ? selected.role : drawerRole}
-                  onChange={(e) => setDrawerRole(e.target.value as AdminRole)}
+                  onChange={(e) => {
+                    setDrawerRole(e.target.value as AdminRole);
+                    setScopeTouched(false);
+                  }}
                   className={inputClasses}
                 >
                   {ROLES.map((r) => (
                     <option key={r} value={r}>
-                      {roleLabel(r)}
+                      {roleOptionLabel(r)}
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  disabled={busy || drawerRole === '' || drawerRole === selected.role}
-                  onClick={() => changeRole(selected)}
-                  className={secondaryButton}
-                >
-                  {dict.adminUsers.changeRoleCta}
-                </button>
               </div>
+              {drawerEffectiveRole === 'country_admin' ? (
+                <ScopePicker
+                  idPrefix="drawer-scope"
+                  countries={scopeCountries}
+                  value={drawerScopeFor(selected)}
+                  onChange={(next) => setDrawerScope(next)}
+                  showRequired={
+                    scopeTouched && staffScopeProblem('country_admin', drawerScopeFor(selected)) !== null
+                  }
+                />
+              ) : null}
+              <button
+                type="button"
+                disabled={busy || !roleChangePending(selected)}
+                onClick={() => changeRole(selected)}
+                className={`${secondaryButton} w-fit`}
+              >
+                {drawerEffectiveRole === 'country_admin'
+                  ? dict.adminUsers.saveScopeCta
+                  : dict.adminUsers.changeRoleCta}
+              </button>
             </div>
 
             {!selected.mfaEnrolled && !changesNeedSecondApproval ? (
@@ -416,20 +572,37 @@ export function AdminUsersClient() {
             <select
               id="invite-role"
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as AdminRole)}
+              onChange={(e) => {
+                setInviteRole(e.target.value as AdminRole);
+                setScopeTouched(false);
+              }}
               className={inputClasses}
             >
               {ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {roleLabel(r)}
+                  {roleOptionLabel(r)}
                 </option>
               ))}
             </select>
           </div>
+          {inviteRole === 'country_admin' ? (
+            <ScopePicker
+              idPrefix="invite-scope"
+              countries={(countriesQuery.data ?? []).map((c) => ({ code: c.code, name: c.name }))}
+              value={inviteScope}
+              onChange={setInviteScope}
+              showRequired={inviteScope.length === 0}
+            />
+          ) : null}
           <div className="flex flex-wrap gap-md">
             <button
               type="submit"
-              disabled={busy || inviteName.trim() === '' || inviteEmail.trim() === ''}
+              disabled={
+                busy ||
+                inviteName.trim() === '' ||
+                inviteEmail.trim() === '' ||
+                (inviteRole === 'country_admin' && inviteScope.length === 0)
+              }
               className={primaryButton}
             >
               {dict.adminUsers.invite.sendCta}

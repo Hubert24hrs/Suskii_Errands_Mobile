@@ -1214,6 +1214,75 @@ export interface OrgInvitation {
   invitedAt: Date;
 }
 
+/** public.business_type (2026-12-10 business accounts). */
+export type BusinessType =
+  | 'limited_company'
+  | 'public_company'
+  | 'sole_proprietorship'
+  | 'partnership'
+  | 'ngo'
+  | 'government'
+  | 'other';
+
+export const BUSINESS_TYPES: BusinessType[] = [
+  'limited_company',
+  'public_company',
+  'sole_proprietorship',
+  'partnership',
+  'ngo',
+  'government',
+  'other',
+];
+
+export type BusinessPurpose = 'customer' | 'provider';
+
+/** A row of my_business_accounts(): a business the caller may order for or act for. */
+export interface BusinessAccount {
+  organizationId: string;
+  legalName: string;
+  role: 'owner' | 'dispatcher';
+  verificationStatus: VerificationStatus;
+  businessType?: BusinessType;
+  isCustomer: boolean;
+  isProvider: boolean;
+  suspended: boolean;
+  /** Sealed server-side: only ever shown masked. */
+  registrationMasked?: string;
+  taxIdMasked?: string;
+  industry?: string;
+  addressLine?: string;
+  city?: string;
+  stateRegion?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+}
+
+export interface RegisterBusinessInput {
+  purpose: BusinessPurpose;
+  legalName: string;
+  registrationNumber: string;
+  businessType: BusinessType;
+  taxId?: string;
+  industry?: string;
+  addressLine?: string;
+  city?: string;
+  stateRegion?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+}
+
+/** set_request_business_details: between create_request and publish_request. */
+export interface RequestBusinessDetailsInput {
+  requestId: string;
+  /** Null makes the request personal again. */
+  organizationId: string | null;
+  poReference?: string;
+  costCenter?: string;
+  onsiteContactName?: string;
+  onsiteContactPhone?: string;
+  invoiceRequired?: boolean;
+}
+
 export interface OrgMember {
   userId: string;
   displayName: string;

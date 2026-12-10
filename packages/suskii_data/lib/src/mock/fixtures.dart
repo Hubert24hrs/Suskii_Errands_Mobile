@@ -116,6 +116,19 @@ class MockDatabase {
   /// Dispatch assignments: jobId → worker user id (M6 business console).
   late final Map<String, String> orgAssignments;
 
+  /// Business details by org id (`register_business`): what was registered,
+  /// including the raw number, which only the mock keeps.
+  late final Map<String, BusinessRegistrationInput> businessProfiles;
+
+  /// What each business is registered for (order errands, run them, both).
+  late final Map<String, Set<BusinessPurpose>> businessPurposes;
+
+  /// Suspended business ids.
+  late final Set<String> suspendedOrganizations;
+
+  /// Requests placed for a business: request id → details.
+  late final Map<String, RequestBusinessDetails> requestBusinessDetails;
+
   /// Suskii Meet: meet-ups by id, and who is going (user id → joined at).
   late final Map<String, Meetup> meetups;
   late final Map<String, String> meetupHosts;
@@ -426,6 +439,25 @@ class MockDatabase {
       ],
     };
     orgAssignments = <String, String>{};
+    businessProfiles = <String, BusinessRegistrationInput>{
+      'org-swift': const BusinessRegistrationInput(
+        purpose: BusinessPurpose.provider,
+        legalName: 'SwiftErrands Ltd',
+        registrationNumber: 'RC1234567',
+        businessType: BusinessType.limitedCompany,
+        industry: 'Logistics',
+        addressLine: '12 Admiralty Way',
+        city: 'Lekki',
+        stateRegion: 'Lagos',
+        contactEmail: 'ops@swifterrands.example',
+        contactPhone: '+2348010000000',
+      ),
+    };
+    businessPurposes = <String, Set<BusinessPurpose>>{
+      'org-swift': <BusinessPurpose>{BusinessPurpose.provider},
+    };
+    suspendedOrganizations = <String>{};
+    requestBusinessDetails = <String, RequestBusinessDetails>{};
     orgInvitations = <String, List<OrgInvitation>>{};
 
     users = <String, AppUser>{

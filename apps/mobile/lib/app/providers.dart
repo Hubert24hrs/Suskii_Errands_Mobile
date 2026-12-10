@@ -727,6 +727,11 @@ final myOrganizationProvider = FutureProvider<Organization?>(
   (ref) => ref.watch(organizationRepositoryProvider).getMyOrganization(),
 );
 
+/// Businesses the user owns or dispatches for (`my_business_accounts`).
+final myBusinessAccountsProvider = FutureProvider<List<BusinessAccount>>(
+  (ref) => ref.watch(organizationRepositoryProvider).getMyBusinessAccounts(),
+);
+
 final myOrgInvitationsProvider = FutureProvider<List<OrgInvitation>>(
   (ref) => ref.watch(organizationRepositoryProvider).getMyInvitations(),
 );
