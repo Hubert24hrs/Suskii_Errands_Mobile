@@ -564,7 +564,8 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
     id: SupabaseGateway.asId(row['id']),
     requestId: SupabaseGateway.asId(row['request_id']),
     providerId: SupabaseGateway.asId(row['provider_id']),
-    providerName: (card?.['display_name'] as string | null) ?? '',
+    // A business provider is shown by its business name, not its owner's (2026-12-10).
+    providerName: ((card?.['business_name'] as string | null)?.trim() || (card?.['display_name'] as string | null)) ?? '',
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
     providerRating:
       (typeof ratingMilli === 'number' ? Math.trunc(ratingMilli) : 0) / 1000,

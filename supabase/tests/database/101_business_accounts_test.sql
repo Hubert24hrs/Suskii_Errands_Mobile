@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(34);
+SELECT plan(35);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'KE') AND status = 'disabled';
 
@@ -184,6 +184,20 @@ RESET ROLE;
 SELECT lives_ok(format($$INSERT INTO public.offer_threads (request_id, provider_id)
   VALUES (%L, 'b3333333-3333-4333-8333-101010101010')$$, (SELECT val FROM ba WHERE name = 'req')),
   'verified, the business can bid');
+
+-- The customer sees the offer under the business's name, not its owner's (2026-12-10).
+INSERT INTO public.offers (thread_id, request_id, provider_id, author_side, amount_minor, currency,
+                           round, expires_at)
+SELECT t.id, t.request_id, t.provider_id, 'provider', 500000, 'NGN', 1, now() + interval '1 hour'
+FROM public.offer_threads t
+WHERE t.request_id = (SELECT val FROM ba WHERE name = 'req')::uuid
+  AND t.provider_id = 'b3333333-3333-4333-8333-101010101010';
+SELECT pg_temp.act('b1111111-1111-4111-8111-101010101010');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT display_name FROM public.rank_offers((SELECT val FROM ba WHERE name = 'req')::uuid)
+           WHERE provider_id = 'b3333333-3333-4333-8333-101010101010'),
+  'Swift Couriers Ltd', '"Help me choose" names the business, not its owner');
+RESET ROLE;
 
 SELECT pg_temp.act('b4444444-4444-4444-8444-101010101010', 'aal1');
 SET LOCAL ROLE authenticated;

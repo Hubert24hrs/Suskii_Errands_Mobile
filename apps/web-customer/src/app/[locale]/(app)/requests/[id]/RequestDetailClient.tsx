@@ -218,6 +218,10 @@ function ConfirmCompletionSection({ job, dict }: { job: JobRequest; dict: Dictio
       await jobProgressRepository.confirmCompletion(job.id, key);
       setKey(newIdempotencyKey());
       setArmed(false);
+      // Ask for the rating next: the form appears once the job reloads as confirmed (2026-12-10).
+      window.setTimeout(() => {
+        document.getElementById('rate-job')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 800);
     } catch (e) {
       setError(errorText(dict, e));
     } finally {
@@ -365,6 +369,12 @@ export function RequestDetailClient({
   });
   const [live, setLive] = useState<JobRequest | undefined>(undefined);
   useEffect(() => requestRepository.watchJob(jobId, setLive), [jobId]);
+  // Which business the request was placed for, with its PO and on-site contact (2026-12-10).
+  const businessQuery = useQuery({
+    queryKey: ['requests', jobId, 'business'],
+    queryFn: () => requestRepository.getRequestBusinessDetails(jobId),
+  });
+  const business = businessQuery.data ?? null;
 
   const categoriesQuery = useQuery({
     queryKey: ['catalog', 'categories'],
@@ -446,6 +456,24 @@ export function RequestDetailClient({
 
       <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
         <div className="divide-y divide-outline dark:divide-outline-dark">
+          {business?.organizationName ? (
+            <SummaryRow label={dict.requests.detail.orderedFor} value={business.organizationName} />
+          ) : null}
+          {business?.poReference ? (
+            <SummaryRow label={dict.requests.detail.poNumber} value={business.poReference} />
+          ) : null}
+          {business?.costCenter ? (
+            <SummaryRow label={dict.requests.detail.costCenter} value={business.costCenter} />
+          ) : null}
+          {business && (business.onsiteContactName || business.onsiteContactPhone) ? (
+            <SummaryRow
+              label={dict.requests.detail.onsiteContact}
+              value={[business.onsiteContactName, business.onsiteContactPhone].filter(Boolean).join(' · ')}
+            />
+          ) : null}
+          {business?.invoiceRequired ? (
+            <SummaryRow label={dict.requests.detail.invoice} value={dict.requests.detail.invoiceRequested} />
+          ) : null}
           <SummaryRow
             label={dict.newRequest.categoryLabel}
             value={categoryLabel(dict, categories, job.categoryId)}
@@ -645,7 +673,7 @@ export function RequestDetailClient({
       ) : null}
 
       {RATEABLE.has(job.status) ? (
-        <section className="mt-xxl">
+        <section id="rate-job" className="mt-xxl">
           <div className="mt-lg">
             <RatingSheet jobId={job.id} dict={dict} />
           </div>

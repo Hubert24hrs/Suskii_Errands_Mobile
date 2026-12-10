@@ -234,6 +234,12 @@ abstract interface class RequestRepository {
     required String idempotencyKey,
   });
 
+  /// The business a request was placed for, with its PO, cost centre,
+  /// on-site contact and invoice flag; null for a personal request. Read by
+  /// the customer's request page (RLS: the customer, the business's owner and
+  /// dispatchers, and the assigned provider).
+  Future<RequestBusinessDetails?> getRequestBusinessDetails(String jobId);
+
   /// Cancellation is a server decision (fees depend on state and timing).
   Future<JobRequest> cancelRequest(
     String jobId,

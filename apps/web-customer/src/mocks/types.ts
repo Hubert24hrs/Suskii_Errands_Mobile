@@ -1283,6 +1283,17 @@ export interface RequestBusinessDetailsInput {
   invoiceRequired?: boolean;
 }
 
+/** What a request page shows about the business it was placed for. */
+export interface RequestBusinessDetails {
+  organizationId: string;
+  organizationName: string | null;
+  poReference: string | null;
+  costCenter: string | null;
+  onsiteContactName: string | null;
+  onsiteContactPhone: string | null;
+  invoiceRequired: boolean;
+}
+
 export interface OrgMember {
   userId: string;
   displayName: string;

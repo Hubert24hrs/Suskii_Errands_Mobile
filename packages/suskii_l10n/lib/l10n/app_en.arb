@@ -2309,5 +2309,11 @@
   "createBusinessContactName": "On site contact name",
   "createBusinessContactPhone": "On site contact phone",
   "createBusinessInvoice": "I need an invoice",
-  "createBusinessRequired": "Choose a business, or switch to Individual."
+  "createBusinessRequired": "Choose a business, or switch to Individual.",
+  "detailOrderedForLabel": "Ordered for",
+  "detailPoLabel": "PO number",
+  "detailCostCenterLabel": "Cost centre",
+  "detailOnsiteContactLabel": "On site contact",
+  "detailInvoiceLabel": "Invoice",
+  "detailInvoiceRequested": "Requested"
 }

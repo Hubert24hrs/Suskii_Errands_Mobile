@@ -37,7 +37,7 @@ const handler = createPaymentsClientHandler({
       .from("payments")
       .select(
         "id, payer_id, status, amount_minor, currency, gateway, gateway_reference, checkout_url, expires_at, " +
-          "last_reconciled_at, requests(country_code)",
+          "last_reconciled_at, method, requests(country_code)",
       )
       .eq("id", paymentId)
       .maybeSingle();

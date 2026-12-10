@@ -139,6 +139,9 @@ abstract class BusinessRegistrationInput with _$BusinessRegistrationInput {
 abstract class RequestBusinessDetails with _$RequestBusinessDetails {
   const factory RequestBusinessDetails({
     String? organizationId,
+
+    /// Filled when read back (getRequestBusinessDetails); ignored on write.
+    String? organizationName,
     String? poReference,
     String? costCenter,
     String? onsiteContactName,

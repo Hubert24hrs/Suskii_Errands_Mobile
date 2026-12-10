@@ -288,6 +288,12 @@ const en = {
     },
     detail: {
       title: 'Request',
+      orderedFor: 'Ordered for',
+      poNumber: 'PO number',
+      costCenter: 'Cost centre',
+      onsiteContact: 'On site contact',
+      invoice: 'Invoice',
+      invoiceRequested: 'Requested',
       description: 'Description',
       pickup: 'Pickup',
       landmark: 'Landmark',
