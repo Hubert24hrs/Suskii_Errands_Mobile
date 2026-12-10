@@ -21,6 +21,8 @@ abstract final class MeetExLabels {
     'hungry' => l10n.meetMoodHungry,
     'sporty' => l10n.meetMoodSporty,
     'romantic' => l10n.meetMoodRomantic,
+    'naughty' => l10n.meetMoodNaughty,
+    'horny' => l10n.meetMoodHorny,
     _ => _fallback(mood),
   };
 
@@ -33,6 +35,8 @@ abstract final class MeetExLabels {
     'hungry' => '🍲',
     'sporty' => '⚽',
     'romantic' => '🌹',
+    'naughty' => '😈',
+    'horny' => '🔥',
     _ => '✨',
   };
 
