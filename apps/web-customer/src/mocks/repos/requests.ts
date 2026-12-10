@@ -643,4 +643,21 @@ export class MockOfferRepository extends MockRepo {
       return withdrawn;
     });
   }
+
+  /** The customer drops the bid they picked: their live counter is withdrawn. */
+  async releasePick(requestId: string, idempotencyKey: string): Promise<boolean> {
+    await this.gate();
+    return this.idempotent(`releasePick:${requestId}`, idempotencyKey, '', () => {
+      const offers = this.db.offers[requestId] ?? [];
+      let released = false;
+      offers.forEach((offer, index) => {
+        if (offer.status === 'pending' && offerAuthor(offer) === 'customer') {
+          offers[index] = { ...offer, status: 'withdrawn' };
+          this.db.offerEvents.emit(offers[index]);
+          released = true;
+        }
+      });
+      return released;
+    });
+  }
 }

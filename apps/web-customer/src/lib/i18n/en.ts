@@ -158,6 +158,10 @@ const en = {
     ERR_COUNTRY_ALREADY_SET: 'Your country is already set.',
     ERR_OFFER_NOT_ACTIVE: 'This offer is no longer active.',
     ERR_OFFER_NOT_YOUR_TURN: 'It is not your turn to respond to this offer.',
+    ERR_PICK_ACTIVE:
+      "You're negotiating with another provider. Choose another bid first to talk to this one.",
+    ERR_REQUEST_ON_HOLD:
+      "The customer is talking to another provider. If that falls through, you'll be told.",
     ERR_OFFER_ALREADY_PENDING: 'An offer is already pending for this request.',
     ERR_OFFER_EXPIRED: 'This offer has expired.',
     ERR_PRICE_OUT_OF_RANGE: 'That price is outside the allowed range for this errand.',
@@ -447,6 +451,10 @@ const en = {
     emptyTitle: 'No offers yet',
     emptyBody: 'Providers nearby will see your request and send offers.',
     waitingForProvider: 'You countered. Waiting for the provider to answer.',
+    pickedBanner:
+      "You're negotiating with {name}. The other bids are on hold until you agree or choose another.",
+    chooseAnother: 'Choose another bid',
+    onHold: 'On hold',
     accept: 'Accept',
     decline: 'Decline',
     counter: 'Counter',

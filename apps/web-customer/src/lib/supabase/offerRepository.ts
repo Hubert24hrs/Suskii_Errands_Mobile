@@ -99,6 +99,15 @@ export class SupabaseOfferRepository {
     });
   }
 
+  /** The customer drops the bid they picked and goes back to every bid. */
+  async releasePick(requestId: string, idempotencyKey: string): Promise<boolean> {
+    const result = await this.gateway.rpc('release_pick', {
+      p_idempotency_key: idempotencyKey,
+      p_request_id: requestId,
+    });
+    return result === true;
+  }
+
   async counterOffer(options: {
     offerId: string;
     amount: Money;

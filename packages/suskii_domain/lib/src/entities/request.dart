@@ -59,6 +59,11 @@ abstract class JobRequest with _$JobRequest {
     /// When the customer confirmed the work, or it was confirmed for them.
     /// Null until then.
     DateTime? finishedAt,
+
+    /// The offer thread the customer picked by countering it (2026-12-10).
+    /// While set, every other provider's bid is on hold and the request is
+    /// out of their feeds; it clears when the pick fails or is released.
+    String? pickedThreadId,
   }) = _JobRequest;
 
   factory JobRequest.fromJson(Map<String, dynamic> json) =>

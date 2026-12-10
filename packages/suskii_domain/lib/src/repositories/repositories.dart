@@ -267,6 +267,11 @@ abstract interface class OfferRepository {
 
   /// Author pulls a pending offer before acceptance (offer machine #5).
   Future<Offer> withdrawOffer(String offerId, {required String idempotencyKey});
+
+  /// The customer drops the bid they picked (by countering it) and goes back
+  /// to every bid (`release_pick`). Their outstanding counter is withdrawn;
+  /// the other providers' bids come back live. False when nothing was picked.
+  Future<bool> releasePick(String requestId, {required String idempotencyKey});
 }
 
 abstract interface class ProviderRepository {

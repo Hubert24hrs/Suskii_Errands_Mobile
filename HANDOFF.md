@@ -5,6 +5,37 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-10 (part 6) — Claude Code — Pick, then negotiate (inDrive-style booking)
+
+Owner brief: every provider of the service hears about a new order, individuals and businesses bid,
+the customer picks the one they like, and from then the order is that provider's alone.
+
+**Backend** (`20261210190000_pick_and_negotiate.sql`, `102_pick_and_negotiate_test.sql`, 27 assertions):
+- Publishing now tells **every verified provider of the service or a related one within the
+  country's widest radius, online or not** (was: online in the last two minutes, at most 20, first
+  ring only). Where a provider is: their last fix however old, else their service-area city.
+  Cap `fanout_max_recipients` (remote config, 1000).
+- **Related services**: `service_category_related`, both directions; seeded pairs (shopping and
+  errands, repairs and plumbing/electrical/carpentry, moving and transportation, events and
+  catering/photography); `set_related_categories` for a super admin. The provider feed uses them too.
+- **The pick**: the customer's first counter on a bid sets `requests.picked_thread_id`. From then the
+  request is out of every other provider's feed, nobody else may bid (`ERR_REQUEST_ON_HOLD`), the
+  customer cannot counter anyone else (`ERR_PICK_ACTIVE`), and the other bids are **frozen** (the
+  expiry sweep skips them). Accepting any bid at its price still works and settles everything.
+- **Release**: when the picked thread's live offer is declined, withdrawn or runs out of time, or
+  the customer calls `release_pick` ("Choose another bid"), the pick clears, frozen bids get a fresh
+  turn, the bidders are told (`notifRequestReopenedTitle`), and the fan-out runs again.
+- Turn lengths are **unchanged** (owner, 2026-12-10: keep the existing 10/15/30-minute mix).
+
+**Kimi-owned files changed** (so both apps ship it together):
+- `suskii_domain`: `Offer.threadId`, `JobRequest.pickedThreadId`, `OfferRepository.releasePick`
+  (supabase + mock); `suskii_core` `ErrorCodes.pickActive`, `requestOnHold`; ARB keys
+  `offersPickedBanner`, `offersChooseAnother`, `offersOnHold`, `errPickActive`, `errRequestOnHold`.
+- `apps/mobile` `offers_board.dart`: a banner naming the picked provider with **Choose another bid**,
+  other bids marked **On hold** with no actions; `error_l10n.dart` maps the two codes. Widget test
+  `test/features/offers_board_pick_test.dart`.
+- `apps/web-customer`: same on `OffersBoard.tsx`; types, mappers, `releasePick` (supabase + mock),
+  `en.ts` strings and errors.
 ## 2026-12-10 (part 5) — Claude Code — the rating sheet hid its own errors
 
 Found on the phone while rating the Ada Fresh Foods job: Submit did nothing visible. The server had

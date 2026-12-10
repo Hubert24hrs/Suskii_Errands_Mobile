@@ -43,6 +43,7 @@ function OfferCard({
   dict,
   clockOffsetMs,
   maxRounds,
+  onHold,
 }: {
   offer: Offer;
   /** Server ranking row for this offer (undefined when the ranking has not
@@ -52,6 +53,8 @@ function OfferCard({
   dict: Dictionary;
   clockOffsetMs: number;
   maxRounds: number;
+  /** Another provider's bid is picked: this one waits (ERR_PICK_ACTIVE). */
+  onHold: boolean;
 }) {
   // One idempotency key per offer-action intent; reused on retry, regenerated
   // after success or when the counter inputs change.
@@ -67,7 +70,7 @@ function OfferCard({
 
   // Only a pending row the provider wrote is the customer's to answer; the
   // customer's own counter waits on the provider (ERR_OFFER_NOT_YOUR_TURN).
-  const actionable = awaitsAnswerFrom(offer, 'customer');
+  const actionable = awaitsAnswerFrom(offer, 'customer') && !onHold;
   const waiting = isOwnPending(offer, 'customer');
   const greyed =
     offer.status === 'expired' ||
@@ -183,6 +186,15 @@ function OfferCard({
       {offer.message ? (
         <p className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
           {offer.message}
+        </p>
+      ) : null}
+
+      {onHold ? (
+        <p
+          data-testid={`offer-on-hold-${offer.id}`}
+          className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+        >
+          {dict.offers.onHold}
         </p>
       ) : null}
 
@@ -310,6 +322,28 @@ export function OffersBoard({ job, dict }: { job: JobRequest; dict: Dictionary }
     return unsubscribe;
   }, [job.id]);
 
+  // Countering a bid picks it; "Choose another bid" releases the pick
+  // (release_pick). One key per intent, kept across retries.
+  const pickedOffer = job.pickedThreadId
+    ? offers?.find((o) => o.threadId === job.pickedThreadId)
+    : undefined;
+  const releaseKey = useRef<string | null>(null);
+  const [releasing, setReleasing] = useState(false);
+  const [releaseError, setReleaseError] = useState<string | null>(null);
+  const chooseAnother = async () => {
+    setReleasing(true);
+    setReleaseError(null);
+    try {
+      releaseKey.current ??= newIdempotencyKey();
+      await offerRepository.releasePick(job.id, releaseKey.current);
+      releaseKey.current = null;
+    } catch (error) {
+      setReleaseError(errorText(dict, error));
+    } finally {
+      setReleasing(false);
+    }
+  };
+
   // Re-rank whenever the offers on the table change (new arrival, counter,
   // status flip). The RPC's row order IS the ranking — it is not a price
   // sort, and it is never re-sorted client-side.
@@ -405,6 +439,30 @@ export function OffersBoard({ job, dict }: { job: JobRequest; dict: Dictionary }
           </p>
         </>
       ) : null}
+      {pickedOffer ? (
+        <div
+          data-testid="offers-picked"
+          className="mt-lg rounded-lg border border-outline p-lg dark:border-outline-dark"
+        >
+          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {dict.offers.pickedBanner.replace('{name}', pickedOffer.providerName)}
+          </p>
+          {releaseError ? (
+            <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
+              {releaseError}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            data-testid="offers-choose-another"
+            disabled={releasing}
+            onClick={() => void chooseAnother()}
+            className="mt-md rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+          >
+            {dict.offers.chooseAnother}
+          </button>
+        </div>
+      ) : null}
       <div className="mt-lg">
         {orderedOffers === undefined ? (
           <StateBlock variant="loading" />
@@ -425,6 +483,12 @@ export function OffersBoard({ job, dict }: { job: JobRequest; dict: Dictionary }
                 dict={dict}
                 clockOffsetMs={clockOffsetMs}
                 maxRounds={maxRounds}
+                onHold={
+                  job.pickedThreadId !== undefined &&
+                  offer.threadId !== undefined &&
+                  offer.threadId !== job.pickedThreadId &&
+                  offer.status === 'pending'
+                }
               />
             ))}
           </ul>

@@ -24,6 +24,12 @@ abstract final class ErrorCodes {
   static const String offerRoundsExhausted = 'ERR_OFFER_ROUNDS_EXHAUSTED';
   static const String offerNotActive = 'ERR_OFFER_NOT_ACTIVE';
   static const String offerNotYourTurn = 'ERR_OFFER_NOT_YOUR_TURN';
+
+  /// The customer is already negotiating with another provider (2026-12-10).
+  static const String pickActive = 'ERR_PICK_ACTIVE';
+
+  /// The customer picked another provider; this request is on hold.
+  static const String requestOnHold = 'ERR_REQUEST_ON_HOLD';
   static const String selfDealingBlocked = 'ERR_SELF_DEALING_BLOCKED';
   static const String jobNotCancellable = 'ERR_JOB_NOT_CANCELLABLE';
 

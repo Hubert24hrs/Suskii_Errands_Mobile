@@ -423,6 +423,9 @@ JobRequest jobRequestFromRow(
     finishedAt: jobRow?['confirmed_at'] == null
         ? null
         : SupabaseGateway.asTimestamp(jobRow!['confirmed_at']),
+    pickedThreadId: row['picked_thread_id'] == null
+        ? null
+        : SupabaseGateway.asId(row['picked_thread_id']),
   );
 }
 
@@ -436,6 +439,9 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     id: SupabaseGateway.asId(row['id']),
     requestId: SupabaseGateway.asId(row['request_id']),
     providerId: SupabaseGateway.asId(row['provider_id']),
+    threadId: row['thread_id'] == null
+        ? null
+        : SupabaseGateway.asId(row['thread_id']),
     // A business provider is shown by its business name, not its owner's (2026-12-10).
     providerName: _cardName(card),
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
