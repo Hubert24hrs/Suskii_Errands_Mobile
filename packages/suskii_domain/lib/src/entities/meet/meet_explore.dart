@@ -692,6 +692,8 @@ const List<String> kMeetMoods = <String>[
   'hungry',
   'sporty',
   'romantic',
+  'naughty',
+  'horny',
 ];
 
 /// The three tiers sold in the store, cheapest first.

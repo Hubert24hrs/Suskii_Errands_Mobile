@@ -115,6 +115,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _meetExploreSpotlight,
   'Meet: Send message opens the chat, their request, or says ours is waiting':
       _meetProfileSendMessage,
+  'Meet: Explore starts again from the top at the end of the list':
+      _meetExploreLoops,
 };
 
 // ---------------------------------------------------------------------------
@@ -2132,5 +2134,40 @@ Future<void> _useMyLocation(WidgetTester tester) async {
   app = await openForm(const _FakeLocation());
   expect(find.text(l10n.addressDenied), findsOneWidget);
   expect(find.text(l10n.addressOpenSettings), findsOneWidget);
+  await app.dispose(tester);
+}
+
+/// At the end of Explore the list starts again from the top (owner,
+/// 2026-12-10) instead of stopping, so the same people come round again.
+Future<void> _meetExploreLoops(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  await _go(tester, app, AppRoutes.meetExplore);
+  final tiles = find.byWidgetPredicate(
+    (w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith('meet.tile.'),
+    skipOffstage: false,
+  );
+  final scroll = find.byType(CustomScrollView).first;
+  final seen = <String>[];
+  for (var i = 0; i < 40; i++) {
+    for (final e in tiles.evaluate()) {
+      seen.add((e.widget.key! as ValueKey<String>).value);
+    }
+    await tester.drag(scroll, const Offset(0, -600));
+    await settle(tester);
+  }
+  final ids = seen.toSet();
+  final pass = <String>[];
+  for (final id in seen) {
+    if (pass.isEmpty || pass.last != id) pass.add(id);
+  }
+  expect(
+    pass.length,
+    greaterThan(ids.length),
+    reason: 'a tile seen again after scrolling past the end',
+  );
   await app.dispose(tester);
 }
