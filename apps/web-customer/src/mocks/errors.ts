@@ -24,6 +24,8 @@ export const ErrorCodes = {
   offerExpired: 'ERR_OFFER_EXPIRED',
   offerNotActive: 'ERR_OFFER_NOT_ACTIVE',
   offerNotYourTurn: 'ERR_OFFER_NOT_YOUR_TURN',
+  pickActive: 'ERR_PICK_ACTIVE',
+  requestOnHold: 'ERR_REQUEST_ON_HOLD',
   offerAlreadyPending: 'ERR_OFFER_ALREADY_PENDING',
   offerRoundsExhausted: 'ERR_OFFER_ROUNDS_EXHAUSTED',
   priceOutOfRange: 'ERR_PRICE_OUT_OF_RANGE',

@@ -328,6 +328,9 @@ export interface JobRequest {
   /** On a direct job with a goods cap (`itemFloat`): what the provider
    * recorded the goods cost. Undefined until recorded. */
   goodsSpent?: Money;
+  /** The offer thread the customer picked by countering it (2026-12-10).
+   * While set, every other provider's bid is on hold. */
+  pickedThreadId?: string;
 }
 
 /** What the customer pays the provider in person on a direct job. */
@@ -410,6 +413,8 @@ export interface Offer {
   /** Estimated minutes for the provider to reach pickup (server-computed). */
   etaMinutes?: number;
   expiresAt?: Date;
+  /** The negotiation thread (one per provider per request). */
+  threadId?: string;
 }
 
 export type OfferSide = 'customer' | 'provider';

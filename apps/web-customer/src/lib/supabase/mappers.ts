@@ -549,6 +549,8 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
       jobRow === null
         ? undefined
         : moneyOrNull(jobRow['goods_spent_minor'], currency),
+    pickedThreadId:
+      row['picked_thread_id'] == null ? undefined : SupabaseGateway.asId(row['picked_thread_id']),
     // handoverPin deliberately stays undefined: the contract hands PINs out
     // on demand via `reveal_job_pin` (job-progress slice), never on the row.
   };
@@ -564,6 +566,7 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
     id: SupabaseGateway.asId(row['id']),
     requestId: SupabaseGateway.asId(row['request_id']),
     providerId: SupabaseGateway.asId(row['provider_id']),
+    threadId: row['thread_id'] == null ? undefined : SupabaseGateway.asId(row['thread_id']),
     // A business provider is shown by its business name, not its owner's (2026-12-10).
     providerName: ((card?.['business_name'] as string | null)?.trim() || (card?.['display_name'] as string | null)) ?? '',
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).

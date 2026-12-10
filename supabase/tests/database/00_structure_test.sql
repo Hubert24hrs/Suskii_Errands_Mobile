@@ -215,7 +215,9 @@ SELECT is(
        'public.register_business', 'public.my_business_accounts',
        'public.set_request_business_details', 'public.admin_me',
        'public.admin_business_profile', 'public.admin_onboarding_authorise',
-       'public.admin_onboardings_list')),
+       'public.admin_onboardings_list',
+       -- Pick, then negotiate (20261210190000).
+       'public.release_pick', 'public.set_related_categories')),
   '{}'::text[], 'authenticated can execute only allowlisted functions');
 
 -- A gate written with `is_any_admin()` or `enum_range(NULL::public.admin_role)` admits every

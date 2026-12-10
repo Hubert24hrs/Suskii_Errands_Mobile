@@ -6,6 +6,14 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: pick, then negotiate (`20261210190000_pick_and_negotiate`). New RPCs `release_pick`
+(customer) and `set_related_categories` (super admin); new table `service_category_related`
+(read by any signed-in user); new column `requests.picked_thread_id` (and `picked_at`); new codes
+`ERR_PICK_ACTIVE`, `ERR_REQUEST_ON_HOLD`. Behaviour: a customer's counter picks that thread and puts
+every other bid on hold; `provider_feed` includes related services and hides picked requests; the
+fan-out reaches all eligible providers in range, online or not. Additive for older apps, except that
+an older app's customer counter on a second provider now fails with `ERR_PICK_ACTIVE`.
+
 **MINOR**: business accounts and country admins (`20261210170000`, `20261210170100`, ADR-0050).
 New RPCs `register_business`, `my_business_accounts`, `set_request_business_details` (between
 `create_request` and `publish_request`), and for the console `admin_me`, `admin_business_profile`,
