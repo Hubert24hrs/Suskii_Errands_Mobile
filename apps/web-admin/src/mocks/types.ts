@@ -23,7 +23,10 @@ export type AdminRole =
   | 'finance_officer'
   | 'dispute_officer'
   // Suskii Meet's moderators (20261126120000); the console shows them the Meet selfie queue.
-  | 'meet_moderator';
+  | 'meet_moderator'
+  // One country's (or a few countries') administrator (20261210170000): verification and
+  // support inside its country_scope, plus onboarding people and businesses.
+  | 'country_admin';
 
 export interface AdminUser {
   id: string;
@@ -33,6 +36,8 @@ export interface AdminUser {
   role: AdminRole;
   /** Every role the staff member holds (the backend allows several). */
   roles?: AdminRole[];
+  /** ISO country codes the staff member is confined to; null or absent means every country. */
+  countryScope?: string[] | null;
   mfaEnrolled: boolean;
   active: boolean;
   createdAt: Date;
@@ -879,3 +884,91 @@ export interface AiUserUsage {
   overrideExpiresAt?: Date;
 }
 
+
+// ---------------------------------------------------------------------------
+// Onboarding (admin-onboard Edge Function, 20261210170100)
+// ---------------------------------------------------------------------------
+
+/** public.business_type; the ordered list for forms is BUSINESS_TYPES in src/lib/onboarding.ts. */
+export type BusinessType =
+  | 'limited_company'
+  | 'public_company'
+  | 'sole_proprietorship'
+  | 'partnership'
+  | 'ngo'
+  | 'government'
+  | 'other';
+export type OnboardingAccountKind = 'individual' | 'business';
+export type OnboardingPurpose = 'customer' | 'provider';
+
+/** A country an admin may open accounts in: beta or live only. */
+export interface OnboardingCountry {
+  code: string;
+  name: string;
+  status: 'beta' | 'live';
+}
+
+/** The admin-onboard request body, already validated (see src/lib/onboarding.ts). */
+export interface OnboardingPayload {
+  account_kind: OnboardingAccountKind;
+  purpose: OnboardingPurpose;
+  country_code: string;
+  full_name: string;
+  email?: string;
+  phone?: string;
+  legal_name?: string;
+  registration_number?: string;
+  business_type?: BusinessType;
+  tax_id?: string;
+  industry?: string;
+  address_line?: string;
+  city?: string;
+  state_region?: string;
+  contact_email?: string;
+  contact_phone?: string;
+}
+
+export interface OnboardingResult {
+  userId: string;
+  organizationId: string | null;
+}
+
+/** A row of admin_onboardings_list. */
+export interface OnboardingRecord {
+  id: string;
+  userId: string;
+  displayName: string;
+  email?: string;
+  phone?: string;
+  accountKind: OnboardingAccountKind;
+  purpose: OnboardingPurpose;
+  organizationId?: string;
+  legalName?: string;
+  country: string;
+  onboardedByName: string;
+  createdAt: Date;
+}
+
+/** admin_business_profile: what an officer reads before deciding a business. */
+export interface BusinessProfile {
+  organizationId: string;
+  legalName: string;
+  country: string;
+  businessType?: BusinessType;
+  registrationMasked?: string;
+  taxIdMasked?: string;
+  industry?: string;
+  addressLine?: string;
+  city?: string;
+  stateRegion?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  isCustomer: boolean;
+  isProvider: boolean;
+  verificationStatus: string;
+  suspendedUntil?: Date;
+  createdAt: Date;
+  onboardedByAdmin: boolean;
+  ownerName?: string;
+  memberCount: number;
+}

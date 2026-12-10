@@ -13,6 +13,7 @@ export const ErrorCodes = {
   invalidState: 'ERR_INVALID_STATE',
   notFound: 'ERR_NOT_FOUND',
   featureUnavailable: 'ERR_FEATURE_UNAVAILABLE',
+  invalidArgument: 'ERR_INVALID_ARGUMENT',
 
   // Admin session
   sessionExpired: 'ERR_SESSION_EXPIRED',
@@ -23,6 +24,12 @@ export const ErrorCodes = {
   // Approval flows
   approvalRequired: 'ERR_APPROVAL_REQUIRED',
   alreadyReviewed: 'ERR_ALREADY_REVIEWED',
+
+  // Onboarding (admin-onboard)
+  accountExists: 'ERR_ACCOUNT_EXISTS',
+  countryNotSupported: 'ERR_COUNTRY_NOT_SUPPORTED',
+  organizationAlreadyRegistered: 'ERR_ORGANIZATION_ALREADY_REGISTERED',
+  alreadyInOrganization: 'ERR_ALREADY_IN_ORGANIZATION',
 } as const;
 
 /** A known code, or any backend wire code (contracts/v1/error-codes/codes.json). */

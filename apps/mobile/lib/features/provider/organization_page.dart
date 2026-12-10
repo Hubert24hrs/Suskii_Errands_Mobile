@@ -9,6 +9,7 @@ import '../../app/error_l10n.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../shared/business_registration_form.dart';
 
 String _fmtDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-'
@@ -50,77 +51,13 @@ class _NoOrganization extends ConsumerWidget {
 
   Future<void> _register(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
-    final nameController = TextEditingController();
-    final numberController = TextEditingController();
-    final submitted = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: SSpacing.lg,
-            right: SSpacing.lg,
-            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + SSpacing.lg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                l10n.orgRegister,
-                style: Theme.of(sheetContext).textTheme.titleLarge,
-              ),
-              const SizedBox(height: SSpacing.lg),
-              STextField(
-                label: l10n.orgRegisterLegalName,
-                controller: nameController,
-              ),
-              const SizedBox(height: SSpacing.md),
-              STextField(
-                label: l10n.orgRegisterNumber,
-                controller: numberController,
-              ),
-              const SizedBox(height: SSpacing.lg),
-              SButton(
-                label: l10n.orgRegisterSubmit,
-                onPressed: () => Navigator.of(sheetContext).pop(true),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final id = await showBusinessRegistrationSheet(
+      context,
+      purpose: BusinessPurpose.provider,
     );
-    if (submitted != true || !context.mounted) return;
-    final name = nameController.text.trim();
-    final number = numberController.text.trim();
-    if (name.isEmpty || number.isEmpty) {
-      showSToast(context, l10n.createRequiredField, isError: true);
-      return;
-    }
-    // One registration per number: a second business is a different intent.
-    final keys = ref.read(idempotencyKeysProvider);
-    final intent = 'org.register:$number';
-    try {
-      await ref
-          .read(organizationRepositoryProvider)
-          .registerOrganization(
-            legalName: name,
-            registrationNumber: number,
-            idempotencyKey: keys.forIntent(intent),
-          );
-      keys.done(intent);
-      ref.invalidate(myOrganizationProvider);
-      if (context.mounted) showSToast(context, l10n.orgRegistered);
-    } on Object catch (error) {
-      if (context.mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
-    }
+    if (id == null || !context.mounted) return;
+    ref.invalidate(myOrganizationProvider);
+    showSToast(context, l10n.orgRegistered);
   }
 
   Future<void> _accept(
@@ -561,6 +498,11 @@ class _OrgBody extends ConsumerWidget {
     final members = membersAsync.value ?? const <OrgMember>[];
     final vehicles = vehiclesAsync.value ?? const <Vehicle>[];
     final jobs = jobsAsync.value ?? const <JobRequest>[];
+    final business =
+        (ref.watch(myBusinessAccountsProvider).value ??
+                const <BusinessAccount>[])
+            .where((a) => a.organizationId == organization.id)
+            .firstOrNull;
     final memberNames = <String, String>{
       for (final m in members) m.userId: m.displayName,
     };
@@ -587,6 +529,8 @@ class _OrgBody extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (business?.suspended ?? false)
+                      Chip(label: Text(l10n.businessSuspended)),
                     Chip(
                       label: Text(
                         organization.payoutAccountSet
@@ -597,6 +541,29 @@ class _OrgBody extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: SSpacing.sm),
+                if (business != null) ...<Widget>[
+                  if (business.businessType != null)
+                    Text(
+                      businessTypeLabel(l10n, business.businessType!),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  if (business.registrationMasked != null)
+                    Text(
+                      l10n.businessRegistrationMasked(
+                        business.registrationMasked!,
+                      ),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                ],
+                if (organization.verificationStatus !=
+                    VerificationStatus.verified)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: SSpacing.sm),
+                    child: Text(
+                      l10n.businessVerificationNote,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
                 Text(
                   l10n.orgMembersCount(organization.memberCount),
                   style: theme.textTheme.bodyMedium,

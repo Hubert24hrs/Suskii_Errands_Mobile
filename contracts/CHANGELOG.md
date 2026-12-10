@@ -6,6 +6,17 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: business accounts and country admins (`20261210170000`, `20261210170100`, ADR-0050).
+New RPCs `register_business`, `my_business_accounts`, `set_request_business_details` (between
+`create_request` and `publish_request`), and for the console `admin_me`, `admin_business_profile`,
+`admin_onboarding_authorise`, `admin_onboardings_list`; `gateway_complete_onboarding` is
+service_role only. New enum `business_type`, `admin_role` value `country_admin`, tables
+`request_business_details` and `admin_onboardings`, columns on `organizations` (company details,
+`is_customer`, `is_provider`) and `requests.organization_id`. New Edge Function `admin-onboard`
+(admin). New codes `ERR_ALREADY_IN_ORGANIZATION`, `ERR_ORGANIZATION_NOT_VERIFIED`,
+`ERR_ORGANIZATION_SUSPENDED`, `ERR_ACCOUNT_EXISTS`. Behaviour change, not a shape change: an
+unverified business can no longer open an offer (BU-01). `register_organization` is unchanged.
+
 **MINOR**: paid Meet boosts (`20261210120000_meet_paid_boosts`, ADR-0047). `meet_boost_status()` also
 returns `paid_enabled` (boolean); `active_until` now runs to the end of a paid boost queued behind
 the running one. New table `meet_boost_purchases`, readable by its buyer only (product, minutes,

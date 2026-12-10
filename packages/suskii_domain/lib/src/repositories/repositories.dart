@@ -223,6 +223,17 @@ abstract interface class RequestRepository {
     required String idempotencyKey,
   });
 
+  /// Places a DRAFT for a business (or, with a null organization, makes it
+  /// personal again). Call after [createRequest] and before
+  /// [publishRequest]. Throws AppError(ERR_ORGANIZATION_SUSPENDED) for a
+  /// suspended business and AppError(ERR_ORG_ROLE_REQUIRED) when the caller
+  /// neither owns nor dispatches for it.
+  Future<void> setRequestBusinessDetails(
+    String jobId,
+    RequestBusinessDetails details, {
+    required String idempotencyKey,
+  });
+
   /// Cancellation is a server decision (fees depend on state and timing).
   Future<JobRequest> cancelRequest(
     String jobId,
@@ -733,6 +744,21 @@ abstract interface class OrganizationRepository {
   Future<Organization> registerOrganization({
     required String legalName,
     required String registrationNumber,
+    required String idempotencyKey,
+  });
+
+  /// Businesses the caller owns or dispatches for, oldest first.
+  Future<List<BusinessAccount>> getMyBusinessAccounts();
+
+  /// Registers a business (caller becomes owner) or, for a number the
+  /// caller already owns, adds the other purpose and fills in details.
+  /// Returns the organization id. Throws
+  /// AppError(ERR_ORGANIZATION_ALREADY_REGISTERED) when another business
+  /// holds the number and AppError(ERR_ALREADY_IN_ORGANIZATION) when the
+  /// caller already belongs to a different one. A provider business cannot
+  /// send offers until Suskii verifies it (ERR_ORGANIZATION_NOT_VERIFIED).
+  Future<String> registerBusiness(
+    BusinessRegistrationInput input, {
     required String idempotencyKey,
   });
 

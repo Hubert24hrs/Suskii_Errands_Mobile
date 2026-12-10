@@ -6,6 +6,7 @@
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { VerificationFilter } from '@/mocks/repositories';
 import type {
+  BusinessProfile,
   DocumentViewGrant,
   VerificationKind,
   VerificationQueueItem,
@@ -13,6 +14,7 @@ import type {
 
 import { SupabaseAdminRepo } from './base';
 import { SupabaseGateway, type Row } from './gateway';
+import { mapBusinessProfile } from './onboardingMappers';
 
 const KIND_OF_STEP: Record<string, VerificationKind> = {
   government_id: 'id_document',
@@ -174,6 +176,13 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
       throw new AppError(ErrorCodes.sessionExpired);
     }
     return grant;
+  }
+
+  /** Company details for a business in the queue: masked identifiers, contacts, purpose. */
+  async getBusinessProfile(organizationId: string): Promise<BusinessProfile> {
+    return mapBusinessProfile(
+      await this.gw.rpc('admin_business_profile', { p_organization_id: organizationId }),
+    );
   }
 
   private stepItem(row: Row, names: Map<string, string>): VerificationQueueItem {

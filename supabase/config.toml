@@ -524,6 +524,14 @@ verify_jwt = false
 import_map = "./functions/meet-media-worker/deno.json"
 entrypoint = "./functions/meet-media-worker/index.ts"
 
+[functions.admin-onboard]
+enabled = true
+# Called by the admin console. withSupabase auth "user" verifies the JWT inside the function, and
+# admin_onboarding_authorise (run as the caller) requires aal2 and a super or country admin.
+verify_jwt = false
+import_map = "./functions/admin-onboard/deno.json"
+entrypoint = "./functions/admin-onboard/index.ts"
+
 [functions.kyc-document-url]
 enabled = true
 # Called by the admin console. withSupabase auth "user" verifies the JWT inside the function, and

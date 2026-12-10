@@ -89,7 +89,7 @@
         "authenticated",
         "service_role"
       ],
-      "defined_in": "20260916120500_reference_and_admin.sql"
+      "defined_in": "20261210170100_business_accounts.sql"
     },
     {
       "name": "is_any_admin",

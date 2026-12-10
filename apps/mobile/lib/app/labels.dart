@@ -357,6 +357,18 @@ String businessRoleLabel(AppLocalizations l10n, BusinessRole role) =>
       BusinessRole.worker => l10n.orgRoleWorker,
     };
 
+/// `business_type` labels.
+String businessTypeLabel(AppLocalizations l10n, BusinessType type) =>
+    switch (type) {
+      BusinessType.limitedCompany => l10n.businessTypeLimitedCompany,
+      BusinessType.publicCompany => l10n.businessTypePublicCompany,
+      BusinessType.soleProprietorship => l10n.businessTypeSoleProprietorship,
+      BusinessType.partnership => l10n.businessTypePartnership,
+      BusinessType.ngo => l10n.businessTypeNgo,
+      BusinessType.government => l10n.businessTypeGovernment,
+      BusinessType.other => l10n.businessTypeOther,
+    };
+
 /// Earnings-goal period labels (M6 provider tools).
 String goalPeriodLabel(AppLocalizations l10n, GoalPeriod period) =>
     switch (period) {

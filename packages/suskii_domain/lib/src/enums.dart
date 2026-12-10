@@ -360,6 +360,33 @@ enum ProviderKind {
   business,
 }
 
+/// `public.business_type`: the legal form of a registered business.
+enum BusinessType {
+  @JsonValue('limited_company')
+  limitedCompany,
+  @JsonValue('public_company')
+  publicCompany,
+  @JsonValue('sole_proprietorship')
+  soleProprietorship,
+  @JsonValue('partnership')
+  partnership,
+  @JsonValue('ngo')
+  ngo,
+  @JsonValue('government')
+  government,
+  @JsonValue('other')
+  other,
+}
+
+/// Why a business is registered: to order errands, or to run them. One
+/// business can be both; registering it again adds the other purpose.
+enum BusinessPurpose {
+  @JsonValue('customer')
+  customer,
+  @JsonValue('provider')
+  provider,
+}
+
 enum BusinessRole {
   @JsonValue('owner')
   owner,

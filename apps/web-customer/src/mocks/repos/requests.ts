@@ -25,6 +25,7 @@ import {
   type UpdateRequestInput,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
+import type { RequestBusinessDetailsInput } from '../types';
 
 const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
   'draft',
@@ -45,6 +46,31 @@ function hash(text: string): number {
 export class MockRequestRepository extends MockRepo {
   constructor(db: MockDatabase, behavior: MockBehavior) {
     super(db, behavior);
+  }
+
+  /** set_request_business_details: names the business on a draft (ADR-0050). */
+  async setRequestBusinessDetails(input: RequestBusinessDetailsInput, idempotencyKey: string): Promise<void> {
+    await this.gate();
+    await this.idempotent(`requestBusiness:${input.requestId}`, idempotencyKey, JSON.stringify(input), () => {
+      const request = this.db.requests[input.requestId];
+      if (!request || request.customerId !== this.currentUser.id) throw new AppError(ErrorCodes.requestNotFound);
+      if (request.status !== 'draft') throw new AppError(ErrorCodes.illegalTransition);
+      if (input.organizationId !== null) {
+        if (!this.db.organizations[input.organizationId]) throw new AppError(ErrorCodes.organizationNotFound);
+        const role = this.db.orgMembers[input.organizationId]?.find((m) => m.userId === this.currentUser.id)?.role;
+        if (role !== 'owner' && role !== 'dispatcher') throw new AppError(ErrorCodes.orgRoleRequired);
+      }
+      const phone = input.onsiteContactPhone?.replace(/[\s-]/g, '');
+      if (
+        (input.poReference?.length ?? 0) > 60 ||
+        (input.costCenter?.length ?? 0) > 60 ||
+        (input.onsiteContactName?.length ?? 0) > 80 ||
+        (phone && !/^\+?[0-9]{7,15}$/.test(phone))
+      ) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
+      return input.requestId;
+    });
   }
 
   async getMyActiveJobs(): Promise<JobRequest[]> {

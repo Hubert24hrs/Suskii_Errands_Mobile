@@ -546,6 +546,57 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
   }
 
   @override
+  Future<void> setRequestBusinessDetails(
+    String jobId,
+    RequestBusinessDetails details, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    await idempotent('requestBusiness:$jobId', idempotencyKey, () async {
+      final user = currentUser;
+      final request = db.requests[jobId];
+      if (request == null || request.customerId != user.id) {
+        throw const AppError(ErrorCodes.requestNotFound);
+      }
+      if (request.status != JobStatus.draft) {
+        throw const AppError('ERR_ILLEGAL_TRANSITION');
+      }
+      final orgId = details.organizationId;
+      if (orgId == null) {
+        db.requestBusinessDetails.remove(jobId);
+        return jobId;
+      }
+      if (!db.organizations.containsKey(orgId)) {
+        throw const AppError('ERR_ORGANIZATION_NOT_FOUND');
+      }
+      final role = (db.orgMembers[orgId] ?? const <OrgMember>[])
+          .where((OrgMember m) => m.userId == user.id)
+          .firstOrNull
+          ?.role;
+      if (role != BusinessRole.owner && role != BusinessRole.dispatcher) {
+        throw const AppError('ERR_ORG_ROLE_REQUIRED');
+      }
+      if (db.suspendedOrganizations.contains(orgId)) {
+        throw const AppError('ERR_ORGANIZATION_SUSPENDED');
+      }
+      final phone = details.onsiteContactPhone?.replaceAll(
+        RegExp('[^0-9+]'),
+        '',
+      );
+      if ((details.poReference?.length ?? 0) > 60 ||
+          (details.costCenter?.length ?? 0) > 60 ||
+          (details.onsiteContactName?.length ?? 0) > 80 ||
+          (phone != null &&
+              phone.isNotEmpty &&
+              !RegExp(r'^\+?[0-9]{7,15}$').hasMatch(phone))) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      db.requestBusinessDetails[jobId] = details;
+      return jobId;
+    }, argsHash: details.toString());
+  }
+
+  @override
   Future<JobRequest> cancelRequest(
     String jobId,
     String reasonKey, {
@@ -3912,6 +3963,167 @@ class MockOrganizationRepository extends _MockRepo
       ];
       return org;
     }, argsHash: '$legalName|$registrationNumber');
+  }
+
+  @override
+  Future<List<BusinessAccount>> getMyBusinessAccounts() async {
+    await gate();
+    final userId = currentUser.id;
+    final accounts = <BusinessAccount>[];
+    for (final org in db.organizations.values) {
+      final role = (db.orgMembers[org.id] ?? const <OrgMember>[])
+          .where((OrgMember m) => m.userId == userId)
+          .firstOrNull
+          ?.role;
+      if (role != BusinessRole.owner && role != BusinessRole.dispatcher) {
+        continue;
+      }
+      final profile = db.businessProfiles[org.id];
+      final purposes =
+          db.businessPurposes[org.id] ??
+          const <BusinessPurpose>{BusinessPurpose.provider};
+      accounts.add(
+        BusinessAccount(
+          organizationId: org.id,
+          legalName: org.name,
+          role: role!,
+          verificationStatus: org.verificationStatus,
+          businessType: profile?.businessType,
+          isCustomer: purposes.contains(BusinessPurpose.customer),
+          isProvider: purposes.contains(BusinessPurpose.provider),
+          suspended: db.suspendedOrganizations.contains(org.id),
+          registrationMasked: _maskTail(profile?.registrationNumber),
+          taxIdMasked: _maskTail(profile?.taxId),
+          industry: profile?.industry,
+          addressLine: profile?.addressLine,
+          city: profile?.city,
+          stateRegion: profile?.stateRegion,
+          contactEmail: profile?.contactEmail,
+          contactPhone: profile?.contactPhone,
+        ),
+      );
+    }
+    return accounts;
+  }
+
+  static String? _maskTail(String? value) {
+    if (value == null || value.isEmpty) return null;
+    final normal = _normaliseIdentifier(value);
+    if (normal.length <= 4) return normal;
+    return '${'*' * (normal.length - 4)}${normal.substring(normal.length - 4)}';
+  }
+
+  static String _normaliseIdentifier(String value) =>
+      value.replaceAll(RegExp(r'[\s./-]'), '').toUpperCase();
+
+  static String? _blank(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  @override
+  Future<String> registerBusiness(
+    BusinessRegistrationInput input, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    final number = _normaliseIdentifier(input.registrationNumber);
+    return idempotent('registerBusiness', idempotencyKey, () async {
+      final name = input.legalName.trim();
+      final tax = input.taxId == null
+          ? null
+          : _normaliseIdentifier(input.taxId!);
+      final email = _blank(input.contactEmail);
+      final phone = _blank(input.contactPhone)
+          ?.replaceAll(RegExp('[^0-9+]'), '');
+      if (name.length < 2 ||
+          name.length > 160 ||
+          number.length < 3 ||
+          number.length > 40 ||
+          (tax != null &&
+              tax.isNotEmpty &&
+              (tax.length < 3 || tax.length > 40)) ||
+          (email != null &&
+              !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) ||
+          (phone != null && !RegExp(r'^\+?[0-9]{7,15}$').hasMatch(phone))) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final user = currentUser;
+      final cleaned = input.copyWith(
+        legalName: name,
+        registrationNumber: number,
+        taxId: tax == null || tax.isEmpty ? null : tax,
+        industry: _blank(input.industry),
+        addressLine: _blank(input.addressLine),
+        city: _blank(input.city),
+        stateRegion: _blank(input.stateRegion),
+        contactEmail: email,
+        contactPhone: phone,
+      );
+      final owned = db.organizations.values
+          .where((Organization o) => _myRole(o.id) == BusinessRole.owner)
+          .firstOrNull;
+      if (owned != null) {
+        final before = db.businessProfiles[owned.id];
+        if (before != null &&
+            _normaliseIdentifier(before.registrationNumber) != number) {
+          throw const AppError('ERR_ALREADY_IN_ORGANIZATION');
+        }
+        db.businessProfiles[owned.id] = cleaned.copyWith(
+          // The verified name is fixed from then on.
+          legalName: owned.verificationStatus == VerificationStatus.verified
+              ? owned.name
+              : name,
+          taxId: cleaned.taxId ?? before?.taxId,
+          industry: cleaned.industry ?? before?.industry,
+          addressLine: cleaned.addressLine ?? before?.addressLine,
+          city: cleaned.city ?? before?.city,
+          stateRegion: cleaned.stateRegion ?? before?.stateRegion,
+          contactEmail: cleaned.contactEmail ?? before?.contactEmail,
+          contactPhone: cleaned.contactPhone ?? before?.contactPhone,
+        );
+        if (owned.verificationStatus != VerificationStatus.verified) {
+          db.organizations[owned.id] = owned.copyWith(name: name);
+        }
+        db.businessPurposes
+            .putIfAbsent(owned.id, () => <BusinessPurpose>{})
+            .add(input.purpose);
+        return owned.id;
+      }
+      if (_myOrg() != null) {
+        throw const AppError('ERR_ALREADY_IN_ORGANIZATION');
+      }
+      final taken = db.businessProfiles.values.any(
+        (BusinessRegistrationInput p) =>
+            _normaliseIdentifier(p.registrationNumber) == number,
+      );
+      if (taken) {
+        throw const AppError('ERR_ORGANIZATION_ALREADY_REGISTERED');
+      }
+      final org = Organization(
+        id: 'org-${db.organizations.length + 1}',
+        name: name,
+        ownerId: user.id,
+        verificationStatus: VerificationStatus.pending,
+        payoutAccountSet: false,
+        memberCount: 1,
+        activeVehicleCount: 0,
+      );
+      db.organizations[org.id] = org;
+      db.orgMembers[org.id] = <OrgMember>[
+        OrgMember(
+          userId: user.id,
+          displayName: user.displayName,
+          role: BusinessRole.owner,
+          verificationStatus: VerificationStatus.verified,
+          jobsCompleted: 0,
+          earningsToDate: const Money(0, 'NGN'),
+        ),
+      ];
+      db.businessProfiles[org.id] = cleaned;
+      db.businessPurposes[org.id] = <BusinessPurpose>{input.purpose};
+      return org.id;
+    }, argsHash: '${input.purpose.name}|${input.legalName.trim()}|$number');
   }
 
   @override

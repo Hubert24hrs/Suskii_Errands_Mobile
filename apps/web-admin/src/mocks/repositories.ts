@@ -33,6 +33,7 @@ import {
 import { MockAdminUsersRepository } from './repos/adminUsers';
 import { MockAiUsageRepository, MockServicesRepository } from './repos/catalogue';
 import { MockMeetVerificationRepository } from './repos/meetVerification';
+import { MockOnboardingRepository } from './repos/onboarding';
 
 export { mockBehavior } from './behavior';
 export { db, createMockDatabase, MockDatabase } from './fixtures';
@@ -69,6 +70,7 @@ export {
   MockServicesRepository,
   MockAiUsageRepository,
   MockMeetVerificationRepository,
+  MockOnboardingRepository,
 };
 
 // Singletons over the shared seeded database. Construct your own instances
@@ -93,3 +95,4 @@ export const adminUsersRepository = new MockAdminUsersRepository(db, mockBehavio
 export const servicesRepository = new MockServicesRepository(db, mockBehavior);
 export const aiUsageRepository = new MockAiUsageRepository(db, mockBehavior);
 export const meetVerificationRepository = new MockMeetVerificationRepository(db, mockBehavior);
+export const onboardingRepository = new MockOnboardingRepository(db, mockBehavior);

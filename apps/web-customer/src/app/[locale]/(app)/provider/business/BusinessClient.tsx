@@ -9,6 +9,13 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney } from '@/lib/money';
 import type { BusinessRole, OrgMember, Organization, VehicleType } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
+import {
+  BusinessFields,
+  businessFieldsComplete,
+  emptyBusinessFields,
+  toRegisterBusinessInput,
+  type BusinessFieldValues,
+} from '@/components/BusinessFields';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -124,21 +131,17 @@ function Register({ dict }: { dict: Dictionary }) {
   const t = dict.provider.business;
   const queryClient = useQueryClient();
   const keys = useKeys();
-  const [name, setName] = useState('');
-  const [number, setNumber] = useState('');
+  const [business, setBusiness] = useState<BusinessFieldValues>(emptyBusinessFields);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
 
   async function submit() {
-    const intent = `register:${name.trim()}:${number.trim()}`;
+    const intent = `register:${JSON.stringify(business)}`;
     setBusy(true);
     setNotice(undefined);
     try {
-      await organizationRepository.registerOrganization({
-        legalName: name.trim(),
-        registrationNumber: number.trim(),
-        idempotencyKey: keys.key(intent),
-      });
+      // The same registration as onboarding: full company details, to provide (ADR-0050).
+      await organizationRepository.registerBusiness(toRegisterBusinessInput(business, 'provider'), keys.key(intent));
       keys.done(intent);
       setNotice({ text: t.registered, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'org'] });
@@ -153,19 +156,19 @@ function Register({ dict }: { dict: Dictionary }) {
     <section className={`${card} flex flex-col gap-md`} data-testid="business-register">
       <h2 className={sectionTitle}>{t.noneTitle}</h2>
       <p className={mutedText}>{t.noneBody}</p>
-      <label className="flex flex-col gap-xs">
-        <span className={labelClass}>{t.legalName}</span>
-        <input data-testid="business-name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
-      </label>
-      <label className="flex flex-col gap-xs">
-        <span className={labelClass}>{t.registrationNumber}</span>
-        <input data-testid="business-number" value={number} onChange={(e) => setNumber(e.target.value)} className={inputClass} />
-      </label>
+      <BusinessFields
+        dict={dict}
+        value={business}
+        onChange={setBusiness}
+        inputClassName={inputClass}
+        labelClassName={labelClass}
+        idPrefix="business-register"
+      />
       <div>
         <button
           type="button"
           data-testid="business-register-submit"
-          disabled={busy || name.trim().length < 2 || number.trim().length < 4}
+          disabled={busy || !businessFieldsComplete(business)}
           onClick={() => void submit()}
           className={btnPrimary}
         >

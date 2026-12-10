@@ -621,6 +621,12 @@ void main() {
           draft.id,
           idempotencyKey: newIdempotencyKey(),
         );
+        // BU-01: a business makes offers only once verified, which is an
+        // admin's decision (decide_business_verification); set directly here.
+        await service
+            .from('organizations')
+            .update(<String, dynamic>{'verification_status': 'verified'})
+            .eq('id', org.id);
         final ownerGateway = await signedIn('e2e-owner-$run@suskii.test');
         final offer = await SupabaseProviderRepository(ownerGateway)
             .submitOffer(

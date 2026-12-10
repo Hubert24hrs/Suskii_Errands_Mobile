@@ -4,6 +4,7 @@
 import { DOCUMENT_VIEW_TTL_MS } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
+  BusinessProfile,
   DocumentViewGrant,
   VerificationKind,
   VerificationQueueItem,
@@ -20,8 +21,9 @@ export interface VerificationFilter {
 export class MockVerificationRepository extends MockRepo {
   async listQueue(filter?: VerificationFilter): Promise<VerificationQueueItem[]> {
     await this.gate();
-    this.requirePermission('verification.read');
+    const admin = this.requirePermission('verification.read');
     return Object.values(this.db.verificationQueue).filter((item) => {
+      if (!this.inScope(admin, item.country)) return false;
       if (filter?.kind && item.kind !== filter.kind) return false;
       if (filter?.status && item.status !== filter.status) return false;
       if (filter?.country && item.country !== filter.country) return false;
@@ -134,6 +136,31 @@ export class MockVerificationRepository extends MockRepo {
     return grant;
   }
 
+  /** admin_business_profile: masked identifiers, contacts and purpose, scoped by country. */
+  async getBusinessProfile(organizationId: string): Promise<BusinessProfile> {
+    await this.gate();
+    const admin = this.requirePermission('verification.read');
+    const profile = this.db.businessProfiles[organizationId];
+    if (profile && this.inScope(admin, profile.country)) return profile;
+    const business = this.db.businesses[organizationId];
+    if (!business || !this.inScope(admin, business.country)) {
+      throw new AppError('ERR_ORGANIZATION_NOT_FOUND');
+    }
+    // A seeded business with no profile: what the directory knows, nothing invented.
+    return {
+      organizationId,
+      legalName: business.name,
+      country: business.country,
+      registrationMasked: maskIdentifier(business.registrationNumber),
+      isCustomer: false,
+      isProvider: business.providerIds.length > 0,
+      verificationStatus: business.verificationStatus,
+      createdAt: business.joinedAt,
+      onboardedByAdmin: false,
+      memberCount: business.providerIds.length,
+    };
+  }
+
   private requireReviewable(itemId: string): VerificationQueueItem {
     const item = this.db.verificationQueue[itemId];
     if (!item) throw new AppError(ErrorCodes.unknown);
@@ -176,4 +203,11 @@ export class MockVerificationRepository extends MockRepo {
       }
     }
   }
+}
+
+/** The last three characters, the rest as dots — how the server masks an identifier. */
+export function maskIdentifier(value: string): string {
+  const v = value.trim();
+  if (v.length <= 3) return '•••';
+  return `${'•'.repeat(Math.min(v.length - 3, 6))}${v.slice(-3)}`;
 }

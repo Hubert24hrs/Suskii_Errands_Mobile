@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
@@ -11,7 +11,7 @@ import {
   sessionRepository,
   verificationRepository,
 } from '@/lib/repositories';
-import type { DocumentViewGrant } from '@/mocks/types';
+import type { BusinessProfile, DocumentViewGrant } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
@@ -21,6 +21,7 @@ import { StatusChip } from '@/components/StatusChip';
 import {
   adminRoles,
   can,
+  countryName,
   errorText,
   formatDateTime,
   isSessionError,
@@ -40,12 +41,81 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+function purposeText(profile: BusinessProfile): string {
+  const t = dict.businessProfile;
+  const parts = [
+    profile.isCustomer ? t.purposeCustomer : null,
+    profile.isProvider ? t.purposeProvider : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length > 0 ? parts.join(' + ') : t.purposeNone;
+}
+
+/** admin_business_profile, read before an officer approves or rejects a business. */
+function BusinessProfileSection({ organizationId }: { organizationId: string }) {
+  const t = dict.businessProfile;
+  const profileQuery = useQuery({
+    queryKey: ['verification', 'businessProfile', organizationId],
+    queryFn: () => verificationRepository.getBusinessProfile(organizationId),
+  });
+  if (profileQuery.isPending) return <StateBlock variant="loading" />;
+  if (profileQuery.isError) {
+    return (
+      <StateBlock
+        variant="error"
+        errorMessage={errorText(profileQuery.error)}
+        retryLabel={dict.common.retry}
+        onRetry={() => void profileQuery.refetch()}
+      />
+    );
+  }
+  const p = profileQuery.data;
+  const none = t.notProvided;
+  const address = [p.addressLine, p.city, p.stateRegion, countryName(p.country)]
+    .filter((v): v is string => Boolean(v))
+    .join(', ');
+  return (
+    <section className="rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised">
+      <h3 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">{t.title}</h3>
+      <div className="mt-sm divide-y divide-outline dark:divide-outline-dark">
+        <DetailRow label={t.fields.legalName} value={p.legalName} />
+        <DetailRow
+          label={t.fields.businessType}
+          value={p.businessType ? dict.onboarding.businessTypes[p.businessType] : none}
+        />
+        <DetailRow label={t.fields.registration} value={p.registrationMasked ?? none} />
+        <DetailRow label={t.fields.taxId} value={p.taxIdMasked ?? none} />
+        <DetailRow label={t.fields.industry} value={p.industry ?? none} />
+        <DetailRow label={t.fields.address} value={address || none} />
+        <DetailRow label={t.fields.contactEmail} value={p.contactEmail ?? none} />
+        <DetailRow label={t.fields.contactPhone} value={p.contactPhone ?? none} />
+        <DetailRow label={t.fields.purpose} value={purposeText(p)} />
+        <DetailRow label={t.fields.owner} value={p.ownerName ?? none} />
+        <DetailRow label={t.fields.members} value={String(p.memberCount)} />
+        <DetailRow
+          label={t.fields.onboarded}
+          value={p.onboardedByAdmin ? t.onboardedByAdmin : t.onboardedBySelf}
+        />
+        <DetailRow label={t.fields.created} value={formatDateTime(p.createdAt)} />
+        {p.suspendedUntil ? (
+          <DetailRow label={t.fields.suspendedUntil} value={formatDateTime(p.suspendedUntil)} />
+        ) : null}
+      </div>
+      <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+        {t.maskedNote}
+      </p>
+    </section>
+  );
+}
+
 export function VerificationDrawer({
   itemId,
   onClose,
+  actions,
 }: {
   itemId: string | null;
   onClose: () => void;
+  /** Decision buttons drawn under the company details (business items). */
+  actions?: ReactNode;
 }) {
   const router = useRouter();
   const sessionQuery = useAdminSession();
@@ -184,6 +254,11 @@ export function VerificationDrawer({
               <DetailRow label={dict.common.reason} value={reasonLabel} />
             ) : null}
           </div>
+
+          {item.subjectType === 'business' ? (
+            <BusinessProfileSection organizationId={item.subjectId} />
+          ) : null}
+          {actions}
 
           <section className="rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised">
             <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">

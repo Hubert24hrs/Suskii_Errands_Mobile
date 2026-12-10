@@ -32,6 +32,11 @@ export function roleLabel(role: AdminRole): string {
   return dict.roles[role];
 }
 
+/** A country's name for display, or its code when the dictionary does not know it. */
+export function countryName(code: string): string {
+  return (dict.dashboard.countries as Record<string, string>)[code] ?? code;
+}
+
 /** Maps any error to dict copy; unknown codes fall back to ERR_INTERNAL. */
 export function errorText(error: unknown): string {
   if (isAppError(error)) {
