@@ -43,12 +43,19 @@ class _RatingSheetState extends ConsumerState<RatingSheet> {
   final TextEditingController _comment = TextEditingController();
   bool _busy = false;
 
+  /// Shown inside the sheet: a snackbar would land on the page underneath,
+  /// hidden by the sheet, so a refused rating looked like a dead button.
+  String? _error;
+
   /// One key per rating intent (M3.14).
   String? _ratingKey;
 
   Future<void> _submit() async {
     if (_stars == 0) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       _ratingKey ??= newIdempotencyKey();
       await ref
@@ -68,10 +75,8 @@ class _RatingSheetState extends ConsumerState<RatingSheet> {
       }
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
@@ -133,6 +138,16 @@ class _RatingSheetState extends ConsumerState<RatingSheet> {
             const SizedBox(height: SSpacing.md),
             STextField(label: l10n.ratingCommentHint, controller: _comment),
             const SizedBox(height: SSpacing.lg),
+            if (_error != null) ...<Widget>[
+              Text(
+                _error!,
+                key: const Key('rating-error'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+              const SizedBox(height: SSpacing.md),
+            ],
             SButton(
               label: l10n.ratingSubmit,
               loading: _busy,
