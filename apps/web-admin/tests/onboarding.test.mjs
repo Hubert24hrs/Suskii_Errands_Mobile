@@ -38,18 +38,17 @@ test('an individual with an email becomes a trimmed, lower-cased payload', () =>
   });
 });
 
-test('a phone alone is enough, and it is sent without spaces or dashes', () => {
-  const r = validateOnboarding({ ...person, email: '', phone: '+234 803-123 4567' }, ['NG']);
+test('a phone is optional, and it is sent without spaces or dashes', () => {
+  const r = validateOnboarding({ ...person, phone: '+234 803-123 4567' }, ['NG']);
   assert.equal(r.ok, true);
   assert.equal(r.payload.phone, '+2348031234567');
-  assert.equal('email' in r.payload, false);
 });
 
-test('neither email nor phone is refused on both fields', () => {
-  const r = validateOnboarding({ ...person, email: '' }, ['NG']);
+test('the email is required, because sign-in is by email', () => {
+  const r = validateOnboarding({ ...person, email: '', phone: '+2348031234567' }, ['NG']);
   assert.equal(r.ok, false);
   assert.equal(r.errors.email, 'contactRequired');
-  assert.equal(r.errors.phone, 'contactRequired');
+  assert.equal(r.errors.phone, undefined);
 });
 
 test('a phone must be E.164 with the plus sign', () => {

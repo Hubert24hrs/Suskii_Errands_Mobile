@@ -1112,7 +1112,7 @@ const en = {
   onboarding: {
     title: 'Onboarding',
     subtitle:
-      'Open an account for a person or a business. Nothing is emailed or texted by this form: they sign in to the app with a one-time code sent to the email or phone you enter here.',
+      'Open an account for a person or a business. Nothing is emailed or texted by this form: they sign in to the app with the email you enter here, choosing their password with Forgot password.',
     kind: {
       label: 'Account type',
       individual: 'Individual',
@@ -1133,7 +1133,7 @@ const en = {
       fullName: 'Full name',
       email: 'Email',
       phone: 'Phone (E.164, e.g. +2348012345678)',
-      contactHint: 'At least one of email or phone. It is how they sign in.',
+      contactHint: 'Email is required: it is how they sign in. Phone is optional.',
       country: 'Country',
       countryPlaceholder: 'Choose a country',
       legalName: 'Registered legal name',
@@ -1163,7 +1163,7 @@ const en = {
       tooShort: 'Too short.',
       tooLong: 'Too long.',
       notInScope: 'You cannot open accounts in this country.',
-      contactRequired: 'Enter an email or a phone number.',
+      contactRequired: 'Enter their email address.',
     },
     countryStatus: {
       beta: 'beta',
@@ -1173,7 +1173,7 @@ const en = {
     submitCta: 'Create account',
     submitting: 'Creating…',
     resetCta: 'Start another',
-    success: 'Account created. They sign in with a code sent to their email/phone.',
+    success: 'Account created. They sign in with this email and set their password with Forgot password.',
     successBusiness:
       'The business is waiting in Verification. A provider business can take jobs once it is approved.',
     recent: {

@@ -4,8 +4,9 @@
 // the point:
 //   1. `admin_onboarding_authorise` runs **as the admin**, so the database checks the second
 //      factor, the role (super admin, or a country admin for that country) and the country.
-//   2. Only then does the service role create the sign-in: confirmed, no password. The person
-//      signs in with a code to their own email or phone, as everybody does.
+//   2. Only then does the service role create the sign-in: confirmed, no password. Sign-in is
+//      email and password since 1.5.0, so an email is required: the person sets their password
+//      with Forgot password. A phone is optional and is kept on the account for contact.
 //   3. `gateway_complete_onboarding` (service role) names the account, sets up the provider
 //      profile or the business, and records who onboarded whom.
 // If step 3 refuses, the sign-in from step 2 is deleted, so a refusal leaves nothing behind.
@@ -115,8 +116,7 @@ export function parsePayload(body: unknown): OnboardPayload {
   if (!country || !COUNTRY.test(country) || !fullName) {
     throw new WireError("ERR_INVALID_ARGUMENT");
   }
-  if (!email && !phone) throw new WireError("ERR_INVALID_ARGUMENT");
-  if (email && !EMAIL.test(email)) throw new WireError("ERR_INVALID_ARGUMENT");
+  if (!email || !EMAIL.test(email)) throw new WireError("ERR_INVALID_ARGUMENT");
   if (phone && !PHONE.test(phone)) throw new WireError("ERR_INVALID_ARGUMENT");
   const p: OnboardPayload = {
     account_kind: kind,

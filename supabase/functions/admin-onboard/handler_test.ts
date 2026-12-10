@@ -48,6 +48,7 @@ const INDIVIDUAL = {
   purpose: "provider",
   country_code: "ng",
   full_name: "Chidi Okafor",
+  email: "chidi@example.com",
   phone: "+2348012345678",
 };
 const BUSINESS = {
@@ -70,7 +71,7 @@ Deno.test("an individual is authorised, created and completed, in that order", a
   assertEquals(await res.json(), { user_id: NEW_USER, organization_id: null });
   assertEquals(calls, [
     "authorise:NG",
-    "create::+2348012345678:NG",
+    "create:chidi@example.com:+2348012345678:NG",
     `complete:${ACTOR}:${NEW_USER}:individual:provider`,
   ]);
 });
@@ -114,7 +115,7 @@ Deno.test("a refused completion deletes the sign-in it just made", async () => {
 Deno.test("bad bodies are refused before anything happens", async () => {
   for (
     const body of [
-      { ...INDIVIDUAL, email: undefined, phone: undefined },
+      { ...INDIVIDUAL, email: undefined },
       { ...INDIVIDUAL, phone: "08012345678" },
       { ...INDIVIDUAL, account_kind: "robot" },
       { ...BUSINESS, registration_number: undefined },

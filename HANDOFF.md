@@ -44,6 +44,16 @@ All countries" or "Country admin · Nigeria, Rwanda" from `admin_me()`; new `/on
 table); Staff & admins can propose `country_admin` with required countries; Verification shows the
 company profile before approve/reject. 49 tests.
 
+**Onboarding needs an email**: sign-in is email and password since 1.5.0, so an account opened with
+only a phone could never sign in. `admin-onboard` and the console now require the email (phone
+optional); the person sets their password with Forgot password.
+
+**Suskii AI** knows about it: twelve facts added to `concierge/knowledge.ts` (the Individual |
+Business choice, what a business request carries, the registration fields, masking, verification
+before offers, staff-opened accounts, country admins) and two existing facts corrected. The
+`build_knowledge.py` source is not in the repository, so they were added to the generated file
+directly and its header says so.
+
 **For Kimi:** the shared tree's uncommitted W10.6 web-admin work (dispute/support repositories)
 predates this and will conflict in `i18n.ts`, `repositories.ts` and `mocks/types.ts`; rebase it on
 `main`. Existing unverified business providers on staging can no longer bid until verified.

@@ -110,11 +110,9 @@ export function validateOnboarding(
 
   const email = form.email.trim().toLowerCase();
   const phone = normalisePhone(form.phone);
-  if (email === '' && phone === '') {
-    errors.email = 'contactRequired';
-    errors.phone = 'contactRequired';
-  }
-  if (email !== '' && (email.length > 254 || !EMAIL.test(email))) errors.email = 'invalid';
+  // Sign-in is email and password (since 1.5.0), so the email is required; the phone is optional.
+  if (email === '') errors.email = 'contactRequired';
+  else if (email.length > 254 || !EMAIL.test(email)) errors.email = 'invalid';
   if (phone !== '' && !E164.test(phone)) errors.phone = 'invalid';
 
   const payload: OnboardingPayload = {

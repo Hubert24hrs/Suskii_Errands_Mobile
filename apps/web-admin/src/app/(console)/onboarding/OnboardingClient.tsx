@@ -161,10 +161,6 @@ export function OnboardingClient() {
       setFieldErrors((e) => {
         const next = { ...e };
         delete next[key as OnboardingField];
-        if (key === 'email' || key === 'phone') {
-          if (next.email === 'contactRequired') delete next.email;
-          if (next.phone === 'contactRequired') delete next.phone;
-        }
         return next;
       });
     }
