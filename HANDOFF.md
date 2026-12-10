@@ -5,6 +5,192 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-10 (part 2) — Claude Code — Meet's deck and Explore loop instead of ending
+
+Owner, 2026-12-10: during the video Meet stopped showing people ("end of people for the day");
+it should loop, without touching configuration or plans.
+
+- **Swipe deck** (`20261210150000_meet_nearby_loop`): `meet_nearby` returned an empty page once
+  everybody in the pool had been swiped or shown, which on staging's 17 profiles took minutes. With
+  nobody new it now starts again: passed and already-shown people come back, least recently shown
+  first, so everyone is seen once before anybody repeats. `private.meet_pool_loop` is `meet_pool`
+  without the pass cooldown. **Unchanged**: the daily room (`meet.nearby.max_per_day`; Gold's
+  unlimited tabs), the like and super-interest allowances, and the rule that a like, a match, a
+  block or a permanent pass removes somebody for good. `99_meet_nearby_loop_test`.
+- **Explore** (`explore_page.dart`, Kimi's, on the owner's instruction): at the end of the feed it
+  starts again from the top, one appearance per person per pass. The daily limit (`refreshesAt`)
+  still ends it, as before.
+- **Staging Meet re-test, 2026-12-10** (script `suskii-test/probe/meetprobe.mjs`, Ada Test):
+  free — swipe like (matched), pass, super interest, Explore, two-way chat, meet-up create / join /
+  attendees / cancel all work; rewind, likes received, visitors and the discover tabs refuse with
+  `ERR_MEET_PERK_REQUIRED`, which is what opens the upgrade sheet. Gold (row switched on, then
+  restored) — rewind, likes received, visitors, discover tabs and the free boost all work. Ada's
+  swipes and subscription rows were restored exactly; one test match with a seed persona remains.
+- **Correction to part 1**: a payout refused with `gateway_ip_not_allowed` does **not** retry
+  forever. `claim_outbox` stops at 8 attempts, so once the whitelist is approved the stuck event
+  needs `attempts` reset to 0 (done once on 2026-12-10 for the ₦14,400 test payout; still refused).
+
+---
+
+## 2026-12-10 — Claude Code — fixes from the promo-video run on staging
+
+The end-to-end run for the promo video (2026-12-09/10, staging, phone as customer and PC as
+provider) found five problems. Three are fixed here, two are dashboard settings for the owner.
+
+- **No price cap anywhere outside dev.** `pricing_guardrails` and the hard-cap check in
+  `create_offer` / `counter_offer` (`private.offer_guardrail_check`) exist since 20260918120100, but
+  the only writer was `supabase/seed/02_catalog.sql`, which never runs on staging or production. The
+  table was empty there, "no row, no cap" meant no cap, and a ₦160,006,164 counter on a ₦15,000
+  errand went through. Migration `20261210140000_pricing_guardrails_from_packs` loads the seed's
+  values (the country packs' OD-23 placeholders) in every environment, `ON CONFLICT DO NOTHING` so
+  an operator's value is kept; `99_pricing_guardrails_loaded_test` asserts every beta/live country
+  has a cap. NG shopping is now capped at ₦500,000.
+- **Counter above the provider's price** (`offers_board.dart`, **Kimi's file, changed on the owner's
+  instruction to fix what the run found**): the customer's counter sheet now asks "Higher than they
+  asked" before sending a counter above the offer on the table; Cancel sends nothing. New flow test
+  `a counter above the provider's price asks before sending`; three strings in `app_en.arb`.
+- **"This feature is not available yet" on the sign-in screen** (`social_sign_in.dart`,
+  `auth_page.dart`, Kimi's): that message is what "Continue with Google" throws when the build has
+  no `GOOGLE_WEB_CLIENT_ID`, and only the `prod` GitHub environment defines it, so every staging and
+  local build offered a button that could only fail. `SocialSignIn.googleAvailable` now hides it
+  (and the "or continue with" divider when nothing is left). Separately, signing in before
+  confirming now moves to the code step **before** resending, so a failed resend (staging's mail
+  limit, 429) shows where a code that already arrived can be typed, instead of stranding the person
+  on sign-in. 195 app tests and 62 flows pass; analyzer clean.
+- **Owner: sign-up codes do not arrive on staging.** Staging sends auth mail through Supabase's
+  built-in sender, which delivers only to the project's team members and about two messages an hour
+  (`over_email_send_rate_limit`). Needs custom SMTP set on the dashboard (Authentication → Emails →
+  SMTP settings), not `config push`. Production needs the same before any wider launch.
+- **Owner: withdrawals stuck at `gateway_ip_not_allowed`.** The ₦14,400 test payout is approved and
+  retrying every minute. Flutterwave must enable IP whitelisting on the account (the dashboard said
+  "Not approved to use this feature"), then whitelist the staging relay `35.246.102.218`; the payout
+  goes through on its own after that (RB-04).
+- Not deployed: the migration needs the owner's yes for staging.
+
+---
+
+## 2026-12-09 (part 34) — Claude Code — Paid boosts: map RevenueCat's product id to the store's (ADR-0049)
+
+The first staging purchase of a boost (Test Store, `meet_boost_30`) was found and then refused as
+`not_a_boost`. In an API v2 purchase, `product_id` is **RevenueCat's own product id**
+(`prodc17b09a4a9`), not the store's. **A PR only: nothing deployed.**
+
+- **Fix.** `fetchProductStoreIdentifier`: `GET /v2/projects/{project_id}/products/{product_id}`,
+  field `store_identifier`, permission `project_configuration:products:read`
+  [V: revenuecat.com/docs/api-v2/product]. `creditBoostPurchases` resolves each product once per
+  invocation and passes the store id to `gateway_meet_boost_purchase_apply` in `product_id`, with
+  RevenueCat's id as `rc_product_id`. **No migration and no contract change.**
+- **Failure.** If the lookup fails (including a 403 from a key without the permission), nothing is
+  applied. The webhook answers 500 and `boost_sync` answers `ERR_SUBSCRIPTIONS_UNAVAILABLE`. A
+  product RevenueCat does not know is `unknown_product`. The event body is never a fallback.
+- **Resolved.** ADR-0047's VERIFY item 1: searching `store_purchase_identifier` with the webhook's
+  `transaction_id` finds the purchase. Test Store transaction ids look like `test_<digits>_<uuid>`.
+- **Action (owner/coordinator).** Add `project_configuration:products:read` to the RevenueCat v2
+  secret key (RB-20) before deploying this.
+- **Kimi.** Nothing to do: the app is unchanged.
+
+## 2026-12-09 (part 33) — Claude Code — Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire (ADR-0048)
+
+The owner decided on 2026-12-09 to open GH, KE, UG and ZA, then added CI the same day, with the
+data-protection and regulatory risk accepted in writing as for Rwanda. **A PR only: nothing deployed to
+staging or production.**
+
+- **Backend.** `20261210130000_wave1_country_packs`: XOF (exponent 0); CI with ten cities in
+  `Africa/Abidjan` and commission 1000; all five `disabled`, `in_app` through Flutterwave, email and Google,
+  the same four legal pages, SOS numbers, withdrawal limits, Meet's automatic photo approval and no
+  `meet.v5` row. `country_pack_gaps` is empty for all five, so `beta` is the admins' approval (RB-08),
+  as for Rwanda. `add_payout_account` restated whole to take a Kenyan M-Pesa number in local form.
+  Dev seed: the five `beta` with production-shaped packs, guardrails scaled from Nigeria's [A].
+  `check_production_reference` expects seven countries. pgTAP `106_wave1_country_packs_test` (36);
+  36, 73, 92 and 101 adjusted where they used KE or GH as an unfinished pack.
+- **Payment methods, verified on developer.flutterwave.com 2026-12-09**: KE `mpesa,card`, UG
+  `mobilemoneyuganda,card`; GH, ZA and CI **card only**, because the docs contradict themselves on
+  Ghana's and CI's mobile money value and ZA's EFT needs enabling (OD-71).
+- **Payouts are the gap.** Only Kenya's M-Pesa code (`MPS`) is documented, so it is the only mobile
+  money operator. GH and UG bank payouts need `destination_branch_code`, ZA needs `meta`, KE M-Pesa may
+  need sender `meta`: the payments worker sends none of these yet. No country goes `live` before a
+  test-mode payout there succeeds (RB-08 step 2).
+- **Clients (owner-authorised for this task).** App and website detect CI (`Africa/Abidjan`, +225); maps
+  open on each country instead of Nigeria; Kenyan M-Pesa numbers normalised in both; the admin
+  console's `MoneyText` reads the shared exponent table (its copy lacked XOF, the RWF bug again); the
+  console's country maps and labels know CI; concierge filter, redaction and formatting know CFA and
+  +225. New strings: `countryCi`, `payoutMobileNumberHintKe`. CI needs an app release.
+- **Docs.** ADR-0048, OD-14 resolved, OD-68 … OD-71, RB-08 section, R-36, `CI.yaml` (new) and the four
+  packs' `built` blocks with sources.
+- **Owner to do:** the five registrations (OD-70: DPC, ODPC, PDPO, Information Regulator + TPPP, ARTCI
+  under Law 2013-450); approve `beta` per country on staging; Play countries only after `beta`; decide
+  French for CI (OD-69); country terms before `live` (OD-68).
+
+## 2026-12-09 — Claude Code — paid Meet boosts (ADR-0047), PR only, not deployed
+
+- **Owner prices, 2026-12-09**: 30 min USD 1.25, 45 min USD 1.45, 60 min USD 2.00. Store consumables
+  `meet_boost_30`, `meet_boost_45`, `meet_boost_60` in a RevenueCat offering `boosts` (package ids =
+  product ids, no entitlement, consumable). **Not created yet**: the owner and the lead set them up in
+  Play, App Store Connect and the RevenueCat Test Store (RB-20 "Paid boosts").
+- `20261210120000_meet_paid_boosts`: `meet_boost_purchases` (forced RLS, the buyer reads their own
+  rows; RevenueCat and store ids not client-readable), `gateway_meet_boost_purchase_apply`
+  (service_role only; unique on RevenueCat's purchase id and on the store transaction), product →
+  minutes in `meet.boost.paid`, a paid boost queued behind the running one, refunds take back what is
+  left. `meet_boost_status()` gains `paid_enabled` (`meet.vip` flag + `meet.boost.paid.enabled`).
+  pgTAP `106_meet_paid_boosts_test.sql`.
+- `revenuecat-webhook`: on `NON_RENEWING_PURCHASE`, `CANCELLATION` and `REFUND_REVERSED` it looks the
+  event's `transaction_id` up in RevenueCat's v2 purchases search and applies that record, never the
+  event body. `meet-subscription` gains `boost_sync` (the app's transaction id is only a lookup key;
+  credited only if RevenueCat's record names the caller). The v2 key needs
+  `customer_information:purchases:read`.
+- **App** (owner-authorised for this task): the boost sheet buys through RevenueCat, calls
+  `boost_sync`, refreshes `meet_boost_status`; never grants locally; "Coming soon" when the store has
+  no package or the server has paid boosts off. `StorePurchased.transactionId`,
+  `MeetBoostStatus.paidEnabled`, `MeetSubscriptionRepository.syncBoostPurchase`, mock store and repo,
+  four new strings, `test/meet/meet_boost_test.dart`.
+- **VERIFY-IN-RESEARCH**: that the purchases search matches the webhook's `transaction_id` and the SDK's
+  `transactionIdentifier`; Test Store support for consumables. The first staging purchase settles both.
+
+**Kimi**: `boost_sheet.dart`, `revenuecat_store.dart`, the mock store/repo and the domain additions
+above are mine for this task; please keep them.
+
+## 2026-12-09 (part 32) — Claude Code — the Meet selfie review screen in the admin console
+
+**Kimi: this changes `apps/web-admin`**, on the owner's instruction of 2026-12-09 ("fix any issues").
+A submitted Meet verification selfie could never be reviewed: `admin_meet_verification_queue`,
+`admin_meet_verification_access` and `admin_meet_decide_verification` (`20261126120800`, no later
+definition) had no caller anywhere in the console.
+
+- **New page `/meet-verification`** ("Meet selfies", Trust & safety), built the way `/verification` is:
+  `MeetVerificationClient` (the queue, oldest first) and `MeetVerificationReview` (a wide drawer).
+  The reviewer sees the pose the person was asked for (the app's own words, `meetPose*`), then
+  "Show the selfie and photos": the selfie through `kyc-document-url` with
+  `subject: 'meet_verification'` (so `admin_meet_verification_access` writes `audit.kyc_access`
+  before any URL exists), then the profile photos signed with the officer's own token against
+  `meet-media` (the read policy admits a verification officer only while that profile's attempt
+  waits). Photos are signed **after** the selfie, so nothing shows unless the audited read worked.
+  URLs live in the drawer's state only: not in React Query, not in the repository; they are dropped
+  at expiry (300 s), on close and after a decision. Approve and Reject stay disabled until the
+  pictures are on screen.
+- **Reject reasons are the SQL's list**, `MEET_VERIFICATION_REJECT_REASONS` in `mocks/types.ts`;
+  `not_same_person` and `underage_appearance` say what they do (tick removed; profile held and an
+  urgent child safety review) before the reviewer confirms.
+- **Idempotency**: one key per intent (`approve:<id>`, `reject:<id>:<reason>`), kept across the
+  step-up retry, dropped on success, as `VerificationClient` does. Both the image read and the
+  decision need a TOTP code from the last five minutes; `ReauthModal` asks and retries.
+- **`meet_moderator` was unknown to the console**: `parseRoles` filtered it out, so a Meet moderator
+  with no other role could not sign in at all. It is now an `AdminRole` (label "Meet moderator",
+  so it also appears in the invite list). The three new actions (`meetVerification.read/view/review`)
+  are granted to `super_admin`, `verification_officer` and `meet_moderator`, exactly the roles the
+  three functions check. Nobody reviews or opens their own attempt (the server's rule).
+- `SupabaseGateway.rpc` takes `{ keepNull: true }`: `p_reason_code` has no default, so an approval
+  must send it as SQL NULL rather than omit it. `SupabaseGateway.signedUrls` signs a batch as the
+  caller. `dashboard.countries` gains `RW`.
+- Mock repository and fixtures (two waiting selfies with drawn placeholders); 3 unit tests for the
+  row mapper (`tests/meetVerificationMappers.test.mjs`); `/meet-verification` added to `web-smoke`.
+- **Not covered by an end-to-end test**: seeding a submitted attempt needs SQL (no client role, not
+  even the service role, may write `meet_verifications`), and `tests/web-admin-e2e` seeds through
+  PostgREST only. Worth adding with a SQL seed step.
+
+**To reach the deployed console**: merging does not deploy it. Run `web-deploy` with `app=web-admin`
+and approve `web-production` (it builds against the sandbox `slfbtdwzoijgzqszfufp`). The sandbox's
+`kyc-document-url` must be the M1-PR9 version that knows `subject: 'meet_verification'`.
+
 ## 2026-12-09 (part 31) — Claude Code — Ask Suskii in-app only, Rwanda through Flutterwave, the payout relay, what production needs
 
 - **Ask Suskii** answered with direct-payment facts. Fixed by `20261209120000`, which gives the turn the

@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Calling codes of the countries the app can place somebody in: the six
+/// Calling codes of the countries the app can place somebody in: the seven
 /// with a country pack. Whether one is open today is the server's answer
 /// (`get_bootstrap` falls back to the live country when it is not).
 const Map<String, String> countryDialCodes = <String, String>{
@@ -13,6 +13,7 @@ const Map<String, String> countryDialCodes = <String, String>{
   'ZA': '27',
   'UG': '256',
   'RW': '250',
+  'CI': '225',
 };
 
 /// The launch country, used when nothing on the device names a served one.
@@ -27,6 +28,7 @@ const Map<String, String> _zoneCountries = <String, String>{
   'Africa/Johannesburg': 'ZA',
   'Africa/Kampala': 'UG',
   'Africa/Kigali': 'RW',
+  'Africa/Abidjan': 'CI',
 };
 
 const MethodChannel _channel = MethodChannel('suskii/device_region');

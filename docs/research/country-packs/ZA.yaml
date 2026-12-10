@@ -1,7 +1,31 @@
 # Country pack DRAFT — South Africa. Phase 0 research artefact, not seed data.
 # Go-live blockers: POPIA prior authorisation (criminal-behaviour info) and PASA TPPP registration.
 country_code: ZA
-status: beta
+status: disabled        # migration 20261210130000 (ADR-0048, owner 2026-12-09); beta then live are the admins' four-eyes approval (RB-08)
+# BUILT 2026-12-09 (20261210130000_wave1_country_packs), which is what the database holds; where it
+# differs from the research below, the block below wins. Sources read 2026-12-09.
+built:
+  payment_mode: in_app                      # through Flutterwave (ADR-0034); payment_providers and payout_providers ["flutterwave"]
+  sign_in_methods: [email, google]          # no SMS vendor contracted, so the research's otp_routing is not built
+  legal: same suskiierrand.com terms, privacy, meet-guidelines and child-safety pages as Nigeria (OD-68)
+  meet: follows the global rollout; meet.photos.auto_approve true (ADR-0030, ADR-0048)
+  payment_methods: [card]                   # payment_options "card" [V]
+  payment_methods_note: >-
+    `account` (bank-account charge, South African F4B accounts only, refunds "not supported") and
+    `1voucher` both need Flutterwave to enable them on the account [V]; card only (OD-71).
+  payouts: >-
+    ZAR bank transfers are supported [V] but need `meta` with the recipient's email, address and
+    mobile number, and first and last name per the API reference, which the payments worker does not
+    send yet (OD-71). No mobile money payouts in ZAR.
+  withdrawal_limits_minor: { min: 10000, single_approver: 1000000, second_approver: 5000000 }
+  emergency_numbers:
+    - { label: general,        number: "112",        tag: "[V] Western Cape Government: cell phone emergency" }
+    - { label: police,         number: "10111",      tag: "[V] gov.za" }
+    - { label: ambulance,      number: "10177",      tag: "[V] Western Cape Government" }
+    - { label: gbv,            number: "0800428428", tag: "[V] gov.za; justice.gov.za GBV Command Centre" }
+    - { label: child_helpline, number: "116",        tag: "[V] gov.za; vukuzenzele.gov.za (replaced 0800 055 555 in 2021)" }
+  emergency_not_built:
+    - { label: fire, reason: "no national number; municipal (e.g. Cape Town 107 from a mobile)" }
 launch:
   cities:
     - code: JNB

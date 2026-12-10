@@ -7,6 +7,12 @@ Deno.test("an RWF amount the model made up is caught, a quoted one passes", () =
   assertEquals(filterReply("Maybe 7000 francs.", []).unknownAmounts, ["7000 francs"]);
 });
 
+Deno.test("a CFA franc amount the model made up is caught, a quoted one passes", () => {
+  assertEquals(filterReply("About CFA 5,000.", ["CFA 5,000"]).unknownAmounts, []);
+  assertEquals(filterReply("About XOF 9,000.", ["CFA 5,000"]).unknownAmounts, ["XOF 9,000"]);
+  assertEquals(filterReply("About FCFA 9,000.", []).unknownAmounts, ["FCFA 9,000"]);
+});
+
 Deno.test("dashes used as punctuation are rewritten, hyphens inside words stay", () => {
   assertEquals(
     filterReply("Got it — groceries from Spar. Where should they go?", []).reply,

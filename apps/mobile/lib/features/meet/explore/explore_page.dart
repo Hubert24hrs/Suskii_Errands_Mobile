@@ -311,6 +311,11 @@ class _FeedState extends ConsumerState<_Feed> {
   bool _loading = false;
   Object? _error;
 
+  /// Where the current pass through the feed starts in [_items]. At the end
+  /// the feed starts again from the top (owner, 2026-12-10), so the same
+  /// person may appear once per pass but never twice in one.
+  int _passStart = 0;
+
   @override
   void initState() {
     super.initState();
@@ -326,6 +331,7 @@ class _FeedState extends ConsumerState<_Feed> {
     if (reset) {
       _generation++;
       _items.clear();
+      _passStart = 0;
       _next = 0;
       _error = null;
       _refreshesAt = null;
@@ -340,14 +346,25 @@ class _FeedState extends ConsumerState<_Feed> {
           .explore(tab: widget.tab, offset: offset);
       if (!mounted || generation != _generation) return;
       setState(() {
-        if (offset == 0) {
+        if (offset == 0 && _passStart == 0) {
           _spotlight = page.spotlight;
           _areas = page.areas;
         }
         _refreshesAt = page.refreshesAt ?? _refreshesAt;
-        final have = {for (final c in _items) c.profileId};
+        final have = {for (final c in _items.skip(_passStart)) c.profileId};
         _items.addAll(page.items.where((c) => have.add(c.profileId)));
-        _next = page.items.isEmpty ? null : page.nextOffset;
+        if (page.nextOffset != null && page.items.isNotEmpty) {
+          _next = page.nextOffset;
+        } else if (page.refreshesAt == null &&
+            _items.length > _passStart &&
+            !(offset == 0 && page.items.isEmpty)) {
+          // The end, with the day's limit not reached: start again from the
+          // top. A plan's daily limit (refreshesAt) still ends the feed.
+          _passStart = _items.length;
+          _next = 0;
+        } else {
+          _next = null;
+        }
         _error = null;
       });
     } on Object catch (error) {

@@ -124,6 +124,13 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
     if (confirmed != true || minor == null || !mounted) return;
     final amount = Money(minor!, currency);
     final message = messageController.text.trim();
+    // A customer's counter is normally below the provider's price; above it is
+    // almost always a slip of the keyboard (a stray digit turned NGN 16,000
+    // into NGN 160,006,164 on staging, 2026-12-09). Ask before sending.
+    if (amount.minorUnits > offer.amount.minorUnits &&
+        !await _confirmAboveAsk(amount, offer.amount)) {
+      return;
+    }
     await _run('counter', offer.id, () async {
       await ref
           .read(offerRepositoryProvider)
@@ -134,6 +141,36 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
             message: message.isEmpty ? null : message,
           );
     });
+  }
+
+  Future<bool> _confirmAboveAsk(Money amount, Money ask) async {
+    if (!mounted) return false;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(l10n.offersCounterAboveAskTitle),
+        content: Text(
+          l10n.offersCounterAboveAskBody(
+            amount.format(locale: locale),
+            ask.format(locale: locale),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.actionCancel),
+          ),
+          TextButton(
+            key: const ValueKey<String>('offers.counter.sendAnyway'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.offersCounterSendAnyway),
+          ),
+        ],
+      ),
+    );
+    return send ?? false;
   }
 
   @override

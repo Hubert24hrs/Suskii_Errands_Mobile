@@ -212,7 +212,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261205120000_flutterwave_payments.sql"
+      "defined_in": "20261210130000_wave1_country_packs.sql"
     },
     {
       "name": "add_saved_place",
@@ -9703,7 +9703,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261210120000_meet_paid_boosts.sql"
     },
     {
       "name": "meet_check_in",
@@ -10553,7 +10553,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261210150000_meet_nearby_loop.sql"
     },
     {
       "name": "meet_pause",

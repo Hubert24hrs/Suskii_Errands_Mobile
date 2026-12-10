@@ -21,7 +21,9 @@ export type AdminRole =
   | 'verification_officer'
   | 'support_agent'
   | 'finance_officer'
-  | 'dispute_officer';
+  | 'dispute_officer'
+  // Suskii Meet's moderators (20261126120000); the console shows them the Meet selfie queue.
+  | 'meet_moderator';
 
 export interface AdminUser {
   id: string;
@@ -198,6 +200,73 @@ export interface DocumentViewGrant {
   /** Opaque URL — no stable deep link to the document bytes. */
   url: string;
   expiresAt: Date;
+}
+
+// ---------------------------------------------------------------------------
+// Meet photo verification (20261126120800_meet_v5_verification.sql)
+// ---------------------------------------------------------------------------
+
+/** The poses `meet_verification_pose` hands out (the CHECK on meet_verifications.pose_key). */
+export type MeetPoseKey =
+  | 'two_fingers_left'
+  | 'thumb_up'
+  | 'hand_on_chin'
+  | 'touch_ear'
+  | 'wave_right'
+  | 'point_up';
+
+/** The reasons `admin_meet_decide_verification` accepts for a rejection, and no others. */
+export const MEET_VERIFICATION_REJECT_REASONS = [
+  'pose_mismatch',
+  'not_same_person',
+  'not_clear',
+  'no_face',
+  'underage_appearance',
+  'other',
+] as const;
+
+export type MeetVerificationRejectReason = (typeof MEET_VERIFICATION_REJECT_REASONS)[number];
+
+/** One of the profile's photos, as the queue names it: a path in `meet-media`, never a URL. */
+export interface MeetVerificationPhoto {
+  photoId: string;
+  position: number;
+  status: 'pending_review' | 'approved';
+  mediaPath: string;
+  thumbPath?: string;
+}
+
+/** A selfie waiting for a person (`admin_meet_verification_queue`). */
+export interface MeetVerificationItem {
+  id: string;
+  profileId: string;
+  firstName: string;
+  country: string;
+  poseKey: MeetPoseKey | string;
+  submittedAt: Date;
+  /** The profile already carries the tick from an earlier attempt. */
+  alreadyVerified: boolean;
+  /** Attempts submitted or decided in the last 30 days, this one included. */
+  attempts30d: number;
+  photos: MeetVerificationPhoto[];
+}
+
+/** A signed image the console may show until `expiresAt`. Held in screen state only. */
+export interface MeetSignedImage {
+  url: string;
+  expiresAt: Date;
+}
+
+/** What the reviewer looks at: the selfie and the profile photos, each signed for 300 s. */
+export interface MeetVerificationImages {
+  verificationId: string;
+  selfie: MeetSignedImage;
+  photos: Array<MeetVerificationPhoto & { image: MeetSignedImage | null }>;
+}
+
+export interface MeetVerificationDecision {
+  verificationId: string;
+  status: 'approved' | 'rejected';
 }
 
 // ---------------------------------------------------------------------------

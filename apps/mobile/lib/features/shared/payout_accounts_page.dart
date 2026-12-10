@@ -450,6 +450,7 @@ class _AddPayoutAccountSheetState extends ConsumerState<AddPayoutAccountSheet> {
       final numberHint = switch ((widget.countryCode, mobile)) {
         ('NG', false) => l10n.payoutAccountNumberHintNg,
         ('RW', true) => l10n.payoutMobileNumberHintRw,
+        ('KE', true) => l10n.payoutMobileNumberHintKe,
         _ => null,
       };
 

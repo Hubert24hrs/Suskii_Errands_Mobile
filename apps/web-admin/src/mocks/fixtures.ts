@@ -22,6 +22,7 @@ import type {
   DocumentViewGrant,
   FeatureFlag,
   JobAdminView,
+  MeetVerificationItem,
   JobTimelineEvent,
   JobStatus,
   ManagedBusiness,
@@ -154,6 +155,8 @@ export class MockDatabase {
   verificationQueue: Record<string, VerificationQueueItem> = {};
   /** Document view grants by viewToken. */
   documentViewGrants: Record<string, DocumentViewGrant> = {};
+  /** Meet selfies; only `submitted` ones are in the queue. */
+  meetVerifications: Record<string, MeetVerificationItem & { status: 'submitted' | 'approved' | 'rejected'; reasonCode?: string }> = {};
 
   // Operations
   jobs: Record<string, JobAdminView> = {};
@@ -289,6 +292,27 @@ export function createMockDatabase(): MockDatabase {
     { id: 'vq-7', kind: 'facial', subjectType: 'provider', subjectId: 'mp-2', subjectName: 'Kamau Njoroge', country: 'KE', submittedAt: daysAgo(30), status: 'rejected', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(29), decisionReasonKey: 'verification.face_mismatch' },
   ];
   for (const q of queue) db.verificationQueue[q.id] = q;
+
+  // Meet selfies waiting for a person. Paths only: the mock repository draws the pictures.
+  const meet: MeetVerificationItem[] = [
+    {
+      id: 'mv-meet-1', profileId: 'mprof-1', firstName: 'Amaka', country: 'NG', poseKey: 'thumb_up',
+      submittedAt: hoursAgo(2), alreadyVerified: false, attempts30d: 1,
+      photos: [
+        { photoId: 'mph-1', position: 0, status: 'approved', mediaPath: 'mprof-1/p/mph-1.jpg' },
+        { photoId: 'mph-2', position: 1, status: 'approved', mediaPath: 'mprof-1/p/mph-2.jpg' },
+        { photoId: 'mph-3', position: 2, status: 'pending_review', mediaPath: 'mprof-1/p/mph-3.jpg' },
+      ],
+    },
+    {
+      id: 'mv-meet-2', profileId: 'mprof-2', firstName: 'Jean', country: 'RW', poseKey: 'two_fingers_left',
+      submittedAt: hoursAgo(9), alreadyVerified: true, attempts30d: 3,
+      photos: [
+        { photoId: 'mph-4', position: 0, status: 'approved', mediaPath: 'mprof-2/p/mph-4.jpg' },
+      ],
+    },
+  ];
+  for (const m of meet) db.meetVerifications[m.id] = { ...m, status: 'submitted' };
 
   // ----------------------------------------------------------------- jobs
   const lagos = { latitude: 6.4541, longitude: 3.3947 };

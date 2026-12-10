@@ -12,7 +12,7 @@ import { redact } from "../_shared/ai/redact.ts";
 const URL = /\b(?:https?:\/\/|www\.)[^\s)]+/gi;
 const ALLOWED_HOST = /^(?:https?:\/\/)?(?:www\.|app\.)?suskiierrand\.com(?:[/?#]|$)/i;
 export const AMOUNT =
-  /(?:₦|NGN|N(?=\d)|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|ZAR|\bR(?=\s?\d))\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:naira|shillings?|cedis?|rand|francs?)\b/gi;
+  /(?:₦|NGN|N(?=\d)|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|XOF|F?CFA|ZAR|\bR(?=\s?\d))\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:naira|shillings?|cedis?|rand|francs?)\b/gi;
 
 export interface Filtered {
   reply: string;
@@ -53,7 +53,7 @@ const NAMES = "Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|O
 const DAY_OR_MONTH = String.raw`(?:${NAMES})\p{Ll}*\.?`;
 const RANGE_DASH = new RegExp(
   String.raw`(\d[\p{L}%]*|\b${DAY_OR_MONTH})(?:\s*[–—]\s*|\s+-\s+)` +
-    String.raw`(?=(?:₦|NGN|N|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|ZAR|R)?\s?\d|${DAY_OR_MONTH}(?!\p{L}))`,
+    String.raw`(?=(?:₦|NGN|N|KSh|KES|GH₵|GHS|USh|UGX|RWF|FRw|XOF|F?CFA|ZAR|R)?\s?\d|${DAY_OR_MONTH}(?!\p{L}))`,
   "gu",
 );
 

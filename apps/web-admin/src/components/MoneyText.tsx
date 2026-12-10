@@ -1,17 +1,29 @@
-// Standalone exponent/symbol table — intentionally duplicated from the
-// (concurrently built) @/lib/money so this component compiles on its own.
-const CURRENCIES: Record<string, { exponent: number; symbol: string }> = {
-  NGN: { exponent: 2, symbol: '₦' },
-  KES: { exponent: 2, symbol: 'KSh' },
-  GHS: { exponent: 2, symbol: 'GH₵' },
-  ZAR: { exponent: 2, symbol: 'R' },
-  UGX: { exponent: 0, symbol: 'USh' },
-  RWF: { exponent: 0, symbol: 'RWF ' },
-  USD: { exponent: 2, symbol: '$' },
+import { exponentOf } from '@/lib/money';
+
+// Symbols for the console's compact display. The exponent comes from the one table in
+// @/lib/money: a local copy here missed XOF, so a CFA amount would have shown a hundredth of its
+// value (the RWF bug on the customer site, 2026-12-01). An unknown code still renders, at 2.
+const SYMBOLS: Record<string, string> = {
+  NGN: '₦',
+  KES: 'KSh',
+  GHS: 'GH₵',
+  ZAR: 'R',
+  UGX: 'USh',
+  RWF: 'RWF ',
+  XOF: 'CFA ',
+  USD: '$',
 };
 
+function textExponent(currency: string): number {
+  try {
+    return exponentOf(currency);
+  } catch {
+    return 2;
+  }
+}
+
 export function formatMoney(amountMinor: number, currency: string): string {
-  const meta = CURRENCIES[currency] ?? { exponent: 2, symbol: `${currency} ` };
+  const meta = { exponent: textExponent(currency), symbol: SYMBOLS[currency] ?? `${currency} ` };
   const major = amountMinor / 10 ** meta.exponent;
   const formatted = major.toLocaleString('en-NG', {
     minimumFractionDigits: meta.exponent,

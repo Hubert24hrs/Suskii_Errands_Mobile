@@ -131,7 +131,9 @@ class NewPayoutAccount {
 /// would refuse it. Mirrors `add_payout_account`: spaces, `+` and `-` are
 /// dropped; a Nigerian bank account is a ten-digit NUBAN; a Rwandan mobile
 /// money number is `2507xxxxxxxx`, and its local form `07xxxxxxxx` is
-/// accepted. The server stays authoritative; this only spares a round trip.
+/// accepted; a Kenyan M-Pesa number is `2547…` or `2541…`, and its local
+/// forms `07…` and `01…` are accepted. The server stays authoritative; this
+/// only spares a round trip.
 String? canonicalPayoutAccountNumber({
   required String countryCode,
   required PayoutRail rail,
@@ -143,11 +145,19 @@ String? canonicalPayoutAccountNumber({
   if (mobile && country == 'RW' && RegExp(r'^0?7\d{8}$').hasMatch(number)) {
     number = '250${number.substring(number.length - 9)}';
   }
+  if (mobile && country == 'KE' && RegExp(r'^0?[17]\d{8}$').hasMatch(number)) {
+    number = '254${number.substring(number.length - 9)}';
+  }
   if (!RegExp(r'^\d{6,20}$').hasMatch(number)) return null;
   if (!mobile && country == 'NG' && !RegExp(r'^\d{10}$').hasMatch(number)) {
     return null;
   }
   if (mobile && country == 'RW' && !RegExp(r'^2507\d{8}$').hasMatch(number)) {
+    return null;
+  }
+  if (mobile &&
+      country == 'KE' &&
+      !RegExp(r'^254[17]\d{8}$').hasMatch(number)) {
     return null;
   }
   if (mobile && !RegExp(r'^[1-9]\d{8,14}$').hasMatch(number)) return null;

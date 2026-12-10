@@ -84,6 +84,8 @@ const en = {
     ERR_CONFIG_CHANGE_NOT_FOUND: 'This change does not exist.',
     ERR_ORGANIZATION_NOT_FOUND: 'This business does not exist.',
     ERR_PROVIDER_NOT_FOUND: 'This provider does not exist.',
+    ERR_MEET_VERIFICATION_NOT_FOUND:
+      'This selfie is no longer waiting for review, or it is outside your countries.',
   },
   auth: {
     title: 'Sign in to Suskii Admin',
@@ -128,6 +130,7 @@ const en = {
     adminUsers: 'Admin users',
     services: 'Services',
     aiUsage: 'AI usage',
+    meetVerification: 'Meet selfies',
     groups: {
       operations: 'Operations',
       money: 'Money',
@@ -261,6 +264,7 @@ const en = {
     support_agent: 'Support agent',
     finance_officer: 'Finance officer',
     dispute_officer: 'Dispute officer',
+    meet_moderator: 'Meet moderator',
   },
   dashboard: {
     title: 'Dashboard',
@@ -279,6 +283,8 @@ const en = {
       GH: 'Ghana',
       ZA: 'South Africa',
       UG: 'Uganda',
+      RW: 'Rwanda',
+      CI: "Côte d'Ivoire",
     },
     trendLabel: 'vs previous period',
   },
@@ -408,6 +414,66 @@ const en = {
       viewDocumentCta: 'View document',
       shortLivedNotice: 'Document access expires in 60 seconds and is logged.',
       tokenExpired: 'Access expired. Request a new document link.',
+    },
+  },
+  meetVerification: {
+    title: 'Meet selfie checks',
+    subtitle:
+      'People who asked for the verified tick on Suskii Meet. Compare the selfie with their profile photos and check they did the pose we asked for. Oldest first.',
+    empty: 'No selfies are waiting. New ones appear here when people send them.',
+    refresh: 'Refresh',
+    columns: {
+      name: 'Name',
+      country: 'Country',
+      submitted: 'Sent',
+      pose: 'Pose asked for',
+      photos: 'Profile photos',
+      attempts: 'Tries in 30 days',
+    },
+    alreadyVerified: 'Already has the tick',
+    review: {
+      selfie: 'Selfie',
+      poseAsked: 'They were asked for this pose',
+      profilePhotos: 'Their profile photos',
+      photoWaiting: 'Photo not reviewed yet',
+      photoUnavailable: 'This photo could not be loaded.',
+      noPhotos: 'This profile has no photos to compare with.',
+      openCta: 'Show the selfie and photos',
+      openNote:
+        'Opening the selfie is recorded in the access log. The pictures disappear after 5 minutes.',
+      expired: 'The pictures have expired. Show them again to keep reviewing.',
+      compareFirst: 'Look at the selfie and photos before you decide.',
+      approveCta: 'Approve, same person',
+      rejectCta: 'Reject',
+      rejectTitle: 'Why are you rejecting this selfie?',
+      rejectNote: 'The person is told the selfie was not accepted. They are not told the reason.',
+      confirmReject: 'Reject selfie',
+      approved: 'Approved. The profile now shows the verified tick.',
+      rejected: 'Rejected. The person can try again with a new pose.',
+      attempts: 'Tries in the last 30 days',
+      alreadyVerifiedNote:
+        'This profile already has the tick from an earlier selfie. Rejecting it as a different person or as under 18 removes the tick.',
+    },
+    poses: {
+      two_fingers_left: 'Two fingers up, on your left',
+      thumb_up: 'Thumbs up',
+      hand_on_chin: 'Hand on your chin',
+      touch_ear: 'Touch your ear',
+      wave_right: 'Wave with your right hand',
+      point_up: 'Point up',
+    },
+    rejectReasons: {
+      pose_mismatch: 'Not the pose we asked for',
+      not_same_person: 'Not the person in the profile photos',
+      not_clear: 'Too dark or blurred to tell',
+      no_face: 'No face in the selfie',
+      underage_appearance: 'Looks under 18',
+      other: 'Something else',
+    },
+    rejectReasonNotes: {
+      not_same_person: 'If the profile already has the tick, it is removed.',
+      underage_appearance:
+        'The profile is hidden from other people at once and goes to an urgent child safety review. If it has the tick, the tick is removed.',
     },
   },
   jobs: {
@@ -543,6 +609,11 @@ const en = {
       all: 'All countries',
       NG: 'Nigeria',
       RW: 'Rwanda',
+      GH: 'Ghana',
+      KE: 'Kenya',
+      UG: 'Uganda',
+      ZA: 'South Africa',
+      CI: "Côte d'Ivoire",
     },
     summary: {
       title: 'Summary',

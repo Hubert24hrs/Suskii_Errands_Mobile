@@ -36,6 +36,25 @@ void main() {
       expect(canon('RW', PayoutRail.mobileMoney, '07881234'), isNull);
     });
 
+    test('a Kenyan M-Pesa number in local form becomes 2547… or 2541…', () {
+      expect(
+        canon('KE', PayoutRail.mobileMoney, '0712 345 678'),
+        '254712345678',
+      );
+      expect(canon('KE', PayoutRail.mobileMoney, '0110123456'), '254110123456');
+      expect(canon('KE', PayoutRail.mobileMoney, '712345678'), '254712345678');
+      expect(
+        canon('KE', PayoutRail.mobileMoney, '+254 712 345 678'),
+        '254712345678',
+      );
+    });
+
+    test('a Kenyan number that is not a mobile is refused', () {
+      expect(canon('KE', PayoutRail.mobileMoney, '0612345678'), isNull);
+      expect(canon('KE', PayoutRail.mobileMoney, '254612345678'), isNull);
+      expect(canon('KE', PayoutRail.mobileMoney, '07123456'), isNull);
+    });
+
     test('mobile money elsewhere needs an international number', () {
       expect(
         canon('NG', PayoutRail.mobileMoney, '2348031234567'),

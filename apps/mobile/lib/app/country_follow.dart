@@ -19,6 +19,7 @@ String countryDisplayName(AppLocalizations l10n, String code) =>
       'ZA' => l10n.countryZa,
       'UG' => l10n.countryUg,
       'RW' => l10n.countryRw,
+      'CI' => l10n.countryCi,
       _ => code.toUpperCase(),
     };
 

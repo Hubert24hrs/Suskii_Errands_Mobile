@@ -183,7 +183,11 @@ class RevenueCatSubscriptionStore implements SubscriptionStore {
           productChangeInfo: await _productChange(packageId),
         ),
       );
-      return StorePurchased(entitled: _entitled(result.customerInfo));
+      final tx = result.storeTransaction.transactionIdentifier;
+      return StorePurchased(
+        entitled: _entitled(result.customerInfo),
+        transactionId: tx.isEmpty ? null : tx,
+      );
     } on PlatformException catch (e) {
       return _outcome(PurchasesErrorHelper.getErrorCode(e));
     }

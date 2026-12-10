@@ -6,6 +6,20 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: paid Meet boosts (`20261210120000_meet_paid_boosts`, ADR-0047). `meet_boost_status()` also
+returns `paid_enabled` (boolean); `active_until` now runs to the end of a paid boost queued behind
+the running one. New table `meet_boost_purchases`, readable by its buyer only (product, minutes,
+environment, status, refund outcome, dates). `meet-subscription` takes a second action,
+`boost_sync` with `transaction_id`, answering `{ outcome, boost }`. `gateway_meet_boost_purchase_apply`
+is service_role only. Additive: older apps are unaffected.
+
+**PATCH**: wave-1 country packs (`20261210130000_wave1_country_packs`, ADR-0048). Data only, plus
+one restated function. GH, KE, UG, ZA and the new CI (currency XOF, exponent 0, calling code 225) carry
+`payment_mode` `in_app`, `sign_in_methods`, `payment_methods`, `emergency_numbers` and, for KE and UG,
+`mobile_money_networks`; `get_bootstrap` serves them once a country is opened. `add_payout_account` keeps
+its signature and grants and also accepts a Kenyan M-Pesa number in local form (07… or 01…), stored
+as 254…; a mobile money rail is refused in GH, UG, ZA and CI, which name no operator yet.
+
 **PATCH**: `concierge_begin_turn` (`20261209120000_ask_suskii_payment_mode`) also returns
 `payment_mode` (`in_app` or `direct`, from `private.country_payment_mode`). It is called by the
 `concierge` Edge Function only; no app reads it. Same signature and grants.

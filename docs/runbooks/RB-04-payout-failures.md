@@ -159,7 +159,9 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   set the same value as `FLW_RELAY_SECRET`, and the output `flw_relay_url` as `FLW_RELAY_URL`, on the
   Supabase project's functions; whitelist the output `flw_relay_egress_ip` on the Flutterwave
   dashboard; then set `payout_providers` to `["flutterwave"]`. A payout stuck with
-  `gateway_ip_not_allowed` retries by itself once the whitelist is right.
+  `gateway_ip_not_allowed` retries by itself only until `claim_outbox` gives up after 8 attempts;
+  after that, reset the event once the whitelist is right: `UPDATE private.outbox SET attempts = 0,
+  last_error = NULL WHERE event_type = 'payout.requested' AND dispatched_at IS NULL AND id = <id>`.
   **Staging, 2026-12-09**: the relay is live (`https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP
   `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's.
   The dashboard's whitelist page said "Not approved to use this feature" (2026-12-09), so the

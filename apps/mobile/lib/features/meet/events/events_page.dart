@@ -34,6 +34,11 @@ String _countryName(AppLocalizations l10n, String? code) =>
     switch (code?.toUpperCase()) {
       'NG' => l10n.meetCountryNigeria,
       'RW' => l10n.meetCountryRwanda,
+      'GH' => l10n.countryGh,
+      'KE' => l10n.countryKe,
+      'UG' => l10n.countryUg,
+      'ZA' => l10n.countryZa,
+      'CI' => l10n.countryCi,
       _ => code ?? '',
     };
 

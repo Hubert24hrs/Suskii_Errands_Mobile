@@ -23,6 +23,16 @@ void main() {
       expect(countryDialCodes['RW'], '250');
     });
 
+    test(
+      "Côte d'Ivoire is served: a phone in Abidjan is not put in Nigeria",
+      () {
+        expect(countryFromSignals(network: 'ci', sim: 'ci'), 'CI');
+        expect(countryFromSignals(timeZone: 'Africa/Abidjan'), 'CI');
+        expect(countryFromSignals(localeRegions: <String?>['CI']), 'CI');
+        expect(countryDialCodes['CI'], '225');
+      },
+    );
+
     test('then the region the person set, first served one', () {
       expect(
         countryFromSignals(

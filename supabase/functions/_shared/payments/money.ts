@@ -13,6 +13,7 @@ const EXPONENTS: Readonly<Record<string, number>> = {
   GHS: 2,
   ZAR: 2,
   UGX: 0,
+  XOF: 0,
   USD: 2,
 };
 

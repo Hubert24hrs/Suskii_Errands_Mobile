@@ -25,8 +25,12 @@ class SocialSignInCancelled implements Exception {
 /// to Supabase: the token goes to [AuthRepository.signInWithIdToken], which
 /// is where the session is made and the country applied.
 abstract interface class SocialSignIn {
-  /// Apple is offered on iOS and macOS only; Google everywhere.
+  /// Apple is offered on iOS and macOS only.
   bool get appleAvailable;
+
+  /// Google needs the build's web client ID; a build without one (a local
+  /// test build) hides the button rather than offering one that can only fail.
+  bool get googleAvailable;
   Future<SocialCredential> obtain(SocialProvider provider);
 }
 
@@ -34,6 +38,9 @@ abstract interface class SocialSignIn {
 /// provider account and the flow can be driven in tests.
 class MockSocialSignIn implements SocialSignIn {
   const MockSocialSignIn();
+
+  @override
+  bool get googleAvailable => true;
 
   @override
   bool get appleAvailable =>
@@ -50,6 +57,9 @@ class NativeSocialSignIn implements SocialSignIn {
 
   final AppConfig _config;
   bool _googleReady = false;
+
+  @override
+  bool get googleAvailable => _config.googleWebClientId.isNotEmpty;
 
   @override
   bool get appleAvailable =>

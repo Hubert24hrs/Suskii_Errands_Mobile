@@ -157,8 +157,13 @@ CREATE TEMP TABLE counts (name text PRIMARY KEY, n integer);
 SELECT is(
   (SELECT array_agg(coalesce(country_code, '--') || '=' || value::text ORDER BY country_code NULLS FIRST)
    FROM public.remote_config WHERE key = 'meet.photos.auto_approve'),
-  ARRAY['--=false', 'NG=true', 'RW=true'],
-  'automatic approval is on in Nigeria and Rwanda and off by default elsewhere');
+  ARRAY['--=false', 'CI=true', 'GH=true', 'KE=true', 'NG=true', 'RW=true', 'UG=true', 'ZA=true'],
+  'automatic approval is on in Nigeria, Rwanda and the wave-1 countries and off by default elsewhere');
+-- From here Kenya plays a beta country that is not ready for Meet: its own approval row and its
+-- Meet pages (20261210130000) are taken away for the rest of this file.
+DELETE FROM public.remote_config WHERE key = 'meet.photos.auto_approve' AND country_code = 'KE';
+DELETE FROM public.legal_documents
+WHERE country_code = 'KE' AND type IN ('child_safety', 'meet_guidelines');
 SELECT ok(private.meet_photos_auto_approve('NG') AND private.meet_photos_auto_approve('RW')
           AND NOT private.meet_photos_auto_approve('KE'),
   'and a country with no row of its own gets a person''s review');

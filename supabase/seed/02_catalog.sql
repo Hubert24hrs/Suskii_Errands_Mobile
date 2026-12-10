@@ -31,3 +31,20 @@ FROM (VALUES
 ) AS g(key, soft_min, soft_max, hard_max)
 JOIN public.service_categories sc ON sc.key = g.key
 ON CONFLICT DO NOTHING;
+
+-- Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire: Nigeria's placeholders scaled by rough
+-- late-2026 exchange rates [A].
+-- NGN 1,000 is about GHS 10, KES 100, UGX 2,500, ZAR 10 and XOF 400, so in minor units (100,000
+-- kobo against 1,000 pesewas, 10,000 cents, 2,500 shillings, 1,000 cents and 400 francs) a kobo
+-- multiplies by 0.01, 0.1, 0.025, 0.01 and 0.004.
+-- Calibrate with pilot data (OD-23).
+INSERT INTO public.pricing_guardrails (country_code, category_id, soft_min_minor, soft_max_minor, hard_max_minor)
+SELECT f.code, g.category_id,
+       round(g.soft_min_minor * f.factor)::bigint,
+       round(g.soft_max_minor * f.factor)::bigint,
+       round(g.hard_max_minor * f.factor)::bigint
+FROM public.pricing_guardrails g
+CROSS JOIN (VALUES ('GH', 0.01), ('KE', 0.1), ('UG', 0.025), ('ZA', 0.01), ('CI', 0.004))
+  AS f (code, factor)
+WHERE g.country_code = 'NG'
+ON CONFLICT DO NOTHING;

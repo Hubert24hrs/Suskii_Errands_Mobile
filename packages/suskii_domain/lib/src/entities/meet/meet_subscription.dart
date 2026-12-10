@@ -144,8 +144,12 @@ sealed class StorePurchaseOutcome {
 /// [entitled] is the SDK's own reading of the `vip` entitlement: a hint for
 /// the UI, never a perk.
 final class StorePurchased extends StorePurchaseOutcome {
-  const StorePurchased({required this.entitled});
+  const StorePurchased({required this.entitled, this.transactionId});
   final bool entitled;
+
+  /// The store's transaction id for this purchase, when the store gave one.
+  /// Only a lookup key for the server (`boost_sync`), never proof.
+  final String? transactionId;
 }
 
 /// The person closed the store's sheet. Silent in the UI.
