@@ -17,6 +17,7 @@ import {
   disputeRepository as mockDisputeRepository,
   jobsRepository as mockJobsRepository,
   meetVerificationRepository as mockMeetVerificationRepository,
+  onboardingRepository as mockOnboardingRepository,
   metricsRepository as mockMetricsRepository,
   paymentsRepository as mockPaymentsRepository,
   promoRepository as mockPromoRepository,
@@ -46,6 +47,7 @@ import { SupabaseGateway } from './supabase/gateway';
 import { SupabasePromoRepository, SupabaseReferralRepository } from './supabase/growthRepository';
 import { SupabaseJobsRepository } from './supabase/jobsRepository';
 import { SupabaseMeetVerificationRepository } from './supabase/meetVerificationRepository';
+import { SupabaseOnboardingRepository } from './supabase/onboardingRepository';
 import { SupabasePaymentsRepository } from './supabase/paymentsRepository';
 import { SupabaseMetricsRepository, SupabaseSessionRepository } from './supabase/sessionRepository';
 import {
@@ -131,3 +133,8 @@ export const financeRepository = gw
 export const meetVerificationRepository = gw
   ? new SupabaseMeetVerificationRepository(gw)
   : mockMeetVerificationRepository;
+// Onboarding people and businesses: super admins anywhere, country admins in their countries
+// (2026-12-10).
+export const onboardingRepository = gw
+  ? new SupabaseOnboardingRepository(gw)
+  : mockOnboardingRepository;

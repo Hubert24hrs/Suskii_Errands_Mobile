@@ -180,8 +180,15 @@ test('a business registers and its number is kept sealed, shown masked', async (
   const page = await as(browser, 'provider');
   const number = `RC${seed().run.toUpperCase().slice(-6)}`;
   await page.goto('/en/provider/business');
-  await page.getByTestId('business-name').fill(`Swift Plumbing ${seed().run}`);
-  await page.getByTestId('business-number').fill(number);
+  // The full company form (ADR-0050): everything but the tax ID and industry is required.
+  await page.getByTestId('business-register-legalName').fill(`Swift Plumbing ${seed().run}`);
+  await page.getByTestId('business-register-registrationNumber').fill(number);
+  await page.getByTestId('business-register-businessType').selectOption('limited_company');
+  await page.getByTestId('business-register-addressLine').fill('12 Allen Avenue');
+  await page.getByTestId('business-register-city').fill('Ikeja');
+  await page.getByTestId('business-register-stateRegion').fill('Lagos');
+  await page.getByTestId('business-register-contactEmail').fill(`swift-${seed().run}@suskii.test`);
+  await page.getByTestId('business-register-contactPhone').fill('+2348031234567');
   await page.getByTestId('business-register-submit').click();
   await expect(page.getByTestId('business-summary')).toContainText(`Swift Plumbing ${seed().run}`);
 

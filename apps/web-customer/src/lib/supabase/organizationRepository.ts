@@ -8,6 +8,13 @@
 // `assign_vehicle`, the plate shown masked.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
+import {
+  BUSINESS_TYPES,
+  type BusinessAccount,
+  type BusinessType,
+  type RegisterBusinessInput,
+  type RequestBusinessDetailsInput,
+} from '@/mocks/types';
 import type {
   BusinessRole,
   JobRequest,
@@ -77,6 +84,38 @@ export function vehicleFromRow(row: Row): Vehicle {
   };
 }
 
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/** A row of my_business_accounts(). Registration and tax numbers arrive masked only. */
+export function businessAccountFromRow(row: Row): BusinessAccount {
+  const type = row['business_type'];
+  return {
+    organizationId: SupabaseGateway.asId(row['organization_id']),
+    legalName: (row['legal_name'] as string | null) ?? '',
+    role: row['role'] === 'owner' ? 'owner' : 'dispatcher',
+    verificationStatus: verificationFromWire(row['verification_status']),
+    businessType: BUSINESS_TYPES.includes(type as BusinessType) ? (type as BusinessType) : undefined,
+    isCustomer: row['is_customer'] === true,
+    isProvider: row['is_provider'] === true,
+    suspended: row['suspended'] === true,
+    registrationMasked: text(row['registration_masked']),
+    taxIdMasked: text(row['tax_id_masked']),
+    industry: text(row['industry']),
+    addressLine: text(row['address_line']),
+    city: text(row['city']),
+    stateRegion: text(row['state_region']),
+    contactEmail: text(row['contact_email']),
+    contactPhone: text(row['contact_phone']),
+  };
+}
+
+function optional(value: string | undefined): string | undefined {
+  const v = value?.trim();
+  return v ? v : undefined;
+}
+
 export class SupabaseOrganizationRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
 
@@ -118,6 +157,35 @@ export class SupabaseOrganizationRepository {
       p_registration_number: options.registrationNumber,
     });
     return this.requireMyOrganization();
+  }
+
+  /** Businesses the caller may order for or act for (owner or dispatcher). */
+  async getMyBusinessAccounts(): Promise<BusinessAccount[]> {
+    const rows = (await this.gateway.rpc('my_business_accounts')) as Row[];
+    return rows.map(businessAccountFromRow);
+  }
+
+  /**
+   * register_business: the caller becomes owner. Registering the same number
+   * again adds the other purpose. Returns the organization id.
+   */
+  async registerBusiness(input: RegisterBusinessInput, idempotencyKey: string): Promise<string> {
+    return SupabaseGateway.asId(
+      await this.gateway.rpc('register_business', {
+        p_idempotency_key: idempotencyKey,
+        p_purpose: input.purpose,
+        p_legal_name: input.legalName.trim(),
+        p_registration_number: input.registrationNumber.trim(),
+        p_business_type: input.businessType,
+        p_tax_id: optional(input.taxId),
+        p_industry: optional(input.industry),
+        p_address_line: optional(input.addressLine),
+        p_city: optional(input.city),
+        p_state_region: optional(input.stateRegion),
+        p_contact_email: optional(input.contactEmail),
+        p_contact_phone: optional(input.contactPhone)?.replace(/[\s-]/g, ''),
+      }),
+    );
   }
 
   async getMyInvitations(): Promise<OrgInvitation[]> {

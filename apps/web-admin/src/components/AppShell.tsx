@@ -12,6 +12,7 @@ export function AppShell({
   navItems,
   adminName,
   adminRoleLabel,
+  superAdmin = false,
   signOutLabel,
   onSignOut,
   children,
@@ -19,7 +20,10 @@ export function AppShell({
   appName: string;
   navItems: NavItem[];
   adminName: string;
+  /** The role and its countries, e.g. "Country admin · Nigeria, Rwanda". */
   adminRoleLabel: string;
+  /** Draws the badge in the brand colour: the owner's account, unscoped. */
+  superAdmin?: boolean;
   signOutLabel: string;
   onSignOut: () => void;
   children: ReactNode;
@@ -35,6 +39,12 @@ export function AppShell({
       groups.push({ group: item.group, items: [item] });
     }
   }
+
+  const badgeClasses = `inline-flex items-center rounded-pill px-sm py-xs text-label-small ${
+    superAdmin
+      ? 'bg-brand-primary text-brand-on-primary'
+      : 'border border-outline text-ink-primary dark:border-outline-dark dark:text-ink-dark-primary'
+  }`;
 
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname.startsWith(href);
@@ -77,16 +87,20 @@ export function AppShell({
             </div>
           ))}
         </nav>
+        <div className="border-t border-outline px-lg py-md dark:border-outline-dark">
+          <p className="truncate text-body-small text-ink-primary dark:text-ink-dark-primary">
+            {adminName}
+          </p>
+          <span className={`mt-xs ${badgeClasses}`}>{adminRoleLabel}</span>
+        </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 items-center justify-between border-b border-outline bg-surface-raised px-lg dark:border-outline-dark dark:bg-surface-dark-raised">
-          <div className="flex items-baseline gap-sm">
+          <div className="flex items-center gap-sm">
             <span className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
               {adminName}
             </span>
-            <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-              {adminRoleLabel}
-            </span>
+            <span className={badgeClasses}>{adminRoleLabel}</span>
           </div>
           <button
             type="button"

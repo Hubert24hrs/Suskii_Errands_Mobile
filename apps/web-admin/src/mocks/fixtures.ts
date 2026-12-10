@@ -10,6 +10,9 @@ import { Emitter, roundHalfEven } from './behavior';
 import type {
   AdminUser,
   AdminSession,
+  BusinessProfile,
+  OnboardingCountry,
+  OnboardingRecord,
   AiAdminMessage,
   AnalyticsSeries,
   AnalyticsMetric,
@@ -151,6 +154,11 @@ export class MockDatabase {
   workers: Record<string, ManagedWorker> = {};
   vehicles: Record<string, ManagedVehicle> = {};
 
+  // Onboarding (admin-onboard): beta/live countries, who was onboarded, business details.
+  onboardingCountries: OnboardingCountry[] = [];
+  onboardings: Record<string, OnboardingRecord> = {};
+  businessProfiles: Record<string, BusinessProfile> = {};
+
   // Verification
   verificationQueue: Record<string, VerificationQueueItem> = {};
   /** Document view grants by viewToken. */
@@ -226,6 +234,8 @@ export function createMockDatabase(): MockDatabase {
     { id: 'admin-kojo', name: 'Kojo Mensah', email: 'kojo@suskii.africa', role: 'support_agent', mfaEnrolled: true, active: true, createdAt: daysAgo(280) },
     { id: 'admin-zainab', name: 'Zainab Bello', email: 'zainab@suskii.africa', role: 'finance_officer', mfaEnrolled: true, active: true, createdAt: daysAgo(260) },
     { id: 'admin-sola', name: 'Sola Ogunleye', email: 'sola@suskii.africa', role: 'dispute_officer', mfaEnrolled: false, active: true, createdAt: daysAgo(120) },
+    // A country admin (20261210170000): Nigeria and Rwanda only.
+    { id: 'admin-ngozi', name: 'Ngozi Okeke', email: 'ngozi@suskii.africa', role: 'country_admin', roles: ['country_admin'], countryScope: ['NG', 'RW'], mfaEnrolled: true, active: true, createdAt: daysAgo(30) },
   ];
   for (const s of staff) db.adminUsers[s.id] = s;
 
@@ -265,6 +275,43 @@ export function createMockDatabase(): MockDatabase {
     { id: 'mb-3', name: 'Accra Express', registrationNumber: 'GH-44510', country: 'GH', status: 'suspended', verificationStatus: 'verified', providerIds: [], joinedAt: daysAgo(190), suspension: { reason: 'document_expired', byAdminId: 'admin-femi', at: daysAgo(12) } },
   ];
   for (const b of businesses) db.businesses[b.id] = b;
+
+  // ----------------------------------------------------------- onboarding
+  db.onboardingCountries = [
+    { code: 'NG', name: 'Nigeria', status: 'live' },
+    { code: 'RW', name: 'Rwanda', status: 'live' },
+    { code: 'KE', name: 'Kenya', status: 'live' },
+    { code: 'GH', name: 'Ghana', status: 'beta' },
+  ];
+  db.businessProfiles = {
+    'mb-1': {
+      organizationId: 'mb-1', legalName: 'SwiftErrands Ltd', country: 'NG', businessType: 'limited_company',
+      registrationMasked: 'RC-•••456', taxIdMasked: '•••••-0001', industry: 'Logistics',
+      addressLine: '12 Admiralty Way, Lekki Phase 1', city: 'Lagos', stateRegion: 'Lagos',
+      contactEmail: 'ops@swifterrands.ng', contactPhone: '+2348031234567', isCustomer: false, isProvider: true,
+      verificationStatus: 'verified', createdAt: daysAgo(350), onboardedByAdmin: false, ownerName: 'Tunde Bakare', memberCount: 4,
+    },
+    'mb-2': {
+      organizationId: 'mb-2', legalName: 'Nairobi Dashers', country: 'KE', businessType: 'partnership',
+      registrationMasked: 'KE-••••-8891', industry: 'Courier', addressLine: 'Moi Avenue 44', city: 'Nairobi',
+      stateRegion: 'Nairobi County', contactEmail: 'hello@dashers.co.ke', contactPhone: '+254712345678',
+      isCustomer: true, isProvider: true, verificationStatus: 'pending', createdAt: daysAgo(60),
+      onboardedByAdmin: true, ownerName: 'Wanjiru Kamau', memberCount: 2,
+    },
+  };
+  const onboardings: OnboardingRecord[] = [
+    {
+      id: 'ob-1', userId: 'mu-ob-1', displayName: 'Wanjiru Kamau', email: 'wanjiru@dashers.co.ke',
+      accountKind: 'business', purpose: 'provider', organizationId: 'mb-2', legalName: 'Nairobi Dashers',
+      country: 'KE', onboardedByName: 'Amina Yusuf', createdAt: daysAgo(60),
+    },
+    {
+      id: 'ob-2', userId: 'mu-ob-2', displayName: 'Emeka Nwosu', phone: '+2348039876543',
+      accountKind: 'individual', purpose: 'customer', country: 'NG', onboardedByName: 'Ngozi Okeke',
+      createdAt: daysAgo(3),
+    },
+  ];
+  for (const o of onboardings) db.onboardings[o.id] = o;
 
   const workers: ManagedWorker[] = [
     { id: 'mw-1', name: 'Dayo Adeyemi', businessId: 'mb-1', role: 'dispatcher', status: 'active', verificationStatus: 'verified' },

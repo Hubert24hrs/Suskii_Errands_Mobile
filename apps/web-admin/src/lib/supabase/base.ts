@@ -16,6 +16,7 @@ export const REAUTH_WINDOW_MS = 5 * 60_000;
 
 const ROLE_ORDER: readonly AdminRole[] = [
   'super_admin',
+  'country_admin',
   'finance_officer',
   'dispute_officer',
   'verification_officer',

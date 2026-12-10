@@ -195,6 +195,21 @@ class SupabaseRequestRepository implements RequestRepository {
   });
 
   @override
+  Future<void> setRequestBusinessDetails(
+    String jobId,
+    RequestBusinessDetails details, {
+    required String idempotencyKey,
+  }) async {
+    await _gateway.rpc('set_request_business_details', <String, Object?>{
+      // The required arguments are named here so the contract check can see them.
+      'p_idempotency_key': idempotencyKey,
+      'p_request_id': jobId,
+      'p_organization_id': details.organizationId,
+      ...requestBusinessDetailsParams(jobId, details, idempotencyKey),
+    });
+  }
+
+  @override
   Future<JobRequest> cancelRequest(
     String jobId,
     String reasonKey, {
@@ -219,4 +234,33 @@ class SupabaseRequestRepository implements RequestRepository {
     if (updated == null) throw const AppError(ErrorCodes.unknown);
     return updated;
   }
+}
+
+String? _blankToNull(String? value) {
+  final trimmed = value?.trim();
+  return trimmed == null || trimmed.isEmpty ? null : trimmed;
+}
+
+/// The `set_request_business_details` arguments. A personal request sends
+/// only the organization (null), so nothing business-shaped survives on it.
+Map<String, Object?> requestBusinessDetailsParams(
+  String jobId,
+  RequestBusinessDetails details,
+  String idempotencyKey,
+) {
+  final orgId = details.organizationId;
+  return <String, Object?>{
+    'p_idempotency_key': idempotencyKey,
+    'p_request_id': jobId,
+    'p_organization_id': orgId,
+    'p_po_reference': orgId == null ? null : _blankToNull(details.poReference),
+    'p_cost_center': orgId == null ? null : _blankToNull(details.costCenter),
+    'p_onsite_contact_name': orgId == null
+        ? null
+        : _blankToNull(details.onsiteContactName),
+    'p_onsite_contact_phone': orgId == null
+        ? null
+        : _blankToNull(details.onsiteContactPhone),
+    'p_invoice_required': orgId != null && details.invoiceRequired,
+  };
 }

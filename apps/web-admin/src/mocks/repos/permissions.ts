@@ -1,0 +1,140 @@
+// The role × action matrix, on its own and import-free at runtime (type imports only), so
+// `node --test` can load it alongside the navigation model in src/lib/access.ts.
+
+import type { AdminRole } from '../types';
+
+/**
+ * Every permission-checked action in the console. Hidden buttons are not
+ * security: each repo method calls requirePermission() on the server side
+ * (this mock) before doing anything.
+ */
+export type AdminAction =
+  // Reads
+  | 'metrics.read'
+  | 'directory.read'
+  | 'verification.read'
+  | 'jobs.read'
+  | 'payments.read'
+  | 'referrals.read'
+  | 'promos.read'
+  | 'disputes.read'
+  | 'support.read'
+  | 'sos.read'
+  | 'risk.read'
+  | 'config.read'
+  | 'analytics.read'
+  | 'audit.read'
+  | 'adminUsers.read'
+  | 'aiAdmin.use'
+  | 'services.read'
+  | 'aiUsage.read'
+  | 'aiUsage.people'
+  | 'meetVerification.read'
+  | 'onboarding.read'
+  // Mutations
+  | 'directory.suspend'
+  | 'verification.claim'
+  | 'verification.review'
+  | 'verification.view_document'
+  | 'payments.approve'
+  | 'referrals.manage'
+  | 'promos.manage'
+  | 'disputes.resolve'
+  | 'support.manage'
+  | 'sos.manage'
+  | 'risk.review'
+  | 'config.propose'
+  | 'config.approve'
+  | 'adminUsers.manage'
+  | 'services.manage'
+  | 'aiUsage.manage'
+  | 'aiUsage.controls'
+  | 'meetVerification.view'
+  | 'meetVerification.review'
+  | 'onboarding.create';
+
+const ALL: AdminRole[] = [
+  'super_admin',
+  'country_admin',
+  'verification_officer',
+  'support_agent',
+  'finance_officer',
+  'dispute_officer',
+];
+
+/**
+ * A country admin holds verification-officer and support-agent powers inside its countries
+ * (private.has_admin_role, 20261210170100), plus onboarding. It is listed explicitly on the
+ * operational actions it is meant to use; the platform pages (services, AI usage, Meet
+ * selfies) stay with the roles that run them even where the server would also answer.
+ */
+const COUNTRY_ADMIN: AdminRole = 'country_admin';
+
+const MEET_VERIFIERS: AdminRole[] = ['super_admin', 'verification_officer', 'meet_moderator'];
+
+/**
+ * The role × action matrix. super_admin is explicitly listed everywhere.
+ *
+ * It mirrors the role checks in the backend's functions (contracts/v1/rpc-catalog,
+ * `requires.admin_roles`), so a button is shown to exactly the people the server will
+ * answer. Where the RLS matrix lets a role read rows of a table, the read stays open and
+ * the policy decides which rows.
+ */
+export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
+  'metrics.read': ALL,
+  'directory.read': ['super_admin', COUNTRY_ADMIN, 'support_agent', 'verification_officer'],
+  'verification.read': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
+  'jobs.read': ALL,
+  'payments.read': ['super_admin', 'finance_officer'],
+  'referrals.read': ['super_admin', 'finance_officer', 'support_agent', COUNTRY_ADMIN],
+  'promos.read': ['super_admin', 'finance_officer', 'support_agent', COUNTRY_ADMIN],
+  'disputes.read': ['super_admin', 'dispute_officer'],
+  'support.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  'sos.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  'risk.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  'config.read': ['super_admin', 'finance_officer'],
+  'analytics.read': ['super_admin', 'finance_officer'],
+  'audit.read': ['super_admin'],
+  'adminUsers.read': ['super_admin'],
+  'aiAdmin.use': ALL,
+  // admin_service_catalogue
+  'services.read': ['super_admin', 'support_agent', 'verification_officer'],
+  // admin_ai_usage_summary: what it costs
+  'aiUsage.read': ['super_admin', 'finance_officer'],
+  // admin_ai_users: who uses it
+  'aiUsage.people': ['super_admin', 'finance_officer', 'support_agent'],
+
+  // suspend_provider / suspend_organization
+  'directory.suspend': ['super_admin'],
+  'verification.claim': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
+  'verification.review': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
+  'verification.view_document': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
+  'payments.approve': ['super_admin', 'finance_officer'],
+  // A referral campaign is a config change finance may propose.
+  'referrals.manage': ['super_admin', 'finance_officer'],
+  // A promo is a config change only a super admin proposes (RLS matrix §6, four eyes).
+  'promos.manage': ['super_admin'],
+  'disputes.resolve': ['super_admin', 'dispute_officer'],
+  'support.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  'sos.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  'risk.review': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  'config.propose': ['super_admin'],
+  'config.approve': ['super_admin'],
+  'adminUsers.manage': ['super_admin'],
+  // admin_save_service, admin_set_service_active
+  'services.manage': ['super_admin'],
+  // admin_set_ai_quota, admin_grant_ai_credits, admin_set_ai_suspension
+  'aiUsage.manage': ['super_admin', 'support_agent'],
+  // admin_set_ai_budget, admin_set_ai_tier, admin_set_ai_enabled
+  'aiUsage.controls': ['super_admin'],
+
+  // Meet photo verification: admin_meet_verification_queue, admin_meet_verification_access
+  // (through kyc-document-url) and admin_meet_decide_verification all check exactly these three.
+  'meetVerification.read': MEET_VERIFIERS,
+  'meetVerification.view': MEET_VERIFIERS,
+  'meetVerification.review': MEET_VERIFIERS,
+
+  // admin_onboardings_list and the admin-onboard Edge Function (20261210170100).
+  'onboarding.read': ['super_admin', COUNTRY_ADMIN],
+  'onboarding.create': ['super_admin', COUNTRY_ADMIN],
+};

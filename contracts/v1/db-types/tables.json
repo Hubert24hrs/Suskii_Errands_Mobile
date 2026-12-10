@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. Tables a client may read directly through PostgREST, with the column and column-level privileges they hold. RLS decides WHICH ROWS -- see docs/plan/rls-policy-matrix.md; these grants decide WHICH COLUMNS. A column absent from an UPDATE grant is server-owned and cannot be written from a client at all.",
-  "count": 75,
+  "count": 77,
   "tables": [
     {
       "name": "public.account_deletion_requests",
@@ -92,6 +92,88 @@
       "defined_in": "20260927120000_account_lifecycle.sql"
     },
     {
+      "name": "public.admin_onboardings",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "user_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "account_kind",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "purpose",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "country_code",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "onboarded_by",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": false,
+          "server_default": true
+        }
+      ],
+      "privileges": {
+        "SELECT": {
+          "authenticated": [
+            "*"
+          ]
+        }
+      },
+      "defined_in": "20261210170100_business_accounts.sql"
+    },
+    {
       "name": "public.admin_users",
       "columns": [
         {
@@ -115,7 +197,8 @@
                 "support_agent",
                 "finance_officer",
                 "dispute_officer",
-                "meet_moderator"
+                "meet_moderator",
+                "country_admin"
               ],
               "enum_name": "admin_role"
             }
@@ -4027,6 +4110,114 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "business_type",
+          "type": {
+            "type": "string",
+            "enum": [
+              "limited_company",
+              "public_company",
+              "sole_proprietorship",
+              "partnership",
+              "ngo",
+              "government",
+              "other"
+            ],
+            "enum_name": "business_type"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "tax_id_ciphertext",
+          "type": {
+            "type": "string",
+            "format": "byte"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "tax_id_masked",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "industry",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "address_line",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "city",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "state_region",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "contact_email",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "contact_phone",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "is_customer",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "is_provider",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "onboarded_by",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {
@@ -6574,6 +6765,104 @@
       "defined_in": "20260918120700_relationships.sql"
     },
     {
+      "name": "public.request_business_details",
+      "columns": [
+        {
+          "name": "request_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "po_reference",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "cost_center",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "onsite_contact_name",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "onsite_contact_phone",
+          "type": {
+            "type": "string"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "invoice_required",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "set_by",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": false,
+          "server_default": false
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": false,
+          "server_default": true
+        }
+      ],
+      "privileges": {
+        "SELECT": {
+          "authenticated": [
+            "*"
+          ]
+        }
+      },
+      "defined_in": "20261210170100_business_accounts.sql"
+    },
+    {
       "name": "public.request_media",
       "columns": [
         {
@@ -6937,6 +7226,15 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {

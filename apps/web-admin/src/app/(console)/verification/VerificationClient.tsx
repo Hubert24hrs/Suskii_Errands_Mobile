@@ -172,7 +172,17 @@ export function VerificationClient() {
                 {dict.verification.claimCta}
               </button>
             ) : null}
-            {item.status === 'in_review' ? (
+            {item.status === 'in_review' && item.subjectType === 'business' ? (
+              // A business is decided from the drawer, with its company details on screen.
+              <button
+                type="button"
+                onClick={() => setSelectedId(item.id)}
+                className="rounded-md border border-outline px-md py-xs text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+              >
+                {dict.verification.reviewBusinessCta}
+              </button>
+            ) : null}
+            {item.status === 'in_review' && item.subjectType !== 'business' ? (
               <>
                 <button
                   type="button"
@@ -261,6 +271,46 @@ export function VerificationClient() {
         />
       )}
 
+      {/* Before the reject modal, so the modal opened from it sits on top. */}
+      <VerificationDrawer
+        itemId={selectedId}
+        onClose={() => setSelectedId(null)}
+        actions={(() => {
+          const item = queueQuery.data?.find((i) => i.id === selectedId);
+          if (!item || !mayReview || item.subjectType !== 'business' || item.status !== 'in_review') {
+            return null;
+          }
+          return (
+            <div className="flex flex-wrap gap-sm">
+              <button
+                type="button"
+                disabled={approve.isPending}
+                onClick={() => approve.mutate(item.id, { onSuccess: () => setSelectedId(null) })}
+                className="rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+              >
+                {dict.verification.approveCta}
+              </button>
+              <button
+                type="button"
+                disabled={reject.isPending}
+                onClick={() => {
+                  setActionError(null);
+                  setRejectTarget(item.id);
+                }}
+                className="rounded-md border border-error px-lg py-sm text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
+              >
+                {dict.verification.rejectCta}
+              </button>
+              {actionError ? (
+                <p role="alert" className="w-full text-body-small text-error dark:text-error-dark">
+                  {actionError}
+                </p>
+              ) : null}
+            </div>
+          );
+        })()}
+      />
+
       <Modal
         open={rejectTarget !== null}
         onClose={() => setRejectTarget(null)}
@@ -312,7 +362,6 @@ export function VerificationClient() {
         </div>
       </Modal>
 
-      <VerificationDrawer itemId={selectedId} onClose={() => setSelectedId(null)} />
     </div>
   );
 }

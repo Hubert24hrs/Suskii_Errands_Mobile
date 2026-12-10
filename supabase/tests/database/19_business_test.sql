@@ -174,6 +174,9 @@ SELECT is((SELECT count(*)::int FROM private.match_providers(
   'in a car, the same person matches the same job');
 
 -- ---------------------------------------------------------------------------
+-- BU-01 (20261210170100): a business bids only once verified.
+UPDATE public.organizations SET verification_status = 'verified'
+WHERE id = (SELECT organization_id FROM public.provider_profiles WHERE user_id = 'aaaaaaaa-2222-4222-8222-bbbbbbbbbbbb');
 -- BU-05 and BU-06: the business bids, the dispatcher assigns.
 -- ---------------------------------------------------------------------------
 SELECT set_config('request.jwt.claims',

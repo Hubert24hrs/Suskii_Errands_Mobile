@@ -6,6 +6,13 @@ import { AppError, ErrorCodes } from '../errors';
 import type { AdminRole, AdminUser } from '../types';
 import { MockRepo } from './base';
 
+/** The database refuses a country admin without countries (admin_users_country_admin_scoped). */
+function requireScopeFor(role: AdminRole, countryScope: string[] | undefined): void {
+  if (role === 'country_admin' && (countryScope ?? []).length === 0) {
+    throw new AppError(ErrorCodes.invalidArgument);
+  }
+}
+
 export class MockAdminUsersRepository extends MockRepo {
   async listAdmins(): Promise<AdminUser[]> {
     await this.gate();
@@ -14,11 +21,12 @@ export class MockAdminUsersRepository extends MockRepo {
   }
 
   async invite(
-    input: { name: string; email: string; role: AdminRole },
+    input: { name: string; email: string; role: AdminRole; countryScope?: string[] },
     idempotencyKey: string,
   ): Promise<AdminUser> {
     await this.gate();
     this.requireSensitive('adminUsers.manage');
+    requireScopeFor(input.role, input.countryScope);
     return this.idempotent('adminUsers.invite', idempotencyKey, JSON.stringify(input), () => {
       const email = input.email.trim().toLowerCase();
       const exists = Object.values(this.db.adminUsers).some(
@@ -30,6 +38,7 @@ export class MockAdminUsersRepository extends MockRepo {
         name: input.name,
         email,
         role: input.role,
+        countryScope: input.role === 'super_admin' ? null : (input.countryScope ?? null),
         mfaEnrolled: false,
         active: true,
         createdAt: this.now(),
@@ -44,16 +53,23 @@ export class MockAdminUsersRepository extends MockRepo {
     adminId: string,
     role: AdminRole,
     idempotencyKey: string,
+    countryScope?: string[],
   ): Promise<AdminUser> {
     await this.gate();
     const actor = this.requireSensitive('adminUsers.manage');
-    return this.idempotent(`adminUsers.role:${adminId}`, idempotencyKey, role, () => {
+    requireScopeFor(role, countryScope);
+    const argsHash = `${role}:${(countryScope ?? []).join(',')}`;
+    return this.idempotent(`adminUsers.role:${adminId}`, idempotencyKey, argsHash, () => {
       const target = this.requireAdmin(adminId);
       if (target.id === actor.id) {
         throw new AppError(ErrorCodes.invalidState, { details: 'cannot change own role' });
       }
       target.role = role;
-      this.audit('admin_users.change_role', `admin/${adminId}`, `→ ${role}`);
+      target.roles = [role];
+      if (role === 'super_admin') target.countryScope = null;
+      else if (countryScope && countryScope.length > 0) target.countryScope = [...countryScope];
+      const scope = target.countryScope ? ` (${target.countryScope.join(', ')})` : '';
+      this.audit('admin_users.change_role', `admin/${adminId}`, `→ ${role}${scope}`);
       return target;
     });
   }

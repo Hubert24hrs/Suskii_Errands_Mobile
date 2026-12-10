@@ -12,12 +12,22 @@
       "support_agent",
       "finance_officer",
       "dispute_officer",
-      "meet_moderator"
+      "meet_moderator",
+      "country_admin"
     ],
     "business_role": [
       "owner",
       "dispatcher",
       "worker"
+    ],
+    "business_type": [
+      "limited_company",
+      "public_company",
+      "sole_proprietorship",
+      "partnership",
+      "ngo",
+      "government",
+      "other"
     ],
     "call_status": [
       "ringing",

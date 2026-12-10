@@ -185,6 +185,9 @@ INSERT INTO bc VALUES ('req', public.create_request('key-bc-req-000000001', 'per
 SELECT ok(public.publish_request((SELECT val FROM bc WHERE name = 'req')::uuid,
   'key-bc-pub-000000001') IS NOT NULL, 'the customer publishes');
 RESET ROLE;
+-- BU-01 (20261210170100): a business bids only once verified.
+UPDATE public.organizations SET verification_status = 'verified'
+WHERE id = (SELECT organization_id FROM public.provider_profiles WHERE user_id = 'c2222222-2222-4222-8222-545454545454');
 SELECT pg_temp.act('c2222222-2222-4222-8222-545454545454');
 SET LOCAL ROLE authenticated;
 INSERT INTO bc VALUES ('offer', public.create_offer('key-bc-off-000000001',
