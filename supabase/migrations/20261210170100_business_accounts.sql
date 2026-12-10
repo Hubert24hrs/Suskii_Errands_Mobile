@@ -232,10 +232,17 @@ ALTER TABLE public.requests ADD COLUMN organization_id uuid REFERENCES public.or
 CREATE INDEX requests_organization ON public.requests (organization_id, created_at DESC)
   WHERE organization_id IS NOT NULL;
 
-CREATE POLICY requests_read_organization ON public.requests FOR SELECT TO authenticated
-  USING (organization_id IS NOT NULL
-         AND private.org_role(organization_id, (SELECT auth.uid()))
-             IN ('owner'::public.business_role, 'dispatcher'::public.business_role));
+-- One SELECT policy, not two (the advisor's multiple_permissive_policies): the owner and the
+-- dispatchers of the business a request was placed for read it too.
+DROP POLICY requests_read_own ON public.requests;
+CREATE POLICY requests_read_own ON public.requests FOR SELECT TO authenticated
+  USING (customer_id = (SELECT auth.uid())
+         OR (SELECT private.is_assigned_job_provider(requests.id))
+         OR (SELECT private.admin_may_read_country(requests.country_code,
+               ARRAY['support_agent', 'dispute_officer']::public.admin_role[]))
+         OR (organization_id IS NOT NULL
+             AND private.org_role(organization_id, (SELECT auth.uid()))
+                 IN ('owner'::public.business_role, 'dispatcher'::public.business_role)));
 
 -- Kept apart from `requests` because the feed and the offers board read that table: a
 -- provider bidding has no business knowing who meets them on site until they are funded.
