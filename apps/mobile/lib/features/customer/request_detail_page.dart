@@ -177,12 +177,18 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
       cancelLabel: l10n.actionCancel,
     );
     if (!confirmed || !mounted) return;
+    var done = false;
     await _run(() async {
       _confirmKey ??= newIdempotencyKey();
       await ref
           .read(jobProgressRepositoryProvider)
           .confirmCompletion(widget.jobId, idempotencyKey: _confirmKey!);
+      done = true;
     });
+    // Ask for the rating while the job is fresh, instead of leaving a button
+    // at the bottom of the page that a business ordering in a hurry never
+    // reaches (2026-12-10). It can still be dismissed and done later.
+    if (done && mounted) await showRatingSheet(context, widget.jobId);
   }
 
   /// Direct payment (ADR-0025): the customer commits to the provider instead
@@ -322,6 +328,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             ],
           ),
         const SizedBox(height: SSpacing.lg),
+        ..._businessRows(l10n),
         _row(l10n.detailDescriptionLabel, request.description),
         _row(l10n.detailPickupLabel, request.pickup.label),
         if (request.pickup.landmarkNote != null)
@@ -521,6 +528,32 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         ],
       ],
     );
+  }
+
+  /// Which business the request was placed for, and its PO, cost centre,
+  /// on-site contact and invoice flag (2026-12-10: the page showed none of
+  /// it, so a business could not tell which order was which).
+  List<Widget> _businessRows(AppLocalizations l10n) {
+    final details = ref
+        .watch(requestBusinessDetailsProvider(widget.jobId))
+        .value;
+    if (details == null) return const <Widget>[];
+    String? text(String? v) => v == null || v.trim().isEmpty ? null : v.trim();
+    final contact = <String>[
+      ?text(details.onsiteContactName),
+      ?text(details.onsiteContactPhone),
+    ].join(' · ');
+    return <Widget>[
+      if (text(details.organizationName) != null)
+        _row(l10n.detailOrderedForLabel, details.organizationName!.trim()),
+      if (text(details.poReference) != null)
+        _row(l10n.detailPoLabel, details.poReference!.trim()),
+      if (text(details.costCenter) != null)
+        _row(l10n.detailCostCenterLabel, details.costCenter!.trim()),
+      if (contact.isNotEmpty) _row(l10n.detailOnsiteContactLabel, contact),
+      if (details.invoiceRequired)
+        _row(l10n.detailInvoiceLabel, l10n.detailInvoiceRequested),
+    ];
   }
 
   Widget _row(String label, String value) {

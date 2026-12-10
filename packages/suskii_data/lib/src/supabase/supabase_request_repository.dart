@@ -210,6 +210,30 @@ class SupabaseRequestRepository implements RequestRepository {
   }
 
   @override
+  Future<RequestBusinessDetails?> getRequestBusinessDetails(
+    String jobId,
+  ) async {
+    final row = await _gateway.selectSingle(
+      'request_business_details',
+      'organization_id, po_reference, cost_center, onsite_contact_name, '
+          'onsite_contact_phone, invoice_required, organizations(legal_name)',
+      column: 'request_id',
+      value: jobId,
+    );
+    if (row == null) return null;
+    final org = row['organizations'];
+    return RequestBusinessDetails(
+      organizationId: row['organization_id'] as String?,
+      organizationName: org is Map ? org['legal_name'] as String? : null,
+      poReference: row['po_reference'] as String?,
+      costCenter: row['cost_center'] as String?,
+      onsiteContactName: row['onsite_contact_name'] as String?,
+      onsiteContactPhone: row['onsite_contact_phone'] as String?,
+      invoiceRequired: row['invoice_required'] as bool? ?? false,
+    );
+  }
+
+  @override
   Future<JobRequest> cancelRequest(
     String jobId,
     String reasonKey, {

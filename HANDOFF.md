@@ -5,6 +5,29 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-10 (part 4) — Claude Code — fixes from the business end-to-end test
+
+The phone (business customer) and PC (business provider) test on staging passed end to end; the
+owner asked for the four things it showed to be fixed. Kimi-owned files touched on the owner's
+instruction are listed.
+
+1. **Offers named the owner, not the business.** The offer card showed "Chidi Okafor" for an offer
+   from Okafor Swift Logistics Ltd. `get_provider_card` already returned `business_name`; the
+   mappers ignored it. Both mappers (`suskii_data` `supabase_mappers.dart`, web-customer
+   `lib/supabase/mappers.ts`) now prefer it, and `rank_offers` ("Help me choose") does the same
+   server-side (`20261210180000_business_name_on_offers`, one column; pgTAP 101 now 35).
+2. **The request page did not say which business or PO.** New `getRequestBusinessDetails` on the
+   request repository (app interface, Supabase and mock; website Supabase and mock), read from
+   `request_business_details` with the organisation's name. The app and website request pages show
+   Ordered for, PO number, Cost centre, On site contact and Invoice: Requested. New l10n keys
+   `detailOrderedForLabel`, `detailPoLabel`, `detailCostCenterLabel`, `detailOnsiteContactLabel`,
+   `detailInvoiceLabel`, `detailInvoiceRequested`; `RequestBusinessDetails.organizationName`.
+3. **Card chosen, bank transfer opened.** `payments-client` sent the country's whole
+   `payment_options` list (`card,banktransfer,ussd`) whatever the customer chose; it now sends only
+   the chosen method when the pack allows it (`checkoutOptions`, tested), so Flutterwave opens on it.
+4. **Nobody was asked to rate.** Confirming completion now opens the rating sheet in the app; the
+   website scrolls to the rating form. Rating was always allowed; it was only easy to miss.
+
 ## 2026-12-10 (part 3) — Claude Code — Business accounts and country admins (ADR-0050)
 
 Owner brief: businesses order services as well as provide them, register with full company

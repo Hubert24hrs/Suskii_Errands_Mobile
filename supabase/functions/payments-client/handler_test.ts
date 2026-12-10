@@ -1,6 +1,12 @@
 import { assertEquals } from "@std/assert";
 import { ConsolePaymentProvider } from "../_shared/payments/provider.ts";
-import { type ClientDeps, createPaymentsClientHandler, directoryOrder, type PaymentRow } from "./handler.ts";
+import {
+  checkoutOptions,
+  type ClientDeps,
+  createPaymentsClientHandler,
+  directoryOrder,
+  type PaymentRow,
+} from "./handler.ts";
 
 const PAYMENT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = Date.parse("2026-12-05T10:00:00Z");
@@ -232,4 +238,15 @@ Deno.test("institutions: a gateway that pays out answers before one that only co
     }),
     ["paystack", "flutterwave", "console"],
   );
+});
+
+Deno.test("checkout opens on the method the customer chose", () => {
+  assertEquals(checkoutOptions("card", "card,banktransfer,ussd"), "card");
+  assertEquals(checkoutOptions("bank_transfer", "card,banktransfer,ussd"), "banktransfer");
+  assertEquals(checkoutOptions("mobile_money", "mobilemoneyrwanda,card"), "mobilemoneyrwanda");
+  // No choice, an unknown one, or one the pack does not allow: the pack's list, unchanged.
+  assertEquals(checkoutOptions(null, "card,banktransfer,ussd"), "card,banktransfer,ussd");
+  assertEquals(checkoutOptions("crypto", "card,ussd"), "card,ussd");
+  assertEquals(checkoutOptions("mobile_money", "card,banktransfer,ussd"), "card,banktransfer,ussd");
+  assertEquals(checkoutOptions("card", undefined), undefined);
 });

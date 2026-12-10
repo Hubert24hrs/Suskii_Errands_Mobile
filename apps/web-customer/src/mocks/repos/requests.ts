@@ -25,7 +25,9 @@ import {
   type UpdateRequestInput,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
-import type { RequestBusinessDetailsInput } from '../types';
+import type { RequestBusinessDetails, RequestBusinessDetailsInput } from '../types';
+
+const businessDetails: Record<string, RequestBusinessDetailsInput> = {};
 
 const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
   'draft',
@@ -69,8 +71,25 @@ export class MockRequestRepository extends MockRepo {
       ) {
         throw new AppError(ErrorCodes.invalidArgument);
       }
+      if (input.organizationId === null) delete businessDetails[input.requestId];
+      else businessDetails[input.requestId] = input;
       return input.requestId;
     });
+  }
+
+  async getRequestBusinessDetails(jobId: string): Promise<RequestBusinessDetails | null> {
+    await this.gate();
+    const d = businessDetails[jobId];
+    if (!d || d.organizationId === null) return null;
+    return {
+      organizationId: d.organizationId,
+      organizationName: this.db.organizations[d.organizationId]?.name ?? null,
+      poReference: d.poReference ?? null,
+      costCenter: d.costCenter ?? null,
+      onsiteContactName: d.onsiteContactName ?? null,
+      onsiteContactPhone: d.onsiteContactPhone ?? null,
+      invoiceRequired: d.invoiceRequired ?? false,
+    };
   }
 
   async getMyActiveJobs(): Promise<JobRequest[]> {

@@ -28,6 +28,8 @@ export interface PaymentRow {
   expires_at: string | null;
   last_reconciled_at: string | null;
   country_code: string;
+  /** What the customer chose in the app (`start_payment` p_method); null before 2026-12-08. */
+  method?: string | null;
 }
 
 export interface ClientDeps {
@@ -119,6 +121,31 @@ export function directoryOrder(route: CountryPaymentRoute): string[] {
   return [...names.filter((n) => n !== "console"), ...names.filter((n) => n === "console")];
 }
 
+/** The app's method names in Flutterwave's words. */
+const GATEWAY_OPTION: Record<string, (option: string) => boolean> = {
+  card: (o) => o === "card",
+  bank_transfer: (o) => o === "banktransfer",
+  ussd: (o) => o === "ussd",
+  mobile_money: (o) => o.startsWith("mobilemoney"),
+};
+
+/**
+ * The checkout opens on the method the customer chose in the app, not on whatever the gateway
+ * puts first: Flutterwave opened bank transfer for a customer who had picked card (2026-12-10).
+ * Only options the country's pack allows are sent; with no choice, or one the pack does not
+ * name, the pack's whole list is sent as before.
+ */
+export function checkoutOptions(
+  method: string | null | undefined,
+  routeOptions: string | undefined,
+): string | undefined {
+  if (!routeOptions || !method) return routeOptions;
+  const match = GATEWAY_OPTION[method];
+  if (!match) return routeOptions;
+  const chosen = routeOptions.split(",").map((o) => o.trim()).filter(match);
+  return chosen.length > 0 ? chosen.join(",") : routeOptions;
+}
+
 async function checkout(deps: ClientDeps, payment: PaymentRow, userId: string): Promise<Response> {
   if (payment.status !== "pending") return refuse(409, "ERR_ILLEGAL_TRANSITION");
   if (payment.expires_at && Date.parse(payment.expires_at) <= deps.now()) return refuse(409, "ERR_PAYMENT_TTL_EXPIRED");
@@ -146,7 +173,7 @@ async function checkout(deps: ClientDeps, payment: PaymentRow, userId: string): 
     customerRef: userId,
     customerEmail: await deps.userEmail(userId),
     sessionMinutes: minutes,
-    paymentOptions: route.paymentOptions,
+    paymentOptions: checkoutOptions(payment.method, route.paymentOptions),
   }, AbortSignal.timeout(TIMEOUT_MS));
   if (!result.ok || !result.gatewayReference || !result.checkoutUrl) {
     deps.log("warn", "payments.client.checkout_failed", { payment_id: payment.id, reason: result.reason });

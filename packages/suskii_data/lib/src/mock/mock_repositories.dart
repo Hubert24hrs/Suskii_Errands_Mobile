@@ -546,6 +546,18 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
   }
 
   @override
+  Future<RequestBusinessDetails?> getRequestBusinessDetails(
+    String jobId,
+  ) async {
+    await gate();
+    final details = db.requestBusinessDetails[jobId];
+    if (details == null) return null;
+    return details.copyWith(
+      organizationName: db.organizations[details.organizationId]?.name,
+    );
+  }
+
+  @override
   Future<void> setRequestBusinessDetails(
     String jobId,
     RequestBusinessDetails details, {
