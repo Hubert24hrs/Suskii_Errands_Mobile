@@ -134,20 +134,20 @@ paths:
         Authorised first as the caller (admin_onboarding_authorise: aal2, role, country), then the
         service role creates a confirmed sign-in with no password, then gateway_complete_onboarding
         names it and sets up the provider profile or business. A refusal at the last step deletes
-        the sign-in. Nothing is emailed; the person signs in with the usual code.
+        the sign-in. Nothing is emailed; the person sets a password with Forgot password.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [account_kind, purpose, country_code, full_name]
+              required: [account_kind, purpose, country_code, full_name, email]
               properties:
                 account_kind: { type: string, enum: [individual, business] }
                 purpose: { type: string, enum: [customer, provider] }
                 country_code: { type: string, pattern: '^[A-Za-z]{2}$' }
                 full_name: { type: string, maxLength: 80 }
-                email: { type: string, description: At least one of email and phone. }
+                email: { type: string, description: Required; sign-in is by email and password since 1.5.0. }
                 phone: { type: string, pattern: '^\+[0-9]{7,15}$' }
                 legal_name: { type: string, maxLength: 160, description: Business only, required. }
                 registration_number: { type: string, maxLength: 40, description: Business only, required. }
