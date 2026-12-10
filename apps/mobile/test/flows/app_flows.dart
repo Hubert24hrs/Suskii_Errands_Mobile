@@ -2145,7 +2145,8 @@ Future<void> _meetExploreLoops(WidgetTester tester) async {
   await settle(tester);
   await _go(tester, app, AppRoutes.meetExplore);
   final tiles = find.byWidgetPredicate(
-    (w) => w.key is ValueKey<String> &&
+    (w) =>
+        w.key is ValueKey<String> &&
         (w.key! as ValueKey<String>).value.startsWith('meet.tile.'),
     skipOffstage: false,
   );
