@@ -1,5 +1,5 @@
 import type { PaymentProvider } from "../_shared/payments/provider.ts";
-import { type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
+import { checkoutOptions, type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
 
 // The outbox, drained. Four events need somebody to call a gateway:
 //
@@ -301,7 +301,10 @@ async function doCheckout(
     customerEmail: context?.email,
     customerName: context?.name,
     sessionMinutes: minutesUntil(context?.expiresAt),
-    paymentOptions: routeFor(country, routes)?.paymentOptions,
+    paymentOptions: checkoutOptions(
+      typeof p.method === "string" ? p.method : undefined,
+      routeFor(country, routes)?.paymentOptions,
+    ),
   }, AbortSignal.timeout(TIMEOUT_MS));
 
   if (!result.ok || !result.gatewayReference) {

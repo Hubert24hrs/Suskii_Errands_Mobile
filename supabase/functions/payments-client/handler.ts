@@ -1,6 +1,8 @@
 import { errorResponse, json } from "../_shared/http.ts";
 import type { PaymentProvider, PayoutInstitution } from "../_shared/payments/provider.ts";
-import { type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
+import { checkoutOptions, type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
+
+export { checkoutOptions };
 
 // The app's door to the gateway (ADR-0034). Three things a person waiting on a screen cannot get
 // from the outbox fast enough:
@@ -119,31 +121,6 @@ async function institutions(deps: ClientDeps, country: string): Promise<PayoutIn
 export function directoryOrder(route: CountryPaymentRoute): string[] {
   const names = [...new Set([...route.payoutProviders, ...route.providers])];
   return [...names.filter((n) => n !== "console"), ...names.filter((n) => n === "console")];
-}
-
-/** The app's method names in Flutterwave's words. */
-const GATEWAY_OPTION: Record<string, (option: string) => boolean> = {
-  card: (o) => o === "card",
-  bank_transfer: (o) => o === "banktransfer",
-  ussd: (o) => o === "ussd",
-  mobile_money: (o) => o.startsWith("mobilemoney"),
-};
-
-/**
- * The checkout opens on the method the customer chose in the app, not on whatever the gateway
- * puts first: Flutterwave opened bank transfer for a customer who had picked card (2026-12-10).
- * Only options the country's pack allows are sent; with no choice, or one the pack does not
- * name, the pack's whole list is sent as before.
- */
-export function checkoutOptions(
-  method: string | null | undefined,
-  routeOptions: string | undefined,
-): string | undefined {
-  if (!routeOptions || !method) return routeOptions;
-  const match = GATEWAY_OPTION[method];
-  if (!match) return routeOptions;
-  const chosen = routeOptions.split(",").map((o) => o.trim()).filter(match);
-  return chosen.length > 0 ? chosen.join(",") : routeOptions;
 }
 
 async function checkout(deps: ClientDeps, payment: PaymentRow, userId: string): Promise<Response> {
