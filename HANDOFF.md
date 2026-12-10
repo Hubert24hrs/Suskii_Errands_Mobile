@@ -36,6 +36,17 @@ the customer picks the one they like, and from then the order is that provider's
   `test/features/offers_board_pick_test.dart`.
 - `apps/web-customer`: same on `OffersBoard.tsx`; types, mappers, `releasePick` (supabase + mock),
   `en.ts` strings and errors.
+## 2026-12-10 (part 5) — Claude Code — the rating sheet hid its own errors
+
+Found on the phone while rating the Ada Fresh Foods job: Submit did nothing visible. The server had
+refused (`ERR_RATING_WINDOW_CLOSED`, correctly: the test's "skip dispute window" helper had backdated
+the confirmation a month), but `RatingSheet` reported it with `showSToast`, a snackbar on the page
+*under* the modal sheet, so the reason was never seen. Kimi-owned file changed on the owner's
+standing instruction to fix what the test finds: `apps/mobile/lib/features/customer/rating_sheet.dart`
+now shows the error inside the sheet (`Key('rating-error')`), with a widget test
+(`apps/mobile/test/features/rating_sheet_test.dart`). The website's rating form already showed it
+inline. **Every other `showSToast` called from inside a modal sheet has the same blind spot** and is
+worth a sweep.
 
 ## 2026-12-10 (part 4) — Claude Code — fixes from the business end-to-end test
 

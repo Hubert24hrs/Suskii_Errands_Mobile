@@ -125,3 +125,30 @@ export function routesFromRows(rows: CountryRow[]): CountryPaymentRoute[] {
     };
   });
 }
+
+/** The app's method names in Flutterwave's words. */
+const GATEWAY_OPTION: Record<string, (option: string) => boolean> = {
+  card: (o) => o === "card",
+  bank_transfer: (o) => o === "banktransfer",
+  ussd: (o) => o === "ussd",
+  mobile_money: (o) => o.startsWith("mobilemoney"),
+};
+
+/**
+ * The checkout opens on the method the customer chose in the app, not on whatever the gateway
+ * puts first: Flutterwave opened bank transfer for a customer who had picked card (2026-12-10).
+ * Both `payments-client` and `payments-worker` build checkouts (whichever is first wins), so
+ * both must use this: fixing only the client left the worker's page on bank transfer.
+ * Only options the country's pack allows are sent; with no choice, or one the pack does not
+ * name, the pack's whole list is sent as before.
+ */
+export function checkoutOptions(
+  method: string | null | undefined,
+  routeOptions: string | undefined,
+): string | undefined {
+  if (!routeOptions || !method) return routeOptions;
+  const match = GATEWAY_OPTION[method];
+  if (!match) return routeOptions;
+  const chosen = routeOptions.split(",").map((o) => o.trim()).filter(match);
+  return chosen.length > 0 ? chosen.join(",") : routeOptions;
+}
