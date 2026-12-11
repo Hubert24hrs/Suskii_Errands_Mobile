@@ -12518,7 +12518,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261024120100_suskii_meet.sql"
+      "defined_in": "20261211120000_meetup_meet_names.sql"
     },
     {
       "name": "moderation_queue",
