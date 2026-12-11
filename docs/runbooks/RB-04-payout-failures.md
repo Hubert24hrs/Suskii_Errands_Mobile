@@ -165,7 +165,15 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   **Staging, 2026-12-09**: the relay is live (`https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP
   `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's.
   The dashboard's whitelist page said "Not approved to use this feature" (2026-12-09), so the
-  whitelist has to be enabled by Flutterwave support first. Requested 2026-12-10 through the support chat in the Flutterwave mobile app (merchant 100868121, test mode, `35.246.102.218`); the app itself has no whitelist setting, and support replies by email. Production: `docs/HANDOVER.md` §8. Staging Nigeria collects through Flutterwave and pays out through `console`.
+  whitelist has to be enabled by Flutterwave support first. Requested 2026-12-10 through the support chat in the Flutterwave mobile app (merchant 100868121, test mode, `35.246.102.218`); the app itself has no whitelist setting, and support replies by email. Production: `docs/HANDOVER.md` §8.
+  **Staging, 2026-12-11: moved to Faberon Group Technologies (merchant 100879343, test mode).** The
+  whitelist page works on that account and `35.246.102.218` is whitelisted; staging Nigeria's
+  `payout_providers` is `["flutterwave"]`. Re-driving outbox 5630 (Chidi, ₦11,700) no longer gets
+  `gateway_ip_not_allowed`; Flutterwave answers **`gateway_not_enabled`**, meaning transfers are
+  not switched on for the merchant. Requested by email to hi@flutterwavego.com (ref FLW-643187).
+  The dashboard's "Two-Factor Authentication Indemnity Clause" is unrelated (it waives 2FA for
+  dashboard transfers) and should not be accepted for this. Once Flutterwave confirms, reset 5630
+  and the older `requested` payouts as above.
 - **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
   account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
   payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),
