@@ -5,6 +5,69 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
+
+**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
+100879343, test mode) instead of the old account (100868121). Done on the dashboard, by the owner
+or with them signed in: Local Cards and Bank Transfer – Nigeria on; "preferred payment methods"
+**disabled** (it overrode `payment_options`, which is why card checkout opened on bank transfer);
+relay IP `35.246.102.218` whitelisted. Test secret key and a new webhook hash set with
+`supabase/tools/set_flutterwave_keys.py lglvoguvycdrwwxqynul`; webhook URL
+`…/functions/v1/payments-webhook/flutterwave` saved on the dashboard. **Rotate the test secret key
+after testing**: a screenshot taken while moving off the API keys page showed its first characters
+(deleted at once).
+
+**Card payment, end to end (verified).** Request "Deliver a sealed envelope…", Chidi bid ₦3,000,
+accepted, ₦3,150 paid with Flutterwave's published test Mastercard, checkout opened directly on
+Card, payment `held`, confirmed by the server-side verify on return; the webhook arrived with a
+valid signature.
+
+**#184 (merged, deployed to staging: payments-webhook, payments-client, payments-worker).** Faberon
+delivers charge webhooks in the older **flat** shape (`txRef`, `appfee`, `"event.type"` at the top
+level, no `event`/`data`). The adapter read only v3, so the event had no id and the handler stored
+it and stopped (`no_event_id`). Harmless for this card payment, fatal for anything that settles
+after the app closes. The flat shape now maps to `charge.completed` with the v3 event id, so both
+de-duplicate; nothing in it is trusted, the handler still verifies by reference.
+
+**Withdrawal: blocked by Flutterwave, not by us.** Chidi's ₦11,700 payout (outbox 5630) re-driven
+twice per RB-04: the IP refusal is gone and Flutterwave now answers `gateway_not_enabled`, meaning
+transfers are not switched on for merchant 100879343. Emailed hi@flutterwavego.com from the owner's
+Gmail (cc info@faberongroups.com, ref FLW-643187). The dashboard's "Two-Factor Authentication
+Indemnity Clause" is **not** it (it waives 2FA for dashboard transfers; accepting returned
+`NO_SETTING`) and was cancelled. When Flutterwave confirms, reset event 5630 again. Payouts of
+₦14,400 ×2 and RWF 45 from earlier runs are also still `requested`.
+
+**Meet, as a free member then as Gold** (Gold granted as a `TEST_STORE` sandbox row and removed
+afterwards; nothing bought). Free: Rewind opens the Gold paywall; 1 super interest a day, the
+second refused with "resets at midnight" and **no upsell, correctly** (no tier raises it); the 51st
+like opens the Gold paywall; Boost opens the paid boost sheet with "Gold includes a free boost";
+Likes you is hidden behind Get Gold; the people map is locked; messaging before a match opens the
+Premium paywall; wink, chat with a match and joining events are free. Gold: Likes you shows Kemi;
+Rewind works (swipe left, rewind brought the card back); Viewed you and the map open; message
+request sent; swipe right on Kemi made a **match**, then the 👋 quick reply and the "This or that"
+icebreaker; hosted a meet-up (then cancelled it); free weekly boost recorded as `weekly_perk`. Meet
+screens are `SecureScreen` (no screenshots), so drive them with `C:/Users/HP/suskii-test/ui.sh`, a
+text-only accessibility dump. The boost sheet closes itself after 6 s, so read it quickly.
+
+**Fixed from the run:**
+- **#186 (open)**: meet-ups named people by their **errands** name. "Who's going" showed a blank
+  chip for Tobi (errands name empty) and "Hosted by" was blank; a member with a different Meet name
+  had their errands name shown to strangers. `private.meetup_rows` and `meetup_attendees` now use
+  `meet_profiles.first_name`, falling back to the errands first name only without a Meet profile.
+  Migration `20261211120000_meetup_meet_names`, test `108_meetup_meet_names_test` (4 assertions).
+  **Needs a staging migration deploy after merge.**
+- **#185 (open), Kimi-owned files, changed under the owner's "fix any bug" instruction**:
+  `create_request_page.dart` now `pushReplacement`s the request page after Publish / Save draft, so
+  Back no longer lands on a filled-in form for an errand that exists (no duplicate was possible:
+  the draft id and keys are held). `filters_page.dart`: the age `RangeSlider` gets
+  `semanticFormatterCallback`, so TalkBack reads ages, not "0%" and "52%". Needs a new build to
+  reach the phone.
+
+**Noted, not changed:** "Get Gold" on Activity is merged into its card's semantics, so a
+screen-reader double-tap on the card does not hit the button. A layout call for Kimi.
+
+---
+
 ## 2026-12-10 (part 6) — Claude Code — Pick, then negotiate (inDrive-style booking)
 
 Owner brief: every provider of the service hears about a new order, individuals and businesses bid,
