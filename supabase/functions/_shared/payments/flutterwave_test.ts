@@ -167,6 +167,32 @@ Deno.test("webhook: verif-hash must match exactly; the event id names one state 
   });
 });
 
+Deno.test("webhook: the older flat charge shape reads as charge.completed with the same event id", async () => {
+  const { p } = provider(() => ({ body: {} }));
+  const body = JSON.stringify({
+    id: 42,
+    txRef: "suskii-p1",
+    flwRef: "FLW-MOCK-1",
+    status: "successful",
+    amount: 100,
+    currency: "NGN",
+    appfee: 1.4,
+    "event.type": "CARD_TRANSACTION",
+  });
+  assertEquals((await p.verifyWebhook(body, new Headers({ "verif-hash": "nope" }))).valid, false);
+  const v = await p.verifyWebhook(body, new Headers({ "verif-hash": "hash" }));
+  assertEquals(v, {
+    valid: true,
+    eventId: "charge.completed:42:successful",
+    kind: "charge.succeeded",
+    gatewayReference: "suskii-p1",
+    externalId: "42",
+    amountMinor: 10000,
+    currency: "NGN",
+    feeMinor: 140,
+  });
+});
+
 Deno.test("webhook: no configured hash means nothing verifies", async () => {
   const p = new FlutterwavePaymentProvider({
     secretKey: "FLWSECK_TEST-x",

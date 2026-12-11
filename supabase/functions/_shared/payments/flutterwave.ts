@@ -173,11 +173,28 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     if (!this.config.secretHash || !timingSafeEqual(provided, this.config.secretHash)) {
       return Promise.resolve({ valid: false, reason: "signature_mismatch" });
     }
-    let parsed: { event?: unknown; data?: Record<string, unknown> };
+    let parsed: { event?: unknown; data?: Record<string, unknown> } & Record<string, unknown>;
     try {
       parsed = JSON.parse(rawBody);
     } catch {
       return Promise.resolve({ valid: false, reason: "body_not_json" });
+    }
+    // Some accounts still deliver charges in the older flat shape — `txRef`, `appfee` and
+    // `"event.type"` at the top level, no `event` or `data` (seen from a live test account,
+    // 2026-12-11). Read as v3 so both shapes of one charge get the same event id and de-duplicate.
+    // Nothing is trusted from it either way: the handler verifies by reference before acting.
+    if (typeof parsed.event !== "string" && parsed.data === undefined && typeof parsed.txRef === "string") {
+      parsed = {
+        event: "charge.completed",
+        data: {
+          id: parsed.id,
+          tx_ref: parsed.txRef,
+          status: parsed.status,
+          amount: parsed.amount,
+          currency: parsed.currency,
+          app_fee: parsed.appfee,
+        },
+      };
     }
     const event = typeof parsed.event === "string" ? parsed.event : "";
     const data = parsed.data ?? {};
