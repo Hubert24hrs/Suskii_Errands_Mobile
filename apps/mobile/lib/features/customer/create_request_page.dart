@@ -352,7 +352,9 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     await _applyBusiness(draft.id);
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createDraftSavedToast);
-      unawaited(context.push(AppRoutes.customerRequestDetailPath(draft.id)));
+      // Replace, not push: the form's job is done, and Back should not land on
+      // a filled-in copy of an errand that already exists.
+      context.pushReplacement(AppRoutes.customerRequestDetailPath(draft.id));
     }
   });
 
@@ -365,8 +367,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
         .publishRequest(draft.id, idempotencyKey: _publishKey!);
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createPublishedToast);
-      unawaited(
-        context.push(AppRoutes.customerRequestDetailPath(published.id)),
+      context.pushReplacement(
+        AppRoutes.customerRequestDetailPath(published.id),
       );
     }
   });
