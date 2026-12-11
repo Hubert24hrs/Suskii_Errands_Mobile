@@ -100,6 +100,9 @@ class _FormState extends ConsumerState<_Form> {
           max: 99,
           divisions: 81,
           labels: RangeLabels('${_ages.start.round()}', '${_ages.end.round()}'),
+          // Without this a screen reader announces each handle as a percentage
+          // of the track ("0%", "52%") instead of the age it stands for.
+          semanticFormatterCallback: (v) => '${v.round()}',
           onChanged: (v) => setState(() => _ages = v),
         ),
         const SizedBox(height: SSpacing.lg),

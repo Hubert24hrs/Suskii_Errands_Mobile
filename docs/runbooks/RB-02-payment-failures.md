@@ -153,6 +153,15 @@ ten payments individually before declaring it over.
   a short payment, a wrong currency, an unknown reference or a payment after the attempt expired is
   recorded there and **not** held, on purpose. Then `webhook_events` for the `tx_ref`: an event with
   `processed_at` NULL failed on our side and will be processed on Flutterwave's retry.
+- **Two webhook shapes (2026-12-11).** Some accounts still send charges flat: `txRef`, `appfee` and
+  `"event.type"` at the top level, no `event`/`data`. Faberon's test account does. Before #184 the
+  adapter read only v3, so such an event was stored with a valid signature and never processed
+  (`processed_at` NULL, `no_event_id` in the function log). Both shapes now read as
+  `charge.completed` with the same event id. A card payment confirmed anyway through `verify` on
+  return; a payment that settles after the app closes would not have.
+- **Card checkout opens on bank transfer.** The dashboard's Business preference → Payment methods
+  "preferred payment methods" overrides the `payment_options` we send. It is disabled on Faberon
+  (2026-12-11); if it comes back, disable it again.
 - **Every webhook failing the signature.** `FLW_SECRET_HASH` does not match the dashboard's secret
   hash. Fix the secret; the stored events are evidence, not work to replay.
 - **Secrets.** `FLW_SECRET_KEY`, `FLW_SECRET_HASH` via `supabase secrets set`; never in an app or a
