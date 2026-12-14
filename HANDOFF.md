@@ -5,6 +5,24 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-14 — Claude Code — hand audit of the November–December changes (PR #190)
+
+`docs/audit/AUDIT-2026-12-14.md`. Backend only; no frontend file changed. Three High findings are fixed:
+
+- **B.1**: a country admin could decide KYC, open identity documents, or close SOS incidents, fraud flags and moderation cases in **any** country. The scope is now enforced in all five write functions. The web-admin console needs no change, but a scoped admin who tries another country now gets `ERR_PERMISSION_DENIED`.
+- **A.1**: a payout Flutterwave refuses for a bad account used to stay `requested` for ever, with the money locked. It now fails and releases the money.
+- **A.2**: console webhooks were signed with a public default secret. `CONSOLE_WEBHOOK_SECRET` must now be set on staging for console flows.
+
+Also fixed:
+
+- **A.3**: a refund that timed out was recorded as failed; it now retries.
+- **Country change**: `change_my_country` no longer refuses a provider who has ever been countered.
+- **Picked requests**: a request's photos are hidden from other providers once the customer picks.
+- **"Help me choose"** ranks only live provider offers.
+- **Meet**: `meet_nearby` is capped at 500.
+
+Open items needing the owner (default price caps, org country policy, bid expiry during a pick, `meet.vip.accept_sandbox=false` on prod) are listed in the audit file.
+
 ## 2026-12-14 — Claude Code — first Flutterwave payout succeeded (provider withdrawal, end to end)
 
 Flutterwave support: transfers are a merchant setting. Faberon's Settings → Business preferences →
