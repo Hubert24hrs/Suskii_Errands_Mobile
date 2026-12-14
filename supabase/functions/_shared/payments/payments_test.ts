@@ -150,3 +150,10 @@ Deno.test("the band beats the method, which beats the country default", () => {
   ]);
   assertEquals(providersFor(route, {}), ["flutterwave", "paystack"]);
 });
+
+Deno.test("console: with no webhook secret configured, no webhook is trusted", async () => {
+  const p = new ConsolePaymentProvider("staging", "");
+  const body = JSON.stringify({ event_id: "e1", kind: "transfer.reversed", reference: "console-payout-x" });
+  const r = await p.verifyWebhook(body, new Headers({ "x-console-signature": "anything" }));
+  assertEquals(r.valid, false);
+});
