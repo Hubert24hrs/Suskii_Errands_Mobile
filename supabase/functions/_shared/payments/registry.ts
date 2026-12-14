@@ -11,7 +11,7 @@ import { ConsolePaymentProvider, type PaymentProvider } from "./provider.ts";
 export function providersFromEnv(env: (name: string) => string | undefined): Map<string, PaymentProvider> {
   const environment = env("SUSKII_ENV") ?? "development";
   const providers = new Map<string, PaymentProvider>([
-    ["console", new ConsolePaymentProvider(environment, env("CONSOLE_WEBHOOK_SECRET") ?? "console-secret")],
+    ["console", new ConsolePaymentProvider(environment, env("CONSOLE_WEBHOOK_SECRET") ?? "")],
   ]);
 
   const secretKey = env("FLW_SECRET_KEY");

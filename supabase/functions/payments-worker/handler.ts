@@ -330,6 +330,14 @@ export function minutesUntil(iso: string | undefined, now = Date.now()): number 
   return Number.isFinite(ms) && ms > 0 ? Math.max(Math.floor(ms / 60_000), 1) : undefined;
 }
 
+/** Refusals that say the beneficiary account is wrong, so no retry can succeed. */
+const DEFINITE_TRANSFER_REFUSALS = new Set(["gateway_account_invalid", "transfer_refused"]);
+
+async function failPayout(deps: WorkerDeps, payoutId: string, gateway: string, reason: string): Promise<Outcome> {
+  if (deps.recordPayoutFinal) await deps.recordPayoutFinal(payoutId, "failed", gateway, 0, reason);
+  return { reason, retry: false };
+}
+
 async function doTransfer(
   deps: WorkerDeps,
   routes: CountryPaymentRoute[],
@@ -344,7 +352,7 @@ async function doTransfer(
     return { reason: "ERR_PAYOUT_KEY_UNAVAILABLE", retry: true };
   }
   const target = await deps.resolvePayoutTarget(payoutId);
-  if (!target) return { reason: "ERR_PAYOUT_ACCOUNT_NOT_FOUND", retry: false };
+  if (!target) return await failPayout(deps, payoutId, "", "ERR_PAYOUT_ACCOUNT_NOT_FOUND");
 
   const chosen = pickProvider(deps, routes, target.countryCode, { payout: true });
   if ("reason" in chosen) return { reason: chosen.reason, retry: false };
@@ -362,6 +370,13 @@ async function doTransfer(
   }, AbortSignal.timeout(TIMEOUT_MS));
 
   if (!result.ok || !result.gatewayReference) {
+    // A refusal about the account itself will not change on retry: fail the payout so the money
+    // is available to the provider again, instead of leaving it `requested` for ever (audit
+    // 2026-12-14, A.1). Anything else — a timeout, our own setup, a duplicate reference — may
+    // mean the transfer exists, so it stays for a retry and a person (RB-04).
+    if (result.reason && DEFINITE_TRANSFER_REFUSALS.has(result.reason)) {
+      return await failPayout(deps, payoutId, chosen.name, result.reason);
+    }
     return { reason: result.reason ?? "ERR_INTERNAL", retry: true };
   }
   if (result.transferId && deps.recordTransferId) await deps.recordTransferId(payoutId, result.transferId);
@@ -432,6 +447,11 @@ async function doRefund(
     reasonCode: String(p.reason_code ?? "refund"),
   }, AbortSignal.timeout(TIMEOUT_MS));
 
+  // No answer is not a refusal: the gateway may have refunded and the reply was lost. Recording
+  // it as failed would let a second refund pay the customer twice (audit 2026-12-14, A.3).
+  if (!result.ok && (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable")) {
+    return { reason: result.reason, retry: true };
+  }
   // **Either answer is written back.** A refund the gateway refuses must be recorded as failed,
   // because the platform still owes the money and the books should say so (money-flows 5c);
   // leaving it `pending` is how somebody waits for ever.

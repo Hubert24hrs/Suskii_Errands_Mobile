@@ -4569,7 +4569,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261203140000_change_country.sql"
+      "defined_in": "20261214120100_audit_small_fixes.sql"
     },
     {
       "name": "claim_job",
@@ -6168,7 +6168,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120100_kyc.sql"
+      "defined_in": "20261214120000_admin_writes_country_scope.sql"
     },
     {
       "name": "decide_moderation_case",
@@ -6231,7 +6231,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261126120300_meet_v5_safety.sql"
+      "defined_in": "20261214120000_admin_writes_country_scope.sql"
     },
     {
       "name": "decline_offer",
@@ -10809,7 +10809,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261210150000_meet_nearby_loop.sql"
+      "defined_in": "20261214120100_audit_small_fixes.sql"
     },
     {
       "name": "meet_pause",
@@ -14705,7 +14705,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261210180000_business_name_on_offers.sql"
+      "defined_in": "20261214120100_audit_small_fixes.sql"
     },
     {
       "name": "rate_job",
@@ -15794,7 +15794,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261013120200_admin_step_up.sql"
+      "defined_in": "20261214120000_admin_writes_country_scope.sql"
     },
     {
       "name": "request_float_top_up",
@@ -16426,7 +16426,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120300_risk.sql"
+      "defined_in": "20261214120000_admin_writes_country_scope.sql"
     },
     {
       "name": "revoke_other_sessions",
@@ -18644,7 +18644,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120000_safety.sql"
+      "defined_in": "20261214120000_admin_writes_country_scope.sql"
     },
     {
       "name": "update_ticket",

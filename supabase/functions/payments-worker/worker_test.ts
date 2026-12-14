@@ -496,3 +496,43 @@ Deno.test("minutesUntil keeps a gateway session inside our own expiry", () => {
   assertEquals(minutesUntil("2026-12-05T09:59:00Z", now), undefined);
   assertEquals(minutesUntil(undefined, now), undefined);
 });
+
+Deno.test("audit A.1: a transfer refused for a bad account fails the payout, so the money is released", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createTransfer = () => Promise.resolve({ ok: false, reason: "gateway_account_invalid" });
+  const seen: string[] = [];
+  const { deps: d, calls } = deps([payoutEvent], {
+    providers: new Map([["console", provider]]),
+    recordPayoutFinal: (id, status, gateway, fee, reason) => {
+      seen.push(`final:${id}:${status}:${gateway}:${fee}:${reason}`);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(seen, ["final:po-1:failed:console:0:gateway_account_invalid"]);
+  assertEquals(calls, ["fail:2:gateway_account_invalid:false"]);
+});
+
+Deno.test("audit A.1: a timed-out transfer is not failed, because it may exist", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createTransfer = () => Promise.resolve({ ok: false, reason: "gateway_timeout" });
+  const seen: string[] = [];
+  const { deps: d, calls } = deps([payoutEvent], {
+    providers: new Map([["console", provider]]),
+    recordPayoutFinal: (id, status) => {
+      seen.push(`final:${id}:${status}`);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(seen, []);
+  assertEquals(calls, ["fail:2:gateway_timeout:true"]);
+});
+
+Deno.test("audit A.3: a refund with no answer is retried, never recorded as failed", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createRefund = () => Promise.resolve({ ok: false, reason: "gateway_timeout" });
+  const { deps: d, calls } = deps([refundEvent], { providers: new Map([["console", provider]]) });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["fail:20:gateway_timeout:true"]);
+});

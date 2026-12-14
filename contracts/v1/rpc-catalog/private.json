@@ -154,7 +154,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20260918120500_ratings_and_reputation.sql"
+      "defined_in": "20261214120100_audit_small_fixes.sql"
     },
     {
       "name": "meet_media_visible_to",
