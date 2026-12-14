@@ -174,6 +174,20 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   The dashboard's "Two-Factor Authentication Indemnity Clause" is unrelated (it waives 2FA for
   dashboard transfers) and should not be accepted for this. Once Flutterwave confirms, reset 5630
   and the older `requested` payouts as above.
+  **2026-12-14: first Flutterwave payout succeeded.** Flutterwave's support answer was that transfers
+  are a merchant setting: Settings → Business preferences → Security → **Transfer preferences** was
+  on "Disable all transfers". Set to **"Enable Transfers via API only"** (test mode; confirmed with
+  a code sent to the business email/phone). The payout then failed as **"Account resolve failed"**
+  (dashboard → Payments → Transfers → the transfer): Chidi's account was a made-up GTBank number.
+  In test mode Flutterwave only resolves its own test accounts; Access Bank `044` / `0690000031`
+  resolved and was name-checked `matched` [S: observed on staging, not from the docs, which 404].
+  Failing the old payout (procedure above) let the settled-job sweep make a new one to the new
+  default account, and it went `pending` → **`succeeded`** in about two minutes.
+  - **A refused transfer burns its reference.** Flutterwave keeps the failed transfer, so re-driving
+    the same payout answers `gateway_duplicate_reference` for ever. Fail the payout and let a new
+    one be created; do not keep resetting `attempts`.
+  - In test mode an unrecognised refusal now keeps Flutterwave's text, digits masked, in
+    `private.outbox.last_error` (#189); live mode still keeps only the key.
 - **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
   account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
   payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),

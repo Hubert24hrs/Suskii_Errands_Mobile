@@ -114,7 +114,13 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       return { ok: false, reason: `gateway_http_${response.status}` };
     }
     if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
-      return { ok: false, reason: failureReason(response.status, envelope.message) };
+      const reason = failureReason(response.status, envelope.message);
+      return {
+        ok: false,
+        reason: this.testMode && method === "POST" && path === "/transfers"
+          ? withTestDetail(reason, envelope.message)
+          : reason,
+      };
     }
     return { ok: true, data: envelope.data };
   }
@@ -393,6 +399,17 @@ export function chargeVerification(data: FlwCharge, expectedReference: string): 
  * leaving this file. Its messages are not documented as a list, so the patterns are broad [A];
  * anything they miss stays `gateway_http_<status>`, and a rejected key (401) is always that.
  */
+/**
+ * Test-mode transfers only: an unrecognised refusal keeps Flutterwave's own words, every digit masked and
+ * cut short, so a sandbox payout failure can be diagnosed; it lands in `private.outbox.last_error`, which
+ * no client reads. Live mode and checkout never reach this.
+ */
+export function withTestDetail(reason: string, message: unknown): string {
+  if (!reason.startsWith("gateway_http_") || typeof message !== "string") return reason;
+  const detail = message.replace(/[0-9]/g, "#").replace(/\s+/g, " ").trim().slice(0, 120);
+  return detail === "" ? reason : `${reason}: ${detail}`;
+}
+
 export function failureReason(status: number, message: unknown): string {
   const text = status === 401 || typeof message !== "string" ? "" : message.toLowerCase();
   if (/insufficient/.test(text)) return "gateway_insufficient_balance";
