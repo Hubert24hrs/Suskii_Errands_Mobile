@@ -40,7 +40,7 @@ BEGIN
                                     area_point, area_set_at, area_city_code, last_active_on)
   VALUES (p_user, 'NG', p_name, v_cell,
           extensions.ST_SetSRID(extensions.ST_PointFromGeoHash(v_cell), 4326)::extensions.geography,
-          now() - interval '1 day', 'lagos', current_date)
+          now() - interval '1 day', 'lagos', private.meet_local_today(p_user))
   RETURNING id INTO v_profile;
   INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width,
                                   height, mime, status)
