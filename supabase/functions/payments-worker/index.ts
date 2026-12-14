@@ -102,7 +102,7 @@ const run = createPaymentsWorker({
       (await admin.rpc("gateway_record_payout_result", {
         p_payout_id: payoutId,
         p_status: status,
-        p_gateway: gateway,
+        p_gateway: gateway === "" ? null : gateway,
         p_gateway_reference: null,
         p_fee_minor: feeMinor,
         p_reason_key: reasonKey ?? null,

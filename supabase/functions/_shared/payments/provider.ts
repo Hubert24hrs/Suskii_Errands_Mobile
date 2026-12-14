@@ -254,6 +254,9 @@ export class ConsolePaymentProvider implements PaymentProvider {
     if (this.environment === "production") {
       return { valid: false, reason: "console_provider_disabled_in_production" };
     }
+    // No secret configured means no console webhook is trusted at all: a default secret would be
+    // public, and the console's events move money (audit 2026-12-14, A.2).
+    if (this.webhookSecret === "") return { valid: false, reason: "webhook_secret_not_configured" };
     const provided = headers.get("x-console-signature") ?? "";
     const expected = await hmacSha256Hex(this.webhookSecret, rawBody);
     if (!timingSafeEqual(provided, expected)) {
