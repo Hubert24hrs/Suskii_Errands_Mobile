@@ -21,7 +21,7 @@ INSERT INTO public.meet_profiles (user_id, country_code, first_name, gender, are
                                   area_point, area_set_at, area_city_code, last_active_on)
 SELECT t.u, 'NG', t.n, 'woman', c.cell,
        extensions.ST_SetSRID(extensions.ST_PointFromGeoHash(c.cell), 4326)::extensions.geography,
-       now() - interval '1 day', 'lagos', current_date
+       now() - interval '1 day', 'lagos', private.meet_local_today(t.u)
 FROM (VALUES ('c1111111-1111-4111-8111-108108108108'::uuid, 'Adanna'),
              ('c2222222-2222-4222-8222-108108108108'::uuid, 'Tobi')) AS t(u, n)
 CROSS JOIN (SELECT extensions.ST_GeoHash(
