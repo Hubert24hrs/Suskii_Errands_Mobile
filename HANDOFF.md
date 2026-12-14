@@ -5,6 +5,24 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-14 — Claude Code — first Flutterwave payout succeeded (provider withdrawal, end to end)
+
+Flutterwave support: transfers are a merchant setting. Faberon's Settings → Business preferences →
+Security → Transfer preferences was "Disable all transfers"; now **"Enable Transfers via API only"**
+(test mode). The payout then failed as "Account resolve failed" — the provider's account was a
+made-up GTBank number. Chidi now has Flutterwave's test account (Access Bank `044`, name check
+`matched`); the old payout was failed per RB-04 and the sweep's new one went **`succeeded`**
+(₦11,700, 2026-12-14 21:15 UTC). That closes the last leg of the owner's end-to-end goal:
+customer pays → held → provider works → earnings → **paid out to a bank account through Flutterwave**.
+
+#189 (deployed to staging by hand: payments-worker): in test mode an unrecognised transfer refusal
+keeps Flutterwave's text, digits masked, in `private.outbox.last_error`. Found on the way: a refused
+Flutterwave transfer **burns its reference**, so re-driving the same payout returns
+`gateway_duplicate_reference`; fail it and let a new payout be made (RB-04 updated). The owner's
+Faberon test secret key was rotated 2026-12-11.
+
+---
+
 ## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
 
 **Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
