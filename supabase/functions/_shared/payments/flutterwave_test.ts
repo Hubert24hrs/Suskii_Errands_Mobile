@@ -1,5 +1,11 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { chargeVerification, failureReason, FlutterwavePaymentProvider, needsRelay } from "./flutterwave.ts";
+import {
+  chargeVerification,
+  failureReason,
+  FlutterwavePaymentProvider,
+  needsRelay,
+  withTestDetail,
+} from "./flutterwave.ts";
 import { fromMajor, toMajor } from "./money.ts";
 import { providersFromEnv } from "./registry.ts";
 
@@ -459,4 +465,13 @@ Deno.test("relay (ADR-0039): only the whitelisted calls go through it, with its 
   assertEquals(needsRelay("POST", "/payments"), false);
   assertEquals(needsRelay("GET", "/transactions/1/verify"), false);
   assertEquals(needsRelay("POST", "/accounts/resolve"), true);
+});
+
+Deno.test("test-mode detail: unrecognised refusals keep a digit-masked message; mapped ones do not", () => {
+  assertEquals(
+    withTestDetail("gateway_http_400", "Account 0123456789 is   weird"),
+    "gateway_http_400: Account ########## is weird",
+  );
+  assertEquals(withTestDetail("gateway_not_enabled", "Transfers disabled"), "gateway_not_enabled");
+  assertEquals(withTestDetail("gateway_http_400", undefined), "gateway_http_400");
 });
