@@ -103,7 +103,6 @@ export class MockPaymentRepository extends MockRepo {
     }
     const price = job.agreedPrice;
     if (!price) throw new AppError(ErrorCodes.jobNotFound);
-    if (job.directPayment) throw new AppError(ErrorCodes.directPaymentOnly);
     if (job.status !== 'agreed' && job.status !== 'payment_pending') {
       throw new AppError(ErrorCodes.illegalTransition);
     }
@@ -573,25 +572,6 @@ export class MockJobProgressRepository extends MockRepo {
     await this.gate();
     if (!this.db.requests[jobId]) throw new AppError(ErrorCodes.unknown);
     return '428135';
-  }
-
-  /** Mirrors `confirm_hire` (ADR-0025): the customer, from AGREED, where the
-   * country pays directly. */
-  async confirmHire(jobId: string, idempotencyKey: string): Promise<JobRequest> {
-    await this.gate();
-    return this.idempotent(`confirmHire:${jobId}`, idempotencyKey, '', () => {
-      const request = this.db.requests[jobId];
-      if (!request || request.customerId !== this.currentUser.id) {
-        throw new AppError(ErrorCodes.requestNotFound);
-      }
-      if (request.status !== 'agreed') throw new AppError(ErrorCodes.invalidState);
-      const pack = this.db.countryPacks[this.currentUser.countryCode];
-      if (pack?.paymentMode !== 'direct') throw new AppError(ErrorCodes.paymentRequired);
-      const updated: JobRequest = { ...request, status: 'assigned', directPayment: true };
-      this.db.requests[jobId] = updated;
-      this.db.jobEvents.emit(updated);
-      return updated;
-    });
   }
 
   /**

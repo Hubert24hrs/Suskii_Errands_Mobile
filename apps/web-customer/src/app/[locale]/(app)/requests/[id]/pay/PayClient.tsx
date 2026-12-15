@@ -333,7 +333,6 @@ export function PayClient({
     paymentRepository.getPaymentQuote({ jobId, promoCode: code ?? undefined });
   const quoteWanted =
     job !== undefined &&
-    !job.directPayment &&
     PAYABLE.has(job.status) &&
     (payment === undefined || payment.status === 'failed');
   const quote = useQuery({
@@ -575,21 +574,6 @@ export function PayClient({
               {error}
             </p>
           ) : null}
-        </section>
-        <div className="mt-lg">{backLink}</div>
-      </div>
-    );
-  }
-
-  // --- A job the customer pays the provider for in person: nothing to pay here. ---
-  if (job.directPayment) {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
-        {header}
-        <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-          <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
-            {dict.errors.ERR_DIRECT_PAYMENT_ONLY}
-          </p>
         </section>
         <div className="mt-lg">{backLink}</div>
       </div>

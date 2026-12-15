@@ -190,9 +190,6 @@ const en = {
     ERR_WEAK_PASSWORD: 'Use at least 8 characters, with letters and numbers.',
     ERR_OTP_INVALID: 'That code is not correct. Try again.',
     ERR_PROVIDER_NOT_VERIFIED: 'Complete provider verification to use Provider mode.',
-    ERR_DIRECT_PAYMENT_ONLY: "Payments aren't taken on the site here. Pay the provider directly.",
-    ERR_PAYMENT_REQUIRED: 'This job is paid on the site.',
-    ERR_GOODS_OVER_CAP: "That's more than the customer agreed to spend on goods.",
     ERR_UNKNOWN: 'Something went wrong. Please try again.',
     ERR_INTERNAL: 'Something went wrong. Please try again.',
   },
@@ -921,31 +918,6 @@ const en = {
     nearbyOne: '1 provider near you right now',
     nearbyMany: '{count} providers near you right now',
     nearbyNone: "No providers online near you right now. Publish anyway: we'll widen the search.",
-  },
-  direct: {
-    payNotice:
-      'Pay the provider directly, in cash or by transfer. Pay only the agreed price, and only when the job is done.',
-    confirmHire: 'Confirm hire',
-    confirmHireTitle: 'Hire this provider?',
-    confirmHireBody:
-      'The provider will see your address and can chat with and call you. Pay them {amount} directly, in cash or by transfer, and only when the job is done.',
-    confirmCompletionWarning:
-      'Confirm the job is done? Only confirm after you have paid the provider the agreed price.',
-    acceptedNote: 'Offer accepted. Confirm the hire to share your address with the provider.',
-    amountDueLabel: 'To pay the provider',
-    payOnCompletion: 'Pay the provider {amount} now, in cash or by transfer, then confirm the job is done.',
-    goodsCapLabel: "Most you'll spend on goods (optional)",
-    goodsCapHint: 'The provider buys the goods and you repay them on delivery, up to this amount',
-    goodsCapDetailLabel: 'Goods limit',
-    goodsSpentLabel: 'Goods cost',
-    providerCollect: 'Collect {amount} from the customer when the job is done, in cash or by transfer.',
-    goodsRecordTitle: 'Record the goods',
-    goodsRecordBody:
-      'Enter what the goods cost, up to {amount}, and add a photo of the receipt. The customer repays it with your price.',
-    goodsReceiptPhoto: 'Receipt photo',
-    goodsSave: 'Save goods cost',
-    goodsNeeded: 'Record the goods cost before marking the job done.',
-    supportInstead: 'A problem with this job? Contact support.',
   },
   notFound: {
     title: 'Page not found',

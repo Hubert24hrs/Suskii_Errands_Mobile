@@ -31,8 +31,7 @@ export const requestRowColumns =
   'destination_landmark_note, scheduled_at, preferred_price_minor, ' +
   'item_float_minor, declared_value_minor, currency, expires_at, ' +
   'created_at, picked_thread_id, service_categories(key), ' +
-  'jobs(provider_id, agreed_amount_minor, currency, tip_minor, ' +
-  'direct_payment, goods_spent_minor)';
+  'jobs(provider_id, agreed_amount_minor, currency, tip_minor)';
 
 /** Loads one request row (with embeds) and its media paths, mapped to the
  * entity. Shared with the job-progress repository, whose status mutations

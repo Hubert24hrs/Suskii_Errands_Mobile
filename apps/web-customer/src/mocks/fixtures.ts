@@ -926,7 +926,7 @@ export class MockDatabase {
 
     // The provider's side of every job whose payment has started.
     for (const job of Object.values(this.requests)) {
-      if (!job.agreedPrice || job.directPayment || !PAYMENT_STARTED.has(job.status)) continue;
+      if (!job.agreedPrice || !PAYMENT_STARTED.has(job.status)) continue;
       this.jobEarnings[job.id] = simulateJobEarnings(job.id, job.agreedPrice, { tip: job.tip });
     }
   }
