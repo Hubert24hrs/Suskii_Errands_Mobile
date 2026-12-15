@@ -30,14 +30,19 @@ BEGIN
     RAISE EXCEPTION 'proof requirements are missing';
   END IF;
 
-  -- Nigeria launches paying providers directly and signing in by email and Google (ADR-0025),
-  -- so it needs no payment, payout or SMS provider, and its legal pages are published
-  -- (20261121120100). Nothing is left but the four-eyes approval itself (RB-08).
-  IF (SELECT config -> 'client' ->> 'payment_mode' FROM public.countries WHERE code = 'NG')
-       IS DISTINCT FROM 'direct'
+  -- Nigeria takes payment in the app through Flutterwave and signs in by email and Google, so it
+  -- needs no SMS provider; the direct payment it launched on is gone (owner, 2026-12-15;
+  -- 20261215130000). Its legal pages are published (20261121120100). Nothing is left but the
+  -- four-eyes approval itself (RB-08).
+  IF coalesce((SELECT config -> 'client' ->> 'payment_mode' FROM public.countries WHERE code = 'NG'),
+              'in_app') <> 'in_app'
      OR (SELECT config -> 'client' -> 'sign_in_methods' FROM public.countries WHERE code = 'NG')
-       IS DISTINCT FROM '["email", "google"]'::jsonb THEN
-    RAISE EXCEPTION 'Nigeria is not set to direct payment with email and Google sign-in';
+       IS DISTINCT FROM '["email", "google"]'::jsonb
+     OR (SELECT config -> 'server' -> 'payment_providers' FROM public.countries WHERE code = 'NG')
+       IS DISTINCT FROM '["flutterwave"]'::jsonb
+     OR (SELECT config -> 'server' -> 'payout_providers' FROM public.countries WHERE code = 'NG')
+       IS DISTINCT FROM '["flutterwave"]'::jsonb THEN
+    RAISE EXCEPTION 'Nigeria is not set to in-app payment through Flutterwave with email and Google sign-in';
   END IF;
   v_gaps := private.country_pack_gaps('NG');
   IF v_gaps IS DISTINCT FROM '{}'::text[] THEN
@@ -49,8 +54,8 @@ BEGIN
     RAISE EXCEPTION 'Nigeria''s terms and privacy policy are not the published pages';
   END IF;
   -- Rwanda (20261201120000) opens on Nigeria's terms: RWF with no minor unit, the 30 districts,
-  -- direct payment, email and Google, the same published pages, and Meet held off by a country
-  -- row. Nothing left but the four-eyes approval.
+  -- payment in the app through Flutterwave (20261215130000), email and Google, the same published
+  -- pages, and Meet following the global rollout. Nothing left but the four-eyes approval.
   IF private.currency_exponent('RWF') IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'RWF must have exponent 0';
   END IF;
@@ -58,11 +63,15 @@ BEGIN
     RAISE EXCEPTION 'Rwanda needs its 30 districts in Africa/Kigali, found %',
       (SELECT count(*) FROM public.cities WHERE country_code = 'RW');
   END IF;
-  IF (SELECT config -> 'client' ->> 'payment_mode' FROM public.countries WHERE code = 'RW')
-       IS DISTINCT FROM 'direct'
+  IF coalesce((SELECT config -> 'client' ->> 'payment_mode' FROM public.countries WHERE code = 'RW'),
+              'in_app') <> 'in_app'
      OR (SELECT config -> 'client' -> 'sign_in_methods' FROM public.countries WHERE code = 'RW')
-       IS DISTINCT FROM '["email", "google"]'::jsonb THEN
-    RAISE EXCEPTION 'Rwanda is not set to direct payment with email and Google sign-in';
+       IS DISTINCT FROM '["email", "google"]'::jsonb
+     OR (SELECT config -> 'server' -> 'payment_providers' FROM public.countries WHERE code = 'RW')
+       IS DISTINCT FROM '["flutterwave"]'::jsonb
+     OR (SELECT config -> 'server' -> 'payout_providers' FROM public.countries WHERE code = 'RW')
+       IS DISTINCT FROM '["flutterwave"]'::jsonb THEN
+    RAISE EXCEPTION 'Rwanda is not set to in-app payment through Flutterwave with email and Google sign-in';
   END IF;
   IF private.country_pack_gaps('RW') IS DISTINCT FROM '{}'::text[] THEN
     RAISE EXCEPTION 'unexpected go-live gaps for RW: %', private.country_pack_gaps('RW');

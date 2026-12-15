@@ -171,13 +171,13 @@ WHERE code = 'GH';
 SELECT ok(NOT ('config.client.payment_methods' = ANY (private.country_pack_gaps('GH'))
                OR 'config.client.payment_methods.unknown' = ANY (private.country_pack_gaps('GH'))),
   'a later country names its own and is ready on that count');
+-- Direct payment is gone (20261215130000): a pack that names no mode pays in the app too.
 UPDATE public.countries
-SET config = config #- '{client,payment_methods}'
-             || jsonb_build_object('client', (config -> 'client') - 'payment_methods'
-                  || '{"payment_mode": "direct"}'::jsonb)
+SET config = jsonb_set(config, '{client}',
+                       (config -> 'client') - 'payment_methods' - 'payment_mode')
 WHERE code = 'GH';
-SELECT ok(NOT ('config.client.payment_methods' = ANY (private.country_pack_gaps('GH'))),
-  'and a direct-payment country, where nobody pays in the app, needs no list');
+SELECT ok('config.client.payment_methods' = ANY (private.country_pack_gaps('GH')),
+  'and a pack that names no payment mode still needs a list, since it pays in the app');
 
 SELECT * FROM finish();
 ROLLBACK;

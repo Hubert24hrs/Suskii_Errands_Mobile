@@ -516,17 +516,19 @@ SELECT is((SELECT string_agg(target_key || ':' || approvals_required, ' ' ORDER 
   'a country''s service charge and the commission need two signatures; a timeout needs one');
 
 -- ---------------------------------------------------------------------------
--- No checkout, no charge; and a country's own rate.
+-- Every job has a checkout, so every job carries the charge; and a country's own rate.
 -- ---------------------------------------------------------------------------
+-- Direct payment is gone (20261215130000); the flag it left on old jobs changes nothing.
 INSERT INTO sc VALUES ('direct', pg_temp.agreed_job('dr000001', 500000));
 UPDATE public.jobs SET direct_payment = true
 WHERE request_id = (SELECT id FROM sc WHERE name = 'direct');
 SELECT pg_temp.as_user('c5c00001-0000-4000-8000-000000000001');
 SET LOCAL ROLE authenticated;
-SELECT throws_ok(
-  format($$SELECT * FROM public.get_payment_quote(%L)$$, (SELECT id FROM sc WHERE name = 'direct')),
-  'P0001', 'ERR_DIRECT_PAYMENT_ONLY',
-  'a job paid to the provider directly has no checkout, so no service charge');
+SELECT results_eq(
+  format($$SELECT service_charge_minor, total_minor FROM public.get_payment_quote(%L)$$,
+    (SELECT id FROM sc WHERE name = 'direct')),
+  $$VALUES (25000::bigint, 525000::bigint)$$,
+  'a job agreed under the retired direct mode is quoted like any other, service charge included');
 RESET ROLE;
 INSERT INTO public.remote_config (key, country_code, value, client_visible)
 VALUES ('service_charge_bps_ng', NULL, '300', false);
