@@ -5,6 +5,10 @@
 // 2026-12-15: every errand is paid in the app (direct payment removed), so the facts that spoke of
 // confirming the hire, of a job not paid in the app or of paying the provider at the end were
 // reworded here. Fold these into the source too; help_test.ts fails if the old wording returns.
+// The same day the goods money became something both apps handle (the provider files the receipt
+// or asks for a top-up, the customer approves or pays it), so "Not available yet" for it became
+// four facts that follow submit_float_receipt, approve_float_receipt, request_float_top_up and
+// respond_float_top_up; the provider's earnings fact says a goods job waits for the receipt.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -846,7 +850,15 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "Goods money you prepay goes to the provider only against a receipt, and never more than you prepaid. Once a receipt is in, it is approved automatically about 24 hours after the provider marks the job done. Any unspent part is refunded to you, and Suskii takes no commission on goods money.",
+      "Goods money you prepay goes to the provider only against a receipt: they enter what the goods cost, with a photo of the receipt. You can check it and approve it on the job screen; if you don't, it is approved automatically about 24 hours after the provider marks the job done. They get no more than you prepaid unless you approve a top-up, any unspent part is refunded to you, and Suskii takes no commission on goods money.",
+    "w": "customer",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "payment",
+    "s":
+      "If the goods cost more than the goods money you prepaid, the provider can ask you once for the difference, with the receipt; it can currently be at most as much again as you prepaid. A top-up is never charged automatically: you approve it and pay it on the payment page, or decline it. If you decline, don't answer within about 24 hours or the payment doesn't go through, the provider is paid back only the goods money you prepaid.",
     "w": "customer",
     "l": true,
   },
@@ -1158,14 +1170,6 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "not_available",
-    "s":
-      "Not available yet: Approving or questioning the provider's goods receipt, or answering a goods top-up request, in the customer app.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "not_available",
     "s": "Not available yet: Photos on a request.",
     "w": "everyone",
     "l": false,
@@ -1430,6 +1434,22 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
+      "On a job with goods money, enter what the goods actually cost and add a photo of the receipt on the job screen before you mark the job done: once the job is confirmed, it can no longer be filed. Until the receipt is approved, by the customer or automatically about 24 hours after you mark the job done, neither the goods money nor your earnings for the job are released.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_money",
+    "s":
+      "If the goods cost more than the goods money, ask the customer in the app for the difference instead, with the receipt: once per job, currently at most as much again as the goods money, and never charged without their approval. If they decline, don't answer within about 24 hours or their payment fails, you are paid back only the goods money they prepaid.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
       "After you mark the job complete the customer confirms it, and if they do not, it confirms itself after 24 hours as long as the PINs were entered.",
     "w": "provider",
     "l": true,
@@ -1507,7 +1527,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Your earnings are held until the customer confirms the job and a 24-hour dispute window has passed, and then each job's share is sent automatically to your default verified payout account unless you have already withdrawn it.",
+      "Your earnings are held until the customer confirms the job, a 24-hour dispute window has passed and, on a job with goods money, the goods receipt has been approved; then each job's share is sent automatically to your default verified payout account unless you have already withdrawn it.",
     "w": "provider",
     "l": true,
   },

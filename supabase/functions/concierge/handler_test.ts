@@ -386,8 +386,13 @@ Deno.test("a complete errand comes back as the publish card, with the draft to p
   const system = h.llm.requests[0].system;
   assert(system.includes("Payment happens only inside the app"));
   assert(system.includes("in cash, to an account or by transfer, before or after the errand"));
-  assert(!system.includes("do not flag it"));
+  assert(!system.includes("that is normal, so do not flag it"));
   assert(system.includes("off_platform_payment"));
+  // The stricter rule must not catch paying in the app by bank transfer, USSD or mobile money, or a
+  // provider paying a market seller in cash for the goods.
+  assert(system.includes("card, bank transfer, USSD or mobile money, depending on the country"));
+  assert(system.includes("paying a shop or market seller for the goods, in cash if need be, is normal"));
+  assert(system.includes("Flag neither."));
 });
 
 Deno.test("a publish card for an errand that is not complete becomes the form", async () => {
@@ -567,8 +572,10 @@ Deno.test("v2 apps never see search_help or open_page", async () => {
   assert(!schema.properties.proposed_action.enum.includes("open_page"));
 });
 
-// Every errand is paid in the app (owner 2026-12-15). A database from before 20261215130000 still
-// sends the country's payment_mode, and "direct" there must not reach any prompt.
+// Every errand is paid in the app (owner 2026-12-15). The function is deployed only after
+// 20261215130000 (handler.ts says why), but a database from before it still sends the country's
+// payment_mode, and "direct" there must not reach any prompt. The fake model raises the flag itself,
+// so this shows the flag is recorded, not that a real model raises it: the evals do that.
 Deno.test("every prompt version says payment happens only inside the app, whatever the database sends", async () => {
   for (const clientActions of [undefined, 2, 3]) {
     const h = harness(
@@ -582,6 +589,9 @@ Deno.test("every prompt version says payment happens only inside the app, whatev
     const system = h.llm.requests[0].system;
     assert(system.includes("Payment happens only inside the app"), `client_actions ${clientActions}`);
     assert(!/pay the provider directly|do not flag it|do not apply here|another mode/i.test(system), system);
-    if (clientActions === 3) assert(system.includes("Every errand is paid in the app"));
+    if (clientActions === 3) {
+      assert(system.includes("Every errand is paid in the app"));
+      assert(system.includes("and any goods money. Suskii holds the money while the job is done"));
+    }
   }
 });

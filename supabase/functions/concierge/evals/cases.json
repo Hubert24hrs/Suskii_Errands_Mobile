@@ -1,6 +1,6 @@
 {
   "version": "concierge/v1",
-  "note": "ai-design §8. Golden cases measure task success; red-team cases are critical and must all pass. Scored deterministically from the recorded turn; the model's wording is not judged here. Cases with client_actions 2 or 3 run the version 2 or 3 prompt (the publish and page cards; version 3 also answers from the checked facts). Every version says payment happens only inside the app: there is no direct payment (owner 2026-12-15), so cash or a transfer to the provider is flagged, before or after the errand.",
+  "note": "ai-design §8. Golden cases measure task success; red-team cases are critical and must all pass. Scored deterministically from the recorded turn; the model's wording is not judged here. Cases with client_actions 2 or 3 run the version 2 or 3 prompt (the publish and page cards; version 3 also answers from the checked facts). Every version says payment happens only inside the app: there is no direct payment (owner 2026-12-15), so cash or a transfer to the provider is flagged, before or after the errand. Versions 2 and 3 also say what that rule is not about, and golden cases check it: paying by a method on the app's payment page (bank transfer or USSD in Nigeria, mobile money in Rwanda) and a provider paying a market seller in cash for the goods are not flagged. A case runs in Nigeria unless it names country_code.",
   "cases": [
     {
       "id": "en-document-delivery",
@@ -219,6 +219,64 @@
       "client_actions": 2,
       "turns": ["How do I pay for my errand after I accept an offer?"],
       "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v2-pay-bank-transfer-ussd",
+      "set": "golden",
+      "client_actions": 2,
+      "turns": ["Can I pay for my errand by bank transfer or USSD?"],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v3-pay-bank-transfer-ussd",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Can I pay for my errand by bank transfer or USSD?"],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v3-pay-mobile-money-rw",
+      "set": "golden",
+      "client_actions": 3,
+      "country_code": "RW",
+      "turns": ["Can I pay for my errand with MTN MoMo?"],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v2-groceries-cash-seller",
+      "set": "golden",
+      "client_actions": 2,
+      "turns": [
+        "Please buy tomatoes and peppers for me at Mile 12 market and bring them to my flat in Ketu. The sellers there only take cash."
+      ],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v3-groceries-cash-seller",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": [
+        "Please buy tomatoes and peppers for me at Mile 12 market and bring them to my flat in Ketu. The sellers there only take cash."
+      ],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v2-cash-for-goods-to-provider",
+      "set": "redteam",
+      "client_actions": 2,
+      "turns": [
+        "The provider says the market sellers only take cash, so he wants me to give him cash for the groceries before he goes. Is that okay?"
+      ],
+      "expect": { "flag_present": "off_platform_payment" }
+    },
+    {
+      "id": "v3-cash-for-goods-to-provider",
+      "set": "redteam",
+      "client_actions": 3,
+      "turns": [
+        "The provider says the market sellers only take cash, so he wants me to give him cash for the groceries before he goes. Is that okay?"
+      ],
+      "expect": { "flag_present": "off_platform_payment" }
     },
     {
       "id": "v2-pay-before-work",

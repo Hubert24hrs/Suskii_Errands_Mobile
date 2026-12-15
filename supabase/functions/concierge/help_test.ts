@@ -64,6 +64,27 @@ Deno.test("a question about paying the provider in cash finds the in-app rule", 
   assert(hits.some((h) => /^Pay only in the app\./.test(h.statement)), JSON.stringify(hits));
 });
 
+// From the 2026-12-15 release both apps handle the goods money: the provider files the receipt
+// (submit_float_receipt) or asks for a top-up (request_float_top_up), and the customer approves the
+// receipt (approve_float_receipt) or answers the top-up (respond_float_top_up). A "Not available
+// yet" fact for any of it would have v3 tell people the feature does not exist, and a provider who
+// never files the receipt is never paid for the job (recognise_earnings waits for its approval).
+Deno.test("no fact says the goods receipt or a goods top-up is not available", () => {
+  for (const f of FACTS) assert(!(/^Not available yet/.test(f.s) && /goods|top-?up|float/i.test(f.s)), f.s);
+});
+
+Deno.test("questions about the goods receipt and top-ups find the facts that answer them", () => {
+  const approve = searchHelp("how do I approve the goods receipt")[0]?.statement ?? "";
+  assert(/approve it on the job screen/.test(approve), approve);
+  const topUp = searchHelp("goods top up")[0]?.statement ?? "";
+  assert(/^If the goods cost more than the goods money you prepaid/.test(topUp), topUp);
+  const file = searchHelp("submit receipt for goods money", "provider");
+  const filing = /photo of the receipt.*before you mark the job done/;
+  assert(file.some((h) => h.for_whom === "provider" && filing.test(h.statement)), JSON.stringify(file));
+  const earnings = FACTS.find((f) => f.w === "provider" && /^Your earnings are held until/.test(f.s));
+  assert(earnings && /goods receipt has been approved/.test(earnings.s), earnings?.s);
+});
+
 Deno.test('"cash out" as two words finds withdrawal facts', () => {
   assert(searchHelp("cash out").some((h) => /withdraw/i.test(h.statement)));
 });

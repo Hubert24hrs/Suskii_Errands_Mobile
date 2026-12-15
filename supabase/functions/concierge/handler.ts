@@ -291,8 +291,10 @@ async function converse(
 ): Promise<Outcome> {
   const routes = validRoutes(begin.routes);
   const limits: Limits = { ...DEFAULT_LIMITS, ...(begin.limits ?? {}) };
-  // A database from before 20261215130000 still sends the country's payment_mode. It is not read:
-  // every errand is paid in the app (owner 2026-12-15), whatever an older row says.
+  // Deploy this function only after 20261215130000 has applied on that backend. Before it a country
+  // can still run direct payment, and every prompt version here would flag as off-app the cash
+  // payment that the app itself asks for. An older database still sends the country's payment_mode;
+  // it is not read, because every errand is paid in the app (owner 2026-12-15).
   const promptContext = {
     countryCode: begin.country_code,
     currencyCode: begin.currency.code,
