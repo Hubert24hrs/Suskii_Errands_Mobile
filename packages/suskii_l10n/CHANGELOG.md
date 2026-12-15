@@ -1,3 +1,9 @@
+## Unreleased (2026-12-15)
+
+- Direct (cash) payment is removed (owner, 2026-12-15): the 19 `direct*` keys,
+  `providerOfferAcceptedDirect` and the error messages `errDirectPaymentOnly`,
+  `errPaymentRequired` and `errGoodsOverCap` go. `providerOfferAcceptedHeld` stays.
+
 ## Unreleased (2026-12-01)
 
 - English only (owner, 2026-12-01): `app_pcm.arb` is removed, and with it the language choice

@@ -132,6 +132,27 @@ void main() {
       ]);
       expect(rwanda.mobileMoneyNetworks, <String>['MTN MoMo', 'Airtel Money']);
     });
+
+    test('sign-in methods come from the pack; none named offers every way', () {
+      final nigeria = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'NG',
+        'status': 'live',
+        'currency': <String, dynamic>{'code': 'NGN', 'exponent': 2},
+        'client': <String, dynamic>{
+          'sign_in_methods': <dynamic>['email', 'google'],
+        },
+      });
+      expect(nigeria.offersSignIn('email'), isTrue);
+      expect(nigeria.offersSignIn('google'), isTrue);
+      expect(nigeria.offersSignIn('phone'), isFalse);
+
+      final kenya = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'KE',
+        'status': 'beta',
+        'currency': <String, dynamic>{'code': 'KES', 'exponent': 2},
+      });
+      expect(kenya.offersSignIn('phone'), isTrue);
+    });
   });
 
   group('paymentQuoteFromRow', () {
@@ -322,6 +343,20 @@ void requestMapperTests() {
       expect(request.status, JobStatus.cancelled);
       expect(request.status.isTerminal, isTrue);
       expect(request.urgency, Urgency.standard);
+    });
+
+    // Direct payment is gone (2026-12-15). Its four jobs columns stay only
+    // until the builds that still select them are retired, and are then
+    // dropped (ADR-0040 §4): a read naming one would fail every request list.
+    test('the request read never selects the retired direct columns', () {
+      for (final column in <String>[
+        'direct_payment',
+        'goods_spent_minor',
+        'goods_receipt_path',
+        'goods_recorded_at',
+      ]) {
+        expect(requestRowColumns, isNot(contains(column)), reason: column);
+      }
     });
   });
 

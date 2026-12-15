@@ -1,3 +1,10 @@
+## Unreleased (2026-12-15)
+
+- Direct (cash) payment is removed (owner, 2026-12-15: errands are paid only in the app):
+  `CountryPack.paymentMode`, `PaymentMode` and `paysDirectly`; `JobRequest.directPayment`,
+  `JobRequest.goodsSpent` and the `JobRequestDirectPayment` extension (`directAmountDue`,
+  `awaitsGoodsReceipt`); `JobProgressRepository.confirmHire` and `recordGoodsReceipt`.
+
 ## Unreleased (2026-09-28)
 
 - `JobProgressRepository.requestStatusChange` takes `location` and `reasonCode`: arrival needs a
