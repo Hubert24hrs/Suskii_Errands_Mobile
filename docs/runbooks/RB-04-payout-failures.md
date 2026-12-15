@@ -186,6 +186,14 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   - **A refused transfer burns its reference.** Flutterwave keeps the failed transfer, so re-driving
     the same payout answers `gateway_duplicate_reference` for ever. Fail the payout and let a new
     one be created; do not keep resetting `attempts`.
+  - **Since 2026-12-15 a duplicate reference no longer retries.** The worker records the payout
+    `submitted` under the reference Flutterwave already holds and closes the event (log line
+    `payments.worker.transfer_duplicate_reference`), and the webhook recognises a transfer by our
+    reference `suskii-payout-<payout id>` (with the test-mode `_PMCKDU_n` suffix) even when the
+    payout never recorded one, so that transfer's `transfer.completed` settles or fails it. A
+    payout left `submitted` with no `gateway_transfer_id` and no webhook means Flutterwave never
+    sent one: check the transfer on the dashboard, then record the outcome with
+    `private.record_payout_result`.
   - In test mode an unrecognised refusal now keeps Flutterwave's text, digits masked, in
     `private.outbox.last_error` (#189); live mode still keeps only the key.
   **2026-12-15, staging: the backlog cleared.** Four `payout.requested` events had used their 8
