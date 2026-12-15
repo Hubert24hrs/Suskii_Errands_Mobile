@@ -475,3 +475,26 @@ Deno.test("test-mode detail: unrecognised refusals keep a digit-masked message; 
   assertEquals(withTestDetail("gateway_not_enabled", "Transfers disabled"), "gateway_not_enabled");
   assertEquals(withTestDetail("gateway_http_400", undefined), "gateway_http_400");
 });
+
+Deno.test("transfer: a duplicate reference says which reference Flutterwave already holds", async () => {
+  const { p } = provider(() => ({
+    status: 400,
+    body: { status: "error", message: "Duplicate reference", data: null },
+  }));
+  const r = await p.createTransfer({
+    payoutId: "po7",
+    amountMinor: 100000,
+    currency: "NGN",
+    countryCode: "NG",
+    rail: "bank",
+    institutionCode: "044",
+    accountNumber: "0690000031",
+    holderName: "A PROVIDER",
+    reference: "suskii-payout-po7",
+  }, signal());
+  assertEquals(r, {
+    ok: false,
+    reason: "gateway_duplicate_reference",
+    gatewayReference: "suskii-payout-po7_PMCKDU_1",
+  });
+});
