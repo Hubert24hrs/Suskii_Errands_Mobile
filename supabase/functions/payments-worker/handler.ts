@@ -1,4 +1,4 @@
-import type { PaymentProvider } from "../_shared/payments/provider.ts";
+import { type PaymentProvider, payoutReference } from "../_shared/payments/provider.ts";
 import { checkoutOptions, type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
 
 // The outbox, drained. Four events need somebody to call a gateway:
@@ -366,7 +366,7 @@ async function doTransfer(
     institutionCode: target.institutionCode,
     accountNumber: target.accountNumber,
     holderName: target.holderName,
-    reference: `suskii-payout-${payoutId}`,
+    reference: payoutReference(payoutId),
   }, AbortSignal.timeout(TIMEOUT_MS));
 
   if (!result.ok || !result.gatewayReference) {
@@ -376,6 +376,14 @@ async function doTransfer(
     // mean the transfer exists, so it stays for a retry and a person (RB-04).
     if (result.reason && DEFINITE_TRANSFER_REFUSALS.has(result.reason)) {
       return await failPayout(deps, payoutId, chosen.name, result.reason);
+    }
+    // The gateway already has a transfer under this payout's reference: an earlier attempt reached
+    // it and the answer was lost. Retrying only repeats the refusal, and failing could pay twice.
+    // Record the reference and stop; that transfer's own webhook settles the payout.
+    if (result.reason === "gateway_duplicate_reference" && result.gatewayReference) {
+      await deps.recordPayoutResult(payoutId, "submitted", chosen.name, result.gatewayReference);
+      deps.log("warn", "payments.worker.transfer_duplicate_reference", { payout_id: payoutId });
+      return "done";
     }
     return { reason: result.reason ?? "ERR_INTERNAL", retry: true };
   }

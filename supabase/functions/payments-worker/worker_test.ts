@@ -536,3 +536,29 @@ Deno.test("audit A.3: a refund with no answer is retried, never recorded as fail
   await createPaymentsWorker(d)();
   assertEquals(calls, ["fail:20:gateway_timeout:true"]);
 });
+
+Deno.test("audit A.1: a duplicate reference waits for the existing transfer instead of retrying", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createTransfer = () =>
+    Promise.resolve({ ok: false, reason: "gateway_duplicate_reference", gatewayReference: "suskii-payout-po-1" });
+  const finals: string[] = [];
+  const { deps: d, calls } = deps([payoutEvent], {
+    providers: new Map([["console", provider]]),
+    recordPayoutFinal: (id, status) => {
+      finals.push(`final:${id}:${status}`);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  // Not failed (the transfer may succeed), not retried (the refusal would repeat): submitted.
+  assertEquals(finals, []);
+  assertEquals(calls, ["payout:po-1:submitted", "complete:2"]);
+});
+
+Deno.test("audit A.1: a duplicate with no reference to wait on still retries", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createTransfer = () => Promise.resolve({ ok: false, reason: "gateway_duplicate_reference" });
+  const { deps: d, calls } = deps([payoutEvent], { providers: new Map([["console", provider]]) });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["fail:2:gateway_duplicate_reference:true"]);
+});

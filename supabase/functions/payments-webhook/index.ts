@@ -5,6 +5,7 @@ import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
 import { providersFromEnv } from "../_shared/payments/registry.ts";
+import { payoutIdFromReference } from "../_shared/payments/provider.ts";
 // The money functions live in `private`, which PostgREST cannot reach and must not. The
 // `gateway_*` wrappers in `public` are the seam's only door, granted to `service_role` alone.
 import { createPaymentsWebhookHandler } from "./handler.ts";
@@ -62,10 +63,30 @@ const handler = createPaymentsWebhookHandler({
       .eq("gateway_reference", reference)
       .maybeSingle();
     if (error) throw new Error(error.message);
+    let payoutId = data?.id as string | undefined;
+    if (!payoutId) {
+      // The attempt that made this transfer may never have heard back, so the payout carries no
+      // reference yet. Our references name the payout; take it from there, but only for a payout
+      // that has no other gateway or reference recorded.
+      const named = payoutIdFromReference(reference);
+      if (named) {
+        const found = await admin
+          .from("payouts")
+          .select("id, gateway, gateway_reference")
+          .eq("id", named)
+          .maybeSingle();
+        if (found.error) throw new Error(found.error.message);
+        const row = found.data;
+        if (
+          row && (row.gateway === null || row.gateway === gateway) &&
+          (row.gateway_reference === null || row.gateway_reference === reference)
+        ) payoutId = row.id;
+      }
+    }
     // A transfer we did not make (one sent from the dashboard by hand) is not ours to record.
-    if (!data) return;
+    if (!payoutId) return;
     const { error: rpcError } = await admin.rpc("gateway_record_payout_result", {
-      p_payout_id: data.id,
+      p_payout_id: payoutId,
       p_status: status,
       p_gateway: gateway,
       p_gateway_reference: reference,

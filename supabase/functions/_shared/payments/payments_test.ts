@@ -1,5 +1,11 @@
 import { assertEquals } from "@std/assert";
-import { ConsolePaymentProvider, hmacSha256Hex, timingSafeEqual } from "./provider.ts";
+import {
+  ConsolePaymentProvider,
+  hmacSha256Hex,
+  payoutIdFromReference,
+  payoutReference,
+  timingSafeEqual,
+} from "./provider.ts";
 import { providersFor, routeFor, routesFromRows } from "./routing.ts";
 
 const CHECKOUT = {
@@ -156,4 +162,16 @@ Deno.test("console: with no webhook secret configured, no webhook is trusted", a
   const body = JSON.stringify({ event_id: "e1", kind: "transfer.reversed", reference: "console-payout-x" });
   const r = await p.verifyWebhook(body, new Headers({ "x-console-signature": "anything" }));
   assertEquals(r.valid, false);
+});
+
+Deno.test("a payout reference names its payout, as sent and as echoed in test mode", () => {
+  const id = "216a8151-a5c0-4843-b019-5b258aca83a6";
+  assertEquals(payoutReference(id), `suskii-payout-${id}`);
+  assertEquals(payoutIdFromReference(payoutReference(id)), id);
+  assertEquals(payoutIdFromReference(`suskii-payout-${id}_PMCKDU_1`), id);
+  assertEquals(payoutIdFromReference(`suskii-payout-${id.toUpperCase()}`), id);
+  assertEquals(payoutIdFromReference("suskii-payout-po9"), null);
+  assertEquals(payoutIdFromReference(`x-suskii-payout-${id}`), null);
+  assertEquals(payoutIdFromReference(`suskii-payout-${id}-extra`), null);
+  assertEquals(payoutIdFromReference("ionn1594072140865"), null);
 });

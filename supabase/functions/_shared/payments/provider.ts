@@ -342,3 +342,18 @@ export function timingSafeEqual(a: string, b: string): boolean {
 }
 
 export type PaymentProviderRegistry = ReadonlyMap<string, PaymentProvider>;
+
+/** The reference a payout's transfer is sent under. It names the payout, so it can be traced back. */
+export function payoutReference(payoutId: string): string {
+  return `suskii-payout-${payoutId}`;
+}
+
+/**
+ * The payout a transfer reference names, or null. Accepts the reference as sent and as a gateway
+ * echoes it, including Flutterwave's test-mode `_PMCKDU_<n>` suffix.
+ */
+export function payoutIdFromReference(reference: string): string | null {
+  const m = /^suskii-payout-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_PMCKDU_\d+)?$/i
+    .exec(reference);
+  return m ? m[1].toLowerCase() : null;
+}

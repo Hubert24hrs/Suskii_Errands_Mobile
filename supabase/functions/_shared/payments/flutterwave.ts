@@ -268,7 +268,13 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       body,
       signal,
     );
-    if (!result.ok) return { ok: false, reason: result.reason };
+    if (!result.ok) {
+      // A duplicate means Flutterwave already holds a transfer under this reference: say which
+      // reference, so the payout can wait for that transfer's webhook instead of retrying.
+      return result.reason === "gateway_duplicate_reference"
+        ? { ok: false, reason: result.reason, gatewayReference: reference }
+        : { ok: false, reason: result.reason };
+    }
     const status = String(result.data.status ?? "").toUpperCase();
     if (status === "FAILED") return { ok: false, reason: "transfer_refused" };
     return {
