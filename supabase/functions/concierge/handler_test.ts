@@ -377,14 +377,16 @@ Deno.test("a complete errand comes back as the publish card, with the draft to p
   assertEquals(body.draft.pickup_label, "Admiralty Way, Lekki");
   assertEquals(body.draft.destination_label, "Ikeja GRA");
   assertEquals(body.draft.missing_slots, []);
-  assertEquals(h.recorded().p_prompt_version, "concierge/v2");
+  assertEquals(h.recorded().p_prompt_version, "concierge/v2.1");
   // The model proposes; it has no tool that posts anything.
   assert(!h.llm.requests[0].tools!.some((t) => /publish|create_request/.test(t.name)));
   assert(!("p_action_target" in h.recorded()));
-  // Direct payment (ADR-0025): paying the provider when the job is done is not something to flag.
+  // Every errand is paid in the app (owner 2026-12-15): version 1's rule, with the case version 2
+  // used to call normal, cash when the errand is done, named so it is flagged.
   const system = h.llm.requests[0].system;
-  assert(!system.includes("Payment happens only inside the app"));
-  assert(system.includes("pay in cash or by transfer, at the agreed price, when the errand is done"));
+  assert(system.includes("Payment happens only inside the app"));
+  assert(system.includes("in cash, to an account or by transfer, before or after the errand"));
+  assert(!system.includes("do not flag it"));
   assert(system.includes("off_platform_payment"));
 });
 
@@ -538,7 +540,7 @@ Deno.test("v3 answers from search_help and opens a listed page", async () => {
   );
   const body = await (await h.send("How do I become VIP on Meet?")).json();
   assertEquals(body.proposed_action, "open_page:meet_vip");
-  assertEquals(h.recorded().p_prompt_version, "concierge/v3");
+  assertEquals(h.recorded().p_prompt_version, "concierge/v3.1");
   const request = h.llm.requests[0];
   assert(request.tools!.some((t) => t.name === "search_help"));
   assert(request.system.includes("meet_vip"), "the prompt lists the pages");
@@ -563,4 +565,23 @@ Deno.test("v2 apps never see search_help or open_page", async () => {
   assert(!request.tools!.some((t) => t.name === "search_help"));
   const schema = request.responseSchema as { properties: { proposed_action: { enum: string[] } } };
   assert(!schema.properties.proposed_action.enum.includes("open_page"));
+});
+
+// Every errand is paid in the app (owner 2026-12-15). A database from before 20261215130000 still
+// sends the country's payment_mode, and "direct" there must not reach any prompt.
+Deno.test("every prompt version says payment happens only inside the app, whatever the database sends", async () => {
+  for (const clientActions of [undefined, 2, 3]) {
+    const h = harness(
+      [turn({ reply: "Please pay in the app.", safety_flags: ["off_platform_payment"] })],
+      { payment_mode: "direct" },
+      { clientActions },
+    );
+    const body = await (await h.send("Can I pay the provider in cash when the errand is done?")).json();
+    assertEquals(body.proposed_action, "none");
+    assertEquals(h.recorded().p_safety_flags, ["off_platform_payment"]);
+    const system = h.llm.requests[0].system;
+    assert(system.includes("Payment happens only inside the app"), `client_actions ${clientActions}`);
+    assert(!/pay the provider directly|do not flag it|do not apply here|another mode/i.test(system), system);
+    if (clientActions === 3) assert(system.includes("Every errand is paid in the app"));
+  }
 });

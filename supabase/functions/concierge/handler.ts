@@ -64,7 +64,6 @@ interface Begin {
   categories: Category[];
   routes: Route[];
   country_code: string;
-  payment_mode?: string | null;
 }
 
 interface Limits {
@@ -292,13 +291,12 @@ async function converse(
 ): Promise<Outcome> {
   const routes = validRoutes(begin.routes);
   const limits: Limits = { ...DEFAULT_LIMITS, ...(begin.limits ?? {}) };
+  // A database from before 20261215130000 still sends the country's payment_mode. It is not read:
+  // every errand is paid in the app (owner 2026-12-15), whatever an older row says.
   const promptContext = {
     countryCode: begin.country_code,
     currencyCode: begin.currency.code,
     categories: begin.categories.map((c) => c.key),
-    paymentMode: begin.payment_mode === "in_app" || begin.payment_mode === "direct"
-      ? begin.payment_mode as "in_app" | "direct"
-      : undefined,
   };
   const system = version === 3
     ? systemPromptV3(promptContext, pageList())
