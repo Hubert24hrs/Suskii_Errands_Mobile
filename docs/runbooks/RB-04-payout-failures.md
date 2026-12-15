@@ -188,6 +188,19 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
     one be created; do not keep resetting `attempts`.
   - In test mode an unrecognised refusal now keeps Flutterwave's text, digits masked, in
     `private.outbox.last_error` (#189); live mode still keeps only the key.
+  **2026-12-15, staging: the backlog cleared.** Four `payout.requested` events had used their 8
+  attempts on 9–11 Dec (`gateway_ip_not_allowed` ×3, `gateway_not_enabled` ×1), which is what
+  made `/health` return 503 and failed the post-deploy smoke test of #190. Three of those payouts
+  pointed at Chidi's old, unresolvable GTBank account, so they were **failed, not re-driven**:
+  `private.record_payout_result(<payout>, 'failed', 'flutterwave', NULL, 0, <reason>)` then
+  `private.fail_outbox(<event>, <note>, false)`. Failing a withdrawal's payout fails the withdrawal
+  and releases its amount; `private.pay_out_settled_jobs()` then made new job payouts to the
+  current default account, and all three went `pending` → `succeeded` within a minute. A
+  withdrawal sent afterwards to the archived-in-practice GTBank account answered
+  `gateway_duplicate_reference` from its second attempt on and had to be failed the same way: a
+  payout to a bad account can stall instead of failing cleanly (audit 2026-12-14, A.1 remainder).
+  A fresh ₦1,000 withdrawal to the default account succeeded. The end-to-end order that night
+  (phone customer, card in Flutterwave test mode, ₦5,775 held, ₦4,950 paid out) settled.
 - **Why a transfer was refused.** The adapter never logs Flutterwave's message, because it can carry
   account details. It reduces it to a key, which lands in `private.outbox.last_error` and, when a
   payout is failed, in `payouts.failure_reason_key`: `gateway_ip_not_allowed` (the whitelist above),
