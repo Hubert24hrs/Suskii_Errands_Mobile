@@ -242,7 +242,7 @@ const flwCharge = {
   data: { id: 285959875, tx_ref: "suskii-p1", amount: 5000, currency: "NGN", app_fee: 70, status: "successful" },
 };
 
-Deno.test("flutterwave: a charge is verified by reference and captured at the verified amount", async () => {
+Deno.test("flutterwave: a charge is verified as the transaction the webhook names, at the verified amount", async () => {
   const urls: string[] = [];
   const provider = flutterwave((url) => {
     urls.push(url);
@@ -254,11 +254,96 @@ Deno.test("flutterwave: a charge is verified by reference and captured at the ve
   const { deps: d, calls } = deps({ providers: new Map([["flutterwave", provider]]) });
   const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge);
   assertEquals(res.status, 200);
-  assertEquals(urls, ["https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=suskii-p1"]);
+  assertEquals(urls, ["https://api.flutterwave.com/v3/transactions/285959875/verify"]);
   assertEquals(calls, [
     "ingest:flutterwave:charge.completed:285959875:successful:true",
     "capture:suskii-p1:499950:NGN:7000",
   ]);
+});
+
+// Audit A.4: the hosted checkout stays open after a declined card, so our one tx_ref can carry a
+// failed transaction and then a successful one. Which of them the reference lookup describes is
+// not documented, so the webhook's own transaction is the one asked about.
+function retriedCheckout(urls: string[]) {
+  return flutterwave((url) => {
+    urls.push(url);
+    if (url.includes("verify_by_reference")) {
+      return {
+        status: "success",
+        data: { id: 285959874, tx_ref: "suskii-p1", status: "failed", amount: 5000, currency: "NGN", app_fee: 0 },
+      };
+    }
+    const id = /\/transactions\/(\d+)\/verify$/.exec(url)?.[1];
+    return {
+      status: "success",
+      data: id === "285959874"
+        ? { id: 285959874, tx_ref: "suskii-p1", status: "failed", amount: 5000, currency: "NGN", app_fee: 0 }
+        : { id: 285959875, tx_ref: "suskii-p1", status: "successful", amount: 5000, currency: "NGN", app_fee: 70 },
+    };
+  });
+}
+
+Deno.test("flutterwave: a success after a declined attempt on the same tx_ref is captured, not failed (A.4)", async () => {
+  const urls: string[] = [];
+  const captured: string[] = [];
+  const { deps: d, calls } = deps({
+    providers: new Map([["flutterwave", retriedCheckout(urls)]]),
+    capturePayment(_g, reference, amount, currency, fee, chargeId) {
+      captured.push(`${reference}:${amount}:${currency}:${fee}:${chargeId}`);
+      return Promise.resolve("held");
+    },
+  });
+  const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge);
+  assertEquals(res.status, 200);
+  // Nothing failed the payment on the way, and the success was captured.
+  assertEquals(calls, ["ingest:flutterwave:charge.completed:285959875:successful:true"]);
+  assertEquals(captured, ["suskii-p1:500000:NGN:7000:285959875"]);
+  assertEquals(urls, ["https://api.flutterwave.com/v3/transactions/285959875/verify"]);
+});
+
+Deno.test("flutterwave: the declined attempt's own webhook is checked against that attempt", async () => {
+  const urls: string[] = [];
+  const { deps: d, calls } = deps({ providers: new Map([["flutterwave", retriedCheckout(urls)]]) });
+  await flwPost(createPaymentsWebhookHandler(d), {
+    event: "charge.completed",
+    data: { id: 285959874, tx_ref: "suskii-p1", amount: 5000, currency: "NGN", status: "failed" },
+  });
+  assertEquals(urls, ["https://api.flutterwave.com/v3/transactions/285959874/verify"]);
+  assertEquals(calls[1], "fail:suskii-p1:gateway_declined");
+});
+
+Deno.test("flutterwave: a transaction from another checkout is never captured under ours", async () => {
+  const marked: Array<string | undefined> = [];
+  const provider = flutterwave(() => ({
+    status: "success",
+    data: { id: 285959875, tx_ref: "suskii-p2", status: "successful", amount: 5000, currency: "NGN", app_fee: 70 },
+  }));
+  const { deps: d, calls } = deps({
+    providers: new Map([["flutterwave", provider]]),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge);
+  assertEquals(res.status, 200);
+  assertEquals(calls.length, 1);
+  assertEquals(marked, ["verify_failed:reference_mismatch"]);
+});
+
+Deno.test("a success the database gave back is acknowledged and noted on the event", async () => {
+  const marked: Array<string | undefined> = [];
+  const { deps: d } = deps({
+    capturePayment: () => Promise.resolve("refunded"),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const body = charge("evt-11");
+  const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
+  assertEquals(res.status, 200);
+  assertEquals(marked, ["refunded"]);
 });
 
 Deno.test("flutterwave: a wrong verif-hash is stored and never verified", async () => {

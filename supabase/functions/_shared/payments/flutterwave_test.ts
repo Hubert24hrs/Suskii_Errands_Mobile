@@ -142,6 +142,25 @@ Deno.test("verifyCharge: reference, status, amount and currency are all checked"
   );
 });
 
+Deno.test("verifyCharge asks about the transaction it is given, and still checks our reference", async () => {
+  const { p, seen } = provider(() => ({
+    body: {
+      status: "success",
+      data: { id: 285959875, tx_ref: "suskii-p1", status: "successful", amount: 5000, currency: "NGN", app_fee: 70 },
+    },
+  }));
+  const r = await p.verifyCharge("suskii-p1", signal(), "285959875");
+  assertEquals(seen[0].url, "https://api.flutterwave.com/v3/transactions/285959875/verify");
+  assertEquals(seen[0].method, "GET");
+  assertEquals([r.ok, r.settled, r.chargeId, r.amountMinor], [true, true, "285959875", 500000]);
+  // A transaction from another checkout is not ours, whatever it says about itself.
+  const other = await p.verifyCharge("suskii-p2", signal(), "285959875");
+  assertEquals([other.ok, other.reason], [false, "reference_mismatch"]);
+  // Something that is not a transaction id never becomes part of the path.
+  await p.verifyCharge("suskii-p1", signal(), "../transfers");
+  assertEquals(seen[2].url, "https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=suskii-p1");
+});
+
 Deno.test("verifyCharge asks by reference, URL-encoded", async () => {
   const { p, seen } = provider(() => ({
     body: { status: "success", data: { id: 1, tx_ref: "a b", status: "successful", amount: 1, currency: "RWF" } },

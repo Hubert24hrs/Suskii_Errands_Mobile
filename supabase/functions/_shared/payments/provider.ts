@@ -181,7 +181,13 @@ export interface PaymentProvider {
   ): Promise<AccountResolveResult>;
   /** Synchronous where the algorithm allows it; the raw body must not be parsed first. */
   verifyWebhook(rawBody: string, headers: Headers): Promise<WebhookVerification>;
-  verifyCharge(gatewayReference: string, signal: AbortSignal): Promise<ChargeVerification>;
+  /**
+   * `chargeId`, when the caller has one (a webhook names its transaction), asks about that
+   * transaction rather than whichever one the reference leads to: a hosted checkout stays open
+   * after a declined card, so one reference can carry a failed attempt and then a paid one (audit
+   * 2026-12-14, A.4). The reference is still checked either way.
+   */
+  verifyCharge(gatewayReference: string, signal: AbortSignal, chargeId?: string): Promise<ChargeVerification>;
   verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification>;
   listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]>;
 }
