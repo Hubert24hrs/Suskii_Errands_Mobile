@@ -383,8 +383,9 @@ const en = {
         'Approving pays the provider back what they spent from the item float held by Suskii, and refunds you anything unspent.',
       approveConfirm: 'Yes, approve it',
       autoApprove:
-        'If you do nothing, it is approved for you {hours} hours after the provider marks the job done.',
-      autoApproveSoon: 'If you do nothing, it is approved for you after the provider marks the job done.',
+        'If you do nothing, it is approved for you once {hours} hours have passed since the provider marked the job done. A receipt sent or corrected after that can be approved within the hour, so check it as soon as it arrives.',
+      autoApproveSoon:
+        'If you do nothing, it is approved for you some time after the provider marks the job done, and a receipt sent late can be approved within the hour, so check it as soon as it arrives.',
       disputeHint: 'If the receipt looks wrong, open a dispute instead of approving it.',
       approved: 'Receipt approved: {spent} went to the provider for the goods.',
       approvedRefund:

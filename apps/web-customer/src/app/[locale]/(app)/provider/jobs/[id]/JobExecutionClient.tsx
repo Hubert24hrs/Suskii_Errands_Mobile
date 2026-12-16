@@ -154,6 +154,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         float={float}
         dict={dict}
         autoApproveHours={bootstrap.data?.floatAutoApproveHours}
+        topUpMaxBps={bootstrap.data?.floatTopUpMaxBps}
         onUpdated={setJob}
       />
     ) : null;

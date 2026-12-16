@@ -12,6 +12,7 @@ import { isUploadableImage, prepareImageForUpload } from '@/lib/imageUpload';
 import { RECEIPT_BUCKETS } from '@/lib/privateObjects';
 import { itemFloatRepository, mediaUploadRepository } from '@/lib/repositories';
 import type { JobRequest, JobStatus, Money } from '@/mocks/types';
+import { applyBps } from '@/lib/money';
 import { MoneyField } from '@/components/MoneyField';
 import { formatMoney } from '@/components/MoneyText';
 import { PrivateImage } from '@/components/PrivateImage';
@@ -106,12 +107,14 @@ export function ProviderFloatSection({
   float,
   dict,
   autoApproveHours,
+  topUpMaxBps,
   onUpdated,
 }: {
   job: JobRequest;
   float: Money;
   dict: Dictionary;
   autoApproveHours?: number;
+  topUpMaxBps?: number;
   onUpdated: (job: JobRequest) => void;
 }) {
   const t = dict.provider.execution.float;
@@ -137,6 +140,9 @@ export function ProviderFloatSection({
 
   const extraMinor = spentMinor !== null && spentMinor > float.amountMinor ? spentMinor - float.amountMinor : 0;
   const extra = money({ amountMinor: extraMinor, currency: float.currency });
+  // request_float_top_up refuses more than this above the float; say so before the photo goes up.
+  const maxExtraMinor = topUpMaxBps === undefined ? undefined : applyBps(float.amountMinor, topUpMaxBps);
+  const tooLarge = maxExtraMinor !== undefined && extraMinor > maxExtraMinor;
   // A corrected receipt keeps the photo already filed unless a new one is picked.
   const keptPath = photo === undefined ? receipt?.receiptPath : undefined;
   const photoMissing = spentMinor !== null && spentMinor > 0 && photo === undefined && keptPath === undefined;
@@ -267,11 +273,18 @@ export function ProviderFloatSection({
           </div>
           {extraMinor > 0 ? (
             <>
-              <p className={mutedText}>{fill(t.overFloat, { amount: extra })}</p>
+              <p className={mutedText} data-testid="float-topup-hint">
+                {tooLarge
+                  ? fill(t.topUpTooLarge, {
+                      amount: extra,
+                      max: money({ amountMinor: maxExtraMinor ?? 0, currency: float.currency }),
+                    })
+                  : fill(t.overFloat, { amount: extra })}
+              </p>
               <button
                 type="button"
                 data-testid="float-topup-request"
-                disabled={busy}
+                disabled={busy || tooLarge}
                 onClick={() => void send('topUp')}
                 className={btnPrimary}
               >

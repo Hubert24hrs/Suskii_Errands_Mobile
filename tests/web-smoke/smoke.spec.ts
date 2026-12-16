@@ -477,6 +477,23 @@ test.describe('provider mode', () => {
     await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test('a top-up above the limit is explained before anything is sent', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p2');
+    await page.getByTestId('pin-input-pickup').fill('428135');
+    await page.getByTestId('pin-verify-pickup').click();
+    // N15,000 float, and the mock's float_top_up_max_bps is 100%: N16,000 more is too much.
+    await page.getByLabel('Amount spent on goods').fill('31000');
+    await expect(page.getByTestId('float-topup-hint')).toContainText(
+      'That is ₦16,000.00 more than the item float, and a top-up can cover at most ₦15,000.00.',
+    );
+    await expect(page.getByTestId('float-topup-request')).toBeDisabled();
+    await page.getByLabel('Amount spent on goods').fill('30000');
+    await expect(page.getByTestId('float-topup-request')).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
 });
 
 // D4 (2026-12-15): the customer approves the goods receipt, and approves and pays (or declines) a

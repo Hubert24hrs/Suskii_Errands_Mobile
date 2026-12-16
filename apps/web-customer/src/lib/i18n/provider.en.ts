@@ -145,10 +145,11 @@ const providerEn = {
       receipt: 'receipt',
       signature: 'signature',
     },
-    // The item float: the customer's money for the goods, held by Suskii (OD-04).
+    // The item float: what the customer prepaid for the goods, held by Suskii (OD-04). The
+    // provider buys with their own money and is paid back from it once the receipt is approved.
     float: {
       title: 'Goods receipt',
-      body: "You have {float} of the customer's money, held by Suskii, to buy the goods. Send the receipt for what you spend: you are paid back exactly that, and anything you do not spend goes back to the customer.",
+      body: 'The customer has prepaid {float} for the goods, held by Suskii. Buy them, then send the receipt for what you spent: you are paid back exactly that once it is approved, and anything unspent goes back to the customer.',
       spentLabel: 'Amount spent on goods',
       photoAdd: 'Add receipt photo',
       photoChange: 'Change photo',
@@ -157,11 +158,14 @@ const providerEn = {
       resubmit: 'Send corrected receipt',
       overFloat:
         'That is {amount} more than the item float. Ask the customer for the difference: nothing is charged unless they approve it.',
+      topUpTooLarge:
+        'That is {amount} more than the item float, and a top-up can cover at most {max}. File the receipt at the item float and open a dispute for the rest.',
       requestTopUp: 'Ask the customer for {amount} more',
       sent: 'Receipt sent. The customer is asked to approve it.',
       topUpSent: 'Request sent. The customer is asked to approve the extra.',
       pending: 'Receipt sent: {spent}. Waiting for the customer to approve it.',
-      autoApprove: 'If they do not answer, it is approved {hours} hours after you mark the job done.',
+      autoApprove:
+        'If they do not answer, it is approved once {hours} hours have passed since you marked the job done, or soon after you send it if that time has already passed.',
       approved: 'Receipt approved: {spent} is added to your earnings.',
       topUpRequested: 'You asked the customer for {amount} more. They have until {time} to answer.',
       topUpApproved: 'The customer approved the extra {amount} and is paying it.',

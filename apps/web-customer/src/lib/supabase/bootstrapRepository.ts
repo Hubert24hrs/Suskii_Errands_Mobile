@@ -67,6 +67,10 @@ export class SupabaseBootstrapRepository {
         typeof config['float_auto_approve_hours'] === 'number'
           ? config['float_auto_approve_hours']
           : undefined,
+      floatTopUpMaxBps:
+        typeof config['float_top_up_max_bps'] === 'number'
+          ? config['float_top_up_max_bps']
+          : undefined,
       serverTime,
       user: userMap == null ? undefined : appUserFromProfileRow(userMap),
       accountDeletionScheduledFor:

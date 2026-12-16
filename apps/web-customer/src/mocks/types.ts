@@ -926,6 +926,10 @@ export interface AppBootstrap {
   /** How long after the job is marked done an unanswered float receipt is
    * approved for the customer (remote config `float_auto_approve_hours`). */
   floatAutoApproveHours?: number;
+  /** The most a float top-up may ask for, in basis points of the float
+   * (remote config `float_top_up_max_bps`). The server enforces it; the app
+   * reads it only to say so before the provider sends. */
+  floatTopUpMaxBps?: number;
   /** Server clock at response time — feed to syncServerClock(). */
   serverTime: Date;
   user?: AppUser;
