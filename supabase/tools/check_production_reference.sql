@@ -165,5 +165,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM auth.users) THEN
     RAISE EXCEPTION 'the migrations create user accounts';
   END IF;
+  -- Store test purchases unlock nothing on a database built from the migrations (20261215120300,
+  -- audit M.3). The dev seed turns them on; staging opts in by hand.
+  IF (SELECT value FROM public.remote_config
+      WHERE key = 'meet.vip.accept_sandbox' AND country_code IS NULL) IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'meet.vip.accept_sandbox must ship false: store test purchases would unlock Meet perks';
+  END IF;
   RAISE NOTICE 'production reference data: ok (NG, RW and wave-1 go-live gaps: %)', v_gaps;
 END $$;
