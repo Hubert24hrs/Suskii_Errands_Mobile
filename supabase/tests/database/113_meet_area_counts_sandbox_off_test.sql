@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(17);
+SELECT plan(25);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b1311111-1111-4111-8111-113113113113', '2348000113101'),   -- A: a woman in Lagos, seeks men
@@ -99,6 +99,7 @@ CREATE FUNCTION pg_temp.apply_boost(p_id text, p_env text) RETURNS text LANGUAGE
 $fn$;
 
 CREATE TEMP TABLE ids (name text PRIMARY KEY, id uuid);
+GRANT ALL ON ids TO authenticated;
 INSERT INTO ids VALUES
   ('a', pg_temp.member('b1311111-1111-4111-8111-113113113113', 'Amaka', 6.4300, 3.4200, '1995-02-02', 'woman', 'lagos')),
   ('b', pg_temp.member('b1322222-2222-4222-8222-113113113113', 'Bayo', 6.4281, 3.4219, '1994-01-15', 'man', 'lagos')),
@@ -137,6 +138,13 @@ SELECT is(pg_temp.heads(public.meet_explore() -> 'areas'), '[["lagos", 4]]'::jso
   'and no setting takes it under three, as for the map');
 RESET ROLE;
 
+SELECT pg_temp.set_min_count(4);
+SELECT pg_temp.act('b1311111-1111-4111-8111-113113113113');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.heads(public.meet_explore() -> 'areas'), '[["lagos", 4]]'::jsonb,
+  'an area holding exactly the threshold is shown');
+RESET ROLE;
+
 -- With Gold, A can open the map too: both show the same areas with the same counts.
 INSERT INTO public.meet_subscriptions (user_id, entitlement, gives_access)
 VALUES ('b1311111-1111-4111-8111-113113113113', 'gold', true);
@@ -151,6 +159,66 @@ SELECT is((SELECT pg_temp.heads(val) FROM got WHERE name = 'map'), '[["lagos", 4
 SELECT is((SELECT pg_temp.heads(val -> 'areas') FROM got WHERE name = 'ex_gold'),
   (SELECT pg_temp.heads(val) FROM got WHERE name = 'map'),
   'and Explore''s headers show exactly what the map shows');
+
+SELECT pg_temp.set_min_count(4);
+SELECT pg_temp.act('b1311111-1111-4111-8111-113113113113');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT pg_temp.heads(jsonb_agg(m)) FROM public.meet_area_map() m), '[["lagos", 4]]'::jsonb,
+  'the map also shows an area holding exactly the threshold');
+RESET ROLE;
+
+-- A asks, Bayo (Lagos) offers, A accepts: errand contacts, and Bayo keeps the default of hiding
+-- from them (fixture of 77_meet_v5_discovery_test). Counting him would let A subtract the cards
+-- she is shown from the Lagos count and find him.
+UPDATE public.profiles SET customer_verification = 'verified'
+WHERE user_id = 'b1311111-1111-4111-8111-113113113113';
+UPDATE public.profiles SET provider_verification = 'verified'
+WHERE user_id = 'b1322222-2222-4222-8222-113113113113';
+INSERT INTO public.provider_profiles (user_id) VALUES ('b1322222-2222-4222-8222-113113113113');
+SELECT pg_temp.act('b1311111-1111-4111-8111-113113113113');
+SET LOCAL ROLE authenticated;
+INSERT INTO ids VALUES ('errand', public.create_request(
+  'key-m3-errand-request-001', 'personal_assistance', 'Queue at the bank for me',
+  'GTBank Admiralty', 'standard', false, NULL, NULL, 6.4459, 3.4750));
+SELECT public.publish_request((SELECT id FROM ids WHERE name = 'errand'), 'key-m3-errand-publish-001');
+RESET ROLE;
+SELECT pg_temp.act('b1322222-2222-4222-8222-113113113113');
+SET LOCAL ROLE authenticated;
+INSERT INTO ids VALUES ('errand_offer', public.create_offer(
+  'key-m3-errand-offer-0001', (SELECT id FROM ids WHERE name = 'errand'), 500000, NULL));
+RESET ROLE;
+SELECT pg_temp.act('b1311111-1111-4111-8111-113113113113');
+SET LOCAL ROLE authenticated;
+SELECT public.accept_offer('key-m3-errand-accept-001', (SELECT id FROM ids WHERE name = 'errand_offer'));
+RESET ROLE;
+SELECT ok(private.meet_errand_contacts('b1311111-1111-4111-8111-113113113113',
+                                       'b1322222-2222-4222-8222-113113113113'),
+  'A and Bayo are errand contacts, and Bayo hides from them');
+
+SELECT pg_temp.set_min_count(3);
+SELECT pg_temp.act('b1311111-1111-4111-8111-113113113113');
+SET LOCAL ROLE authenticated;
+INSERT INTO got SELECT 'ex_hidden', public.meet_explore();
+INSERT INTO got SELECT 'map_hidden', jsonb_agg(m) FROM public.meet_area_map() m;
+RESET ROLE;
+SELECT is((SELECT pg_temp.heads(val -> 'areas') FROM got WHERE name = 'ex_hidden'), '[["lagos", 3]]'::jsonb,
+  'Explore counts only the people A can be shown: Bayo is not in the Lagos count');
+SELECT ok(NOT EXISTS (SELECT 1 FROM got, jsonb_array_elements(val -> 'items') i
+                      WHERE name = 'ex_hidden' AND i ->> 'first_name' = 'Bayo')
+          AND NOT EXISTS (SELECT 1 FROM got, jsonb_array_elements(val -> 'spotlight') i
+                          WHERE name = 'ex_hidden' AND i ->> 'first_name' = 'Bayo'),
+  'just as he is not among her cards');
+SELECT is((SELECT pg_temp.heads(val) FROM got WHERE name = 'map_hidden'), '[["lagos", 3]]'::jsonb,
+  'the map leaves him out the same way');
+
+SELECT pg_temp.set_min_count(4);
+SELECT pg_temp.act('b1311111-1111-4111-8111-113113113113');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.heads(public.meet_explore() -> 'areas'), '[]'::jsonb,
+  'and the threshold applies to the visible count: three visible of four is under four');
+SELECT is((SELECT coalesce(jsonb_agg(m), '[]'::jsonb) FROM public.meet_area_map() m), '[]'::jsonb,
+  'on the map too');
+RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- Store test purchases. B holds VIP bought in the sandbox, C holds VIP bought for real; D buys

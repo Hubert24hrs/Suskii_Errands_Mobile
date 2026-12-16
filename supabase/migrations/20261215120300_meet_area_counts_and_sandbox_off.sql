@@ -4,8 +4,11 @@
 --    ones and twos included, while the Gold area map (`meet_area_map`, OD-64's safer version)
 --    shows an area only when it holds at least `meet.map.min_count` people. A count of one points
 --    at a person. The headers now apply the map's rule, and the rule lives in one function both
---    of them ask, so the two cannot drift apart. The app already falls back to the number of
---    cards it is showing when an area comes back without a count.
+--    of them ask, so the two cannot drift apart. Both also counted people the viewer is never
+--    shown (a hidden errand contact, a suspended member), so even an area over the threshold
+--    pointed at them as count minus cards; they now count only people who pass the card filter.
+--    The app already falls back to the number of cards it is showing when an area comes back
+--    without a count.
 --
 -- 2. `meet.vip.accept_sandbox` shipped `true` (ADR-0035 item 6), so a production database built
 --    from the migrations treated store test purchases (Play license testers, Apple sandbox,
@@ -27,7 +30,36 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION private.meet_area_min_count() FROM PUBLIC;
 
--- meet_area_map (20261206160000), restated whole: it now asks the shared threshold.
+-- Per-area counts over pool members, as (city_code, n), for areas at or above the threshold.
+-- Only people the viewer could be shown are counted (`meet_pool_admits`, the card filter): a
+-- count that includes a hidden errand contact or a suspended member singles them out as
+-- count minus cards. Admission costs a few lookups per person, so it runs only for members of
+-- areas whose raw count already reaches the threshold; an admitted count is never larger.
+CREATE FUNCTION private.meet_area_counts(p_viewer uuid, p_viewer_hides boolean, p_user uuid[],
+                                         p_hides boolean[], p_area text[])
+RETURNS TABLE (area_city_code text, n integer)
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  WITH lim AS MATERIALIZED (SELECT private.meet_area_min_count() AS n),
+  members AS MATERIALIZED (
+    SELECT m.user_id, m.hides, m.area
+    FROM unnest(p_user, p_hides, p_area) AS m (user_id, hides, area)
+    WHERE m.area IS NOT NULL),
+  candidates AS MATERIALIZED (
+    SELECT m.* FROM members m
+    WHERE m.area IN (SELECT x.area FROM members x GROUP BY x.area
+                     HAVING count(*) >= (SELECT lim.n FROM lim))),
+  admitted AS (
+    SELECT c.area, count(*)::integer AS n
+    FROM candidates c
+    WHERE private.meet_pool_admits(p_viewer, p_viewer_hides, c.user_id, c.hides)
+    GROUP BY c.area)
+  SELECT a.area, a.n FROM admitted a WHERE a.n >= (SELECT lim.n FROM lim);
+$$;
+REVOKE ALL ON FUNCTION private.meet_area_counts(uuid, boolean, uuid[], boolean[], text[]) FROM PUBLIC;
+
+-- meet_area_map (20261206160000), restated whole: counts come from meet_area_counts.
 CREATE OR REPLACE FUNCTION public.meet_area_map()
 RETURNS SETOF jsonb
 LANGUAGE plpgsql
@@ -37,28 +69,31 @@ AS $$
 DECLARE
   v_uid     uuid := private.require_user();
   v_country char(2);
+  v_hides   boolean;
 BEGIN
   PERFORM private.meet_require_access(v_uid, 'meet.nearby', true);
   PERFORM private.meet_require_perk(v_uid, 'full_map');
-  SELECT mp.country_code INTO v_country FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
+  SELECT mp.country_code, mp.hide_from_errand_contacts INTO v_country, v_hides
+  FROM public.meet_profiles mp WHERE mp.user_id = v_uid;
   RETURN QUERY
   SELECT jsonb_build_object(
            'city_code', c.code, 'area_label', c.name, 'count', g.n,
            'lat', round(extensions.ST_Y(c.center::extensions.geometry)::numeric, 2),
            'lng', round(extensions.ST_X(c.center::extensions.geometry)::numeric, 2))
-  FROM (SELECT t.area_city_code, count(*)::integer AS n
+  FROM (SELECT coalesce(array_agg(p.user_id), '{}'::uuid[]) AS u,
+               coalesce(array_agg(p.hide_errands), '{}'::boolean[]) AS h,
+               coalesce(array_agg(t.area_city_code), '{}'::text[]) AS a
         FROM private.meet_pool(v_uid, private.meet_local_today(v_uid) - 6) p
-        JOIN public.meet_profiles t ON t.id = p.profile_id
-        WHERE t.area_city_code IS NOT NULL
-        GROUP BY t.area_city_code) g
+        JOIN public.meet_profiles t ON t.id = p.profile_id) pool
+  CROSS JOIN LATERAL private.meet_area_counts(v_uid, v_hides, pool.u, pool.h, pool.a) g
   JOIN public.cities c ON c.country_code = v_country AND c.code = g.area_city_code
-  WHERE g.n >= private.meet_area_min_count() AND c.center IS NOT NULL
+  WHERE c.center IS NOT NULL
   ORDER BY g.n DESC, c.name;
 END $$;
 REVOKE ALL ON FUNCTION public.meet_area_map() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.meet_area_map() TO authenticated;
 
--- meet_explore (20261206170000), restated whole: `areas` leaves out an area below the threshold.
+-- meet_explore (20261206170000), restated whole: `areas` comes from meet_area_counts.
 CREATE OR REPLACE FUNCTION public.meet_explore(p_tab text DEFAULT 'nearby', p_offset integer DEFAULT 0,
                                                p_limit integer DEFAULT 24)
 RETURNS jsonb
@@ -178,12 +213,13 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('area_label', c.name, 'city_code', c.code, 'count', g.n)
                             ORDER BY g.n DESC), '[]'::jsonb)
   INTO v_areas
-  FROM (SELECT mp.area_city_code, count(*)::integer AS n
-        FROM unnest(v_pool_pid, v_pool_puid, v_pool_km, v_pool_new, v_pool_shuffle, v_pool_hide)
-             AS p (profile_id, user_id, km, newcomer, shuffle, hide_errands) JOIN public.meet_profiles mp ON mp.id = p.profile_id
-        WHERE mp.area_city_code IS NOT NULL GROUP BY mp.area_city_code) g
-  JOIN public.cities c ON c.country_code = v_me.country_code AND c.code = g.area_city_code
-  WHERE g.n >= private.meet_area_min_count();
+  FROM private.meet_area_counts(
+         v_uid, v_me.hide_from_errand_contacts, v_pool_puid, v_pool_hide,
+         ARRAY(SELECT mp.area_city_code
+               FROM unnest(v_pool_pid) WITH ORDINALITY p (profile_id, k)
+               LEFT JOIN public.meet_profiles mp ON mp.id = p.profile_id
+               ORDER BY p.k)) g
+  JOIN public.cities c ON c.country_code = v_me.country_code AND c.code = g.area_city_code;
 
   RETURN jsonb_build_object(
     'spotlight', (SELECT coalesce(jsonb_agg(private.meet_card(v_me.id, s.id, 'explore') ORDER BY s.k), '[]'::jsonb)
@@ -207,7 +243,7 @@ VALUES ('meet.vip.accept_sandbox', NULL, 'false', false)
 ON CONFLICT (key, country_code) DO UPDATE SET value = EXCLUDED.value;
 
 -- Only a JSON `true` opts in.
-CREATE FUNCTION private.meet_accepts_sandbox()
+CREATE OR REPLACE FUNCTION private.meet_accepts_sandbox()
 RETURNS boolean
 LANGUAGE sql STABLE
 SET search_path = ''
