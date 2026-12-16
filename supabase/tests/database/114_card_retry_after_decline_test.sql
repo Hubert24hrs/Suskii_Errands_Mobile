@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(69);
+SELECT plan(70);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -317,6 +317,9 @@ SELECT is((SELECT count(*)::int FROM public.refunds
   'rather than to a refund that could only fail');
 SELECT is(private.capture_payment('flutterwave', 'suskii-a4nochg01', 20000, 'NGN', 280, '9101'),
   'refunded', 'and a later report that names the charge refunds it as usual');
+SELECT ok((SELECT resolved_at IS NOT NULL FROM public.payment_exceptions
+           WHERE reference = 'suskii-a4nochg01' AND kind = 'late_capture'),
+  'which closes the exception, so nobody returns the money a second time by hand');
 
 -- ---------------------------------------------------------------------------
 -- The finance summary counts what was collected and given back.

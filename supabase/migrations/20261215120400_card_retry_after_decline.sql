@@ -160,6 +160,13 @@ BEGIN
     -- The attempt stays `failed`: it never funded anything, and a `refunded` attempt would count
     -- as money taken for the job, in the finance summary and in the promo release.
     UPDATE public.payments p SET fee_minor = v_fee WHERE p.id = v_payment.id;
+    -- An earlier report of this success without a charge id went to finance. It is answered now,
+    -- and leaving it open would invite somebody to return the same money by hand.
+    UPDATE public.payment_exceptions e
+    SET resolved_at = now(),
+        resolution = 'Refunded automatically once the gateway named the charge (paid_after_close).'
+    WHERE e.payment_id = v_payment.id AND e.kind = 'late_capture' AND e.resolved_at IS NULL
+      AND e.detail ->> 'reason' = 'charge_id_unknown';
     INSERT INTO public.refunds (payment_id, request_id, amount_minor, currency, reason_code)
     VALUES (v_payment.id, v_payment.request_id, p_amount_minor, v_payment.currency,
             'paid_after_close');
