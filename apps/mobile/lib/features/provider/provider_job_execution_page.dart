@@ -157,18 +157,39 @@ class _ProviderJobExecutionPageState
   /// (`ERR_ITEM_FLOAT_PENDING`). Checked here before the tap costs a round
   /// trip; the server refuses it too once `requests_require_float_receipt`
   /// exists (ERR_PROOF_REQUIRED, detail `float_receipt`).
-  Future<void> _markComplete() async {
-    final goods = ref.read(itemFloatProvider(widget.jobId)).value;
-    if (goods != null && !goods.receiptFiled && goods.topUp == null) {
-      setState(() => _goodsNudge = true);
-      showSToast(
-        context,
-        AppLocalizations.of(context).goodsReceiptRequiredNote,
-        isError: true,
-      );
-      return;
+  Future<void> _markComplete(JobRequest request) async {
+    if (request.itemFloat != null) {
+      // Waits for the goods money rather than reading a stream that may not
+      // have answered yet: an unknown receipt is not a filed one.
+      ItemFloat? goods;
+      try {
+        goods = await ref.read(itemFloatProvider(widget.jobId).future);
+      } on Object catch (error) {
+        if (mounted) {
+          showSToast(
+            context,
+            localizedError(AppLocalizations.of(context), error),
+            isError: true,
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      if (goods != null && !goods.receiptFiled && goods.topUp == null) {
+        _holdForGoodsReceipt();
+        return;
+      }
     }
     await _transition(JobStatus.completedByProvider);
+  }
+
+  void _holdForGoodsReceipt() {
+    setState(() => _goodsNudge = true);
+    showSToast(
+      context,
+      AppLocalizations.of(context).goodsReceiptRequiredNote,
+      isError: true,
+    );
   }
 
   Future<void> _transition(JobStatus target) => _run(() async {
@@ -598,7 +619,7 @@ class _ProviderJobExecutionPageState
           label: l10n.jobActionMarkComplete,
           icon: Icons.check_circle_outline,
           loading: _busy,
-          onPressed: _busy ? null : _markComplete,
+          onPressed: _busy ? null : () => _markComplete(request),
         ),
       ],
     );
