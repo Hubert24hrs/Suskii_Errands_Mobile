@@ -55,6 +55,17 @@ BEGIN
     UPDATE public.payments p SET gateway_charge_id = p_charge_id WHERE p.id = v_payment.id;
   END IF;
   IF v_payment.status = 'held' THEN
+    -- The same charge again is a retry. A different successful charge on a payment that is already
+    -- held is a second payment for one job (two paid tries on one checkout, say): only a person
+    -- can tell which to give back, but it must not pass without anybody seeing it.
+    IF p_charge_id IS NOT NULL AND v_payment.gateway_charge_id IS NOT NULL
+       AND p_charge_id <> v_payment.gateway_charge_id THEN
+      PERFORM private.record_payment_exception(v_payment.id, p_gateway, p_reference,
+        'late_capture', p_amount_minor, upper(p_currency),
+        jsonb_build_object('status', v_payment.status, 'charge_id', p_charge_id,
+                           'recorded_charge_id', v_payment.gateway_charge_id));
+      RETURN 'exception:late_capture';
+    END IF;
     RETURN 'already_held';
   END IF;
   IF upper(p_currency) <> v_payment.currency THEN
@@ -118,6 +129,16 @@ BEGIN
           NULL;
         END;
       END IF;
+    END IF;
+
+    -- A gateway refund names the charge it reverses. Without one the refund could only fail, and
+    -- its row would then answer every later report of this success with `already_refunded`. So
+    -- finance hears of it now, and a later report that does carry the charge id refunds as usual.
+    IF coalesce(p_charge_id, v_payment.gateway_charge_id) IS NULL THEN
+      PERFORM private.record_payment_exception(v_payment.id, p_gateway, p_reference,
+        'late_capture', p_amount_minor, v_payment.currency,
+        jsonb_build_object('status', v_payment.status, 'reason', 'charge_id_unknown'));
+      RETURN 'exception:late_capture';
     END IF;
 
     -- The gateway holds the money less its fee, the fee is spent, and the customer is owed all of

@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(61);
+SELECT plan(69);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -283,6 +283,67 @@ SELECT ok(NOT pg_temp.candidate('suskii-a4rec0001'),
   'and it is asked at a slower pace than a pending one');
 SELECT is(private.fail_gateway_payment('flutterwave', 'suskii-a4rec0001', 'gateway_declined'),
   false, 'a "failed" answer for it changes nothing');
+INSERT INTO public.payments (request_id, payer_id, amount_minor, currency, kind, status, gateway,
+                             gateway_reference, failed_reason_key, created_at, last_reconciled_at)
+VALUES (pg_temp.req('a'), 'a4c00001-0000-4000-8000-000000000001', 20000, 'NGN', 'tip', 'failed',
+        'flutterwave', 'suskii-a4rec0003', 'payment_ttl_expired', now() - interval '5 hours',
+        now() - interval '30 minutes');
+SELECT ok(NOT pg_temp.candidate('suskii-a4rec0003'),
+  'after two hours a failed attempt is asked only hourly, since most were never paid at all');
+UPDATE public.payments SET last_reconciled_at = now() - interval '70 minutes'
+WHERE gateway_reference = 'suskii-a4rec0003';
+SELECT ok(pg_temp.candidate('suskii-a4rec0003'), 'but it is still asked');
+
+-- ---------------------------------------------------------------------------
+-- A second, different successful charge on a payment that is already held.
+-- ---------------------------------------------------------------------------
+SELECT is(private.capture_payment('flutterwave', 'suskii-a4000001', 525000, 'NGN', 7000, '9002'),
+  'exception:late_capture', 'a second paid charge on a held payment goes to finance');
+SELECT is((SELECT detail ->> 'recorded_charge_id' FROM public.payment_exceptions
+           WHERE reference = 'suskii-a4000001' AND kind = 'late_capture'), '9001',
+  'naming the charge that funded the job');
+
+-- ---------------------------------------------------------------------------
+-- A success with no charge id cannot be refunded: a gateway refund names the charge.
+-- ---------------------------------------------------------------------------
+INSERT INTO public.payments (request_id, payer_id, amount_minor, currency, kind, status, gateway,
+                             gateway_reference, failed_reason_key)
+VALUES (pg_temp.req('a'), 'a4c00001-0000-4000-8000-000000000001', 20000, 'NGN', 'tip', 'failed',
+        'flutterwave', 'suskii-a4nochg01', 'gateway_declined');
+SELECT is(private.capture_payment('flutterwave', 'suskii-a4nochg01', 20000, 'NGN', 280, NULL),
+  'exception:late_capture', 'a success with no charge id goes to finance');
+SELECT is((SELECT count(*)::int FROM public.refunds
+           WHERE payment_id = pg_temp.pay('suskii-a4nochg01')), 0,
+  'rather than to a refund that could only fail');
+SELECT is(private.capture_payment('flutterwave', 'suskii-a4nochg01', 20000, 'NGN', 280, '9101'),
+  'refunded', 'and a later report that names the charge refunds it as usual');
+
+-- ---------------------------------------------------------------------------
+-- The finance summary counts what was collected and given back.
+-- ---------------------------------------------------------------------------
+INSERT INTO auth.users (id, phone) VALUES
+  ('a4c00003-0000-4000-8000-000000000003', '2348000114003');
+INSERT INTO public.admin_users (user_id, roles) VALUES
+  ('a4c00003-0000-4000-8000-000000000003', ARRAY['finance_officer']::public.admin_role[]);
+CREATE TEMP TABLE a4_expected AS
+  SELECT sum(p.amount_minor)::bigint AS amt, sum(p.fee_minor)::bigint AS fee
+  FROM public.payments p JOIN public.requests r ON r.id = p.request_id
+  WHERE r.country_code = 'NG' AND p.currency = 'NGN'
+    AND ((p.status IN ('held', 'refunded', 'partially_refunded') AND p.confirmed_at >= current_date)
+         OR (p.status = 'failed' AND EXISTS (SELECT 1 FROM public.refunds f
+                                             WHERE f.payment_id = p.id
+                                               AND f.reason_code = 'paid_after_close')));
+GRANT SELECT ON a4_expected TO authenticated;
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub', 'a4c00003-0000-4000-8000-000000000003', 'role', 'authenticated',
+                     'aal', 'aal2')::text, true);
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT collected_minor::text || '/' || gateway_fees_minor::text
+           FROM public.admin_finance_summary(current_date, current_date, 'NG')
+           WHERE currency = 'NGN'),
+          (SELECT amt::text || '/' || fee::text FROM a4_expected),
+  'a paid-after-close payment is a collection, with its fee, as well as a refund');
+RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- Only the webhook's service role reaches any of this.
