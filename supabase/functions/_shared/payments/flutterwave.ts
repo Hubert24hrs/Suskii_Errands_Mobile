@@ -161,13 +161,15 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     return { ok: true, gatewayReference: request.reference, checkoutUrl: result.data.link };
   }
 
-  async verifyCharge(gatewayReference: string, signal: AbortSignal): Promise<ChargeVerification> {
-    const result = await this.call<FlwCharge>(
-      "GET",
-      `/transactions/verify_by_reference?tx_ref=${encodeURIComponent(gatewayReference)}`,
-      undefined,
-      signal,
-    );
+  async verifyCharge(gatewayReference: string, signal: AbortSignal, chargeId?: string): Promise<ChargeVerification> {
+    // The hosted checkout keeps the page open after a failed attempt [V, docs: Flutterwave Standard],
+    // so one tx_ref can carry a declined transaction and then a paid one, and which of them
+    // verify_by_reference returns is not documented [A]. Given the transaction a webhook names, ask
+    // about that one, as the webhook guide's own sample does [V, docs: webhooks].
+    const path = chargeId !== undefined && /^\d{1,20}$/.test(chargeId)
+      ? `/transactions/${chargeId}/verify`
+      : `/transactions/verify_by_reference?tx_ref=${encodeURIComponent(gatewayReference)}`;
+    const result = await this.call<FlwCharge>("GET", path, undefined, signal);
     if (!result.ok) return { ok: false, settled: false, reason: result.reason };
     return chargeVerification(result.data, gatewayReference);
   }

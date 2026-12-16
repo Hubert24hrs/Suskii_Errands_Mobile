@@ -248,7 +248,7 @@ SELECT ok(private.fail_gateway_payment('flutterwave', 'suskii-a0000002', 'gatewa
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM fw WHERE name = 'job2')),
   'agreed'::public.job_status, 'and the customer can try again');
 SELECT is(private.capture_payment('flutterwave', 'suskii-a0000002', 525000, 'NGN', 7000, '777'),
-  'exception:late_capture', 'money that arrives after that goes to finance to refund');
+  'held', 'a retry on the same checkout that succeeds still funds the job (audit A.4)');
 
 -- ---------------------------------------------------------------------------
 -- Finance.
@@ -260,14 +260,14 @@ SELECT is((SELECT count(*)::int FROM public.payment_exceptions), 0,
 RESET ROLE;
 SELECT set_config('request.jwt.claims', pg_temp.admin_claims('f4444444-4444-4444-8444-444444444444'), true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.payment_exceptions WHERE resolved_at IS NULL), 4,
-  'finance sees all four');
+SELECT is((SELECT count(*)::int FROM public.payment_exceptions WHERE resolved_at IS NULL), 3,
+  'finance sees all three');
 SELECT ok(public.resolve_payment_exception((SELECT id FROM public.payment_exceptions
-                                            WHERE kind = 'late_capture'), 'Refunded by hand'),
+                                            WHERE kind = 'amount_mismatch'), 'Refunded by hand'),
   'and resolves one with a note');
 SELECT is((SELECT commission_minor FROM public.admin_finance_summary(current_date - 1, current_date, 'NG')
-           WHERE currency = 'NGN'), 100000::bigint,
-  'the finance summary shows the 10% commission');
+           WHERE currency = 'NGN'), 150000::bigint,
+  'the finance summary shows the 10% commission on both paid jobs');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
