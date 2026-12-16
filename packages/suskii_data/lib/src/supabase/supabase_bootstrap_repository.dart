@@ -95,6 +95,10 @@ class SupabaseBootstrapRepository implements BootstrapRepository {
       accountDeletionScheduledFor: userMap?['deletion_scheduled_for'] == null
           ? null
           : SupabaseGateway.asTimestamp(userMap!['deletion_scheduled_for']),
+      floatAutoApproveHours: positiveConfigInt(
+        config['float_auto_approve_hours'],
+        fallback: 24,
+      ),
       // No server source yet without an N+1 over requests — tracked in
       // HANDOFF as an M9 follow-up (candidate change request: an
       // active_job_banner field in get_bootstrap), so the banner is absent.

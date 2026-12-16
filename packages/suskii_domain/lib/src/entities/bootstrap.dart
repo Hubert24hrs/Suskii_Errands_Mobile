@@ -72,6 +72,11 @@ abstract class AppBootstrap with _$AppBootstrap {
     /// When the signed-in account is scheduled for deletion (grace period
     /// running), the date erasure happens; null otherwise.
     DateTime? accountDeletionScheduledFor,
+
+    /// `remote_config.float_auto_approve_hours`: a goods receipt nobody
+    /// approves is approved this long after the provider marks the job
+    /// complete.
+    @Default(24) int floatAutoApproveHours,
   }) = _AppBootstrap;
 
   factory AppBootstrap.fromJson(Map<String, dynamic> json) =>

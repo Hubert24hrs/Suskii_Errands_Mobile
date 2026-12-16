@@ -20,7 +20,7 @@ class SupabasePaymentRepository implements PaymentRepository {
       'amount_minor, currency, status, expires_at, confirmed_at, '
       'failed_reason_key, created_at, job_amount_minor, discount_minor, '
       'float_minor, float_surcharge_minor, service_charge_bps, '
-      'service_charge_minor';
+      'service_charge_minor, kind';
 
   @override
   Future<Payment?> getPaymentForJob(String jobId) async {

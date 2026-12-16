@@ -11,6 +11,7 @@ import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/labels.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
+import 'package:suskii_mobile/app/secure_screen.dart';
 
 import '../support/harness.dart';
 
@@ -55,6 +56,17 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'track the provider on the way': _tracking,
   'chat and a masked call': _chatAndCall,
   'provider journey: start, manual arrival, pickup PIN': _providerArrival,
+  'pickup PIN: six digits start the work, a short entry is refused':
+      _providerSixDigitPin,
+  'goods money: the provider files the receipt with its photo':
+      _providerFilesGoodsReceipt,
+  'goods money: no completion before the receipt': _providerCompleteNeedsGoods,
+  'goods money: above the float the provider asks for a top-up':
+      _providerRequestsTopUp,
+  'goods money: the customer approves the receipt': _customerApprovesReceipt,
+  'goods money: the customer pays a top-up on the payment page':
+      _customerPaysTopUp,
+  'goods money: the customer declines a top-up': _customerDeclinesTopUp,
   "provider accepts the customer's counter at the counter's amount":
       _providerAcceptsCounter,
   'provider counters the customer back, then waits on them':
@@ -664,6 +676,250 @@ Future<void> _providerArrival(WidgetTester tester) async {
   await settle(tester);
   expect(app.database.requests['req-p1']!.status, JobStatus.arrived);
   await _reveal(tester, find.text(l10n.jobActionVerifyPickupPin));
+  await app.dispose(tester);
+}
+
+Future<void> _providerSixDigitPin(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  app.database.requests['req-p1'] = app.database.requests['req-p1']!.copyWith(
+    status: JobStatus.arrived,
+  );
+  await _switchToProvider(tester, app);
+  await _go(tester, app, AppRoutes.providerJobExecutionPath('req-p1'));
+  await _tapText(tester, l10n.jobActionVerifyPickupPin);
+  // The PIN is kept out of screenshots while the sheet is open.
+  expect(find.byType(SecureScreen), findsOneWidget);
+  final field = find.byKey(const Key('pin-entry-field'));
+  await tester.enterText(field, '4281');
+  await settle(tester);
+  await tester.tap(find.byKey(const Key('pin-entry-confirm')));
+  await settle(tester);
+  expect(find.text(l10n.pinEntryInvalid), findsOneWidget);
+  expect(app.database.requests['req-p1']!.status, JobStatus.arrived);
+  // Never more than six digits, and never anything but digits.
+  await tester.enterText(field, '42a81359');
+  await settle(tester);
+  expect(tester.widget<TextField>(field).controller!.text, '428135');
+  expect(find.text(l10n.pinEntryInvalid), findsNothing);
+  await tester.tap(find.byKey(const Key('pin-entry-confirm')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(find.byType(SecureScreen), findsNothing);
+  expect(app.database.requests['req-p1']!.status, JobStatus.inProgress);
+  await app.dispose(tester);
+}
+
+/// The provider's goods sheet on req-p1 (a 9,000.00 NGN float), in
+/// progress, with the image picker answering from the library.
+Future<TestApp> _atGoodsSheet(WidgetTester tester) async {
+  final previous = ImagePickerPlatform.instance;
+  ImagePickerPlatform.instance = _FakeImagePicker();
+  addTearDown(() => ImagePickerPlatform.instance = previous);
+  final app = await _signedInApp(tester);
+  app.database.requests['req-p1'] = app.database.requests['req-p1']!.copyWith(
+    status: JobStatus.inProgress,
+  );
+  await _switchToProvider(tester, app);
+  await _go(tester, app, AppRoutes.providerJobExecutionPath('req-p1'));
+  await _tap(tester, find.byKey(const Key('goods-file-receipt')));
+  expect(find.text(l10n.goodsSheetTitle), findsOneWidget);
+  return app;
+}
+
+Future<void> _enterSpent(WidgetTester tester, String value) async {
+  await tester.enterText(
+    find.descendant(
+      of: find.byKey(const Key('goods-spent-field')),
+      matching: find.byType(TextField),
+    ),
+    value,
+  );
+  await settle(tester);
+}
+
+Future<void> _addReceiptPhoto(WidgetTester tester) async {
+  await _tap(tester, find.byKey(const Key('goods-add-photo')));
+  await tester.tap(find.text(l10n.captureFromLibrary));
+  await settle(tester);
+  expect(find.byKey(const Key('goods-photo-preview')), findsOneWidget);
+}
+
+Future<void> _providerFilesGoodsReceipt(WidgetTester tester) async {
+  final app = await _atGoodsSheet(tester);
+  await _enterSpent(tester, '5000');
+  // Something was bought, so the receipt photo is asked for first.
+  await _tap(tester, find.byKey(const Key('goods-submit')));
+  expect(find.text(l10n.goodsPhotoRequired), findsOneWidget);
+  await _addReceiptPhoto(tester);
+  await _tap(tester, find.byKey(const Key('goods-submit')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  final goods = app.database.itemFloats['req-p1']!;
+  expect(goods.spent, const Money(500000, 'NGN'));
+  expect(goods.receiptPath, startsWith('req-p1/'));
+  expect(app.database.uploadedObjects.keys, contains(goods.receiptPath));
+  expect(find.text(l10n.goodsSheetTitle), findsNothing);
+  await _reveal(tester, find.text(l10n.goodsAwaitingCustomerApproval));
+  await app.dispose(tester);
+}
+
+Future<void> _providerCompleteNeedsGoods(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  app.database.requests['req-p1'] = app.database.requests['req-p1']!.copyWith(
+    status: JobStatus.inProgress,
+  );
+  await _switchToProvider(tester, app);
+  await _go(tester, app, AppRoutes.providerJobExecutionPath('req-p1'));
+  await _reveal(tester, find.text(l10n.jobActionMarkComplete));
+  await _tapText(tester, l10n.jobActionMarkComplete);
+  await settle(tester);
+  expect(app.database.requests['req-p1']!.status, JobStatus.inProgress);
+  expect(find.text(l10n.goodsReceiptRequiredNote), findsWidgets);
+  await app.dispose(tester);
+}
+
+Future<void> _providerRequestsTopUp(WidgetTester tester) async {
+  final app = await _atGoodsSheet(tester);
+  await _enterSpent(tester, '12000');
+  expect(
+    find.text(l10n.goodsOverFloatNote(const Money(900000, 'NGN').format())),
+    findsOneWidget,
+  );
+  expect(find.text(l10n.goodsSubmitTopUp), findsOneWidget);
+  await _addReceiptPhoto(tester);
+  await _tap(tester, find.byKey(const Key('goods-submit')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  final topUp = app.database.itemFloats['req-p1']!.topUp!;
+  expect(topUp.status, FloatTopUpStatus.requested);
+  expect(topUp.amount, const Money(300000, 'NGN'));
+  // No receipt to file or change while the customer decides.
+  expect(find.byKey(const Key('goods-file-receipt')), findsNothing);
+  await app.dispose(tester);
+}
+
+/// req-1 is ada's own shopping request (a 15,000.00 NGN float), moved into
+/// progress with [goods] as the provider left it.
+Future<TestApp> _customerGoods(
+  WidgetTester tester,
+  ItemFloat Function(Money float) goods,
+) async {
+  final app = await _signedInApp(tester);
+  final request = app.database.requests['req-1']!;
+  app.database.requests['req-1'] = request.copyWith(
+    status: JobStatus.inProgress,
+    agreedPrice: const Money(300000, 'NGN'),
+  );
+  app.database.itemFloats['req-1'] = goods(request.itemFloat!);
+  await _go(tester, app, AppRoutes.customerRequestDetailPath('req-1'));
+  await _reveal(tester, find.byKey(const Key('goods-money-section')));
+  return app;
+}
+
+FloatTopUp _requestedTopUp(Money float) => FloatTopUp(
+  id: 'topup-1',
+  jobId: 'req-1',
+  float: float,
+  spent: float + const Money(400000, 'NGN'),
+  amount: const Money(400000, 'NGN'),
+  status: FloatTopUpStatus.requested,
+  respondBy: DateTime.now().toUtc().add(const Duration(hours: 20)),
+  createdAt: DateTime.now().toUtc(),
+  receiptPath: 'req-1/big.jpg',
+);
+
+Future<void> _customerApprovesReceipt(WidgetTester tester) async {
+  final app = await _customerGoods(
+    tester,
+    (Money float) => ItemFloat(
+      jobId: 'req-1',
+      float: float,
+      spent: const Money(1200000, 'NGN'),
+      receiptPath: 'req-1/r.jpg',
+    ),
+  );
+  expect(find.byKey(const Key('goods-receipt-photo')), findsOneWidget);
+  expect(find.text(l10n.goodsAutoApproveAfterCompletion(24)), findsOneWidget);
+  await _tap(tester, find.byKey(const Key('goods-approve')));
+  expect(find.text(l10n.goodsApproveConfirmTitle), findsOneWidget);
+  await tester.tap(find.text(l10n.goodsApprove).last);
+  await settle(tester, timeout: const Duration(seconds: 5));
+  final goods = app.database.itemFloats['req-1']!;
+  expect(goods.isReleased, isTrue);
+  expect(goods.reimbursed, const Money(1200000, 'NGN'));
+  await _reveal(
+    tester,
+    find.text(l10n.goodsReleasedCustomer(goods.reimbursed!.format())),
+  );
+  await app.dispose(tester);
+}
+
+Future<void> _customerPaysTopUp(WidgetTester tester) async {
+  final app = await _customerGoods(
+    tester,
+    (Money float) =>
+        ItemFloat(jobId: 'req-1', float: float, topUp: _requestedTopUp(float)),
+  );
+  // The simulated gateway confirms after 200 ms and the page leaves 2 s
+  // later, so this pumps in short steps instead of settling past both.
+  app.behavior.paymentConfirmDelay = const Duration(seconds: 1);
+  final accept = find.byKey(const Key('goods-top-up-accept'));
+  await _reveal(tester, accept);
+  await tester.tap(accept);
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.customerRequestPayPath('req-1'),
+  );
+  // The top-up's own page: no job payment to start over it, out of
+  // screenshots like any payment.
+  expect(
+    find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text(l10n.payTopUpTitle),
+    ),
+    findsOneWidget,
+  );
+  expect(find.text(l10n.payTopUpBody), findsOneWidget);
+  expect(find.byType(RadioListTile<PaymentMethod>), findsNothing);
+  expect(find.byType(SecureScreen), findsWidgets);
+  final paymentId = app.database.paymentByJob['req-1']!;
+  expect(app.database.payments[paymentId]!.kind, PaymentKind.floatTopUp);
+  // The simulated gateway confirms it.
+  for (
+    var i = 0;
+    i < 12 && find.text(l10n.payTopUpSuccess).evaluate().isEmpty;
+    i++
+  ) {
+    await tester.pump(const Duration(milliseconds: 250));
+  }
+  expect(find.text(l10n.payTopUpSuccess), findsOneWidget);
+  expect(
+    app.database.itemFloats['req-1']!.topUp!.status,
+    FloatTopUpStatus.paid,
+  );
+  await tester.pump(const Duration(seconds: 3));
+  await settle(tester);
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.customerRequestDetailPath('req-1'),
+  );
+  await app.dispose(tester);
+}
+
+Future<void> _customerDeclinesTopUp(WidgetTester tester) async {
+  final app = await _customerGoods(
+    tester,
+    (Money float) =>
+        ItemFloat(jobId: 'req-1', float: float, topUp: _requestedTopUp(float)),
+  );
+  await _tap(tester, find.byKey(const Key('goods-top-up-decline')));
+  expect(find.text(l10n.goodsTopUpDeclineConfirmTitle), findsOneWidget);
+  await tester.tap(find.text(l10n.goodsTopUpDecline).last);
+  await settle(tester, timeout: const Duration(seconds: 5));
+  final goods = app.database.itemFloats['req-1']!;
+  expect(goods.topUp!.status, FloatTopUpStatus.declined);
+  expect(goods.spent, goods.float);
+  expect(app.database.paymentByJob['req-1'], isNull);
   await app.dispose(tester);
 }
 

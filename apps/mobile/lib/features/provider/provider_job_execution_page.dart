@@ -15,7 +15,10 @@ import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../app/secure_screen.dart';
 import '../customer/rating_sheet.dart';
+import '../shared/goods_money.dart';
+import 'goods_receipt_card.dart';
 
 /// Provider-side job execution (M8.6): status timeline, display-only money
 /// summary, and the per-status action the server state machine expects next —
@@ -85,6 +88,11 @@ class _ProviderJobExecutionPageState
   /// the proofs card can show the requirement note.
   bool _proofNudge = false;
 
+  /// Set when completion is refused for want of the goods receipt (here or
+  /// by the server, detail `float_receipt`), so the goods card says what is
+  /// missing.
+  bool _goodsNudge = false;
+
   int _milestoneReached(JobStatus status) {
     if (status == JobStatus.assigned) return 0;
     if (status == JobStatus.settlementPending ||
@@ -103,7 +111,15 @@ class _ProviderJobExecutionPageState
     } on Object catch (error) {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
-        if (error is AppError && error.code == ErrorCodes.proofRequired) {
+        if (error is AppError &&
+            error.code == ErrorCodes.proofRequired &&
+            '${error.details}'.contains('float_receipt')) {
+          // `requests_require_float_receipt`, the server's own copy of the
+          // check in [_markComplete].
+          setState(() => _goodsNudge = true);
+          showSToast(context, l10n.goodsReceiptRequiredNote, isError: true);
+        } else if (error is AppError &&
+            error.code == ErrorCodes.proofRequired) {
           setState(() => _proofNudge = true);
           ref.invalidate(jobProofsProvider(widget.jobId));
           showSToast(context, l10n.jobProofsRequiredNote, isError: true);
@@ -133,6 +149,26 @@ class _ProviderJobExecutionPageState
       if (share) await location.current();
     }
     if (mounted) await _transition(JobStatus.enRoute);
+  }
+
+  /// The goods receipt, or a top-up asked against it, comes before
+  /// completion: the server takes none after the customer confirms, and
+  /// until one is approved the provider is never paid
+  /// (`ERR_ITEM_FLOAT_PENDING`). Checked here before the tap costs a round
+  /// trip; the server refuses it too once `requests_require_float_receipt`
+  /// exists (ERR_PROOF_REQUIRED, detail `float_receipt`).
+  Future<void> _markComplete() async {
+    final goods = ref.read(itemFloatProvider(widget.jobId)).value;
+    if (goods != null && !goods.receiptFiled && goods.topUp == null) {
+      setState(() => _goodsNudge = true);
+      showSToast(
+        context,
+        AppLocalizations.of(context).goodsReceiptRequiredNote,
+        isError: true,
+      );
+      return;
+    }
+    await _transition(JobStatus.completedByProvider);
   }
 
   Future<void> _transition(JobStatus target) => _run(() async {
@@ -201,51 +237,11 @@ class _ProviderJobExecutionPageState
   /// satisfies the completion gate. The key is scoped to kind + PIN value so
   /// a retry of the same entry replays without spending another attempt.
   Future<void> _openPinSheet({required HandoverPinKind kind}) async {
-    final l10n = AppLocalizations.of(context);
-    final pinController = TextEditingController();
     final pin = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (BuildContext sheetContext) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          SSpacing.lg,
-          0,
-          SSpacing.lg,
-          MediaQuery.of(sheetContext).viewInsets.bottom + SSpacing.lg,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              l10n.pinEntryTitle,
-              style: Theme.of(sheetContext).textTheme.titleMedium,
-            ),
-            const SizedBox(height: SSpacing.xs),
-            Text(
-              l10n.pinEntryHint,
-              style: Theme.of(sheetContext).textTheme.bodySmall,
-            ),
-            const SizedBox(height: SSpacing.md),
-            STextField(
-              label: l10n.pinEntryTitle,
-              controller: pinController,
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: SSpacing.lg),
-            SButton(
-              label: l10n.actionConfirm,
-              onPressed: () {
-                final value = pinController.text.trim();
-                if (RegExp(r'^\d{4}$').hasMatch(value)) {
-                  Navigator.of(sheetContext).pop(value);
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _PinEntrySheet(),
     );
     if (pin == null || !mounted) return;
     _pinKey = 'pin-${widget.jobId}-${kind.name}-$pin';
@@ -453,6 +449,16 @@ class _ProviderJobExecutionPageState
           ],
           _ => const <Widget>[],
         },
+        if (request.itemFloat != null &&
+            goodsMoneyStates.contains(request.status)) ...<Widget>[
+          const SizedBox(height: SSpacing.sm),
+          GoodsReceiptCard(
+            jobId: widget.jobId,
+            status: request.status,
+            highlight: _goodsNudge,
+            onFiled: () => setState(() => _goodsNudge = false),
+          ),
+        ],
         const SizedBox(height: SSpacing.lg),
         // Only from ASSIGNED (transition 12): a job still PAID_HELD is
         // waiting on assignment, and the server would refuse the tap.
@@ -592,9 +598,7 @@ class _ProviderJobExecutionPageState
           label: l10n.jobActionMarkComplete,
           icon: Icons.check_circle_outline,
           loading: _busy,
-          onPressed: _busy
-              ? null
-              : () => _transition(JobStatus.completedByProvider),
+          onPressed: _busy ? null : _markComplete,
         ),
       ],
     );
@@ -622,6 +626,96 @@ class _ProviderJobExecutionPageState
           ),
           Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
         ],
+      ),
+    );
+  }
+}
+
+/// The handover PIN the customer reads out: exactly the six digits the
+/// server issues (`private.new_pin`), checked here only so a short entry is
+/// caught before it costs an attempt. Kept out of screenshots and the
+/// recent-apps preview while it is open.
+class _PinEntrySheet extends StatefulWidget {
+  const _PinEntrySheet();
+
+  @override
+  State<_PinEntrySheet> createState() => _PinEntrySheetState();
+}
+
+class _PinEntrySheetState extends State<_PinEntrySheet> {
+  static const int _length = 6;
+  static final RegExp _valid = RegExp(r'^\d{6}$');
+
+  final TextEditingController _pin = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final value = _pin.text.trim();
+    if (_valid.hasMatch(value)) {
+      Navigator.of(context).pop(value);
+    } else {
+      setState(() => _error = AppLocalizations.of(context).pinEntryInvalid);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return SecureScreen(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          SSpacing.lg,
+          0,
+          SSpacing.lg,
+          MediaQuery.of(context).viewInsets.bottom + SSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(l10n.pinEntryTitle, style: theme.textTheme.titleMedium),
+            const SizedBox(height: SSpacing.xs),
+            Text(l10n.pinEntryHint, style: theme.textTheme.bodySmall),
+            const SizedBox(height: SSpacing.md),
+            TextField(
+              key: const Key('pin-entry-field'),
+              controller: _pin,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: _length,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(_length),
+              ],
+              style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 8),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _confirm(),
+              decoration: InputDecoration(
+                labelText: l10n.pinEntryTitle,
+                counterText: '',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: SSpacing.lg),
+            SButton(
+              key: const Key('pin-entry-confirm'),
+              label: l10n.actionConfirm,
+              onPressed: _confirm,
+            ),
+          ],
+        ),
       ),
     );
   }

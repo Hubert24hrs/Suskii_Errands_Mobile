@@ -218,6 +218,35 @@ enum PaymentStatus {
   partiallyRefunded,
 }
 
+/// What a payment is for (`payments.kind`): the job itself, a tip after
+/// it, or a goods-money top-up the customer approved.
+enum PaymentKind {
+  @JsonValue('job')
+  job,
+  @JsonValue('tip')
+  tip,
+  @JsonValue('float_top_up')
+  floatTopUp,
+}
+
+/// Where a goods-money top-up stands (`float_top_ups.status`).
+enum FloatTopUpStatus {
+  @JsonValue('requested')
+  requested,
+  @JsonValue('approved')
+  approved,
+  @JsonValue('paid')
+  paid,
+  @JsonValue('declined')
+  declined,
+  @JsonValue('expired')
+  expired,
+  @JsonValue('cancelled')
+  cancelled,
+  @JsonValue('refunded')
+  refunded,
+}
+
 /// Customer-facing payment rails; per-country availability comes from the
 /// country pack (Flutterwave primary in wave-1 markets).
 enum PaymentMethod {

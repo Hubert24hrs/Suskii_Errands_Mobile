@@ -13,6 +13,9 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../app/secure_screen.dart';
+import '../shared/goods_money.dart';
+import 'goods_money_section.dart';
 import 'offers_board.dart';
 import 'open_dispute_sheet.dart';
 import 'rating_sheet.dart';
@@ -404,6 +407,11 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           const SizedBox(height: SSpacing.md),
           _ProofSection(jobId: widget.jobId),
         ],
+        if (request.itemFloat != null &&
+            goodsMoneyStates.contains(request.status)) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          GoodsMoneySection(jobId: widget.jobId, status: request.status),
+        ],
         if (request.status == JobStatus.completedByProvider) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           Card(
@@ -685,6 +693,13 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
 
   @override
   Widget build(BuildContext context) {
+    final card = _card(context);
+    // Once a PIN is on screen it stays out of screenshots, screen recordings
+    // and the recent-apps preview for as long as it is.
+    return _pickupPin == null ? card : SecureScreen(child: card);
+  }
+
+  Widget _card(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Card(

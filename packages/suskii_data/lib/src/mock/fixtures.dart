@@ -59,6 +59,11 @@ class MockDatabase {
   late final Map<String, Payment> payments;
   late final Map<String, String> paymentByJob;
 
+  /// Goods money by job id (`jobs.item_float_*` and the job's top-up) once a
+  /// receipt, a top-up or a completion has touched it. A job with a float
+  /// and no entry has had nothing filed yet.
+  final Map<String, ItemFloat> itemFloats = <String, ItemFloat>{};
+
   /// Proofs of execution per job id (M8.6 provider execution).
   late final Map<String, List<Proof>> proofs;
 
@@ -155,6 +160,10 @@ class MockDatabase {
       StreamController<ProviderKycProfile>.broadcast();
   final StreamController<Payment> paymentEvents =
       StreamController<Payment>.broadcast();
+
+  /// Job ids whose goods money changed.
+  final StreamController<String> itemFloatEvents =
+      StreamController<String>.broadcast();
   final StreamController<SosAlert> sosEvents =
       StreamController<SosAlert>.broadcast();
   final StreamController<Dispute> disputeEvents =
