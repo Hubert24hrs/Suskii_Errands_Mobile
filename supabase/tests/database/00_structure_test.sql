@@ -207,6 +207,9 @@ SELECT is(
        'public.admin_organization_summary', 'public.admin_user_search',
        'public.admin_user_summary', 'public.admin_revoke_user_sessions',
        'private.staff_may_read_request_media',
+       -- Matrix `receipts`: "assigned provider, item-float jobs" may upload; the insert policy
+       -- asks it as the uploader, and it answers only for auth.uid() (20261215130000).
+       'private.may_upload_float_receipt',
        'private.chat_is_open', 'private.try_uuid', 'private.may_join_topic',
        'private.may_read_request_media', 'private.is_job_participant',
        'private.path_request_id',

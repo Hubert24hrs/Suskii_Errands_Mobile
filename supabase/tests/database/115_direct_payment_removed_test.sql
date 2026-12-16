@@ -5,12 +5,17 @@
 --   * no country can be set to direct again, and the two that were direct have complete packs;
 --   * quoting, paying and cancelling treat a job carrying the retired flag like any other;
 --   * Ask Suskii is no longer told a payment mode;
---   * an errand with goods money runs end to end in Rwanda, which used to pay directly: receipt,
---     approval, earnings, payout; and a receipt nobody answers is released by the sweep.
+--   * an errand with goods money runs end to end in Rwanda, which used to pay directly, as the
+--     app runs it: the provider uploads the receipt and files it, cannot say the job is done
+--     before that, the customer sees and approves it, earnings, payout; a receipt nobody answers
+--     is released by the sweep; nothing bought needs no photo; a job confirmed without a receipt
+--     (possible before completion required one) can still file a first one, and only one;
+--   * the go-live check asks every country for its payment routes, and an SMS provider only
+--     where people sign in by phone.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(49);
+SELECT plan(82);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -25,14 +30,28 @@ LANGUAGE sql STABLE AS $fn$
   JOIN ledger.accounts a ON a.id = e.account_id
   WHERE t.request_id = p_request AND a.account_type = p_type;
 $fn$;
+-- What a client is told when a statement fails: the code, and the detail when there is one.
+CREATE FUNCTION pg_temp.error_of(p_sql text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_detail text;
+BEGIN
+  EXECUTE p_sql;
+  RETURN 'no error';
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_detail = PG_EXCEPTION_DETAIL;
+  RETURN SQLERRM || coalesce(' (' || nullif(v_detail, '') || ')', '');
+END $fn$;
 
 INSERT INTO auth.users (id, phone) VALUES
   ('a1150001-0000-4000-8000-000000000001', '250781150001'),   -- Rwandan customer
-  ('a1150002-0000-4000-8000-000000000002', '250781150002');   -- Rwandan provider
+  ('a1150002-0000-4000-8000-000000000002', '250781150002'),   -- Rwandan provider
+  ('a1150003-0000-4000-8000-000000000003', '250781150003');   -- somebody else
 UPDATE public.profiles SET country_code = 'RW', customer_verification = 'verified', language = 'en'
 WHERE user_id = 'a1150001-0000-4000-8000-000000000001';
 UPDATE public.profiles SET country_code = 'RW', provider_verification = 'verified'
 WHERE user_id = 'a1150002-0000-4000-8000-000000000002';
+UPDATE public.profiles SET country_code = 'RW'
+WHERE user_id = 'a1150003-0000-4000-8000-000000000003';
 INSERT INTO public.provider_profiles (user_id) VALUES ('a1150002-0000-4000-8000-000000000002');
 
 CREATE TEMP TABLE nd (name text PRIMARY KEY, id uuid);
@@ -95,6 +114,28 @@ BEGIN
   RETURN public.verify_pin('key-nd-pin-' || p_tag, p_request, v_pin) ->> 'status';
 END $fn$;
 
+-- A goods errand confirmed with no receipt, as one could be before completion required it: done
+-- and confirmed a day ago, and the receipt it was completed with taken away again.
+CREATE FUNCTION pg_temp.confirmed_without_receipt(p_tag text, p_price bigint, p_float bigint)
+RETURNS uuid LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_request uuid;
+BEGIN
+  v_request := pg_temp.agreed_job(p_tag, p_price, p_float);
+  PERFORM pg_temp.pay(p_tag, v_request);
+  PERFORM pg_temp.start_work(p_tag, v_request);
+  PERFORM pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+  PERFORM public.submit_float_receipt('key-nd-rcpt-' || p_tag, v_request, 0, NULL);
+  PERFORM public.set_job_status('key-nd-done-' || p_tag, v_request, 'completed_by_provider');
+  PERFORM pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+  PERFORM public.confirm_completion('key-nd-conf-' || p_tag, v_request);
+  UPDATE public.jobs
+  SET item_float_spent_minor = NULL, item_float_receipt_path = NULL,
+      completed_at = now() - interval '26 hours', confirmed_at = now() - interval '25 hours'
+  WHERE request_id = v_request;
+  RETURN v_request;
+END $fn$;
+
 -- ---------------------------------------------------------------------------
 -- What only direct payment used is gone.
 -- ---------------------------------------------------------------------------
@@ -132,15 +173,23 @@ SELECT results_eq(
   $$SELECT f, has_function_privilege('authenticated', f, 'EXECUTE'),
            has_function_privilege('anon', f, 'EXECUTE')
     FROM unnest(ARRAY['private.country_pack_gaps(character)', 'private.pay_out_settled_jobs(integer)',
+                      'private.may_upload_float_receipt(uuid)',
+                      'private.requests_require_float_receipt()',
                       'public.cancel_job(text, uuid, text)', 'public.concierge_begin_turn(uuid, text)',
-                      'public.get_payment_quote(uuid, text)']) f
+                      'public.get_payment_quote(uuid, text)',
+                      'public.request_float_top_up(text, uuid, bigint, text)',
+                      'public.submit_float_receipt(text, uuid, bigint, text)']) f
     ORDER BY f$$,
   $$VALUES ('private.country_pack_gaps(character)', false, false),
+           ('private.may_upload_float_receipt(uuid)', true, false),
            ('private.pay_out_settled_jobs(integer)', false, false),
+           ('private.requests_require_float_receipt()', false, false),
            ('public.cancel_job(text, uuid, text)', true, false),
            ('public.concierge_begin_turn(uuid, text)', true, false),
-           ('public.get_payment_quote(uuid, text)', true, false)$$,
-  'the replaced functions keep their grants: the app may call the three public ones signed in, nobody the rest');
+           ('public.get_payment_quote(uuid, text)', true, false),
+           ('public.request_float_top_up(text, uuid, bigint, text)', true, false),
+           ('public.submit_float_receipt(text, uuid, bigint, text)', true, false)$$,
+  'the app may call the public functions signed in, the receipts policy its helper, nobody the rest');
 
 -- ---------------------------------------------------------------------------
 -- No country can be set to direct again.
@@ -194,8 +243,8 @@ SELECT is((SELECT b ->> 'enabled' FROM nd_turn), 'true', 'a turn still begins');
 SELECT ok((SELECT NOT (b ? 'payment_mode') FROM nd_turn), 'and carries no payment mode');
 
 -- ---------------------------------------------------------------------------
--- An errand with goods money in Rwanda, start to finish: a 10,000 RWF job and 5,000 RWF for
--- the goods.
+-- An errand with goods money in Rwanda, start to finish, as the app runs it: a 10,000 RWF job
+-- and 5,000 RWF for the goods.
 -- ---------------------------------------------------------------------------
 INSERT INTO nd VALUES ('float', pg_temp.agreed_job('float001', 10000, 5000));
 SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
@@ -214,11 +263,52 @@ SELECT is(pg_temp.start_work('float001', (SELECT id FROM nd WHERE name = 'float'
   'the provider arrives and starts with the PIN');
 
 SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
-SELECT is(public.submit_float_receipt('key-nd-receipt-float01', (SELECT id FROM nd WHERE name = 'float'),
-            4200, (SELECT id FROM nd WHERE name = 'float') || '/receipt.jpg'),
-  4200::bigint, 'the provider files a receipt for 4,200 RWF of goods');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.error_of(format(
+    $$SELECT public.set_job_status('key-nd-early-float01', %L, 'completed_by_provider')$$,
+    (SELECT id FROM nd WHERE name = 'float'))),
+  'ERR_PROOF_REQUIRED (float_receipt)',
+  'the provider cannot say the errand is done before saying what the goods cost');
+SELECT lives_ok(
+  format($$INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', %L)$$,
+    (SELECT id FROM nd WHERE name = 'float')::text || '/till.jpg'),
+  'the provider uploads the receipt photo into the job''s folder');
+SELECT throws_ok(
+  format($$INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', %L)$$,
+    'till.jpg'),
+  '42501', NULL, 'and nowhere outside a job''s folder');
+RESET ROLE;
 SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
 SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  format($$INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', %L)$$,
+    (SELECT id FROM nd WHERE name = 'float')::text || '/mine.jpg'),
+  '42501', NULL, 'the customer uploads no receipt');
+RESET ROLE;
+SELECT pg_temp.as_user('a1150003-0000-4000-8000-000000000003');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  format($$INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', %L)$$,
+    (SELECT id FROM nd WHERE name = 'float')::text || '/forged.jpg'),
+  '42501', NULL, 'nor does anybody else');
+RESET ROLE;
+
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is(public.submit_float_receipt('key-nd-receipt-float01', (SELECT id FROM nd WHERE name = 'float'),
+            4200, (SELECT id FROM nd WHERE name = 'float')::text || '/till.jpg'),
+  4200::bigint, 'the provider files the receipt: 4,200 RWF of goods');
+RESET ROLE;
+SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT item_float_spent_minor || ' ' || item_float_receipt_path FROM public.jobs
+           WHERE request_id = (SELECT id FROM nd WHERE name = 'float')),
+  '4200 ' || (SELECT id FROM nd WHERE name = 'float')::text || '/till.jpg',
+  'the customer sees what the goods cost and where the receipt is');
+SELECT is((SELECT count(*)::int FROM storage.objects
+           WHERE bucket_id = 'receipts'
+             AND name = (SELECT id FROM nd WHERE name = 'float')::text || '/till.jpg'), 1,
+  'and can open the photo');
 SELECT ok(public.approve_float_receipt('key-nd-approve-float01', (SELECT id FROM nd WHERE name = 'float'))
             IS NOT NULL, 'the customer approves it');
 RESET ROLE;
@@ -227,11 +317,16 @@ SELECT results_eq(
     (SELECT id FROM nd WHERE name = 'float')),
   $$VALUES ('item_float_unused', 800::bigint)$$,
   'and the 800 RWF not spent goes back to the customer');
-
 SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  format($$INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', %L)$$,
+    (SELECT id FROM nd WHERE name = 'float')::text || '/again.jpg'),
+  '42501', NULL, 'once the goods money is released there is nothing left to upload a receipt for');
 SELECT is(public.set_job_status('key-nd-done-float0001', (SELECT id FROM nd WHERE name = 'float'),
             'completed_by_provider'),
   'completed_by_provider'::public.job_status, 'the provider marks the errand done');
+RESET ROLE;
 SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
 SELECT is(public.confirm_completion('key-nd-confirm-float01', (SELECT id FROM nd WHERE name = 'float')),
   'confirmed'::public.job_status, 'and the customer confirms it');
@@ -278,6 +373,13 @@ RESET ROLE;
 INSERT INTO nd VALUES ('stale_pay', pg_temp.pay('stale001', (SELECT id FROM nd WHERE name = 'stale')));
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM nd WHERE name = 'stale')),
   'assigned'::public.job_status, 'its payment is taken and held');
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  format($$INSERT INTO storage.objects (bucket_id, name) VALUES ('receipts', %L)$$,
+    (SELECT id FROM nd WHERE name = 'stale')::text || '/till.jpg'),
+  '42501', NULL, 'a job with no goods money takes no receipt, even from its own provider');
+RESET ROLE;
 SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
 SET LOCAL ROLE authenticated;
 SELECT results_eq(
@@ -294,23 +396,21 @@ SELECT is((SELECT sum(amount_minor)::bigint FROM public.refunds
   'with a refund for the whole payment');
 
 -- ---------------------------------------------------------------------------
--- A receipt the customer never answers: held while unfiled, a day to look, then released.
+-- A receipt the customer never answers: a day to look, then released.
 -- ---------------------------------------------------------------------------
 INSERT INTO nd VALUES ('sweep', pg_temp.agreed_job('sweep001', 6000, 3000));
 INSERT INTO nd VALUES ('sweep_pay', pg_temp.pay('sweep001', (SELECT id FROM nd WHERE name = 'sweep')));
 SELECT is(pg_temp.start_work('sweep001', (SELECT id FROM nd WHERE name = 'sweep')), 'in_progress',
   'a second errand with goods money is paid and started the same way');
 SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is(public.submit_float_receipt('key-nd-receipt-sweep01', (SELECT id FROM nd WHERE name = 'sweep'),
+            3000, (SELECT id FROM nd WHERE name = 'sweep')::text || '/till.jpg'),
+  3000::bigint, 'the receipt is filed: all 3,000 RWF spent');
 SELECT is(public.set_job_status('key-nd-done-sweep0001', (SELECT id FROM nd WHERE name = 'sweep'),
             'completed_by_provider'),
-  'completed_by_provider'::public.job_status, 'the provider marks it done before filing a receipt');
-UPDATE public.jobs SET completed_at = now() - interval '25 hours'
-WHERE request_id = (SELECT id FROM nd WHERE name = 'sweep');
-SELECT is(private.auto_approve_float_receipts(), 0,
-  'with no receipt filed, no goods money is released, however long it waits');
-SELECT is(public.submit_float_receipt('key-nd-receipt-sweep01', (SELECT id FROM nd WHERE name = 'sweep'),
-            3000, (SELECT id FROM nd WHERE name = 'sweep') || '/receipt.jpg'),
-  3000::bigint, 'the receipt arrives: all 3,000 RWF spent');
+  'completed_by_provider'::public.job_status, 'and the errand marked done');
+RESET ROLE;
 UPDATE public.jobs SET completed_at = now() - interval '1 hour'
 WHERE request_id = (SELECT id FROM nd WHERE name = 'sweep');
 SELECT is(private.auto_approve_float_receipts(), 0, 'the customer has a day to look at it');
@@ -337,22 +437,147 @@ SELECT results_eq(
 SELECT is(private.recognise_due_earnings(), 1, 'and the earnings follow');
 
 -- ---------------------------------------------------------------------------
--- The go-live check no longer excuses a country from its payment routes.
+-- Nothing bought: a receipt of zero, with no photo, and the whole float goes back.
 -- ---------------------------------------------------------------------------
-UPDATE public.countries
-SET config = jsonb_set(config, '{server}',
-                       (config -> 'server') - 'payment_providers' - 'payout_providers')
-WHERE code = 'RW';
+INSERT INTO nd VALUES ('nothing', pg_temp.agreed_job('nothing01', 4000, 1500));
+INSERT INTO nd VALUES ('nothing_pay', pg_temp.pay('nothing01', (SELECT id FROM nd WHERE name = 'nothing')));
+SELECT is(pg_temp.start_work('nothing01', (SELECT id FROM nd WHERE name = 'nothing')), 'in_progress',
+  'an errand whose shop turns out to be shut is paid and started');
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  format($$SELECT public.submit_float_receipt('key-nd-receipt-nothing1', %L, 900, NULL)$$,
+    (SELECT id FROM nd WHERE name = 'nothing')),
+  '22023', 'ERR_INVALID_ARGUMENT', 'money spent still needs its receipt');
+SELECT is(public.submit_float_receipt('key-nd-receipt-nothing2', (SELECT id FROM nd WHERE name = 'nothing'),
+            0, NULL),
+  0::bigint, 'nothing spent needs none');
+SELECT is(public.set_job_status('key-nd-done-nothing01', (SELECT id FROM nd WHERE name = 'nothing'),
+            'completed_by_provider'),
+  'completed_by_provider'::public.job_status, 'and the errand can be marked done');
+RESET ROLE;
+SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT ok(public.approve_float_receipt('key-nd-approve-nothing1', (SELECT id FROM nd WHERE name = 'nothing'))
+            IS NOT NULL, 'the customer approves the empty receipt');
+RESET ROLE;
+SELECT results_eq(
+  format($$SELECT j.item_float_released_minor, f.reason_code, f.amount_minor
+           FROM public.jobs j JOIN public.refunds f ON f.request_id = j.request_id
+           WHERE j.request_id = %L$$, (SELECT id FROM nd WHERE name = 'nothing')),
+  $$VALUES (0::bigint, 'item_float_unused', 1500::bigint)$$,
+  'and all 1,500 RWF go back');
+
+-- ---------------------------------------------------------------------------
+-- Goods dearer than the float: a top-up asked for is a receipt, so the errand can be finished
+-- while the customer decides.
+-- ---------------------------------------------------------------------------
+INSERT INTO nd VALUES ('dear', pg_temp.agreed_job('dear0001', 5000, 2000));
+INSERT INTO nd VALUES ('dear_pay', pg_temp.pay('dear0001', (SELECT id FROM nd WHERE name = 'dear')));
+SELECT is(pg_temp.start_work('dear0001', (SELECT id FROM nd WHERE name = 'dear')), 'in_progress',
+  'an errand whose goods cost more than the float is paid and started');
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT ok(public.request_float_top_up('key-nd-topup-dear0001', (SELECT id FROM nd WHERE name = 'dear'),
+            2600, (SELECT id FROM nd WHERE name = 'dear')::text || '/till.jpg') IS NOT NULL,
+  'the provider asks for the 600 RWF difference');
+SELECT is(public.set_job_status('key-nd-done-dear00001', (SELECT id FROM nd WHERE name = 'dear'),
+            'completed_by_provider'),
+  'completed_by_provider'::public.job_status, 'and marks the errand done while the customer decides');
+RESET ROLE;
+SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.error_of(format(
+    $$SELECT * FROM public.cancel_job('key-nd-cancel-dear0001', %L, 'changed_mind')$$,
+    (SELECT id FROM nd WHERE name = 'dear'))),
+  'ERR_JOB_NOT_CANCELLABLE (a goods receipt has been filed)',
+  'a top-up asked for is a receipt: the customer cannot cancel the goods away');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- Goods receipted and not yet approved are bought: cancelling would refund the whole float and
+-- leave the provider paying for them, so it is refused and the way out is a dispute.
+-- ---------------------------------------------------------------------------
+INSERT INTO nd VALUES ('bought', pg_temp.agreed_job('bought01', 10000, 5000));
+INSERT INTO nd VALUES ('bought_pay', pg_temp.pay('bought01', (SELECT id FROM nd WHERE name = 'bought')));
+SELECT is(pg_temp.start_work('bought01', (SELECT id FROM nd WHERE name = 'bought')), 'in_progress',
+  'an errand with goods money is paid and started');
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is(public.submit_float_receipt('key-nd-receipt-bought1', (SELECT id FROM nd WHERE name = 'bought'),
+            4200, (SELECT id FROM nd WHERE name = 'bought')::text || '/till.jpg'),
+  4200::bigint, 'the provider buys 4,200 RWF of goods and files the receipt');
+RESET ROLE;
+SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.error_of(format(
+    $$SELECT * FROM public.cancel_job('key-nd-cancel-bought1', %L, 'changed_mind')$$,
+    (SELECT id FROM nd WHERE name = 'bought'))),
+  'ERR_JOB_NOT_CANCELLABLE (a goods receipt has been filed)',
+  'the customer cannot then cancel and take the whole float back');
+SELECT ok(public.open_dispute('key-nd-dispute-bought1', (SELECT id FROM nd WHERE name = 'bought'),
+            'wrong_item', 'I no longer want the goods.') IS NOT NULL,
+  'a dispute is open to them instead');
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM public.refunds
+           WHERE request_id = (SELECT id FROM nd WHERE name = 'bought')), 0, 'and nothing is refunded');
+
+-- ---------------------------------------------------------------------------
+-- Confirmed without a receipt, before completion required one: a first receipt, or a first
+-- top-up, is still taken; never a second.
+-- ---------------------------------------------------------------------------
+INSERT INTO nd VALUES ('late', pg_temp.confirmed_without_receipt('late0001', 5000, 2000));
+INSERT INTO nd VALUES ('later', pg_temp.confirmed_without_receipt('later001', 5000, 2000));
+SELECT is(private.recognise_due_earnings(), 0,
+  'two errands confirmed with no receipt wait for their goods money');
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is(public.submit_float_receipt('key-nd-receipt-late0001', (SELECT id FROM nd WHERE name = 'late'),
+            1500, (SELECT id FROM nd WHERE name = 'late')::text || '/till.jpg'),
+  1500::bigint, 'the provider files the first receipt on the confirmed errand');
+SELECT throws_ok(
+  format($$SELECT public.submit_float_receipt('key-nd-receipt-late0002', %L, 2000, %L)$$,
+    (SELECT id FROM nd WHERE name = 'late'), (SELECT id FROM nd WHERE name = 'late')::text || '/b.jpg'),
+  'P0001', 'ERR_ILLEGAL_TRANSITION', 'but not a second: the customer confirmed what they were shown');
+SELECT throws_ok(
+  format($$SELECT public.request_float_top_up('key-nd-topup-late00001', %L, 2600, %L)$$,
+    (SELECT id FROM nd WHERE name = 'late'), (SELECT id FROM nd WHERE name = 'late')::text || '/b.jpg'),
+  'P0001', 'ERR_ILLEGAL_TRANSITION', 'nor a top-up after it');
+INSERT INTO nd VALUES ('later_topup', public.request_float_top_up('key-nd-topup-later0001',
+  (SELECT id FROM nd WHERE name = 'later'), 2600, (SELECT id FROM nd WHERE name = 'later')::text || '/till.jpg'));
+SELECT ok((SELECT id FROM nd WHERE name = 'later_topup') IS NOT NULL,
+  'on the other, the provider asks for a first top-up instead');
+RESET ROLE;
+SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT is(public.respond_float_top_up('key-nd-decline-later01', (SELECT id FROM nd WHERE name = 'later_topup'),
+            false), NULL::uuid, 'which the customer declines: the whole float, and a dispute for the rest');
+RESET ROLE;
+SELECT is(private.auto_approve_float_receipts(), 2, 'the sweep releases both floats');
+SELECT is(private.recognise_due_earnings(), 2, 'and both errands'' earnings follow');
+
+-- ---------------------------------------------------------------------------
+-- The go-live check asks every country for its payment routes, and for an SMS provider only
+-- where people sign in by phone.
+-- ---------------------------------------------------------------------------
+UPDATE public.countries SET config = jsonb_set(config, '{server}', '{}'::jsonb) WHERE code = 'RW';
 SELECT is(private.country_pack_gaps('RW'),
   ARRAY['config.server.payment_providers', 'config.server.payout_providers'],
-  'a country that used to pay directly needs its payment and payout providers like any other');
+  'a country that used to pay directly needs its payment and payout providers, and no SMS provider when people sign in by email and Google');
+UPDATE public.countries SET config = config #- '{client,sign_in_methods}' WHERE code = 'RW';
+SELECT ok('config.server.sms_providers' = ANY (private.country_pack_gaps('RW')),
+  'a country offering phone sign-in needs an SMS provider');
+UPDATE public.countries SET config = jsonb_set(config, '{server,sms_providers}', '["console"]')
+WHERE code = 'RW';
+SELECT ok(NOT ('config.server.sms_providers' = ANY (private.country_pack_gaps('RW'))),
+  'and has that gap no longer once it names one');
 UPDATE public.countries
 SET config = jsonb_set(jsonb_set(config, '{server,payment_providers}', '["console"]'),
                        '{server,payout_providers}', '["console"]')
 WHERE code = 'RW';
 SELECT is(private.country_pack_gaps('RW'),
   ARRAY['config.server.payment_providers.console_only', 'config.server.payout_providers.console_only'],
-  'and may route neither through the development gateway');
+  'and may route neither payments nor payouts through the development gateway');
 
 SELECT * FROM finish();
 ROLLBACK;

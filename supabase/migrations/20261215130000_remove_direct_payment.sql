@@ -3,13 +3,20 @@
 -- after it. No country runs in direct mode any more; this retires 20261121120000 (ADR-0025).
 --
 --   * It refuses to run while a direct job is still open. Such a job was hired with nothing held,
---     so the paid path cannot finish it, and the direct path goes here.
+--     so the paid path cannot finish it, and the direct path goes here. `requests` is locked
+--     from that count until the countries stop being direct, so nothing can be hired directly in
+--     between.
 --   * A country that was direct loses `config.client.payment_mode` (absent means in the app) and
 --     gains Flutterwave as its payment and payout provider where it names none, as the wave-1
 --     packs did (20261210130000). The CHECK then allows `in_app` or nothing.
 --   * The five functions that still branched on direct are replaced without the branch before
 --     anything they call is dropped: a plpgsql body is not dependency-tracked. Signatures and
 --     grants are unchanged.
+--   * The goods money now runs only in the app, so its in-app path is made to work end to end:
+--     the provider can upload the receipt, cannot say the job is done before filing it, and a
+--     job confirmed without one can still file a first one. A receipt of nothing needs no photo.
+--     Once goods are receipted, `cancel_job` refuses as it already did once the float was
+--     released: the provider has paid for them, so the way out is a dispute.
 --   * Dropped: confirm_hire, record_goods_receipt, close_direct_jobs and its cron job, the three
 --     triggers that refused a payment, a dispute or completion on a direct job,
 --     country_payment_mode, and the index of confirmed direct jobs.
@@ -20,14 +27,22 @@
 --   * `do_assign_job` and `assign_job` are unchanged; the paid path is their only caller now.
 
 -- ---------------------------------------------------------------------------------------------
--- Nothing direct may still be open.
+-- Nothing direct may still be open, and nothing can become direct while this runs. Then every
+-- country pays in the app: providers only where the pack names none, so an approved change is
+-- never undone.
 -- ---------------------------------------------------------------------------------------------
 DO $$
 DECLARE
   v_open   integer;
   v_counts text;
   v_ids    text;
+  v_capped integer;
 BEGIN
+  -- confirm_hire locks its request row before it reads the country's mode, so this waits for any
+  -- hire already past that read, and holds every new one until the countries below have stopped
+  -- being direct (to the end of the migration where it runs as one transaction).
+  LOCK TABLE public.requests IN EXCLUSIVE MODE;
+
   SELECT sum(s.n)::integer, string_agg(s.status::text || ' ' || s.n, ', ' ORDER BY s.status)
   INTO v_open, v_counts
   FROM (SELECT r.status, count(*) AS n
@@ -46,23 +61,50 @@ BEGIN
     RAISE EXCEPTION 'direct payment cannot be removed: % direct job(s) still open (%)',
       v_open, v_counts
       USING DETAIL = 'oldest request ids: ' || v_ids,
-            HINT = 'Close or cancel every open direct job, then apply this migration again. A '
-                   || 'confirmed job closes through private.close_direct_jobs() once its chat '
-                   || 'window has passed; one not yet confirmed is cancelled by either side '
-                   || '(cancel_job) or by support.';
+            HINT = 'First stop new direct hires: set config.client.payment_mode to ''in_app'', '
+                   || 'with its payment and payout providers, in each direct country through an '
+                   || 'approved config change. confirm_hire then refuses, and a job already hired '
+                   || 'keeps the direct path to its end. Then let the open ones finish: assigned, '
+                   || 'en_route, arrived or in_progress, either side cancels with cancel_job; '
+                   || 'completed_by_provider, the customer confirms, or auto_confirm_jobs does '
+                   || 'after job_auto_confirm_hours; confirmed, private.close_direct_jobs() closes '
+                   || 'it once chat_window_hours_after_confirm has passed. Nothing else cancels '
+                   || 'one. Apply this migration again when none is open.';
   END IF;
-END $$;
 
--- ---------------------------------------------------------------------------------------------
--- Every country pays in the app. Providers only where the pack names none, so an approved
--- change is never undone.
--- ---------------------------------------------------------------------------------------------
-UPDATE public.countries c
-SET config = jsonb_set(c.config, '{client}', (c.config -> 'client') - 'payment_mode')
-             || jsonb_build_object('server',
-                  '{"payment_providers": ["flutterwave"], "payout_providers": ["flutterwave"]}'::jsonb
-                  || coalesce(c.config -> 'server', '{}'::jsonb))
-WHERE c.config -> 'client' ->> 'payment_mode' = 'direct';
+  -- Not yet hired, so not counted above: a request still collecting offers or agreed under
+  -- direct terms keeps its goods cap in item_float_minor, which from here is the item float the
+  -- customer prepays (on the quote before paying; the unspent part comes back after the
+  -- receipt). Nothing is charged until they pay, so they are reported rather than changed. A
+  -- country switched to in_app ahead of this, as the hint above asks, is found by its direct jobs.
+  SELECT sum(s.n)::integer, string_agg(s.status::text || ' ' || s.n, ', ' ORDER BY s.status)
+  INTO v_capped, v_counts
+  FROM (SELECT r.status, count(*) AS n
+        FROM public.requests r
+        WHERE r.item_float_minor > 0
+          AND r.status IN ('draft', 'published', 'offers_received', 'negotiating', 'agreed')
+          AND r.country_code IN (
+                SELECT c.code FROM public.countries c
+                WHERE c.config -> 'client' ->> 'payment_mode' = 'direct'
+                UNION
+                SELECT d.country_code FROM public.requests d
+                JOIN public.jobs j ON j.request_id = d.id
+                WHERE j.direct_payment)
+        GROUP BY r.status) s;
+  IF coalesce(v_capped, 0) > 0 THEN
+    RAISE NOTICE 'direct payment removed: % request(s) not yet hired in a country that paid directly carry a goods cap (%)',
+      v_capped, v_counts
+      USING HINT = 'A cap set under direct terms is now the item float the customer prepays. '
+                   || 'Tell them before they pay.';
+  END IF;
+
+  UPDATE public.countries c
+  SET config = jsonb_set(c.config, '{client}', (c.config -> 'client') - 'payment_mode')
+               || jsonb_build_object('server',
+                    '{"payment_providers": ["flutterwave"], "payout_providers": ["flutterwave"]}'::jsonb
+                    || coalesce(c.config -> 'server', '{}'::jsonb))
+  WHERE c.config -> 'client' ->> 'payment_mode' = 'direct';
+END $$;
 
 ALTER TABLE public.countries DROP CONSTRAINT countries_payment_mode;
 ALTER TABLE public.countries ADD CONSTRAINT countries_payment_mode CHECK (
@@ -157,6 +199,7 @@ $$;
 
 -- ---------------------------------------------------------------------------------------------
 -- cancel_job, replaced whole without the direct branch: every cancellable job holds a payment.
+-- One addition: goods receipted but not yet approved also refuse (see the goods money below).
 -- Otherwise the 20261208120100 definition.
 -- ---------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.cancel_job(
@@ -223,6 +266,13 @@ BEGIN
   IF v_job.item_float_approved_at IS NOT NULL THEN
     RAISE EXCEPTION 'ERR_JOB_NOT_CANCELLABLE' USING ERRCODE = 'P0001',
       DETAIL = 'the item float has already been released';
+  END IF;
+  -- So is one filed but not yet approved: the receipt says the goods are bought, and refunding
+  -- the whole float would leave the provider paying for them. A receipt of nothing is no bar.
+  IF coalesce(v_job.item_float_spent_minor, 0) > 0
+     OR EXISTS (SELECT 1 FROM public.float_top_ups t WHERE t.request_id = p_request_id) THEN
+    RAISE EXCEPTION 'ERR_JOB_NOT_CANCELLABLE' USING ERRCODE = 'P0001',
+      DETAIL = 'a goods receipt has been filed';
   END IF;
 
   -- The fee is on the job price, never on the goods money.
@@ -574,6 +624,237 @@ BEGIN
                                           'allows_custom', sc.allows_custom) ORDER BY sc.sort_order, sc.key)
       FROM public.service_categories sc WHERE sc.active), '[]'::jsonb));
 END $$;
+
+-- ---------------------------------------------------------------------------------------------
+-- The goods money, which from here runs only in the app. A shopping errand in Nigeria or Rwanda
+-- used to settle its goods at the door; now it prepays an item float, the provider files the
+-- receipt, the customer approves it (or the sweep does after a day) and the unspent part goes
+-- back (money-flows 3a-3d). Three things stood in the way, and a fourth was untidy:
+--
+--   * No receipt could be uploaded. The `receipts` insert policy asked `payments` whether the
+--     job carries a float as the uploader, and since 20261208120100 a provider reads no payment
+--     row (the payer's record, ADR-0040), so the answer was always no. It is asked with definer
+--     rights now, and only while there is a float to account for: held, and not yet released.
+--   * Nothing tied completion to the receipt once the direct trigger was gone. A float job could
+--     be confirmed with none, after which no receipt could be filed, the float could never be
+--     released and `recognise_earnings` refused the job every hour for ever. The provider says
+--     what the goods cost before saying the job is done, as on a direct job before.
+--   * A job confirmed without a receipt before that rule existed had no way back. It may file a
+--     first receipt, or ask for a first top-up, while `confirmed`; never a second, because once
+--     the customer has confirmed, the figure they were shown stands.
+--   * A provider who bought nothing had to attach a photo of nothing. A receipt of zero needs no
+--     path, as `record_goods_receipt` allowed.
+-- ---------------------------------------------------------------------------------------------
+CREATE FUNCTION private.may_upload_float_receipt(p_request_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.jobs j
+    JOIN public.payments p ON p.request_id = j.request_id AND p.kind = 'job'
+    WHERE j.request_id = p_request_id
+      AND p.status = 'held'
+      AND p.float_minor > 0
+      AND j.item_float_approved_at IS NULL
+      AND (j.provider_id = (SELECT auth.uid()) OR j.worker_id = (SELECT auth.uid())));
+$$;
+
+DROP POLICY receipts_provider_insert ON storage.objects;
+CREATE POLICY receipts_provider_insert ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'receipts'
+              AND (SELECT private.may_upload_float_receipt(private.path_request_id(name))));
+
+-- On every path into `completed_by_provider`, like the proofs it sits beside. An open or paid
+-- top-up carries its own receipt and settles into the job's either way.
+CREATE FUNCTION private.requests_require_float_receipt()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.payments p
+             JOIN public.jobs j ON j.request_id = p.request_id
+             WHERE p.request_id = NEW.id AND p.kind = 'job' AND p.status = 'held'
+               AND p.float_minor > 0 AND j.item_float_spent_minor IS NULL)
+     AND NOT EXISTS (SELECT 1 FROM public.float_top_ups t
+                     WHERE t.request_id = NEW.id
+                       AND t.status IN ('requested', 'approved', 'paid')) THEN
+    RAISE EXCEPTION 'ERR_PROOF_REQUIRED' USING ERRCODE = 'P0001', DETAIL = 'float_receipt';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER requests_require_float_receipt BEFORE UPDATE OF status ON public.requests
+  FOR EACH ROW
+  WHEN (NEW.status = 'completed_by_provider' AND OLD.status IS DISTINCT FROM NEW.status)
+  EXECUTE FUNCTION private.requests_require_float_receipt();
+
+-- submit_float_receipt, replaced whole: a first receipt while confirmed, and none needed for
+-- nothing bought. Otherwise the 20261012120000 definition.
+CREATE OR REPLACE FUNCTION public.submit_float_receipt(
+  p_idempotency_key text, p_request_id uuid, p_spent_minor bigint, p_storage_path text)
+RETURNS bigint
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid     uuid := private.require_user();
+  v_claim   jsonb;
+  v_request public.requests%ROWTYPE;
+  v_job     public.jobs%ROWTYPE;
+  v_payment public.payments%ROWTYPE;
+BEGIN
+  v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'submit_float_receipt',
+    jsonb_build_object('request_id', p_request_id, 'spent_minor', p_spent_minor));
+  IF v_claim IS NOT NULL THEN
+    RETURN (v_claim ->> 'spent_minor')::bigint;
+  END IF;
+
+  SELECT * INTO v_job FROM public.jobs j WHERE j.request_id = p_request_id FOR UPDATE;
+  -- coalesce: `x NOT IN (a, NULL)` is NULL, not true, and would let anybody through. Assignment
+  -- always sets worker_id today, so this was not reachable; it should not depend on that.
+  IF NOT FOUND OR v_uid NOT IN (v_job.provider_id, coalesce(v_job.worker_id, v_job.provider_id)) THEN
+    RAISE EXCEPTION 'ERR_JOB_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT * INTO v_request FROM public.requests r WHERE r.id = p_request_id;
+  IF v_request.status NOT IN ('in_progress', 'completed_by_provider')
+     AND NOT (v_request.status = 'confirmed' AND v_job.item_float_spent_minor IS NULL) THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_job.item_float_approved_at IS NOT NULL THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001',
+      DETAIL = 'the float has already been released';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.float_top_ups t
+             WHERE t.request_id = p_request_id AND t.status IN ('requested', 'approved', 'paid')) THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001',
+      DETAIL = 'the receipt is the one the top-up was asked against';
+  END IF;
+
+  SELECT * INTO v_payment FROM public.payments p
+  WHERE p.request_id = p_request_id AND p.kind = 'job' AND p.status = 'held';
+  IF NOT FOUND OR v_payment.float_minor = 0 THEN
+    RAISE EXCEPTION 'ERR_NO_ITEM_FLOAT' USING ERRCODE = 'P0001';
+  END IF;
+  -- Spending more than the customer prepaid is not something a receipt can authorise: that is
+  -- request_float_top_up, which the customer has to approve.
+  IF p_spent_minor IS NULL OR p_spent_minor < 0 OR p_spent_minor > v_payment.float_minor THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'spent must be between zero and the float that was prepaid';
+  END IF;
+  -- Nothing bought needs no receipt; anything bought does, under the job's own folder.
+  IF (CASE WHEN p_storage_path IS NULL THEN p_spent_minor > 0
+           ELSE p_storage_path NOT LIKE (p_request_id::text || '/%') END) THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'the receipt belongs under this job''s own folder';
+  END IF;
+
+  UPDATE public.jobs j
+  SET item_float_spent_minor = p_spent_minor, item_float_receipt_path = p_storage_path
+  WHERE j.request_id = p_request_id;
+
+  PERFORM private.notify(v_request.customer_id, 'job_status',
+    'notification.float.receipt.title', 'notification.float.receipt.body',
+    jsonb_build_object('request_id', p_request_id, 'spent_minor', p_spent_minor,
+                       'float_minor', v_payment.float_minor, 'currency', v_payment.currency),
+    '/jobs/' || p_request_id::text);
+  PERFORM private.emit_event('payment', p_request_id::text, 'float.receipt_submitted',
+    jsonb_build_object('request_id', p_request_id, 'spent_minor', p_spent_minor,
+                       'storage_path', p_storage_path));
+  PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
+    jsonb_build_object('spent_minor', p_spent_minor));
+  RETURN p_spent_minor;
+END $$;
+
+-- request_float_top_up, replaced whole: a first ask while confirmed, as for the receipt.
+-- Otherwise the 20261012120000 definition.
+CREATE OR REPLACE FUNCTION public.request_float_top_up(
+  p_idempotency_key text, p_request_id uuid, p_spent_minor bigint, p_receipt_path text)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid     uuid := private.require_user();
+  v_claim   jsonb;
+  v_job     public.jobs%ROWTYPE;
+  v_request public.requests%ROWTYPE;
+  v_payment public.payments%ROWTYPE;
+  v_max     bigint;
+  v_id      uuid;
+BEGIN
+  v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'request_float_top_up',
+    jsonb_build_object('request_id', p_request_id, 'spent_minor', p_spent_minor));
+  IF v_claim IS NOT NULL THEN
+    RETURN (v_claim ->> 'top_up_id')::uuid;
+  END IF;
+
+  SELECT * INTO v_job FROM public.jobs j WHERE j.request_id = p_request_id FOR UPDATE;
+  IF NOT FOUND OR v_uid NOT IN (v_job.provider_id, coalesce(v_job.worker_id, v_job.provider_id)) THEN
+    RAISE EXCEPTION 'ERR_JOB_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT * INTO v_request FROM public.requests r WHERE r.id = p_request_id;
+  IF (v_request.status NOT IN ('in_progress', 'completed_by_provider')
+      AND NOT (v_request.status = 'confirmed' AND v_job.item_float_spent_minor IS NULL))
+     OR v_job.item_float_approved_at IS NOT NULL THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT * INTO v_payment FROM public.payments p
+  WHERE p.request_id = p_request_id AND p.kind = 'job' AND p.status = 'held';
+  IF NOT FOUND OR v_payment.float_minor = 0 THEN
+    RAISE EXCEPTION 'ERR_NO_ITEM_FLOAT' USING ERRCODE = 'P0001';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.float_top_ups t WHERE t.request_id = p_request_id) THEN
+    RAISE EXCEPTION 'ERR_FLOAT_TOP_UP_EXISTS' USING ERRCODE = 'P0001';
+  END IF;
+  IF p_spent_minor IS NULL OR p_spent_minor <= v_payment.float_minor THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'a receipt inside the float is filed with submit_float_receipt';
+  END IF;
+  v_max := private.apply_bps(v_payment.float_minor,
+    coalesce(private.remote_config_int('float_top_up_max_bps'), 10000));
+  IF p_spent_minor - v_payment.float_minor > v_max THEN
+    RAISE EXCEPTION 'ERR_FLOAT_TOP_UP_TOO_LARGE' USING ERRCODE = 'P0001',
+      DETAIL = format('at most %s above the float', v_max);
+  END IF;
+  IF p_receipt_path IS NULL OR p_receipt_path NOT LIKE (p_request_id::text || '/%') THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'the receipt belongs under this job''s own folder';
+  END IF;
+
+  INSERT INTO public.float_top_ups (request_id, requested_by, float_minor, spent_minor, currency,
+                                    receipt_path, respond_by)
+  VALUES (p_request_id, v_uid, v_payment.float_minor, p_spent_minor, v_payment.currency,
+          p_receipt_path,
+          now() + make_interval(hours =>
+            coalesce(private.remote_config_int('float_top_up_response_hours'), 24)))
+  RETURNING id INTO v_id;
+
+  PERFORM private.notify(v_request.customer_id, 'job_status',
+    'notification.float.top_up.requested.title', 'notification.float.top_up.requested.body',
+    jsonb_build_object('request_id', p_request_id, 'top_up_id', v_id,
+                       'amount_minor', p_spent_minor - v_payment.float_minor,
+                       'currency', v_payment.currency),
+    '/jobs/' || p_request_id::text);
+  PERFORM private.emit_event('payment', p_request_id::text, 'float.top_up_requested',
+    jsonb_build_object('request_id', p_request_id, 'top_up_id', v_id,
+                       'amount_minor', p_spent_minor - v_payment.float_minor));
+  PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
+    jsonb_build_object('top_up_id', v_id));
+  RETURN v_id;
+END $$;
+
+REVOKE ALL ON FUNCTION
+  private.may_upload_float_receipt(uuid),
+  private.requests_require_float_receipt()
+  FROM PUBLIC, anon, authenticated;
+-- The receipts policy calls it as the uploader, and it answers only for auth.uid().
+GRANT EXECUTE ON FUNCTION private.may_upload_float_receipt(uuid) TO authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- What only direct payment used. Triggers before their functions, and country_payment_mode
