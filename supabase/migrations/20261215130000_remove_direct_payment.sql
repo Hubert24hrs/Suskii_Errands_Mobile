@@ -16,7 +16,8 @@
 --     the provider can upload the receipt, cannot say the job is done before filing it, and a
 --     job confirmed without one can still file a first one. A receipt of nothing needs no photo.
 --     Once goods are receipted, `cancel_job` refuses as it already did once the float was
---     released: the provider has paid for them, so the way out is a dispute.
+--     released: the provider has paid for them, so the way out is a dispute, and
+--     `resolve_dispute` now settles the goods money on the receipt before deciding the price.
 --   * Dropped: confirm_hire, record_goods_receipt, close_direct_jobs and its cron job, the three
 --     triggers that refused a payment, a dispute or completion on a direct job,
 --     country_payment_mode, and the index of confirmed direct jobs.
@@ -855,6 +856,236 @@ REVOKE ALL ON FUNCTION
   FROM PUBLIC, anon, authenticated;
 -- The receipts policy calls it as the uploader, and it answers only for auth.uid().
 GRANT EXECUTE ON FUNCTION private.may_upload_float_receipt(uuid) TO authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- resolve_dispute, replaced whole: the goods money is settled before the job's price is decided.
+-- A dispute on a float job used to leave the float held for ever, so the receipted-goods refusal
+-- in cancel_job above would have pointed at a dead end. Otherwise the 20261208120100 definition.
+-- ---------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.resolve_dispute(
+  p_idempotency_key text, p_dispute_id uuid, p_resolution_key text,
+  p_refund_minor bigint, p_note text)
+RETURNS public.dispute_status
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid       uuid := private.require_user();
+  v_claim     jsonb;
+  v_dispute   public.disputes%ROWTYPE;
+  v_job       public.jobs%ROWTYPE;
+  v_payment   public.payments%ROWTYPE;
+  v_refunded  bigint;
+  v_kept      bigint;
+  v_comm      bigint;
+  v_fee       bigint;
+  v_provider  bigint;
+  v_scref     bigint;
+  v_back      bigint;
+  v_promo     bigint;
+  v_customer  uuid;
+  v_entries   jsonb;
+  v_top       uuid;
+BEGIN
+  IF NOT private.has_admin_role(
+       ARRAY['super_admin', 'dispute_officer']::public.admin_role[]) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
+  END IF;
+  PERFORM private.require_recent_mfa();
+  IF p_resolution_key IS NULL OR p_resolution_key !~ '^[a-z0-9_]{3,60}$'
+     OR nullif(btrim(coalesce(p_note, '')), '') IS NULL THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'a resolution needs a key and a written reason';
+  END IF;
+
+  v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'resolve_dispute',
+    jsonb_build_object('dispute_id', p_dispute_id, 'resolution', p_resolution_key,
+                       'refund_minor', p_refund_minor));
+  IF v_claim IS NOT NULL THEN
+    RETURN (v_claim ->> 'status')::public.dispute_status;
+  END IF;
+
+  SELECT * INTO v_dispute FROM public.disputes d WHERE d.id = p_dispute_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ERR_DISPUTE_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_dispute.status NOT IN ('open', 'under_review') THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
+  END IF;
+  -- And nobody decides a job they were on, however senior they are.
+  IF private.is_job_participant(v_dispute.request_id) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501',
+      DETAIL = 'you were on this job';
+  END IF;
+
+  SELECT * INTO v_job FROM public.jobs j WHERE j.request_id = v_dispute.request_id FOR UPDATE;
+  -- The goods money is settled first, on the receipt: the provider is reimbursed what it says
+  -- was spent and the rest goes back, exactly as approval would. The officer decides the job's
+  -- price; left alone, the float would stay held under a payment no longer `held`, and nothing
+  -- could ever release it. No receipt means nothing bought; an unanswered top-up settles as the
+  -- sweep would settle it. Only a top-up checkout still in flight makes the officer wait.
+  IF v_job.item_float_approved_at IS NULL
+     AND EXISTS (SELECT 1 FROM public.payments p
+                 WHERE p.request_id = v_dispute.request_id AND p.kind = 'job'
+                   AND p.status = 'held' AND p.float_minor > 0) THEN
+    IF EXISTS (SELECT 1 FROM public.float_top_ups t
+               JOIN public.payments p ON p.id = t.payment_id
+               WHERE t.request_id = v_dispute.request_id AND t.status = 'approved'
+                 AND p.status = 'pending') THEN
+      RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001',
+        DETAIL = 'a top-up payment is still in flight';
+    END IF;
+    FOR v_top IN SELECT t.id FROM public.float_top_ups t
+                 WHERE t.request_id = v_dispute.request_id
+                   AND t.status IN ('requested', 'approved') LOOP
+      PERFORM private.settle_unpaid_top_up(v_top, 'expired');
+    END LOOP;
+    UPDATE public.jobs j SET item_float_spent_minor = 0
+    WHERE j.request_id = v_dispute.request_id AND j.item_float_spent_minor IS NULL;
+    PERFORM private.release_item_float(v_dispute.request_id, v_uid);
+    SELECT * INTO v_job FROM public.jobs j WHERE j.request_id = v_dispute.request_id;
+  END IF;
+  SELECT * INTO v_payment FROM public.payments p
+  WHERE p.request_id = v_dispute.request_id AND p.kind = 'job' AND p.status = 'held' FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ERR_PAYMENT_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF p_refund_minor IS NULL OR p_refund_minor < 0
+     OR p_refund_minor > v_payment.job_amount_minor THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'the refund cannot exceed what is held for the job';
+  END IF;
+
+  -- **Checked here, catchably.** The `refunds` invariant is a deferred constraint trigger, whose
+  -- abort cannot be caught and would take this whole transaction — the audit row, the events,
+  -- everything — with it (S-14). A partial refund decided by a person is the first thing in the
+  -- system that can actually breach it.
+  -- The decision is in the job's own terms. The service charge follows it (ADR-0040): the share
+  -- of the job's payment that goes back takes the same share of the charge with it, so what the
+  -- customer is actually paid back is `v_back`.
+  v_scref := private.proportional_share(v_payment.service_charge_minor, p_refund_minor,
+                                        v_payment.job_amount_minor);
+  v_back := p_refund_minor + v_scref;
+  SELECT coalesce(sum(r.amount_minor), 0)::bigint INTO v_refunded
+  FROM public.refunds r WHERE r.payment_id = v_payment.id AND r.status <> 'failed';
+  IF v_refunded + v_back > v_payment.amount_minor THEN
+    RAISE EXCEPTION 'ERR_REFUND_EXCEEDS_PAYMENT' USING ERRCODE = 'P0001',
+      DETAIL = format('%s already refunded against a payment of %s',
+                      v_refunded, v_payment.amount_minor);
+  END IF;
+
+  -- A promo is funded for what is kept, in proportion. The provider's share used to be taken from
+  -- the discounted amount while the whole discount was still posted as the platform's expense, so
+  -- the entries did not balance and a dispute on a promo job could not be resolved at all.
+  v_promo := CASE WHEN p_refund_minor = 0 THEN v_payment.discount_minor
+                  ELSE private.proportional_share(v_payment.discount_minor,
+                         v_payment.job_amount_minor - p_refund_minor,
+                         v_payment.job_amount_minor) END;
+  v_kept := v_payment.job_amount_minor - p_refund_minor + v_promo;
+  v_comm := private.apply_bps(v_kept, coalesce(v_job.commission_rate_bps, 1250));
+  v_fee  := coalesce(v_job.actual_gateway_fee_minor, 0);
+  -- The provider still bears the collection fee on the original charge (ADR-0003), even when
+  -- most of it goes back: the gateway kept it either way.
+  v_provider := v_kept - v_comm - v_fee;
+
+  v_entries := jsonb_build_array(
+    jsonb_build_object('owner_kind', 'platform', 'account_type', 'held_funds',
+                       'amount_minor', v_payment.job_amount_minor
+                                       + v_payment.service_charge_minor));
+  IF v_back > 0 THEN
+    v_entries := v_entries || jsonb_build_array(
+      jsonb_build_object('owner_kind', 'platform', 'account_type', 'refunds_payable',
+                         'amount_minor', -v_back));
+  END IF;
+  IF v_payment.service_charge_minor - v_scref > 0 THEN
+    v_entries := v_entries || jsonb_build_array(
+      jsonb_build_object('owner_kind', 'platform', 'account_type', 'service_charge_revenue',
+                         'amount_minor', -(v_payment.service_charge_minor - v_scref)));
+  END IF;
+  IF v_comm <> 0 THEN
+    v_entries := v_entries || jsonb_build_array(
+      jsonb_build_object('owner_kind', 'platform', 'account_type', 'platform_revenue',
+                         'amount_minor', -v_comm));
+  END IF;
+  IF v_fee <> 0 THEN
+    v_entries := v_entries || jsonb_build_array(
+      jsonb_build_object('owner_kind', 'platform', 'account_type', 'gateway_fees',
+                         'amount_minor', -v_fee));
+  END IF;
+  IF v_provider <> 0 THEN
+    v_entries := v_entries || jsonb_build_array(
+      jsonb_build_object('owner_kind', 'user', 'owner_id', v_job.provider_id,
+                         'account_type', 'provider_earnings', 'amount_minor', -v_provider));
+  END IF;
+  IF v_promo > 0 THEN
+    v_entries := v_entries || jsonb_build_array(
+      jsonb_build_object('owner_kind', 'platform', 'account_type', 'platform_promo_expense',
+                         'amount_minor', v_promo));
+  END IF;
+
+  -- money-flows 6a's last two lines: the referral is **recalculated**, not reversed. The job
+  -- still happened and the referrer still introduced somebody; what changed is how much the job
+  -- was worth, so 2.5% of the reduced net is what is owed. Nothing was posted for it before now,
+  -- because a dispute freezes settlement before `recognise_earnings` ever runs.
+  v_entries := v_entries || private.accrue_referrals(v_dispute.request_id, v_kept - v_comm,
+                                                     v_payment.currency);
+
+  PERFORM ledger.post('refund', v_payment.currency, 'dispute:' || p_dispute_id::text,
+    v_entries, v_dispute.request_id, v_uid);
+
+  IF p_refund_minor > 0 THEN
+    INSERT INTO public.refunds (payment_id, request_id, amount_minor, currency, reason_code,
+                                requested_by, approved_by)
+    VALUES (v_payment.id, v_dispute.request_id, v_back, v_payment.currency,
+            p_resolution_key, v_dispute.opened_by, v_uid);
+  END IF;
+
+  UPDATE public.payments p
+  SET status = CASE WHEN p_refund_minor > 0 AND p_refund_minor >= p.job_amount_minor
+                    THEN 'refunded'
+                    WHEN p_refund_minor > 0 THEN 'partially_refunded'
+                    ELSE p.status END::public.payment_status
+  WHERE p.id = v_payment.id;
+
+  UPDATE public.disputes d
+  SET status = 'resolved', resolution_key = p_resolution_key,
+      resolution_note = btrim(p_note), refund_minor = p_refund_minor, resolved_at = now(),
+      assigned_officer_id = coalesce(d.assigned_officer_id, v_uid)
+  WHERE d.id = p_dispute_id;
+
+  PERFORM private.job_transition(v_dispute.request_id, 'disputed',
+    CASE WHEN v_kept > 0 THEN 'settlement_pending' ELSE 'refunded' END::public.job_status,
+    v_uid, 'admin', p_resolution_key, p_idempotency_key,
+    jsonb_build_object('dispute_id', p_dispute_id, 'refund_minor', p_refund_minor));
+
+  -- Each side is told in its own terms: the customer what comes back to them, service charge
+  -- included; the provider the decision on the job's price, which says nothing about the charge.
+  SELECT r.customer_id INTO v_customer FROM public.requests r WHERE r.id = v_dispute.request_id;
+  PERFORM private.notify(v_customer, 'job_status',
+    'notification.dispute.resolved.title', 'notification.dispute.resolved.body',
+    jsonb_build_object('dispute_id', p_dispute_id, 'resolution_key', p_resolution_key,
+                       'refund_minor', v_back, 'currency', v_payment.currency),
+    '/disputes/' || p_dispute_id::text);
+  PERFORM private.notify(v_job.provider_id, 'job_status',
+    'notification.dispute.resolved.title', 'notification.dispute.resolved.body',
+    jsonb_build_object('dispute_id', p_dispute_id, 'resolution_key', p_resolution_key,
+                       'refund_minor', p_refund_minor, 'currency', v_payment.currency),
+    '/disputes/' || p_dispute_id::text);
+
+  PERFORM private.audit_write('dispute.resolve', 'public.disputes', p_dispute_id::text,
+    jsonb_build_object('status', v_dispute.status),
+    jsonb_build_object('status', 'resolved', 'refund_minor', p_refund_minor,
+                       'resolution_key', p_resolution_key), p_resolution_key);
+  PERFORM private.emit_event('dispute', p_dispute_id::text, 'dispute.resolved',
+    jsonb_build_object('dispute_id', p_dispute_id, 'request_id', v_dispute.request_id,
+                       'refund_minor', p_refund_minor, 'service_charge_refund_minor', v_scref,
+                       'resolution_key', p_resolution_key, 'by', v_uid));
+  PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
+    jsonb_build_object('status', 'resolved'));
+  RETURN 'resolved'::public.dispute_status;
+END $$;
 
 -- ---------------------------------------------------------------------------------------------
 -- What only direct payment used. Triggers before their functions, and country_payment_mode

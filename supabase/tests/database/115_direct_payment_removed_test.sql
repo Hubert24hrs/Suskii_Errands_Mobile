@@ -15,7 +15,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(82);
+SELECT plan(86);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -515,12 +515,39 @@ SELECT is(pg_temp.error_of(format(
     (SELECT id FROM nd WHERE name = 'bought'))),
   'ERR_JOB_NOT_CANCELLABLE (a goods receipt has been filed)',
   'the customer cannot then cancel and take the whole float back');
-SELECT ok(public.open_dispute('key-nd-dispute-bought1', (SELECT id FROM nd WHERE name = 'bought'),
-            'wrong_item', 'I no longer want the goods.') IS NOT NULL,
-  'a dispute is open to them instead');
+INSERT INTO nd VALUES ('bought_dispute', public.open_dispute('key-nd-dispute-bought1',
+  (SELECT id FROM nd WHERE name = 'bought'), 'wrong_item', 'I no longer want the goods.'));
 RESET ROLE;
+SELECT ok((SELECT id FROM nd WHERE name = 'bought_dispute') IS NOT NULL,
+  'a dispute is open to them instead');
 SELECT is((SELECT count(*)::int FROM public.refunds
            WHERE request_id = (SELECT id FROM nd WHERE name = 'bought')), 0, 'and nothing is refunded');
+-- The dispute ends, and so does the goods money: settled on the receipt before the officer's
+-- decision on the price.
+INSERT INTO auth.users (id, phone) VALUES ('a1150004-0000-4000-8000-000000000004', '250781150004');
+INSERT INTO public.admin_users (user_id, roles)
+VALUES ('a1150004-0000-4000-8000-000000000004', ARRAY['dispute_officer']::public.admin_role[]);
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub', 'a1150004-0000-4000-8000-000000000004', 'role', 'authenticated',
+    'aal', 'aal2', 'amr', jsonb_build_array(jsonb_build_object(
+      'method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))::text, true);
+SET LOCAL ROLE authenticated;
+SELECT is(public.resolve_dispute('key-nd-resolve-bought1', (SELECT id FROM nd WHERE name = 'bought_dispute'),
+            'full_refund', 10000, 'The customer changed their mind after the goods were bought.'),
+  'resolved'::public.dispute_status, 'an officer refunds the whole job price');
+RESET ROLE;
+SELECT results_eq(
+  format($$SELECT j.item_float_released_minor, r.status::text,
+                  (SELECT string_agg(f.reason_code || ' ' || f.amount_minor, ', ' ORDER BY f.reason_code)
+                   FROM public.refunds f WHERE f.request_id = j.request_id)
+           FROM public.jobs j JOIN public.requests r ON r.id = j.request_id
+           WHERE j.request_id = %L$$, (SELECT id FROM nd WHERE name = 'bought')),
+  $$VALUES (4200::bigint, 'refunded', 'full_refund 10500, item_float_unused 800')$$,
+  'the provider gets back the 4,200 RWF spent, the customer the 800 unspent and the job with its charge');
+SELECT is(pg_temp.posted((SELECT id FROM nd WHERE name = 'bought'), 'item_float'), 0::bigint,
+  'and nothing is left held as goods money');
+SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0,
+  'every posting still balances');
 
 -- ---------------------------------------------------------------------------
 -- Confirmed without a receipt, before completion required one: a first receipt, or a first
