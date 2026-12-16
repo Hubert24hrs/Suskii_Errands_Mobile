@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(55);
+SELECT plan(61);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -254,6 +254,35 @@ SELECT is((SELECT count(*)::int FROM ledger.transactions
            WHERE kind = 'tip_captured'
              AND idempotency_key = 'tip:' || pg_temp.pay('suskii-a4tip0001')::text), 0,
   'and the provider is not credited with it');
+
+-- ---------------------------------------------------------------------------
+-- The success's webhook never arrives: reconcile asks again about a failed attempt
+-- (20261215120410). Without this, a decline followed by a lost success webhook is money nobody
+-- ever looks at, because reconcile only asked about pending payments.
+-- ---------------------------------------------------------------------------
+INSERT INTO public.payments (request_id, payer_id, amount_minor, currency, kind, status, gateway,
+                             gateway_reference, failed_reason_key, created_at)
+VALUES (pg_temp.req('a'), 'a4c00001-0000-4000-8000-000000000001', 20000, 'NGN', 'tip', 'failed',
+        'flutterwave', 'suskii-a4rec0001', 'gateway_declined', now() - interval '20 minutes'),
+       (pg_temp.req('a'), 'a4c00001-0000-4000-8000-000000000001', 20000, 'NGN', 'tip', 'failed',
+        'flutterwave', 'suskii-a4rec0002', 'gateway_declined', now() - interval '2 days');
+CREATE FUNCTION pg_temp.candidate(p_reference text) RETURNS boolean LANGUAGE sql AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.gateway_reconcile_candidates(200) c
+                 WHERE c.kind = 'payment' AND c.reference = p_reference);
+$fn$;
+SELECT ok(pg_temp.candidate('suskii-a4rec0001'),
+  'a declined attempt with no success seen yet is asked about again');
+SELECT ok(NOT pg_temp.candidate('suskii-a4rec0002'),
+  'but not for ever: after a day it is finance''s');
+SELECT ok(NOT pg_temp.candidate('suskii-a4000003'),
+  'nor once a success has been seen and given back');
+SELECT ok(NOT pg_temp.candidate('suskii-a4000001'),
+  'nor once it is held');
+SELECT public.gateway_mark_reconciled('payment', pg_temp.pay('suskii-a4rec0001'));
+SELECT ok(NOT pg_temp.candidate('suskii-a4rec0001'),
+  'and it is asked at a slower pace than a pending one');
+SELECT is(private.fail_gateway_payment('flutterwave', 'suskii-a4rec0001', 'gateway_declined'),
+  false, 'a "failed" answer for it changes nothing');
 
 -- ---------------------------------------------------------------------------
 -- Only the webhook's service role reaches any of this.
