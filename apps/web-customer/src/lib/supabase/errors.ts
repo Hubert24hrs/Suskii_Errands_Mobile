@@ -16,6 +16,21 @@ interface SupabaseErrorLike {
   message?: unknown;
   code?: unknown;
   details?: unknown;
+  /** Storage errors: the HTTP status, and the service's own status code. */
+  __isStorageError?: unknown;
+  status?: unknown;
+  statusCode?: unknown;
+}
+
+/** A storage policy said no. Storage answers 400 or 403 for it, with
+ * `statusCode` "403" in the body either way. */
+function isStorageRefusal(e: SupabaseErrorLike): boolean {
+  if (e.__isStorageError !== true) return false;
+  return (
+    e.statusCode === '403' ||
+    e.status === 403 ||
+    (typeof e.message === 'string' && /row-level security/i.test(e.message))
+  );
 }
 
 export function mapSupabaseError(error: unknown): AppError {
@@ -57,6 +72,7 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'session_expired':
       return new AppError(ErrorCodes.unauthenticated);
   }
+  if (isStorageRefusal(e)) return new AppError(ErrorCodes.permissionDenied);
   // Failed fetches surface as TypeError in browsers.
   if (error instanceof TypeError) return new AppError(ErrorCodes.network);
   return new AppError(ErrorCodes.unknown);

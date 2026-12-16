@@ -302,6 +302,17 @@ export class MockProviderJobRepository extends MockRepo {
           if (job.destination && !this.deliveryPinVerified[jobId]) {
             throw new AppError(ErrorCodes.proofRequired);
           }
+          // requests_require_float_receipt: what the goods cost is said before the job is done.
+          const topUp = job.floatTopUp?.status;
+          if (
+            (job.itemFloat?.amountMinor ?? 0) > 0 &&
+            !job.floatReceipt &&
+            topUp !== 'requested' &&
+            topUp !== 'approved' &&
+            topUp !== 'paid'
+          ) {
+            throw new AppError(ErrorCodes.proofRequired, { details: 'float_receipt' });
+          }
         }
         return this.save({ ...job, status: target });
       },

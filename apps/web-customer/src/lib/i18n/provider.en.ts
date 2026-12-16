@@ -145,6 +145,36 @@ const providerEn = {
       receipt: 'receipt',
       signature: 'signature',
     },
+    // The item float: the customer's money for the goods, held by Suskii (OD-04).
+    float: {
+      title: 'Goods receipt',
+      body: "You have {float} of the customer's money, held by Suskii, to buy the goods. Send the receipt for what you spend: you are paid back exactly that, and anything you do not spend goes back to the customer.",
+      spentLabel: 'Amount spent on goods',
+      photoAdd: 'Add receipt photo',
+      photoChange: 'Change photo',
+      photoNeeded: 'Add a photo of the receipt.',
+      submit: 'Send receipt',
+      resubmit: 'Send corrected receipt',
+      overFloat:
+        'That is {amount} more than the item float. Ask the customer for the difference: nothing is charged unless they approve it.',
+      requestTopUp: 'Ask the customer for {amount} more',
+      sent: 'Receipt sent. The customer is asked to approve it.',
+      topUpSent: 'Request sent. The customer is asked to approve the extra.',
+      pending: 'Receipt sent: {spent}. Waiting for the customer to approve it.',
+      autoApprove: 'If they do not answer, it is approved {hours} hours after you mark the job done.',
+      approved: 'Receipt approved: {spent} is added to your earnings.',
+      topUpRequested: 'You asked the customer for {amount} more. They have until {time} to answer.',
+      topUpApproved: 'The customer approved the extra {amount} and is paying it.',
+      topUpPaid:
+        'The customer paid the extra {amount}. You are paid back the full {spent} once the receipt is approved.',
+      topUpDeclined:
+        'The customer declined the extra {amount}. You are paid back the item float in full, and the rest can only be recovered through a dispute.',
+      topUpExpired:
+        'The extra {amount} was not paid. You are paid back the item float in full, and the rest can only be recovered through a dispute.',
+      topUpWithdrawn: 'The request for the extra was withdrawn when the job was cancelled.',
+      completeFirst: 'Send the receipt for the goods before you mark the job complete.',
+      photoLabel: 'Receipt photo',
+    },
   },
   earnings: {
     title: 'Earnings',

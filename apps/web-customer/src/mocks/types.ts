@@ -326,6 +326,61 @@ export interface JobRequest {
   /** The offer thread the customer picked by countering it (2026-12-10).
    * While set, every other provider's bid is on hold. */
   pickedThreadId?: string;
+  /** The receipt for the goods bought with the item float, once the provider
+   * has filed one (jobs.item_float_*). */
+  floatReceipt?: FloatReceipt;
+  /** The provider's request for what the goods cost beyond the float
+   * (OD-04: never charged without the customer's tap). One per job. */
+  floatTopUp?: FloatTopUp;
+}
+
+/**
+ * What the provider spent of the item float, with the receipt behind it.
+ * Approving it reimburses the provider what they spent and refunds the
+ * customer the rest (money-flows 3b); until then the float stays held.
+ */
+export interface FloatReceipt {
+  spent: Money;
+  /** `<request id>/<file>` in the `receipts` bucket. Absent when nothing was
+   * bought: a receipt of zero needs no photo. */
+  receiptPath?: string;
+  approvedAt?: Date;
+}
+
+export type FloatTopUpStatus =
+  | 'requested'
+  | 'approved'
+  | 'paid'
+  | 'declined'
+  | 'expired'
+  | 'cancelled'
+  | 'refunded';
+
+/** A `float_top_ups` row: the goods cost more than the float (money-flows 3d). */
+export interface FloatTopUp {
+  id: string;
+  status: FloatTopUpStatus;
+  /** The float as prepaid, the receipt as spent, and the difference asked for. */
+  float: Money;
+  spent: Money;
+  amount: Money;
+  receiptPath: string;
+  /** After this, an unanswered request counts as declined. */
+  respondBy: Date;
+  /** The charge for the difference, created when the customer approves. */
+  paymentId?: string;
+  /** That charge as the server made it. Only the payer can read it, so the
+   * provider never has it. */
+  payment?: FloatTopUpPayment;
+}
+
+export interface FloatTopUpPayment {
+  /** What the customer is charged: the difference plus `fee`. */
+  total: Money;
+  /** The gateway fee surcharge on goods money; zero while the platform bears the fees. */
+  fee: Money;
+  status: PaymentStatus;
+  expiresAt?: Date;
 }
 
 /** Which handover PIN — jobs with a destination have both. PINs are never
@@ -868,6 +923,9 @@ export interface AppBootstrap {
   voiceLanguages: Record<string, boolean>;
   minSupportedAppVersion: string;
   unreadNotifications: number;
+  /** How long after the job is marked done an unanswered float receipt is
+   * approved for the customer (remote config `float_auto_approve_hours`). */
+  floatAutoApproveHours?: number;
   /** Server clock at response time — feed to syncServerClock(). */
   serverTime: Date;
   user?: AppUser;

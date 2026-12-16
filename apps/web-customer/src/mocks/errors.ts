@@ -67,6 +67,10 @@ export const ErrorCodes = {
   // Provider mode: job execution, KYC, business console
   proofRequired: 'ERR_PROOF_REQUIRED',
   noItemFloat: 'ERR_NO_ITEM_FLOAT',
+  // The item float receipt and its top-up (OD-04, money-flows 3d)
+  floatTopUpExists: 'ERR_FLOAT_TOP_UP_EXISTS',
+  floatTopUpTooLarge: 'ERR_FLOAT_TOP_UP_TOO_LARGE',
+  floatTopUpNotFound: 'ERR_FLOAT_TOP_UP_NOT_FOUND',
   notAtPickup: 'ERR_NOT_AT_PICKUP',
   pinAttemptsExceeded: 'ERR_PIN_ATTEMPTS_EXCEEDED',
   illegalTransition: 'ERR_ILLEGAL_TRANSITION',

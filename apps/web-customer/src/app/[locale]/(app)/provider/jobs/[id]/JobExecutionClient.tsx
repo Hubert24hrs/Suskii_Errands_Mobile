@@ -7,6 +7,7 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import {
   ErrorCodes,
+  bootstrapRepository,
   catalogRepository,
   isAppError,
   mediaUploadRepository,
@@ -39,6 +40,7 @@ import {
   statusTone,
   urgencyLabel,
 } from '../../_shared';
+import { FLOAT_STATES, ProviderFloatSection, floatReceiptOutstanding } from './ProviderFloatSection';
 
 const MANUAL_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
 
@@ -83,6 +85,8 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   });
 
   const sharing = useLiveLocation(job, t);
+  // When an unanswered goods receipt is approved for the customer.
+  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
 
   async function transition(target: JobStatus, extra: { location?: GeoPoint; reasonCode?: string } = {}) {
     const intent = `status:${target}:${extra.reasonCode ?? ''}`;
@@ -100,6 +104,9 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     } catch (error) {
       if (target === 'arrived' && isAppError(error, ErrorCodes.notAtPickup)) {
         setManualOpen(true);
+      } else if (isAppError(error, ErrorCodes.proofRequired) && error.details === 'float_receipt') {
+        // requests_require_float_receipt: the goods receipt comes before completion.
+        setNotice({ text: t.float.completeFirst, tone: 'error' });
       } else {
         setNotice({ text: errorText(dict, error), tone: 'error' });
       }
@@ -137,6 +144,19 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     earned?.commission && earned.net && earned.commissionRateBps !== undefined
       ? { price: earned.price, commission: earned.commission, net: earned.net, rateBps: earned.commissionRateBps }
       : undefined;
+
+  // The goods money, while the job runs and afterwards until the receipt is settled.
+  const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
+  const floatSection =
+    float && FLOAT_STATES.has(job.status) ? (
+      <ProviderFloatSection
+        job={job}
+        float={float}
+        dict={dict}
+        autoApproveHours={bootstrap.data?.floatAutoApproveHours}
+        onUpdated={setJob}
+      />
+    ) : null;
 
   return (
     <ProviderPage locale={locale} dict={dict}>
@@ -253,16 +273,20 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
             {job.status === 'in_progress' && job.destination ? (
               <PinForm jobId={job.id} kind="delivery" dict={dict} />
             ) : null}
+            {floatSection}
             {job.status === 'in_progress' ? (
-              <button
-                type="button"
-                data-testid="job-complete"
-                disabled={busy}
-                onClick={() => void transition('completed_by_provider')}
-                className={btnPrimary}
-              >
-                {t.markComplete}
-              </button>
+              <div className="flex flex-col gap-sm">
+                {floatReceiptOutstanding(job) ? <p className={mutedText}>{t.float.completeFirst}</p> : null}
+                <button
+                  type="button"
+                  data-testid="job-complete"
+                  disabled={busy}
+                  onClick={() => void transition('completed_by_provider')}
+                  className={btnPrimary}
+                >
+                  {t.markComplete}
+                </button>
+              </div>
             ) : (
               <p className={`${card} text-body-medium`}>{t.waitingConfirm}</p>
             )}
@@ -272,6 +296,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         {['confirmed', 'settlement_pending', 'settled', 'closed'].includes(job.status) ? (
           <p className={`${card} text-body-medium`}>{t.done}</p>
         ) : null}
+        {executing ? null : floatSection}
 
         <Notice text={notice?.text} tone={notice?.tone} />
       </section>

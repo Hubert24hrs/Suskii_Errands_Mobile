@@ -7,13 +7,16 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import {
+  bootstrapRepository,
   catalogRepository,
   isAppError,
   jobProgressRepository,
   requestRepository,
 } from '@/lib/repositories';
+import { REQUEST_MEDIA_BUCKETS } from '@/lib/privateObjects';
 import type { JobRequest, JobStatus } from '@/mocks/types';
 import { MoneyText } from '@/components/MoneyText';
+import { PrivateImage } from '@/components/PrivateImage';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { Timeline } from '@/components/Timeline';
@@ -32,6 +35,7 @@ import { SosButton } from '@/components/SosButton';
 import { RatingSheet } from './RatingSheet';
 import { DisputeSection } from './DisputeSection';
 import { CancelRequestButton } from './CancelRequestButton';
+import { FLOAT_CARD_STATES, FloatReceiptCard } from './FloatReceiptCard';
 
 const COLLECTING: ReadonlySet<JobStatus> = new Set([
   'published',
@@ -303,6 +307,11 @@ export function RequestDetailClient({
     queryKey: ['catalog', 'categories'],
     queryFn: () => catalogRepository.getCategories(),
   });
+  // When an unanswered goods receipt is approved for the customer.
+  const bootstrapQuery = useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: () => bootstrapRepository.getBootstrap(),
+  });
 
   const job = live ?? mineQuery.data?.find((r) => r.id === jobId);
 
@@ -348,6 +357,7 @@ export function RequestDetailClient({
   const milestone = milestoneIndex(job.status);
   const allDone = job.status === 'settled' || job.status === 'closed';
   const categories = categoriesQuery.data ?? [];
+  const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
@@ -482,11 +492,14 @@ export function RequestDetailClient({
             </p>
             <ul className="mt-xs flex flex-wrap gap-sm">
               {job.mediaPaths.map((path, index) => (
-                <li
-                  key={`${path}-${index}`}
-                  className="rounded-pill border border-outline px-md py-xs text-body-small text-ink-primary dark:border-outline-dark dark:text-ink-dark-primary"
-                >
-                  {mediaName(path)}
+                <li key={`${path}-${index}`}>
+                  <PrivateImage
+                    buckets={REQUEST_MEDIA_BUCKETS}
+                    path={path}
+                    alt={mediaName(path)}
+                    label={mediaName(path)}
+                    testId={`request-photo-${index}`}
+                  />
                 </li>
               ))}
             </ul>
@@ -540,6 +553,17 @@ export function RequestDetailClient({
             dict={dict}
           />
         </div>
+      ) : null}
+
+      {float && (FLOAT_CARD_STATES.has(job.status) || job.floatTopUp || job.floatReceipt) ? (
+        <FloatReceiptCard
+          job={job}
+          float={float}
+          locale={locale}
+          dict={dict}
+          autoApproveHours={bootstrapQuery.data?.floatAutoApproveHours}
+          onUpdated={setLive}
+        />
       ) : null}
 
       {job.status === 'completed_by_provider' ? (

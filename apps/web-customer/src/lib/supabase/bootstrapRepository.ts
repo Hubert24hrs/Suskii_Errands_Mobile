@@ -63,6 +63,10 @@ export class SupabaseBootstrapRepository {
       unreadNotifications: await this.gateway.countRows('notifications', {
         isNullColumn: 'read_at',
       }),
+      floatAutoApproveHours:
+        typeof config['float_auto_approve_hours'] === 'number'
+          ? config['float_auto_approve_hours']
+          : undefined,
       serverTime,
       user: userMap == null ? undefined : appUserFromProfileRow(userMap),
       accountDeletionScheduledFor:

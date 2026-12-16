@@ -129,6 +129,11 @@ const en = {
     ERR_INVALID_ARGUMENT: 'Check the details you entered and try again.',
     ERR_REQUEST_NOT_FOUND: 'We could not find that request.',
     ERR_JOB_NOT_FOUND: 'We could not find the job for this request.',
+    ERR_NO_ITEM_FLOAT: 'This job has no item float.',
+    ERR_FLOAT_TOP_UP_EXISTS: 'A top-up for this job has already been requested.',
+    ERR_FLOAT_TOP_UP_TOO_LARGE:
+      'That is more than a top-up can cover. File the receipt for the item float and open a dispute for the rest.',
+    ERR_FLOAT_TOP_UP_NOT_FOUND: 'We could not find that top-up.',
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
     ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',
@@ -364,6 +369,47 @@ const en = {
         'Confirm the job is done? This releases the payment held by Suskii to the provider.',
       confirm: 'Yes, the job is done',
     },
+    // The goods bought with the item float, and the top-up when they cost more (OD-04).
+    floatReceipt: {
+      title: 'Goods receipt',
+      waiting:
+        'The provider files the receipt for the goods here. You approve it, and anything they did not spend comes back to you.',
+      spentLabel: 'Spent on goods',
+      floatLabel: 'Item float',
+      unusedLabel: 'Comes back to you',
+      receipt: 'Receipt',
+      approveCta: 'Approve receipt',
+      approveBody:
+        'Approving pays the provider back what they spent from the item float held by Suskii, and refunds you anything unspent.',
+      approveConfirm: 'Yes, approve it',
+      autoApprove:
+        'If you do nothing, it is approved for you {hours} hours after the provider marks the job done.',
+      autoApproveSoon: 'If you do nothing, it is approved for you after the provider marks the job done.',
+      disputeHint: 'If the receipt looks wrong, open a dispute instead of approving it.',
+      approved: 'Receipt approved: {spent} went to the provider for the goods.',
+      approvedRefund:
+        'Receipt approved: {spent} went to the provider for the goods, and {unused} is refunded to you.',
+      topUpTitle: 'The goods cost more than the item float',
+      topUpBody:
+        'The receipt comes to {spent}, which is {amount} more than the {float} item float. Nothing is charged unless you approve it.',
+      topUpRespondBy:
+        'Answer by {time}. If you decline or do not answer, the provider is paid back the item float only and may open a dispute for the rest.',
+      topUpApprove: 'Approve the extra {amount}',
+      topUpDecline: 'Decline',
+      topUpDeclineWarning:
+        'Decline the extra {amount}? The provider is paid back the item float only and may open a dispute for the rest. This cannot be undone.',
+      topUpDeclineConfirm: 'Yes, decline',
+      topUpPay: 'Pay the extra {amount}',
+      topUpPayNote:
+        'If it is not paid in time it lapses: the provider is paid back the item float only and may open a dispute for the rest.',
+      topUpPaid: 'You paid the extra {amount} for the goods.',
+      topUpDeclined:
+        'You declined the extra {amount}. The provider is paid back the item float and may open a dispute for the rest.',
+      topUpExpired:
+        'The extra {amount} was not paid. The provider is paid back the item float and may open a dispute for the rest.',
+      topUpCancelled: 'The request for the extra was withdrawn when the job was cancelled.',
+      topUpRefunded: 'The extra {amount} you paid was refunded when the job was cancelled.',
+    },
   },
   newRequest: {
     title: 'New request',
@@ -390,6 +436,15 @@ const en = {
     itemFloatHint: 'Money the provider uses to buy items for you',
     declaredValueLabel: 'Declared item value (optional)',
     photosAdd: 'Add photo',
+    photoUploading: 'Uploading…',
+    photoUploaded: 'Uploaded',
+    photoFailed: 'Upload failed',
+    photoRetry: 'Retry',
+    photoRemove: 'Remove photo',
+    photoType: 'Add a JPEG, PNG or WebP photo.',
+    photosProgress: 'Uploading photos: {done} of {total} done.',
+    photosWait: 'Wait for the photos to finish uploading.',
+    photosFix: 'Retry or remove the photo that did not upload.',
     priceBand: {
       sampledHint: 'Based on similar completed errands',
       typicalHint: 'Typical range. A rough guide, not a quote',
@@ -599,6 +654,19 @@ const en = {
     failureReasons: {
       paymentDeclined: 'Your payment was declined. You can try another method.',
       paymentTtlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
+    },
+    // A float top-up (money-flows 3d): its own charge, through the same checkout.
+    topUp: {
+      title: 'Extra for goods',
+      body: 'The provider spent {spent} on your goods, {amount} more than the item float. You approved paying the difference.',
+      extraLabel: 'Extra for goods',
+      heldNote: 'Held by Suskii with the item float until you approve the receipt.',
+      paidTitle: 'Extra paid',
+      paidBody: 'Suskii holds it with the item float. Approve the receipt on your request to pay the provider back.',
+      lapsedTitle: 'The extra was not paid',
+      lapsedBody:
+        'This payment did not go through and cannot be tried again. The provider is paid back the item float and may open a dispute for the rest.',
+      backToRequest: 'Back to the request',
     },
   },
   deletionPending: {

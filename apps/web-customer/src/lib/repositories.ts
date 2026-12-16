@@ -14,6 +14,7 @@ import {
   conciergeRepository as mockConciergeRepository,
   disputeRepository as mockDisputeRepository,
   jobProgressRepository as mockJobProgressRepository,
+  itemFloatRepository as mockItemFloatRepository,
   offerRepository as mockOfferRepository,
   paymentRepository as mockPaymentRepository,
   promoRepository as mockPromoRepository,
@@ -48,6 +49,7 @@ import { SupabaseCatalogRepository } from './supabase/catalogRepository';
 import { SupabaseChatRepository } from './supabase/chatRepository';
 import { SupabaseDisputeRepository } from './supabase/disputeRepository';
 import { SupabaseGateway } from './supabase/gateway';
+import { SupabaseItemFloatRepository } from './supabase/itemFloatRepository';
 import { SupabaseJobProgressRepository } from './supabase/jobProgressRepository';
 import { SupabaseMeetupRepository } from './supabase/meetupRepository';
 import {
@@ -129,6 +131,9 @@ export const safetyRepository = supabaseGateway
 export const jobProgressRepository = supabaseGateway
   ? new SupabaseJobProgressRepository(supabaseGateway)
   : mockJobProgressRepository;
+export const itemFloatRepository = supabaseGateway
+  ? new SupabaseItemFloatRepository(supabaseGateway)
+  : mockItemFloatRepository;
 
 // Wired (W9.6): wallet + referrals + disputes. Promos stay on the mock
 // (CR-20260923-04: no job-independent redemption on the wire).

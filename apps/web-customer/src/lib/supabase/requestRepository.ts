@@ -31,7 +31,13 @@ export const requestRowColumns =
   'destination_landmark_note, scheduled_at, preferred_price_minor, ' +
   'item_float_minor, declared_value_minor, currency, expires_at, ' +
   'created_at, picked_thread_id, service_categories(key), ' +
-  'jobs(provider_id, agreed_amount_minor, currency, tip_minor)';
+  'jobs(provider_id, agreed_amount_minor, currency, tip_minor, ' +
+  'item_float_spent_minor, item_float_receipt_path, item_float_approved_at), ' +
+  // One top-up per job (UNIQUE request_id). Its payment is named by the
+  // foreign key, and RLS leaves it null for anybody but the payer.
+  'float_top_ups(id, status, float_minor, spent_minor, amount_minor, currency, ' +
+  'receipt_path, payment_id, respond_by, ' +
+  'payments!float_top_ups_payment_id_fkey(amount_minor, float_surcharge_minor, status, expires_at))';
 
 /** Loads one request row (with embeds) and its media paths, mapped to the
  * entity. Shared with the job-progress repository, whose status mutations

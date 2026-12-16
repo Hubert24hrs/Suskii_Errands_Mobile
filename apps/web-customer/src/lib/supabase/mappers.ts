@@ -18,6 +18,9 @@ import type {
   CustomerCharge,
   Dispute,
   DisputeStatus,
+  FloatReceipt,
+  FloatTopUp,
+  FloatTopUpStatus,
   GeoPoint,
   JobEarnings,
   JobRequest,
@@ -482,11 +485,79 @@ function placeRef(
   };
 }
 
+/** A to-one embed, which PostgREST returns as an object, or as an array when
+ * it cannot tell the relationship is one-to-one. */
+function embeddedRow(value: unknown): Row | null {
+  if (Array.isArray(value)) return value.length > 0 ? (value[0] as Row) : null;
+  return value !== null && typeof value === 'object' ? (value as Row) : null;
+}
+
+function floatTopUpStatusFromWire(value: unknown): FloatTopUpStatus {
+  switch (value) {
+    case 'approved':
+    case 'paid':
+    case 'declined':
+    case 'expired':
+    case 'cancelled':
+    case 'refunded':
+      return value;
+    default:
+      return 'requested';
+  }
+}
+
+/** The job's float receipt, once the provider has filed one. */
+function floatReceiptFromJobRow(jobRow: Row | null, currency: string): FloatReceipt | undefined {
+  const spent = jobRow?.['item_float_spent_minor'];
+  if (jobRow === null || spent == null) return undefined;
+  const path = jobRow['item_float_receipt_path'];
+  return {
+    spent: { amountMinor: SupabaseGateway.asMinorUnits(spent), currency },
+    receiptPath: typeof path === 'string' && path !== '' ? path : undefined,
+    approvedAt:
+      jobRow['item_float_approved_at'] == null
+        ? undefined
+        : SupabaseGateway.asTimestamp(jobRow['item_float_approved_at']),
+  };
+}
+
+/** A `float_top_ups` row, with its payment when the caller is the payer. */
+export function floatTopUpFromRow(row: Row): FloatTopUp {
+  const currency = (row['currency'] as string | null) ?? 'NGN';
+  const money = (value: unknown): Money => ({
+    amountMinor: SupabaseGateway.asMinorUnits(value),
+    currency,
+  });
+  const payment = embeddedRow(row['payments']);
+  return {
+    id: SupabaseGateway.asId(row['id']),
+    status: floatTopUpStatusFromWire(row['status']),
+    float: money(row['float_minor']),
+    spent: money(row['spent_minor']),
+    amount: money(row['amount_minor']),
+    receiptPath: (row['receipt_path'] as string | null) ?? '',
+    respondBy: SupabaseGateway.asTimestamp(row['respond_by']),
+    paymentId: row['payment_id'] == null ? undefined : SupabaseGateway.asId(row['payment_id']),
+    payment:
+      payment === null
+        ? undefined
+        : {
+            total: money(payment['amount_minor']),
+            fee: { amountMinor: minorOrZero(payment['float_surcharge_minor']), currency },
+            status: paymentStatusFromWire(payment['status']),
+            expiresAt:
+              payment['expires_at'] == null
+                ? undefined
+                : SupabaseGateway.asTimestamp(payment['expires_at']),
+          },
+  };
+}
+
 /** A `requests` row with the `service_categories(key)` embed and the to-one
- * `jobs` embed. PostgREST returns a reverse-FK to-one as either an object or
- * a single-element array depending on the uniqueness metadata — both are
- * accepted. [mediaPaths] come from `request_media` (loaded separately to
- * avoid an N+1 on list queries). */
+ * `jobs` and `float_top_ups` embeds. PostgREST returns a reverse-FK to-one as
+ * either an object or a single-element array depending on the uniqueness
+ * metadata — both are accepted. [mediaPaths] come from `request_media`
+ * (loaded separately to avoid an N+1 on list queries). */
 export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobRequest {
   const currency = (row['currency'] as string | null) ?? 'NGN';
   const isCustom = row['is_custom_category'] === true;
@@ -495,13 +566,8 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
     category !== null && typeof category === 'object' && !Array.isArray(category)
       ? ((category as Row)['key'] as string | null)
       : null;
-  const jobsRaw = row['jobs'];
-  let jobRow: Row | null = null;
-  if (jobsRaw !== null && typeof jobsRaw === 'object' && !Array.isArray(jobsRaw)) {
-    jobRow = jobsRaw as Row;
-  } else if (Array.isArray(jobsRaw) && jobsRaw.length > 0) {
-    jobRow = jobsRaw[0] as Row;
-  }
+  const jobRow = embeddedRow(row['jobs']);
+  const topUpRow = embeddedRow(row['float_top_ups']);
   const destinationLabel = row['destination_label'] as string | null;
   return {
     id: SupabaseGateway.asId(row['id']),
@@ -545,6 +611,8 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
         : SupabaseGateway.asTimestamp(row['expires_at']),
     pickedThreadId:
       row['picked_thread_id'] == null ? undefined : SupabaseGateway.asId(row['picked_thread_id']),
+    floatReceipt: floatReceiptFromJobRow(jobRow, currency),
+    floatTopUp: topUpRow === null ? undefined : floatTopUpFromRow(topUpRow),
     // handoverPin deliberately stays undefined: the contract hands PINs out
     // on demand via `reveal_job_pin` (job-progress slice), never on the row.
   };

@@ -429,6 +429,151 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('withdraw-payout-accounts')).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  // D4 (2026-12-15): goods are paid for in the app only. A shopping job's provider says what the
+  // goods cost, with the receipt photo, before the job can be marked complete; job-p2 carries a
+  // N15,000 item float.
+  test('a shopping job files its goods receipt before it is marked complete', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p2');
+    await page.getByTestId('pin-input-pickup').fill('428135');
+    await page.getByTestId('pin-verify-pickup').click();
+    await expect(page.getByTestId('float-receipt-form')).toBeVisible();
+    await page.getByTestId('job-complete').click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Send the receipt for the goods before you mark the job complete.' }),
+    ).toBeVisible();
+    await page.getByLabel('Amount spent on goods').fill('12000');
+    await page.getByTestId('float-receipt-submit').click();
+    await expect(page.getByText('Add a photo of the receipt.')).toBeVisible();
+    await page
+      .getByTestId('float-receipt-photo-input')
+      .setInputFiles({ name: 'receipt.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await page.getByTestId('float-receipt-submit').click();
+    await expect(page.getByText('Receipt sent. The customer is asked to approve it.')).toBeVisible();
+    await expect(page.getByText('Receipt sent: ₦12,000.00. Waiting for the customer to approve it.')).toBeVisible();
+    await page.getByTestId('job-complete').click();
+    await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('goods that cost more than the float ask the customer for the difference', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p2');
+    await page.getByTestId('pin-input-pickup').fill('428135');
+    await page.getByTestId('pin-verify-pickup').click();
+    await page.getByLabel('Amount spent on goods').fill('18000');
+    await page
+      .getByTestId('float-receipt-photo-input')
+      .setInputFiles({ name: 'receipt.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await expect(page.getByTestId('float-receipt-submit')).toHaveCount(0);
+    await page.getByTestId('float-topup-request').click();
+    await expect(page.getByText('Request sent. The customer is asked to approve the extra.')).toBeVisible();
+    await expect(page.getByTestId('float-receipt-status')).toContainText('You asked the customer for ₦3,000.00 more.');
+    await expect(page.getByTestId('float-receipt-form')).toHaveCount(0);
+    await page.getByTestId('job-complete').click();
+    await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// D4 (2026-12-15): the customer approves the goods receipt, and approves and pays (or declines) a
+// request for more when the goods cost more than the float. req-9 has a receipt of N17,500
+// against a N20,000 float; req-10 asks for N2,500 above a N10,000 float.
+test.describe('customer: goods money', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  async function signIn(page: Page) {
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+  }
+
+  async function push(page: Page, path: string) {
+    await page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await page.waitForURL(`**${path}`);
+  }
+
+  test('approve the goods receipt, and the unspent float comes back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await push(page, '/en/requests/req-9');
+    const card = page.getByTestId('float-card');
+    await expect(card.getByTestId('float-line-spent')).toContainText('₦17,500.00');
+    await expect(card.getByTestId('float-line-unused')).toContainText('₦2,500.00');
+    await card.getByTestId('float-receipt-approve').click();
+    await card.getByTestId('float-receipt-approve-confirm').click();
+    await expect(card.getByTestId('float-receipt-approved')).toHaveText(
+      'Receipt approved: ₦17,500.00 went to the provider for the goods, and ₦2,500.00 is refunded to you.',
+    );
+    await expect(card.getByTestId('float-receipt-approve')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('approve the extra for goods and pay it on the payment page', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await push(page, '/en/requests/req-10');
+    const card = page.getByTestId('float-card');
+    await expect(card).toContainText(
+      'The receipt comes to ₦12,500.00, which is ₦2,500.00 more than the ₦10,000.00 item float.',
+    );
+    await card.getByTestId('float-topup-approve').click();
+    await card.getByTestId('float-topup-pay').click();
+    await page.waitForURL(`${base}/en/requests/req-10/pay`);
+    // The mock gateway confirms the payment a few seconds after it is created.
+    await expect(page.getByTestId('pay-topup-paid')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('pay-topup-line-total')).toContainText('₦2,500.00');
+    expect(errors).toEqual([]);
+  });
+
+  test('decline the extra for goods', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await push(page, '/en/requests/req-10');
+    const card = page.getByTestId('float-card');
+    await card.getByTestId('float-topup-decline').click();
+    await card.getByTestId('float-topup-decline-confirm').click();
+    await expect(card.getByTestId('float-topup-status')).toHaveText(
+      'You declined the extra ₦2,500.00. The provider is paid back the item float and may open a dispute for the rest.',
+    );
+    // The receipt now stands at the float, for the customer to approve.
+    await expect(card.getByTestId('float-line-spent')).toContainText('₦10,000.00');
+    await expect(card.getByTestId('float-receipt-approve')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// The form sent each photo's file name as its path, so a request never had a photo anybody could
+// open. Each photo now uploads when it is picked, and the stored path is what the request keeps.
+test.describe('customer: request photos', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('a photo uploads when picked, and the draft keeps the stored photo', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.455, longitude: 3.394 });
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+    await page.goto(`${base}/en/requests/new`);
+    await page.getByRole('combobox', { name: 'All services available' }).selectOption({ label: 'Errands & delivery' });
+    await page.getByLabel('What do you need done?').fill('Collect a parcel from the post office.');
+    await page.getByTestId('map-use-my-location').click();
+    await expect(page.getByText('Pickup point set')).toBeVisible();
+    await page.getByLabel('Pickup / service location').fill('Post office, Marina');
+    await page
+      .getByTestId('new-request-photo-input')
+      .setInputFiles({ name: 'parcel.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await expect(page.getByTestId('new-request-photo-uploaded')).toContainText('parcel.jpg');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await page.waitForURL(/\/en\/requests\/(?!new$)[^/]+$/);
+    // A file in the customer's own folder, not the name the photo had on the device.
+    await expect(page.getByTestId('request-photo-0')).toHaveText(/^file-/);
+    expect(errors).toEqual([]);
+  });
 });
 
 // The gateway sends the customer back to /pay/return. The pay page remembers, in this tab, which
