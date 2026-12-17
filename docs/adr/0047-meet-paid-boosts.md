@@ -115,3 +115,15 @@ app only ever shows the store's own localised `priceString`.
 - Which `cancel_reason` a refunded consumable carries. We do not read it: the purchase's `status`
   decides.
 - Whether a Play one-time product's RevenueCat product id can carry a suffix (decision 2).
+
+## Notes
+
+- **2026-12-17, audit 2026-12-14 M.2.** Decision 7 said a `not_credited` purchase is recorded for
+  support; nothing ever read it again, and a replay answered `already_applied`, which the app shows
+  as credited. `20261215120350_meet_boost_credit_owed` adds the `meet-owed-boosts` sweep (pg_cron,
+  every minute): an owed purchase is credited once the buyer's profile is active, discoverable, not
+  paused, not held and allowed into Meet, and a sandbox purchase once the environment accepts them.
+  A replay of an owed purchase now answers `credited` or `not_credited`. Support refunds through the
+  store only when a profile never becomes visible again. The decision above stands as recorded;
+  **a superseding ADR should restate decision 7** with the sweep. Branch `fix/audit-open-findings`,
+  not yet merged.

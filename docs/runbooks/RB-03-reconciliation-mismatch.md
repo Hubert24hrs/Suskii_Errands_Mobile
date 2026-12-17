@@ -139,3 +139,24 @@ Finance agrees the gateway gap is explained.
 row with `resolve_payment_exception` and a note saying what was done. An open exception older than a
 day is a reconciliation finding in its own right. `admin_finance_summary` gives collected, fees,
 commission, provider share, refunds, payouts and money held per country and currency.
+
+**`late_capture` since 2026-12-17 (audit A.4, `20261215120400`).** A success after the attempt
+failed or expired is no longer left for finance: it is funded or refunded in full automatically
+(refund reason `paid_after_close`, posting 5d in `docs/plan/money-flows.md`). `late_capture` now
+means one of four cases:
+
+1. a distinct second charge on a `failed` payment;
+2. a distinct second charge on a `held` payment (new; detail carries `status`, `charge_id` and
+   `recorded_charge_id`);
+3. a paid-after-close success with no charge id (detail `reason` = `charge_id_unknown`), which is
+   resolved automatically once a later report names the charge and the refund is made, so finance
+   must not return that money by hand;
+4. a payment already refunded that is paid again.
+
+The exceptions table is UNIQUE on (gateway, reference, kind), so a further distinct charge on the
+same reference writes no new row: check the gateway's dashboard for the reference too.
+`admin_finance_summary` counts a `paid_after_close` attempt as a collection with its fee, dated by
+its refund, so the refund has a matching collection.
+
+**Once, after the deploy that ships it:** review every unresolved `late_capture` exception recorded
+before 2026-12-17. Each may be a customer who was charged and never funded or refunded.

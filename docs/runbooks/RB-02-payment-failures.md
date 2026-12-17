@@ -149,9 +149,32 @@ ten payments individually before declaring it over.
   `GET /v3/transactions/verify_by_reference` and hands **the verified amount and currency** to
   `gateway_capture_payment`. On return the app calls `payments-client` `verify`, and the worker asks
   about every pending payment every five minutes, so no single path has to work.
+- **A declined card, then a paid retry (2026-12-17, audit A.4, `20261215120400` +
+  `20261215120410`).** Flutterwave's hosted checkout stays open after a decline so the customer can
+  try again [V: developer.flutterwave.com/docs/collections-inflow/flutterwave-standard, read
+  2026-12-16]; the retry carrying the same `tx_ref` is [A]. The decline's webhook fails our attempt
+  (job back to `agreed`), so the success that follows reaches a payment that is no longer pending.
+  Now:
+  - `payments-webhook` verifies the transaction the webhook names (`GET /v3/transactions/{id}/verify`,
+    the id must be 1 to 20 digits) and falls back to `verify_by_reference` only without one; which
+    attempt the reference lookup describes is [A]. `tx_ref`, amount and currency are still checked.
+  - A verified success on a `failed` or `expired` payment **funds the job** when the request is
+    still `agreed` and waiting for exactly that payment (same terms and currency, payer is the
+    customer, no promo, not direct payment, no other job payment open or paid). The job event is
+    `payment_paid_after_failure`, then the ordinary capture.
+  - Otherwise it is **refunded in full** automatically (refund reason `paid_after_close`, the
+    customer notified with `reason_key` `paid_after_close`), the 5% service charge included, which
+    is a carve-out awaiting the owner (OPEN-DECISIONS, note under OD-67).
+  - Reconcile also asks about a `failed` payment with no charge seen and no refund, for one day:
+    every 15 minutes for the first 2 hours, then hourly (about 30 lookups at most).
+  - `gateway_capture_payment` can now answer `refunded` and `already_refunded` as well as `held`,
+    `already_held` and `exception:*`.
+  - Redeploy **both** `payments-webhook` and `payments-worker` after a change to
+    `_shared/payments`; functions are deployed by hand.
 - **"The customer paid and the job still says waiting."** Look in `public.payment_exceptions` first:
   a short payment, a wrong currency, an unknown reference or a payment after the attempt expired is
-  recorded there and **not** held, on purpose. Then `webhook_events` for the `tx_ref`: an event with
+  recorded there and **not** held, on purpose (since 2026-12-17 a paid-after-close success is funded
+  or refunded automatically instead; see the next item). Then `webhook_events` for the `tx_ref`: an event with
   `processed_at` NULL failed on our side and will be processed on Flutterwave's retry.
 - **Two webhook shapes (2026-12-11).** Some accounts still send charges flat: `txRef`, `appfee` and
   `"event.type"` at the top level, no `event`/`data`. Faberon's test account does. Before #184 the

@@ -11,7 +11,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(29);
+SELECT plan(31);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('d1111111-1111-4111-8111-111111111111', '2348000002001'),   -- customer
@@ -39,6 +39,13 @@ INSERT INTO public.provider_profiles (user_id) VALUES
   ('d2222222-2222-4222-8222-222222222222'),
   ('d3333333-3333-4333-8333-333333333333'),
   ('d4444444-4444-4444-8444-444444444444');
+-- They offer the service both requests are for, as anybody who found them in a feed does.
+INSERT INTO public.provider_services (provider_id, category_id)
+SELECT x.p, sc.id
+FROM unnest(ARRAY['d2222222-2222-4222-8222-222222222222', 'd3333333-3333-4333-8333-333333333333',
+                  'd4444444-4444-4444-8444-444444444444']::uuid[]) AS x(p)
+CROSS JOIN public.service_categories sc
+WHERE sc.key = 'errands_delivery';
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   ('d6666666-6666-4666-8666-666666666666', ARRAY['support_agent']::public.admin_role[],
    ARRAY['NG']::char(2)[]),
@@ -87,6 +94,8 @@ SELECT pg_temp.act('d3333333-3333-4333-8333-333333333333');
 SET LOCAL ROLE authenticated;
 INSERT INTO vids VALUES ('o2', public.create_offer(
   'key-v-offer-d3-00000000000001', (SELECT id FROM vids WHERE name = 'r1'), 850000, NULL));
+SELECT ok(private.is_matched_provider((SELECT id FROM vids WHERE name = 'r1')),
+  'a provider who bid on an open request is matched');
 RESET ROLE;
 
 SELECT pg_temp.act('d4444444-4444-4444-8444-444444444444');
@@ -127,8 +136,9 @@ RESET ROLE;
 
 SELECT pg_temp.act('d3333333-3333-4333-8333-333333333333');
 SET LOCAL ROLE authenticated;
-SELECT ok(private.is_matched_provider((SELECT id FROM vids WHERE name = 'r1')),
-  'a provider who opened a negotiation is matched');
+SELECT ok(NOT private.is_matched_provider((SELECT id FROM vids WHERE name = 'r1')),
+  'and stops being matched once the request has gone to somebody else: the card is gone '
+  '(20261215120100)');
 SELECT ok(NOT private.is_matched_provider((SELECT id FROM vids WHERE name = 'r2')),
   'and is not matched to a request they never bid on');
 RESET ROLE;
@@ -203,11 +213,15 @@ SELECT ok(private.may_read_request_media('d1111111-1111-4111-8111-111111111111/p
   'and the object agrees with the row, which is the pair that has to hold');
 RESET ROLE;
 
+-- A losing bidder: matched while r1 was open (asserted above, and walked through in 111), and
+-- the card left with the market when r1 was assigned. The row follows the photo
+-- (20261215120100).
 SELECT pg_temp.act('d3333333-3333-4333-8333-333333333333');
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.request_media), 1,
-  'and so does a matched provider: they bid on it, so the row describing the photo on their '
-  'card is theirs to read');
+SELECT is((SELECT count(*)::int FROM public.request_media), 0,
+  'a provider who bid and lost reads no media once the request is assigned');
+SELECT ok(NOT private.may_read_request_media('d1111111-1111-4111-8111-111111111111/parcel.jpg'),
+  'which agrees with the photo: the card that carried both has gone');
 RESET ROLE;
 
 SELECT pg_temp.act('d4444444-4444-4444-8444-444444444444');

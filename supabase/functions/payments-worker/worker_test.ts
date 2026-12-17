@@ -489,6 +489,47 @@ Deno.test("reconcile: one candidate failing does not stop the rest", async () =>
   assertEquals(captured, ["ok"]);
 });
 
+Deno.test("reconcile (A.4): a failed attempt found paid is handed to capture, which funds or refunds it", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.verifyCharge = (ref) =>
+    Promise.resolve(
+      ref === "paid"
+        ? { ok: true, settled: true, amountMinor: 525000, currency: "NGN", feeMinor: 7000, chargeId: "91" }
+        : { ok: true, settled: false, failed: true },
+    );
+  const calls: string[] = [];
+  const { deps: d } = deps([], {
+    providers: new Map([["console", provider]]),
+    reconcileCandidates: () =>
+      Promise.resolve([
+        { kind: "payment", id: "f1", gateway: "console", reference: "paid", external_id: null, country_code: "NG" },
+        { kind: "payment", id: "f2", gateway: "console", reference: "declined", external_id: null, country_code: "NG" },
+      ]),
+    markReconciled: (kind, id) => {
+      calls.push(`asked:${kind}:${id}`);
+      return Promise.resolve();
+    },
+    capturePayment: (_g, ref, amount, currency, fee, charge) => {
+      calls.push(`capture:${ref}:${amount}:${currency}:${fee}:${charge}`);
+      // The database decides: here the job had moved on, so the money goes back.
+      return Promise.resolve("refunded");
+    },
+    failPayment: (_g, ref, reason) => {
+      calls.push(`fail:${ref}:${reason}`);
+      // A payment that is no longer pending is not failed again.
+      return Promise.resolve();
+    },
+  });
+  const result = await createPaymentsWorker(d)();
+  assertEquals(result.reconciled, 2);
+  assertEquals(calls, [
+    "capture:paid:525000:NGN:7000:91",
+    "asked:payment:f1",
+    "fail:declined:gateway_declined",
+    "asked:payment:f2",
+  ]);
+});
+
 Deno.test("minutesUntil keeps a gateway session inside our own expiry", () => {
   const now = Date.parse("2026-12-05T10:00:00Z");
   assertEquals(minutesUntil("2026-12-05T10:30:00Z", now), 30);

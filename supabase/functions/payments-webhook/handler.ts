@@ -19,7 +19,8 @@ export interface WebhookDeps {
   ): Promise<number | null>;
   /**
    * Hands a gateway-verified charge to `capture_payment`, which checks the amount and currency
-   * against what we asked for and holds the funds. Returns `held`, `already_held` or
+   * against what we asked for and holds the funds. Returns `held`, `already_held`, `refunded` or
+   * `already_refunded` (paid after its attempt ended, with the job no longer waiting for it), or
    * `exception:<kind>` — an exception is recorded for finance and acknowledged, never retried.
    */
   capturePayment(
@@ -134,8 +135,10 @@ async function process(
     case "charge.succeeded":
     case "charge.failed": {
       // A webhook says what happened; this asks whether it really did. The amounts posted are the
-      // ones the gateway reports on verification, never the ones in the webhook body.
-      const checked = await provider.verifyCharge(reference, AbortSignal.timeout(8000));
+      // ones the gateway reports on verification, never the ones in the webhook body. It asks
+      // about the transaction the webhook names: a declined card and the retry that paid share
+      // our reference, and the answer has to be about this one (audit A.4).
+      const checked = await provider.verifyCharge(reference, AbortSignal.timeout(8000), verification.externalId);
       if (!checked.ok) {
         // The gateway could not be asked. The reconcile pass asks again within five minutes.
         deps.log("warn", "payments.webhook.verify_failed", { gateway, event_id: eventId, reason: checked.reason });
@@ -158,6 +161,12 @@ async function process(
         );
         if (result.startsWith("exception:")) {
           deps.log("warn", "payments.webhook.capture_exception", { gateway, event_id: eventId, result });
+          return result;
+        }
+        // Paid after its attempt had ended, with the job no longer waiting for it: the database
+        // has queued the refund. Worth a line, and a note on the stored event.
+        if (result === "refunded" || result === "already_refunded") {
+          deps.log("warn", "payments.webhook.paid_after_close", { gateway, event_id: eventId, result });
           return result;
         }
         return undefined;
