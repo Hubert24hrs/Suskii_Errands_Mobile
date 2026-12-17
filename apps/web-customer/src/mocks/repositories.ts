@@ -24,6 +24,7 @@ import {
   MockRatingRepository,
   MockSafetyRepository,
   MockJobProgressRepository,
+  MockItemFloatRepository,
 } from './repos/jobs';
 import {
   MockWalletRepository,
@@ -70,6 +71,7 @@ export {
   MockRatingRepository,
   MockSafetyRepository,
   MockJobProgressRepository,
+  MockItemFloatRepository,
   MockWalletRepository,
   MockPayoutAccountRepository,
   MockReferralRepository,
@@ -96,6 +98,7 @@ export const chatRepository = new MockChatRepository(db, mockBehavior);
 export const ratingRepository = new MockRatingRepository(db, mockBehavior);
 export const safetyRepository = new MockSafetyRepository(db, mockBehavior);
 export const jobProgressRepository = new MockJobProgressRepository(db, mockBehavior);
+export const itemFloatRepository = new MockItemFloatRepository(db, mockBehavior);
 export const walletRepository = new MockWalletRepository(db, mockBehavior);
 export const payoutAccountRepository = new MockPayoutAccountRepository(db, mockBehavior);
 export const referralRepository = new MockReferralRepository(db, mockBehavior);

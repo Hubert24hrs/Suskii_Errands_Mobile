@@ -18,6 +18,8 @@ import {
 import { paymentMethodsFor } from '@/mocks/types';
 import type {
   CustomerCharge,
+  FloatTopUp,
+  FloatTopUpStatus,
   JobRequest,
   JobStatus,
   Money,
@@ -33,6 +35,9 @@ import { errorText, customerStatusLabel, statusTone } from '../../_shared';
 
 /** initializePayment is only valid in these states (first attempt / TTL retry). */
 const PAYABLE: ReadonlySet<JobStatus> = new Set(['agreed', 'payment_pending']);
+
+/** A goods top-up with a payment behind it: to pay, paid, or lapsed unpaid. */
+const TOP_UP_SHOWN: ReadonlySet<FloatTopUpStatus> = new Set(['approved', 'paid', 'expired']);
 
 /** Baseline fetch (resolves unknown ids) + live updates via watchJob. */
 function useJob(jobId: string) {
@@ -205,6 +210,197 @@ function PaymentCharge({ dict, payment }: { dict: Dictionary; payment: Payment }
   );
 }
 
+/**
+ * The extra goods money the customer approved (money-flows 3d): its own payment, created by
+ * respond_float_top_up and finished on the same gateway page as the job's, long after the job
+ * was paid. Every figure is the payment's own; nothing is added up here. A top-up that lapses
+ * unpaid cannot be tried again: the provider is reimbursed the float and may dispute the rest.
+ */
+function FloatTopUpPayment({
+  dict,
+  job,
+  topUp,
+  paymentId,
+  header,
+  backHref,
+}: {
+  dict: Dictionary;
+  job: JobRequest;
+  topUp: FloatTopUp;
+  paymentId: string;
+  header: React.ReactNode;
+  backHref: string;
+}) {
+  const t = dict.payment.topUp;
+  const payment = topUp.payment;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [underReview, setUnderReview] = useState(false);
+
+  const paid = topUp.status === 'paid' || payment?.status === 'held';
+  const lapsed = !paid && (topUp.status === 'expired' || payment?.status === 'failed');
+  const waiting = !paid && !lapsed;
+
+  // Back from the gateway's page, ask the server to check now rather than wait for the webhook,
+  // as the job payment does. The job watch carries the authoritative status.
+  const verifying = useRef(false);
+  const verify = useCallback(async () => {
+    if (verifying.current) return;
+    verifying.current = true;
+    try {
+      const result = await paymentRepository.verifyPayment(paymentId);
+      if (result.underReview) setUnderReview(true);
+    } catch {
+      // The watch is the source of truth; nothing to tell the customer.
+    } finally {
+      verifying.current = false;
+    }
+  }, [paymentId]);
+  useEffect(() => {
+    if (!waiting) return;
+    void verify();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void verify();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [waiting, verify]);
+
+  const openCheckout = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const url = await paymentRepository.getCheckoutUrl({ paymentId, jobId: job.id });
+      if (url) {
+        rememberPayReturn({ paymentId, jobId: job.id });
+        window.location.assign(url);
+      } else {
+        setError(dict.payment.checkoutOpenFailed);
+      }
+    } catch (e) {
+      setError(errorText(dict, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const lines = (
+    <dl className="flex flex-col gap-sm" data-testid="pay-topup-breakdown">
+      <ChargeLine label={t.extraLabel} money={topUp.amount} testId="pay-topup-line-extra" />
+      {payment && payment.fee.amountMinor > 0 ? (
+        <ChargeLine label={dict.payment.goodsMoneyFeeLabel} money={payment.fee} testId="pay-topup-line-fee" />
+      ) : null}
+      <ChargeLine
+        label={dict.payment.totalLabel}
+        money={payment?.total ?? topUp.amount}
+        total
+        testId="pay-topup-line-total"
+      />
+    </dl>
+  );
+  const back = (
+    <Link
+      href={backHref}
+      className="text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+    >
+      {t.backToRequest}
+    </Link>
+  );
+
+  if (paid) {
+    return (
+      <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
+        {header}
+        <section
+          data-testid="pay-topup-paid"
+          className="mt-xxl rounded-lg border border-success bg-success/10 p-xl text-center dark:border-success-dark dark:bg-success-dark/20"
+        >
+          <h2 className="text-title-large text-success dark:text-success-dark">{t.paidTitle}</h2>
+          <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">{t.paidBody}</p>
+          <div className="mx-auto mt-lg max-w-md text-left">{lines}</div>
+          <div className="mt-lg">{back}</div>
+        </section>
+      </div>
+    );
+  }
+
+  if (lapsed) {
+    return (
+      <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
+        {header}
+        <section
+          data-testid="pay-topup-lapsed"
+          className="mt-xxl rounded-lg border border-error bg-error/10 p-xl dark:border-error-dark dark:bg-error-dark/20"
+        >
+          <h2 className="text-title-large text-error dark:text-error-dark">{t.lapsedTitle}</h2>
+          <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">{t.lapsedBody}</p>
+          <div className="mt-lg">{back}</div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
+      {header}
+      <section
+        data-testid="pay-topup"
+        className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised"
+      >
+        <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.title}</h2>
+        <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
+          {t.body
+            .replace('{spent}', formatMoney(topUp.spent.amountMinor, topUp.spent.currency))
+            .replace('{amount}', formatMoney(topUp.amount.amountMinor, topUp.amount.currency))}
+        </p>
+        <div className="mt-lg">{lines}</div>
+        <p className="mt-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.heldNote}</p>
+        {underReview ? (
+          <p className="mt-md text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {dict.payment.underReviewBody}
+          </p>
+        ) : (
+          <>
+            {payment?.expiresAt ? (
+              <p className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+                {dict.payment.ttlLabel}{' '}
+                <CountdownTimer
+                  deadline={payment.expiresAt.toISOString()}
+                  clockOffsetMs={serverClockOffsetMs()}
+                  expiredLabel={t.lapsedTitle}
+                  className="font-semibold text-warning dark:text-warning-dark"
+                />
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void openCheckout()}
+              data-testid="pay-topup-open-checkout"
+              className="mt-lg w-full rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+            >
+              {busy ? dict.common.loading : dict.payment.openCheckout}
+            </button>
+            <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.payment.checkoutLinkHint}
+            </p>
+          </>
+        )}
+        {error ? (
+          <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
+            {error}
+          </p>
+        ) : null}
+      </section>
+      <div className="mt-lg">{back}</div>
+    </div>
+  );
+}
+
 export function PayClient({
   locale,
   jobId,
@@ -333,7 +529,6 @@ export function PayClient({
     paymentRepository.getPaymentQuote({ jobId, promoCode: code ?? undefined });
   const quoteWanted =
     job !== undefined &&
-    !job.directPayment &&
     PAYABLE.has(job.status) &&
     (payment === undefined || payment.status === 'failed');
   const quote = useQuery({
@@ -457,6 +652,21 @@ export function PayClient({
     </div>
   );
 
+  // --- A goods top-up the customer approved: its own payment, after the job's. ---
+  const topUp = job.floatTopUp;
+  if (!PAYABLE.has(job.status) && topUp?.paymentId && TOP_UP_SHOWN.has(topUp.status)) {
+    return (
+      <FloatTopUpPayment
+        dict={dict}
+        job={job}
+        topUp={topUp}
+        paymentId={topUp.paymentId}
+        header={header}
+        backHref={`/${locale}/requests/${job.id}`}
+      />
+    );
+  }
+
   // --- Success: webhook flipped payment HELD and the job to PAID_HELD. ---
   if (payment?.status === 'held' || job.status === 'paid_held') {
     return (
@@ -575,21 +785,6 @@ export function PayClient({
               {error}
             </p>
           ) : null}
-        </section>
-        <div className="mt-lg">{backLink}</div>
-      </div>
-    );
-  }
-
-  // --- A job the customer pays the provider for in person: nothing to pay here. ---
-  if (job.directPayment) {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
-        {header}
-        <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-          <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
-            {dict.errors.ERR_DIRECT_PAYMENT_ONLY}
-          </p>
         </section>
         <div className="mt-lg">{backLink}</div>
       </div>

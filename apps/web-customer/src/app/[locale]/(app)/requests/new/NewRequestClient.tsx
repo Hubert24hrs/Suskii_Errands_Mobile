@@ -7,20 +7,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { isUploadableImage, prepareImageForUpload } from '@/lib/imageUpload';
 import {
   bootstrapRepository,
   catalogRepository,
   isAppError,
+  mediaUploadRepository,
   organizationRepository,
   placesRepository,
   requestRepository,
 } from '@/lib/repositories';
 import type { CreateRequestInput, GeoPoint, Urgency } from '@/mocks/types';
 import { MoneyField } from '@/components/MoneyField';
-import { paysDirectly } from '@/mocks/types';
 import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
-import { categoryDescription, categoryLabel, errorText, mediaName } from '../_shared';
+import { categoryDescription, categoryLabel, errorText } from '../_shared';
 import { PickupMap } from '@/components/PickupMap';
 import {
   BusinessFields,
@@ -31,6 +32,22 @@ import {
 } from '@/components/BusinessFields';
 
 const URGENCY_LEVELS: Urgency[] = ['flexible', 'standard', 'urgent', 'emergency'];
+
+/**
+ * A photo on its way to `request-media/<customer id>/<file>`, the folder the bucket's policy
+ * gives the customer. Only an uploaded photo's path goes to create_request, which records each
+ * as a request_media row the provider on the job can read.
+ */
+interface PhotoUpload {
+  id: number;
+  name: string;
+  file: File;
+  status: 'uploading' | 'uploaded' | 'failed';
+  path?: string;
+  error?: string;
+  /** False when the file itself is refused (not a photo, too large): trying again cannot help. */
+  retryable: boolean;
+}
 
 /**
  * One idempotency key per user intent (M3.14): the key survives retries of
@@ -107,7 +124,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     queryFn: () => bootstrapRepository.getBootstrap(),
   });
   const currency = bootstrapQuery.data?.countryPack.currencyCode ?? 'NGN';
-  const direct = paysDirectly(bootstrapQuery.data?.countryPack);
 
   const [categoryId, setCategoryId] = useState('');
   const [serviceQuery, setServiceQuery] = useState('');
@@ -170,7 +186,8 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [preferredPriceMinor, setPreferredPriceMinor] = useState<number | null>(null);
   const [itemFloatMinor, setItemFloatMinor] = useState<number | null>(null);
   const [declaredValueMinor, setDeclaredValueMinor] = useState<number | null>(null);
-  const [photoNames, setPhotoNames] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<PhotoUpload[]>([]);
+  const photoIds = useRef(0);
   const [verificationRequired, setVerificationRequired] = useState(false);
 
   // Rounded to ~100 m so dragging the map does not refetch on every frame.
@@ -224,7 +241,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       declaredValueMinor === null
         ? undefined
         : { amountMinor: declaredValueMinor, currency },
-    mediaPaths: photoNames,
+    mediaPaths: photos.flatMap((p) => (p.status === 'uploaded' && p.path ? [p.path] : [])),
   });
 
   const fingerprint = () => JSON.stringify(buildInput());
@@ -287,7 +304,13 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     },
   });
 
+  const photosUploading = photos.filter((p) => p.status === 'uploading').length;
+  const photosFailed = photos.some((p) => p.status === 'failed');
+  const photosDone = photos.filter((p) => p.status === 'uploaded').length;
+
   const canSubmit =
+    photosUploading === 0 &&
+    !photosFailed &&
     categoryId !== '' &&
     (!isCustom || customLabel.trim().length >= 2) &&
     description.trim() !== '' &&
@@ -298,10 +321,39 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const actionError = saveDraft.error ?? publish.error;
   const band = priceBandQuery.data;
 
-  const onPhotos = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []).map((f) => f.name);
-    if (files.length > 0) setPhotoNames((prev) => [...prev, ...files]);
+  const updatePhoto = (id: number, patch: Partial<PhotoUpload>) =>
+    setPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+
+  const uploadPhoto = async (id: number, file: File) => {
+    updatePhoto(id, { status: 'uploading', error: undefined });
+    try {
+      const path = await mediaUploadRepository.upload({ bucket: 'request-media', file });
+      updatePhoto(id, { status: 'uploaded', path });
+    } catch (error) {
+      updatePhoto(id, { status: 'failed', error: errorText(dict, error), retryable: true });
+    }
+  };
+
+  // Each photo starts uploading as soon as it is picked: re-encoded first (no location or other
+  // metadata reaches storage, and a phone photo shrinks well under the bucket's 10 MB), then sent.
+  const onPhotos = async (e: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
+    for (const original of picked) {
+      photoIds.current += 1;
+      const id = photoIds.current;
+      setPhotos((prev) => [
+        ...prev,
+        { id, name: original.name, file: original, status: 'uploading', retryable: true },
+      ]);
+      const file = await prepareImageForUpload(original);
+      if (!isUploadableImage(file)) {
+        updatePhoto(id, { file, status: 'failed', error: dict.newRequest.photoType, retryable: false });
+        continue;
+      }
+      updatePhoto(id, { file });
+      void uploadPhoto(id, file);
+    }
   };
 
   if (categoriesQuery.isPending || bootstrapQuery.isPending) {
@@ -690,14 +742,12 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           ) : null}
         </div>
 
-        {/* In a direct-payment country the same field is the most the customer
-            will repay for goods the provider buys (OD-32), not money prepaid. */}
         <MoneyField
-          label={direct ? dict.direct.goodsCapLabel : dict.newRequest.itemFloatLabel}
+          label={dict.newRequest.itemFloatLabel}
           currency={currency}
           valueMinor={itemFloatMinor}
           onChange={setItemFloatMinor}
-          hint={direct ? dict.direct.goodsCapHint : dict.newRequest.itemFloatHint}
+          hint={dict.newRequest.itemFloatHint}
         />
 
         <MoneyField
@@ -709,21 +759,47 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
 
         <div className="flex flex-col gap-xs">
           <span className={labelClasses}>{dict.requests.detail.photos}</span>
-          {photoNames.length > 0 ? (
-            <ul className="flex flex-wrap gap-sm">
-              {photoNames.map((name, index) => (
+          {photos.length > 0 ? (
+            <ul className="flex flex-col gap-xs" data-testid="new-request-photos">
+              {photos.map((photo) => (
                 <li
-                  key={`${name}-${index}`}
-                  className="flex items-center gap-xs rounded-pill border border-outline px-md py-xs text-body-small text-ink-primary dark:border-outline-dark dark:text-ink-dark-primary"
+                  key={photo.id}
+                  data-testid={`new-request-photo-${photo.status}`}
+                  className="flex flex-wrap items-center gap-sm rounded-md border border-outline px-md py-xs text-body-small text-ink-primary dark:border-outline-dark dark:text-ink-dark-primary"
                 >
-                  {mediaName(name)}
+                  <span className="min-w-0 max-w-[16rem] truncate">{photo.name}</span>
+                  <span
+                    role={photo.status === 'failed' ? 'alert' : undefined}
+                    className={
+                      photo.status === 'failed'
+                        ? 'text-error dark:text-error-dark'
+                        : photo.status === 'uploaded'
+                          ? 'text-success dark:text-success-dark'
+                          : 'text-ink-secondary dark:text-ink-dark-secondary'
+                    }
+                  >
+                    {photo.status === 'uploading'
+                      ? dict.newRequest.photoUploading
+                      : photo.status === 'uploaded'
+                        ? dict.newRequest.photoUploaded
+                        : photo.error
+                          ? `${dict.newRequest.photoFailed}: ${photo.error}`
+                          : dict.newRequest.photoFailed}
+                  </span>
+                  {photo.status === 'failed' && photo.retryable ? (
+                    <button
+                      type="button"
+                      onClick={() => void uploadPhoto(photo.id, photo.file)}
+                      className="text-label-medium text-brand-primary hover:underline dark:text-brand-secondary"
+                    >
+                      {dict.newRequest.photoRetry}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    aria-label={dict.common.close}
-                    onClick={() =>
-                      setPhotoNames((prev) => prev.filter((_, i) => i !== index))
-                    }
-                    className="text-ink-secondary transition-colors duration-normal ease-standard hover:text-ink-primary dark:text-ink-dark-secondary dark:hover:text-ink-dark-primary"
+                    aria-label={dict.newRequest.photoRemove}
+                    onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                    className="ml-auto text-ink-secondary transition-colors duration-normal ease-standard hover:text-ink-primary dark:text-ink-dark-secondary dark:hover:text-ink-dark-primary"
                   >
                     ✕
                   </button>
@@ -731,10 +807,31 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
               ))}
             </ul>
           ) : null}
+          {photosUploading > 0 ? (
+            <p role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.newRequest.photosProgress
+                .replace('{done}', String(photosDone))
+                .replace('{total}', String(photos.length))}
+            </p>
+          ) : null}
           <label className="w-fit cursor-pointer rounded-md border border-outline px-md py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted">
             {dict.newRequest.photosAdd}
-            <input type="file" multiple accept="image/*" className="hidden" onChange={onPhotos} />
+            <input
+              type="file"
+              multiple
+              accept="image/*"
+              className="hidden"
+              data-testid="new-request-photo-input"
+              onChange={(e) => void onPhotos(e)}
+            />
           </label>
+          {photosUploading > 0 ? (
+            <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.newRequest.photosWait}
+            </p>
+          ) : photosFailed ? (
+            <p className="text-body-small text-error dark:text-error-dark">{dict.newRequest.photosFix}</p>
+          ) : null}
         </div>
 
         {verificationRequired ? (

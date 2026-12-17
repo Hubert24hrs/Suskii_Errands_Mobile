@@ -323,29 +323,64 @@ export interface JobRequest {
   tip?: Money;
   providerId?: string;
   expiresAt?: Date;
-  /** Hired with Confirm hire, not paid on the site (ADR-0025). */
-  directPayment?: boolean;
-  /** On a direct job with a goods cap (`itemFloat`): what the provider
-   * recorded the goods cost. Undefined until recorded. */
-  goodsSpent?: Money;
   /** The offer thread the customer picked by countering it (2026-12-10).
    * While set, every other provider's bid is on hold. */
   pickedThreadId?: string;
+  /** The receipt for the goods bought with the item float, once the provider
+   * has filed one (jobs.item_float_*). */
+  floatReceipt?: FloatReceipt;
+  /** The provider's request for what the goods cost beyond the float
+   * (OD-04: never charged without the customer's tap). One per job. */
+  floatTopUp?: FloatTopUp;
 }
 
-/** What the customer pays the provider in person on a direct job. */
-export function directAmountDue(job: JobRequest): Money | undefined {
-  if (!job.agreedPrice) return undefined;
-  if (!job.goodsSpent) return job.agreedPrice;
-  return {
-    amountMinor: job.agreedPrice.amountMinor + job.goodsSpent.amountMinor,
-    currency: job.agreedPrice.currency,
-  };
+/**
+ * What the provider spent of the item float, with the receipt behind it.
+ * Approving it reimburses the provider what they spent and refunds the
+ * customer the rest (money-flows 3b); until then the float stays held.
+ */
+export interface FloatReceipt {
+  spent: Money;
+  /** `<request id>/<file>` in the `receipts` bucket. Absent when nothing was
+   * bought: a receipt of zero needs no photo. */
+  receiptPath?: string;
+  approvedAt?: Date;
 }
 
-/** A direct job with a goods cap whose goods are not recorded yet. */
-export function awaitsGoodsReceipt(job: JobRequest): boolean {
-  return Boolean(job.directPayment && job.itemFloat && !job.goodsSpent);
+export type FloatTopUpStatus =
+  | 'requested'
+  | 'approved'
+  | 'paid'
+  | 'declined'
+  | 'expired'
+  | 'cancelled'
+  | 'refunded';
+
+/** A `float_top_ups` row: the goods cost more than the float (money-flows 3d). */
+export interface FloatTopUp {
+  id: string;
+  status: FloatTopUpStatus;
+  /** The float as prepaid, the receipt as spent, and the difference asked for. */
+  float: Money;
+  spent: Money;
+  amount: Money;
+  receiptPath: string;
+  /** After this, an unanswered request counts as declined. */
+  respondBy: Date;
+  /** The charge for the difference, created when the customer approves. */
+  paymentId?: string;
+  /** That charge as the server made it. Only the payer can read it, so the
+   * provider never has it. */
+  payment?: FloatTopUpPayment;
+}
+
+export interface FloatTopUpPayment {
+  /** What the customer is charged: the difference plus `fee`. */
+  total: Money;
+  /** The gateway fee surcharge on goods money; zero while the platform bears the fees. */
+  fee: Money;
+  status: PaymentStatus;
+  expiresAt?: Date;
 }
 
 /** Which handover PIN — jobs with a destination have both. PINs are never
@@ -842,10 +877,6 @@ export interface CountryPack {
   /** Where a provider can work: Nigeria's 36 states and the FCT. The code
    * goes over the wire (`update_provider_service_areas`); the name is shown. */
   serviceAreas?: ServiceArea[];
-  /** How customers pay here (ADR-0025). In `direct` the customer confirms the
-   * hire instead of paying, and pays the provider in person; Pay, tips, promo
-   * codes, disputes and the wallet are not offered. Absent means `in_app`. */
-  paymentMode?: PaymentMode;
   /** The ways this country signs people in (`phone`, `email`, `google`,
    * `apple`). Empty or absent means every way the site has. */
   signInMethods?: string[];
@@ -854,12 +885,6 @@ export interface CountryPack {
   paymentMethods?: PaymentMethod[];
   /** The networks shown under mobile money (Rwanda: MTN MoMo, Airtel Money). */
   mobileMoneyNetworks?: string[];
-}
-
-export type PaymentMode = 'in_app' | 'direct';
-
-export function paysDirectly(pack: CountryPack | undefined | null): boolean {
-  return pack?.paymentMode === 'direct';
 }
 
 /** The methods a pay screen offers: the pack's list, else card alone. */
@@ -898,6 +923,13 @@ export interface AppBootstrap {
   voiceLanguages: Record<string, boolean>;
   minSupportedAppVersion: string;
   unreadNotifications: number;
+  /** How long after the job is marked done an unanswered float receipt is
+   * approved for the customer (remote config `float_auto_approve_hours`). */
+  floatAutoApproveHours?: number;
+  /** The most a float top-up may ask for, in basis points of the float
+   * (remote config `float_top_up_max_bps`). The server enforces it; the app
+   * reads it only to say so before the provider sends. */
+  floatTopUpMaxBps?: number;
   /** Server clock at response time — feed to syncServerClock(). */
   serverTime: Date;
   user?: AppUser;

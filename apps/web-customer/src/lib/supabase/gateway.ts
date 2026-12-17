@@ -74,11 +74,22 @@ export class SupabaseGateway {
     return (data ?? {}) as Record<string, unknown>;
   }
 
-  /** Calls an RPC with named arguments, omitting null-valued ones. */
-  async rpc(fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  /**
+   * Calls an RPC with named arguments, omitting null-valued ones. `sendNull`
+   * names the few arguments that go as an explicit null instead: a parameter
+   * with no default where null itself is the answer, which omitting would
+   * turn into "no such function".
+   */
+  async rpc(
+    fn: string,
+    args: Record<string, unknown> = {},
+    options: { sendNull?: readonly string[] } = {},
+  ): Promise<unknown> {
     try {
       const params = Object.fromEntries(
-        Object.entries(args).filter(([, v]) => v !== null && v !== undefined),
+        Object.entries(args)
+          .filter(([k, v]) => (v !== null && v !== undefined) || options.sendNull?.includes(k))
+          .map(([k, v]) => [k, v ?? null]),
       );
       const { data, error } = await this.client.rpc(fn, params);
       if (error) throw error;
@@ -379,6 +390,21 @@ export class SupabaseGateway {
         .from(bucket)
         .upload(path, body, { contentType, upsert: false });
       if (error) throw error;
+    } catch (error) {
+      throw mapSupabaseError(error);
+    }
+  }
+
+  /**
+   * The bytes of a private object, fetched with the session's bearer so the
+   * bucket's policy decides on every read and no shareable link is minted
+   * (the app's `authenticatedObject`).
+   */
+  async downloadObject(bucket: string, path: string): Promise<Blob> {
+    try {
+      const { data, error } = await this.client.storage.from(bucket).download(path);
+      if (error) throw error;
+      return data;
     } catch (error) {
       throw mapSupabaseError(error);
     }

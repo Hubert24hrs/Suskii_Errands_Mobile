@@ -33,7 +33,6 @@ const providerEn = {
     nearby: 'Open requests near you',
     nearbyEmpty: 'No open requests near you right now.',
     approxArea: 'Approximate area. The exact pickup is shared once the job is paid.',
-    approxAreaDirect: 'Approximate area. The exact pickup is shared once the customer confirms the hire.',
     budget: 'Customer budget',
     itemFloat: 'Item money',
     hasDestination: 'Includes a drop-off',
@@ -82,8 +81,6 @@ const providerEn = {
     counterAmount: 'Your new price',
     counterSend: 'Send counter',
     accepted: 'Accepted. The customer pays next.',
-    // Direct-payment countries (ADR-0025): nothing is paid in the app.
-    acceptedDirect: 'Accepted. The customer confirms the hire next, then pays you directly when the job is done.',
     statuses: {
       pending: 'Waiting for the customer',
       countered: 'Customer countered',
@@ -147,6 +144,40 @@ const providerEn = {
       photo: 'photo',
       receipt: 'receipt',
       signature: 'signature',
+    },
+    // The item float: what the customer prepaid for the goods, held by Suskii (OD-04). The
+    // provider buys with their own money and is paid back from it once the receipt is approved.
+    float: {
+      title: 'Goods receipt',
+      body: 'The customer has prepaid {float} for the goods, held by Suskii. Buy them, then send the receipt for what you spent: you are paid back exactly that once it is approved, and anything unspent goes back to the customer.',
+      spentLabel: 'Amount spent on goods',
+      photoAdd: 'Add receipt photo',
+      photoChange: 'Change photo',
+      photoNeeded: 'Add a photo of the receipt.',
+      submit: 'Send receipt',
+      resubmit: 'Send corrected receipt',
+      overFloat:
+        'That is {amount} more than the item float. Ask the customer for the difference: nothing is charged unless they approve it.',
+      topUpTooLarge:
+        'That is {amount} more than the item float, and a top-up can cover at most {max}. File the receipt at the item float and open a dispute for the rest.',
+      requestTopUp: 'Ask the customer for {amount} more',
+      sent: 'Receipt sent. The customer is asked to approve it.',
+      topUpSent: 'Request sent. The customer is asked to approve the extra.',
+      pending: 'Receipt sent: {spent}. Waiting for the customer to approve it.',
+      autoApprove:
+        'If they do not answer, it is approved once {hours} hours have passed since you marked the job done, or soon after you send it if that time has already passed.',
+      approved: 'Receipt approved: {spent} is added to your earnings.',
+      topUpRequested: 'You asked the customer for {amount} more. They have until {time} to answer.',
+      topUpApproved: 'The customer approved the extra {amount} and is paying it.',
+      topUpPaid:
+        'The customer paid the extra {amount}. You are paid back the full {spent} once the receipt is approved.',
+      topUpDeclined:
+        'The customer declined the extra {amount}. You are paid back the item float in full, and the rest can only be recovered through a dispute.',
+      topUpExpired:
+        'The extra {amount} was not paid. You are paid back the item float in full, and the rest can only be recovered through a dispute.',
+      topUpWithdrawn: 'The request for the extra was withdrawn when the job was cancelled.',
+      completeFirst: 'Send the receipt for the goods before you mark the job complete.',
+      photoLabel: 'Receipt photo',
     },
   },
   earnings: {
