@@ -46,8 +46,12 @@ removed"). The migration refuses to run while any direct job is still open.
   `goods_spent_minor`, `goods_receipt_path`, `goods_recorded_at`. Nothing writes them and no client
   in this release selects them; a later migration drops them once `min_supported_app_version` has
   passed the builds that still do.
-- **Release order**: apply `20261215130000` before shipping the app and website builds that file
-  receipts, since without `may_upload_float_receipt` every receipt upload is refused.
+- **Release order: one coordinated cut-over, both ways.** The app and website builds that file
+  receipts need `20261215130000` first, since without `may_upload_float_receipt` every receipt
+  upload is refused. And the migration needs those builds first: its completion check
+  (`requests_require_float_receipt`) stops every installed build from marking a goods errand
+  complete, because none of them can file a receipt. So the migration, a `min_supported_app_version`
+  that forces the receipt-filing build, the website and the `concierge` function go out together.
 
 **MINOR**: pick, then negotiate (`20261210190000_pick_and_negotiate`). New RPCs `release_pick`
 (customer) and `set_related_categories` (super admin); new table `service_category_related`
