@@ -48,6 +48,8 @@ const DEFAULT_BASE = "https://api.flutterwave.com/v3";
 /** The calls Flutterwave checks against the IP whitelist; the relay forwards these and no others. */
 export function needsRelay(method: "GET" | "POST", path: string): boolean {
   if (method === "POST" && (path === "/transfers" || path === "/accounts/resolve")) return true;
+  // A refund moves money out of the balance as a transfer does, so it goes the same way.
+  if (method === "POST" && /^\/transactions\/[^/]+\/refund$/.test(path)) return true;
   return method === "GET" && /^\/transfers\/[^/]+$/.test(path);
 }
 
@@ -373,6 +375,8 @@ interface FlwCharge {
   tx_ref?: string;
   status?: string;
   amount?: number;
+  /** What the customer's card actually paid; above `amount` when the fee was passed to them. */
+  charged_amount?: number;
   currency?: string;
   app_fee?: number;
 }
@@ -398,6 +402,7 @@ export function chargeVerification(data: FlwCharge, expectedReference: string): 
     amountMinor,
     currency,
     feeMinor: currency ? safeFromMajor(data.app_fee, currency) : undefined,
+    chargedMinor: currency ? safeFromMajor(data.charged_amount, currency) : undefined,
     chargeId: data.id === undefined ? undefined : String(data.id),
   };
 }

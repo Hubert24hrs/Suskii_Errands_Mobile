@@ -6,6 +6,9 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: `gateway_record_overcharge` (service_role only, `20261217120000`) records a card that paid
+more than the price as the payment exception `customer_overcharged`. No client-facing change.
+
 **MAJOR**: direct (cash) payment is removed (owner, 2026-12-15; `20261215130000_remove_direct_payment`,
 retiring ADR-0025). Every errand is paid in the app through the Flutterwave checkout, the money is
 held until the errand is done, and the provider is paid out after it. Breaking because two

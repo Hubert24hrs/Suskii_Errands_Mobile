@@ -380,3 +380,61 @@ Deno.test("flutterwave: a transfer webhook is checked against the transfer itsel
   });
   assertEquals(calls[1], "payout:suskii-payout-x_PMCKDU_1:failed");
 });
+
+Deno.test("flutterwave: a card charged more than the price is captured at the price and noted for finance", async () => {
+  const provider = flutterwave(() => ({
+    status: "success",
+    data: {
+      id: 285959875,
+      tx_ref: "suskii-p1",
+      status: "successful",
+      amount: 5000,
+      charged_amount: 5070,
+      currency: "NGN",
+      app_fee: 70,
+    },
+  }));
+  const noted: string[] = [];
+  const { deps: d, calls } = deps({
+    providers: new Map([["flutterwave", provider]]),
+    recordOvercharge(_g, reference, charged, currency, chargeId) {
+      noted.push(`${reference}:${charged}:${currency}:${chargeId}`);
+      return Promise.resolve(true);
+    },
+  });
+  const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge);
+  assertEquals(res.status, 200);
+  assertEquals(calls[1], "capture:suskii-p1:500000:NGN:7000");
+  assertEquals(noted, ["suskii-p1:507000:NGN:285959875"]);
+});
+
+Deno.test("flutterwave: a charge at the price notes nothing, and a failed note never fails the webhook", async () => {
+  const at = (charged: number) =>
+    flutterwave(() => ({
+      status: "success",
+      data: {
+        id: 285959875,
+        tx_ref: "suskii-p1",
+        status: "successful",
+        amount: 5000,
+        charged_amount: charged,
+        currency: "NGN",
+      },
+    }));
+  let asked = 0;
+  const quiet = deps({
+    providers: new Map([["flutterwave", at(5000)]]),
+    recordOvercharge: () => {
+      asked++;
+      return Promise.resolve(true);
+    },
+  });
+  assertEquals((await flwPost(createPaymentsWebhookHandler(quiet.deps), flwCharge)).status, 200);
+  assertEquals(asked, 0);
+  const broken = deps({
+    providers: new Map([["flutterwave", at(5100)]]),
+    recordOvercharge: () => Promise.reject(new Error("database down")),
+  });
+  assertEquals((await flwPost(createPaymentsWebhookHandler(broken.deps), flwCharge)).status, 200);
+  assertEquals(broken.calls[1], "capture:suskii-p1:500000:NGN:0");
+});

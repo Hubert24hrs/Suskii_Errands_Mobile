@@ -72,3 +72,15 @@ live mode is authorised.
   count. RB-04 says how to return the money when that happens.
 - `gateway_ip_not_allowed` is now a reason an operator can see in `private.outbox.last_error`, and
   `payouts.failure_reason_key` carries it when a payout is failed by hand.
+
+## Note, 2026-12-17: refunds go through the relay too
+
+`POST /v3/transactions/{id}/refund` takes money out of the balance as a transfer does, and the
+adapter sent it straight from the Edge Function, so a refund would meet the same IP refusal a
+transfer did. It is now on both allowlists: `needsRelay` in
+`supabase/functions/_shared/payments/flutterwave.ts` and `allowed()` in `services/flw-relay`, which
+accepts only a numeric transaction id. Whether Flutterwave checks refunds against the IP whitelist
+is not stated in its docs [A]; sending them through the fixed address is right either way. **The
+relay image must be rebuilt and redeployed** (`services-flw-relay`, then `FLW_RELAY_IMAGE` in
+infra-deploy) before a refund from staging can go through it; until then the relay answers
+`relay_path_not_allowed` and the refund is retried, never recorded as failed.
