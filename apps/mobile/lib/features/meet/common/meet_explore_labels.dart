@@ -22,7 +22,6 @@ abstract final class MeetExLabels {
     'sporty' => l10n.meetMoodSporty,
     'romantic' => l10n.meetMoodRomantic,
     'naughty' => l10n.meetMoodNaughty,
-    'horny' => l10n.meetMoodHorny,
     _ => _fallback(mood),
   };
 
@@ -36,7 +35,6 @@ abstract final class MeetExLabels {
     'sporty' => '⚽',
     'romantic' => '🌹',
     'naughty' => '😈',
-    'horny' => '🔥',
     _ => '✨',
   };
 

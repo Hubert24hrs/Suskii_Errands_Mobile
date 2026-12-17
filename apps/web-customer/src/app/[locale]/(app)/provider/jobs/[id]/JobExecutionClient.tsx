@@ -423,20 +423,33 @@ function ProofSection({
   const t = dict.provider.execution;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
+  // A proof uploaded but not yet recorded keeps its path and key, so trying again records the same
+  // file once instead of uploading it twice under a new key (audit 2026-12-17, W.3; mobile's
+  // `_pendingProof` does the same).
+  const pending = useRef<{ fileId: string; kind: ProofKind; storagePath: string; key: string } | null>(null);
 
   async function add(kind: ProofKind, file: File) {
     setBusy(true);
     setNotice(undefined);
     try {
+      // Picking the file again gives a new File object, so it is matched on what it is.
+      const fileId = `${file.name}:${file.size}:${file.lastModified}`;
+      const held = pending.current;
+      const reuse = held !== null && held.fileId === fileId && held.kind === kind;
       // Upload first, then record: the server refuses a path with nothing behind it.
-      const storagePath = await mediaUploadRepository.upload({ bucket: 'job-proofs', file, requestId: jobId });
+      const storagePath = reuse
+        ? held.storagePath
+        : await mediaUploadRepository.upload({ bucket: 'job-proofs', file, requestId: jobId });
+      const key = reuse ? held.key : newIdempotencyKey();
+      pending.current = { fileId, kind, storagePath, key };
       await providerJobRepository.submitProof({
         jobId,
         kind,
         storagePath,
-        idempotencyKey: newIdempotencyKey(),
+        idempotencyKey: key,
         capturedAt: new Date(file.lastModified || Date.now()),
       });
+      pending.current = null;
       setNotice({ text: t.proofAdded, tone: 'success' });
       onAdded();
     } catch (error) {

@@ -20,6 +20,9 @@ class MeetShell extends ConsumerWidget {
 
   final StatefulNavigationShell navigationShell;
 
+  /// Home, Chats, Explore, Activity, Account.
+  static const int _activityTab = 3;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -39,6 +42,17 @@ class MeetShell extends ConsumerWidget {
         child: _MeetNavTheme(
           child: AppShellScaffold(
             navigationShell: navigationShell,
+            // Activity is kept alive between visits: reload it on the way in, so a like that
+            // arrived meanwhile shows without a pull-to-refresh.
+            onTabSelected: (int index) {
+              if (index != _activityTab) return;
+              ref
+                ..invalidate(meetActivityCountsProvider)
+                ..invalidate(meetLikesProvider)
+                ..invalidate(meetLikesReceivedProvider)
+                ..invalidate(meetVisitorsProvider)
+                ..invalidate(meetMatchesProvider);
+            },
             destinations: <ShellDestination>[
               ShellDestination(
                 icon: Icons.home_outlined,

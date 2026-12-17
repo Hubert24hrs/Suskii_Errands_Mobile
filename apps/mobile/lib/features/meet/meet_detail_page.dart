@@ -222,7 +222,11 @@ class _MeetDetailPageState extends ConsumerState<MeetDetailPage> {
                                     : Icons.person_outline,
                                 size: 18,
                               ),
-                              label: Text(p.firstName),
+                              label: Text(
+                                p.isHost
+                                    ? l10n.meetAttendeeHost(p.firstName)
+                                    : p.firstName,
+                              ),
                             ),
                         ],
                       ),

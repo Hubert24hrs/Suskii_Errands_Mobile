@@ -33,11 +33,16 @@ class AppShellScaffold extends ConsumerWidget {
   const AppShellScaffold({
     required this.navigationShell,
     required this.destinations,
+    this.onTabSelected,
     super.key,
   });
 
   final StatefulNavigationShell navigationShell;
   final List<ShellDestination> destinations;
+
+  /// Called with the tab's index on every tap, before switching. Tabs are kept alive, so a
+  /// shell uses this to reload what a tab shows when the member comes back to it.
+  final ValueChanged<int>? onTabSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -62,6 +67,7 @@ class AppShellScaffold extends ConsumerWidget {
             selectedIndex: navigationShell.currentIndex,
             onDestinationSelected: (int index) {
               if (index != navigationShell.currentIndex) SHaptics.selection();
+              onTabSelected?.call(index);
               navigationShell.goBranch(
                 index,
                 initialLocation: index == navigationShell.currentIndex,
