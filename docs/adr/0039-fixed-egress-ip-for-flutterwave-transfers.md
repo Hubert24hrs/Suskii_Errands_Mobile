@@ -84,3 +84,10 @@ is not stated in its docs [A]; sending them through the fixed address is right e
 relay image must be rebuilt and redeployed** (`services-flw-relay`, then `FLW_RELAY_IMAGE` in
 infra-deploy) before a refund from staging can go through it; until then the relay answers
 `relay_path_not_allowed` and the refund is retried, never recorded as failed.
+
+**Correction, 2026-12-17.** The note above says the relay is redeployed with `FLW_RELAY_IMAGE` in
+infra-deploy. That only applies when the relay is first created: the shared Cloud Run module
+ignores image changes, so on an existing relay the plan shows no change. The image is rolled out
+with `gcloud run services update flw-relay --image <digest>` (RB-04, "Updating the relay later").
+Staging runs the refund-capable image since 2026-12-17, and the one refund that had failed on the
+old image was re-issued and settled.

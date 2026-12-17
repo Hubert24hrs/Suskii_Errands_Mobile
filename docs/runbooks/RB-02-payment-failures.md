@@ -301,8 +301,13 @@ stopped there.
 
 Now a `relay_*` answer becomes `gateway_relay_*` and the worker **retries** it instead: Flutterwave
 never saw the call, so nothing was refunded and nothing was refused. The refund stays `pending`
-and goes through once the relay image is redeployed (`services-flw-relay`, then `FLW_RELAY_IMAGE`
-through `infra-deploy`). Look for `payments.worker.refund_relay_refused` in the worker logs.
+and goes through once the relay image is redeployed: run `services-flw-relay` for the
+environment, then roll the printed digest out with
+`gcloud run services update flw-relay --project <project> --region europe-west2 --image <digest>` (RB-04 explains why
+`infra-deploy` does not). Look for `payments.worker.refund_relay_refused` in the worker logs.
 
 A refund already recorded `failed` this way is not retried by this change: re-issue it by hand
-after the redeploy, against the same charge.
+after the redeploy, against the same charge. Done on staging 2026-12-17 for the one such refund: in
+one statement, set the `refunds` row back to `pending` (only from `failed`) and emit
+`refund.requested` with the payload `private.refunds_request_execution` builds. A failed refund
+posted nothing, so the ledger still owes it and nothing else changes; it settled within a minute.

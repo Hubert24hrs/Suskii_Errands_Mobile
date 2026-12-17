@@ -158,7 +158,13 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   plan, then apply; add a 40+ character value to the `flw-relay-secret` secret in Secret Manager and
   set the same value as `FLW_RELAY_SECRET`, and the output `flw_relay_url` as `FLW_RELAY_URL`, on the
   Supabase project's functions; whitelist the output `flw_relay_egress_ip` on the Flutterwave
-  dashboard; then set `payout_providers` to `["flutterwave"]`. A payout stuck with
+  dashboard; then set `payout_providers` to `["flutterwave"]`. **Updating the relay later is
+  different**: the Cloud Run module ignores image changes (the deploy pipeline owns revisions), so
+  a new `FLW_RELAY_IMAGE` plus `infra-deploy` changes nothing on a relay that exists. Run
+  `services-flw-relay` for the environment, then
+  `gcloud run services update flw-relay --project <project> --region europe-west2 --image <digest>`, and still set
+  `FLW_RELAY_IMAGE` to the same digest so a recreated relay starts on it. Done on staging
+  2026-12-17 (revision `flw-relay-00002`). A payout stuck with
   `gateway_ip_not_allowed` retries by itself only until `claim_outbox` gives up after 8 attempts;
   after that, reset the event once the whitelist is right: `UPDATE private.outbox SET attempts = 0,
   last_error = NULL WHERE event_type = 'payout.requested' AND dispatched_at IS NULL AND id = <id>`.
