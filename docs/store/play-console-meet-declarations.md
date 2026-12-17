@@ -58,13 +58,20 @@ reward", and the published terms say "While customers pay providers directly, re
 cash". Customers paying a provider for an errand is payment for a service, not a reward or prize.
 Meet in M1 has no purchases, and its games have no stakes and no prizes (design §8.9).
 
-So the retake answers **No** to the cash rewards question. Play shows the questionnaire again when
+So the retake answers **No** to the cash rewards question.
+
+**2026-12-15: superseded for the next errands release** (ADR-0051). Direct payment is removed, and
+the in-app build brings back held payments, payouts and referral rewards. Before that build ships,
+the *Financial features* declaration must change from "none" (`docs/store/play-data-safety.md`,
+RB-15 §3.4). The IARC questionnaire must be retaken with the cash-rewards question answered
+**Yes if referral commissions pay out in cash**, as on 2026-10-25. The table below is the
+direct-era retake, kept as the record. Its Meet answers still stand. Play shows the questionnaire again when
 Meet's answers change, so make both changes in the same retake.
 
 | Question (by meaning; the console's wording is `VERIFY-IN-RESEARCH`) | Answer | Why |
 |---|---|---|
 | Category | All other app types (unchanged) | |
-| Does the app offer cash rewards, cash prizes or anything of monetary value as a reward? | **No** (was Yes) | No referral reward or payout exists while payment is direct (ADR-0025). Revisit if referral payouts return (OD-12) |
+| Does the app offer cash rewards, cash prizes or anything of monetary value as a reward? | **No** (was Yes; **Yes again with the in-app build if referral commissions pay out in cash**, ADR-0051) | No referral reward or payout exists while payment is direct (ADR-0025). Revisit if referral payouts return (OD-12) |
 | Can users interact or exchange content with other users, including strangers? | **Yes** | Meet chat, likes, statuses, game answers; errand chat |
 | User-generated content or social features? | **Yes** | Meet profiles, photos, statuses, prompts |
 | Does the app share the user's location with other users? | **Yes** | Meet shows a distance band and an area name, which discloses approximate location; errands show a provider's live position to the customer |

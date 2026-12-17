@@ -14,6 +14,18 @@ and a forced update shows no update screen (HANDOFF part 19, X.1 and X.2). The s
 rehearsed and works. Until the app half lands, a bad release is stopped by halting its rollout in
 the store (RB-15), and a misbehaving feature by turning off what it calls on the server.
 
+**2026-12-15: the direct-to-in-app cut-over needs a forced update, and there is none yet** (ADR-0051).
+Re-checked on the `feat/remove-direct-payment` branch: both clients parse `min_supported_app_version`
+out of bootstrap, but no screen in `apps/mobile` or `apps/web-customer` acts on it. Build 35, the one
+live on Play, cannot pay in the app, and no build before that change can file a goods receipt, so after
+the cut-over their users must update. Raising the minimum version (step 3 below) is part of RB-08
+*Cut-over from direct to in-app*. It does nothing on a phone until a build with a blocking update
+screen (PRD SH-35, HANDOFF part 19 X.2) is in users' hands. Ship that screen in a build **before**
+the cut-over release if the cut-over is to rely on it. Until then: a store update, a push or email,
+and support. The same switch later retires the four `jobs` direct columns (ADR-0051 D1). Their
+contract migration may run only once `min_supported_app_version` is above every build that selects
+them. Not rehearsed for this use.
+
 ## How the switches work
 
 | Mechanism | Table | Reaches clients through | Takes effect |

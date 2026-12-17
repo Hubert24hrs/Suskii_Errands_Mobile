@@ -27,13 +27,15 @@ SELECT * FROM public.country_pack_readiness('NG');
 | `legal.privacy` | No privacy policy for the country |
 | `config.client.accepted_id_types` | Verification does not know what ID to accept |
 | `config.server.sms_providers` | No OTP route. **Asked only where phone sign-in is offered**: a country whose `config.client.sign_in_methods` leaves out `phone` (Nigeria at launch: email and Google, OD-31) does not need one |
-| `config.server.payment_providers` | No way to take money. **Not asked of a direct-payment country** (`config.client.payment_mode = 'direct'`, ADR-0025), where customers pay providers themselves |
-| `config.server.payout_providers` | No way to pay providers. Not asked of a direct-payment country either |
+| `config.server.payment_providers` | No way to take money. **Asked of every country since 2026-12-15** (ADR-0051): there is no direct-payment mode any more, so the waiver ADR-0025 gave a `payment_mode = 'direct'` country is gone. `20261215130000` also gave Nigeria and Rwanda `["flutterwave"]` where they named none |
+| `config.server.payout_providers` | No way to pay providers. Asked of every country (ADR-0051) |
 | `config.server.payment_providers.console_only` | **The pack routes only to the development provider.** A live country on the console provider would report a customer as paid when nobody paid. The Edge Function refuses it too; refusing it here means nobody has to find out that way |
-| `config.client.payment_methods` | **The pack does not say how its customers pay** (ADR-0041, 2026-12-08). A country taking payments in the app names an ordered list from `card`, `bank_transfer`, `ussd`, `mobile_money`, plus `mobile_money_networks` when it offers mobile money, and `config.server.payment_options` in Flutterwave's words. Only methods the gateway collects there: Flutterwave's bank transfer is Nigeria, Ghana, Egypt and Kenya only. Not asked of a direct-payment country |
+| `config.client.payment_methods` | **The pack does not say how its customers pay** (ADR-0041, 2026-12-08). A country taking payments in the app names an ordered list from `card`, `bank_transfer`, `ussd`, `mobile_money`, plus `mobile_money_networks` when it offers mobile money, and `config.server.payment_options` in Flutterwave's words. Only methods the gateway collects there: Flutterwave's bank transfer is Nigeria, Ghana, Egypt and Kenya only. Asked of every country (ADR-0051; it used to be waived for a direct-payment country) |
 | `config.client.payment_methods.unknown` | A method no app knows how to show. `start_payment` would refuse it everywhere |
 
 **Direct payment (ADR-0025, 2026-11-21).** `payment_mode` and `sign_in_methods` live under `config.client`, so the app reads them from bootstrap. Set them **in an earlier approved change than the one that proposes `live`**: the gap check reads the country as it is, not as the proposal would leave it. Nigeria already has both from migration `20261121120000_direct_payment_mode` (`direct`; `["email", "google"]`), so its go-live proposal only needs `status`.
+
+**Superseded 2026-12-15 (ADR-0051): every country pays in the app.** `20261215130000_remove_direct_payment` strips `payment_mode = 'direct'` and narrows the CHECK to `in_app` or nothing, so a proposal that sets `direct` is refused. On a database where that migration has applied, Nigeria has no `payment_mode` (absent means in the app to every build) and `["flutterwave"]` for both providers, so its go-live needs the gates below and Flutterwave **live** keys, the production relay and OD-12, as well as `status`. The rule about `sign_in_methods` (set in an earlier change) stands. A backend still running direct is moved by *Cut-over from direct to in-app* below.
 
 The status change itself goes through `propose_config_change` / `review_config_change` and needs
 **two signatures** — a country going live is on the two-approver list, alongside commission and
@@ -155,7 +157,7 @@ Same two-signature path, `beta → live`. Then, and only then, marketing.
 ## Rwanda (added 2026-12-01, ADR-0029)
 
 Migration `20261201120000_rwanda_country_pack` leaves Rwanda `disabled` with an empty gap list:
-RWF (exponent 0), the 30 districts, `payment_mode: direct`, `sign_in_methods: ["email", "google"]`,
+RWF (exponent 0), the 30 districts, `payment_mode: direct` (superseded: `20261215130000` makes it in-app with Flutterwave, ADR-0051), `sign_in_methods: ["email", "google"]`,
 `accepted_id_types`, the SOS numbers, and terms and privacy rows pointing at the same pages as
 Nigeria. `check_production_reference.sql` asserts all of it. So on any project the steps are only:
 
@@ -180,7 +182,9 @@ Nigeria. `check_production_reference.sql` asserts all of it. So on any project t
 Do not propose `config.client` for Rwanda without restating every key it holds —
 `accepted_id_types`, `payment_mode`, `sign_in_methods` and `emergency_numbers` — because a
 proposal replaces `client` whole, and a pack that loses `payment_mode` falls back to in-app and
-grows payment and payout gaps. The gates in *The things the gap check cannot see* apply as they
+grows payment and payout gaps. (Since `20261215130000` there is no direct mode to lose: restate
+`accepted_id_types`, `sign_in_methods`, `emergency_numbers`, `payment_methods` and
+`mobile_money_networks`; `payment_mode` is absent or `in_app`.) The gates in *The things the gap check cannot see* apply as they
 are, plus two of Rwanda's own: **NCSA registration and the storage certificate** (OD-55, Law
 058/2021 Arts 29 and 50) and **terms and privacy that speak to Rwanda** (OD-54). Meet v5 follows the
 global rollout in Rwanda, as in Nigeria (owner 2026-12-01, OD-58, ADR-0030; migration `20261201120100`). **Today's group meet-ups
@@ -224,6 +228,113 @@ they hold: a proposal replaces the object whole. The gates in *The things the ga
 apply as they are, plus each country's regulator (OD-70): Ghana's DPC, Kenya's ODPC, Uganda's PDPO,
 South Africa's Information Regulator and PASA TPPP, Côte d'Ivoire's ARTCI (Law 2013-450). Scope
 local staff with `propose_config_change('admin_user', …)` and the country in `country_scope`.
+
+## Cut-over from direct to in-app (added 2026-12-15, ADR-0051)
+
+| | |
+|---|---|
+| Applies to | Any backend that still runs a country with `config.client.payment_mode = 'direct'`. Today that means **the live testers' backend** (`suskii-prod`, `slfbtdwzoijgzqszfufp`), where Nigeria and Rwanda are direct and hold real direct jobs. Staging is already `in_app`. A project built from the migrations after `20261215130000` never needs it |
+| Last rehearsed | **Not yet rehearsed.** No step below has run anywhere. Rehearse it on staging first: put a country back to `direct` on staging (staging does not have `20261215130000` yet), make one direct job per open status, and run it end to end |
+| Related | ADR-0051; HANDOVER §8; RB-13 (forced update); RB-14 (deploy); RB-15 (store release, declarations); `services/ai/README.md` (concierge eval gate); OD-12, OD-29, OD-34, OD-72 |
+
+`20261215130000_remove_direct_payment` **refuses to run while a direct job is open**: one whose
+request is not `closed` or `cancelled`. It reports the count by status and the ten oldest request ids.
+It also stops every build released before the change from finishing a goods errand, and the new builds need the
+migration to upload a receipt. So this is **one coordinated release**, run in this order and not split
+across days.
+
+**Before you start, all of these are true:**
+- HANDOVER §8 items 2 to 8 are done for this backend: Flutterwave live keys (the owner's explicit
+  go-ahead), the production relay and its whitelisted IP, OD-12 signed, and the Play financial-features
+  declaration updated (RB-15 §3.4).
+- The new app build (in-app checkout and float receipts) is approved on Play and ready to promote. The
+  website build is ready.
+- The terms rewritten for in-app payment are approved and ready to publish with the release (OD-34).
+- The concierge has passed the eval gate in `services/ai/README.md`.
+- Support has a script for customers on old builds, and for customers with an agreed request
+  carrying a goods cap (step 4).
+
+**Known gap: there is no update prompt yet.** Neither app reads `min_supported_app_version` (RB-13).
+Build 35, the one live on Play, predates the in-app checkout (#164, 2026-12-09) and cannot pay in the
+app; no build before this change can file a float receipt. Until a build that shows a blocking update
+screen is in users' hands, step 6 below changes nothing on their phones. Plan for a store update, a push
+or email to active users, and support. Do not assume the forced update works.
+
+1. **Count what is open** (SQL editor, read-only):
+
+   ```sql
+   SELECT r.country_code, r.status, count(*)
+   FROM public.jobs j JOIN public.requests r ON r.id = j.request_id
+   WHERE j.direct_payment AND r.status NOT IN ('closed', 'cancelled')
+   GROUP BY 1, 2 ORDER BY 1, 2;
+   ```
+
+2. **Stop new direct hires.** For each direct country, propose an approved config change that sets
+   `payment_mode` to `in_app` and names its providers. A proposal replaces `client` and `server` whole,
+   so restate every key the pack already holds. For Rwanda that means `accepted_id_types`,
+   `sign_in_methods`, `emergency_numbers`, `payment_methods` and `mobile_money_networks`; on `server`,
+   restate `sms_providers`, `payment_options` and any `mobile_money_operators`. Read the pack first:
+   `SELECT config FROM public.countries WHERE code = 'RW';`. Then:
+
+   ```sql
+   SELECT public.propose_config_change(gen_random_uuid()::text, 'country', 'RW',
+     '{"config": {"client": {<every existing client key>, "payment_mode": "in_app"},
+                  "server": {<every existing server key>, "payment_providers": ["flutterwave"],
+                             "payout_providers": ["flutterwave"]}}}'::jsonb, NULL, 'RW in-app');
+   ```
+
+   A second admin reviews it. From then on `confirm_hire` refuses, and a job already hired keeps the
+   direct path to its end (`jobs.direct_payment` is read, not the country). **From this moment
+   customers on build 35 can probably not hire anyone** `[A]`: they are shown Pay, and Pay needs the
+   in-app checkout, which that build does not have. Check it on a build-35 phone during the rehearsal. That is why steps 2 to 7 are one release day.
+
+3. **Let the open direct jobs finish** on their own path, which is the migration's HINT:
+   - `assigned`, `en_route`, `arrived` or `in_progress`: either side cancels with `cancel_job`. Support
+     can ask them to, or they finish and the provider marks the job done.
+   - `completed_by_provider`: the customer confirms, or `auto_confirm_jobs` does after
+     `job_auto_confirm_hours`.
+   - `confirmed`: `private.close_direct_jobs()` closes it (hourly cron `direct-jobs-close`) once
+     `chat_window_hours_after_confirm` has passed.
+
+   Nothing else cancels a direct job. Repeat step 1 until it returns no rows. This can take
+   `job_auto_confirm_hours` plus the chat window, so start step 2 that far ahead of the release.
+
+4. **Apply the migration** through the deploy (RB-14), with the functions after it. If it raises
+   `direct payment cannot be removed: N direct job(s) still open`, nothing was changed: go back to
+   step 3 with the request ids it printed. Read the deploy log for the NOTICE `request(s) not yet hired
+   in a country that paid directly carry a goods cap`. Each of those customers set a goods cap under
+   direct terms. It is now an item float they **prepay** with the price and the 5% service charge
+   (the float surcharge is 0 while the platform bears the fees, ADR-0040 §6). The quote shows it, but
+   tell them before they pay.
+
+5. **Deploy the concierge** only now, after the migration (its prompts flag the cash payment that
+   direct mode asked for), and only if the eval gate passed.
+
+6. **Release the app and the website.** Promote the new build (RB-15), then raise
+   `min_supported_app_version` to it (RB-13), but never above a version that is available in the
+   stores. Then run `web-deploy` and publish the rewritten terms. See the known gap above: until the
+   update screen exists, tell users to update.
+
+7. **Afterwards:**
+   - One supervised, real, low-value payment and payout in each country (HANDOVER §8 item 10).
+   - Find the float jobs left without a receipt (OD-72 (c)). Support asks each provider to file a
+     first receipt from the job screen:
+
+     ```sql
+     SELECT r.id, r.country_code, r.status, p.float_minor, p.currency
+     FROM public.requests r
+     JOIN public.jobs j ON j.request_id = r.id
+     JOIN public.payments p ON p.request_id = r.id AND p.kind = 'job' AND p.status = 'held'
+     WHERE p.float_minor > 0 AND j.item_float_spent_minor IS NULL
+       AND r.status IN ('completed_by_provider', 'confirmed');
+     ```
+
+   - Record the date, the counts from step 1 and anything that surprised you in `HANDOFF.md`, and
+     fill in *Last rehearsed* above.
+
+**Backout.** Before step 4, a country can be put back to `direct` by another approved change. After
+step 4 it cannot: the CHECK refuses `direct`, and `confirm_hire` and its kin are dropped. From then on,
+fix forward. A broken app release is stopped in the store (RB-15 §7).
 
 ## Backout
 
