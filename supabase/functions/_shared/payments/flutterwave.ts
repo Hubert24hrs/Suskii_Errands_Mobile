@@ -119,6 +119,14 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
       // Our own relay said no (wrong secret, a path its image does not allow yet): the call never
       // reached Flutterwave, so it is our setup and not the gateway's answer.
+      // Except a timeout or a lost connection past the relay: those were forwarded, so Flutterwave
+      // may have acted, and they are as ambiguous as our own timeout.
+      if (relayed && envelope.message === "relay_upstream_timeout") {
+        return { ok: false, reason: "gateway_timeout" };
+      }
+      if (relayed && envelope.message === "relay_upstream_unreachable") {
+        return { ok: false, reason: "gateway_unreachable" };
+      }
       if (relayed && typeof envelope.message === "string" && /^relay_[a-z_]+$/.test(envelope.message)) {
         return { ok: false, reason: `gateway_${envelope.message}` };
       }

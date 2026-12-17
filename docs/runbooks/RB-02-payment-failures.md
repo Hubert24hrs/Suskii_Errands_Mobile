@@ -311,3 +311,37 @@ after the redeploy, against the same charge. Done on staging 2026-12-17 for the 
 one statement, set the `refunds` row back to `pending` (only from `failed`) and emit
 `refund.requested` with the payload `private.refunds_request_execution` builds. A failed refund
 posted nothing, so the ledger still owes it and nothing else changes; it settled within a minute.
+
+## A refund whose outcome is unknown (2026-12-17, audit P.1)
+
+A refund call that times out, or loses its connection after the relay forwarded it, may still have
+been paid by Flutterwave. A refund carries **no idempotency key**, so sending it again could refund
+the customer twice. The worker therefore sends a refund **once**. If no answer comes back, it:
+- leaves the refund `pending`, because the books still owe it;
+- records the payment exception `refund_outcome_unknown`, with the refund id, the charge id and
+  the charge reference in `detail`, which turns the `payment_exception` health check to warn;
+- logs `payments.worker.refund_outcome_unknown`;
+- stops.
+
+To clear one:
+1. In the Flutterwave dashboard, open the charge (`detail.charge_id`) and look at its refunds.
+2. **Refunded** (the amount matches the exception's `amount_minor`): record it with
+   `gateway_execute_refund(<refund id>, <Flutterwave refund id>)` as the service role. That posts
+   money-flows 5a or 5b and settles the row.
+3. **Not refunded**: re-issue it. Call `gateway_refund_unsent(<refund id>)` first, as the
+   service role, so the worker may send it again; then emit `refund.requested` with the payload
+   `private.refunds_request_execution` builds. The row is already `pending`, so set nothing back.
+4. Resolve the exception with `resolve_payment_exception`, writing down which of the two it was.
+
+**The send is written down before it goes out** (`private.refund_attempts`, through
+`gateway_refund_begin`). An attempt that died before recording its answer, because the run hit
+the function's time limit or the claim's lease lapsed, is found by the next claim and held the same
+way, with the reason `previous_attempt_unanswered`, instead of being sent again. A refusal by our
+own relay (`gateway_relay_*`, the section above) forgets its attempt, because it never reached
+Flutterwave, so its retry still sends. **The re-issue in the section above now needs
+`gateway_refund_unsent` first**, or the worker holds it instead.
+
+The refund call's timeout is now 25 s (other calls keep 10 s), longer than the relay's 20 s upstream timeout. A slow
+Flutterwave therefore comes back as the relay's `relay_upstream_timeout`, which the adapter
+treats exactly like our own timeout, rather than as our call abandoned mid-flight. Transfers are
+unaffected: they carry a `reference`, so a repeat answers `gateway_duplicate_reference`.

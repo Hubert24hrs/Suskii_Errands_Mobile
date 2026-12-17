@@ -97,6 +97,12 @@ export interface WorkerDeps {
     reference: string,
     reasonKey?: string,
   ): Promise<void>;
+  /** A refund whose outcome is unknown: recorded as a payment exception, left `pending`. */
+  holdRefund?(refundId: string, reasonKey: string): Promise<void>;
+  /** Records that a refund is about to be sent: "send", "hold" (sent before, answer lost) or "done". */
+  beginRefund?(refundId: string): Promise<"send" | "hold" | "done">;
+  /** Forgets an attempt that never left our side, so the retry may send. */
+  refundUnsent?(refundId: string): Promise<void>;
   /** The charge a refund reverses, and the country that routes it. */
   resolveRefund?(
     refundId: string,
@@ -136,6 +142,10 @@ const QUIET_EVENTS: ReadonlySet<string> = new Set([
 ]);
 
 const TIMEOUT_MS = 10_000;
+// A refund waits longer than the relay's own 20 s upstream timeout (services/flw-relay), so a slow
+// Flutterwave comes back through the relay as a timeout we can name, rather than us abandoning a
+// call the relay is still making. Only refunds: they are the call with no idempotency key.
+const REFUND_TIMEOUT_MS = 25_000;
 
 export function createPaymentsWorker(deps: WorkerDeps) {
   return async function run(limit = 25): Promise<WorkerResult> {
@@ -466,6 +476,17 @@ async function doRefund(
     pickProvider(deps, routes, target.countryCode, {});
   if ("reason" in chosen) return { reason: chosen.reason, retry: false };
 
+  // Written down before it is sent: an attempt that died before recording its answer is found
+  // here and held for a person, never sent again (audit 2026-12-17, P.1).
+  if (deps.beginRefund) {
+    const begun = await deps.beginRefund(refundId);
+    if (begun === "done") return "done";
+    if (begun === "hold") {
+      await holdUnknownRefund(deps, refundId, "previous_attempt_unanswered");
+      return { reason: "refund_outcome_unknown", retry: false };
+    }
+  }
+
   const result = await chosen.createRefund({
     refundId,
     gatewayReference: target.gatewayReference,
@@ -473,17 +494,22 @@ async function doRefund(
     amountMinor,
     currency: String(p.currency ?? ""),
     reasonCode: String(p.reason_code ?? "refund"),
-  }, AbortSignal.timeout(TIMEOUT_MS));
+  }, AbortSignal.timeout(REFUND_TIMEOUT_MS));
 
   // No answer is not a refusal: the gateway may have refunded and the reply was lost. Recording
-  // it as failed would let a second refund pay the customer twice (audit 2026-12-14, A.3).
+  // it as failed would let a second refund pay the customer twice (audit 2026-12-14, A.3), and so
+  // would sending it again, because a refund carries no idempotency key (audit 2026-12-17, P.1).
+  // It is held for a person: the exception warns through health and RB-02 says what to check.
   if (!result.ok && (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable")) {
-    return { reason: result.reason, retry: true };
+    if (!deps.holdRefund) return { reason: result.reason, retry: true };
+    await holdUnknownRefund(deps, refundId, result.reason);
+    return { reason: "refund_outcome_unknown", retry: false };
   }
   // Our relay refused before Flutterwave saw anything (`gateway_relay_*`, e.g. an image older
   // than the refund path): nothing was refunded and nothing was refused, so it waits for the fix
   // rather than being recorded as failed, which nothing would ever retry.
   if (!result.ok && result.reason?.startsWith("gateway_relay_")) {
+    await deps.refundUnsent?.(refundId);
     deps.log("warn", "payments.worker.refund_relay_refused", { refund_id: refundId, reason: result.reason });
     return { reason: result.reason, retry: true };
   }
@@ -501,6 +527,18 @@ async function doRefund(
     succeeded: result.ok,
   });
   return "done";
+}
+
+// Never throws: once a refund may have been sent, nothing on this path may hand the event back
+// for a retry, which would send it again. If recording the hold fails, the log line and the
+// attempt marker are what is left, and the marker still stops a second send.
+async function holdUnknownRefund(deps: WorkerDeps, refundId: string, reason: string): Promise<void> {
+  try {
+    await deps.holdRefund?.(refundId, reason);
+  } catch (error) {
+    deps.log("error", "payments.worker.refund_hold_failed", { refund_id: refundId, error: String(error) });
+  }
+  deps.log("error", "payments.worker.refund_outcome_unknown", { refund_id: refundId, reason });
 }
 
 async function doNameEnquiry(
