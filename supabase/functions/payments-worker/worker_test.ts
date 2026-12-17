@@ -603,3 +603,11 @@ Deno.test("audit A.1: a duplicate with no reference to wait on still retries", a
   await createPaymentsWorker(d)();
   assertEquals(calls, ["fail:2:gateway_duplicate_reference:true"]);
 });
+
+Deno.test("a refund our relay refused is retried, never recorded as failed", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createRefund = () => Promise.resolve({ ok: false, reason: "gateway_relay_path_not_allowed" });
+  const { deps: d, calls } = deps([refundEvent], { providers: new Map([["console", provider]]) });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["fail:20:gateway_relay_path_not_allowed:true"]);
+});

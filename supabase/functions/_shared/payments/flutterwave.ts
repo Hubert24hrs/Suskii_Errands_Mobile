@@ -86,8 +86,9 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     signal: AbortSignal,
   ): Promise<Outcome<T>> {
     let response: Response;
+    const relayed = Boolean(this.config.relay && needsRelay(method, path));
     try {
-      const relay = this.config.relay && needsRelay(method, path) ? this.config.relay : undefined;
+      const relay = relayed ? this.config.relay : undefined;
       const headers: Record<string, string> = {
         authorization: `Bearer ${this.config.secretKey}`,
         "content-type": "application/json",
@@ -116,6 +117,11 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       return { ok: false, reason: `gateway_http_${response.status}` };
     }
     if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
+      // Our own relay said no (wrong secret, a path its image does not allow yet): the call never
+      // reached Flutterwave, so it is our setup and not the gateway's answer.
+      if (relayed && typeof envelope.message === "string" && /^relay_[a-z_]+$/.test(envelope.message)) {
+        return { ok: false, reason: `gateway_${envelope.message}` };
+      }
       const reason = failureReason(response.status, envelope.message);
       return {
         ok: false,

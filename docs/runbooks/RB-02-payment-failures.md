@@ -290,3 +290,19 @@ What the run found:
 cancellation (even one whose refund failed): posting it would release held funds twice. The webhook then
 fails and the gateway retries until someone settles it by hand, as for float jobs and already-refunded
 payments. A chargeback on a **tip** is now posted (posting 2 reversed from the ledger).
+
+## A refund our relay refused (2026-12-17)
+
+Found in the staging end-to-end run: the relay image still running predated the refund path
+(ADR-0039 note, 2026-12-17), so `POST /v3/transactions/:id/refund` got the relay's own
+`404 relay_path_not_allowed`. The worker read that as Flutterwave refusing and recorded the refund
+**failed**, and nothing retries a failed refund, so the customer's ₦400 of unspent goods money
+stopped there.
+
+Now a `relay_*` answer becomes `gateway_relay_*` and the worker **retries** it instead: Flutterwave
+never saw the call, so nothing was refunded and nothing was refused. The refund stays `pending`
+and goes through once the relay image is redeployed (`services-flw-relay`, then `FLW_RELAY_IMAGE`
+through `infra-deploy`). Look for `payments.worker.refund_relay_refused` in the worker logs.
+
+A refund already recorded `failed` this way is not retried by this change: re-issue it by hand
+after the redeploy, against the same charge.
