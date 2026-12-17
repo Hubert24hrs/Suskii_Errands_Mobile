@@ -6,6 +6,49 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MAJOR**: direct (cash) payment is removed (owner, 2026-12-15; `20261215130000_remove_direct_payment`,
+retiring ADR-0025). Every errand is paid in the app through the Flutterwave checkout, the money is
+held until the errand is done, and the provider is paid out after it. Breaking because two
+client-callable functions are gone; migration note in `HANDOFF.md` ("2026-12-15 — direct payment
+removed"). The migration refuses to run while any direct job is still open.
+
+### Removed (breaking)
+- **`confirm_hire`** and **`record_goods_receipt`**. Every hire is `start_payment` (transitions 7, 8
+  and 11); goods money is the item float (`submit_float_receipt`, `request_float_top_up`,
+  `approve_float_receipt`, `respond_float_top_up`).
+- **`countries.config.client.payment_mode = 'direct'`.** The key is stripped from every pack that
+  carried it and the CHECK allows only `in_app` or nothing; absent means in the app to every build
+  ever shipped. A country that was direct gains `server.payment_providers` and
+  `server.payout_providers` `["flutterwave"]` where it named none.
+- **`concierge_begin_turn`** no longer returns `payment_mode` (the `concierge` Edge Function is its
+  only caller; no app reads it).
+- `private.close_direct_jobs` and its cron job, `private.country_payment_mode`, and the triggers
+  that refused a payment, a dispute or completion on a direct job.
+
+### Retired, not deleted
+- Job transitions **32** (`confirm_hire`) and **33** (a direct job closing after its chat window)
+  carry a `retired` field in `state-machines/job.json`: older migrations still contain their
+  literal pairs. The server no longer performs them.
+- **`ERR_DIRECT_PAYMENT_ONLY`**, **`ERR_PAYMENT_REQUIRED`** and **`ERR_GOODS_OVER_CAP`** have the
+  new status `retired` with `retired_in`; `check_preview.py` fails if anything newer than that
+  migration raises one again.
+
+### Changed
+- **The goods money works end to end in the app.** A provider may upload the receipt photo (the
+  `receipts` insert policy now asks `private.may_upload_float_receipt`, since a provider cannot
+  read `payments` after `20261208120100`); a job with an item float cannot be marked complete
+  before its receipt is filed (`ERR_PROOF_REQUIRED`, detail `float_receipt`); a job confirmed
+  without one may file a first receipt or ask a first top-up; a receipt of nothing needs no photo
+  (`p_storage_path` NULL when `p_spent_minor` is 0). Once goods are receipted `cancel_job` refuses,
+  as it already did after the float was released, and `resolve_dispute` settles the goods money on
+  the receipt before deciding the price.
+- **Kept for now** (expand then contract, ADR-0040 §4): `jobs.direct_payment`,
+  `goods_spent_minor`, `goods_receipt_path`, `goods_recorded_at`. Nothing writes them and no client
+  in this release selects them; a later migration drops them once `min_supported_app_version` has
+  passed the builds that still do.
+- **Release order**: apply `20261215130000` before shipping the app and website builds that file
+  receipts, since without `may_upload_float_receipt` every receipt upload is refused.
+
 **MINOR**: pick, then negotiate (`20261210190000_pick_and_negotiate`). New RPCs `release_pick`
 (customer) and `set_related_categories` (super admin); new table `service_category_related`
 (read by any signed-in user); new column `requests.picked_thread_id` (and `picked_at`); new codes

@@ -4,6 +4,8 @@
 Errors (exit 1):
   * an ERR_ code raised by backend code is missing from error-codes.json, or not marked implemented
   * a code marked implemented is no longer raised anywhere
+  * a code marked retired has no `retired_in` migration, or is raised by that migration, a later
+    one, an Edge Function or a service: retired means only historical migrations still contain it
   * error-codes.json is malformed (duplicate codes, bad names, unknown status)
   * Meet copy uses a term docs/store/meet-copy-rules.md forbids: the Meet keys of every app_*.arb,
     the website's lib/i18n/meet.*.ts, and web-marketing files whose path names Meet (legal pages
@@ -31,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CODE = re.compile(r"\bERR_[A-Z0-9_]*[A-Z0-9]\b")
-STATUSES = {"implemented", "planned", "client"}
+STATUSES = {"implemented", "planned", "client", "retired"}
 HERE = "contracts/tools/check_preview.py"
 
 # docs/store/meet-copy-rules.md, whose "Forbidden terms" table must name exactly these (a unit test
@@ -105,6 +107,32 @@ def raised_codes(root: Path) -> dict[str, str]:
         for code in CODE.findall(path.read_text(encoding="utf-8", errors="replace")):
             found.setdefault(code, path.relative_to(root).as_posix())
     return found
+
+
+def retired_findings(root: Path, retired_in: dict[str, str | None]) -> list[Finding]:
+    """A retired code may survive only in migrations older than the one that retired it.
+
+    Migrations are never edited, so a code a later migration stopped raising stays in the old
+    files' text for ever; `implemented` would then be a lie and `planned` would fail the raised
+    check. Anything newer than `retired_in`, or any Edge Function or service, raising it again
+    means it is not retired.
+    """
+    findings: list[Finding] = []
+    migrations = root / "supabase" / "migrations"
+    for code, cutoff in sorted(retired_in.items()):
+        if not cutoff or not (migrations / cutoff).is_file():
+            findings.append(Finding("error", f"{code} is marked retired but retired_in does not name "
+                                             "a migration in supabase/migrations",
+                                    "contracts/v1/error-codes/codes.json"))
+            continue
+        for path in backend_sources(root):
+            historical = path.parent == migrations and path.name < cutoff
+            if historical or code not in CODE.findall(path.read_text(encoding="utf-8", errors="replace")):
+                continue
+            findings.append(Finding("error", f"{code} is marked retired in {cutoff} but "
+                                             f"{path.relative_to(root).as_posix()} still raises it",
+                                    path.relative_to(root).as_posix()))
+    return findings
 
 
 def client_codes(root: Path) -> set[str]:
@@ -200,10 +228,14 @@ def check(root: Path) -> list[Finding]:
             findings.append(Finding("error", f"{code}: unknown status {entry.get('status')!r}", "contracts/v1/error-codes/codes.json"))
 
     status = {e["code"]: e.get("status") for e in entries}
+    retired_in = {e["code"]: e.get("retired_in") for e in entries if e.get("status") == "retired"}
+    findings += retired_findings(root, retired_in)
     raised = raised_codes(root)
     for code, where in sorted(raised.items()):
         if code not in status:
             findings.append(Finding("error", f"{code} is raised but missing from error-codes.json", where))
+        elif status[code] == "retired":
+            continue
         elif status[code] != "implemented":
             findings.append(Finding("error", f"{code} is raised but marked {status[code]}; mark it implemented", where))
     for code, st in sorted(status.items()):
