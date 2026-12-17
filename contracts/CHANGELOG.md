@@ -6,6 +6,18 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: audit 2026-12-17 (`20261217150000`). Scoped staff are now refused outside their
+countries by `admin_revoke_user_sessions`, `dispute_queue`, `assign_dispute`, `resolve_dispute`,
+`admin_user_summary`, `admin_organization_summary` and `verification_summary` (`ERR_PERMISSION_DENIED`),
+and `admin_user_search` only finds people in them. `decide_kyc_step` refuses the admin who onboarded
+the account. `create_meetup` and `join_meetup` can raise `ERR_MEET_UNAVAILABLE` and `ERR_MEET_SUSPENDED`.
+`meet_swipe` refuses a like from a member on a hold with `ERR_MEET_PROFILE_NOT_FOUND`. Signatures unchanged.
+
+**MINOR**: `gateway_refund_begin`, `gateway_refund_unsent` and `gateway_refund_outcome_unknown`
+(service_role only): a refund is written down before it is sent and held for a person, as the
+payment exception `refund_outcome_unknown`, when its outcome is unknown. `get_health` gains a
+`payment_exceptions` check. No client-facing change.
+
 **PATCH**: `meet_rewind` (`20261217130000`) now puts a person passed on an earlier day back into
 today's set, so the card it returns can be liked or passed. Before, a pass from yesterday came back
 and every `meet_swipe` on it answered `ERR_MEET_PROFILE_NOT_FOUND`. Same signature, same errors.

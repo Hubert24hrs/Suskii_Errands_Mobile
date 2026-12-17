@@ -551,3 +551,29 @@ Deno.test("relay: its own refusal is our setup, not Flutterwave's answer", async
   }, signal());
   assertEquals(r, { ok: false, reason: "gateway_relay_path_not_allowed" });
 });
+
+Deno.test("relay: an upstream timeout was forwarded, so it is ambiguous, not a refusal", async () => {
+  for (
+    const [message, reason] of [["relay_upstream_timeout", "gateway_timeout"], [
+      "relay_upstream_unreachable",
+      "gateway_unreachable",
+    ]]
+  ) {
+    const p = new FlutterwavePaymentProvider({
+      secretKey: "FLWSECK_TEST-abc-X",
+      secretHash: "hash",
+      defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+      relay: { url: "https://relay.example/", secret: "relay-secret" },
+      fetch: () => Promise.resolve(new Response(JSON.stringify({ status: "error", message }), { status: 502 })),
+    });
+    const r = await p.createRefund({
+      refundId: "rf1",
+      gatewayReference: "suskii-p1",
+      gatewayChargeId: "10678343",
+      amountMinor: 40000,
+      currency: "NGN",
+      reasonCode: "item_float_unused",
+    }, signal());
+    assertEquals(r, { ok: false, reason });
+  }
+});

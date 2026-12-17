@@ -156,6 +156,22 @@ const run = createPaymentsWorker({
       : await admin.rpc("gateway_fail_refund", { p_refund_id: refundId, p_reason_key: reasonKey ?? "gateway_refused" });
     rpcOrThrow(error);
   },
+  async holdRefund(refundId, reasonKey) {
+    rpcOrThrow(
+      (await admin.rpc("gateway_refund_outcome_unknown", {
+        p_refund_id: refundId,
+        p_reason_key: reasonKey,
+      })).error,
+    );
+  },
+  async beginRefund(refundId) {
+    const { data, error } = await admin.rpc("gateway_refund_begin", { p_refund_id: refundId });
+    rpcOrThrow(error);
+    return data === "send" || data === "hold" ? data : "done";
+  },
+  async refundUnsent(refundId) {
+    rpcOrThrow((await admin.rpc("gateway_refund_unsent", { p_refund_id: refundId })).error);
+  },
   async reconcileCandidates(limit) {
     const { data, error } = await admin.rpc("gateway_reconcile_candidates", { p_limit: limit });
     rpcOrThrow(error);

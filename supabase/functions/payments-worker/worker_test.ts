@@ -578,6 +578,70 @@ Deno.test("audit A.3: a refund with no answer is retried, never recorded as fail
   assertEquals(calls, ["fail:20:gateway_timeout:true"]);
 });
 
+Deno.test("audit P.1: a refund with no answer is held for a person, never sent twice", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  let sent = 0;
+  provider.createRefund = () => {
+    sent++;
+    return Promise.resolve({ ok: false, reason: "gateway_timeout" });
+  };
+  const held: string[] = [];
+  const { deps: d, calls } = deps([refundEvent], {
+    providers: new Map([["console", provider]]),
+    holdRefund: (id, reason) => {
+      held.push(`${id}:${reason}`);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(sent, 1);
+  assertEquals(held.length, 1);
+  assertEquals(held[0].endsWith(":gateway_timeout"), true);
+  // Not retried, and not recorded as refunded or failed: the refund stays pending.
+  assertEquals(calls.filter((c) => c.startsWith("refund:")), []);
+  assertEquals(calls.at(-1), "fail:20:refund_outcome_unknown:false");
+});
+
+Deno.test("audit P.1: a refund sent before whose answer was lost is held, not sent again", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  let sent = 0;
+  provider.createRefund = () => {
+    sent++;
+    return Promise.resolve({ ok: true, gatewayReference: "rf-x" });
+  };
+  const held: string[] = [];
+  const { deps: d, calls } = deps([refundEvent], {
+    providers: new Map([["console", provider]]),
+    beginRefund: () => Promise.resolve("hold"),
+    holdRefund: (id, reason) => {
+      held.push(`${id}:${reason}`);
+      return Promise.reject(new Error("db down"));
+    },
+  });
+  await createPaymentsWorker(d)();
+  // Not sent, and even a failure to record the hold does not hand the event back for a retry.
+  assertEquals(sent, 0);
+  assertEquals(held.length, 1);
+  assertEquals(calls.at(-1), "fail:20:refund_outcome_unknown:false");
+});
+
+Deno.test("audit P.1: a refund our relay refused forgets its attempt so the retry may send", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createRefund = () => Promise.resolve({ ok: false, reason: "gateway_relay_path_not_allowed" });
+  const unsent: string[] = [];
+  const { deps: d, calls } = deps([refundEvent], {
+    providers: new Map([["console", provider]]),
+    beginRefund: () => Promise.resolve("send"),
+    refundUnsent: (id) => {
+      unsent.push(id);
+      return Promise.resolve();
+    },
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(unsent.length, 1);
+  assertEquals(calls.at(-1), "fail:20:gateway_relay_path_not_allowed:true");
+});
+
 Deno.test("audit A.1: a duplicate reference waits for the existing transfer instead of retrying", async () => {
   const provider = new ConsolePaymentProvider("development");
   provider.createTransfer = () =>

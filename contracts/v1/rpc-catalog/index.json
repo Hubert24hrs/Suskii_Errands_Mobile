@@ -2333,7 +2333,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260922120600_admin_people.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "admin_overview",
@@ -2625,7 +2625,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260922120600_admin_people.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "admin_save_service",
@@ -3443,7 +3443,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260922120600_admin_people.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "admin_user_summary",
@@ -3602,7 +3602,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260922120600_admin_people.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "analytics_report",
@@ -3938,7 +3938,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921121400_disputes.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "assign_vehicle",
@@ -5596,7 +5596,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261024120100_suskii_meet.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "create_offer",
@@ -6102,7 +6102,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261214120000_admin_writes_country_scope.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "decide_moderation_case",
@@ -6487,7 +6487,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921121400_disputes.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "dispute_resolution_quote",
@@ -8436,7 +8436,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261024120100_suskii_meet.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "kpi_disputes",
@@ -12253,7 +12253,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "meet_unblock",
@@ -15971,7 +15971,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261215130000_remove_direct_payment.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "resolve_payment_exception",
@@ -18688,7 +18688,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120100_kyc.sql"
+      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
     },
     {
       "name": "verify_pin",
