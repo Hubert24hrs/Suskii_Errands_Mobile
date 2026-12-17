@@ -495,7 +495,8 @@ abstract interface class PaymentRepository {
 /// files what the goods cost with a photo of the receipt; the customer
 /// approves it, or the server does once
 /// `AppBootstrap.floatAutoApproveHours` have passed since the provider marked
-/// the job complete. Approval releases the float: the provider is reimbursed
+/// the job complete, or since the receipt was filed when that was later.
+/// Approval releases the float: the provider is reimbursed
 /// what they spent and the rest is refunded to the customer. When the goods
 /// cost more than the float, the provider asks for a top-up, which is never
 /// charged until the customer approves it and pays it on the payment page.

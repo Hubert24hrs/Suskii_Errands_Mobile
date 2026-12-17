@@ -43,7 +43,8 @@ class SupabaseItemFloatRepository implements ItemFloatRepository {
     final job = await _gateway.selectSingle(
       'jobs',
       'request_id, currency, item_float_spent_minor, item_float_receipt_path, '
-          'item_float_approved_at, item_float_released_minor, completed_at',
+          'item_float_approved_at, item_float_released_minor, completed_at, '
+          'item_float_submitted_at',
       column: 'request_id',
       value: jobId,
     );

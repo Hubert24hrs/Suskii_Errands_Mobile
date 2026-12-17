@@ -29,8 +29,9 @@ String goodsDateTime(BuildContext context, DateTime at) {
 }
 
 /// When the server approves a receipt nobody has: a rule until the job is
-/// marked complete, then a date, then "within the hour" once that date has
-/// passed and the hourly sweep is due.
+/// marked complete, then a date counted from the later of completion and
+/// filing, then "within the hour" once that date has passed and the hourly
+/// sweep is due.
 String goodsAutoApproveNote(
   BuildContext context,
   WidgetRef ref,
@@ -38,9 +39,9 @@ String goodsAutoApproveNote(
 ) {
   final l10n = AppLocalizations.of(context);
   final hours = ref.watch(bootstrapProvider).value?.floatAutoApproveHours ?? 24;
-  final completedAt = goods.completedAt;
-  if (completedAt == null) return l10n.goodsAutoApproveAfterCompletion(hours);
-  final due = completedAt.add(Duration(hours: hours));
+  final from = goods.autoApproveFrom;
+  if (from == null) return l10n.goodsAutoApproveAfterCompletion(hours);
+  final due = from.add(Duration(hours: hours));
   if (!due.isAfter(ref.watch(serverClockProvider).now())) {
     return l10n.goodsAutoApproveSoon;
   }

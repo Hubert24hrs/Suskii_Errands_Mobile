@@ -167,7 +167,7 @@ const providerEn = {
       topUpSent: 'Request sent. The customer is asked to approve the extra.',
       pending: 'Receipt sent: {spent}. Waiting for the customer to approve it.',
       autoApprove:
-        'If they do not answer, it is approved once {hours} hours have passed since you marked the job done, or soon after you send it if that time has already passed.',
+        'If they do not answer, it is approved once {hours} hours have passed since you marked the job done, or since you sent it if that was later.',
       approved: 'Receipt approved: {spent} is added to your earnings.',
       topUpRequested: 'You asked the customer for {amount} more. They have until {time} to answer.',
       topUpApproved: 'The customer approved the extra {amount} and is paying it.',

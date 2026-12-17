@@ -1927,8 +1927,8 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
 
   /// The provider's own job, in a status that takes a receipt: in progress
   /// or completed by the provider, or confirmed with no receipt yet (a first
-  /// one, never a second).
-  (JobRequest, ItemFloat) _providerJob(String jobId) {
+  /// one, never a second), and for a [receipt] also disputed with none.
+  (JobRequest, ItemFloat) _providerJob(String jobId, {bool receipt = false}) {
     final job = db.requests[jobId];
     if (job == null || job.providerId != currentUser.id) {
       throw const AppError(_jobNotFound);
@@ -1937,7 +1937,9 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
     final open =
         job.status == JobStatus.inProgress ||
         job.status == JobStatus.completedByProvider ||
-        (job.status == JobStatus.confirmed && state?.spent == null);
+        ((job.status == JobStatus.confirmed ||
+                (receipt && job.status == JobStatus.disputed)) &&
+            state?.spent == null);
     if (!open || (state?.isReleased ?? false)) {
       throw const AppError(ErrorCodes.invalidState);
     }
@@ -1956,7 +1958,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   }) async {
     await gate();
     await idempotent('submitFloatReceipt:$jobId', idempotencyKey, () async {
-      final (_, state) = _providerJob(jobId);
+      final (_, state) = _providerJob(jobId, receipt: true);
       final topUp = state.topUp;
       if (topUp != null &&
           (topUp.isOpen || topUp.status == FloatTopUpStatus.paid)) {
@@ -1974,7 +1976,13 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
           : !receiptPath.startsWith('$jobId/')) {
         throw const AppError(ErrorCodes.invalidArgument);
       }
-      _save(state.copyWith(spent: spent, receiptPath: receiptPath));
+      _save(
+        state.copyWith(
+          spent: spent,
+          receiptPath: receiptPath,
+          submittedAt: serverNow(),
+        ),
+      );
       return true;
     }, argsHash: '${spent.minorUnits}');
   }
@@ -2103,6 +2111,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
       state.copyWith(
         spent: state.isReleased ? state.spent : state.float,
         receiptPath: state.isReleased ? state.receiptPath : topUp.receiptPath,
+        submittedAt: state.isReleased ? state.submittedAt : serverNow(),
         topUp: topUp.copyWith(
           status: status,
           respondedAt: topUp.respondedAt ?? serverNow(),
@@ -2175,6 +2184,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
           current.copyWith(
             spent: paid.spent,
             receiptPath: paid.receiptPath,
+            submittedAt: serverNow(),
             topUp: paid.copyWith(
               status: FloatTopUpStatus.paid,
               paidAt: serverNow(),

@@ -613,6 +613,7 @@ ItemFloat? itemFloatFromRows({
     approvedAt: _timestampOrNull(job?['item_float_approved_at']),
     reimbursed: moneyOrNull(job?['item_float_released_minor'], currency),
     completedAt: _timestampOrNull(job?['completed_at']),
+    submittedAt: _timestampOrNull(job?['item_float_submitted_at']),
     topUp: topUp == null ? null : floatTopUpFromRow(topUp),
   );
 }

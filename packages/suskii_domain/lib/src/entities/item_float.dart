@@ -58,7 +58,7 @@ abstract class FloatTopUp with _$FloatTopUp {
 /// float) or comes with a top-up (`request_float_top_up`). The customer
 /// approves it (`approve_float_receipt`); left alone, the server approves it
 /// `AppBootstrap.floatAutoApproveHours` after the provider marked the job
-/// complete. Release reimburses the provider and refunds what was not spent.
+/// complete, or after the receipt was filed when that was later. Release reimburses the provider and refunds what was not spent.
 @freezed
 abstract class ItemFloat with _$ItemFloat {
   const factory ItemFloat({
@@ -79,15 +79,31 @@ abstract class ItemFloat with _$ItemFloat {
     /// What the provider was reimbursed at release.
     Money? reimbursed,
 
-    /// When the provider marked the job complete: the auto-approval clock
-    /// starts here.
+    /// When the provider marked the job complete.
     DateTime? completedAt,
+
+    /// When the receipt was last filed or changed
+    /// (`jobs.item_float_submitted_at`).
+    DateTime? submittedAt,
     FloatTopUp? topUp,
   }) = _ItemFloat;
 
   const ItemFloat._();
 
   bool get receiptFiled => spent != null;
+
+  /// Where the auto-approval clock starts: the later of completion and
+  /// filing, as the server's sweep counts it. Null until the job is marked
+  /// complete.
+  DateTime? get autoApproveFrom {
+    final completed = completedAt;
+    final submitted = submittedAt;
+    if (completed == null) return null;
+    return submitted != null && submitted.isAfter(completed)
+        ? submitted
+        : completed;
+  }
+
   bool get isReleased => approvedAt != null;
 
   /// A receipt the customer can approve now: filed, not yet released, and
