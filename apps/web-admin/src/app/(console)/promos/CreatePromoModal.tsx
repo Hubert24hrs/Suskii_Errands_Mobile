@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { parseMajorUnits } from '@/lib/money';
 import { promoRepository } from '@/lib/repositories';
 import { Modal } from '@/components/Modal';
 import { errorText, isSessionError } from '../_shared';
@@ -35,8 +36,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** Money is entered as integer minor units; the currency is display-only. */
-function MinorUnitsInput({
+/**
+ * Money is typed in the currency's ordinary units (naira, francs), as an admin reads it, and
+ * converted with the currency's exponent before it is sent. Typing minor units made "50000"
+ * next to NGN mean ₦500 (audit 2026-12-17, W.1).
+ */
+function MajorUnitsInput({
   value,
   onChange,
   currency,
@@ -50,10 +55,8 @@ function MinorUnitsInput({
   return (
     <div className="flex items-center gap-sm">
       <input
-        type="number"
-        min={0}
-        step={1}
-        inputMode="numeric"
+        type="text"
+        inputMode="decimal"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}
@@ -112,8 +115,15 @@ export function CreatePromoModal({
 
   const currency = COUNTRY_CURRENCY[country];
   const percent = Number.parseInt(percentOff, 10);
-  const maxDiscountMinor = maxDiscount === '' ? undefined : Number.parseInt(maxDiscount, 10);
-  const budgetMinor = Number.parseInt(budget, 10);
+  const toMinor = (text: string): number => {
+    try {
+      return parseMajorUnits(text, currency);
+    } catch {
+      return Number.NaN;
+    }
+  };
+  const maxDiscountMinor = maxDiscount === '' ? undefined : toMinor(maxDiscount);
+  const budgetMinor = toMinor(budget);
   const maxRed = Number.parseInt(maxRedemptions, 10);
   const valid =
     code.trim() !== '' &&
@@ -212,7 +222,7 @@ export function CreatePromoModal({
           />
         </Field>
         <Field label={dict.promos.editor.maxDiscountLabel}>
-          <MinorUnitsInput
+          <MajorUnitsInput
             value={maxDiscount}
             onChange={setMaxDiscount}
             currency={currency}
@@ -220,7 +230,7 @@ export function CreatePromoModal({
           />
         </Field>
         <Field label={dict.promos.editor.budgetLabel}>
-          <MinorUnitsInput
+          <MajorUnitsInput
             value={budget}
             onChange={setBudget}
             currency={currency}

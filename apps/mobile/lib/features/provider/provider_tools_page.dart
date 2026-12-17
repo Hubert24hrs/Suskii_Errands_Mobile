@@ -310,8 +310,11 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
     if (major == null || major <= 0) return;
     setState(() => _busy = true);
     try {
+      // The wallet may not have loaded yet; the country pack always has. Falling straight to NGN
+      // scaled a Rwandan's goal by naira's exponent, 100x too large (audit 2026-12-17, W.2).
       final currency =
           ref.read(walletSummaryProvider).value?.available.currencyCode ??
+          ref.read(bootstrapProvider).value?.countryPack.currencyCode ??
           'NGN';
       _goalKey ??= newIdempotencyKey();
       await ref

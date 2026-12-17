@@ -46,6 +46,12 @@ class MeetMatchPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(meetMatchesProvider),
         data: (list) {
           final match = list.where((m) => m.matchId == matchId).firstOrNull;
+          // A match made a moment ago is not in the list the provider still holds while it
+          // reloads (it was invalidated just before this page was pushed). Wait for the fresh
+          // list before saying the match has ended.
+          if (match == null && matches.isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (match == null) {
             return SEmptyState(
               icon: Icons.hourglass_bottom_rounded,
