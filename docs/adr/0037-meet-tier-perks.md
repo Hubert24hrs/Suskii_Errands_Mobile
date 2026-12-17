@@ -34,3 +34,11 @@ Errors added: `ERR_MEET_PERK_REQUIRED` (DETAIL names the perk), `ERR_MEET_NOTHIN
 
 - Paid one-off boosts (more than the weekly free one) are not built. They would be a store consumable through RevenueCat, which needs Play products first.
 - The visitor list is a new record of who looked at whom. Retention and browse-privately limit it, and the DPIA row for Meet must name it before public launch.
+
+## Notes
+
+- **2026-12-17, audit 2026-12-14 M.3.** The area map's "below 3 suppressed" rule now also governs
+  Explore's area headers (`meet_explore`'s `areas`), through one helper both call,
+  `private.meet_area_counts` (`20261215120300`). Both now count only people the viewer could be
+  shown as a card, so an area above the threshold no longer reveals hidden members as count minus
+  visible cards. The decision above is unchanged. Branch `fix/audit-open-findings`, not yet merged.

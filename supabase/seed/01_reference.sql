@@ -158,6 +158,14 @@ INSERT INTO public.remote_config (key, country_code, value, client_visible) VALU
   ('police_clearance_max_age_months', NULL, '6', false)
 ON CONFLICT DO NOTHING;
 
+-- Meet store purchases. Development and CI buy with store test purchases (RevenueCat's Test Store,
+-- Play license testers, Apple sandbox), so they count here. The migrations ship this off
+-- (20261215120300, audit M.3): a database built from them must not unlock anything for a test
+-- purchase.
+INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
+  ('meet.vip.accept_sandbox', NULL, 'true', false)
+ON CONFLICT (key, country_code) DO UPDATE SET value = EXCLUDED.value;
+
 -- Moderation (Phase 4). The global baseline lives in the migration, because a production
 -- database that moderates nothing is worse than no moderation at all. These three are the
 -- country-specific rules from the packs, which belong with the country rows they depend on.

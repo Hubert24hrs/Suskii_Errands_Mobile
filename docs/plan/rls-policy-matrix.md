@@ -144,6 +144,14 @@ No role has table privileges on `kyc.*`. The matrix is expressed as **functions*
 
 The competitive invariant: **a provider never reads another provider's offer amount.** Enforced at two layers — `offers` RLS limits providers to their own thread, and the realtime channel carrying offers is per-provider private (§9). Neither relies on the client choosing not to render.
 
+**`request_media`, Provider "via feed card" (2026-12-17, audit 2026-12-14 B.6, `20261215120100`).**
+One helper, `private.feed_card_visible`, holds the feed card's rule (everything `provider_feed` asks
+except distance) and decides both halves: a provider fetches the **photos** exactly while the card is
+theirs, and reads the **rows** only while they also have a bid on the request. Both end while the
+customer has picked another provider and once the request closes, and come back after a release.
+Participants, super admin and ticket- or case-scoped staff are unchanged. Branch
+`fix/audit-open-findings`, not yet merged.
+
 ## 6. Money
 
 `ledger.*` has no client or staff table access. `public` money tables are read-only to clients.

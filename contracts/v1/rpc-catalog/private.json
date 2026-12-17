@@ -122,7 +122,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20260922121300_participant_reads.sql"
+      "defined_in": "20261215120100_request_media_rows_pick.sql"
     },
     {
       "name": "is_org_member",
@@ -154,7 +154,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20261214120100_audit_small_fixes.sql"
+      "defined_in": "20261215120100_request_media_rows_pick.sql"
     },
     {
       "name": "may_upload_float_receipt",

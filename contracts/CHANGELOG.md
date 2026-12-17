@@ -58,6 +58,23 @@ removed"). The migration refuses to run while any direct job is still open.
   (`requests_require_float_receipt`) stops every installed build from marking a goods errand
   complete, because none of them can file a receipt. So the migration, a `min_supported_app_version`
   that forces the receipt-filing build, the website and the `concierge` function go out together.
+**PATCH**: audit 2026-12-14 fixes B.5, B.6, M.2, M.3 and A.4 (`20261215120000`, `…120100`,
+`…120300`, `…120350`, `…120400`, `…120410`). No signature changes; regenerated `defined_in` for
+`accept_offer`, `counter_offer`, `admin_finance_summary`, `meet_area_map`, `meet_explore` and the
+private helpers `is_matched_provider` / `may_read_request_media`. `counter_offer` now lists
+`ERR_PICK_ACTIVE`: countering a bid frozen by a pick answers that instead of `ERR_OFFER_EXPIRED`,
+and accepting a frozen bid is no longer refused on its original clock. Behaviour: request-media rows
+and photos follow one feed-card rule and end when the request closes; `meet_explore`'s `areas`, like
+`meet_area_map`, omit areas below `meet.map.min_count` and count only people the viewer can be
+shown; `meet.vip.accept_sandbox` ships `false` (only a JSON `true` opts in); a stored
+`not_credited` boost is credited by the `meet-owed-boosts` sweep and a replay answers truthfully;
+a card success after a decline on the same `tx_ref` is funded or refunded in full (new refund
+reason `paid_after_close`), and `admin_finance_summary` counts those collections with their fee.
+Also: a picked provider's `decline_offer` now releases the pick whatever reason it names; the
+customer is notified of a `paid_after_close` refund with `reason_key` `paid_after_close`; the
+service-role `gateway_capture_payment` can answer `refunded` and `already_refunded`; and the
+`paid_after_close` refund includes the 5% service charge, a carve-out awaiting the owner under
+OD-67. `paid_after_close` is a text reason code, not an enum value, so `enums.json` is unchanged.
 
 **MINOR**: pick, then negotiate (`20261210190000_pick_and_negotiate`). New RPCs `release_pick`
 (customer) and `set_related_categories` (super admin); new table `service_category_related`

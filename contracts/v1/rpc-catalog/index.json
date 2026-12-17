@@ -74,7 +74,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260918120200_providers_and_matching.sql"
+      "defined_in": "20261215120000_frozen_bids_keep_their_clock.sql"
     },
     {
       "name": "accept_organization_invite",
@@ -792,7 +792,7 @@
       "requires": {
         "authenticated": false
       },
-      "defined_in": "20261208120100_customer_service_charge.sql"
+      "defined_in": "20261215120410_reconcile_failed_payments.sql"
     },
     {
       "name": "admin_grant_ai_credits",
@@ -5348,7 +5348,8 @@
         "ERR_OFFER_NOT_ACTIVE",
         "ERR_OFFER_NOT_FOUND",
         "ERR_OFFER_NOT_YOUR_TURN",
-        "ERR_OFFER_ROUNDS_EXHAUSTED"
+        "ERR_OFFER_ROUNDS_EXHAUSTED",
+        "ERR_PICK_ACTIVE"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -5358,7 +5359,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260918120100_marketplace_offers.sql"
+      "defined_in": "20261215120000_frozen_bids_keep_their_clock.sql"
     },
     {
       "name": "country_at_point",
@@ -9730,7 +9731,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261215120300_meet_area_counts_and_sandbox_off.sql"
     },
     {
       "name": "meet_billing_customer_ref",
@@ -10238,7 +10239,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206170000_meet_explore.sql"
+      "defined_in": "20261215120300_meet_area_counts_and_sandbox_off.sql"
     },
     {
       "name": "meet_featured",

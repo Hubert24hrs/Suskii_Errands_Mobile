@@ -172,6 +172,21 @@ OD-61 … OD-65 are Meet's, above.
 | OD-66 | Bank transfer and USSD for Rwandan customers | The owner asked for bank transfer in every country and USSD in Rwanda. Flutterwave's Pay With Bank Transfer covers Nigeria, Ghana, Egypt and Kenya only [V, 2026-12-08], and its USSD is for naira [S], so Rwanda offers **mobile money (MTN MoMo, Airtel Money) and card** until a gateway that collects Rwandan bank transfers is chosen. A mobile money payment is approved on the customer's own phone. Which gateway, if any: VERIFY-IN-RESEARCH | Proposed | Owner | Before Rwanda takes payments in the app | ADR-0041; `20261208120200_payment_methods_by_country` |
 | OD-67 | The 5% service charge when money goes back | Claude Code's defaults `[A]`: the charge is on the agreed price **before** a promo; a partial refund returns the same share of the charge; a cancellation that is nobody's fault returns all of it; a late cancellation keeps only the charge on the cancellation fee; a chargeback returns everything; goods money and tips carry no charge. Please confirm, or say which differ | Proposed, **in force as the default** | Owner | Before the first refund in production | ADR-0040 Decision 5; `100_service_charge_test` |
 
+**Note to OD-67, 2026-12-17: a carve-out for the owner to confirm.** The owner's launch answers of
+2026-12-15 changed OD-67 to "never refund the 5% service charge" (chargebacks are forced by the bank
+and go to the lawyer). That answer is not yet written into the row above or built. Audit fix A.4
+(`20261215120400_card_retry_after_decline`, branch `fix/audit-open-findings`, not yet merged) adds a
+case the rule did not consider: a customer whose card is charged **after** the payment attempt had
+already failed or expired, when the job can no longer take the money (a newer attempt is open, the
+request was cancelled, the terms changed, or a promo was on the attempt). No service can be given
+for that charge, so the server refunds the **whole** amount with refund reason `paid_after_close`.
+Because the whole payment is held (ADR-0040 decision 3), that amount includes the service charge,
+and the platform also absorbs the gateway's fee (`gateway_fees` leg, money-flows 5d). Claude Code's
+reading `[A]`: the "never refund" rule is about a service that was ordered, and keeping a charge
+for a payment that funded nothing would be keeping money for nothing. **Owner: please confirm that
+`paid_after_close` refunds stay a full refund, carved out of the never-refund rule**, or say the
+charge should be kept. Nothing else about OD-67 is decided here.
+
 ## Raised by the wave-1 countries (OD-68 … OD-71, 2026-12-09)
 
 | ID | Topic | Answer or default | Status | Owner | Needed by | Evidence |

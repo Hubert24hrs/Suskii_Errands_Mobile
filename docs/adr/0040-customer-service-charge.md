@@ -75,3 +75,13 @@ could subtract their way to the charge.
 - Rwanda's charge rounds to whole francs (RWF has no minor unit).
 - The admin console's commission tab edits `countries.commission_rate_bps`, which charging does
   not read, and has no control for `service_charge_bps`. Filed for the console.
+
+## Notes
+
+- **2026-12-17, audit fix A.4.** A card success that arrives after its payment attempt had failed
+  or expired, when the job can no longer take it, is refunded in full with reason
+  `paid_after_close`, the service charge included (no service could be given). The owner's
+  2026-12-15 answer to OD-67 is "never refund the service charge"; this case is recorded as a
+  carve-out for the owner to confirm in `docs/OPEN-DECISIONS.md` (note under OD-67). The decision
+  above is unchanged; if the owner's answer is built, it needs a superseding ADR that names this
+  carve-out.
