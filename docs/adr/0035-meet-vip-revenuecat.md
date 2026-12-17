@@ -66,3 +66,14 @@ so the app cannot simply tell us it is VIP.
   key. Secrets: `REVENUECAT_WEBHOOK_AUTH`, `REVENUECAT_V2_SECRET_KEY`, `REVENUECAT_PROJECT_ID`
   (Edge Functions); `REVENUECAT_ANDROID_KEY`, `REVENUECAT_IOS_KEY` (public SDK keys, app
   dart-defines).
+
+## Notes
+
+- **2026-12-17, audit 2026-12-14 M.3.** Decision 6's default is reversed in code:
+  `20261215120300_meet_area_counts_and_sandbox_off` ships `meet.vip.accept_sandbox` as `false`,
+  and `private.meet_accepts_sandbox()` treats only a JSON `true` as on, so a missing or malformed
+  value no longer accepts store test purchases (a malformed one used to make every entitlement
+  check raise `22P02`). The dev seed turns it on; staging opts in by hand through the audited config
+  path; a production-shaped backend turns it on only for a license-test window and off again before
+  real sales (RB-20). The decision text above is left as accepted; **a superseding ADR is needed**
+  to record the new default. Branch `fix/audit-open-findings`, not yet merged.

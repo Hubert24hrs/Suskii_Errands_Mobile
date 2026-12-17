@@ -45,6 +45,9 @@ refunds through its own flows.
   `transferred_to` and aliases).
 - Current stored state: `SELECT * FROM public.meet_subscriptions WHERE user_id = '<uuid>';`
   `environment = 'sandbox'` counts only while `meet.vip.accept_sandbox` is true.
+  Since 2026-12-17 (`20261215120300`, audit M.3) the switch **ships `false`** and only a JSON
+  `true` turns it on; a missing or malformed value means off. Staging must opt in after every fresh
+  deploy of that migration (see *Sandbox purchases* below).
 - `error = 'unknown_customer'` on a processed event: the app user id was not one we minted.
 
 ## Fix
@@ -156,12 +159,38 @@ Check the product in the RevenueCat dashboard.
    - `not_credited` / `no_profile`: they bought before having a Meet profile. `not_credited` /
      `sandbox`: `meet.vip.accept_sandbox` was false. Refund through the store; there is no operator
      grant.
+   - **Since 2026-12-17** (`20261215120350`, audit M.2) an owed purchase is credited
+     automatically by the `meet-owed-boosts` sweep (every minute) once the buyer's profile is
+     active, discoverable, not paused, not held and allowed into Meet, or, for `sandbox`, once the
+     environment accepts test purchases. Fix the profile (or the switch) and wait a minute; the
+     audit row `meet_boost_purchase.credited` with `source` `sweep` or `replay` records it. Refund
+     through the store only when the person will not have a visible profile again. A replay of an
+     owed purchase now answers `not_credited` truthfully instead of `already_applied`.
    - No row: RevenueCat did not find the purchase. Check unprocessed `revenuecat` events
      (Immediate actions, step 3) and the webhook log line `revenuecat.webhook.purchase_not_found`.
      If every purchase hits it, the store transaction id the webhook sends is not what the
      purchases search matches (ADR-0047, VERIFY-IN-RESEARCH): stop selling (set
      `meet.boost.paid.enabled` to false) and raise it.
 2. Resending the event from RevenueCat's dashboard re-reads the purchase; it can never credit twice.
+
+Checks after the deploy that ships `20261215120350`:
+`SELECT jobname, schedule FROM cron.job WHERE jobname = 'meet-owed-boosts';` returns one row, and
+`SELECT status, not_credited_reason, count(*) FROM public.meet_boost_purchases GROUP BY 1, 2;`
+shows owed rows of visible profiles turning `credited` within a minute or two. A purchase stored as
+`refunded` still answers `already_applied` on a replay (known, not fixed).
+
+**Sandbox purchases (2026-12-17, audit M.3).** `meet.vip.accept_sandbox` ships `false`; the dev seed
+turns it on.
+- **Staging** tests with RevenueCat Test Store purchases, which arrive as environment `sandbox`.
+  Right after a deploy that applies `20261215120300`, turn the switch on through the audited config
+  path (`propose_config_change` / `review_config_change`), or, if that is not possible,
+  `UPDATE public.remote_config SET value = 'true'::jsonb WHERE key = 'meet.vip.accept_sandbox' AND country_code IS NULL;`.
+  Until then Test Store subscriptions give no perks and Test Store boosts are stored `not_credited`
+  (the sweep credits them once the switch is on).
+- **Production** leaves it off; check it reads `false`. The `license_tests_passed` readiness item
+  needs a license-test window: turn the switch on through an audited change, run the tests, and
+  turn it off again **before real sales begin**.
+- Whether App Store review purchases arrive as `sandbox` is VERIFY-IN-RESEARCH.
 
 **Refunds.** A store refund arrives as `CANCELLATION`. The server re-reads the purchase and takes
 back what is left of the boost; the row's `refund_outcome` says what happened.

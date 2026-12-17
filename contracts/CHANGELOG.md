@@ -18,6 +18,11 @@ shown; `meet.vip.accept_sandbox` ships `false` (only a JSON `true` opts in); a s
 `not_credited` boost is credited by the `meet-owed-boosts` sweep and a replay answers truthfully;
 a card success after a decline on the same `tx_ref` is funded or refunded in full (new refund
 reason `paid_after_close`), and `admin_finance_summary` counts those collections with their fee.
+Also: a picked provider's `decline_offer` now releases the pick whatever reason it names; the
+customer is notified of a `paid_after_close` refund with `reason_key` `paid_after_close`; the
+service-role `gateway_capture_payment` can answer `refunded` and `already_refunded`; and the
+`paid_after_close` refund includes the 5% service charge, a carve-out awaiting the owner under
+OD-67. `paid_after_close` is a text reason code, not an enum value, so `enums.json` is unchanged.
 
 **MINOR**: pick, then negotiate (`20261210190000_pick_and_negotiate`). New RPCs `release_pick`
 (customer) and `set_related_categories` (super admin); new table `service_category_related`

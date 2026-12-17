@@ -278,6 +278,24 @@ Same shape for any refund; amount shown is 5a's.
 | `gateway_available` | −87.10 |  |
 | **Sum** | **0.00** | zero-sum ✓ |
 
+#### 5d. Card success after the attempt had closed (2026-12-17, audit A.4)
+
+A verified success on a `failed` or `expired` payment. If the request is still waiting for exactly
+this payment, the attempt goes back to `pending` and the ordinary capture runs: posting 1a, no new
+posting. Otherwise (`20261215120400`, idempotency key `paid_after_close:<payment id>`) the whole
+amount, service charge included, is owed back to the customer and the platform absorbs the fee:
+
+| Account | Amount (USD) | Why |
+|---|---:|---|
+| `gateway_pending` | +97.10 | collected, less the gateway's fee |
+| `gateway_fees` | +2.90 | the fee is spent; the platform absorbs it |
+| `refunds_payable` | −100.00 | refund reason `paid_after_close`; 5c settles it when the gateway confirms |
+| **Sum** | **0.00** | zero-sum ✓ |
+
+Refunding the service charge here is a carve-out from the owner's 2026-12-15 answer to OD-67
+("never refund the service charge"), awaiting confirmation (`docs/OPEN-DECISIONS.md`, note under
+OD-67).
+
 #### 6a. Dispute resolved with a partial refund (before settlement)
 
 | Account | Amount (USD) | Why |
