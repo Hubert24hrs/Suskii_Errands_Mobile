@@ -6,6 +6,10 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: `meet_rewind` (`20261217130000`) now puts a person passed on an earlier day back into
+today's set, so the card it returns can be liked or passed. Before, a pass from yesterday came back
+and every `meet_swipe` on it answered `ERR_MEET_PROFILE_NOT_FOUND`. Same signature, same errors.
+
 **MINOR**: `gateway_record_overcharge` (service_role only, `20261217120000`) records a card that paid
 more than the price as the payment exception `customer_overcharged`. No client-facing change.
 

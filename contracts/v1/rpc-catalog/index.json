@@ -11274,7 +11274,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261206160000_meet_perks.sql"
+      "defined_in": "20261217130000_meet_rewind_across_days.sql"
     },
     {
       "name": "meet_save_profile",
