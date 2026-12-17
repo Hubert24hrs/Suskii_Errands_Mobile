@@ -178,8 +178,12 @@ export class SupabasePaymentRepository {
     const checkout = (await this.gateway.rpc('get_payment_checkout', {
       p_request_id: options.jobId,
     })) as Row[];
-    if (checkout.length === 0) return undefined;
-    return (checkout[0]['checkout_url'] as string | null) ?? undefined;
+    // The request's latest payment of any kind: a float top-up or a tip can
+    // be newer than the payment asked about, and its page is not this one.
+    const latest = checkout[0];
+    if (latest === undefined || latest['payment_id'] == null) return undefined;
+    if (SupabaseGateway.asId(latest['payment_id']) !== options.paymentId) return undefined;
+    return (latest['checkout_url'] as string | null) ?? undefined;
   }
 
   /**

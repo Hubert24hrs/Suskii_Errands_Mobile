@@ -6,10 +6,13 @@
 INSERT INTO public.countries
   (code, name, status, currency_code, calling_code, default_language, supported_languages, config)
 VALUES
+  -- Every country takes payment in the app through Flutterwave (owner, 2026-12-15;
+  -- 20261215130000).
   ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"],
-                "payment_methods": ["card", "bank_transfer", "ussd"]},
-     "server": {"sms_providers": ["console"], "payment_options": "card,banktransfer,ussd"}}'),
+                "payment_mode": "in_app", "payment_methods": ["card", "bank_transfer", "ussd"]},
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "card,banktransfer,ussd"}}'),
   -- Ghana, Kenya, South Africa, Uganda and Côte d'Ivoire carry their production packs
   -- (20261210130000: in-app through Flutterwave, email and Google), with the console SMS provider.
   ('KE', 'Kenya',        'beta', 'KES', '254', 'en', ARRAY['en'],
@@ -62,10 +65,10 @@ VALUES
                                       {"label_key": "emergencyChildHelpline", "number": "116"}]},
      "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
                 "payout_providers": ["flutterwave"], "payment_options": "card"}}'),
-  -- Rwanda keeps its production terms (direct payment, email and Google, migration
-  -- 20261201120000) because no test relies on it taking payment in the app.
+  -- Rwanda carries its production pack (20261201120000, in the app since 20261215130000: email
+  -- and Google, Flutterwave), with the console SMS provider.
   ('RW', 'Rwanda',       'beta', 'RWF', '250', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "direct",
+   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "in_app",
                 "sign_in_methods": ["email", "google"],
                 "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"},
                                       {"label_key": "emergencyAmbulance", "number": "912"},
@@ -74,7 +77,8 @@ VALUES
                                       {"label_key": "emergencyChildHelpline", "number": "116"}],
                 "payment_methods": ["mobile_money", "card"],
                 "mobile_money_networks": ["MTN MoMo", "Airtel Money"]},
-     "server": {"sms_providers": ["console"], "payment_options": "mobilemoneyrwanda,card",
+     "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
+                "payout_providers": ["flutterwave"], "payment_options": "mobilemoneyrwanda,card",
                 "mobile_money_operators": [{"id": "mtn", "name": "MTN MoMo", "code": "MTN"},
                                            {"id": "airtel", "name": "Airtel Money", "code": "MPS"}]}}')
 -- The migration creates every country `disabled` (production goes live through the four-eyes

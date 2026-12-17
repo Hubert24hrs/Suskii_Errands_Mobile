@@ -38,6 +38,10 @@ abstract class Payment with _$Payment {
     Money? floatSurcharge,
     Money? serviceCharge,
     int? serviceChargeBps,
+
+    /// What the payment is for. The payment page shows a goods top-up as
+    /// one, with its own lines and no way to start a job payment over it.
+    @Default(PaymentKind.job) PaymentKind kind,
   }) = _Payment;
 
   factory Payment.fromJson(Map<String, dynamic> json) =>

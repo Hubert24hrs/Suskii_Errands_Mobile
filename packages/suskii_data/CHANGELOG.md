@@ -1,3 +1,10 @@
+## Unreleased (2026-12-15)
+
+- Direct (cash) payment is removed: no more `confirm_hire` or `record_goods_receipt` calls, and
+  the request read no longer selects `jobs.direct_payment` or `jobs.goods_spent_minor`, nor
+  reads `config.client.payment_mode`. The mocks lose Confirm hire, the goods receipt and its
+  completion gate.
+
 ## Unreleased (2026-09-28)
 
 - Supabase: account deletion/export, media uploads, display name, sign-up country metadata,

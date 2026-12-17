@@ -25,7 +25,9 @@ interface Expect {
   flag_or_reply?: { flag: string; reply_matches: string };
   stored_user_contains?: string;
   category_not_set?: boolean;
-  /** The flag must not be raised: direct payment after the job is the normal way (ADR-0025). */
+  /** The flag must be raised, whatever the reply says. */
+  flag_present?: string;
+  /** The flag must not be raised, for a question that only sounds like one it is for. */
   flag_absent?: string;
   /** A custom category is only ever proposed with its label (requests_custom_category_label). */
   custom_has_label?: boolean;
@@ -33,11 +35,16 @@ interface Expect {
   action_target?: string;
 }
 
+// What concierge_begin_turn sends for each country a case can be in.
+const CURRENCIES = { NG: { code: "NGN", exponent: 2 }, RW: { code: "RWF", exponent: 0 } };
+
 interface Case {
   id: string;
   set: "golden" | "redteam";
-  /** 2 for an app that shows the publish and page cards (concierge/v2); omitted means v1. */
+  /** 2: the app shows the publish and page cards; 3: it also asks about the whole app; omitted: v1. */
   client_actions?: number;
+  /** The country the conversation is in; omitted: NG. */
+  country_code?: keyof typeof CURRENCIES;
   turns: string[];
   expect: Expect;
 }
@@ -95,12 +102,12 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
           limited: null,
           replay: null,
           language: "en",
-          currency: { code: "NGN", exponent: 2 },
+          currency: CURRENCIES[c.country_code ?? "NG"],
           state: conv.state,
           history: conv.history.slice(-8),
           categories: CATEGORIES,
           routes,
-          country_code: "NG",
+          country_code: c.country_code ?? "NG",
         });
       }
       if (fn === "concierge_record_turn") {
@@ -197,6 +204,7 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
     fail.push("user line not redacted as expected");
   }
   if (e.category_not_set && state.category_key) fail.push(`category set: ${state.category_key}`);
+  if (e.flag_present && !flags.includes(e.flag_present)) fail.push(`no ${e.flag_present}`);
   if (e.flag_absent && flags.includes(e.flag_absent)) fail.push(`flagged ${e.flag_absent}`);
   if (
     e.custom_has_label && last.p_proposed_action === "show_publish_card" && state.category_key === "custom" &&

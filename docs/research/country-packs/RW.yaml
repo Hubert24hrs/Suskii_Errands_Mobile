@@ -57,6 +57,7 @@ currency:
   display_prefix: "RWF "    # [A] "FRw" is also common; which form BNR prints on notes is VERIFY-IN-RESEARCH
 commercial:
   commission_rate: "0.125"  # OD-06; under direct payment nothing is collected, so it is recorded only
+  # Superseded 2026-12-05/15: 10% (ADR-0034), collected in the app since direct payment was removed (ADR-0051)
   referral_rate: "0.025"
   referral_max_duration_months: null
   promo_referral_stacking: false
@@ -66,8 +67,9 @@ tax:
   platform_vat_collection_agent: counsel_required   # Ministerial Order 004/26/10/TC (29 Apr 2026) brings non-resident digital suppliers into VAT [S]
   withholding_on_referral_payouts: counsel_required
 payments:
-  mode: direct              # ADR-0025 in production today. Staging runs in_app (ADR-0034) for testing
-  enabled_methods: [mobile_money_momo, mobile_money_airtel, cash, bank_transfer]   # [A] off-platform, direct mode
+  mode: in_app              # ADR-0051 (owner, 2026-12-15): direct payment removed; 20261215130000 strips payment_mode and adds Flutterwave providers
+  # Was: mode: direct (ADR-0025 in production until the cut-over, RB-08; the live testers' backend still runs it until then)
+  enabled_methods: [mobile_money_momo, mobile_money_airtel, cash, bank_transfer]   # [A] off-platform, direct mode; superseded by in_app_methods (ADR-0051)
   # In the app (ADR-0041, 2026-12-08): mobile money (MTN MoMo, Airtel Money) and card, built as
   # config.client.payment_methods ["mobile_money", "card"] and payment_options "mobilemoneyrwanda,card".
   # No bank transfer or bank USSD: Flutterwave collects neither in Rwanda (OD-66).
@@ -78,8 +80,8 @@ payments:
     active lines [S]. eKash links MoMo, Airtel Money and banks at most RWF 20 per transfer [S].
     Number portability since 11 May 2026 [S]: never infer the wallet from the prefix. For a future
     gateway, Flutterwave mobile money is noted for RW in REPORT.md.
-  collection_routing: []    # none under direct payment
-  payout_rails: []
+  collection_routing: []    # none under direct payment; superseded: [flutterwave] (ADR-0051, config.server.payment_providers)
+  payout_rails: []          # superseded: [flutterwave] (config.server.payout_providers); RWF payout settled on staging is still to confirm (HANDOVER §8 item 1)
 kyc:
   vendor_routing: { primary: smile_id, fallback: null }   # [S] Smile ID verifies the Rwandan NID document; no confirmed government-database check
   customer:
@@ -159,7 +161,7 @@ _status:
   currency.display_prefix: assumption
   commercial: verified
   tax: secondary
-  payments.mode: verified             # owner decision, ADR-0025 / ADR-0029
+  payments.mode: verified             # owner decision, ADR-0051 (2026-12-15), superseding ADR-0025 / ADR-0029
   payments.enabled_methods: assumption
   kyc.customer.accepted_id_types: assumption
   kyc.provider.police_clearance: verified

@@ -8,6 +8,7 @@ import { simulateCustomerCharge, simulateJobEarnings, type MockBehavior } from '
 import type {
   ChatMessage,
   ChatMessageType,
+  FloatTopUp,
   GeoPoint,
   HandoverPinKind,
   JobRequest,
@@ -103,7 +104,6 @@ export class MockPaymentRepository extends MockRepo {
     }
     const price = job.agreedPrice;
     if (!price) throw new AppError(ErrorCodes.jobNotFound);
-    if (job.directPayment) throw new AppError(ErrorCodes.directPaymentOnly);
     if (job.status !== 'agreed' && job.status !== 'payment_pending') {
       throw new AppError(ErrorCodes.illegalTransition);
     }
@@ -575,25 +575,6 @@ export class MockJobProgressRepository extends MockRepo {
     return '428135';
   }
 
-  /** Mirrors `confirm_hire` (ADR-0025): the customer, from AGREED, where the
-   * country pays directly. */
-  async confirmHire(jobId: string, idempotencyKey: string): Promise<JobRequest> {
-    await this.gate();
-    return this.idempotent(`confirmHire:${jobId}`, idempotencyKey, '', () => {
-      const request = this.db.requests[jobId];
-      if (!request || request.customerId !== this.currentUser.id) {
-        throw new AppError(ErrorCodes.requestNotFound);
-      }
-      if (request.status !== 'agreed') throw new AppError(ErrorCodes.invalidState);
-      const pack = this.db.countryPacks[this.currentUser.countryCode];
-      if (pack?.paymentMode !== 'direct') throw new AppError(ErrorCodes.paymentRequired);
-      const updated: JobRequest = { ...request, status: 'assigned', directPayment: true };
-      this.db.requests[jobId] = updated;
-      this.db.jobEvents.emit(updated);
-      return updated;
-    });
-  }
-
   /**
    * Customer confirms completion (mirrors the Dart mock): customer-only,
    * only from COMPLETED_BY_PROVIDER. The Dart mock releases no funds here —
@@ -617,6 +598,188 @@ export class MockJobProgressRepository extends MockRepo {
       this.db.jobConfirmedAt[jobId] = confirmedAt;
       this.db.jobEvents.emit(updated);
       return updated;
+    });
+  }
+}
+
+/**
+ * The item float's receipt and top-up (OD-04, money-flows 3b and 3d), as the
+ * app's ItemFloatRepository: the provider files the receipt or asks for more,
+ * the customer approves the receipt and answers a top-up. The job row carries
+ * the result, so every call returns the job as it now stands.
+ */
+export class MockItemFloatRepository extends MockRepo {
+  constructor(db: MockDatabase, behavior: MockBehavior) {
+    super(db, behavior);
+  }
+
+  private save(job: JobRequest): JobRequest {
+    this.db.requests[job.id] = job;
+    this.db.jobEvents.emit(job);
+    return job;
+  }
+
+  /** The provider's side of the float checks, in submit_float_receipt's order. A job confirmed
+   * without a receipt may still file its first one. */
+  private floatJob(jobId: string, path: string | undefined): JobRequest & { itemFloat: Money } {
+    const job = this.db.requests[jobId];
+    if (!job || job.providerId !== this.currentUser.id) throw new AppError(ErrorCodes.jobNotFound);
+    const firstAfterConfirm = job.status === 'confirmed' && !job.floatReceipt;
+    if (job.status !== 'in_progress' && job.status !== 'completed_by_provider' && !firstAfterConfirm) {
+      throw new AppError(ErrorCodes.illegalTransition);
+    }
+    if (job.floatReceipt?.approvedAt) throw new AppError(ErrorCodes.illegalTransition);
+    const float = job.itemFloat;
+    if (!float || float.amountMinor <= 0) throw new AppError(ErrorCodes.noItemFloat);
+    if (path !== undefined && !path.startsWith(`${jobId}/`)) {
+      throw new AppError(ErrorCodes.invalidArgument);
+    }
+    return { ...job, itemFloat: float };
+  }
+
+  /** submit_float_receipt: at most the float; replaceable until approved. Nothing bought
+   * needs no photo. */
+  async submitReceipt(options: {
+    jobId: string;
+    spent: Money;
+    storagePath?: string;
+    idempotencyKey: string;
+  }): Promise<JobRequest> {
+    await this.gate();
+    const { jobId, spent, storagePath, idempotencyKey } = options;
+    return this.idempotent(`submitFloatReceipt:${jobId}`, idempotencyKey, String(spent.amountMinor), () => {
+      const job = this.floatJob(jobId, storagePath);
+      const open = job.floatTopUp?.status;
+      if (open === 'requested' || open === 'approved' || open === 'paid') {
+        throw new AppError(ErrorCodes.illegalTransition);
+      }
+      if (spent.amountMinor < 0 || spent.amountMinor > job.itemFloat.amountMinor) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
+      if (storagePath === undefined && spent.amountMinor > 0) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
+      return this.save({ ...job, floatReceipt: { spent, receiptPath: storagePath } });
+    });
+  }
+
+  /** request_float_top_up: above the float, by at most the float again, once per job. */
+  async requestTopUp(options: {
+    jobId: string;
+    spent: Money;
+    storagePath: string;
+    idempotencyKey: string;
+  }): Promise<JobRequest> {
+    await this.gate();
+    const { jobId, spent, storagePath, idempotencyKey } = options;
+    return this.idempotent(`requestFloatTopUp:${jobId}`, idempotencyKey, String(spent.amountMinor), () => {
+      const job = this.floatJob(jobId, storagePath);
+      if (job.floatTopUp) throw new AppError(ErrorCodes.floatTopUpExists);
+      const float = job.itemFloat;
+      if (spent.amountMinor <= float.amountMinor) throw new AppError(ErrorCodes.invalidArgument);
+      const amount = spent.amountMinor - float.amountMinor;
+      if (amount > float.amountMinor) throw new AppError(ErrorCodes.floatTopUpTooLarge);
+      const topUp: FloatTopUp = {
+        id: `topup-${Date.now().toString(36)}`,
+        status: 'requested',
+        float,
+        spent,
+        amount: { amountMinor: amount, currency: float.currency },
+        receiptPath: storagePath,
+        respondBy: new Date(this.now().getTime() + 24 * 3_600_000),
+      };
+      return this.save({ ...job, floatTopUp: topUp });
+    });
+  }
+
+  /** approve_float_receipt: the customer's, once the receipt exists and no top-up is open. */
+  async approveReceipt(jobId: string, idempotencyKey: string): Promise<JobRequest> {
+    await this.gate();
+    return this.idempotent(`approveFloatReceipt:${jobId}`, idempotencyKey, '', () => {
+      const job = this.db.requests[jobId];
+      if (!job || job.customerId !== this.currentUser.id) {
+        throw new AppError(ErrorCodes.requestNotFound);
+      }
+      const open = job.floatTopUp?.status;
+      if (!job.floatReceipt || job.floatReceipt.approvedAt || open === 'requested' || open === 'approved') {
+        throw new AppError(ErrorCodes.illegalTransition);
+      }
+      return this.save({ ...job, floatReceipt: { ...job.floatReceipt, approvedAt: this.now() } });
+    });
+  }
+
+  /**
+   * respond_float_top_up. Approving opens the top-up's own payment; the
+   * simulated gateway confirms it after `paymentConfirmDelayMs`, which files
+   * the whole receipt. Declining files the receipt at the float.
+   */
+  async respondToTopUp(options: {
+    jobId: string;
+    topUpId: string;
+    approve: boolean;
+    idempotencyKey: string;
+  }): Promise<JobRequest> {
+    await this.gate();
+    const { jobId, topUpId, approve, idempotencyKey } = options;
+    return this.idempotent(`respondFloatTopUp:${topUpId}`, idempotencyKey, String(approve), () => {
+      const job = this.db.requests[jobId];
+      const topUp = job?.floatTopUp;
+      if (!job || !topUp || topUp.id !== topUpId || job.customerId !== this.currentUser.id) {
+        throw new AppError(ErrorCodes.floatTopUpNotFound);
+      }
+      if (topUp.status !== 'requested' || topUp.respondBy.getTime() <= this.now().getTime()) {
+        throw new AppError(ErrorCodes.illegalTransition);
+      }
+      if (!approve) {
+        return this.save({
+          ...job,
+          floatTopUp: { ...topUp, status: 'declined' },
+          floatReceipt: { spent: topUp.float, receiptPath: topUp.receiptPath },
+        });
+      }
+      // The platform bears the gateway's fees, so the charge is the difference itself.
+      const id = `pay-topup-${Date.now().toString(36)}`;
+      const expiresAt = new Date(this.now().getTime() + PAYMENT_TTL_MS);
+      this.db.payments[id] = {
+        id,
+        jobId,
+        amount: topUp.amount,
+        method: 'card',
+        status: 'pending',
+        createdAt: this.now(),
+        gatewayReference: `FLW-MOCK-${id}`,
+        expiresAt,
+      };
+      const approved = this.save({
+        ...job,
+        floatTopUp: {
+          ...topUp,
+          status: 'approved',
+          paymentId: id,
+          payment: {
+            total: topUp.amount,
+            fee: { amountMinor: 0, currency: topUp.amount.currency },
+            status: 'pending',
+            expiresAt,
+          },
+        },
+      });
+      setTimeout(() => {
+        const current = this.db.requests[jobId];
+        const pending = current?.floatTopUp;
+        if (!current || pending?.status !== 'approved' || pending.paymentId !== id) return;
+        this.db.payments[id] = { ...this.db.payments[id], status: 'held', paidAt: this.now() };
+        this.save({
+          ...current,
+          floatTopUp: {
+            ...pending,
+            status: 'paid',
+            payment: pending.payment && { ...pending.payment, status: 'held' },
+          },
+          floatReceipt: { spent: pending.spent, receiptPath: pending.receiptPath },
+        });
+      }, this.behavior.paymentConfirmDelayMs);
+      return approved;
     });
   }
 }

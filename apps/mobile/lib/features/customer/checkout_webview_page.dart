@@ -11,6 +11,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../app/external_links.dart';
 import '../../app/providers.dart';
+import '../../app/secure_screen.dart';
 
 /// What the in-app checkout does with a navigation the gateway's page asks
 /// for.
@@ -249,8 +250,12 @@ class _CheckoutWebViewPageState extends ConsumerState<CheckoutWebViewPage> {
     unawaited(_controller.reload());
   }
 
+  // Card numbers and PINs are typed here: kept out of screenshots, screen
+  // recordings and the recent-apps preview, whoever opens the page.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SecureScreen(child: _page(context));
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 

@@ -20,6 +20,9 @@ import 'checkout_webview_page.dart';
 /// page picks a method and asks; the payment status arrives over
 /// [paymentForJobProvider] (webhook + server-side verify in the real backend).
 /// The client NEVER marks a payment successful.
+///
+/// A goods top-up the customer approved on the request is paid here too: the
+/// server has already created it, so the page only takes it to the gateway.
 class PaymentPage extends ConsumerStatefulWidget {
   const PaymentPage({required this.jobId, super.key});
 
@@ -261,10 +264,13 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     });
 
     // The next attempt is paid at the server's quote; a pending one shows
-    // what it was charged as, so it needs none.
+    // what it was charged as, so it needs none. A top-up is never started
+    // here, and paying for the job again over one would charge twice.
+    final topUp = payment.value?.kind == PaymentKind.floatTopUp;
     final showPayBar =
         job.value?.agreedPrice != null &&
         payment.hasValue &&
+        !topUp &&
         payment.value?.status != PaymentStatus.pending &&
         payment.value?.status != PaymentStatus.held;
     final quote = showPayBar
@@ -273,7 +279,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     final total = quote?.value?.total;
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.payTitle)),
+      appBar: AppBar(title: Text(topUp ? l10n.payTopUpTitle : l10n.payTitle)),
       body: SafeArea(
         child: job.when(
           loading: () => const Padding(
@@ -375,6 +381,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       );
     }
 
+    if (payment != null && payment.kind == PaymentKind.floatTopUp) {
+      return _topUpBody(l10n, theme, payment, clock);
+    }
     if (payment != null && payment.status == PaymentStatus.held) {
       return _CenteredMessage(
         icon: Icons.verified_outlined,
@@ -460,80 +469,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         const SizedBox(height: SSpacing.lg),
         if (payment != null &&
             payment.status == PaymentStatus.pending) ...<Widget>[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      if (_underReview)
-                        Icon(
-                          Icons.hourglass_top_outlined,
-                          color: theme.colorScheme.primary,
-                        )
-                      else
-                        const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      const SizedBox(width: SSpacing.md),
-                      Expanded(
-                        child: Text(
-                          _underReview
-                              ? l10n.payUnderReviewTitle
-                              : l10n.payWaiting,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: SSpacing.sm),
-                  Text(
-                    _underReview
-                        ? l10n.payUnderReviewBody
-                        : l10n.payWaitingHint,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  if (_session?.ussdCode != null) ...<Widget>[
-                    const SizedBox(height: SSpacing.sm),
-                    Text(
-                      l10n.payUssdInstruction(_session!.ussdCode!),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ],
-                  if (_session?.reference != null) ...<Widget>[
-                    const SizedBox(height: SSpacing.sm),
-                    Text(
-                      l10n.payTransferInstruction(_session!.reference!),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ],
-                  // Every method finishes on the gateway's page, bank transfer
-                  // and USSD included (CR-20260923-02).
-                  if (!_underReview) ...<Widget>[
-                    const SizedBox(height: SSpacing.sm),
-                    Text(
-                      l10n.payCheckoutInstruction,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: SSpacing.sm),
-                    SButton(
-                      label: l10n.payOpenCheckout,
-                      icon: Icons.lock_outline,
-                      variant: SButtonVariant.secondary,
-                      loading: _busy,
-                      onPressed: _busy
-                          ? null
-                          : () => unawaited(_resumeCheckout(payment)),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
+          _pendingCard(l10n, theme, payment),
         ] else ...<Widget>[
           _promoSection(l10n, theme),
           const SizedBox(height: SSpacing.lg),
@@ -572,6 +508,203 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
           ),
         ],
       ],
+    );
+  }
+
+  /// Waiting on the gateway, with the way back to its page.
+  Widget _pendingCard(AppLocalizations l10n, ThemeData theme, Payment payment) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                if (_underReview)
+                  Icon(
+                    Icons.hourglass_top_outlined,
+                    color: theme.colorScheme.primary,
+                  )
+                else
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                const SizedBox(width: SSpacing.md),
+                Expanded(
+                  child: Text(
+                    _underReview ? l10n.payUnderReviewTitle : l10n.payWaiting,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: SSpacing.sm),
+            Text(
+              _underReview ? l10n.payUnderReviewBody : l10n.payWaitingHint,
+              style: theme.textTheme.bodySmall,
+            ),
+            if (_session?.ussdCode != null) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(
+                l10n.payUssdInstruction(_session!.ussdCode!),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+            if (_session?.reference != null) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(
+                l10n.payTransferInstruction(_session!.reference!),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+            // Every method finishes on the gateway's page, bank transfer
+            // and USSD included (CR-20260923-02).
+            if (!_underReview) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(
+                l10n.payCheckoutInstruction,
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: SSpacing.sm),
+              SButton(
+                label: l10n.payOpenCheckout,
+                icon: Icons.lock_outline,
+                variant: SButtonVariant.secondary,
+                loading: _busy,
+                onPressed: _busy
+                    ? null
+                    : () => unawaited(_resumeCheckout(payment)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A goods top-up (OD-04): what it is for, its own lines and the way to
+  /// the gateway. Nothing to choose and nothing to start: the server made the
+  /// payment when the customer said yes, and a failed one is not tried again.
+  Widget _topUpBody(
+    AppLocalizations l10n,
+    ThemeData theme,
+    Payment payment,
+    ServerClock clock,
+  ) {
+    if (payment.status == PaymentStatus.held) {
+      return _CenteredMessage(
+        icon: Icons.verified_outlined,
+        title: l10n.payTopUpSuccess,
+      );
+    }
+    final pending = payment.status == PaymentStatus.pending;
+    return ListView(
+      padding: const EdgeInsets.all(SSpacing.lg),
+      children: <Widget>[
+        if (payment.status == PaymentStatus.failed) ...<Widget>[
+          Card(
+            key: const Key('pay-top-up-failed'),
+            child: Padding(
+              padding: const EdgeInsets.all(SSpacing.lg),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.error_outline, color: theme.colorScheme.error),
+                  const SizedBox(width: SSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          l10n.payFailedTitle,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        Text(
+                          l10n.payTopUpFailedBody,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: SSpacing.lg),
+        ],
+        Text(l10n.payTopUpBody, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: SSpacing.lg),
+        Text(l10n.payAmountDue, style: theme.textTheme.titleMedium),
+        const SizedBox(height: SSpacing.xs),
+        Text(payment.amount.format(), style: theme.textTheme.displaySmall),
+        const SizedBox(height: SSpacing.md),
+        _TopUpLines(payment: payment),
+        if (pending && payment.expiresAt != null) ...<Widget>[
+          const SizedBox(height: SSpacing.sm),
+          Row(
+            children: <Widget>[
+              Text('${l10n.payWindowLabel} ', style: theme.textTheme.bodySmall),
+              SCountdownTimer(
+                deadline: payment.expiresAt!,
+                clockOffset: clock.offset,
+              ),
+            ],
+          ),
+        ],
+        if (pending) ...<Widget>[
+          const SizedBox(height: SSpacing.lg),
+          _pendingCard(l10n, theme, payment),
+        ],
+      ],
+    );
+  }
+}
+
+/// A top-up's lines as the server recorded them: the goods top-up, the
+/// gateway's fee on it when the customer bears one, and the total.
+class _TopUpLines extends StatelessWidget {
+  const _TopUpLines({required this.payment});
+
+  final Payment payment;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final fee = payment.floatSurcharge;
+    Widget row(String label, String value, {bool total = false}) {
+      final style = total
+          ? theme.textTheme.titleSmall
+          : theme.textTheme.bodyMedium;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: SSpacing.xs),
+        child: Row(
+          children: <Widget>[
+            Expanded(child: Text(label, style: style)),
+            Text(value, style: style),
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        child: Column(
+          children: <Widget>[
+            row(
+              l10n.payTopUpLine,
+              (payment.itemFloat ?? payment.amount).format(),
+            ),
+            if (fee != null && !fee.isZero)
+              row(l10n.payGoodsMoneyFee, fee.format()),
+            const Divider(),
+            row(l10n.payTotal, payment.amount.format(), total: true),
+          ],
+        ),
+      ),
     );
   }
 }

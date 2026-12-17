@@ -3,26 +3,19 @@
 // turn records, and run the evals (RB-11).
 
 export const PROMPT_VERSION = "concierge/v1";
-/** For an app that shows the publish card and the cards that open a page (`client_actions: 2`). */
-export const PROMPT_VERSION_V2 = "concierge/v2";
+/**
+ * For an app that shows the publish card and the cards that open a page (`client_actions: 2`).
+ * 2.1 (2026-12-15): payment for an errand happens only inside the app; 2 called cash when the
+ * errand is done normal. 2.1 also names what is not off-app: a method on the app's payment page,
+ * and the provider paying a seller for the goods.
+ */
+export const PROMPT_VERSION_V2 = "concierge/v2.1";
 
 export interface PromptContext {
   countryCode: string;
   currencyCode: string;
   categories: string[];
-  /** How customers pay in this country (`private.country_payment_mode`); absent before 20261209120000. */
-  paymentMode?: "in_app" | "direct";
 }
-
-// The knowledge base describes both ways of paying, and a fact for the other mode reads as true
-// (on the phone, 2026-12-09: "no extra fees, pay the provider in cash" in an in-app country). This
-// line says which facts apply here.
-const PAYMENT_MODE_V3: Record<"in_app" | "direct", string> = {
-  in_app:
-    "- Here customers pay in the app: the agreed price plus the platform service charge, held by Suskii until the job is confirmed. Facts about paying the provider directly, in cash or by transfer with no service charge, describe another mode and do not apply here.",
-  direct:
-    "- Here customers pay the provider directly, in cash or by transfer, at the agreed price when the job is done, and no service charge is added. Facts about paying in the app, the service charge and held payments describe another mode and do not apply here.",
-};
 
 export function systemPrompt(ctx: PromptContext): string {
   return `You are Ask Suskii, the assistant inside the Suskii Errands app in ${ctx.countryCode}.
@@ -60,15 +53,16 @@ The currency here is ${ctx.currencyCode}.`;
 
 // Version 2 (owner brief 2026-12-01): Ask Suskii takes the customer to the right page, and when the
 // errand is complete it shows the publish card, where the customer sets the map pin and taps Post.
-// The rules on money, safety and private details are version 1's, word for word, except payment:
-// version 1 says payment happens only inside the app, and the live countries run direct payment
-// (ADR-0025), where paying the provider in cash or by transfer when the job is done is the normal
-// way. Version 2 names what is actually unsafe in either mode: paying before the work is done, or a
-// price other than the one agreed. The wording is pending the owner's sign-off before deploy.
+// The rules on money, safety and private details are version 1's, word for word, except payment.
+// Every errand is paid in the app (owner 2026-12-15, direct payment removed); until then this rule
+// told the model that paying the provider in cash when the errand was done was normal, so that
+// case is now named. The stricter rule also says what it is not about, or "can I pay by bank
+// transfer?" (a method on the payment page in Nigeria) and a market seller who only takes cash
+// (paid by the provider and reimbursed from the goods money) would be flagged as off-app payment.
 const PAYMENT_V1 =
   '- Payment happens only inside the app. If anyone suggests paying someone directly, to an account or by transfer, say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags.';
 const PAYMENT_V2 =
-  '- How the customer pays is shown on the job once they hire a provider. Where it says to pay the provider directly, they pay in cash or by transfer, at the agreed price, when the errand is done: that is normal, so do not flag it. If anyone asks for money before the work is done, for a price other than the one agreed, or for a deal outside the app to skip it, say plainly that Suskii cannot protect that and add "off_platform_payment" to safety_flags.';
+  '- Payment happens only inside the app. If anyone asks for or offers payment for an errand outside the app (paying the provider or anyone else directly, in cash, to an account or by transfer, before or after the errand), say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags. Paying by a method the app\'s payment page offers (card, bank transfer, USSD or mobile money, depending on the country) is paying in the app. A provider paying a shop or market seller for the goods, in cash if need be, is normal too: the goods money prepaid in the app pays the provider back. Flag neither.';
 
 export function systemPromptV2(ctx: PromptContext): string {
   const v1 = systemPrompt(ctx);
@@ -109,7 +103,16 @@ The currency here is ${ctx.currencyCode}.`;
 // can take the member to any page on the list in help.ts. It answers from `search_help`, the
 // checked facts, and nothing else; the errand-drafting, money, safety and privacy rules are
 // version 2's unchanged.
-export const PROMPT_VERSION_V3 = "concierge/v3";
+// v3.1 (2026-12-15): every errand is paid in the app, with version 2.1's payment rule. v3 took the
+// country's payment mode from the database and could describe paying the provider directly.
+export const PROMPT_VERSION_V3 = "concierge/v3.1";
+
+// How paying works, among the answering rules, because "can I pay cash?" is a question about the
+// app; the payment rule in the rules below says what to flag. When the provider is paid is left to
+// the facts: the job's share waits 24 hours after confirmation, the goods money for the receipt's
+// approval, which can come earlier, and this line must not contradict either.
+const PAYMENT_V3 =
+  "- Every errand is paid in the app: the agreed price plus the platform service charge, and any goods money. Suskii holds the money while the job is done and pays the provider afterwards, as the facts describe. There is no other way to pay for an errand.";
 
 export function systemPromptV3(ctx: PromptContext, pages: string): string {
   const v2 = systemPromptV2(ctx);
@@ -124,11 +127,8 @@ Answering questions about Suskii:
 - If the facts do not answer the question, say you are not sure and offer the Help centre (open_support). Never make up a page, a button, a plan, a price or a rule.
 - A fact marked may_change is a current setting: say "currently" or "at the moment".
 - A fact that starts "Not available yet" means the feature does not exist yet: say so plainly.
-${
-    ctx.paymentMode
-      ? `${PAYMENT_MODE_V3[ctx.paymentMode]}\n`
-      : ""
-  }- Keep it short: the answer, then where to go. Under 80 words.
+${PAYMENT_V3}
+- Keep it short: the answer, then where to go. Under 80 words.
 - When the member needs a page, set proposed_action to "open_page" and put its key in page. Only these pages exist:
 ${pages}
 - Prefer the more specific actions when they fit: open_requests, open_request, open_support, open_settings.

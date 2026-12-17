@@ -129,6 +129,13 @@ const en = {
     ERR_INVALID_ARGUMENT: 'Check the details you entered and try again.',
     ERR_REQUEST_NOT_FOUND: 'We could not find that request.',
     ERR_JOB_NOT_FOUND: 'We could not find the job for this request.',
+    ERR_NO_ITEM_FLOAT: 'This job has no item float.',
+    ERR_FLOAT_TOP_UP_EXISTS: 'A top-up for this job has already been requested.',
+    ERR_FLOAT_TOP_UP_TOO_LARGE:
+      'That is more than a top-up can cover. File the receipt for the item float and open a dispute for the rest.',
+    ERR_FLOAT_TOP_UP_NOT_FOUND: 'We could not find that top-up.',
+    // Raised through approve_float_receipt when a receipt and the goods money disagree.
+    ERR_INVALID_AMOUNT: 'The receipt does not match the goods money. Contact support.',
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
     ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',
@@ -190,9 +197,6 @@ const en = {
     ERR_WEAK_PASSWORD: 'Use at least 8 characters, with letters and numbers.',
     ERR_OTP_INVALID: 'That code is not correct. Try again.',
     ERR_PROVIDER_NOT_VERIFIED: 'Complete provider verification to use Provider mode.',
-    ERR_DIRECT_PAYMENT_ONLY: "Payments aren't taken on the site here. Pay the provider directly.",
-    ERR_PAYMENT_REQUIRED: 'This job is paid on the site.',
-    ERR_GOODS_OVER_CAP: "That's more than the customer agreed to spend on goods.",
     ERR_UNKNOWN: 'Something went wrong. Please try again.',
     ERR_INTERNAL: 'Something went wrong. Please try again.',
   },
@@ -367,6 +371,48 @@ const en = {
         'Confirm the job is done? This releases the payment held by Suskii to the provider.',
       confirm: 'Yes, the job is done',
     },
+    // The goods bought with the item float, and the top-up when they cost more (OD-04).
+    floatReceipt: {
+      title: 'Goods receipt',
+      waiting:
+        'The provider files the receipt for the goods here. You approve it, and anything they did not spend comes back to you.',
+      spentLabel: 'Spent on goods',
+      floatLabel: 'Item float',
+      unusedLabel: 'Comes back to you',
+      receipt: 'Receipt',
+      approveCta: 'Approve receipt',
+      approveBody:
+        'Approving pays the provider back what they spent from the item float held by Suskii, and refunds you anything unspent.',
+      approveConfirm: 'Yes, approve it',
+      autoApprove:
+        'If you do nothing, it is approved for you once {hours} hours have passed since the provider marked the job done, or since the receipt was sent or corrected if that was later.',
+      autoApproveSoon:
+        'If you do nothing, it is approved for you some time after the provider marks the job done and sends the receipt, so check it as soon as it arrives.',
+      disputeHint: 'If the receipt looks wrong, open a dispute instead of approving it.',
+      approved: 'Receipt approved: {spent} went to the provider for the goods.',
+      approvedRefund:
+        'Receipt approved: {spent} went to the provider for the goods, and {unused} is refunded to you.',
+      topUpTitle: 'The goods cost more than the item float',
+      topUpBody:
+        'The receipt comes to {spent}, which is {amount} more than the {float} item float. Nothing is charged unless you approve it.',
+      topUpRespondBy:
+        'Answer by {time}. If you decline or do not answer, the provider is paid back the item float only and may open a dispute for the rest.',
+      topUpApprove: 'Approve the extra {amount}',
+      topUpDecline: 'Decline',
+      topUpDeclineWarning:
+        'Decline the extra {amount}? The provider is paid back the item float only and may open a dispute for the rest. This cannot be undone.',
+      topUpDeclineConfirm: 'Yes, decline',
+      topUpPay: 'Pay the extra {amount}',
+      topUpPayNote:
+        'If it is not paid in time it lapses: the provider is paid back the item float only and may open a dispute for the rest.',
+      topUpPaid: 'You paid the extra {amount} for the goods.',
+      topUpDeclined:
+        'You declined the extra {amount}. The provider is paid back the item float and may open a dispute for the rest.',
+      topUpExpired:
+        'The extra {amount} was not paid. The provider is paid back the item float and may open a dispute for the rest.',
+      topUpCancelled: 'The request for the extra was withdrawn when the job was cancelled.',
+      topUpRefunded: 'The extra {amount} you paid was refunded when the job was cancelled.',
+    },
   },
   newRequest: {
     title: 'New request',
@@ -393,6 +439,15 @@ const en = {
     itemFloatHint: 'Money the provider uses to buy items for you',
     declaredValueLabel: 'Declared item value (optional)',
     photosAdd: 'Add photo',
+    photoUploading: 'Uploading…',
+    photoUploaded: 'Uploaded',
+    photoFailed: 'Upload failed',
+    photoRetry: 'Retry',
+    photoRemove: 'Remove photo',
+    photoType: 'Add a JPEG, PNG or WebP photo.',
+    photosProgress: 'Uploading photos: {done} of {total} done.',
+    photosWait: 'Wait for the photos to finish uploading.',
+    photosFix: 'Retry or remove the photo that did not upload.',
     priceBand: {
       sampledHint: 'Based on similar completed errands',
       typicalHint: 'Typical range. A rough guide, not a quote',
@@ -602,6 +657,19 @@ const en = {
     failureReasons: {
       paymentDeclined: 'Your payment was declined. You can try another method.',
       paymentTtlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
+    },
+    // A float top-up (money-flows 3d): its own charge, through the same checkout.
+    topUp: {
+      title: 'Extra for goods',
+      body: 'The provider spent {spent} on your goods, {amount} more than the item float. You approved paying the difference.',
+      extraLabel: 'Extra for goods',
+      heldNote: 'Held by Suskii with the item float until you approve the receipt.',
+      paidTitle: 'Extra paid',
+      paidBody: 'Suskii holds it with the item float. Approve the receipt on your request to pay the provider back.',
+      lapsedTitle: 'The extra was not paid',
+      lapsedBody:
+        'This payment did not go through and cannot be tried again. The provider is paid back the item float and may open a dispute for the rest.',
+      backToRequest: 'Back to the request',
     },
   },
   deletionPending: {
@@ -921,31 +989,6 @@ const en = {
     nearbyOne: '1 provider near you right now',
     nearbyMany: '{count} providers near you right now',
     nearbyNone: "No providers online near you right now. Publish anyway: we'll widen the search.",
-  },
-  direct: {
-    payNotice:
-      'Pay the provider directly, in cash or by transfer. Pay only the agreed price, and only when the job is done.',
-    confirmHire: 'Confirm hire',
-    confirmHireTitle: 'Hire this provider?',
-    confirmHireBody:
-      'The provider will see your address and can chat with and call you. Pay them {amount} directly, in cash or by transfer, and only when the job is done.',
-    confirmCompletionWarning:
-      'Confirm the job is done? Only confirm after you have paid the provider the agreed price.',
-    acceptedNote: 'Offer accepted. Confirm the hire to share your address with the provider.',
-    amountDueLabel: 'To pay the provider',
-    payOnCompletion: 'Pay the provider {amount} now, in cash or by transfer, then confirm the job is done.',
-    goodsCapLabel: "Most you'll spend on goods (optional)",
-    goodsCapHint: 'The provider buys the goods and you repay them on delivery, up to this amount',
-    goodsCapDetailLabel: 'Goods limit',
-    goodsSpentLabel: 'Goods cost',
-    providerCollect: 'Collect {amount} from the customer when the job is done, in cash or by transfer.',
-    goodsRecordTitle: 'Record the goods',
-    goodsRecordBody:
-      'Enter what the goods cost, up to {amount}, and add a photo of the receipt. The customer repays it with your price.',
-    goodsReceiptPhoto: 'Receipt photo',
-    goodsSave: 'Save goods cost',
-    goodsNeeded: 'Record the goods cost before marking the job done.',
-    supportInstead: 'A problem with this job? Contact support.',
   },
   notFound: {
     title: 'Page not found',

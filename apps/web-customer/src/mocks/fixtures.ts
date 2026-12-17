@@ -569,6 +569,59 @@ export class MockDatabase {
         agreedPrice: { amountMinor: 600000, currency: 'NGN' },
         providerId: 'provider-musa',
       },
+      // Shopping with an item float: the provider has filed the receipt, waiting on the customer.
+      'req-9': {
+        id: 'req-9',
+        customerId: 'user-ada',
+        categoryId: 'shopping',
+        isCustomCategory: false,
+        description: 'Buy a week of groceries from Shoprite Lekki.',
+        mediaPaths: [],
+        pickup: {
+          label: 'Shoprite, Lekki',
+          point: { latitude: 6.4398, longitude: 3.4689 },
+        },
+        destination: { ...home },
+        urgency: 'standard',
+        status: 'in_progress',
+        createdAt: hoursFrom(now, -3),
+        agreedPrice: { amountMinor: 500000, currency: 'NGN' },
+        itemFloat: { amountMinor: 2000000, currency: 'NGN' },
+        providerId: 'provider-musa',
+        floatReceipt: {
+          spent: { amountMinor: 1750000, currency: 'NGN' },
+          receiptPath: 'req-9/receipt-1.jpg',
+        },
+      },
+      // The goods came to more than the float: the provider asks for the difference.
+      'req-10': {
+        id: 'req-10',
+        customerId: 'user-ada',
+        categoryId: 'shopping',
+        isCustomCategory: false,
+        description: 'Pick up a gas cylinder refill and two bags of rice.',
+        mediaPaths: [],
+        pickup: {
+          label: 'Ajah market',
+          point: { latitude: 6.4683, longitude: 3.5718 },
+        },
+        destination: { ...home },
+        urgency: 'standard',
+        status: 'in_progress',
+        createdAt: hoursFrom(now, -4),
+        agreedPrice: { amountMinor: 400000, currency: 'NGN' },
+        itemFloat: { amountMinor: 1000000, currency: 'NGN' },
+        providerId: 'provider-swift',
+        floatTopUp: {
+          id: 'topup-10',
+          status: 'requested',
+          float: { amountMinor: 1000000, currency: 'NGN' },
+          spent: { amountMinor: 1250000, currency: 'NGN' },
+          amount: { amountMinor: 250000, currency: 'NGN' },
+          receiptPath: 'req-10/receipt-1.jpg',
+          respondBy: hoursFrom(now, 20),
+        },
+      },
     };
     this.offers = {
       'req-1': [
@@ -651,9 +704,13 @@ export class MockDatabase {
     };
 
     // A held payment charged the price plus the service charge, as
-    // `start_payment` does, with the lines kept on the payment.
-    const charged = (jobId: string, priceMinor: number) => {
-      const charge = simulateCustomerCharge({ amountMinor: priceMinor, currency: 'NGN' });
+    // `start_payment` does, with the lines kept on the payment. Goods money
+    // (the item float) is charged with it.
+    const charged = (jobId: string, priceMinor: number, floatMinor?: number) => {
+      const charge = simulateCustomerCharge(
+        { amountMinor: priceMinor, currency: 'NGN' },
+        { goodsMoney: floatMinor === undefined ? undefined : { amountMinor: floatMinor, currency: 'NGN' } },
+      );
       return { jobId, amount: charge.total, charge };
     };
     this.payments = {
@@ -693,12 +750,32 @@ export class MockDatabase {
         gatewayReference: 'FLW-MOCK-pay-8',
         paidAt: hoursFrom(now, -1),
       },
+      'pay-9': {
+        id: 'pay-9',
+        ...charged('req-9', 500000, 2000000),
+        method: 'card',
+        status: 'held',
+        createdAt: hoursFrom(now, -2),
+        gatewayReference: 'FLW-MOCK-pay-9',
+        paidAt: hoursFrom(now, -2),
+      },
+      'pay-10': {
+        id: 'pay-10',
+        ...charged('req-10', 400000, 1000000),
+        method: 'card',
+        status: 'held',
+        createdAt: hoursFrom(now, -3),
+        gatewayReference: 'FLW-MOCK-pay-10',
+        paidAt: hoursFrom(now, -3),
+      },
     };
     this.paymentByJob = {
       'req-2': 'pay-2',
       'req-3': 'pay-3',
       'req-4': 'pay-4',
       'req-8': 'pay-8',
+      'req-9': 'pay-9',
+      'req-10': 'pay-10',
     };
 
     this.jobConfirmedAt = { 'req-4': hoursFrom(now, -2) };
@@ -926,7 +1003,7 @@ export class MockDatabase {
 
     // The provider's side of every job whose payment has started.
     for (const job of Object.values(this.requests)) {
-      if (!job.agreedPrice || job.directPayment || !PAYMENT_STARTED.has(job.status)) continue;
+      if (!job.agreedPrice || !PAYMENT_STARTED.has(job.status)) continue;
       this.jobEarnings[job.id] = simulateJobEarnings(job.id, job.agreedPrice, { tip: job.tip });
     }
   }

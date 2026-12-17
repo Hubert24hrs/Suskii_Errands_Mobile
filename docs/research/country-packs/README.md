@@ -9,7 +9,7 @@ These are **research drafts** of the per-country configuration from `master_spec
 | [GH.yaml](GH.yaml) | Ghana | As Kenya (ADR-0048). Card only until Flutterwave's Ghanaian mobile money value is settled (OD-71). Built |
 | [ZA.yaml](ZA.yaml) | South Africa | As Kenya (ADR-0048), card only. POPIA prior authorisation and TPPP are the owner's, in parallel (OD-70). Built |
 | [UG.yaml](UG.yaml) | Uganda | As Kenya (ADR-0048): MTN and Airtel mobile money and card. Built |
-| [RW.yaml](RW.yaml) | Rwanda | `disabled` in the migration, then `beta` → `live` by the admins (2026-12-01, ADR-0029). Direct payment, email and Google, English, RWF (exponent 0). Built, not a draft |
+| [RW.yaml](RW.yaml) | Rwanda | `disabled` in the migration, then `beta` → `live` by the admins (2026-12-01, ADR-0029). Direct payment, email and Google, English, RWF (exponent 0). Built, not a draft. **Payment superseded 2026-12-15**: in the app through Flutterwave (mobile money and card), ADR-0051 |
 | [CI.yaml](CI.yaml) | Côte d'Ivoire | As Kenya (ADR-0048), card only, XOF (exponent 0), ten cities. Written 2026-12-09 without Phase 0 research. Built |
 
 ## Conventions

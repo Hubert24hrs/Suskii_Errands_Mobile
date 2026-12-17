@@ -51,6 +51,13 @@ class CheckScreenParityTest(unittest.TestCase):
         self.assertEqual(lines[0], "::error::app only: support.closeTicket — a feature one app has and the other lacks")
         self.assertTrue(lines[-1].endswith("; 1 gap(s)"))
 
+    def test_a_repository_handed_on_as_a_named_argument_is_followed(self):
+        self.app("f(ref) => _Submitter(floats: ref.read(itemFloatRepositoryProvider));\n"
+                 "class _Submitter { g() => floats.submitReceipt(jobId: j); }\n", "b")
+        self.website("export const G = () => itemFloatRepository.submitReceipt(j);\n", "B")
+        code, lines = self.run_cli()
+        self.assertEqual(code, 0, lines)
+
     def test_a_listed_method_level_difference_is_not_a_gap(self):
         self.app("f(ref) => ref.read(userRepositoryProvider).watchProfile();\n", "b")
         code, lines = self.run_cli()

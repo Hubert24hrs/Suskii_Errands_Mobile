@@ -148,14 +148,42 @@ The open decisions themselves live in `docs/OPEN-DECISIONS.md`, with the default
 until each is answered. Read that file before changing anything about money, verification or a
 country.
 
-## 8. Before production: in-app payments (as of 2026-12-09)
+## 8. Before production: in-app payments (as of 2026-12-15)
 
 Everything built for in-app payments is merged into `main` and runs on **staging**. On 2026-12-09
 the owner asked when it goes to production. It does not yet, because of the items below. Work through them in
 order; nothing on this list may be skipped by deploying anyway.
 
+**2026-12-15: direct (cash) payment is removed** (owner; ADR-0051, migration
+`20261215130000_remove_direct_payment`, on branch `feat/remove-direct-payment` for `main`). Errands
+are paid only in the app, and no country may run direct. That turns this list from "before in-app
+payments are switched on" into **"before the next production release"**: the next errands release
+cannot go out on direct terms. No environment has the migration yet.
+
+- **Merging the branch deploys it to staging.** `pipeline-main` pushes the migration, then the
+  functions, the concierge included. Before merging, run RB-08's step-1 query on staging, and
+  rehearse the cut-over there first.
+- **Production is a new project built from the migrations** (owner, 2026-12-15), so it starts in
+  the app with nothing to drain.
+- **The live testers' backend (`slfbtdwzoijgzqszfufp`) keeps Nigeria and Rwanda direct until launch
+  day**, with real direct jobs. RB-08 *Cut-over from direct to in-app* (not yet rehearsed) drains
+  it: stop new direct hires and let the open jobs finish, at least 48 hours ahead. It is then
+  retired, or migrated by hand. The migration refuses while a direct job is open.
+- **The release order runs both ways.** The new app and website need the migration to upload
+  goods receipts, and the migration stops every older build from finishing a goods errand. So on
+  release day the production backend, the app build, the website and the concierge go out
+  together (item 9).
+
 **Where staging stands.** Nigeria and Rwanda are `in_app`, with `payment_providers` and
-`payout_providers` both `["flutterwave"]` in Flutterwave **test mode**. Proven end to end: Nigeria
+`payout_providers` both `["flutterwave"]` in Flutterwave **test mode**. Staging does not have
+`20261215130000` yet. **Superseded 2026-12-14/15: payouts are proven on staging** (RB-04)
+[S: observed on staging]. Flutterwave enabled whitelisting, `35.246.102.218` is whitelisted, and
+transfers are set to "Enable Transfers via API only". The first Flutterwave payout succeeded on
+2026-12-14. On 2026-12-15 the stuck backlog was failed and re-made to resolvable accounts, all of
+which went to `succeeded`, along with a ₦1,000 withdrawal and an end-to-end order (₦5,775 held,
+₦4,950 paid out). Those were Nigerian; RB-04 does not record the Rwandan RWF 4,500 payout
+(`4d446898…`) being paid, so check it before Rwanda's first live payout. The rest of this paragraph
+is the 2026-12-09 state. Proven end to end: Nigeria
 on 2026-12-08 (checkout, held, job, confirm, 10% commission, withdrawal). Rwanda on 2026-12-09, 15 of 16
 checks: RWF 5,250 held and RWF 4,500 earned, but **the payout was refused** with
 `gateway_ip_not_allowed`. Flutterwave refuses transfers from IP addresses that are not whitelisted,
@@ -166,16 +194,17 @@ whitelists that IP on the Flutterwave dashboard.
 
 | # | Item | Who | Status |
 |---|---|---|---|
-| 1 | Prove payouts on staging: the relay live, the IP whitelisted, the stuck RWF 4,500 payout (`4d446898…`) paid, and a Nigerian withdrawal paid | Claude Code; the owner whitelists the IP | **Blocked on Flutterwave**: the relay is live, but on 2026-12-09 the dashboard's Settings → Whitelist IP page answered "Not approved to use this feature" for SUSKII.COM LTD (test mode; the Home page still asks for profile details to fully verify the account). The owner asks Flutterwave support to enable whitelisting and add 35.246.102.218 |
+| 1 | Prove payouts on staging: the relay live, the IP whitelisted, the stuck RWF 4,500 payout (`4d446898…`) paid, and a Nigerian withdrawal paid | Claude Code; the owner whitelists the IP | **Done 2026-12-14/15** for Nigeria (RB-04; see *Where staging stands*). Left: confirm the Rwandan payout `4d446898…` settled. Was: **Blocked on Flutterwave**: the relay is live, but on 2026-12-09 the dashboard's Settings → Whitelist IP page answered "Not approved to use this feature" for SUSKII.COM LTD (test mode; the Home page still asks for profile details to fully verify the account). The owner asks Flutterwave support to enable whitelisting and add 35.246.102.218 |
 | 2 | **Create the production Supabase project from the migrations alone.** The public app still talks to the sandbox `slfbtdwzoijgzqszfufp`, which holds dev seed data and has a field-encryption key generated in place (§2, RB-15 §3.4) | Owner pays and creates; Claude Code migrates | Not started |
 | 3 | Paid Supabase plan and **daily backups** on that project; rehearse RB-09 restore once | Owner pays; Claude Code rehearses | Not started |
-| 4 | **Flutterwave live mode**: the business approved for live, live keys loaded by the owner with `set_flutterwave_keys.py`, and the live webhook secret. **Never switched without the owner's explicit go-ahead** | Owner | Not started |
+| 4 | **Flutterwave live mode**: the business approved for live, live keys loaded by the owner, and the live webhook secret. **Never switched without the owner's explicit go-ahead** | Owner; **Claude Code builds the live-key path** | Not started. **There is no live-key path yet**: `supabase/tools/set_flutterwave_keys.py` refuses a live key on purpose (it exits on `FLWSECK-`, line 74), and the functions refuse one unless `FLW_ALLOW_LIVE=true` (ADR-0034 decision 7). Open item for Claude Code: a deliberate live mode for the script (or a sibling) that sets `FLW_SECRET_KEY`, `FLW_SECRET_HASH` and `FLW_ALLOW_LIVE` together on the production project only, and never prints a value |
 | 5 | The production relay: `services-flw-relay` for `prod`, `FLW_RELAY_IMAGE` on `infra-prod`, `infra-deploy` prod apply, the secret in Secret Manager and on the production functions, and the production IP **whitelisted on the live dashboard** (RB-04) | Claude Code; the owner approves the apply and whitelists | Not started |
 | 6 | **Counsel signs off holding customers' money** (OD-12: gateway merchant balance with payment-collection-agent terms) for Nigeria and Rwanda; tax treatment of payouts (OD-18) | Owner and counsel | Open |
-| 7 | Play: the Faberon organisation account invites the owner and the CI service account (`PLAY_SERVICE_ACCOUNT_JSON`); the financial-features declaration updated for in-app payments | Owner | Open |
+| 7 | Play: the Faberon organisation account invites the owner and the CI service account (`PLAY_SERVICE_ACCOUNT_JSON`). The financial-features declaration (today "none") is changed for in-app payments and the IARC questionnaire retaken, **before the in-app build ships** (RB-15 §3.4, `docs/store/`) | Owner | Open |
 | 8 | Meet subscriptions as real Play products (Premium, Gold, VIP). RevenueCat's Test Store works in debug builds only (RB-20) | Owner in Play Console; Claude Code wires the IDs | Not started |
-| 9 | Release in order, each step approved on GitHub: `deploy-production` (migrations, then functions), country packs `in_app` with Flutterwave (the owner runs the SQL), `mobile-release` to internal, then the owner promotes it, then `web-deploy` | Claude Code; the owner approves | After 1 to 8 |
+| 9 | Release in order, each step approved on GitHub: `deploy-production` (migrations, then functions), country packs `in_app` with Flutterwave (the owner runs the SQL), `mobile-release` to internal, then the owner promotes it, then `web-deploy`. **Together with RB-08 *Cut-over from direct to in-app***: Phase A drains the testers' backend at least 48 hours ahead (a hiring pause there). Phase B is release day: production built from the migrations, the concierge after its eval gate, the app, `min_supported_app_version`, the website, then the testers' backend retired. Neither app has a forced-update screen yet (RB-13), so build 35's users must be told to update. The rewritten terms (OD-34) are published with it | Claude Code; the owner approves | After 1 to 8 |
 | 10 | One supervised real low-value payment and payout in each country before anything is announced | Owner and Claude Code | After 9 |
+| 11 | After the cut-over: find float jobs left with no receipt (OD-72, query in RB-08). Later, the contract migration that drops `jobs.direct_payment`, `goods_spent_minor`, `goods_receipt_path` and `goods_recorded_at`, once `min_supported_app_version` has passed every build that selects them (ADR-0051 D1) | Claude Code | After 9 |
 
 **Still untested and not blocking money:** the Meet Verify selfie (needs a real face), paid boosts
 (no store products yet), and Ghana, Kenya, Uganda and South Africa, which stay `disabled` until each

@@ -138,9 +138,6 @@ CountryPack countryPackFromBootstrap(
     ],
     offerTtlSeconds: (client['offer_ttl_seconds'] as num?)?.toInt() ?? 600,
     maxNegotiationRounds: (client['max_counter_rounds'] as num?)?.toInt() ?? 5,
-    paymentMode: client['payment_mode'] == 'direct'
-        ? PaymentMode.direct
-        : PaymentMode.inApp,
     signInMethods: <String>[
       for (final m in client['sign_in_methods'] as List<dynamic>? ?? const [])
         if (m is String) m,
@@ -416,10 +413,6 @@ JobRequest jobRequestFromRow(
     expiresAt: row['expires_at'] == null
         ? null
         : SupabaseGateway.asTimestamp(row['expires_at']),
-    directPayment: jobRow?['direct_payment'] as bool? ?? false,
-    goodsSpent: jobRow == null
-        ? null
-        : moneyOrNull(jobRow['goods_spent_minor'], currency),
     finishedAt: jobRow?['confirmed_at'] == null
         ? null
         : SupabaseGateway.asTimestamp(jobRow!['confirmed_at']),
@@ -540,6 +533,91 @@ PaymentMethod paymentMethodFromWire(Object? value) => switch (value) {
   _ => PaymentMethod.card,
 };
 
+/// A whole-number `remote_config` value (jsonb: a number, or a string an
+/// operator typed), or [fallback] when it is missing, malformed or not
+/// positive.
+int positiveConfigInt(Object? value, {required int fallback}) {
+  final parsed = switch (value) {
+    final num number => number.toInt(),
+    final String text => int.tryParse(text.trim()),
+    _ => null,
+  };
+  return parsed != null && parsed > 0 ? parsed : fallback;
+}
+
+/// `payments.kind`. Every payment was a job payment before kinds existed.
+PaymentKind paymentKindFromWire(Object? value) => switch (value) {
+  'tip' => PaymentKind.tip,
+  'float_top_up' => PaymentKind.floatTopUp,
+  _ => PaymentKind.job,
+};
+
+/// `float_top_ups.status`. An unknown value reads as cancelled, the state
+/// that offers nobody an action.
+FloatTopUpStatus floatTopUpStatusFromWire(Object? value) => switch (value) {
+  'requested' => FloatTopUpStatus.requested,
+  'approved' => FloatTopUpStatus.approved,
+  'paid' => FloatTopUpStatus.paid,
+  'declined' => FloatTopUpStatus.declined,
+  'expired' => FloatTopUpStatus.expired,
+  'refunded' => FloatTopUpStatus.refunded,
+  _ => FloatTopUpStatus.cancelled,
+};
+
+DateTime? _timestampOrNull(Object? value) =>
+    value == null ? null : SupabaseGateway.asTimestamp(value);
+
+/// A `float_top_ups` row. `amount_minor` is the server's generated
+/// difference, never worked out here.
+FloatTopUp floatTopUpFromRow(Map<String, dynamic> row) {
+  final currency = _currencyOf(row);
+  Money m(String column) =>
+      Money(SupabaseGateway.asMinorUnits(row[column]), currency);
+  return FloatTopUp(
+    id: SupabaseGateway.asId(row['id']),
+    jobId: SupabaseGateway.asId(row['request_id']),
+    float: m('float_minor'),
+    spent: m('spent_minor'),
+    amount: m('amount_minor'),
+    status: floatTopUpStatusFromWire(row['status']),
+    respondBy: SupabaseGateway.asTimestamp(row['respond_by']),
+    createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+    receiptPath: row['receipt_path'] as String?,
+    paymentId: row['payment_id'] == null
+        ? null
+        : SupabaseGateway.asId(row['payment_id']),
+    respondedAt: _timestampOrNull(row['responded_at']),
+    paidAt: _timestampOrNull(row['paid_at']),
+  );
+}
+
+/// The goods money from the request's float, its `jobs` row and its top-up.
+/// Null when the request carries no float.
+ItemFloat? itemFloatFromRows({
+  required String jobId,
+  required Map<String, dynamic>? request,
+  required Map<String, dynamic>? job,
+  required Map<String, dynamic>? topUp,
+}) {
+  final floatMinor = request?['item_float_minor'];
+  if (floatMinor == null) return null;
+  final minor = SupabaseGateway.asMinorUnits(floatMinor);
+  if (minor <= 0) return null;
+  final currency =
+      job?['currency'] as String? ?? request?['currency'] as String? ?? 'NGN';
+  return ItemFloat(
+    jobId: jobId,
+    float: Money(minor, currency),
+    spent: moneyOrNull(job?['item_float_spent_minor'], currency),
+    receiptPath: job?['item_float_receipt_path'] as String?,
+    approvedAt: _timestampOrNull(job?['item_float_approved_at']),
+    reimbursed: moneyOrNull(job?['item_float_released_minor'], currency),
+    completedAt: _timestampOrNull(job?['completed_at']),
+    submittedAt: _timestampOrNull(job?['item_float_submitted_at']),
+    topUp: topUp == null ? null : floatTopUpFromRow(topUp),
+  );
+}
+
 String paymentMethodToWire(PaymentMethod method) => switch (method) {
   PaymentMethod.card => 'card',
   PaymentMethod.bankTransfer => 'bank_transfer',
@@ -589,6 +667,7 @@ Payment paymentFromRow(Map<String, dynamic> row) => Payment(
   floatSurcharge: moneyOrNull(row['float_surcharge_minor'], _currencyOf(row)),
   serviceCharge: moneyOrNull(row['service_charge_minor'], _currencyOf(row)),
   serviceChargeBps: (row['service_charge_bps'] as num?)?.toInt(),
+  kind: paymentKindFromWire(row['kind']),
 );
 
 String _currencyOf(Map<String, dynamic> row) =>

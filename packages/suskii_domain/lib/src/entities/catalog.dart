@@ -108,12 +108,6 @@ abstract class CountryPack with _$CountryPack {
     /// [ServiceArea.code] is what `update_provider_service_areas` takes.
     @Default(<ServiceArea>[]) List<ServiceArea> serviceAreas,
 
-    /// How customers pay in this country (ADR-0025). In [PaymentMode.direct]
-    /// the customer confirms the hire instead of paying, and pays the
-    /// provider in person; Pay, tips, promo codes, disputes and the wallet
-    /// are not offered.
-    @Default(PaymentMode.inApp) PaymentMode paymentMode,
-
     /// The ways this country signs people in: some of `phone`, `email`,
     /// `google`, `apple`. Empty means every way the app has.
     @Default(<String>[]) List<String> signInMethods,
@@ -132,15 +126,10 @@ abstract class CountryPack with _$CountryPack {
       _$CountryPackFromJson(json);
 }
 
-/// `countries.config.client.payment_mode`.
-enum PaymentMode { inApp, direct }
-
 extension CountryPackSignIn on CountryPack {
   /// Whether [method] (`phone`, `email`, `google`, `apple`) is offered here.
   bool offersSignIn(String method) =>
       signInMethods.isEmpty || signInMethods.contains(method);
-
-  bool get paysDirectly => paymentMode == PaymentMode.direct;
 
   /// The methods the payment screen offers: the pack's own, or card alone
   /// when the pack names none. Never a method the pack leaves out, so

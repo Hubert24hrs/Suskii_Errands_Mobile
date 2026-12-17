@@ -18,6 +18,7 @@ export 'src/supabase/supabase_concierge_repository.dart';
 export 'src/supabase/supabase_dispute_repository.dart';
 export 'src/supabase/supabase_error_mapping.dart';
 export 'src/supabase/supabase_gateway.dart';
+export 'src/supabase/supabase_item_float_repository.dart';
 export 'src/supabase/supabase_job_progress_repository.dart';
 export 'src/supabase/supabase_mappers.dart';
 export 'src/supabase/supabase_media_upload_repository.dart';

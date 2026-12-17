@@ -66,6 +66,37 @@ class CheckPreviewTest(unittest.TestCase):
         (self.root / "supabase/functions/fn/handler.ts").write_text("return ok;\n", encoding="utf-8")
         self.assertEqual(self.errors(), ["ERR_INTERNAL is marked implemented but no backend code raises it"])
 
+    def test_a_retired_code_may_live_on_only_in_older_migrations(self):
+        write(self.root, "supabase/migrations/2_retire.sql", "SELECT 1;\n")
+        self.catalogue([
+            {"code": "ERR_PROVIDER_NOT_VERIFIED", "status": "retired", "retired_in": "2_retire.sql"},
+            {"code": "ERR_INTERNAL", "status": "implemented"},
+        ])
+        self.assertEqual(self.errors(), [])
+
+    def test_a_retired_code_raised_again_is_not_retired(self):
+        write(self.root, "supabase/migrations/2_retire.sql", "SELECT 1;\n")
+        write(self.root, "supabase/migrations/3_back.sql", "RAISE EXCEPTION 'ERR_PROVIDER_NOT_VERIFIED';\n")
+        self.catalogue([
+            {"code": "ERR_PROVIDER_NOT_VERIFIED", "status": "retired", "retired_in": "2_retire.sql"},
+            {"code": "ERR_INTERNAL", "status": "retired", "retired_in": "2_retire.sql"},
+        ])
+        self.assertEqual(self.errors(), [
+            "ERR_INTERNAL is marked retired in 2_retire.sql but supabase/functions/fn/handler.ts still raises it",
+            "ERR_PROVIDER_NOT_VERIFIED is marked retired in 2_retire.sql but supabase/migrations/3_back.sql "
+            "still raises it",
+        ])
+
+    def test_a_retired_code_names_the_migration_that_retired_it(self):
+        self.catalogue([
+            {"code": "ERR_PROVIDER_NOT_VERIFIED", "status": "retired"},
+            {"code": "ERR_INTERNAL", "status": "implemented"},
+        ])
+        self.assertEqual(self.errors(), [
+            "ERR_PROVIDER_NOT_VERIFIED is marked retired but retired_in does not name a migration in "
+            "supabase/migrations",
+        ])
+
     def test_codes_only_in_tests_do_not_count(self):
         self.assertNotIn("ERR_ONLY_IN_TESTS", " ".join(self.errors()))
 

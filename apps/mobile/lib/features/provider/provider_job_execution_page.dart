@@ -15,7 +15,10 @@ import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../app/secure_screen.dart';
 import '../customer/rating_sheet.dart';
+import '../shared/goods_money.dart';
+import 'goods_receipt_card.dart';
 
 /// Provider-side job execution (M8.6): status timeline, display-only money
 /// summary, and the per-status action the server state machine expects next —
@@ -77,10 +80,6 @@ class _ProviderJobExecutionPageState
   ({ProofKind kind, String path, String key, DateTime capturedAt})?
   _pendingProof;
 
-  /// Goods recorded on a direct job (see [_recordGoods]): kept until the
-  /// server accepts them, so a retry reuses the upload and the key.
-  ({int minor, String? path, String key})? _pendingGoods;
-
   /// The mock keeps verified PINs repo-internal, so a successful delivery-PIN
   /// verification is remembered here for the rest of this page session.
   bool _deliveryPinVerified = false;
@@ -88,6 +87,11 @@ class _ProviderJobExecutionPageState
   /// Set when the server rejected "mark complete" with ERR_PROOF_REQUIRED, so
   /// the proofs card can show the requirement note.
   bool _proofNudge = false;
+
+  /// Set when completion is refused for want of the goods receipt (here or
+  /// by the server, detail `float_receipt`), so the goods card says what is
+  /// missing.
+  bool _goodsNudge = false;
 
   int _milestoneReached(JobStatus status) {
     if (status == JobStatus.assigned) return 0;
@@ -107,7 +111,15 @@ class _ProviderJobExecutionPageState
     } on Object catch (error) {
       if (mounted) {
         final l10n = AppLocalizations.of(context);
-        if (error is AppError && error.code == ErrorCodes.proofRequired) {
+        if (error is AppError &&
+            error.code == ErrorCodes.proofRequired &&
+            '${error.details}'.contains('float_receipt')) {
+          // `requests_require_float_receipt`, the server's own copy of the
+          // check in [_markComplete].
+          setState(() => _goodsNudge = true);
+          showSToast(context, l10n.goodsReceiptRequiredNote, isError: true);
+        } else if (error is AppError &&
+            error.code == ErrorCodes.proofRequired) {
           setState(() => _proofNudge = true);
           ref.invalidate(jobProofsProvider(widget.jobId));
           showSToast(context, l10n.jobProofsRequiredNote, isError: true);
@@ -137,6 +149,47 @@ class _ProviderJobExecutionPageState
       if (share) await location.current();
     }
     if (mounted) await _transition(JobStatus.enRoute);
+  }
+
+  /// The goods receipt, or a top-up asked against it, comes before
+  /// completion: the server takes none after the customer confirms, and
+  /// until one is approved the provider is never paid
+  /// (`ERR_ITEM_FLOAT_PENDING`). Checked here before the tap costs a round
+  /// trip; the server refuses it too once `requests_require_float_receipt`
+  /// exists (ERR_PROOF_REQUIRED, detail `float_receipt`).
+  Future<void> _markComplete(JobRequest request) async {
+    if (request.itemFloat != null) {
+      // Waits for the goods money rather than reading a stream that may not
+      // have answered yet: an unknown receipt is not a filed one.
+      ItemFloat? goods;
+      try {
+        goods = await ref.read(itemFloatProvider(widget.jobId).future);
+      } on Object catch (error) {
+        if (mounted) {
+          showSToast(
+            context,
+            localizedError(AppLocalizations.of(context), error),
+            isError: true,
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      if (goods != null && !goods.receiptFiled && goods.topUp == null) {
+        _holdForGoodsReceipt();
+        return;
+      }
+    }
+    await _transition(JobStatus.completedByProvider);
+  }
+
+  void _holdForGoodsReceipt() {
+    setState(() => _goodsNudge = true);
+    showSToast(
+      context,
+      AppLocalizations.of(context).goodsReceiptRequiredNote,
+      isError: true,
+    );
   }
 
   Future<void> _transition(JobStatus target) => _run(() async {
@@ -205,51 +258,11 @@ class _ProviderJobExecutionPageState
   /// satisfies the completion gate. The key is scoped to kind + PIN value so
   /// a retry of the same entry replays without spending another attempt.
   Future<void> _openPinSheet({required HandoverPinKind kind}) async {
-    final l10n = AppLocalizations.of(context);
-    final pinController = TextEditingController();
     final pin = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (BuildContext sheetContext) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          SSpacing.lg,
-          0,
-          SSpacing.lg,
-          MediaQuery.of(sheetContext).viewInsets.bottom + SSpacing.lg,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              l10n.pinEntryTitle,
-              style: Theme.of(sheetContext).textTheme.titleMedium,
-            ),
-            const SizedBox(height: SSpacing.xs),
-            Text(
-              l10n.pinEntryHint,
-              style: Theme.of(sheetContext).textTheme.bodySmall,
-            ),
-            const SizedBox(height: SSpacing.md),
-            STextField(
-              label: l10n.pinEntryTitle,
-              controller: pinController,
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: SSpacing.lg),
-            SButton(
-              label: l10n.actionConfirm,
-              onPressed: () {
-                final value = pinController.text.trim();
-                if (RegExp(r'^\d{4}$').hasMatch(value)) {
-                  Navigator.of(sheetContext).pop(value);
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _PinEntrySheet(),
     );
     if (pin == null || !mounted) return;
     _pinKey = 'pin-${widget.jobId}-${kind.name}-$pin';
@@ -323,73 +336,6 @@ class _ProviderJobExecutionPageState
       _proofNudge = false;
       unawaited(HapticFeedback.lightImpact());
       ref.invalidate(jobProofsProvider(widget.jobId));
-    });
-  }
-
-  /// Direct payment with a goods cap (OD-32): the provider says what the goods
-  /// cost, with a receipt photo, before marking the job done, so the customer
-  /// knows what to repay. The photo is filed as a receipt proof as well.
-  Future<void> _recordGoods(JobRequest request) async {
-    final cap = request.itemFloat;
-    if (cap == null) return;
-    var pending = _pendingGoods;
-    if (pending == null) {
-      final minor = await showModalBottomSheet<int>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (BuildContext sheetContext) => _GoodsSheet(cap: cap),
-      );
-      if (minor == null || !mounted) return;
-      if (minor > cap.minorUnits) {
-        showSToast(
-          context,
-          AppLocalizations.of(context).errGoodsOverCap,
-          isError: true,
-        );
-        return;
-      }
-      String? path;
-      if (minor > 0) {
-        final media = await captureImage(context);
-        if (media == null || !mounted) return;
-        await _run(() async {
-          path = await ref
-              .read(mediaUploadRepositoryProvider)
-              .upload(
-                bucket: UploadBucket.jobProofs,
-                requestId: widget.jobId,
-                bytes: media.bytes,
-                contentType: media.contentType,
-              );
-        });
-        if (path == null || !mounted) return;
-      }
-      _pendingGoods = (minor: minor, path: path, key: newIdempotencyKey());
-      pending = _pendingGoods;
-    }
-    final goods = pending!;
-    await _run(() async {
-      final repo = ref.read(jobProgressRepositoryProvider);
-      await repo.recordGoodsReceipt(
-        jobId: widget.jobId,
-        spent: Money(goods.minor, cap.currencyCode),
-        storagePath: goods.path,
-        idempotencyKey: goods.key,
-      );
-      final receipt = goods.path;
-      if (receipt != null) {
-        await repo.submitProof(
-          jobId: widget.jobId,
-          kind: ProofKind.receipt,
-          storagePath: receipt,
-          idempotencyKey: '${goods.key}-proof',
-          capturedAt: DateTime.now(),
-        );
-        ref.invalidate(jobProofsProvider(widget.jobId));
-      }
-      _pendingGoods = null;
-      unawaited(HapticFeedback.lightImpact());
     });
   }
 
@@ -473,14 +419,7 @@ class _ProviderJobExecutionPageState
             steps: <SStatusStep>[
               for (var i = 0; i < _milestones.length; i++)
                 SStatusStep(
-                  // A direct job is hired, not paid: no "paid" step.
-                  label: jobStatusLabel(
-                    l10n,
-                    request.directPayment &&
-                            _milestones[i] == JobStatus.paidHeld
-                        ? JobStatus.assigned
-                        : _milestones[i],
-                  ),
+                  label: jobStatusLabel(l10n, _milestones[i]),
                   state: i < reached
                       ? STimelineStepState.done
                       : i == reached
@@ -510,52 +449,37 @@ class _ProviderJobExecutionPageState
           ),
         if (request.itemFloat != null)
           _row(
-            request.directPayment
-                ? l10n.directGoodsCapDetailLabel
-                : l10n.detailItemFloatLabel,
+            l10n.detailItemFloatLabel,
             request.itemFloat!.format(locale: locale),
           ),
-        if (request.goodsSpent != null)
-          _row(
-            l10n.directGoodsSpentLabel,
-            request.goodsSpent!.format(locale: locale),
-          ),
-        if (request.directPayment &&
-            _contactStates.contains(request.status)) ...<Widget>[
-          const SizedBox(height: SSpacing.sm),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.md),
-              child: Text(
-                l10n.directProviderCollect(
-                  request.directAmountDue?.format(locale: locale) ?? '',
-                ),
-              ),
-            ),
-          ),
-        ],
         // The provider's half of the money (ADR-0040): price, commission and
         // what they receive, from the one function that answers only them.
         // The customer's service charge is never part of it.
-        if (!request.directPayment)
-          ...switch (ref.watch(jobEarningsProvider(request.id)).value) {
-            final PriceBreakdown earnings => <Widget>[
-              const SizedBox(height: SSpacing.sm),
-              Text(l10n.jobEarningsTitle, style: theme.textTheme.titleSmall),
-              _row(
-                l10n.jobEarningsPrice,
-                earnings.gross.format(locale: locale),
+        ...switch (ref.watch(jobEarningsProvider(request.id)).value) {
+          final PriceBreakdown earnings => <Widget>[
+            const SizedBox(height: SSpacing.sm),
+            Text(l10n.jobEarningsTitle, style: theme.textTheme.titleSmall),
+            _row(l10n.jobEarningsPrice, earnings.gross.format(locale: locale)),
+            _row(
+              l10n.jobEarningsCommission(
+                formatBpsPercent(earnings.commissionRateBps),
               ),
-              _row(
-                l10n.jobEarningsCommission(
-                  formatBpsPercent(earnings.commissionRateBps),
-                ),
-                '-${earnings.platformCommission.format(locale: locale)}',
-              ),
-              _row(l10n.jobEarningsNet, earnings.net.format(locale: locale)),
-            ],
-            _ => const <Widget>[],
-          },
+              '-${earnings.platformCommission.format(locale: locale)}',
+            ),
+            _row(l10n.jobEarningsNet, earnings.net.format(locale: locale)),
+          ],
+          _ => const <Widget>[],
+        },
+        if (request.itemFloat != null &&
+            goodsMoneyStates.contains(request.status)) ...<Widget>[
+          const SizedBox(height: SSpacing.sm),
+          GoodsReceiptCard(
+            jobId: widget.jobId,
+            status: request.status,
+            highlight: _goodsNudge,
+            onFiled: () => setState(() => _goodsNudge = false),
+          ),
+        ],
         const SizedBox(height: SSpacing.lg),
         // Only from ASSIGNED (transition 12): a job still PAID_HELD is
         // waiting on assignment, and the server would refuse the tap.
@@ -678,30 +602,6 @@ class _ProviderJobExecutionPageState
             onPressed: _busy ? null : () => _addProof(kind),
           ),
         ],
-        if (request.awaitsGoodsReceipt) ...<Widget>[
-          const SizedBox(height: SSpacing.sm),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.md),
-              child: Text(
-                l10n.directGoodsRecordBody(
-                  request.itemFloat!.format(
-                    locale: Localizations.localeOf(context).languageCode,
-                  ),
-                ),
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          ),
-          const SizedBox(height: SSpacing.sm),
-          SButton(
-            label: l10n.directGoodsRecordTitle,
-            variant: SButtonVariant.secondary,
-            icon: Icons.receipt_long_outlined,
-            loading: _busy,
-            onPressed: _busy ? null : () => _recordGoods(request),
-          ),
-        ],
         if (needsDeliveryPin) ...<Widget>[
           const SizedBox(height: SSpacing.sm),
           SButton(
@@ -719,11 +619,7 @@ class _ProviderJobExecutionPageState
           label: l10n.jobActionMarkComplete,
           icon: Icons.check_circle_outline,
           loading: _busy,
-          onPressed: _busy
-              ? null
-              : request.awaitsGoodsReceipt
-              ? () => showSToast(context, l10n.directGoodsNeeded, isError: true)
-              : () => _transition(JobStatus.completedByProvider),
+          onPressed: _busy ? null : () => _markComplete(request),
         ),
       ],
     );
@@ -751,6 +647,96 @@ class _ProviderJobExecutionPageState
           ),
           Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
         ],
+      ),
+    );
+  }
+}
+
+/// The handover PIN the customer reads out: exactly the six digits the
+/// server issues (`private.new_pin`), checked here only so a short entry is
+/// caught before it costs an attempt. Kept out of screenshots and the
+/// recent-apps preview while it is open.
+class _PinEntrySheet extends StatefulWidget {
+  const _PinEntrySheet();
+
+  @override
+  State<_PinEntrySheet> createState() => _PinEntrySheetState();
+}
+
+class _PinEntrySheetState extends State<_PinEntrySheet> {
+  static const int _length = 6;
+  static final RegExp _valid = RegExp(r'^\d{6}$');
+
+  final TextEditingController _pin = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final value = _pin.text.trim();
+    if (_valid.hasMatch(value)) {
+      Navigator.of(context).pop(value);
+    } else {
+      setState(() => _error = AppLocalizations.of(context).pinEntryInvalid);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return SecureScreen(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          SSpacing.lg,
+          0,
+          SSpacing.lg,
+          MediaQuery.of(context).viewInsets.bottom + SSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(l10n.pinEntryTitle, style: theme.textTheme.titleMedium),
+            const SizedBox(height: SSpacing.xs),
+            Text(l10n.pinEntryHint, style: theme.textTheme.bodySmall),
+            const SizedBox(height: SSpacing.md),
+            TextField(
+              key: const Key('pin-entry-field'),
+              controller: _pin,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: _length,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(_length),
+              ],
+              style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 8),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _confirm(),
+              decoration: InputDecoration(
+                labelText: l10n.pinEntryTitle,
+                counterText: '',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: SSpacing.lg),
+            SButton(
+              key: const Key('pin-entry-confirm'),
+              label: l10n.actionConfirm,
+              onPressed: _confirm,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -886,67 +872,4 @@ class _LivePositionPublisherState
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-/// Asks what the goods cost, up to the customer's cap. Returns minor units.
-class _GoodsSheet extends StatefulWidget {
-  const _GoodsSheet({required this.cap});
-
-  final Money cap;
-
-  @override
-  State<_GoodsSheet> createState() => _GoodsSheetState();
-}
-
-class _GoodsSheetState extends State<_GoodsSheet> {
-  final TextEditingController _controller = TextEditingController();
-  int? _minor;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final locale = Localizations.localeOf(context).languageCode;
-    final spends = (_minor ?? 0) > 0;
-    return Padding(
-      padding: EdgeInsets.only(
-        left: SSpacing.lg,
-        right: SSpacing.lg,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + SSpacing.lg,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(l10n.directGoodsRecordTitle, style: theme.textTheme.titleMedium),
-          const SizedBox(height: SSpacing.sm),
-          Text(
-            l10n.directGoodsRecordBody(widget.cap.format(locale: locale)),
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: SSpacing.md),
-          SMoneyField(
-            label: l10n.directGoodsSpentLabel,
-            currencyCode: widget.cap.currencyCode,
-            controller: _controller,
-            onChangedMinorUnits: (int? minor) => setState(() => _minor = minor),
-          ),
-          const SizedBox(height: SSpacing.md),
-          SButton(
-            label: spends ? l10n.directGoodsReceiptPhoto : l10n.directGoodsSave,
-            icon: spends ? Icons.photo_camera_outlined : Icons.check_outlined,
-            onPressed: _minor == null
-                ? null
-                : () => Navigator.of(context).pop(_minor),
-          ),
-        ],
-      ),
-    );
-  }
 }
