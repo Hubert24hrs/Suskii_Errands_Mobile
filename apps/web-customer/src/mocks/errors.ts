@@ -71,6 +71,7 @@ export const ErrorCodes = {
   floatTopUpExists: 'ERR_FLOAT_TOP_UP_EXISTS',
   floatTopUpTooLarge: 'ERR_FLOAT_TOP_UP_TOO_LARGE',
   floatTopUpNotFound: 'ERR_FLOAT_TOP_UP_NOT_FOUND',
+  floatAmountInvalid: 'ERR_INVALID_AMOUNT',
   notAtPickup: 'ERR_NOT_AT_PICKUP',
   pinAttemptsExceeded: 'ERR_PIN_ATTEMPTS_EXCEEDED',
   illegalTransition: 'ERR_ILLEGAL_TRANSITION',

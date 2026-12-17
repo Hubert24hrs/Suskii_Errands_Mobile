@@ -77,6 +77,10 @@ abstract class AppBootstrap with _$AppBootstrap {
     /// approves is approved this long after the provider marks the job
     /// complete.
     @Default(24) int floatAutoApproveHours,
+
+    /// `remote_config.float_top_up_max_bps`: a goods top-up may ask for at
+    /// most this share of the float above it (`request_float_top_up`).
+    @Default(10000) int floatTopUpMaxBps,
   }) = _AppBootstrap;
 
   factory AppBootstrap.fromJson(Map<String, dynamic> json) =>

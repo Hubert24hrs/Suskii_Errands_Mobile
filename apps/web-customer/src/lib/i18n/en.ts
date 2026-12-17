@@ -134,6 +134,8 @@ const en = {
     ERR_FLOAT_TOP_UP_TOO_LARGE:
       'That is more than a top-up can cover. File the receipt for the item float and open a dispute for the rest.',
     ERR_FLOAT_TOP_UP_NOT_FOUND: 'We could not find that top-up.',
+    // Raised through approve_float_receipt when a receipt and the goods money disagree.
+    ERR_INVALID_AMOUNT: 'The receipt does not match the goods money. Contact support.',
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
     ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',

@@ -14,7 +14,8 @@
 --     grants are unchanged.
 --   * The goods money now runs only in the app, so its in-app path is made to work end to end:
 --     the provider can upload the receipt, cannot say the job is done before filing it, and a
---     job confirmed without one can still file a first one. A receipt of nothing needs no photo.
+--     job confirmed or disputed without one can still file a first one, and the customer's day to
+--     look at a receipt runs from when it was filed. A receipt of nothing needs no photo.
 --     Once goods are receipted, `cancel_job` refuses as it already did once the float was
 --     released: the provider has paid for them, so the way out is a dispute, and
 --     `resolve_dispute` now settles the goods money on the receipt before deciding the price.
@@ -42,7 +43,15 @@ BEGIN
   -- confirm_hire locks its request row before it reads the country's mode, so this waits for any
   -- hire already past that read, and holds every new one until the countries below have stopped
   -- being direct (to the end of the migration where it runs as one transaction).
-  LOCK TABLE public.requests IN EXCLUSIVE MODE;
+  -- Every table this migration alters is locked here, in one statement, rather than upgraded
+  -- halfway through: a webhook holding a payment row while it waits on `requests` would otherwise
+  -- deadlock with the DROP TRIGGER on `payments` below, and an upload whose policy reads `jobs`
+  -- with the DROP POLICY on `storage.objects`. The order is theirs: an upload's insert before the
+  -- tables its policy reads, and confirm_payment's payments, then requests, then jobs. A deadlock
+  -- that still happens aborts the whole transaction, so applying the migration again is safe; a
+  -- quiet window makes it unlikely.
+  LOCK TABLE storage.objects, public.payments, public.disputes, public.requests, public.jobs
+    IN ACCESS EXCLUSIVE MODE;
 
   SELECT sum(s.n)::integer, string_agg(s.status::text || ' ' || s.n, ', ' ORDER BY s.status)
   INTO v_open, v_counts
@@ -692,8 +701,8 @@ CREATE TRIGGER requests_require_float_receipt BEFORE UPDATE OF status ON public.
   WHEN (NEW.status = 'completed_by_provider' AND OLD.status IS DISTINCT FROM NEW.status)
   EXECUTE FUNCTION private.requests_require_float_receipt();
 
--- submit_float_receipt, replaced whole: a first receipt while confirmed, and none needed for
--- nothing bought. Otherwise the 20261012120000 definition.
+-- submit_float_receipt, replaced whole: a first receipt while confirmed or disputed, and none
+-- needed for nothing bought. Otherwise the 20261012120000 definition.
 CREATE OR REPLACE FUNCTION public.submit_float_receipt(
   p_idempotency_key text, p_request_id uuid, p_spent_minor bigint, p_storage_path text)
 RETURNS bigint
@@ -721,8 +730,17 @@ BEGIN
     RAISE EXCEPTION 'ERR_JOB_NOT_FOUND' USING ERRCODE = 'P0001';
   END IF;
   SELECT * INTO v_request FROM public.requests r WHERE r.id = p_request_id;
+  -- A dispute opened after the goods were bought but before the receipt was filed would
+  -- otherwise settle them as nothing bought (resolve_dispute), so a first receipt is taken while
+  -- the job is disputed from the work or its completion, as it is while confirmed.
   IF v_request.status NOT IN ('in_progress', 'completed_by_provider')
-     AND NOT (v_request.status = 'confirmed' AND v_job.item_float_spent_minor IS NULL) THEN
+     AND NOT (v_request.status = 'confirmed' AND v_job.item_float_spent_minor IS NULL)
+     AND NOT (v_request.status = 'disputed' AND v_job.item_float_spent_minor IS NULL
+              AND EXISTS (SELECT 1 FROM public.disputes d
+                          WHERE d.request_id = p_request_id
+                            AND d.status IN ('open', 'under_review')
+                            AND d.frozen_from IN ('in_progress', 'completed_by_provider',
+                                                  'confirmed'))) THEN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
   END IF;
   IF v_job.item_float_approved_at IS NOT NULL THEN
@@ -856,6 +874,74 @@ REVOKE ALL ON FUNCTION
   FROM PUBLIC, anon, authenticated;
 -- The receipts policy calls it as the uploader, and it answers only for auth.uid().
 GRANT EXECUTE ON FUNCTION private.may_upload_float_receipt(uuid) TO authenticated;
+
+-- The customer's day to look at a receipt runs from when it was filed, not only from when the
+-- job was completed. A first receipt on a confirmed job is filed after completion, often more
+-- than a day after, and the hourly sweep would release it before the customer had seen it; a
+-- dispute cannot correct the amount afterwards. Stamped by trigger, so every writer of the
+-- receipt counts: submit_float_receipt, a settled or paid top-up, and resolve_dispute.
+ALTER TABLE public.jobs ADD COLUMN item_float_submitted_at timestamptz;
+
+CREATE FUNCTION private.jobs_stamp_float_receipt()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  NEW.item_float_submitted_at := now();
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER jobs_stamp_float_receipt BEFORE UPDATE OF item_float_spent_minor,
+  item_float_receipt_path ON public.jobs
+  FOR EACH ROW
+  WHEN (NEW.item_float_spent_minor IS NOT NULL
+        AND (OLD.item_float_spent_minor IS DISTINCT FROM NEW.item_float_spent_minor
+             OR OLD.item_float_receipt_path IS DISTINCT FROM NEW.item_float_receipt_path))
+  EXECUTE FUNCTION private.jobs_stamp_float_receipt();
+
+-- auto_approve_float_receipts, replaced whole: the window runs from the later of completion and
+-- filing. A receipt filed before this column existed counts from completion, as before.
+-- Otherwise the 20260921121300 definition.
+CREATE OR REPLACE FUNCTION private.auto_approve_float_receipts(p_limit integer DEFAULT 200)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_hours integer := coalesce(private.remote_config_int('float_auto_approve_hours'), 24);
+  v_count integer := 0;
+  v_row   record;
+BEGIN
+  FOR v_row IN
+    SELECT j.request_id FROM public.jobs j
+    JOIN public.requests r ON r.id = j.request_id
+    WHERE j.item_float_spent_minor IS NOT NULL
+      AND j.item_float_approved_at IS NULL
+      AND r.status IN ('completed_by_provider', 'confirmed')
+      AND j.completed_at IS NOT NULL
+      AND greatest(j.completed_at, coalesce(j.item_float_submitted_at, j.completed_at))
+          < now() - make_interval(hours => v_hours)
+    ORDER BY greatest(j.completed_at, coalesce(j.item_float_submitted_at, j.completed_at))
+    LIMIT least(greatest(coalesce(p_limit, 200), 1), 1000)
+  LOOP
+    BEGIN
+      PERFORM private.release_item_float(v_row.request_id, NULL);
+      v_count := v_count + 1;
+    EXCEPTION WHEN OTHERS THEN
+      PERFORM private.emit_event('payment', v_row.request_id::text, 'float.auto_release_failed',
+        jsonb_build_object('request_id', v_row.request_id,
+                           'reason_key', CASE WHEN SQLERRM ~ '^ERR_[A-Z_]+$'
+                                              THEN SQLERRM ELSE 'ERR_INTERNAL' END));
+    END;
+  END LOOP;
+  RETURN v_count;
+END $$;
+
+REVOKE ALL ON FUNCTION
+  private.jobs_stamp_float_receipt(),
+  private.auto_approve_float_receipts(integer)
+  FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- resolve_dispute, replaced whole: the goods money is settled before the job's price is decided.

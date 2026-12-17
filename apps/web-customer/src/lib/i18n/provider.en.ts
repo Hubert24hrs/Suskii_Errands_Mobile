@@ -160,6 +160,8 @@ const providerEn = {
         'That is {amount} more than the item float. Ask the customer for the difference: nothing is charged unless they approve it.',
       topUpTooLarge:
         'That is {amount} more than the item float, and a top-up can cover at most {max}. File the receipt at the item float and open a dispute for the rest.',
+      topUpOnce:
+        'This job already had a top-up. File the receipt for no more than {float} and open a dispute for the rest.',
       requestTopUp: 'Ask the customer for {amount} more',
       sent: 'Receipt sent. The customer is asked to approve it.',
       topUpSent: 'Request sent. The customer is asked to approve the extra.',

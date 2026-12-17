@@ -42,6 +42,12 @@ removed"). The migration refuses to run while any direct job is still open.
   (`p_storage_path` NULL when `p_spent_minor` is 0). Once goods are receipted `cancel_job` refuses,
   as it already did after the float was released, and `resolve_dispute` settles the goods money on
   the receipt before deciding the price.
+- **A first receipt while disputed, and a day from filing.** `submit_float_receipt` also takes a
+  first receipt while the job is disputed from `in_progress`, `completed_by_provider` or
+  `confirmed`, so goods bought before a dispute are not settled as nothing bought. New column
+  `jobs.item_float_submitted_at` (stamped whenever the receipt changes, by any path); the
+  auto-approval sweep counts `float_auto_approve_hours` from the later of completion and filing,
+  so a receipt filed late is not released before the customer has seen it.
 - **Kept for now** (expand then contract, ADR-0040 §4): `jobs.direct_payment`,
   `goods_spent_minor`, `goods_receipt_path`, `goods_recorded_at`. Nothing writes them and no client
   in this release selects them; a later migration drops them once `min_supported_app_version` has

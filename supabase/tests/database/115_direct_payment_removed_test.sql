@@ -9,13 +9,15 @@
 --     app runs it: the provider uploads the receipt and files it, cannot say the job is done
 --     before that, the customer sees and approves it, earnings, payout; a receipt nobody answers
 --     is released by the sweep; nothing bought needs no photo; a job confirmed without a receipt
---     (possible before completion required one) can still file a first one, and only one;
+--     (possible before completion required one) can still file a first one, and only one, and
+--     the customer's day to look at a receipt runs from when it was filed; a job disputed before
+--     its receipt was filed can still file a first one, which the officer's decision settles on;
 --   * the go-live check asks every country for its payment routes, and an SMS provider only
 --     where people sign in by phone.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(86);
+SELECT plan(94);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -426,7 +428,9 @@ SELECT is((SELECT string_agg(o.payload ->> 'reason_key', ',') FROM private.outbo
              AND o.event_type = 'earnings.recognise_failed'),
   'ERR_ITEM_FLOAT_PENDING', 'and the sweep says why');
 
-UPDATE public.jobs SET completed_at = now() - interval '25 hours'
+-- Filed before the errand was marked done, as the app asks.
+UPDATE public.jobs
+SET completed_at = now() - interval '25 hours', item_float_submitted_at = now() - interval '26 hours'
 WHERE request_id = (SELECT id FROM nd WHERE name = 'sweep');
 SELECT is(private.auto_approve_float_receipts(), 1, 'after a day the receipt is approved on silence');
 SELECT results_eq(
@@ -580,8 +584,59 @@ SET LOCAL ROLE authenticated;
 SELECT is(public.respond_float_top_up('key-nd-decline-later01', (SELECT id FROM nd WHERE name = 'later_topup'),
             false), NULL::uuid, 'which the customer declines: the whole float, and a dispute for the rest');
 RESET ROLE;
-SELECT is(private.auto_approve_float_receipts(), 2, 'the sweep releases both floats');
+SELECT is((SELECT count(*)::int FROM public.jobs
+           WHERE request_id IN ((SELECT id FROM nd WHERE name = 'late'),
+                                (SELECT id FROM nd WHERE name = 'later'))
+             AND item_float_submitted_at > now() - interval '1 minute'), 2,
+  'both receipts are stamped when they are filed, the declined top-up''s included');
+SELECT is(private.auto_approve_float_receipts(), 0,
+  'completed more than a day ago, but filed just now: the customer still gets a day to look');
+UPDATE public.jobs SET item_float_submitted_at = now() - interval '25 hours'
+WHERE request_id IN ((SELECT id FROM nd WHERE name = 'late'), (SELECT id FROM nd WHERE name = 'later'));
+SELECT is(private.auto_approve_float_receipts(), 2, 'a day after filing, the sweep releases both floats');
 SELECT is(private.recognise_due_earnings(), 2, 'and both errands'' earnings follow');
+
+-- ---------------------------------------------------------------------------
+-- Disputed after the goods were bought but before the receipt was filed: a first receipt is
+-- still taken, and the officer's decision settles the goods money on it rather than on nothing.
+-- ---------------------------------------------------------------------------
+INSERT INTO nd VALUES ('contested', pg_temp.agreed_job('contest1', 5000, 2000));
+INSERT INTO nd VALUES ('contested_pay', pg_temp.pay('contest1', (SELECT id FROM nd WHERE name = 'contested')));
+SELECT is(pg_temp.start_work('contest1', (SELECT id FROM nd WHERE name = 'contested')), 'in_progress',
+  'an errand with goods money is paid and started');
+SELECT pg_temp.as_user('a1150001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+INSERT INTO nd VALUES ('contested_dispute', public.open_dispute('key-nd-dispute-contest1',
+  (SELECT id FROM nd WHERE name = 'contested'), 'wrong_item', 'The provider is taking too long.'));
+RESET ROLE;
+SELECT is((SELECT status::text FROM public.requests WHERE id = (SELECT id FROM nd WHERE name = 'contested')),
+  'disputed', 'the customer disputes it while the work is under way');
+SELECT pg_temp.as_user('a1150002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is(public.submit_float_receipt('key-nd-receipt-contest1', (SELECT id FROM nd WHERE name = 'contested'),
+            1500, (SELECT id FROM nd WHERE name = 'contested')::text || '/till.jpg'),
+  1500::bigint, 'the provider, who had already bought the goods, files the receipt during the dispute');
+SELECT throws_ok(
+  format($$SELECT public.submit_float_receipt('key-nd-receipt-contest2', %L, 2000, %L)$$,
+    (SELECT id FROM nd WHERE name = 'contested'), (SELECT id FROM nd WHERE name = 'contested')::text || '/b.jpg'),
+  'P0001', 'ERR_ILLEGAL_TRANSITION', 'but not a second one while it is disputed');
+RESET ROLE;
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub', 'a1150004-0000-4000-8000-000000000004', 'role', 'authenticated',
+    'aal', 'aal2', 'amr', jsonb_build_array(jsonb_build_object(
+      'method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))::text, true);
+SET LOCAL ROLE authenticated;
+SELECT is(public.resolve_dispute('key-nd-resolve-contest1', (SELECT id FROM nd WHERE name = 'contested_dispute'),
+            'full_refund', 5000, 'The errand was not finished.'),
+  'resolved'::public.dispute_status, 'an officer refunds the whole job price');
+RESET ROLE;
+SELECT results_eq(
+  format($$SELECT j.item_float_released_minor,
+                  (SELECT string_agg(f.reason_code || ' ' || f.amount_minor, ', ' ORDER BY f.reason_code)
+                   FROM public.refunds f WHERE f.request_id = j.request_id)
+           FROM public.jobs j WHERE j.request_id = %L$$, (SELECT id FROM nd WHERE name = 'contested')),
+  $$VALUES (1500::bigint, 'full_refund 5250, item_float_unused 500')$$,
+  'the provider is reimbursed the 1,500 RWF on the receipt, and only the 500 unspent goes back');
 
 -- ---------------------------------------------------------------------------
 -- The go-live check asks every country for its payment routes, and for an SMS provider only

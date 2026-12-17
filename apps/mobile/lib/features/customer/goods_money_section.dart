@@ -132,7 +132,18 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
     final receiptPath = goods.receiptPath;
     final reimbursed = goods.reimbursed;
     final topUp = goods.topUp;
-    final outcome = topUp == null ? null : goodsTopUpOutcome(l10n, topUp);
+    // Past its answer-by time the server refuses an answer
+    // (respond_float_top_up) and the hourly sweep is about to expire it, so
+    // it reads as expired already, on the server's clock.
+    final lapsed =
+        topUp != null &&
+        topUp.status == FloatTopUpStatus.requested &&
+        !topUp.respondBy.isAfter(ref.watch(serverClockProvider).now());
+    final outcome = topUp == null
+        ? null
+        : lapsed
+        ? l10n.goodsTopUpExpired
+        : goodsTopUpOutcome(l10n, topUp);
 
     return Card(
       key: const Key('goods-money-section'),
@@ -166,7 +177,8 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
               Text(l10n.goodsWaitingReceipt, style: note),
             ],
             if (topUp != null &&
-                topUp.status == FloatTopUpStatus.requested) ...<Widget>[
+                topUp.status == FloatTopUpStatus.requested &&
+                !lapsed) ...<Widget>[
               const SizedBox(height: SSpacing.sm),
               Text(
                 l10n.goodsTopUpAskCustomer(

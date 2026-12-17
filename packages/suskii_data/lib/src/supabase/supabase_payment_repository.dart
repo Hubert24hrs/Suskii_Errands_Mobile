@@ -176,7 +176,11 @@ class SupabasePaymentRepository implements PaymentRepository {
       checkout as List<dynamic>,
     );
     if (checkoutRows.isEmpty) return null;
-    return checkoutRows.first['checkout_url'] as String?;
+    // The payer's latest payment of any kind, a tip or a top-up included:
+    // only this payment's page may be opened for it.
+    final latest = checkoutRows.first;
+    if (latest['payment_id']?.toString() != paymentId) return null;
+    return latest['checkout_url'] as String?;
   }
 
   @override

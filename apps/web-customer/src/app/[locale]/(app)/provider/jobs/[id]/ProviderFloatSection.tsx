@@ -52,14 +52,16 @@ export function floatReceiptOutstanding(job: JobRequest): boolean {
 }
 
 /**
- * Whether a receipt can be filed now: while the job runs, and once after the customer confirmed
- * if none was. Never after approval, and not once a top-up exists: its receipt is the one that
- * stands, whether it was paid, declined or let lapse.
+ * Whether a receipt can be filed now, as submit_float_receipt decides it: while the job runs, and
+ * once after the customer confirmed or disputed it if none was. Never after approval, and not
+ * while a top-up is waiting on the customer or paid; a declined or expired one has filed the
+ * prepaid amount as the receipt, which may still be corrected. The server refuses a dispute
+ * opened before the work began.
  */
 function canFile(job: JobRequest): boolean {
-  if (job.floatReceipt?.approvedAt || job.floatTopUp) return false;
+  if (job.floatReceipt?.approvedAt || topUpCarriesReceipt(job)) return false;
   if (job.status === 'in_progress' || job.status === 'completed_by_provider') return true;
-  return job.status === 'confirmed' && !job.floatReceipt;
+  return (job.status === 'confirmed' || job.status === 'disputed') && !job.floatReceipt;
 }
 
 function money(m: Money): string {
@@ -143,6 +145,9 @@ export function ProviderFloatSection({
   // request_float_top_up refuses more than this above the float; say so before the photo goes up.
   const maxExtraMinor = topUpMaxBps === undefined ? undefined : applyBps(float.amountMinor, topUpMaxBps);
   const tooLarge = maxExtraMinor !== undefined && extraMinor > maxExtraMinor;
+  // request_float_top_up takes one per job; after a declined or expired one the receipt can be
+  // corrected only within the float.
+  const topUpTaken = job.floatTopUp !== undefined;
   // A corrected receipt keeps the photo already filed unless a new one is picked.
   const keptPath = photo === undefined ? receipt?.receiptPath : undefined;
   const photoMissing = spentMinor !== null && spentMinor > 0 && photo === undefined && keptPath === undefined;
@@ -274,7 +279,9 @@ export function ProviderFloatSection({
           {extraMinor > 0 ? (
             <>
               <p className={mutedText} data-testid="float-topup-hint">
-                {tooLarge
+                {topUpTaken
+                  ? fill(t.topUpOnce, { float: money(float) })
+                  : tooLarge
                   ? fill(t.topUpTooLarge, {
                       amount: extra,
                       max: money({ amountMinor: maxExtraMinor ?? 0, currency: float.currency }),
@@ -284,7 +291,7 @@ export function ProviderFloatSection({
               <button
                 type="button"
                 data-testid="float-topup-request"
-                disabled={busy || tooLarge}
+                disabled={busy || tooLarge || topUpTaken}
                 onClick={() => void send('topUp')}
                 className={btnPrimary}
               >

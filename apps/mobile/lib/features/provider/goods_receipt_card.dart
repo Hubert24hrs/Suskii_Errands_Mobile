@@ -51,7 +51,8 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
   bool get wantKeepAlive => true;
 
   /// The server takes a receipt while the work is open or marked complete,
-  /// and a first one on a job confirmed without any. Not while a top-up is
+  /// and a first one on a job confirmed or disputed without any (it refuses
+  /// a dispute opened before the work began). Not while a top-up is
   /// waiting on the customer or paid; a declined or expired one has filed
   /// the prepaid amount as the receipt, which may still be corrected.
   bool _canFile(ItemFloat goods) {
@@ -64,7 +65,7 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
     }
     return switch (widget.status) {
       JobStatus.inProgress || JobStatus.completedByProvider => true,
-      JobStatus.confirmed => !goods.receiptFiled,
+      JobStatus.confirmed || JobStatus.disputed => !goods.receiptFiled,
       _ => false,
     };
   }
@@ -78,6 +79,8 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
       builder: (_) => _GoodsReceiptSheet(
         float: goods.float,
         allowTopUp: goods.topUp == null,
+        topUpMaxBps:
+            ref.read(bootstrapProvider).value?.floatTopUpMaxBps ?? 10000,
         initialPhoto: _draft.photo,
         keptPath: _draft.photo == null ? goods.receiptPath : null,
         submit: _draft.submitter(
@@ -321,6 +324,7 @@ class _GoodsReceiptSheet extends StatefulWidget {
   const _GoodsReceiptSheet({
     required this.float,
     required this.allowTopUp,
+    required this.topUpMaxBps,
     required this.submit,
     this.initialPhoto,
     this.keptPath,
@@ -328,6 +332,11 @@ class _GoodsReceiptSheet extends StatefulWidget {
 
   final Money float;
   final bool allowTopUp;
+
+  /// `request_float_top_up` refuses more than this share of the float above
+  /// it; said before the photo is uploaded rather than after.
+  final int topUpMaxBps;
+
   final _Submit submit;
   final CapturedMedia? initialPhoto;
 
@@ -372,6 +381,21 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
     return minor == null ? null : Money(minor, widget.float.currencyCode);
   }
 
+  // The limit as `private.apply_bps` works it out, half to even, so the
+  // sheet refuses exactly what the server would.
+  bool _tooLarge(Money spent) {
+    final product = widget.float.minorUnits * widget.topUpMaxBps;
+    final quotient = product ~/ 10000;
+    final remainder = product - quotient * 10000;
+    final max = remainder > 5000 || (remainder == 5000 && quotient.isOdd)
+        ? quotient + 1
+        : quotient;
+    return spent.minorUnits - widget.float.minorUnits > max;
+  }
+
+  bool _blocked(Money spent) =>
+      spent > widget.float && (!widget.allowTopUp || _tooLarge(spent));
+
   Future<void> _pickPhoto() async {
     final media = await captureImage(context);
     if (media == null || !mounted) return;
@@ -389,7 +413,7 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
       setState(() => _amountError = l10n.goodsAmountRequired);
       return;
     }
-    if (spent > widget.float && !widget.allowTopUp) return;
+    if (_blocked(spent)) return;
     final photo = _photo;
     // The server takes no receipt without its photo, unless nothing was
     // bought.
@@ -425,7 +449,7 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
     final float = widget.float.format(locale: locale);
     final spent = _spent;
     final over = spent != null && spent > widget.float;
-    final blocked = over && !widget.allowTopUp;
+    final blocked = spent != null && _blocked(spent);
     final photo = _photoBytes;
     final keptPath = _keptPath;
     final note = theme.textTheme.bodySmall;
@@ -463,8 +487,10 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
           if (over) ...<Widget>[
             const SizedBox(height: SSpacing.xs),
             Text(
-              blocked
+              !widget.allowTopUp
                   ? l10n.goodsTopUpOnlyOnce(float)
+                  : blocked
+                  ? l10n.errFloatTopUpTooLarge
                   : l10n.goodsOverFloatNote(float),
               style: blocked ? error : note,
             ),

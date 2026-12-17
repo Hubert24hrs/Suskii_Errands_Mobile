@@ -99,6 +99,10 @@ class SupabaseBootstrapRepository implements BootstrapRepository {
         config['float_auto_approve_hours'],
         fallback: 24,
       ),
+      floatTopUpMaxBps: positiveConfigInt(
+        config['float_top_up_max_bps'],
+        fallback: 10000,
+      ),
       // No server source yet without an N+1 over requests — tracked in
       // HANDOFF as an M9 follow-up (candidate change request: an
       // active_job_banner field in get_bootstrap), so the banner is absent.
