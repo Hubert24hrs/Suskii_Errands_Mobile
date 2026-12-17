@@ -480,6 +480,13 @@ async function doRefund(
   if (!result.ok && (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable")) {
     return { reason: result.reason, retry: true };
   }
+  // Our relay refused before Flutterwave saw anything (`gateway_relay_*`, e.g. an image older
+  // than the refund path): nothing was refunded and nothing was refused, so it waits for the fix
+  // rather than being recorded as failed, which nothing would ever retry.
+  if (!result.ok && result.reason?.startsWith("gateway_relay_")) {
+    deps.log("warn", "payments.worker.refund_relay_refused", { refund_id: refundId, reason: result.reason });
+    return { reason: result.reason, retry: true };
+  }
   // **Either answer is written back.** A refund the gateway refuses must be recorded as failed,
   // because the platform still owes the money and the books should say so (money-flows 5c);
   // leaving it `pending` is how somebody waits for ever.

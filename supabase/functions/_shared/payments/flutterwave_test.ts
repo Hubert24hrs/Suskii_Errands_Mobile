@@ -529,3 +529,25 @@ Deno.test("verifyCharge: what the card was charged travels with the price, not i
   assertEquals(v.amountMinor, 500000);
   assertEquals(v.chargedMinor, 507000);
 });
+
+Deno.test("relay: its own refusal is our setup, not Flutterwave's answer", async () => {
+  const p = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-abc-X",
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    relay: { url: "https://relay.example/", secret: "relay-secret" },
+    fetch: () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: "error", message: "relay_path_not_allowed" }), { status: 404 }),
+      ),
+  });
+  const r = await p.createRefund({
+    refundId: "rf1",
+    gatewayReference: "suskii-p1",
+    gatewayChargeId: "10678343",
+    amountMinor: 40000,
+    currency: "NGN",
+    reasonCode: "item_float_unused",
+  }, signal());
+  assertEquals(r, { ok: false, reason: "gateway_relay_path_not_allowed" });
+});
