@@ -13,6 +13,9 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../app/secure_screen.dart';
+import '../shared/goods_money.dart';
+import 'goods_money_section.dart';
 import 'offers_board.dart';
 import 'open_dispute_sheet.dart';
 import 'rating_sheet.dart';
@@ -34,7 +37,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
   String? _publishKey;
   String? _cancelKey;
   String? _confirmKey;
-  String? _hireKey;
 
   static const List<JobStatus> _milestones = <JobStatus>[
     JobStatus.published,
@@ -164,15 +166,12 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         .publishRequest(widget.jobId, idempotencyKey: _publishKey!);
   });
 
-  Future<void> _confirmCompletion(JobRequest request) async {
+  Future<void> _confirmCompletion() async {
     final l10n = AppLocalizations.of(context);
     final confirmed = await showSConfirmDialog(
       context: context,
       title: l10n.detailConfirmCompletion,
-      // Direct payment: Suskii holds nothing, so there is nothing to release.
-      message: request.directPayment
-          ? l10n.directConfirmCompletionBody
-          : l10n.detailConfirmCompletionBody,
+      message: l10n.detailConfirmCompletionBody,
       confirmLabel: l10n.actionConfirm,
       cancelLabel: l10n.actionCancel,
     );
@@ -189,29 +188,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     // at the bottom of the page that a business ordering in a hurry never
     // reaches (2026-12-10). It can still be dismissed and done later.
     if (done && mounted) await showRatingSheet(context, widget.jobId);
-  }
-
-  /// Direct payment (ADR-0025): the customer commits to the provider instead
-  /// of paying. The address, chat and calls open from here.
-  Future<void> _confirmHire(JobRequest request) async {
-    final l10n = AppLocalizations.of(context);
-    final locale = Localizations.localeOf(context).languageCode;
-    final amount = request.agreedPrice?.format(locale: locale) ?? '';
-    final confirmed = await showSConfirmDialog(
-      context: context,
-      title: l10n.directConfirmHireTitle,
-      // The body already says how and when to pay; the notice would repeat it.
-      message: l10n.directConfirmHireBody(amount),
-      confirmLabel: l10n.directConfirmHire,
-      cancelLabel: l10n.actionCancel,
-    );
-    if (!confirmed || !mounted) return;
-    await _run(() async {
-      _hireKey ??= newIdempotencyKey();
-      await ref
-          .read(jobProgressRepositoryProvider)
-          .confirmHire(widget.jobId, idempotencyKey: _hireKey!);
-    });
   }
 
   Future<void> _cancel() async {
@@ -279,12 +255,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     final theme = Theme.of(context);
     final reached = _milestoneReached(request.status);
     final terminal = request.status.isTerminal;
-    final locale = Localizations.localeOf(context).languageCode;
-    // A job hired directly stays direct; before the hire, the country decides.
-    final direct =
-        request.directPayment ||
-        (ref.watch(bootstrapProvider).value?.countryPack.paysDirectly ?? false);
-    final amountDue = request.directAmountDue?.format(locale: locale) ?? '';
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
@@ -312,13 +282,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             steps: <SStatusStep>[
               for (var i = 0; i < _milestones.length; i++)
                 SStatusStep(
-                  // A direct job is hired, not paid: no "paid" step.
-                  label: customerJobStatusLabel(
-                    l10n,
-                    direct && _milestones[i] == JobStatus.paidHeld
-                        ? JobStatus.assigned
-                        : _milestones[i],
-                  ),
+                  label: customerJobStatusLabel(l10n, _milestones[i]),
                   state: i < reached
                       ? STimelineStepState.done
                       : i == reached
@@ -347,14 +311,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         if (request.agreedPrice != null)
           _row(l10n.detailAgreedPriceLabel, request.agreedPrice!.format()),
         if (request.itemFloat != null)
-          _row(
-            direct ? l10n.directGoodsCapDetailLabel : l10n.detailItemFloatLabel,
-            request.itemFloat!.format(),
-          ),
-        if (request.goodsSpent != null)
-          _row(l10n.directGoodsSpentLabel, request.goodsSpent!.format()),
-        if (direct && request.directPayment && request.agreedPrice != null)
-          _row(l10n.directAmountDueLabel, amountDue),
+          _row(l10n.detailItemFloatLabel, request.itemFloat!.format()),
         if (request.declaredValue != null)
           _row(l10n.detailDeclaredValueLabel, request.declaredValue!.format()),
         const SizedBox(height: SSpacing.lg),
@@ -368,25 +325,11 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(SSpacing.md),
-              child: Text(
-                direct
-                    ? '${l10n.directAcceptedNote}\n\n${l10n.directPayNotice}'
-                    : l10n.offersAcceptedNote,
-              ),
+              child: Text(l10n.offersAcceptedNote),
             ),
           ),
-        if (direct && request.status == JobStatus.agreed) ...<Widget>[
-          const SizedBox(height: SSpacing.md),
-          SButton(
-            label: l10n.directConfirmHire,
-            icon: Icons.handshake_outlined,
-            loading: _busy,
-            onPressed: _busy ? null : () => unawaited(_confirmHire(request)),
-          ),
-        ],
-        if (!direct &&
-            (request.status == JobStatus.agreed ||
-                request.status == JobStatus.paymentPending)) ...<Widget>[
+        if (request.status == JobStatus.agreed ||
+            request.status == JobStatus.paymentPending) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           SButton(
             label: l10n.detailPayNow,
@@ -453,18 +396,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
             ],
           ),
         ],
-        if (direct &&
-            request.directPayment &&
-            _contactStates.contains(request.status) &&
-            request.status != JobStatus.completedByProvider) ...<Widget>[
-          const SizedBox(height: SSpacing.md),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.md),
-              child: Text(l10n.directPayNotice),
-            ),
-          ),
-        ],
         if (_contactStates.contains(request.status)) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           _HandoverPinCard(
@@ -476,40 +407,29 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           const SizedBox(height: SSpacing.md),
           _ProofSection(jobId: widget.jobId),
         ],
+        if (request.itemFloat != null &&
+            goodsMoneyStates.contains(request.status)) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          GoodsMoneySection(jobId: widget.jobId, status: request.status),
+        ],
         if (request.status == JobStatus.completedByProvider) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(SSpacing.md),
-              child: Text(
-                request.directPayment
-                    ? l10n.directPayOnCompletion(amountDue)
-                    : l10n.detailCompletedByProvider,
-              ),
+              child: Text(l10n.detailCompletedByProvider),
             ),
           ),
           const SizedBox(height: SSpacing.sm),
           SButton(
             label: l10n.detailConfirmCompletion,
             loading: _busy,
-            onPressed: _busy ? null : () => _confirmCompletion(request),
+            onPressed: _busy ? null : _confirmCompletion,
           ),
         ],
         if (_rateableStates.contains(request.status))
           _RatingSection(jobId: widget.jobId),
-        if (request.directPayment && _disputableStates.contains(request.status))
-          // No held money to adjudicate: a complaint goes to support.
-          Padding(
-            padding: const EdgeInsets.only(top: SSpacing.md),
-            child: SButton(
-              label: l10n.directSupportInstead,
-              variant: SButtonVariant.secondary,
-              icon: Icons.support_agent_outlined,
-              onPressed: () =>
-                  unawaited(context.push(AppRoutes.customerSupport)),
-            ),
-          )
-        else if (_disputableStates.contains(request.status) ||
+        if (_disputableStates.contains(request.status) ||
             request.status == JobStatus.disputed ||
             request.status == JobStatus.refunded)
           _DisputeSection(jobId: widget.jobId, status: request.status),
@@ -773,6 +693,13 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
 
   @override
   Widget build(BuildContext context) {
+    final card = _card(context);
+    // Once a PIN is on screen it stays out of screenshots, screen recordings
+    // and the recent-apps preview for as long as it is.
+    return _pickupPin == null ? card : SecureScreen(child: card);
+  }
+
+  Widget _card(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Card(

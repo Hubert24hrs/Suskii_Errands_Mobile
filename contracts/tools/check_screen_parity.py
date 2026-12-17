@@ -29,7 +29,6 @@ ALIASES = {
     ("providerJob", "getProofs"): ("jobProgress", "getProofs"),
     ("providerJob", "requestStatusChange"): ("jobProgress", "requestStatusChange"),
     ("providerJob", "submitProof"): ("jobProgress", "submitProof"),
-    ("providerJob", "recordGoodsReceipt"): ("jobProgress", "recordGoodsReceipt"),
     ("providerJob", "verifyHandoverPin"): ("jobProgress", "verifyHandoverPin"),
     ("providerJob", "publishProviderLocation"): ("tracking", "publishProviderLocation"),
     ("provider", "reportPosition"): ("tracking", "reportPosition"),
@@ -50,6 +49,8 @@ PLATFORM = {
     ("support", "watchTickets"): "the app streams tickets; the website reads them (getTickets)",
     ("user", "getProfile"): "the website reads the profile; the app streams it (watchProfile)",
     ("user", "watchProfile"): "the app streams the profile; the website reads it (getProfile)",
+    ("itemFloat", "watchItemFloat"): "the app streams a job's goods money; the website reads it with "
+                                     "the job (floatReceipt, floatTopUp)",
 }
 
 # Suskii Meet v5 (design §7.2, OD-39): profile building and in-Meet safety actions happen where the
@@ -102,8 +103,9 @@ def app_calls(root: Path) -> set[tuple[str, str]]:
         # ref.read(xRepositoryProvider).method(   — on one line or broken before the dot
         for m in re.finditer(r"(\w+RepositoryProvider)\)?\s*\.\s*(\w+)\s*\(", text):
             calls.add((_norm(m.group(1)), m.group(2)))
-        # final repo = ref.read(xRepositoryProvider); … repo.method(   and fields held on State
-        for m in re.finditer(r"(\w+)\s*=\s*ref\.(?:read|watch)\((\w+RepositoryProvider)\)", text):
+        # final repo = ref.read(xRepositoryProvider); … repo.method(   fields held on State, and a
+        # repository handed on as a named argument (floats: ref.read(…)) to a helper in the file
+        for m in re.finditer(r"(\w+)\s*[=:]\s*ref\.(?:read|watch)\((\w+RepositoryProvider)\)", text):
             held = re.escape(m.group(1))
             for c in re.finditer(r"\b" + held + r"\s*[?!]?\s*\.\s*(\w+)\s*\(", text):
                 calls.add((_norm(m.group(2)), c.group(1)))

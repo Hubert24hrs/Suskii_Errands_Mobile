@@ -7,6 +7,7 @@
 | Date | 2026-11-25 |
 | Base | `origin/main` @ `73f9e99` (2026-11-21). Newest migration: `20261121120100_ng_legal_documents.sql`. Newest pgTAP file: `71_direct_payment_test.sql`. Contracts: 2.5.0 published, with the direct-payment MINOR under `[Unreleased]` |
 | Inputs | Owner's spec v5 with the binding decisions of 2026-11-25; the seven-area research map; the six InMessage reference screens; three candidate designs and two judges' verdicts |
+| Superseding note (2026-12-15) | Direct payment, which this design takes as Nigeria's state (§ constraint 5, the 2.6.0 MINOR, the *Cash rewards* fix), is **removed** (ADR-0051): errands are paid only in the app. Meet's own design is unaffected; Cowries still never touch `public.payments` or the errands ledger. The store answers change again with the in-app build (`docs/store/play-console-meet-declarations.md`) |
 | Winner | Design 1 (safety, privacy and Play policy first), chosen by both judges. Engineering corrections come from the repo-fit judge and policy corrections from the safety judge. Every listed graft is taken (§1.7) |
 
 ---

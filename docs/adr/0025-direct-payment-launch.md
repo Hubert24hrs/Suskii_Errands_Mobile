@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by ADR-0051 |
 | Date | 2026-11-21 |
 | Deciders | Owner, for the client; Claude Code |
 | Unblocked by | Google Play production access (granted 2026-11-21) |

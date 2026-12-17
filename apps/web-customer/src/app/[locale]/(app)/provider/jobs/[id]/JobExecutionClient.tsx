@@ -7,6 +7,7 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import {
   ErrorCodes,
+  bootstrapRepository,
   catalogRepository,
   isAppError,
   mediaUploadRepository,
@@ -16,10 +17,8 @@ import {
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import type { GeoPoint, HandoverPinKind, JobRequest, JobStatus, ProofKind } from '@/mocks/types';
-import { awaitsGoodsReceipt, directAmountDue } from '@/mocks/types';
-import { formatBpsPercent, formatMoney } from '@/lib/money';
+import { formatBpsPercent } from '@/lib/money';
 import { Modal } from '@/components/Modal';
-import { MoneyField } from '@/components/MoneyField';
 import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -41,17 +40,9 @@ import {
   statusTone,
   urgencyLabel,
 } from '../../_shared';
+import { FLOAT_STATES, ProviderFloatSection, floatReceiptOutstanding } from './ProviderFloatSection';
 
 const MANUAL_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
-
-/** States in which a direct-payment provider is reminded what to collect. */
-const DIRECT_COLLECT_STATES: ReadonlySet<JobStatus> = new Set([
-  'assigned',
-  'en_route',
-  'arrived',
-  'in_progress',
-  'completed_by_provider',
-]);
 
 function currentPosition(): Promise<{ point: GeoPoint; accuracy?: number } | undefined> {
   return new Promise((resolve) => {
@@ -90,10 +81,12 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   const earnings = useQuery({
     queryKey: ['provider', 'earnings', jobId],
     queryFn: async () => (await providerRepository.getJobEarnings([jobId]))[0] ?? null,
-    enabled: job !== undefined && !job.directPayment,
+    enabled: job !== undefined,
   });
 
   const sharing = useLiveLocation(job, t);
+  // When an unanswered goods receipt is approved for the customer.
+  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
 
   async function transition(target: JobStatus, extra: { location?: GeoPoint; reasonCode?: string } = {}) {
     const intent = `status:${target}:${extra.reasonCode ?? ''}`;
@@ -111,6 +104,9 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     } catch (error) {
       if (target === 'arrived' && isAppError(error, ErrorCodes.notAtPickup)) {
         setManualOpen(true);
+      } else if (isAppError(error, ErrorCodes.proofRequired) && error.details === 'float_receipt') {
+        // requests_require_float_receipt: the goods receipt comes before completion.
+        setNotice({ text: t.float.completeFirst, tone: 'error' });
       } else {
         setNotice({ text: errorText(dict, error), tone: 'error' });
       }
@@ -143,11 +139,25 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
 
   // Shown only once the server has set the commission, which it does when
   // the customer starts paying. No row, no block.
-  const earned = job.directPayment ? undefined : earnings.data;
+  const earned = earnings.data;
   const take =
     earned?.commission && earned.net && earned.commissionRateBps !== undefined
       ? { price: earned.price, commission: earned.commission, net: earned.net, rateBps: earned.commissionRateBps }
       : undefined;
+
+  // The goods money, while the job runs and afterwards until the receipt is settled.
+  const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
+  const floatSection =
+    float && FLOAT_STATES.has(job.status) ? (
+      <ProviderFloatSection
+        job={job}
+        float={float}
+        dict={dict}
+        autoApproveHours={bootstrap.data?.floatAutoApproveHours}
+        topUpMaxBps={bootstrap.data?.floatTopUpMaxBps}
+        onUpdated={setJob}
+      />
+    ) : null;
 
   return (
     <ProviderPage locale={locale} dict={dict}>
@@ -186,19 +196,9 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
           ) : null}
           {job.itemFloat ? (
             <>
-              <dt className={mutedText}>
-                {job.directPayment ? dict.direct.goodsCapDetailLabel : dict.requests.detail.itemFloat}
-              </dt>
+              <dt className={mutedText}>{dict.requests.detail.itemFloat}</dt>
               <dd>
                 <MoneyText amountMinor={job.itemFloat.amountMinor} currency={job.itemFloat.currency} />
-              </dd>
-            </>
-          ) : null}
-          {job.goodsSpent ? (
-            <>
-              <dt className={mutedText}>{dict.direct.goodsSpentLabel}</dt>
-              <dd>
-                <MoneyText amountMinor={job.goodsSpent.amountMinor} currency={job.goodsSpent.currency} />
               </dd>
             </>
           ) : null}
@@ -238,18 +238,6 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       </section>
 
       <section className="flex flex-col gap-md" data-testid="job-actions">
-        {job.directPayment && DIRECT_COLLECT_STATES.has(job.status) ? (
-          <p className={`${card} text-body-medium`} data-testid="job-direct-collect">
-            {dict.direct.providerCollect.replace(
-              '{amount}',
-              (() => {
-                const due = directAmountDue(job);
-                return due ? formatMoney(due) : '';
-              })(),
-            )}
-          </p>
-        ) : null}
-
         {job.status === 'paid_held' || job.status === 'assigned' ? (
           <button type="button" data-testid="job-start" disabled={busy} onClick={() => void transition('en_route')} className={btnPrimary}>
             {t.startJourney}
@@ -283,26 +271,23 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
               }}
               editable={job.status === 'in_progress'}
             />
-            {job.status === 'in_progress' && awaitsGoodsReceipt(job) ? (
-              <GoodsSection job={job} dict={dict} onRecorded={setJob} />
-            ) : null}
             {job.status === 'in_progress' && job.destination ? (
               <PinForm jobId={job.id} kind="delivery" dict={dict} />
             ) : null}
+            {floatSection}
             {job.status === 'in_progress' ? (
-              <button
-                type="button"
-                data-testid="job-complete"
-                disabled={busy}
-                onClick={() =>
-                  awaitsGoodsReceipt(job)
-                    ? setNotice({ text: dict.direct.goodsNeeded, tone: 'error' })
-                    : void transition('completed_by_provider')
-                }
-                className={btnPrimary}
-              >
-                {t.markComplete}
-              </button>
+              <div className="flex flex-col gap-sm">
+                {floatReceiptOutstanding(job) ? <p className={mutedText}>{t.float.completeFirst}</p> : null}
+                <button
+                  type="button"
+                  data-testid="job-complete"
+                  disabled={busy}
+                  onClick={() => void transition('completed_by_provider')}
+                  className={btnPrimary}
+                >
+                  {t.markComplete}
+                </button>
+              </div>
             ) : (
               <p className={`${card} text-body-medium`}>{t.waitingConfirm}</p>
             )}
@@ -312,6 +297,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         {['confirmed', 'settlement_pending', 'settled', 'closed'].includes(job.status) ? (
           <p className={`${card} text-body-medium`}>{t.done}</p>
         ) : null}
+        {executing ? null : floatSection}
 
         <Notice text={notice?.text} tone={notice?.tone} />
       </section>
@@ -497,120 +483,6 @@ function ProofSection({
           ))}
         </div>
       ) : null}
-      <Notice text={notice?.text} tone={notice?.tone} />
-    </div>
-  );
-}
-
-/**
- * Direct payment with a goods cap (OD-32): what the goods cost, at most the
- * customer's cap, with a receipt photo, before the job is marked done. The
- * photo is filed as a receipt proof as well. Upload and key are kept across a
- * retry so a failure never uploads twice or looks like a new operation.
- */
-function GoodsSection({
-  job,
-  dict,
-  onRecorded,
-}: {
-  job: JobRequest;
-  dict: Dictionary;
-  onRecorded: (job: JobRequest) => void;
-}) {
-  const cap = job.itemFloat;
-  const [minor, setMinor] = useState<number | null>(null);
-  const [file, setFile] = useState<File | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const key = useRef<string | null>(null);
-  const uploaded = useRef<string | undefined>(undefined);
-  if (!cap) return null;
-  const spends = (minor ?? 0) > 0;
-
-  async function save() {
-    if (minor === null || !cap) return;
-    if (minor > cap.amountMinor) {
-      setNotice({ text: dict.errors.ERR_GOODS_OVER_CAP, tone: 'error' });
-      return;
-    }
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      if (spends && !uploaded.current && file) {
-        uploaded.current = await mediaUploadRepository.upload({
-          bucket: 'job-proofs',
-          file,
-          requestId: job.id,
-        });
-      }
-      key.current ??= newIdempotencyKey();
-      const updated = await providerJobRepository.recordGoodsReceipt({
-        jobId: job.id,
-        spent: { amountMinor: minor, currency: cap.currency },
-        storagePath: spends ? uploaded.current : undefined,
-        idempotencyKey: key.current,
-      });
-      if (spends && uploaded.current) {
-        await providerJobRepository.submitProof({
-          jobId: job.id,
-          kind: 'receipt',
-          storagePath: uploaded.current,
-          idempotencyKey: `${key.current}-proof`,
-          capturedAt: new Date(file?.lastModified || Date.now()),
-        });
-      }
-      key.current = null;
-      uploaded.current = undefined;
-      onRecorded(updated);
-    } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className={`${card} flex flex-col gap-sm`} data-testid="job-goods">
-      <span className={sectionTitle}>{dict.direct.goodsRecordTitle}</span>
-      <p className={mutedText}>
-        {dict.direct.goodsRecordBody.replace('{amount}', formatMoney(cap))}
-      </p>
-      <MoneyField
-        label={dict.direct.goodsSpentLabel}
-        currency={cap.currency}
-        valueMinor={minor}
-        onChange={setMinor}
-      />
-      {spends ? (
-        <label className={`${btnSecondary} cursor-pointer`}>
-          {file ? file.name : dict.direct.goodsReceiptPhoto}
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="sr-only"
-            data-testid="goods-receipt-input"
-            disabled={busy}
-            onChange={(e) => {
-              const picked = e.target.files?.[0];
-              e.target.value = '';
-              if (picked) {
-                uploaded.current = undefined;
-                setFile(picked);
-              }
-            }}
-          />
-        </label>
-      ) : null}
-      <button
-        type="button"
-        data-testid="goods-save"
-        disabled={busy || minor === null || (spends && !file && !uploaded.current)}
-        onClick={() => void save()}
-        className={btnPrimary}
-      >
-        {dict.direct.goodsSave}
-      </button>
       <Notice text={notice?.text} tone={notice?.tone} />
     </div>
   );

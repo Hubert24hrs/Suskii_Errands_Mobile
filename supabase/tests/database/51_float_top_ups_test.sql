@@ -8,7 +8,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(49);
+SELECT plan(52);
 -- Written for OD-04's surcharge, which applies while the provider bears the gateway's fees, and
 -- before the customer service charge (ADR-0040). 100_service_charge_test covers both under the
 -- platform's terms, where the surcharge is zero.
@@ -274,7 +274,9 @@ SELECT is((SELECT t.status || ' ' || j.item_float_spent_minor FROM public.float_
   'as unpaid: the whole float, and a dispute for the rest');
 
 -- ---------------------------------------------------------------------------
--- Paid, then the job is cancelled. Job 5.
+-- Paid, then the customer tries to cancel. Job 5. Since 20261215130000 the goods a receipt or a
+-- top-up says were bought are not cancelled away: the provider paid for them, so the way out is
+-- a dispute, and no money moves.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('f2222222-2222-4222-8222-555555555505');
 INSERT INTO tu VALUES ('t5', public.request_float_top_up('key-tu-req-j5-000000001',
@@ -286,20 +288,43 @@ SELECT private.record_gateway_checkout((SELECT id FROM tu WHERE name = 'p5'), 'f
 SELECT private.confirm_payment('flutterwave', 'FLW-TU-TOPUP-5', 206, 6);
 SELECT pg_temp.act('f1111111-1111-4111-8111-555555555555');
 SET LOCAL ROLE authenticated;
-SELECT lives_ok(
+SELECT throws_ok(
   format($$SELECT public.cancel_job('key-tu-cancel-j5-000001', %L, 'changed_mind')$$,
     (SELECT id FROM tu WHERE name = 'r5')),
-  'the customer cancels the job before the float is released');
+  'P0001', 'ERR_JOB_NOT_CANCELLABLE',
+  'the customer cannot cancel once the goods are bought and the top-up paid');
 RESET ROLE;
 SELECT is((SELECT t.status || ' ' || p.status FROM public.float_top_ups t
            JOIN public.payments p ON p.id = t.payment_id
-           WHERE t.id = (SELECT id FROM tu WHERE name = 't5')), 'refunded refunded',
-  'the paid top-up is refunded with it');
-SELECT is((SELECT amount_minor FROM public.refunds
-           WHERE payment_id = (SELECT id FROM tu WHERE name = 'p5')), 200::bigint,
-  'in full: the 2.00 top-up, its surcharge having paid its fee');
+           WHERE t.id = (SELECT id FROM tu WHERE name = 't5')), 'paid held',
+  'the paid top-up stays held');
+SELECT is((SELECT count(*)::int FROM public.refunds
+           WHERE request_id = (SELECT id FROM tu WHERE name = 'r5')), 0,
+  'and nothing is refunded');
+SELECT pg_temp.act('f1111111-1111-4111-8111-555555555555');
+SET LOCAL ROLE authenticated;
+INSERT INTO tu VALUES ('d5', public.open_dispute('key-tu-dispute-j5-000001',
+  (SELECT id FROM tu WHERE name = 'r5'), 'wrong_item', 'I no longer want the goods.'));
+RESET ROLE;
+SELECT ok((SELECT id FROM tu WHERE name = 'd5') IS NOT NULL, 'a dispute is the way out');
+INSERT INTO auth.users (id, phone) VALUES ('f4444444-4444-4444-8444-555555555555', '2348000006031');
+INSERT INTO public.admin_users (user_id, roles)
+VALUES ('f4444444-4444-4444-8444-555555555555', ARRAY['dispute_officer']::public.admin_role[]);
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub', 'f4444444-4444-4444-8444-555555555555', 'role', 'authenticated',
+    'aal', 'aal2', 'amr', jsonb_build_array(jsonb_build_object(
+      'method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))::text, true);
+SET LOCAL ROLE authenticated;
+SELECT is(public.resolve_dispute('key-tu-resolve-j5-000001', (SELECT id FROM tu WHERE name = 'd5'),
+            'full_refund', 2000, 'The customer no longer wants the errand.'),
+  'resolved'::public.dispute_status, 'an officer refunds the whole job');
+RESET ROLE;
+SELECT is((SELECT j.item_float_released_minor || ' ' || r.status FROM public.jobs j
+           JOIN public.requests r ON r.id = j.request_id
+           WHERE j.request_id = (SELECT id FROM tu WHERE name = 'r5')), '3200 refunded',
+  'and the goods money is settled on the receipt first: the provider gets back the 32.00 spent');
 SELECT is(pg_temp.float_balance((SELECT id FROM tu WHERE name = 'r5')), 0::bigint,
-  'and nothing is left in the float');
+  'so nothing is left in the float');
 
 SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0,
   'every posting in all five errands balances');

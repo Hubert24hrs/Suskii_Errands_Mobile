@@ -2555,6 +2555,15 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "item_float_submitted_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {

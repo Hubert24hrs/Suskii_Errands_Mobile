@@ -68,23 +68,15 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
         .withdrawOffer(widget.offer.id, idempotencyKey: key),
   );
 
-  /// Accepting the customer's counter agrees the job at the counter's amount.
-  /// Direct-payment countries (ADR-0025) pay nothing in the app, so the
-  /// toast says what happens instead.
-  Future<void> _accept() {
-    final l10n = AppLocalizations.of(context);
-    final direct =
-        ref.read(bootstrapProvider).value?.countryPack.paysDirectly ?? false;
-    return _run(
-      'accept',
-      (String key) => ref
-          .read(offerRepositoryProvider)
-          .acceptOffer(widget.offer.id, idempotencyKey: key),
-      done: direct
-          ? l10n.providerOfferAcceptedDirect
-          : l10n.providerOfferAcceptedHeld,
-    );
-  }
+  /// Accepting the customer's counter agrees the job at the counter's amount;
+  /// the toast says what happens next (the customer pays).
+  Future<void> _accept() => _run(
+    'accept',
+    (String key) => ref
+        .read(offerRepositoryProvider)
+        .acceptOffer(widget.offer.id, idempotencyKey: key),
+    done: AppLocalizations.of(context).providerOfferAcceptedHeld,
+  );
 
   Future<void> _decline() => _run(
     'decline',

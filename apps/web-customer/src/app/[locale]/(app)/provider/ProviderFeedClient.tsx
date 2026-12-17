@@ -11,7 +11,7 @@ import {
   providerRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { currentOffers, paysDirectly, type JobRequest, type Offer, type ServiceCategory } from '@/mocks/types';
+import { currentOffers, type JobRequest, type Offer, type ServiceCategory } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
 import { MoneyText } from '@/components/MoneyText';
@@ -218,7 +218,6 @@ function FeedRequestModal({
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
   // One key per intent: a retry after a failure must replay, not create a second offer.
   const offerKey = useRef<string>(undefined);
-  const direct = paysDirectly(bootstrap.data?.countryPack);
 
   // The live row of this thread, whoever wrote it: the provider's own offer
   // waiting on the customer, or the customer's counter waiting on them.
@@ -281,7 +280,7 @@ function FeedRequestModal({
             </>
           ) : null}
         </dl>
-        <p className={mutedText}>{direct ? t.feed.approxAreaDirect : t.feed.approxArea}</p>
+        <p className={mutedText}>{t.feed.approxArea}</p>
 
         {mine ? (
           <div className="flex flex-col gap-xs">

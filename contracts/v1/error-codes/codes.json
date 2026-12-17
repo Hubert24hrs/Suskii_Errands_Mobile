@@ -5,7 +5,7 @@
     "database_functions": "RAISE EXCEPTION '<ERR_ code>' USING ERRCODE = '<sqlstate>'. PostgREST maps the sqlstate to HTTP (28* 403; 42501 403 when authenticated, else 401; P0001 and 22* 400; 23505 409) and returns {code: <sqlstate>, message: <ERR_ code>, details, hint}. Read the ERR_ code from `message`.",
     "edge_functions": "Body {error: {code: <ERR_ code>, request_id?}} with the listed HTTP status; every response carries an x-request-id header.",
     "auth_hooks": "Hook errors go to Supabase Auth, not to apps. Apps receive Supabase Auth error codes and map them (auth-error-mapping.json).",
-    "status": "implemented = raised by backend code today (CI-checked); planned = reserved for a documented backend rule, not raised yet; client = produced by the apps only."
+    "status": "implemented = raised by backend code today (CI-checked); planned = reserved for a documented backend rule, not raised yet; client = produced by the apps only; retired = no longer raised since the migration named in retired_in, kept because older migrations still contain it and app builds already shipped may still map it (CI-checked)."
   },
   "codes": [
     {
@@ -1110,36 +1110,39 @@
     },
     {
       "code": "ERR_DIRECT_PAYMENT_ONLY",
-      "status": "implemented",
+      "status": "retired",
+      "retired_in": "20261215130000_remove_direct_payment.sql",
       "category": "money",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Nothing is paid through the app here: the request's country takes payment directly (countries.config.client.payment_mode = 'direct', ADR-0025), or the job was hired that way. Raised when a payment, tip, float top-up or dispute would be created.",
-      "client_action": "Do not show Pay, tips, promo codes or disputes when the country pack's payment_mode is 'direct'. Show Confirm hire, and send complaints to support."
+      "description": "Retired 2026-12-15: direct (cash) payment mode was removed and every errand is paid in the app, so nothing raises it any more. It used to mean: nothing is paid through the app here: the request's country takes payment directly (countries.config.client.payment_mode = 'direct', ADR-0025), or the job was hired that way. Raised when a payment, tip, float top-up or dispute would be created.",
+      "client_action": "Do not expect it. Builds that still map it may keep the mapping until min_supported_app_version passes them."
     },
     {
       "code": "ERR_PAYMENT_REQUIRED",
-      "status": "implemented",
+      "status": "retired",
+      "retired_in": "20261215130000_remove_direct_payment.sql",
       "category": "money",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "confirm_hire was called in a country that takes payment in the app. Only a direct-payment country hires without paying.",
-      "client_action": "Show Pay (start_payment) instead of Confirm hire; read payment_mode from the country pack."
+      "description": "Retired 2026-12-15 with confirm_hire, which no longer exists. It used to mean: confirm_hire was called in a country that takes payment in the app. Only a direct-payment country hires without paying.",
+      "client_action": "Do not expect it. Every hire goes through start_payment."
     },
     {
       "code": "ERR_GOODS_OVER_CAP",
-      "status": "implemented",
+      "status": "retired",
+      "retired_in": "20261215130000_remove_direct_payment.sql",
       "category": "money",
       "surface": "client",
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The goods recorded on a direct-payment job cost more than the cap the customer set on the request (item_float_minor).",
-      "client_action": "Tell the provider the customer agreed to at most the cap; they should agree a new cap with the customer in chat before buying more."
+      "description": "Retired 2026-12-15 with record_goods_receipt, which no longer exists; goods money now goes through the item float (submit_float_receipt, request_float_top_up). It used to mean: the goods recorded on a direct-payment job cost more than the cap the customer set on the request (item_float_minor).",
+      "client_action": "Do not expect it. Goods that cost more than the float are a top-up request (request_float_top_up), never an automatic charge (OD-04)."
     },
     {
       "code": "ERR_ITEM_FLOAT_PENDING",

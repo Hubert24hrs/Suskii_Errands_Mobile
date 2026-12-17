@@ -95,6 +95,18 @@ export function formatBpsPercent(bps: number): string {
   return `${sign}${whole}${frac ? `.${frac}` : ''}%`;
 }
 
+/**
+ * `rateBps` of `amountMinor`, rounded half to even: the server's
+ * `private.apply_bps`, so a limit worked out here is the limit it enforces.
+ */
+export function applyBps(amountMinor: number, rateBps: number): number {
+  const product = amountMinor * rateBps;
+  const quotient = Math.floor(product / 10000);
+  const remainder = product - quotient * 10000;
+  if (remainder > 5000 || (remainder === 5000 && quotient % 2 !== 0)) return quotient + 1;
+  return quotient;
+}
+
 /** Whole major units → minor units (integer input only). */
 export function minorUnitsFromMajor(majorUnits: number, currency: string): number {
   if (!Number.isInteger(majorUnits)) {

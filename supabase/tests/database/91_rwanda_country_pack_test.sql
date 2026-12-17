@@ -30,11 +30,18 @@ SELECT is((SELECT name FROM public.cities WHERE country_code = 'RW' AND code = '
   'Nyarugenge (Kigali)', 'Kigali''s districts say so');
 
 -- ---- the terms it opens on --------------------------------------------------
-SELECT is((SELECT config #>> '{client,payment_mode}' FROM public.countries WHERE code = 'RW'),
-  'direct', 'customers pay providers directly, as in Nigeria (ADR-0025)');
+-- Direct payment is gone (owner, 2026-12-15; 20261215130000): absent and `in_app` both mean in
+-- the app.
+SELECT is((SELECT coalesce(config #>> '{client,payment_mode}', 'in_app') FROM public.countries
+           WHERE code = 'RW'),
+  'in_app', 'customers pay in the app, the money held until the errand is done');
 SELECT is((SELECT config #> '{client,sign_in_methods}' FROM public.countries WHERE code = 'RW'),
   '["email", "google"]'::jsonb, 'and sign in by email or Google: there is no SMS vendor in Rwanda');
-SELECT is(private.country_payment_mode('RW'), 'direct', 'which the server reads as direct');
+SELECT results_eq(
+  $$SELECT config #> '{server,payment_providers}', config #> '{server,payout_providers}'
+    FROM public.countries WHERE code = 'RW'$$,
+  $$VALUES ('["flutterwave"]'::jsonb, '["flutterwave"]'::jsonb)$$,
+  'through Flutterwave, which also pays the providers');
 SELECT is((SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW'),
   '["national_id", "passport"]'::jsonb, 'verification accepts the national ID and a passport');
 SELECT is(
@@ -84,10 +91,11 @@ CREATE TEMP TABLE rw_boot AS SELECT public.get_bootstrap('RW', 'android') AS b;
 RESET ROLE;
 SELECT results_eq(
   $$SELECT b #>> '{country_pack,code}', b #>> '{country_pack,currency,code}',
-           b #>> '{country_pack,currency,exponent}', b #>> '{country_pack,client,payment_mode}'
+           b #>> '{country_pack,currency,exponent}',
+           coalesce(b #>> '{country_pack,client,payment_mode}', 'in_app')
     FROM rw_boot$$,
-  $$VALUES ('RW', 'RWF', '0', 'direct')$$,
-  'bootstrap serves the Rwandan pack: francs with exponent 0, direct payment');
+  $$VALUES ('RW', 'RWF', '0', 'in_app')$$,
+  'bootstrap serves the Rwandan pack: francs with exponent 0, paid in the app');
 
 -- ---- Nigeria is unaffected -----------------------------------------------------
 SELECT results_eq(

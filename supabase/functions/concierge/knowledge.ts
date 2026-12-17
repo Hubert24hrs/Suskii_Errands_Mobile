@@ -2,6 +2,13 @@
 // checked against the code on 2026-12-08). Do not edit by hand: change the source and rebuild.
 // 2026-12-10: business accounts and country admins (ADR-0050) added directly here; the builder
 // script is not in the repository, so fold these into its source when it is next run.
+// 2026-12-15: every errand is paid in the app (direct payment removed), so the facts that spoke of
+// confirming the hire, of a job not paid in the app or of paying the provider at the end were
+// reworded here. Fold these into the source too; help_test.ts fails if the old wording returns.
+// The same day the goods money became something both apps handle (the provider files the receipt
+// or asks for a top-up, the customer approves or pays it), so "Not available yet" for it became
+// four facts that follow submit_float_receipt, approve_float_receipt, request_float_top_up and
+// respond_float_top_up; the provider's earnings fact says a goods job waits for the receipt.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -789,7 +796,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "Where in-app payment is switched on (it isn't in the live Nigeria and Rwanda apps today), Pay now opens the payment gateway's secure checkout page (Flutterwave), and Suskii holds your payment while the job is done. After you confirm completion, the provider's share is released after a 24-hour hold. Suskii calls these held funds; it is not escrow.",
+      "Every errand is paid in the app: Pay now opens the payment gateway's secure checkout page (Flutterwave), and Suskii holds your payment while the job is done. After you confirm completion, the provider's share is released after a 24-hour hold. Suskii calls these held funds; it is not escrow.",
     "w": "customer",
     "l": true,
   },
@@ -843,7 +850,15 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "Where in-app payment is on, goods money you prepay goes to the provider only against a receipt, and never more than you prepaid. Once a receipt is in, it is approved automatically about 24 hours after the provider marks the job done. Any unspent part is refunded to you, and Suskii takes no commission on goods money.",
+      "Goods money you prepay goes to the provider only against a receipt: they enter what the goods cost, with a photo of the receipt. You can check it and approve it on the job screen; if you don't, it is approved automatically about 24 hours after the provider marks the job done. They get no more than you prepaid unless you approve a top-up, any unspent part is refunded to you, and Suskii takes no commission on goods money.",
+    "w": "customer",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "payment",
+    "s":
+      "If the goods cost more than the goods money you prepaid, the provider can ask you once for the difference, with the receipt; it can currently be at most as much again as you prepaid. A top-up is never charged automatically: you approve it and pay it on the payment page, or decline it. If you decline, don't answer within about 24 hours or the payment doesn't go through, the provider is paid back only the goods money you prepaid.",
     "w": "customer",
     "l": true,
   },
@@ -891,7 +906,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "When the provider marks the job done, you confirm completion on the job screen. On a job paid in the app, this starts the release of the held payment: the provider's share is released 24 hours later unless a dispute is opened in that time.",
+      "When the provider marks the job done, you confirm completion on the job screen. This starts the release of the held payment: the provider's share is released 24 hours later unless a dispute is opened in that time.",
     "w": "customer",
     "l": false,
   },
@@ -915,7 +930,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "After you confirm an in-app job, the provider's earnings wait 24 hours before release, and you can still open a dispute in that time.",
+      "After you confirm a job, the provider's earnings wait 24 hours before release, and you can still open a dispute in that time.",
     "w": "customer",
     "l": true,
   },
@@ -923,7 +938,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "cancellation_refunds",
     "s":
-      "Before you pay in the app or confirm the hire, you can cancel your request for free from the job screen, choosing a reason. While an in-app payment attempt is open (up to 30 minutes) you can't cancel. If that attempt fails or runs out, you can cancel again.",
+      "Before you pay in the app, you can cancel your request for free from the job screen, choosing a reason. While an in-app payment attempt is open (up to 30 minutes) you can't cancel. If that attempt fails or runs out, you can cancel again.",
     "w": "customer",
     "l": false,
   },
@@ -939,7 +954,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "On an in-app job you can open one dispute at a time from the job screen, from payment until the money is released after confirmation.",
+      "You can open one dispute at a time from the job screen, from payment until the money is released after confirmation.",
     "w": "customer",
     "l": false,
   },
@@ -1001,7 +1016,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "On an in-app job you enter a promo code on the payment screen, where Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
+      "You enter a promo code on the payment screen, where Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
     "w": "customer",
     "l": true,
   },
@@ -1065,7 +1080,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "After you counter, the provider can accept your price. That agrees the job at your price just as if you had accepted theirs, and you then pay or confirm the hire.",
+      "After you counter, the provider can accept your price. That agrees the job at your price just as if you had accepted theirs, and you then pay in the app.",
     "w": "customer",
     "l": false,
   },
@@ -1080,8 +1095,7 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "payment",
-    "s":
-      "After you accept an offer, the agreed job doesn't expire on its own. It waits until you pay (or confirm the hire) or cancel it.",
+    "s": "After you accept an offer, the agreed job doesn't expire on its own. It waits until you pay or cancel it.",
     "w": "customer",
     "l": false,
   },
@@ -1089,7 +1103,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "Where in-app payment is on, the payment screen shows the charge line by line, exactly as Suskii calculates it: the service price, any promo discount, any goods money, the service charge and the total.",
+      "The payment screen shows the charge line by line, exactly as Suskii calculates it: the service price, any promo discount, any goods money, the service charge and the total.",
     "w": "customer",
     "l": false,
   },
@@ -1105,7 +1119,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "Chat and calls with the provider start working once the provider is assigned, after you pay or confirm the hire. Before that, the buttons can appear on the job screen but won't connect.",
+      "Chat and calls with the provider start working once the provider is assigned, after your payment goes through. Before that, the buttons can appear on the job screen but won't connect.",
     "w": "customer",
     "l": false,
   },
@@ -1128,7 +1142,7 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "not_available",
-    "s": "Not available yet: Cancelling a job after you have paid or confirmed the hire, in either app.",
+    "s": "Not available yet: Cancelling a job after you have paid, in either app.",
     "w": "everyone",
     "l": false,
   },
@@ -1150,14 +1164,6 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "not_available",
     "s": "Not available yet: Adding evidence to a dispute, or withdrawing one, in the app.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "not_available",
-    "s":
-      "Not available yet: Approving or questioning the provider's goods receipt, or answering a goods top-up request, in the customer app.",
     "w": "everyone",
     "l": false,
   },
@@ -1428,6 +1434,22 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
+      "On a job with goods money, enter what the goods actually cost and add a photo of the receipt on the job screen before you mark the job done: once the job is confirmed, it can no longer be filed. Until the receipt is approved, by the customer or automatically about 24 hours after you mark the job done, neither the goods money nor your earnings for the job are released.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_money",
+    "s":
+      "If the goods cost more than the goods money, ask the customer in the app for the difference instead, with the receipt: once per job, currently at most as much again as the goods money, and never charged without their approval. If they decline, don't answer within about 24 hours or their payment fails, you are paid back only the goods money they prepaid.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
       "After you mark the job complete the customer confirms it, and if they do not, it confirms itself after 24 hours as long as the PINs were entered.",
     "w": "provider",
     "l": true,
@@ -1490,7 +1512,7 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "provider_money",
-    "s": "Each job paid in the app shows you the agreed price, Suskii's commission and the amount you receive.",
+    "s": "Each job shows you the agreed price, Suskii's commission and the amount you receive.",
     "w": "provider",
     "l": false,
   },
@@ -1505,7 +1527,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "With in-app payment your earnings are held until the customer confirms the job and a 24-hour dispute window has passed, and then each job's share is sent automatically to your default verified payout account unless you have already withdrawn it.",
+      "Your earnings are held until the customer confirms the job, a 24-hour dispute window has passed and, on a job with goods money, the goods receipt has been approved; then each job's share is sent automatically to your default verified payout account unless you have already withdrawn it.",
     "w": "provider",
     "l": true,
   },
@@ -1718,7 +1740,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Until the customer confirms the hire (or starts paying, where payment is in the app) they can cancel the request free even after accepting your offer; once you are hired neither app has a cancel button, and a problem with the job goes to support.",
+      "Until the customer starts paying, they can cancel the request free even after accepting your offer; once you are hired neither app has a cancel button, and a problem with the job goes to support.",
     "w": "provider",
     "l": false,
   },
@@ -3431,14 +3453,15 @@ export const FACTS: Fact[] = [
   {
     "a": "safety",
     "t": "safety",
-    "s": "The provider can see your address, and chat with or call you, only after you confirm the hire.",
+    "s": "The provider can see your address, and chat with or call you, only after your payment goes through.",
     "w": "customer",
     "l": false,
   },
   {
     "a": "safety",
     "t": "safety",
-    "s": "Never pay a provider in advance or more than the agreed price, and report any provider who asks you to.",
+    "s":
+      "Pay only in the app. Never pay a provider in cash or into their own account, and report any provider who asks you to.",
     "w": "everyone",
     "l": false,
   },
@@ -3446,7 +3469,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Suskii can suspend a provider who breaks the payment rules, for example by overcharging or asking to be paid in advance. A person at Suskii decides, and a suspension always has an end date.",
+      "Suskii can suspend a provider who breaks the payment rules, for example by asking to be paid outside the app or for more than the agreed price. A person at Suskii decides, and a suspension always has an end date.",
     "w": "everyone",
     "l": false,
   },
@@ -3454,7 +3477,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Once the provider is assigned (after you confirm the hire), tap Reveal PIN on your errand screen to get a 6-digit pickup PIN, plus a destination PIN when there is a drop-off. The provider must enter the pickup PIN after arriving before the job can start, and the destination PIN before they can mark a drop-off job done.",
+      "Once the provider is assigned (after your payment goes through), tap Reveal PIN on your errand screen to get a 6-digit pickup PIN, plus a destination PIN when there is a drop-off. The provider must enter the pickup PIN after arriving before the job can start, and the destination PIN before they can mark a drop-off job done.",
     "w": "customer",
     "l": false,
   },
@@ -3524,7 +3547,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Chat and calls work from when the provider is assigned (after you confirm the hire) until 24 hours after the job is confirmed done.",
+      "Chat and calls work from when the provider is assigned (after your payment goes through) until 24 hours after the job is confirmed done.",
     "w": "everyone",
     "l": true,
   },

@@ -40,7 +40,7 @@ SELECT is((SELECT name FROM public.cities WHERE country_code = 'CI' AND code = '
 -- ---- the terms they open on ------------------------------------------------------
 SELECT is((SELECT count(*)::int FROM public.countries
            WHERE code IN ('GH', 'KE', 'UG', 'ZA', 'CI')
-             AND private.country_payment_mode(code) = 'in_app'
+             AND coalesce(config #>> '{client,payment_mode}', 'in_app') = 'in_app'
              AND config #> '{client,sign_in_methods}' = '["email", "google"]'::jsonb
              AND config #> '{server,payment_providers}' = '["flutterwave"]'::jsonb
              AND config #> '{server,payout_providers}' = '["flutterwave"]'::jsonb), 5,

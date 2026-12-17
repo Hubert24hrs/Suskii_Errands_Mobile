@@ -1,12 +1,12 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
-import { bootstrapRepository, offerRepository } from '@/lib/repositories';
+import { offerRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { serverClockOffsetMs } from '@/lib/serverClock';
-import { awaitsAnswerFrom, isOwnPending, paysDirectly, type Offer, type OfferStatus } from '@/mocks/types';
+import { awaitsAnswerFrom, isOwnPending, type Offer, type OfferStatus } from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
@@ -57,11 +57,6 @@ export function ProviderOfferCard({
 }) {
   const t = dict.provider;
   const queryClient = useQueryClient();
-  const bootstrapQuery = useQuery({
-    queryKey: ['bootstrap'],
-    queryFn: () => bootstrapRepository.getBootstrap(),
-  });
-  const acceptedText = paysDirectly(bootstrapQuery.data?.countryPack) ? t.offers.acceptedDirect : t.offers.accepted;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
   const [counterOpen, setCounterOpen] = useState(false);
@@ -129,7 +124,7 @@ export function ProviderOfferCard({
             data-testid={`offer-accept-${offer.id}`}
             disabled={busy}
             className={btnPrimary}
-            onClick={() => void act('accept', (key) => offerRepository.acceptOffer(offer.id, key), acceptedText)}
+            onClick={() => void act('accept', (key) => offerRepository.acceptOffer(offer.id, key), t.offers.accepted)}
           >
             {t.offers.acceptCounter}
           </button>

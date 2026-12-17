@@ -3,6 +3,7 @@ import '../entities/catalog.dart';
 import '../entities/chat.dart';
 import '../entities/concierge.dart';
 import '../entities/dispute.dart';
+import '../entities/item_float.dart';
 import '../entities/meetup.dart';
 import '../entities/notification.dart';
 import '../entities/offer.dart';
@@ -396,27 +397,6 @@ abstract interface class JobProgressRepository {
   /// Proofs attached to a job, visible to its two participants.
   Future<List<Proof>> getProofs(String jobId);
 
-  /// Customer commits to the provider in a direct-payment country instead
-  /// of paying (`confirm_hire`, ADR-0025): AGREED → ASSIGNED, nothing
-  /// charged. Throws AppError(ERR_PAYMENT_REQUIRED) where the country takes
-  /// payment in the app.
-  Future<JobRequest> confirmHire(
-    String jobId, {
-    required String idempotencyKey,
-  });
-
-  /// Provider records what the goods cost on a direct job with a goods cap
-  /// (`record_goods_receipt`), while IN_PROGRESS and before marking it done.
-  /// [spent] may be zero; anything more needs [storagePath], a receipt
-  /// already uploaded under `<jobId>/`. Throws AppError(ERR_GOODS_OVER_CAP)
-  /// above the customer's cap.
-  Future<JobRequest> recordGoodsReceipt({
-    required String jobId,
-    required Money spent,
-    required String idempotencyKey,
-    String? storagePath,
-  });
-
   /// The provider's side of a job's money (`get_job_earnings`, ADR-0040): the
   /// agreed price, the commission and what the provider receives. Null for
   /// anybody else, the customer included, and before the commission is
@@ -509,6 +489,73 @@ abstract interface class PaymentRepository {
   /// instead of waiting for the webhook. Throttled server-side, so calling it
   /// on every return is safe. The client still only watches the result.
   Future<PaymentVerification> verifyPayment(String paymentId);
+}
+
+/// The goods money on an errand with an item float (OD-04). The provider
+/// files what the goods cost with a photo of the receipt; the customer
+/// approves it, or the server does once
+/// `AppBootstrap.floatAutoApproveHours` have passed since the provider marked
+/// the job complete, or since the receipt was filed when that was later.
+/// Approval releases the float: the provider is reimbursed
+/// what they spent and the rest is refunded to the customer. When the goods
+/// cost more than the float, the provider asks for a top-up, which is never
+/// charged until the customer approves it and pays it on the payment page.
+///
+/// Every call takes one idempotency key per intent, reused on retry. A
+/// receipt for a different amount or photo is a different intent.
+abstract interface class ItemFloatRepository {
+  /// The job's goods money for its customer or provider. Null when the job
+  /// has no item float.
+  Stream<ItemFloat?> watchItemFloat(String jobId);
+
+  /// The provider files what the goods cost (zero up to the float), with the
+  /// receipt photo already uploaded to [UploadBucket.receipts] under the
+  /// job's folder (`<jobId>/...`). [receiptPath] may be null only when
+  /// nothing was bought (spent zero): no goods, no receipt.
+  /// Allowed while the job is IN_PROGRESS or COMPLETED_BY_PROVIDER, and it
+  /// may be filed again until approved, except while a top-up asked against
+  /// it is requested, approved or paid. A job CONFIRMED with no receipt takes a
+  /// first one, never a second (the customer confirmed on what they saw).
+  /// Throws AppError(ERR_NO_ITEM_FLOAT), ERR_INVALID_ARGUMENT (above the
+  /// float, no photo for goods bought, or a path outside the job's folder),
+  /// ERR_ILLEGAL_TRANSITION (already released, a top-up open, or the wrong
+  /// status) and ERR_JOB_NOT_FOUND.
+  Future<void> submitReceipt({
+    required String jobId,
+    required Money spent,
+    required String? receiptPath,
+    required String idempotencyKey,
+  });
+
+  /// The customer approves the filed receipt, which releases the float.
+  /// Throws AppError(ERR_REQUEST_NOT_FOUND) for anybody else and
+  /// ERR_ILLEGAL_TRANSITION when there is nothing to approve yet.
+  Future<void> approveReceipt(String jobId, {required String idempotencyKey});
+
+  /// The provider asks the customer for the goods money above the float,
+  /// with the receipt. One per job, and returns its id; allowed in the same
+  /// statuses as [submitReceipt], a CONFIRMED job with no receipt included.
+  /// Throws
+  /// AppError(ERR_FLOAT_TOP_UP_EXISTS), ERR_FLOAT_TOP_UP_TOO_LARGE,
+  /// ERR_INVALID_ARGUMENT (not above the float), ERR_ILLEGAL_TRANSITION,
+  /// ERR_NO_ITEM_FLOAT and ERR_JOB_NOT_FOUND.
+  Future<String> requestTopUp({
+    required String jobId,
+    required Money spent,
+    required String receiptPath,
+    required String idempotencyKey,
+  });
+
+  /// The customer answers a top-up. Approving creates the top-up payment and
+  /// returns its id, to be paid on the payment page; declining returns null,
+  /// and the provider is reimbursed the float. Throws
+  /// AppError(ERR_FLOAT_TOP_UP_NOT_FOUND) and ERR_ILLEGAL_TRANSITION (already
+  /// answered, past its deadline, or the job has moved on).
+  Future<String?> respondToTopUp({
+    required String topUpId,
+    required bool approve,
+    required String idempotencyKey,
+  });
 }
 
 /// Where the caller is paid. Adding is server-validated and verified
