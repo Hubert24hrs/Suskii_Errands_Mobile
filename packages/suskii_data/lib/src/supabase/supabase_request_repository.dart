@@ -22,7 +22,7 @@ const String requestRowColumns =
     'item_float_minor, declared_value_minor, currency, expires_at, '
     'created_at, picked_thread_id, service_categories(key), '
     'jobs(provider_id, agreed_amount_minor, currency, tip_minor, '
-    'direct_payment, goods_spent_minor, confirmed_at)';
+    'confirmed_at)';
 
 /// Loads one request row (with embeds) and its media paths, mapped to the
 /// domain entity. Shared with the job-progress repository, whose status

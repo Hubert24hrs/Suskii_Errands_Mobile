@@ -518,8 +518,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.customerRequestPay,
-        builder: (context, state) =>
-            PaymentPage(jobId: state.pathParameters['id']!),
+        builder: (context, state) => SecureScreen(
+          child: PaymentPage(jobId: state.pathParameters['id']!),
+        ),
       ),
       GoRoute(
         path: AppRoutes.customerRequestTrack,

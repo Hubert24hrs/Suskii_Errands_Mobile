@@ -282,6 +282,25 @@ void main() {
         kind: HandoverPinKind.delivery,
         idempotencyKey: newIdempotencyKey(),
       );
+      // The goods money still needs its receipt (D4): the proofs are not it.
+      await expectLater(
+        () => repo.requestStatusChange(
+          'req-p1',
+          JobStatus.completedByProvider,
+          idempotencyKey: newIdempotencyKey(),
+        ),
+        throwsA(
+          isA<AppError>()
+              .having((AppError e) => e.code, 'code', ErrorCodes.proofRequired)
+              .having((AppError e) => e.details, 'details', 'float_receipt'),
+        ),
+      );
+      await MockItemFloatRepository(db, behavior).submitReceipt(
+        jobId: 'req-p1',
+        spent: const Money(850000, 'NGN'),
+        receiptPath: 'req-p1/goods.jpg',
+        idempotencyKey: newIdempotencyKey(),
+      );
       final done = await repo.requestStatusChange(
         'req-p1',
         JobStatus.completedByProvider,

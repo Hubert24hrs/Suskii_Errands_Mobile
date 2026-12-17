@@ -1290,39 +1290,15 @@ class MockJobProgressRepository extends _MockRepo
       }
       final updated = request.copyWith(status: target);
       db.requests[jobId] = updated;
+      // `jobs.completed_at`: the goods receipt's auto-approval clock.
+      final goods = _itemFloatOf(db, updated);
+      if (target == JobStatus.completedByProvider && goods != null) {
+        db.itemFloats[jobId] = goods.copyWith(completedAt: serverNow());
+        db.itemFloatEvents.add(jobId);
+      }
       db.jobEvents.add(updated);
       return updated;
     }, argsHash: '$target');
-  }
-
-  /// Mirrors `confirm_hire` (ADR-0025): only the customer, only from AGREED,
-  /// and only where the country pays directly.
-  @override
-  Future<JobRequest> confirmHire(
-    String jobId, {
-    required String idempotencyKey,
-  }) async {
-    await gate();
-    return idempotent('confirmHire:$jobId', idempotencyKey, () async {
-      final request = db.requests[jobId];
-      if (request == null || request.customerId != currentUser.id) {
-        throw const AppError(ErrorCodes.requestNotFound);
-      }
-      if (request.status != JobStatus.agreed) {
-        throw const AppError(ErrorCodes.invalidState);
-      }
-      final pack = db.countryPacks[currentUser.countryCode];
-      if (pack == null || !pack.paysDirectly) {
-        throw const AppError('ERR_PAYMENT_REQUIRED');
-      }
-      final updated = request.copyWith(
-        status: JobStatus.assigned,
-        directPayment: true,
-      );
-      db.requests[jobId] = updated;
-      db.jobEvents.add(updated);
-      return updated;
-    });
   }
 
   /// Mirrors `get_job_earnings`: the job's provider sees the price, the
@@ -1336,39 +1312,6 @@ class MockJobProgressRepository extends _MockRepo
       return null;
     }
     return job.agreedBreakdown ?? simulateQuote(agreed);
-  }
-
-  /// Mirrors `record_goods_receipt`: a direct job with a goods cap, while
-  /// IN_PROGRESS, at most the cap, with a receipt for anything spent.
-  @override
-  Future<JobRequest> recordGoodsReceipt({
-    required String jobId,
-    required Money spent,
-    required String idempotencyKey,
-    String? storagePath,
-  }) async {
-    await gate();
-    return idempotent('recordGoodsReceipt:$jobId', idempotencyKey, () async {
-      final request = db.requests[jobId];
-      if (request == null) throw const AppError(ErrorCodes.requestNotFound);
-      final cap = request.itemFloat;
-      if (!request.directPayment) {
-        throw const AppError(ErrorCodes.invalidState);
-      }
-      if (cap == null) throw const AppError('ERR_NO_ITEM_FLOAT');
-      if (request.status != JobStatus.inProgress) {
-        throw const AppError(ErrorCodes.invalidState);
-      }
-      if (spent.isNegative) throw const AppError(ErrorCodes.invalidArgument);
-      if (spent > cap) throw const AppError('ERR_GOODS_OVER_CAP');
-      if (!spent.isZero &&
-          (storagePath == null || !storagePath.startsWith('$jobId/'))) {
-        throw const AppError(ErrorCodes.invalidArgument);
-      }
-      final updated = request.copyWith(goodsSpent: spent);
-      db.requests[jobId] = updated;
-      return updated;
-    }, argsHash: '${spent.minorUnits}:$storagePath');
   }
 
   /// Completion gate (spec: job_lifecycle.proof, mirrors the backend's
@@ -1394,9 +1337,19 @@ class MockJobProgressRepository extends _MockRepo
         !_verifiedPins.contains('${request.id}:delivery')) {
       missing.add('delivery_pin');
     }
-    if (request.awaitsGoodsReceipt) missing.add('goods_receipt');
     if (missing.isNotEmpty) {
       throw AppError(ErrorCodes.proofRequired, details: missing);
+    }
+    // `requests_require_float_receipt`: the provider says what the goods
+    // cost before saying the job is done. An open or paid top-up carries its
+    // own receipt.
+    final goods = _itemFloatOf(db, request);
+    final topUp = goods?.topUp;
+    if (goods != null &&
+        !goods.receiptFiled &&
+        !(topUp != null &&
+            (topUp.isOpen || topUp.status == FloatTopUpStatus.paid))) {
+      throw const AppError(ErrorCodes.proofRequired, details: 'float_receipt');
     }
   }
 
@@ -1881,6 +1834,356 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
     final payment = db.payments[paymentId];
     if (payment == null) throw const AppError(ErrorCodes.paymentNotFound);
     return PaymentVerification(status: payment.status);
+  }
+}
+
+/// Statuses in which a job's money is held, so its item float exists.
+const Set<JobStatus> _floatHeldStates = <JobStatus>{
+  JobStatus.paidHeld,
+  JobStatus.assigned,
+  JobStatus.enRoute,
+  JobStatus.arrived,
+  JobStatus.inProgress,
+  JobStatus.completedByProvider,
+  JobStatus.confirmed,
+  JobStatus.disputed,
+};
+
+/// The goods money of [job] as the server holds it: null when it has none.
+ItemFloat? _itemFloatOf(MockDatabase db, JobRequest job) {
+  final float = job.itemFloat;
+  if (float == null || float.minorUnits <= 0) return null;
+  return db.itemFloats[job.id] ?? ItemFloat(jobId: job.id, float: float);
+}
+
+/// Goods money (OD-04), mirroring `submit_float_receipt`,
+/// `approve_float_receipt` (`private.release_item_float`),
+/// `request_float_top_up`, `respond_float_top_up` and the top-up payment's
+/// confirmation. The checks run in the server's order, so the same mistake
+/// fails with the same code.
+class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
+  MockItemFloatRepository(super.db, super.behavior);
+
+  static const Duration _paymentTtl = Duration(minutes: 30);
+  static const Duration _respondWithin = Duration(hours: 24);
+
+  /// `float_top_up_max_bps`: a top-up covers at most the float again.
+  static const int _topUpMaxBps = 10000;
+
+  static const String _jobNotFound = 'ERR_JOB_NOT_FOUND';
+  static const String _noItemFloat = 'ERR_NO_ITEM_FLOAT';
+  static const String _topUpExists = 'ERR_FLOAT_TOP_UP_EXISTS';
+  static const String _topUpTooLarge = 'ERR_FLOAT_TOP_UP_TOO_LARGE';
+  static const String _topUpNotFound = 'ERR_FLOAT_TOP_UP_NOT_FOUND';
+
+  final List<Timer> _timers = <Timer>[];
+
+  ItemFloat? _visible(String jobId) {
+    final job = db.requests[jobId];
+    final me = behavior.currentUserId;
+    if (job == null || (job.customerId != me && job.providerId != me)) {
+      return null;
+    }
+    return _itemFloatOf(db, job);
+  }
+
+  void _save(ItemFloat state) {
+    db.itemFloats[state.jobId] = state;
+    db.itemFloatEvents.add(state.jobId);
+  }
+
+  @override
+  Stream<ItemFloat?> watchItemFloat(String jobId) {
+    late StreamController<ItemFloat?> controller;
+    final subscriptions = <StreamSubscription<Object?>>[];
+    void emit() {
+      if (!controller.isClosed) controller.add(_visible(jobId));
+    }
+
+    controller = StreamController<ItemFloat?>(
+      onListen: () {
+        emit();
+        subscriptions
+          ..add(
+            db.itemFloatEvents.stream
+                .where((String id) => id == jobId)
+                .listen((_) => emit()),
+          )
+          ..add(
+            db.jobEvents.stream
+                .where((JobRequest job) => job.id == jobId)
+                .listen((_) => emit()),
+          );
+      },
+      onCancel: () async {
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
+        }
+        await controller.close();
+      },
+    );
+    return controller.stream.distinct();
+  }
+
+  /// The provider's own job, in a status that takes a receipt: in progress
+  /// or completed by the provider, or confirmed with no receipt yet (a first
+  /// one, never a second).
+  (JobRequest, ItemFloat) _providerJob(String jobId) {
+    final job = db.requests[jobId];
+    if (job == null || job.providerId != currentUser.id) {
+      throw const AppError(_jobNotFound);
+    }
+    final state = _itemFloatOf(db, job);
+    final open =
+        job.status == JobStatus.inProgress ||
+        job.status == JobStatus.completedByProvider ||
+        (job.status == JobStatus.confirmed && state?.spent == null);
+    if (!open || (state?.isReleased ?? false)) {
+      throw const AppError(ErrorCodes.invalidState);
+    }
+    if (state == null || !_floatHeldStates.contains(job.status)) {
+      throw const AppError(_noItemFloat);
+    }
+    return (job, state);
+  }
+
+  @override
+  Future<void> submitReceipt({
+    required String jobId,
+    required Money spent,
+    required String? receiptPath,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    await idempotent('submitFloatReceipt:$jobId', idempotencyKey, () async {
+      final (_, state) = _providerJob(jobId);
+      final topUp = state.topUp;
+      if (topUp != null &&
+          (topUp.isOpen || topUp.status == FloatTopUpStatus.paid)) {
+        throw const AppError(ErrorCodes.invalidState);
+      }
+      if (spent.currencyCode != state.float.currencyCode ||
+          spent.isNegative ||
+          spent > state.float) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      // A photo in the job's own folder, as the server requires, unless
+      // nothing was bought.
+      if (receiptPath == null
+          ? spent.minorUnits > 0
+          : !receiptPath.startsWith('$jobId/')) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      _save(state.copyWith(spent: spent, receiptPath: receiptPath));
+      return true;
+    }, argsHash: '${spent.minorUnits}');
+  }
+
+  @override
+  Future<void> approveReceipt(
+    String jobId, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    await idempotent('approveFloatReceipt:$jobId', idempotencyKey, () async {
+      final job = db.requests[jobId];
+      if (job == null || job.customerId != currentUser.id) {
+        throw const AppError(ErrorCodes.requestNotFound);
+      }
+      _release(job);
+      return true;
+    });
+  }
+
+  /// `private.release_item_float`: the provider is reimbursed what they
+  /// spent and the rest is owed back to the customer. Not while a top-up is
+  /// still waiting, and never before a receipt.
+  void _release(JobRequest job) {
+    final state = _itemFloatOf(db, job);
+    if (state == null || !_floatHeldStates.contains(job.status)) {
+      throw const AppError(ErrorCodes.paymentNotFound);
+    }
+    final spent = state.spent;
+    if (state.isReleased || (state.topUp?.isOpen ?? false) || spent == null) {
+      throw const AppError(ErrorCodes.invalidState);
+    }
+    _save(state.copyWith(approvedAt: serverNow(), reimbursed: spent));
+  }
+
+  @override
+  Future<String> requestTopUp({
+    required String jobId,
+    required Money spent,
+    required String receiptPath,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    return idempotent('requestFloatTopUp:$jobId', idempotencyKey, () async {
+      final (_, state) = _providerJob(jobId);
+      if (state.topUp != null) throw const AppError(_topUpExists);
+      if (spent.currencyCode != state.float.currencyCode ||
+          spent <= state.float) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final maxTopUp = state.float.minorUnits * _topUpMaxBps ~/ 10000;
+      if (spent.minorUnits - state.float.minorUnits > maxTopUp) {
+        throw const AppError(_topUpTooLarge);
+      }
+      if (!receiptPath.startsWith('$jobId/')) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final now = serverNow();
+      final topUp = FloatTopUp(
+        id: _mockId('topup'),
+        jobId: jobId,
+        float: state.float,
+        spent: spent,
+        amount: spent - state.float,
+        status: FloatTopUpStatus.requested,
+        respondBy: now.add(_respondWithin),
+        createdAt: now,
+        receiptPath: receiptPath,
+      );
+      _save(state.copyWith(topUp: topUp));
+      return topUp.id;
+    }, argsHash: '${spent.minorUnits}');
+  }
+
+  @override
+  Future<String?> respondToTopUp({
+    required String topUpId,
+    required bool approve,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    // The idempotency store keeps non-null results: '' stands for "declined,
+    // no payment".
+    final paymentId = await idempotent(
+      'respondFloatTopUp:$topUpId',
+      idempotencyKey,
+      () async {
+        ItemFloat? state;
+        for (final candidate in db.itemFloats.values) {
+          if (candidate.topUp?.id == topUpId) state = candidate;
+        }
+        final job = state == null ? null : db.requests[state.jobId];
+        final topUp = state?.topUp;
+        if (state == null ||
+            topUp == null ||
+            job == null ||
+            job.customerId != currentUser.id) {
+          throw const AppError(_topUpNotFound);
+        }
+        if (topUp.status != FloatTopUpStatus.requested ||
+            !topUp.respondBy.isAfter(serverNow()) ||
+            !const <JobStatus>{
+              JobStatus.inProgress,
+              JobStatus.completedByProvider,
+              JobStatus.confirmed,
+            }.contains(job.status)) {
+          throw const AppError(ErrorCodes.invalidState);
+        }
+        if (!approve) {
+          _settleUnpaid(state, FloatTopUpStatus.declined);
+          return '';
+        }
+        return _startTopUpPayment(job, state, topUp);
+      },
+      argsHash: '$approve',
+    );
+    return paymentId.isEmpty ? null : paymentId;
+  }
+
+  /// No top-up money arrived: the provider is reimbursed the whole float
+  /// against the top-up's receipt, and what they spent beyond it is theirs to
+  /// dispute.
+  void _settleUnpaid(ItemFloat state, FloatTopUpStatus status) {
+    final topUp = state.topUp!;
+    _save(
+      state.copyWith(
+        spent: state.isReleased ? state.spent : state.float,
+        receiptPath: state.isReleased ? state.receiptPath : topUp.receiptPath,
+        topUp: topUp.copyWith(
+          status: status,
+          respondedAt: topUp.respondedAt ?? serverNow(),
+        ),
+      ),
+    );
+  }
+
+  /// The top-up payment, as `respond_float_top_up` writes it: the top-up and
+  /// no fee (the platform bears the gateway's fees), paid on the payment page.
+  /// The simulated gateway then confirms it, as for a job payment.
+  String _startTopUpPayment(JobRequest job, ItemFloat state, FloatTopUp topUp) {
+    final now = serverNow();
+    final currency = topUp.amount.currencyCode;
+    final id = _mockId('pay');
+    final payment = Payment(
+      id: id,
+      jobId: job.id,
+      amount: topUp.amount,
+      method: PaymentMethod.card,
+      status: PaymentStatus.pending,
+      createdAt: now,
+      gatewayReference: 'FLW-MOCK-$id',
+      expiresAt: now.add(_paymentTtl),
+      jobAmount: Money(0, currency),
+      itemFloat: topUp.amount,
+      floatSurcharge: Money(0, currency),
+      kind: PaymentKind.floatTopUp,
+    );
+    db.payments[id] = payment;
+    db.paymentByJob[job.id] = id;
+    db.paymentEvents.add(payment);
+    _save(
+      state.copyWith(
+        topUp: topUp.copyWith(
+          status: FloatTopUpStatus.approved,
+          paymentId: id,
+          respondedAt: now,
+        ),
+      ),
+    );
+    _timers.add(
+      Timer(behavior.paymentConfirmDelay, () {
+        final current = db.itemFloats[job.id];
+        if (current?.topUp?.paymentId != id ||
+            current?.topUp?.status != FloatTopUpStatus.approved) {
+          return;
+        }
+        if (behavior.failNextPayment) {
+          behavior.failNextPayment = false;
+          final failed = payment.copyWith(
+            status: PaymentStatus.failed,
+            failureReasonKey: 'paymentDeclined',
+          );
+          db.payments[id] = failed;
+          db.paymentEvents.add(failed);
+          // `expire_float_top_ups`: a failed top-up payment is not retried.
+          _settleUnpaid(current!, FloatTopUpStatus.expired);
+          return;
+        }
+        final held = payment.copyWith(
+          status: PaymentStatus.held,
+          paidAt: serverNow(),
+        );
+        db.payments[id] = held;
+        db.paymentEvents.add(held);
+        final paid = current!.topUp!;
+        // The top-up's receipt becomes the job's, to be approved as any is.
+        _save(
+          current.copyWith(
+            spent: paid.spent,
+            receiptPath: paid.receiptPath,
+            topUp: paid.copyWith(
+              status: FloatTopUpStatus.paid,
+              paidAt: serverNow(),
+            ),
+          ),
+        );
+      }),
+    );
+    return id;
   }
 }
 

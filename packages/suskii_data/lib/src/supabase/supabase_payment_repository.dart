@@ -20,17 +20,19 @@ class SupabasePaymentRepository implements PaymentRepository {
       'amount_minor, currency, status, expires_at, confirmed_at, '
       'failed_reason_key, created_at, job_amount_minor, discount_minor, '
       'float_minor, float_surcharge_minor, service_charge_bps, '
-      'service_charge_minor';
+      'service_charge_minor, kind';
 
   @override
   Future<Payment?> getPaymentForJob(String jobId) async {
     // A job can have several attempts (failed retries); the latest is the
-    // one that matters.
+    // one that matters. A tip is not the job's charge (see [_charges]).
     final rows = await _gateway.selectList(
       'payments',
       _columns,
       column: 'request_id',
       value: jobId,
+      inColumn: 'kind',
+      inValues: _chargeKinds,
       orderBy: 'created_at',
       ascending: false,
       limit: 1,
@@ -49,13 +51,25 @@ class SupabasePaymentRepository implements PaymentRepository {
         every: const Duration(seconds: 10),
       )
       .map((rows) {
-        if (rows.isEmpty) return null;
-        rows.sort(
+        final charges = _charges(rows);
+        if (charges.isEmpty) return null;
+        charges.sort(
           (a, b) =>
               (a['created_at'] as String).compareTo(b['created_at'] as String),
         );
-        return paymentFromRow(rows.last);
+        return paymentFromRow(charges.last);
       });
+
+  /// The kinds the payment page pays: the job and a goods top-up. A tip
+  /// (`add_tip`) is its own payment; were it the newest, the page would show
+  /// it as the job's charge and hide an unpaid top-up behind it.
+  static const List<Object> _chargeKinds = <Object>['job', 'float_top_up'];
+
+  static List<Map<String, dynamic>> _charges(List<Map<String, dynamic>> rows) =>
+      <Map<String, dynamic>>[
+        for (final row in rows)
+          if (_chargeKinds.contains(row['kind'] ?? 'job')) row,
+      ];
 
   @override
   Future<Money> previewPromo({

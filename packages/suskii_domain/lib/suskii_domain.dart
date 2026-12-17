@@ -7,6 +7,7 @@ export 'src/entities/catalog.dart';
 export 'src/entities/chat.dart';
 export 'src/entities/concierge.dart';
 export 'src/entities/dispute.dart';
+export 'src/entities/item_float.dart';
 export 'src/entities/meet/discovery.dart';
 export 'src/entities/meet/icebreaker.dart';
 export 'src/entities/meet/meet_chat.dart';

@@ -250,6 +250,18 @@ final paymentRepositoryProvider = Provider<PaymentRepository>((ref) {
   );
 });
 
+/// Goods money on errands with an item float: the receipt, its approval
+/// and a top-up (OD-04).
+final itemFloatRepositoryProvider = Provider<ItemFloatRepository>((ref) {
+  ref.watch(sessionUserIdProvider);
+  final gateway = ref.watch(supabaseGatewayProvider);
+  if (gateway != null) return SupabaseItemFloatRepository(gateway);
+  return MockItemFloatRepository(
+    ref.watch(mockDatabaseProvider),
+    ref.watch(mockBehaviorProvider),
+  );
+});
+
 final ratingRepositoryProvider = Provider<RatingRepository>((ref) {
   ref.watch(sessionUserIdProvider);
   final gateway = ref.watch(supabaseGatewayProvider);
@@ -508,6 +520,17 @@ final proofPhotoProvider = FutureProvider.autoDispose
       return gateway.authenticatedObject('job-proofs', path);
     });
 
+/// A goods receipt photo, read as proof photos are: through the
+/// authenticated object endpoint, where the `receipts` policy lets the job's
+/// two participants in. Null on the mock backend, which has no storage.
+final floatReceiptPhotoProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, path) async {
+      ref.watch(sessionUserIdProvider);
+      final gateway = ref.watch(supabaseGatewayProvider);
+      if (gateway == null) return null;
+      return gateway.authenticatedObject('receipts', path);
+    });
+
 final walletSummaryProvider = FutureProvider<WalletSummary>(
   (ref) => ref.watch(walletRepositoryProvider).getSummary(),
 );
@@ -572,6 +595,12 @@ final priceBandProvider = FutureProvider.family<PriceBand?, (String, Urgency)>((
 final paymentForJobProvider = StreamProvider.family<Payment?, String>(
   (ref, jobId) =>
       ref.watch(paymentRepositoryProvider).watchPaymentForJob(jobId),
+);
+
+/// A job's goods money: the float, the provider's receipt and any top-up.
+/// Null when the job has no item float.
+final itemFloatProvider = StreamProvider.autoDispose.family<ItemFloat?, String>(
+  (ref, jobId) => ref.watch(itemFloatRepositoryProvider).watchItemFloat(jobId),
 );
 
 /// What the customer will pay for a job, line by line (ADR-0040), with the

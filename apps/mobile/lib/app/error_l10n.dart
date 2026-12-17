@@ -131,9 +131,10 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   'ERR_SAVED_PLACE_LIMIT' => l10n.errSavedPlaceLimit,
   'ERR_FLOAT_TOP_UP_EXISTS' => l10n.errFloatTopUpExists,
   'ERR_FLOAT_TOP_UP_TOO_LARGE' => l10n.errFloatTopUpTooLarge,
-  'ERR_DIRECT_PAYMENT_ONLY' => l10n.errDirectPaymentOnly,
-  'ERR_PAYMENT_REQUIRED' => l10n.errPaymentRequired,
-  'ERR_GOODS_OVER_CAP' => l10n.errGoodsOverCap,
+  'ERR_FLOAT_TOP_UP_NOT_FOUND' => l10n.errFloatTopUpNotFound,
+  // Only `release_item_float` raises it to an app: a receipt that no longer
+  // fits the goods money held for it, which a person has to untangle.
+  'ERR_INVALID_AMOUNT' => l10n.errFloatAmountInvalid,
   ErrorCodes.subscriptionsUnavailable => l10n.meetVipUnavailable,
   _ => null,
 };
