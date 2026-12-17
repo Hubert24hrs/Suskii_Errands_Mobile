@@ -14,6 +14,7 @@ const TIMEOUT_MS = 20_000;
 /** The only calls forwarded: the ones Flutterwave checks against the whitelist. */
 export function allowed(method, path) {
   if (method === 'POST' && (path === '/v3/transfers' || path === '/v3/accounts/resolve')) return true;
+  if (method === 'POST' && /^\/v3\/transactions\/[0-9]{1,20}\/refund$/.test(path)) return true;
   return method === 'GET' && /^\/v3\/transfers\/[A-Za-z0-9_-]+$/.test(path);
 }
 
@@ -69,7 +70,7 @@ export function handler({ secret, fetchImpl = fetch, upstream = UPSTREAM }) {
       return send(res, 502, { status: 'error', message: timeout ? 'relay_upstream_timeout' : 'relay_upstream_unreachable' });
     }
     const text = await upstreamRes.text();
-    console.log(JSON.stringify({ severity: 'INFO', event: 'forwarded', method: req.method, status: upstreamRes.status, path: url.pathname.startsWith('/v3/transfers/') ? '/v3/transfers/:id' : url.pathname }));
+    console.log(JSON.stringify({ severity: 'INFO', event: 'forwarded', method: req.method, status: upstreamRes.status, path: url.pathname.startsWith('/v3/transfers/') ? '/v3/transfers/:id' : url.pathname.startsWith('/v3/transactions/') ? '/v3/transactions/:id/refund' : url.pathname }));
     res.writeHead(upstreamRes.status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(text);
   };

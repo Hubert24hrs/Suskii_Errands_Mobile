@@ -20,6 +20,10 @@ test('only the whitelisted Flutterwave calls are allowed', () => {
   assert.equal(allowed('POST', '/v3/transfers'), true);
   assert.equal(allowed('GET', '/v3/transfers/1933'), true);
   assert.equal(allowed('POST', '/v3/accounts/resolve'), true);
+  assert.equal(allowed('POST', '/v3/transactions/285959875/refund'), true);
+  assert.equal(allowed('GET', '/v3/transactions/285959875/refund'), false);
+  assert.equal(allowed('POST', '/v3/transactions/1/verify'), false);
+  assert.equal(allowed('POST', '/v3/transactions/../balances/refund'), false);
   assert.equal(allowed('POST', '/v3/payments'), false);
   assert.equal(allowed('GET', '/v3/transfers'), false);
   assert.equal(allowed('GET', '/v3/transfers/1/../../balances'), false);

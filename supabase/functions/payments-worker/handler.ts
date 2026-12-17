@@ -76,6 +76,14 @@ export interface WorkerDeps {
     chargeId?: string,
   ): Promise<string>;
   failPayment?(gateway: string, reference: string, reasonKey: string): Promise<void>;
+  /** As the webhook's: a charge that took more than the price, recorded for finance. */
+  recordOvercharge?(
+    gateway: string,
+    reference: string,
+    chargedMinor: number,
+    currency: string,
+    chargeId?: string,
+  ): Promise<boolean>;
   recordPayoutFinal?(
     payoutId: string,
     status: "succeeded" | "failed",
@@ -191,6 +199,18 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
             checked.feeMinor ?? 0,
             checked.chargeId,
           );
+          if (
+            deps.recordOvercharge && checked.chargedMinor !== undefined &&
+            checked.chargedMinor > checked.amountMinor
+          ) {
+            await deps.recordOvercharge(
+              c.gateway,
+              c.reference,
+              checked.chargedMinor,
+              checked.currency,
+              checked.chargeId,
+            );
+          }
           changed++;
         } else if (checked.ok && checked.failed) {
           await deps.failPayment(c.gateway, c.reference, "gateway_declined");

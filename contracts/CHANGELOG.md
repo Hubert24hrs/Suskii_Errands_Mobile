@@ -6,6 +6,9 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: `gateway_record_overcharge` (service_role only, `20261217120000`) records a card that paid
+more than the price as the payment exception `customer_overcharged`. No client-facing change.
+
 **PATCH**: audit 2026-12-14 fixes B.5, B.6, M.2, M.3 and A.4 (`20261215120000`, `…120100`,
 `…120300`, `…120350`, `…120400`, `…120410`). No signature changes; regenerated `defined_in` for
 `accept_offer`, `counter_offer`, `admin_finance_summary`, `meet_area_map`, `meet_explore` and the

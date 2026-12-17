@@ -160,3 +160,11 @@ its refund, so the refund has a matching collection.
 
 **Once, after the deploy that ships it:** review every unresolved `late_capture` exception recorded
 before 2026-12-17. Each may be a customer who was charged and never funded or refunded.
+
+**`customer_overcharged` since 2026-12-17 (`20261217120000`).** Flutterwave reports what the card
+actually paid (`charged_amount`) beside the price (`amount`). The capture uses the price, so the job
+is funded correctly, but a card that paid more is recorded here with `expected`, `excess` and
+`charge_id` in the detail. It means the Flutterwave dashboard passes the fee to the customer, which
+contradicts the owner's decision that Suskii bears it: fix the dashboard setting first, then decide
+with the owner whether the excess goes back to the customer (a partial refund on that charge).
+Nothing is refunded automatically.

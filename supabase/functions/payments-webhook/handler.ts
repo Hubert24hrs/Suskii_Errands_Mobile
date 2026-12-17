@@ -1,4 +1,9 @@
-import { type PaymentProvider, sha256Hex, type WebhookVerification } from "../_shared/payments/provider.ts";
+import {
+  type ChargeVerification,
+  type PaymentProvider,
+  sha256Hex,
+  type WebhookVerification,
+} from "../_shared/payments/provider.ts";
 
 // The gateway's side of the conversation. The spec's rule, in order: verify the signature, store
 // the raw event, de-duplicate on the gateway's own event id, then verify server-side before any
@@ -32,6 +37,17 @@ export interface WebhookDeps {
     chargeId?: string,
   ): Promise<string>;
   failPayment(gateway: string, reference: string, reasonKey: string): Promise<void>;
+  /**
+   * Records for finance that the card paid more than the price (`customer_overcharged`). Never
+   * changes the capture; true when an exception was written.
+   */
+  recordOvercharge?(
+    gateway: string,
+    reference: string,
+    chargedMinor: number,
+    currency: string,
+    chargeId?: string,
+  ): Promise<boolean>;
   /** Marks a stored event done, so a retry of it is a duplicate and not a second attempt. */
   markProcessed?(rowId: number, error?: string): Promise<void>;
   recordPayoutResult(
@@ -159,6 +175,7 @@ async function process(
           feeMinor,
           checked.chargeId ?? verification.externalId,
         );
+        await noteOvercharge(deps, gateway, reference, checked, currency, eventId);
         if (result.startsWith("exception:")) {
           deps.log("warn", "payments.webhook.capture_exception", { gateway, event_id: eventId, result });
           return result;
@@ -213,5 +230,32 @@ async function process(
       // Recorded, not acted on. An event we do not understand is not an error.
       deps.log("info", "payments.webhook.ignored", { gateway, event_id: eventId, kind: verification.kind });
       return "ignored";
+  }
+}
+
+/**
+ * A charge that took more from the card than the price goes to finance as an exception. It is a
+ * side note to the capture: a failure here is logged and never fails the webhook.
+ */
+async function noteOvercharge(
+  deps: WebhookDeps,
+  gateway: string,
+  reference: string,
+  checked: ChargeVerification,
+  currency: string,
+  eventId: string,
+): Promise<void> {
+  if (!deps.recordOvercharge || checked.chargedMinor === undefined || checked.amountMinor === undefined) return;
+  if (checked.chargedMinor <= checked.amountMinor) return;
+  try {
+    if (await deps.recordOvercharge(gateway, reference, checked.chargedMinor, currency, checked.chargeId)) {
+      deps.log("warn", "payments.webhook.customer_overcharged", { gateway, event_id: eventId });
+    }
+  } catch (e) {
+    deps.log("error", "payments.webhook.overcharge_record_failed", {
+      gateway,
+      event_id: eventId,
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
 }

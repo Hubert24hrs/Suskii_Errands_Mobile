@@ -176,6 +176,17 @@ const run = createPaymentsWorker({
     rpcOrThrow(error);
     return String(data);
   },
+  async recordOvercharge(gateway, reference, chargedMinor, currency, chargeId) {
+    const { data, error } = await admin.rpc("gateway_record_overcharge", {
+      p_gateway: gateway,
+      p_gateway_reference: reference,
+      p_charged_minor: chargedMinor,
+      p_currency: currency,
+      p_charge_id: chargeId ?? null,
+    });
+    if (error) throw new Error(error.message);
+    return data === true;
+  },
   async failPayment(gateway, reference, reasonKey) {
     rpcOrThrow(
       (await admin.rpc("gateway_fail_payment", {

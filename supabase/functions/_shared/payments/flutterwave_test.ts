@@ -129,6 +129,7 @@ Deno.test("verifyCharge: reference, status, amount and currency are all checked"
     amountMinor: 500000,
     currency: "NGN",
     feeMinor: 7000,
+    chargedMinor: undefined,
     chargeId: "9",
   });
   assertEquals(chargeVerification({ tx_ref: "someone-else" }, "suskii-p1").ok, false);
@@ -484,6 +485,8 @@ Deno.test("relay (ADR-0039): only the whitelisted calls go through it, with its 
   assertEquals(needsRelay("POST", "/payments"), false);
   assertEquals(needsRelay("GET", "/transactions/1/verify"), false);
   assertEquals(needsRelay("POST", "/accounts/resolve"), true);
+  assertEquals(needsRelay("POST", "/transactions/285959875/refund"), true);
+  assertEquals(needsRelay("GET", "/transactions/285959875/refund"), false);
 });
 
 Deno.test("test-mode detail: unrecognised refusals keep a digit-masked message; mapped ones do not", () => {
@@ -516,4 +519,13 @@ Deno.test("transfer: a duplicate reference says which reference Flutterwave alre
     reason: "gateway_duplicate_reference",
     gatewayReference: "suskii-payout-po7_PMCKDU_1",
   });
+});
+
+Deno.test("verifyCharge: what the card was charged travels with the price, not instead of it", () => {
+  const v = chargeVerification(
+    { id: 9, tx_ref: "suskii-p1", status: "successful", amount: 5000, charged_amount: 5070, currency: "NGN" },
+    "suskii-p1",
+  );
+  assertEquals(v.amountMinor, 500000);
+  assertEquals(v.chargedMinor, 507000);
 });

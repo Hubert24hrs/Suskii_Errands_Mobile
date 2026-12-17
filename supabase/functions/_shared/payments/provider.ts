@@ -150,6 +150,8 @@ export interface ChargeVerification {
   /** The gateway says this charge is over and did not succeed. */
   failed?: boolean;
   amountMinor?: number;
+  /** What the customer was actually charged, when the gateway says; may exceed `amountMinor`. */
+  chargedMinor?: number;
   currency?: string;
   feeMinor?: number;
   chargeId?: string;
