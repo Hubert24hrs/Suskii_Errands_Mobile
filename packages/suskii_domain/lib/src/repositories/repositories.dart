@@ -509,17 +509,20 @@ abstract interface class ItemFloatRepository {
 
   /// The provider files what the goods cost (zero up to the float), with the
   /// receipt photo already uploaded to [UploadBucket.receipts] under the
-  /// job's folder (`<jobId>/...`); the server takes no receipt without one.
+  /// job's folder (`<jobId>/...`). [receiptPath] may be null only when
+  /// nothing was bought (spent zero): no goods, no receipt.
   /// Allowed while the job is IN_PROGRESS or COMPLETED_BY_PROVIDER, and it
-  /// may be filed again until approved or until a top-up is asked against it.
+  /// may be filed again until approved, except while a top-up asked against
+  /// it is requested, approved or paid. A job CONFIRMED with no receipt takes a
+  /// first one, never a second (the customer confirmed on what they saw).
   /// Throws AppError(ERR_NO_ITEM_FLOAT), ERR_INVALID_ARGUMENT (above the
-  /// float, or a path outside the job's folder), ERR_ILLEGAL_TRANSITION
-  /// (already released, a top-up open, or the wrong status) and
-  /// ERR_JOB_NOT_FOUND.
+  /// float, no photo for goods bought, or a path outside the job's folder),
+  /// ERR_ILLEGAL_TRANSITION (already released, a top-up open, or the wrong
+  /// status) and ERR_JOB_NOT_FOUND.
   Future<void> submitReceipt({
     required String jobId,
     required Money spent,
-    required String receiptPath,
+    required String? receiptPath,
     required String idempotencyKey,
   });
 
@@ -529,7 +532,9 @@ abstract interface class ItemFloatRepository {
   Future<void> approveReceipt(String jobId, {required String idempotencyKey});
 
   /// The provider asks the customer for the goods money above the float,
-  /// with the receipt. One per job, and returns its id. Throws
+  /// with the receipt. One per job, and returns its id; allowed in the same
+  /// statuses as [submitReceipt], a CONFIRMED job with no receipt included.
+  /// Throws
   /// AppError(ERR_FLOAT_TOP_UP_EXISTS), ERR_FLOAT_TOP_UP_TOO_LARGE,
   /// ERR_INVALID_ARGUMENT (not above the float), ERR_ILLEGAL_TRANSITION,
   /// ERR_NO_ITEM_FLOAT and ERR_JOB_NOT_FOUND.

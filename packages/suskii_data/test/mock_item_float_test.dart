@@ -81,14 +81,25 @@ void main() {
       expect(goods.awaitingApproval, isTrue);
     });
 
-    test('nothing bought is still filed, with a photo', () async {
+    test('nothing bought needs no photo; anything bought does', () async {
+      await expectCode(
+        () => repo.submitReceipt(
+          jobId: 'req-p1',
+          spent: ngn(1),
+          receiptPath: null,
+          idempotencyKey: newIdempotencyKey(),
+        ),
+        ErrorCodes.invalidArgument,
+      );
       await repo.submitReceipt(
         jobId: 'req-p1',
         spent: ngn(0),
-        receiptPath: 'req-p1/none.jpg',
+        receiptPath: null,
         idempotencyKey: newIdempotencyKey(),
       );
-      expect((await current())!.receiptFiled, isTrue);
+      final goods = (await current())!;
+      expect(goods.receiptFiled, isTrue);
+      expect(goods.receiptPath, isNull);
     });
 
     test('the same key replays; a different amount needs a new one', () async {
@@ -147,19 +158,50 @@ void main() {
         ),
         ErrorCodes.invalidState,
       );
-      // Once the customer has confirmed, no receipt is taken at all.
+    });
+
+    test('confirmed without a receipt: a first one, never a second', () async {
       db.requests['req-p1'] = db.requests['req-p1']!.copyWith(
         status: JobStatus.confirmed,
       );
+      await repo.submitReceipt(
+        jobId: 'req-p1',
+        spent: ngn(2),
+        receiptPath: 'req-p1/r.jpg',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      expect((await current())!.spent, ngn(2));
       await expectCode(
         () => repo.submitReceipt(
           jobId: 'req-p1',
-          spent: ngn(2),
+          spent: ngn(3),
           receiptPath: 'req-p1/r.jpg',
           idempotencyKey: newIdempotencyKey(),
         ),
         ErrorCodes.invalidState,
       );
+      await expectCode(
+        () => repo.requestTopUp(
+          jobId: 'req-p1',
+          spent: ngn(1200000),
+          receiptPath: 'req-p1/big.jpg',
+          idempotencyKey: newIdempotencyKey(),
+        ),
+        ErrorCodes.invalidState,
+      );
+    });
+
+    test('confirmed without a receipt may ask for a first top-up', () async {
+      db.requests['req-p1'] = db.requests['req-p1']!.copyWith(
+        status: JobStatus.confirmed,
+      );
+      await repo.requestTopUp(
+        jobId: 'req-p1',
+        spent: ngn(1200000),
+        receiptPath: 'req-p1/big.jpg',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      expect((await current())!.topUp!.status, FloatTopUpStatus.requested);
     });
 
     test('the customer approves; it is then closed to changes', () async {
@@ -318,6 +360,16 @@ void main() {
         ),
         ErrorCodes.invalidState,
       );
+      // The provider may still correct the receipt filed for them, within
+      // the float.
+      asProvider();
+      await repo.submitReceipt(
+        jobId: 'req-p1',
+        spent: ngn(800000),
+        receiptPath: 'req-p1/big.jpg',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      expect((await current())!.spent, ngn(800000));
     });
 
     test('approved: a top-up payment that confirms into the job', () async {

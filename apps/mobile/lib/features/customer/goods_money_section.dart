@@ -57,10 +57,11 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
 
   Future<void> _approve(Money spent) async {
     final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).languageCode;
     final confirmed = await showSConfirmDialog(
       context: context,
       title: l10n.goodsApproveConfirmTitle,
-      message: l10n.goodsApproveConfirmBody(spent.format()),
+      message: l10n.goodsApproveConfirmBody(spent.format(locale: locale)),
       confirmLabel: l10n.goodsApprove,
       cancelLabel: l10n.actionCancel,
     );
@@ -92,10 +93,11 @@ class _GoodsMoneySectionState extends ConsumerState<GoodsMoneySection> {
 
   Future<void> _declineTopUp(Money float, FloatTopUp topUp) async {
     final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).languageCode;
     final confirmed = await showSConfirmDialog(
       context: context,
       title: l10n.goodsTopUpDeclineConfirmTitle,
-      message: l10n.goodsTopUpDeclineConfirmBody(float.format()),
+      message: l10n.goodsTopUpDeclineConfirmBody(float.format(locale: locale)),
       confirmLabel: l10n.goodsTopUpDecline,
       cancelLabel: l10n.actionCancel,
       destructive: true,

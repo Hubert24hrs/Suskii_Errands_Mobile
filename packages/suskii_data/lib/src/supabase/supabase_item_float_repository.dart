@@ -67,15 +67,17 @@ class SupabaseItemFloatRepository implements ItemFloatRepository {
   Future<void> submitReceipt({
     required String jobId,
     required Money spent,
-    required String receiptPath,
+    required String? receiptPath,
     required String idempotencyKey,
   }) async {
+    // A receipt of nothing sends its null: the argument has no default, so
+    // leaving it out would match no function at all.
     await _gateway.rpc('submit_float_receipt', <String, Object?>{
       'p_idempotency_key': idempotencyKey,
       'p_request_id': jobId,
       'p_spent_minor': spent.minorUnits,
       'p_storage_path': receiptPath,
-    });
+    }, true);
     _wrote.add(null);
   }
 

@@ -60,6 +60,10 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _providerSixDigitPin,
   'goods money: the provider files the receipt with its photo':
       _providerFilesGoodsReceipt,
+  'goods money: nothing bought is filed without a photo':
+      _providerFilesNothingBought,
+  'goods money: a job confirmed without a receipt takes a first one':
+      _providerFilesAfterConfirmed,
   'goods money: no completion before the receipt': _providerCompleteNeedsGoods,
   'goods money: above the float the provider asks for a top-up':
       _providerRequestsTopUp,
@@ -709,14 +713,18 @@ Future<void> _providerSixDigitPin(WidgetTester tester) async {
 }
 
 /// The provider's goods sheet on req-p1 (a 9,000.00 NGN float), in
-/// progress, with the image picker answering from the library.
-Future<TestApp> _atGoodsSheet(WidgetTester tester) async {
+/// [status] (in progress by default), with the image picker answering from
+/// the library.
+Future<TestApp> _atGoodsSheet(
+  WidgetTester tester, {
+  JobStatus status = JobStatus.inProgress,
+}) async {
   final previous = ImagePickerPlatform.instance;
   ImagePickerPlatform.instance = _FakeImagePicker();
   addTearDown(() => ImagePickerPlatform.instance = previous);
   final app = await _signedInApp(tester);
   app.database.requests['req-p1'] = app.database.requests['req-p1']!.copyWith(
-    status: JobStatus.inProgress,
+    status: status,
   );
   await _switchToProvider(tester, app);
   await _go(tester, app, AppRoutes.providerJobExecutionPath('req-p1'));
@@ -758,6 +766,41 @@ Future<void> _providerFilesGoodsReceipt(WidgetTester tester) async {
   expect(app.database.uploadedObjects.keys, contains(goods.receiptPath));
   expect(find.text(l10n.goodsSheetTitle), findsNothing);
   await _reveal(tester, find.text(l10n.goodsAwaitingCustomerApproval));
+  await app.dispose(tester);
+}
+
+Future<void> _providerFilesNothingBought(WidgetTester tester) async {
+  final app = await _atGoodsSheet(tester);
+  await _enterSpent(tester, '0');
+  await _tap(tester, find.byKey(const Key('goods-submit')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(find.text(l10n.goodsPhotoRequired), findsNothing);
+  final goods = app.database.itemFloats['req-p1']!;
+  expect(goods.spent, const Money(0, 'NGN'));
+  expect(goods.receiptPath, isNull);
+  expect(find.text(l10n.goodsSheetTitle), findsNothing);
+  await app.dispose(tester);
+}
+
+/// A job the customer confirmed before its receipt was filed: the provider
+/// would otherwise never be reimbursed, so the server takes a first one.
+Future<void> _providerFilesAfterConfirmed(WidgetTester tester) async {
+  final app = await _atGoodsSheet(tester, status: JobStatus.confirmed);
+  // Behind the sheet, the card says why it is asking now.
+  expect(
+    find.text(l10n.goodsProviderIntroConfirmed, skipOffstage: false),
+    findsOneWidget,
+  );
+  await _enterSpent(tester, '5000');
+  await _addReceiptPhoto(tester);
+  await _tap(tester, find.byKey(const Key('goods-submit')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  final goods = app.database.itemFloats['req-p1']!;
+  expect(goods.spent, const Money(500000, 'NGN'));
+  expect(goods.receiptPath, startsWith('req-p1/'));
+  // Never a second one once the customer has confirmed.
+  expect(find.byKey(const Key('goods-file-receipt')), findsNothing);
+  expect(find.text(l10n.goodsProviderIntroConfirmed), findsNothing);
   await app.dispose(tester);
 }
 

@@ -17,9 +17,9 @@ import '../shared/goods_money.dart';
 /// prepaid, the receipt they file for what the goods cost, and a top-up when
 /// the goods cost more. The provider is reimbursed when the customer approves
 /// the receipt, or when the server approves it for them; until then the job
-/// cannot settle. The server takes a receipt only until the customer
-/// confirms the work, so the page asks for it before the job is marked
-/// complete.
+/// cannot settle. The server takes a receipt until the customer confirms
+/// the work, so the page asks for it before the job is marked complete; a
+/// job confirmed without one may still file a first one, never a second.
 class GoodsReceiptCard extends ConsumerStatefulWidget {
   const GoodsReceiptCard({
     required this.jobId,
@@ -51,12 +51,22 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
   bool get wantKeepAlive => true;
 
   /// The server takes a receipt while the work is open or marked complete,
-  /// never once a top-up has been asked against it (a declined or expired
-  /// one files the prepaid amount as the receipt by itself).
+  /// and a first one on a job confirmed without any. Not while a top-up is
+  /// waiting on the customer or paid; a declined or expired one has filed
+  /// the prepaid amount as the receipt, which may still be corrected.
   bool _canFile(ItemFloat goods) {
-    if (goods.isReleased || goods.topUp != null) return false;
-    return widget.status == JobStatus.inProgress ||
-        widget.status == JobStatus.completedByProvider;
+    if (goods.isReleased) return false;
+    final topUp = goods.topUp?.status;
+    if (topUp == FloatTopUpStatus.requested ||
+        topUp == FloatTopUpStatus.approved ||
+        topUp == FloatTopUpStatus.paid) {
+      return false;
+    }
+    return switch (widget.status) {
+      JobStatus.inProgress || JobStatus.completedByProvider => true,
+      JobStatus.confirmed => !goods.receiptFiled,
+      _ => false,
+    };
   }
 
   Future<void> _openSheet(ItemFloat goods) async {
@@ -129,7 +139,12 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
             ],
             const SizedBox(height: SSpacing.sm),
             if (!goods.receiptFiled && topUp == null)
-              Text(l10n.goodsProviderIntro, style: note),
+              Text(
+                widget.status == JobStatus.confirmed
+                    ? l10n.goodsProviderIntroConfirmed
+                    : l10n.goodsProviderIntro,
+                style: note,
+              ),
             if (widget.highlight && !goods.receiptFiled && topUp == null)
               Padding(
                 padding: const EdgeInsets.only(top: SSpacing.xs),
@@ -253,7 +268,8 @@ class _ReceiptDraft {
         }
         path = photoPath;
       }
-      if (path == null) return l10n.goodsPhotoRequired;
+      // Nothing bought needs no receipt; anything bought does.
+      if (path == null && spent.minorUnits > 0) return l10n.goodsPhotoRequired;
       final topUp = spent > float;
       var attempt = _attempt;
       if (attempt == null ||
@@ -272,7 +288,7 @@ class _ReceiptDraft {
         await floats.requestTopUp(
           jobId: jobId,
           spent: spent,
-          receiptPath: path,
+          receiptPath: path!,
           idempotencyKey: attempt.key,
         );
       } else {
@@ -375,8 +391,9 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
     }
     if (spent > widget.float && !widget.allowTopUp) return;
     final photo = _photo;
-    // The server takes no receipt without its photo, even for nothing bought.
-    if (photo == null && _keptPath == null) {
+    // The server takes no receipt without its photo, unless nothing was
+    // bought.
+    if (photo == null && _keptPath == null && spent.minorUnits > 0) {
       setState(() => _photoError = l10n.goodsPhotoRequired);
       return;
     }

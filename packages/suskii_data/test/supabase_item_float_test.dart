@@ -110,19 +110,33 @@ void main() {
       final gateway = _Gateway(const <String, Map<String, dynamic>?>{});
       await SupabaseItemFloatRepository(gateway).submitReceipt(
         jobId: 'r1',
-        spent: const Money(0, 'NGN'),
-        receiptPath: 'r1/none.jpg',
+        spent: const Money(500000, 'NGN'),
+        receiptPath: 'r1/a.jpg',
         idempotencyKey: 'k1',
       );
-      final (name, args, keepNulls) = gateway.calls.single;
+      final (name, args, _) = gateway.calls.single;
       expect(name, 'submit_float_receipt');
       expect(args, <String, Object?>{
         'p_idempotency_key': 'k1',
         'p_request_id': 'r1',
-        'p_spent_minor': 0,
-        'p_storage_path': 'r1/none.jpg',
+        'p_spent_minor': 500000,
+        'p_storage_path': 'r1/a.jpg',
       });
-      expect(keepNulls, isFalse);
+    });
+
+    test('a receipt of nothing sends its null path', () async {
+      final gateway = _Gateway(const <String, Map<String, dynamic>?>{});
+      await SupabaseItemFloatRepository(gateway).submitReceipt(
+        jobId: 'r1',
+        spent: const Money(0, 'NGN'),
+        receiptPath: null,
+        idempotencyKey: 'k1',
+      );
+      final (_, args, keepNulls) = gateway.calls.single;
+      // p_storage_path has no default: omitted, no function would match.
+      expect(args.containsKey('p_storage_path'), isTrue);
+      expect(args['p_storage_path'], isNull);
+      expect(keepNulls, isTrue);
     });
 
     test('approve, top-up and the answer to one', () async {

@@ -1926,7 +1926,8 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   }
 
   /// The provider's own job, in a status that takes a receipt: in progress
-  /// or completed by the provider.
+  /// or completed by the provider, or confirmed with no receipt yet (a first
+  /// one, never a second).
   (JobRequest, ItemFloat) _providerJob(String jobId) {
     final job = db.requests[jobId];
     if (job == null || job.providerId != currentUser.id) {
@@ -1935,7 +1936,8 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
     final state = _itemFloatOf(db, job);
     final open =
         job.status == JobStatus.inProgress ||
-        job.status == JobStatus.completedByProvider;
+        job.status == JobStatus.completedByProvider ||
+        (job.status == JobStatus.confirmed && state?.spent == null);
     if (!open || (state?.isReleased ?? false)) {
       throw const AppError(ErrorCodes.invalidState);
     }
@@ -1949,7 +1951,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   Future<void> submitReceipt({
     required String jobId,
     required Money spent,
-    required String receiptPath,
+    required String? receiptPath,
     required String idempotencyKey,
   }) async {
     await gate();
@@ -1965,8 +1967,11 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
           spent > state.float) {
         throw const AppError(ErrorCodes.invalidArgument);
       }
-      // Always a photo, in the job's own folder, as the server requires.
-      if (!receiptPath.startsWith('$jobId/')) {
+      // A photo in the job's own folder, as the server requires, unless
+      // nothing was bought.
+      if (receiptPath == null
+          ? spent.minorUnits > 0
+          : !receiptPath.startsWith('$jobId/')) {
         throw const AppError(ErrorCodes.invalidArgument);
       }
       _save(state.copyWith(spent: spent, receiptPath: receiptPath));
