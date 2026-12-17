@@ -155,16 +155,24 @@ the owner asked when it goes to production. It does not yet, because of the item
 order; nothing on this list may be skipped by deploying anyway.
 
 **2026-12-15: direct (cash) payment is removed** (owner; ADR-0051, migration
-`20261215130000_remove_direct_payment`, branch `feat/remove-direct-payment`, merged into `main` with
-this change). Errands are paid only in the app, and no country may run direct. That turns this list
-from "before in-app payments are switched on" into **"before the next production release"**: the next
-errands release cannot go out on direct terms. No environment has the migration yet. The live
-testers' backend (`slfbtdwzoijgzqszfufp`) still runs Nigeria and Rwanda in direct mode with real
-direct jobs, so it needs the cut-over in RB-08 (*Cut-over from direct to in-app*, not yet rehearsed). It drains the open
-direct jobs, switches the countries, then applies the migration and releases. The migration refuses
-while a direct job is open. The release order runs both ways: the new app and website need the
-migration to upload goods receipts, and the migration stops every older build from finishing a goods
-errand. So the migration, the app build, the website and the concierge go out together (item 9).
+`20261215130000_remove_direct_payment`, on branch `feat/remove-direct-payment` for `main`). Errands
+are paid only in the app, and no country may run direct. That turns this list from "before in-app
+payments are switched on" into **"before the next production release"**: the next errands release
+cannot go out on direct terms. No environment has the migration yet.
+
+- **Merging the branch deploys it to staging.** `pipeline-main` pushes the migration, then the
+  functions, the concierge included. Before merging, run RB-08's step-1 query on staging, and
+  rehearse the cut-over there first.
+- **Production is a new project built from the migrations** (owner, 2026-12-15), so it starts in
+  the app with nothing to drain.
+- **The live testers' backend (`slfbtdwzoijgzqszfufp`) keeps Nigeria and Rwanda direct until launch
+  day**, with real direct jobs. RB-08 *Cut-over from direct to in-app* (not yet rehearsed) drains
+  it: stop new direct hires and let the open jobs finish, at least 48 hours ahead. It is then
+  retired, or migrated by hand. The migration refuses while a direct job is open.
+- **The release order runs both ways.** The new app and website need the migration to upload
+  goods receipts, and the migration stops every older build from finishing a goods errand. So on
+  release day the production backend, the app build, the website and the concierge go out
+  together (item 9).
 
 **Where staging stands.** Nigeria and Rwanda are `in_app`, with `payment_providers` and
 `payout_providers` both `["flutterwave"]` in Flutterwave **test mode**. Staging does not have
@@ -194,7 +202,7 @@ whitelists that IP on the Flutterwave dashboard.
 | 6 | **Counsel signs off holding customers' money** (OD-12: gateway merchant balance with payment-collection-agent terms) for Nigeria and Rwanda; tax treatment of payouts (OD-18) | Owner and counsel | Open |
 | 7 | Play: the Faberon organisation account invites the owner and the CI service account (`PLAY_SERVICE_ACCOUNT_JSON`). The financial-features declaration (today "none") is changed for in-app payments and the IARC questionnaire retaken, **before the in-app build ships** (RB-15 §3.4, `docs/store/`) | Owner | Open |
 | 8 | Meet subscriptions as real Play products (Premium, Gold, VIP). RevenueCat's Test Store works in debug builds only (RB-20) | Owner in Play Console; Claude Code wires the IDs | Not started |
-| 9 | Release in order, each step approved on GitHub: `deploy-production` (migrations, then functions), country packs `in_app` with Flutterwave (the owner runs the SQL), `mobile-release` to internal, then the owner promotes it, then `web-deploy`. **On the live testers' backend this is RB-08 *Cut-over from direct to in-app*** (switch the countries, drain the direct jobs, migrate, then the concierge after its eval gate, the app, `min_supported_app_version` and the website on one day). Neither app has a forced-update screen yet (RB-13), so build 35's users must be told to update. The rewritten terms (OD-34) are published with it | Claude Code; the owner approves | After 1 to 8 |
+| 9 | Release in order, each step approved on GitHub: `deploy-production` (migrations, then functions), country packs `in_app` with Flutterwave (the owner runs the SQL), `mobile-release` to internal, then the owner promotes it, then `web-deploy`. **Together with RB-08 *Cut-over from direct to in-app***: Phase A drains the testers' backend at least 48 hours ahead (a hiring pause there). Phase B is release day: production built from the migrations, the concierge after its eval gate, the app, `min_supported_app_version`, the website, then the testers' backend retired. Neither app has a forced-update screen yet (RB-13), so build 35's users must be told to update. The rewritten terms (OD-34) are published with it | Claude Code; the owner approves | After 1 to 8 |
 | 10 | One supervised real low-value payment and payout in each country before anything is announced | Owner and Claude Code | After 9 |
 | 11 | After the cut-over: find float jobs left with no receipt (OD-72, query in RB-08). Later, the contract migration that drops `jobs.direct_payment`, `goods_spent_minor`, `goods_receipt_path` and `goods_recorded_at`, once `min_supported_app_version` has passed every build that selects them (ADR-0051 D1) | Claude Code | After 9 |
 

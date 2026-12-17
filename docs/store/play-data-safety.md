@@ -143,8 +143,9 @@ voice mode is not built.
   **2026-12-15: this declaration must change before the in-app build ships** (ADR-0051). Direct
   payment is removed, so the next errands release takes customers' payments through Flutterwave,
   holds them until completion and pays providers out. "No financial features" stops being true
-  with that build. OD-29's account question is met: the app moved to the Faberon organisation
-  account on 2026-12-04. Declare the features again (the 2026-10-25 wording above is the starting
+  with that build. The organisation-account half of OD-29 is met: the app moved to the Faberon
+  organisation account on 2026-12-04. Faberon still has to invite the owner and the CI account
+  (HANDOVER §8 item 7). Declare the features again (the 2026-10-25 wording above is the starting
   point; counsel confirms it with OD-12) and send the declaration for review with that build, not
   after it. The Data safety rows for payments and payout accounts (*Financial info* above) apply as
   written. The order of the release is RB-08 *Cut-over from direct to in-app*; the declaration

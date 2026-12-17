@@ -233,22 +233,29 @@ local staff with `propose_config_change('admin_user', …)` and the country in `
 
 | | |
 |---|---|
-| Applies to | Any backend that still runs a country with `config.client.payment_mode = 'direct'`. Today that means **the live testers' backend** (`suskii-prod`, `slfbtdwzoijgzqszfufp`), where Nigeria and Rwanda are direct and hold real direct jobs. Staging is already `in_app`. A project built from the migrations after `20261215130000` never needs it |
-| Last rehearsed | **Not yet rehearsed.** No step below has run anywhere. Rehearse it on staging first: put a country back to `direct` on staging (staging does not have `20261215130000` yet), make one direct job per open status, and run it end to end |
-| Related | ADR-0051; HANDOVER §8; RB-13 (forced update); RB-14 (deploy); RB-15 (store release, declarations); `services/ai/README.md` (concierge eval gate); OD-12, OD-29, OD-34, OD-72 |
+| Applies to | **Not to production.** The owner's launch answers (2026-12-15) put production on a **new project built from the migrations**, and its users start fresh. That project already contains `20261215130000`, so every country is in the app from the start and nothing needs draining. This procedure is for **the live testers' backend** (`suskii-prod`, `slfbtdwzoijgzqszfufp`), which build 35 talks to. There Nigeria and Rwanda stay direct, with real direct jobs, **until launch day**. It also applies to **any other backend** that still has a direct country or an open direct job when `20261215130000` reaches it, staging included |
+| Last rehearsed | **Not yet rehearsed.** No step below has run anywhere. Rehearse it on staging **before** `feat/remove-direct-payment` is merged, because merging to `main` deploys to staging (below). To rehearse: put a country back to `direct`, make one direct job per open status, and run Phase A and the migration |
+| Related | ADR-0051; HANDOVER §2 and §8; RB-13 (forced update); RB-14 (deploy); RB-15 (store release, declarations); `services/ai/README.md` (concierge eval gate); OD-12, OD-29, OD-33, OD-34, OD-72 |
 
 `20261215130000_remove_direct_payment` **refuses to run while a direct job is open**: one whose
 request is not `closed` or `cancelled`. It reports the count by status and the ten oldest request ids.
 It also stops every build released before the change from finishing a goods errand, and the new builds need the
-migration to upload a receipt. So this is **one coordinated release**, run in this order and not split
-across days.
+migration to upload a receipt. The work comes in two phases: draining, which takes days, and a
+release day.
 
-**Before you start, all of these are true:**
-- HANDOVER §8 items 2 to 8 are done for this backend: Flutterwave live keys (the owner's explicit
-  go-ahead), the production relay and its whitelisted IP, OD-12 signed, and the Play financial-features
-  declaration updated (RB-15 §3.4).
+**Merging to `main` deploys to staging.**
+- `pipeline-main` runs `_deploy-supabase` on staging: first `supabase db push`, then
+  `functions deploy`, the concierge included.
+- Before merging, run the step-1 query on staging. If it returns rows, drain them (Phase A) first,
+  or the deploy fails at the migration.
+- The concierge then reaches staging before its eval gate has run. That is acceptable on staging
+  only, and nowhere with real users.
+
+**Before you start:**
 - The new app build (in-app checkout and float receipts) is approved on Play and ready to promote. The
   website build is ready.
+- For launch, HANDOVER §8 items 2 to 8 are done for the **new production project**. On the testers'
+  backend they are not, and need not be. It never takes live money.
 - The terms rewritten for in-app payment are approved and ready to publish with the release (OD-34).
 - The concierge has passed the eval gate in `services/ai/README.md`.
 - Support has a script for customers on old builds, and for customers with an agreed request
@@ -256,9 +263,21 @@ across days.
 
 **Known gap: there is no update prompt yet.** Neither app reads `min_supported_app_version` (RB-13).
 Build 35, the one live on Play, predates the in-app checkout (#164, 2026-12-09) and cannot pay in the
-app; no build before this change can file a float receipt. Until a build that shows a blocking update
+app. No build before this change can file a float receipt. Until a build that shows a blocking update
 screen is in users' hands, step 6 below changes nothing on their phones. Plan for a store update, a push
 or email to active users, and support. Do not assume the forced update works.
+
+### Phase A: stop new direct hires and drain (start at least 48 hours ahead)
+
+The drain takes up to `job_auto_confirm_hours` plus `chat_window_hours_after_confirm`. Both default
+to 24 in the code (`coalesce(…, 24)` in `20260918120300_jobs` and `20260918120600_chat_and_realtime`),
+so check `remote_config` for overrides. Jobs still `in_progress` take as long as their errands.
+
+**What users cannot do during Phase A.** Once step 2 applies, nobody in a switched country can hire.
+On build 35, Pay needs an in-app checkout the build does not have, and on the testers' backend there
+are no live keys to pay with. `[A]`: check on a build-35 phone during the rehearsal. Open direct jobs
+carry on. **Announce the pause before step 2.** Keep it short by starting Phase A no earlier than the
+drain needs.
 
 1. **Count what is open** (SQL editor, read-only):
 
@@ -284,9 +303,7 @@ or email to active users, and support. Do not assume the forced update works.
    ```
 
    A second admin reviews it. From then on `confirm_hire` refuses, and a job already hired keeps the
-   direct path to its end (`jobs.direct_payment` is read, not the country). **From this moment
-   customers on build 35 can probably not hire anyone** `[A]`: they are shown Pay, and Pay needs the
-   in-app checkout, which that build does not have. Check it on a build-35 phone during the rehearsal. That is why steps 2 to 7 are one release day.
+   direct path to its end (`jobs.direct_payment` is read, not the country).
 
 3. **Let the open direct jobs finish** on their own path, which is the migration's HINT:
    - `assigned`, `en_route`, `arrived` or `in_progress`: either side cancels with `cancel_job`. Support
@@ -296,19 +313,31 @@ or email to active users, and support. Do not assume the forced update works.
    - `confirmed`: `private.close_direct_jobs()` closes it (hourly cron `direct-jobs-close`) once
      `chat_window_hours_after_confirm` has passed.
 
-   Nothing else cancels a direct job. Repeat step 1 until it returns no rows. This can take
-   `job_auto_confirm_hours` plus the chat window, so start step 2 that far ahead of the release.
+   Nothing else cancels a direct job. Repeat step 1 until it returns no rows.
 
-4. **Apply the migration** through the deploy (RB-14), with the functions after it. If it raises
-   `direct payment cannot be removed: N direct job(s) still open`, nothing was changed: go back to
-   step 3 with the request ids it printed. Read the deploy log for the NOTICE `request(s) not yet hired
-   in a country that paid directly carry a goods cap`. Each of those customers set a goods cap under
-   direct terms. It is now an item float they **prepay** with the price and the 5% service charge
-   (the float surcharge is 0 while the platform bears the fees, ADR-0040 §6). The quote shows it, but
-   tell them before they pay.
+### Phase B: release day
 
-5. **Deploy the concierge** only now, after the migration (its prompts flag the cash payment that
-   direct mode asked for), and only if the eval gate passed.
+4. **The backends.**
+   - **Production** (new project): `deploy-production` applies every migration, this one included,
+     then the functions (RB-14). Nothing needs draining there.
+   - **The testers' backend**, if it is retired at launch (OD-33; the owner's plan):
+     - Do not migrate it.
+     - Confirm step 1 returns no rows, so nobody is mid-errand.
+     - Then retire it as HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into
+       production, so pause it once the new build is out.
+   - **The testers' backend, if it is kept:** it is migrated **by hand** (HANDOVER §2: never
+     `deploy-production`).
+     - If the migration raises `direct payment cannot be removed: N direct job(s) still open`,
+       nothing was changed. Go back to step 3 with the request ids it printed.
+   - **Any backend migrated while requests are still open:** read the log for the NOTICE
+     `request(s) not yet hired in a country that paid directly carry a goods cap`.
+     - Each of those customers set a goods cap under direct terms. It is now an item float they
+       **prepay** with the price and the 5% service charge. The float surcharge is 0 while the
+       platform bears the fees (ADR-0040 §6).
+     - The quote shows it, but tell them before they pay.
+
+5. **Deploy the concierge** only after the migration on that backend (its prompts flag the cash
+   payment that direct mode asked for), and only if the eval gate passed.
 
 6. **Release the app and the website.** Promote the new build (RB-15), then raise
    `min_supported_app_version` to it (RB-13), but never above a version that is available in the
@@ -317,8 +346,8 @@ or email to active users, and support. Do not assume the forced update works.
 
 7. **Afterwards:**
    - One supervised, real, low-value payment and payout in each country (HANDOVER §8 item 10).
-   - Find the float jobs left without a receipt (OD-72 (c)). Support asks each provider to file a
-     first receipt from the job screen:
+   - On any backend that was migrated with float jobs in flight, find those left without a receipt
+     (OD-72 (c)). Support asks each provider to file a first receipt from the job screen:
 
      ```sql
      SELECT r.id, r.country_code, r.status, p.float_minor, p.currency
@@ -332,9 +361,10 @@ or email to active users, and support. Do not assume the forced update works.
    - Record the date, the counts from step 1 and anything that surprised you in `HANDOFF.md`, and
      fill in *Last rehearsed* above.
 
-**Backout.** Before step 4, a country can be put back to `direct` by another approved change. After
-step 4 it cannot: the CHECK refuses `direct`, and `confirm_hire` and its kin are dropped. From then on,
-fix forward. A broken app release is stopped in the store (RB-15 §7).
+**Backout.** Before the migration runs on a backend, a country there can be put back to `direct` by
+another approved change. Once it has run, it cannot: the CHECK refuses `direct`, and `confirm_hire`
+and its kin are dropped. From then on, fix forward. A broken app release is stopped in the store
+(RB-15 §7).
 
 ## Backout
 

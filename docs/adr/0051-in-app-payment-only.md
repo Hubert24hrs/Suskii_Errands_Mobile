@@ -121,9 +121,14 @@ path had to branch on.
   whitelisted IP (ADR-0039), counsel's sign-off on holding customers' money (OD-12), and the Play
   financial-features declaration changed from "none" (OD-29, `docs/store/play-data-safety.md`).
   `docs/HANDOVER.md` §8 is the ordered list.
-- **The live testers' backend still runs Nigeria and Rwanda in direct mode** until its cut-over,
-  with real direct jobs. It must be drained first, and the migration refuses while any direct job
-  is open. The procedure is in RB-08, *Cut-over from direct to in-app*, and has not been rehearsed.
+- **The live testers' backend still runs Nigeria and Rwanda in direct mode until launch day**,
+  with real direct jobs. Production will be a new project built from the migrations (owner,
+  2026-12-15), so it starts in the app with nothing to drain. The testers' backend is drained first
+  and then retired, or migrated by hand; the migration refuses while any direct job is open. The
+  procedure is RB-08, *Cut-over from direct to in-app*, and has not been rehearsed. Draining takes
+  at least 48 hours by the default windows, and nobody can hire on that backend meanwhile.
+- **Merging to `main` deploys the migration and the functions to staging** (`pipeline-main`), so
+  staging must hold no open direct job when it merges.
 - **Release order runs both ways, so it is one coordinated cut-over.**
   - App builds released before the in-app checkout (#164, 2026-12-09) cannot pay in the app. Build
     35, the one live on Play, is one of them.
