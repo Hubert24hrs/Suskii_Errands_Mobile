@@ -763,30 +763,33 @@ paths:
         - workerKey: []
       summary: Uptime and dependency check for Cloud Monitoring.
       description: |
-        Four uptime checks call this. The default scope is the platform's health: 503 when any check
+        Five uptime checks call this. The default scope is the platform's health: 503 when any check
         fails, 200 with warnings in the body. `scope=safety` is RB-06's alarm: 503 while an escalated
         SOS is unacknowledged, or while that cannot be known. It carries counts and an age only.
         `scope=cost` (`get_cost_alarm`) is 503 while AI spend is past `ops.cost_fail_pct` of the
         day's or the month's `ai.budget`, geocoding past that share of `geocode.daily_platform`, or
         auth email past `ops.cost_auth_emails_per_hour`. `scope=security` (`get_security_alarm`) is
         503 while refused webhook signatures, new fraud flags or accounts newly failing device
-        integrity in the last `window_minutes` reach their thresholds. Both carry counts and
-        percentages only, and both answer 503 when they cannot run. The deploy smoke test reads the
-        default scope, so no alarm ever blocks a deploy.
+        integrity in the last `window_minutes` reach their thresholds. `scope=money`
+        (`get_money_alarm`, ADR-0056) is 503 while a paid job has had no status change for
+        `ops.stalled_job_hours` (48) and support has neither checked it nor opened a review on it.
+        All three carry counts and percentages only, never a person or a job, and answer 503 when
+        they cannot run. The deploy smoke test reads the default scope, so no alarm ever blocks a
+        deploy.
       parameters:
         - name: scope
           in: query
           required: false
-          schema: { type: string, enum: [safety, cost, security] }
+          schema: { type: string, enum: [safety, cost, security, money] }
       responses:
         '200':
-          description: Healthy, nobody waiting on an SOS, or a cost or security alarm that is ok or only warns.
+          description: Healthy, nobody waiting on an SOS, or a cost, security or money alarm that is ok or only warns.
           content:
             application/json:
               schema:
                 oneOf:
                   - type: object
-                    description: The default, cost and security scopes.
+                    description: The default, cost, security and money scopes.
                     properties:
                       status: { type: string, enum: [ok, warn] }
                       checks: { type: object, additionalProperties: true }
@@ -798,7 +801,7 @@ paths:
         '400':
           description: An unknown scope (`ERR_INVALID_ARGUMENT`). Never read as the default.
         '503':
-          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, or a cost or security check is past its threshold.
+          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a cost or security check is past its threshold, or a paid job is stalled.
           content:
             application/json:
               schema:

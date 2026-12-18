@@ -27,6 +27,8 @@ export interface SafetyAlarm {
 // auth email is past its threshold, or while refused webhook signatures, new fraud flags or failed
 // device integrity are. Each has its own uptime check and alert, for the same reason as safety: none
 // of them is an outage, and none may block a deploy. Counts and percentages only.
+// `?scope=money` (ADR-0056): 503 while a paid job has made no progress for 48 hours, until support
+// has checked it or opened a review on it. Counts only.
 export interface ScopedAlarm {
   status: "ok" | "warn" | "fail";
   checked_at: string;
@@ -39,6 +41,7 @@ export interface HealthDeps {
   getSafetyAlarm?(): Promise<SafetyAlarm>;
   getCostAlarm?(): Promise<ScopedAlarm>;
   getSecurityAlarm?(): Promise<ScopedAlarm>;
+  getMoneyAlarm?(): Promise<ScopedAlarm>;
   release?: string;
   now?: () => number;
 }
@@ -53,6 +56,8 @@ function alarmFor(scope: string, deps: HealthDeps): (() => Promise<{ status: str
       return deps.getCostAlarm?.bind(deps);
     case "security":
       return deps.getSecurityAlarm?.bind(deps);
+    case "money":
+      return deps.getMoneyAlarm?.bind(deps);
     default:
       return undefined;
   }

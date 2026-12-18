@@ -6455,3 +6455,35 @@ signature changed and nothing breaks; four small follow-ups.
 4. **Disputes can now close as `resolved` with `resolution_key = 'charged_back'`** and no
    `refund_minor`. The dispute views (customer, provider and console) should say "Closed: the
    payment was charged back" rather than show it as an officer's decision.
+
+## 2026-12-19 — stalled paid jobs: what the frontends need to know (Claude, for Kimi)
+
+Backend change `20261219120000_stalled_paid_jobs` (ADR-0056, contracts MINOR). The owner's
+decision: a paid job with no progress for 48 hours alerts support, and support has the money
+refunded or released. Nothing breaks; three follow-ups, the first one needed before support can
+act on the alert.
+
+1. **Console, a "Stalled jobs" list (web-admin), for support agents, dispute officers and super
+   admins.** `staff_stalled_jobs(p_limit)` returns `request_id`, `status`, `country_code`,
+   `stalled_since`, `hours_stalled` and `last_checked_at`, longest-stalled first, already scoped
+   to the caller's countries. Link each row to the job. Two buttons on each, both taking a note
+   (required) and an idempotency key per job and button, held the way `AdminUsersClient` holds
+   them (`keyFor('stalled.check:' + requestId)`, `keyFor('stalled.review:' + requestId)`):
+   - "Still moving": `staff_check_stalled_job(p_idempotency_key, p_request_id, p_note)` (note up
+     to 500 characters). The row leaves the list; it comes back in 48 hours if the status still
+     has not changed.
+   - "Open a review": `staff_open_dispute(p_idempotency_key, p_request_id, p_note)` (note up to
+     2,000 characters; both sides read it as the dispute's description, so it should be written
+     for them). Returns the dispute id: go to the dispute. Errors: `ERR_ILLEGAL_TRANSITION` (it
+     moved or is no longer stalled: refresh), `ERR_DISPUTE_ALREADY_OPEN`, `ERR_PERMISSION_DENIED`
+     (the caller is on the job, or the session needs step-up), `ERR_JOB_NOT_FOUND` (outside the
+     caller's countries).
+2. **Console, the dispute page.** A dispute with `reason_code = 'stalled_job'` was opened by
+   support, not by either side: show "Opened by Suskii support, no progress for 48 hours". While
+   it is still `open`, the staff member who opened it can withdraw it with the existing
+   `withdraw_dispute` (it needs a step-up session for staff, `ERR_PERMISSION_DENIED` otherwise).
+3. **Apps, the notice.** Both sides get the usual `notification.dispute.opened.title` /
+   `.body`, with `params.reason_key = 'stalled_job'` and `params.by_staff = true`. When
+   `by_staff` is true the text should not say the other side opened it; along the lines of
+   "Suskii support has opened a review of this job because it has not moved for two days. We
+   will be in touch."

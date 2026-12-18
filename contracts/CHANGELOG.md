@@ -6,6 +6,21 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: stalled paid jobs (2026-12-19, `20261219120000`, ADR-0056). Additive:
+- `state-machines/job.json` transition 35: staff (`support_agent`, `dispute_officer`,
+  `super_admin`) move a stalled paid job from `paid_held` through `in_progress` to `disputed`
+  with `staff_open_dispute`. The dispute has `reason_code = 'stalled_job'` and the staff member
+  as `opened_by`. New timer `stalled_paid_job` (48 hours, `ops.stalled_job_hours`).
+- Three console functions, each needing a step-up staff session and acting only inside the
+  caller's countries: `staff_stalled_jobs(p_limit)`, `staff_check_stalled_job(p_idempotency_key,
+  p_request_id, p_note)` returning when the check was recorded, and
+  `staff_open_dispute(p_idempotency_key, p_request_id, p_note)` returning the dispute id.
+- `notification.dispute.opened.*` carries `params.by_staff = true` (with
+  `reason_key = 'stalled_job'`) when staff opened the review.
+- `withdraw_dispute` can raise `ERR_PERMISSION_DENIED`, only for staff withdrawing a review they
+  opened without a step-up session. Unchanged for customers and providers.
+- `edge-functions.openapi.yaml`: `health` takes `scope=money` (monitoring key only).
+No signature of an existing function changed.
 **MINOR**: chargebacks and the money sweeps (2026-12-18, `20261218200000`, ADR-0055). Additive:
 - `state-machines/job.json` transition 34: a chargeback while the money is held moves a job from
   any working state, `disputed` included, to `refunded` (system, reason `charged_back`); a job

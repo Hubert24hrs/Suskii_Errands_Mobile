@@ -32,6 +32,11 @@ export default {
           if (error) throw new Error(error.message);
           return data as ScopedAlarm;
         },
+        async getMoneyAlarm() {
+          const { data, error } = await ctx.supabaseAdmin.rpc("get_money_alarm");
+          if (error) throw new Error(error.message);
+          return data as ScopedAlarm;
+        },
       })(req)),
     { reporter: sentryReporterFromEnv() },
   ),

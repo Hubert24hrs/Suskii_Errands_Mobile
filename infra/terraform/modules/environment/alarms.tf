@@ -144,3 +144,74 @@ resource "google_monitoring_alert_policy" "security_alarm" {
     content   = "**Something security-relevant is happening faster than usual.** `GET /functions/v1/health?scope=security` with the `monitoring` key gives counts over the last `window_minutes`: `webhook_signatures` (refused webhook signatures, by gateway: forgery, or our webhook secret out of step with the gateway's), `fraud_flags` (new flags, by rule: the risk queue) or `device_integrity` (accounts newly failing the device check: an attack, or the verifier failing for everybody). RB-01, *Cost and security alarms*, says what to do for each. Counts only: no account is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
   }
 }
+
+# Stalled paid jobs (ADR-0056, OD-75): fails while a paid job has made no status change for 48 hours
+# and support has neither checked it nor opened a review on it. Level-triggered, so it stays red until
+# every stalled job has somebody's decision on it.
+resource "google_monitoring_uptime_check_config" "money_alarm" {
+  count            = local.uptime_checks ? 1 : 0
+  project          = var.project_id
+  display_name     = "suskii-${var.environment}-money-alarm"
+  timeout          = "10s"
+  period           = var.money_alarm_period
+  selected_regions = ["EUROPE", "SOUTH_AMERICA", "USA_VIRGINIA"]
+
+  http_check {
+    path           = "/functions/v1/health?scope=money"
+    port           = 443
+    use_ssl        = true
+    validate_ssl   = true
+    request_method = "GET"
+    mask_headers   = true
+    headers = {
+      apikey = var.health_check_api_key
+    }
+    accepted_response_status_codes {
+      status_class = "STATUS_CLASS_2XX"
+    }
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project_id
+      host       = "${var.supabase_project_ref}.supabase.co"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_monitoring_alert_policy" "money_alarm" {
+  count                 = local.uptime_checks ? 1 : 0
+  project               = var.project_id
+  display_name          = "suskii-${var.environment}: stalled paid jobs"
+  combiner              = "OR"
+  severity              = "ERROR"
+  notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
+
+  conditions {
+    display_name = "A paid job has made no progress for 48 hours"
+    condition_threshold {
+      filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.money_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 1
+      aggregations {
+        alignment_period     = var.money_alarm_period
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["resource.label.*"]
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "**A paid job has made no progress for 48 hours.** The customer's money is held and nothing is moving. `GET /functions/v1/health?scope=money` with the `monitoring` key gives `stalled` (how many), `by_status` and `oldest_hours`. Support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides: the money back to the customer, or released to the provider. The alarm clears when every stalled job has one or the other. Counts only: no job is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+  }
+}
