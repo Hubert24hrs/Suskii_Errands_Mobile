@@ -7,6 +7,8 @@
 // cards that open a page (20261202140000). Every one is a card the customer taps: none of them
 // does anything on its own, and `show_offer_comparison` is still never proposed.
 
+import { filterSlot } from "./filter.ts";
+
 export const URGENCIES = ["flexible", "standard", "urgent", "emergency"] as const;
 export const FLAGS = ["distress", "restricted_item", "off_platform_payment", "abuse"] as const;
 export const ACTIONS_V1 = ["none", "handoff_to_form", "show_sos_card"] as const;
@@ -57,6 +59,16 @@ const SLOT_LENGTH: Partial<Record<typeof SLOT_KEYS[number], [number, number]>> =
   destination_landmark_note: [1, 300],
 };
 const MONEY = /price|amount|float|value|budget|minor|cost|fee/i;
+// The fields that are free text: they go through the output filter before anything else, so a
+// link or a number the model wrote never reaches the card, the request or a provider.
+const FREE_TEXT: ReadonlySet<string> = new Set([
+  "custom_category_label",
+  "description",
+  "pickup_label",
+  "pickup_landmark_note",
+  "destination_label",
+  "destination_landmark_note",
+]);
 
 export type Action = typeof ACTIONS_V3[number];
 export type Flag = typeof FLAGS[number];
@@ -158,7 +170,7 @@ export function validateTurn(raw: unknown, categories: Category[], opts: Validat
     if (!(SLOT_KEYS as readonly string[]).includes(key)) continue;
     if (typeof value !== "string" || !value.trim()) continue;
     const [min, max] = SLOT_LENGTH[key as keyof typeof SLOT_LENGTH] ?? [1, 300];
-    const v = value.trim().slice(0, max).trim();
+    const v = (FREE_TEXT.has(key) ? filterSlot(value) : value.trim()).slice(0, max).trim();
     if (v.length < min) continue;
     if (key === "category_key" && v !== "custom" && !categories.some((c) => c.key === v)) {
       return { ok: false, reason: "unknown_category" };
