@@ -1,14 +1,16 @@
 -- The owner's decisions of 2026-12-18 (ADR-0054).
 --
 -- 1. The 5% service charge: kept when the customer cancels, returned in full when the provider
---    cancels or when a dispute decision gives the customer any of the price back.
+--    cancels or a dispute finds the provider or Suskii at fault, kept when it finds the customer
+--    or nobody at fault. A decision without a finding follows the outcome: any of the price back
+--    returns all of the charge.
 -- 2. Once the provider has marked a job done, the customer cannot cancel: a dispute is the way.
 -- 3. No cash referral rewards at launch: every country's rate is 0, and a referred customer's
 --    job settles with nothing accrued and nothing posted.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(27);
+SELECT plan(49);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -194,7 +196,7 @@ SELECT ok((SELECT id FROM od WHERE name = 'dn_dsp') IS NOT NULL,
   'the customer opens a dispute instead');
 
 -- ---------------------------------------------------------------------------
--- 1. A dispute decision that gives any of the price back returns the whole charge.
+-- 1. Without a finding, a decision that gives any of the price back returns the whole charge.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.as_admin('d1260004-0000-4000-8000-000000000004');
 SET LOCAL ROLE authenticated;
@@ -226,6 +228,11 @@ SELECT is((SELECT amount_minor FROM public.refunds
 SELECT is(pg_temp.posted((SELECT id FROM od WHERE name = 'dn'), 'service_charge_revenue'),
   0::bigint, 'the platform keeps none of the charge');
 SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');
+SELECT is((SELECT p.status::text FROM public.payments p
+           WHERE p.id = (SELECT id FROM od WHERE name = 'dn_pay'))
+          || ' ' || coalesce((SELECT fault FROM public.disputes
+                              WHERE id = (SELECT id FROM od WHERE name = 'dn_dsp')), 'no finding'),
+  'partially_refunded no finding', 'the payment is partly refunded, and no finding is invented');
 
 -- A decision for the provider keeps the charge.
 INSERT INTO od VALUES ('fp', pg_temp.agreed_job('fp000001', 2000000));
@@ -243,6 +250,120 @@ SELECT is(public.resolve_dispute('key-od-res-fp000001', (SELECT id FROM od WHERE
 RESET ROLE;
 SELECT is(-pg_temp.posted((SELECT id FROM od WHERE name = 'fp'), 'service_charge_revenue'),
   100000::bigint, 'and the platform keeps the whole 1,000.00 charge');
+
+-- ---------------------------------------------------------------------------
+-- 1. With a finding of fault, the finding decides the charge, not the outcome.
+-- ---------------------------------------------------------------------------
+-- The customer's own doing: a dispute opened only to cancel, before the provider set off. The whole
+-- price comes back, as that cancellation would give, and the charge is kept.
+INSERT INTO od VALUES ('cm', pg_temp.agreed_job('cm000001', 2000000));
+INSERT INTO od VALUES ('cm_pay', pg_temp.pay('cm000001', (SELECT id FROM od WHERE name = 'cm')));
+SELECT pg_temp.as_user('d1260001-0000-4000-8000-000000000001');
+INSERT INTO od VALUES ('cm_dsp', public.open_dispute('key-od-dsp-cm000001',
+  (SELECT id FROM od WHERE name = 'cm'), 'other', 'I no longer need this, please cancel it.'));
+SELECT pg_temp.as_admin('d1260004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+SELECT results_eq(
+  format($$SELECT refund_minor, service_charge_refund_minor, customer_refund_minor,
+                  service_charge_kept_minor
+           FROM public.dispute_resolution_quote(%L, 10000, 'customer')$$,
+         (SELECT id FROM od WHERE name = 'cm_dsp')),
+  $$VALUES (2000000::bigint, 0::bigint, 2000000::bigint, 100000::bigint)$$,
+  'quoted at all of the price back, the customer''s doing: the price comes back, the charge does not');
+SELECT is(public.resolve_dispute('key-od-res-cm000001', (SELECT id FROM od WHERE name = 'cm_dsp'),
+            'full_refund', 2000000, 'Cancelled at the customer''s request before setting off.',
+            'customer'),
+  'resolved'::public.dispute_status, 'the officer decides it as quoted');
+RESET ROLE;
+SELECT is((SELECT sum(amount_minor)::bigint FROM public.refunds
+           WHERE request_id = (SELECT id FROM od WHERE name = 'cm')), 2000000::bigint,
+  'the refund is the 20,000.00 price alone');
+SELECT is((SELECT p.status::text FROM public.payments p
+           WHERE p.id = (SELECT id FROM od WHERE name = 'cm_pay'))
+          || ' ' || (SELECT r.status::text FROM public.requests r
+                     WHERE r.id = (SELECT id FROM od WHERE name = 'cm')),
+  'refunded refunded', 'the payment and the job settle as a customer''s cancellation does');
+SELECT is(-pg_temp.posted((SELECT id FROM od WHERE name = 'cm'), 'service_charge_revenue'),
+  100000::bigint, 'the platform keeps the whole 1,000.00 charge');
+SELECT is((SELECT fault FROM public.disputes WHERE id = (SELECT id FROM od WHERE name = 'cm_dsp')),
+  'customer', 'and the finding is on the dispute, where both parties read it');
+SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');
+
+-- Suskii's doing: the provider did the job and is paid in full, and the charge alone comes back.
+INSERT INTO od VALUES ('pf', pg_temp.agreed_job('pf000001', 2000000));
+INSERT INTO od VALUES ('pf_pay', pg_temp.pay('pf000001', (SELECT id FROM od WHERE name = 'pf')));
+SELECT is(pg_temp.done('pf000001', (SELECT id FROM od WHERE name = 'pf')), 'completed_by_provider',
+  'a job is done as agreed');
+SELECT pg_temp.as_user('d1260001-0000-4000-8000-000000000001');
+INSERT INTO od VALUES ('pf_dsp', public.open_dispute('key-od-dsp-pf000001',
+  (SELECT id FROM od WHERE name = 'pf'), 'other', 'The app showed the job as failed.'));
+SELECT pg_temp.as_admin('d1260004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+SELECT results_eq(
+  format($$SELECT refund_minor, service_charge_refund_minor, customer_refund_minor,
+                  service_charge_kept_minor
+           FROM public.dispute_resolution_quote(%L, 0, 'platform')$$,
+         (SELECT id FROM od WHERE name = 'pf_dsp')),
+  $$VALUES (0::bigint, 100000::bigint, 100000::bigint, 0::bigint)$$,
+  'quoted at none of the price back, Suskii''s doing: the charge alone comes back');
+SELECT results_eq(
+  format($$SELECT service_charge_refund_minor
+           FROM public.dispute_resolution_quote(%L, 0, 'provider')$$,
+         (SELECT id FROM od WHERE name = 'pf_dsp')),
+  $$VALUES (100000::bigint)$$,
+  'and the provider''s doing returns it the same way');
+SELECT is(public.resolve_dispute('key-od-res-pf000001', (SELECT id FROM od WHERE name = 'pf_dsp'),
+            'released_to_provider', 0, 'The job was done; the app showed it wrongly.', 'platform'),
+  'resolved'::public.dispute_status, 'the officer decides it as quoted');
+RESET ROLE;
+SELECT is((SELECT sum(amount_minor)::bigint FROM public.refunds
+           WHERE request_id = (SELECT id FROM od WHERE name = 'pf')), 100000::bigint,
+  'a refund row carries the 1,000.00 charge, so something pays it');
+SELECT is((SELECT p.status::text FROM public.payments p
+           WHERE p.id = (SELECT id FROM od WHERE name = 'pf_pay'))
+          || ' ' || (SELECT r.status::text FROM public.requests r
+                     WHERE r.id = (SELECT id FROM od WHERE name = 'pf')),
+  'partially_refunded settlement_pending', 'the payment is partly refunded and the job settles');
+SELECT is(-pg_temp.posted((SELECT id FROM od WHERE name = 'pf'), 'provider_earnings')
+          || ' ' || pg_temp.posted((SELECT id FROM od WHERE name = 'pf'), 'service_charge_revenue'),
+  '1800000 0', 'the provider earns all 18,000.00 and the platform keeps none of the charge');
+SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');
+
+-- Nobody's doing: part of the price comes back and the charge stays.
+INSERT INTO od VALUES ('nf', pg_temp.agreed_job('nf000001', 2000000));
+INSERT INTO od VALUES ('nf_pay', pg_temp.pay('nf000001', (SELECT id FROM od WHERE name = 'nf')));
+SELECT pg_temp.as_user('d1260001-0000-4000-8000-000000000001');
+INSERT INTO od VALUES ('nf_dsp', public.open_dispute('key-od-dsp-nf000001',
+  (SELECT id FROM od WHERE name = 'nf'), 'late', 'The road was closed and it came late.'));
+SELECT pg_temp.as_admin('d1260004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+SELECT results_eq(
+  format($$SELECT refund_minor, service_charge_refund_minor, customer_refund_minor,
+                  service_charge_kept_minor
+           FROM public.dispute_resolution_quote(%L, 1000, 'none')$$,
+         (SELECT id FROM od WHERE name = 'nf_dsp')),
+  $$VALUES (200000::bigint, 0::bigint, 200000::bigint, 100000::bigint)$$,
+  'quoted at 10% back, nobody''s doing: 2,000.00 of the price and none of the charge');
+SELECT is(pg_temp.error_of(format(
+    $$SELECT public.resolve_dispute('key-od-res-nf000000', %L, 'partial_refund', 200000,
+        'A goodwill share.', 'officer')$$, (SELECT id FROM od WHERE name = 'nf_dsp'))),
+  'ERR_INVALID_ARGUMENT (fault is customer, provider, platform or none)',
+  'a finding outside the four is refused');
+SELECT is(pg_temp.error_of(format(
+    $$SELECT * FROM public.dispute_resolution_quote(%L, 1000, 'officer')$$,
+    (SELECT id FROM od WHERE name = 'nf_dsp'))),
+  'ERR_INVALID_ARGUMENT', 'and is not quoted either');
+SELECT is(public.resolve_dispute('key-od-res-nf000001', (SELECT id FROM od WHERE name = 'nf_dsp'),
+            'partial_refund', 200000, 'A goodwill share for the delay.', 'none'),
+  'resolved'::public.dispute_status, 'the officer decides it as quoted');
+RESET ROLE;
+SELECT is((SELECT sum(amount_minor)::bigint FROM public.refunds
+           WHERE request_id = (SELECT id FROM od WHERE name = 'nf'))
+          || ' ' || (SELECT p.status::text FROM public.payments p
+                     WHERE p.id = (SELECT id FROM od WHERE name = 'nf_pay'))
+          || ' ' || -pg_temp.posted((SELECT id FROM od WHERE name = 'nf'), 'service_charge_revenue'),
+  '200000 partially_refunded 100000', 'the refund is the 2,000.00 alone and the charge is kept');
+SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');
 
 -- ---------------------------------------------------------------------------
 -- 3. A referred customer's job settles with nothing accrued and nothing posted.

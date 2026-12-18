@@ -2,9 +2,12 @@
 --
 -- 1. The 5% service charge when money goes back. ADR-0040 decision 5 returned the same share of
 --    the charge as the share of the price refunded. Now a customer who cancels keeps paying it,
---    at any stage; it comes back in full when the provider cancels, or when a dispute decision
---    gives the customer any of the price back. A card charged after its attempt closed
---    (`paid_after_close`) and a chargeback still return everything, as before.
+--    at any stage; it comes back in full when the provider cancels, or when a dispute finds the
+--    provider or Suskii at fault, and not when it finds the customer or nobody at fault. The
+--    officer records that finding (`disputes.fault`). A decision made without one, which is every
+--    decision until the console can send it, follows the outcome instead: any of the price back
+--    returns all of the charge, so an error falls in the customer's favour. A card charged after
+--    its attempt closed (`paid_after_close`) and a chargeback still return everything, as before.
 -- 2. A customer cannot cancel once the provider has marked the job done: a problem then goes
 --    through a dispute. The refusal is `ERR_JOB_NOT_CANCELLABLE`, as at every other stage that
 --    refuses. (No app calls `cancel_job` yet, so this and rule 1's cancellation half reach users
@@ -16,6 +19,8 @@
 --    Rewards come back only deliberately: a two-signature config change, or a referral campaign.
 --
 -- Each function is replaced whole from its latest definition; only the lines above change.
+-- `resolve_dispute` and `dispute_resolution_quote` gain an argument, so they are dropped and
+-- created rather than replaced, and granted again.
 
 -- ---------------------------------------------------------------------------------------------
 -- cancel_job. Latest before this: 20261215130000_remove_direct_payment.sql.
@@ -184,11 +189,39 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------------------------
--- resolve_dispute. Latest before this: 20261217150000_audit_2026_12_17_fixes.sql.
+-- A dispute's finding of fault, and what it means for the service charge.
 -- ---------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.resolve_dispute(
+-- Both parties read it, like the rest of the decision: it is why the charge did or did not go back.
+ALTER TABLE public.disputes ADD COLUMN fault text
+  CHECK (fault IN ('customer', 'provider', 'platform', 'none'));
+
+-- How much of the service charge a dispute decision returns: all of it when the dispute finds the
+-- provider or Suskii at fault, none when it finds the customer or nobody at fault, whatever
+-- happens to the price. Without a finding, any of the price back returns all of it. One place, so
+-- the quote the officer sees and the decision that posts cannot disagree.
+CREATE FUNCTION private.dispute_charge_back(
+  p_fault text, p_refund_minor bigint, p_charge_minor bigint)
+RETURNS bigint
+LANGUAGE sql IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT CASE WHEN coalesce(p_charge_minor, 0) <= 0 THEN 0
+              WHEN p_fault IN ('provider', 'platform') THEN p_charge_minor
+              WHEN p_fault IS NOT NULL THEN 0
+              WHEN coalesce(p_refund_minor, 0) > 0 THEN p_charge_minor
+              ELSE 0 END;
+$$;
+REVOKE ALL ON FUNCTION private.dispute_charge_back(text, bigint, bigint)
+  FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- resolve_dispute. Latest before this: 20261217150000_audit_2026_12_17_fixes.sql. It gains
+-- `p_fault`, the finding above.
+-- ---------------------------------------------------------------------------------------------
+DROP FUNCTION public.resolve_dispute(text, uuid, text, bigint, text);
+CREATE FUNCTION public.resolve_dispute(
   p_idempotency_key text, p_dispute_id uuid, p_resolution_key text,
-  p_refund_minor bigint, p_note text)
+  p_refund_minor bigint, p_note text, p_fault text DEFAULT NULL)
 RETURNS public.dispute_status
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -222,10 +255,14 @@ BEGIN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
       DETAIL = 'a resolution needs a key and a written reason';
   END IF;
+  IF p_fault IS NOT NULL AND p_fault NOT IN ('customer', 'provider', 'platform', 'none') THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023',
+      DETAIL = 'fault is customer, provider, platform or none';
+  END IF;
 
   v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'resolve_dispute',
     jsonb_build_object('dispute_id', p_dispute_id, 'resolution', p_resolution_key,
-                       'refund_minor', p_refund_minor));
+                       'refund_minor', p_refund_minor, 'fault', p_fault));
   IF v_claim IS NOT NULL THEN
     RETURN (v_claim ->> 'status')::public.dispute_status;
   END IF;
@@ -290,10 +327,10 @@ BEGIN
   -- abort cannot be caught and would take this whole transaction — the audit row, the events,
   -- everything — with it (S-14). A partial refund decided by a person is the first thing in the
   -- system that can actually breach it.
-  -- The decision is in the job's own terms. The service charge follows it whole (ADR-0054): a
-  -- decision that gives the customer any of the price back returns all of the charge, and one
-  -- that gives nothing back keeps it. What the customer is actually paid back is `v_back`.
-  v_scref := CASE WHEN p_refund_minor > 0 THEN v_payment.service_charge_minor ELSE 0 END;
+  -- The decision is in the job's own terms. The service charge goes back whole or not at all, on
+  -- the finding of fault (ADR-0054). What the customer is actually paid back is `v_back`, which is
+  -- the charge alone when Suskii was at fault and the provider is still paid in full.
+  v_scref := private.dispute_charge_back(p_fault, p_refund_minor, v_payment.service_charge_minor);
   v_back := p_refund_minor + v_scref;
   SELECT coalesce(sum(r.amount_minor), 0)::bigint INTO v_refunded
   FROM public.refunds r WHERE r.payment_id = v_payment.id AND r.status <> 'failed';
@@ -362,22 +399,25 @@ BEGIN
   PERFORM ledger.post('refund', v_payment.currency, 'dispute:' || p_dispute_id::text,
     v_entries, v_dispute.request_id, v_uid);
 
-  IF p_refund_minor > 0 THEN
+  -- On what goes back, not on the price: the charge alone is still owed, and a credit to
+  -- `refunds_payable` with no refund row would leave nothing to pay it.
+  IF v_back > 0 THEN
     INSERT INTO public.refunds (payment_id, request_id, amount_minor, currency, reason_code,
                                 requested_by, approved_by)
     VALUES (v_payment.id, v_dispute.request_id, v_back, v_payment.currency,
             p_resolution_key, v_dispute.opened_by, v_uid);
   END IF;
 
+  -- The whole price back settles the payment as `cancel_job` does, charge returned or not.
   UPDATE public.payments p
   SET status = CASE WHEN p_refund_minor > 0 AND p_refund_minor >= p.job_amount_minor
                     THEN 'refunded'
-                    WHEN p_refund_minor > 0 THEN 'partially_refunded'
+                    WHEN v_back > 0 THEN 'partially_refunded'
                     ELSE p.status END::public.payment_status
   WHERE p.id = v_payment.id;
 
   UPDATE public.disputes d
-  SET status = 'resolved', resolution_key = p_resolution_key,
+  SET status = 'resolved', resolution_key = p_resolution_key, fault = p_fault,
       resolution_note = btrim(p_note), refund_minor = p_refund_minor, resolved_at = now(),
       assigned_officer_id = coalesce(d.assigned_officer_id, v_uid)
   WHERE d.id = p_dispute_id;
@@ -404,21 +444,27 @@ BEGIN
   PERFORM private.audit_write('dispute.resolve', 'public.disputes', p_dispute_id::text,
     jsonb_build_object('status', v_dispute.status),
     jsonb_build_object('status', 'resolved', 'refund_minor', p_refund_minor,
-                       'resolution_key', p_resolution_key), p_resolution_key);
+                       'resolution_key', p_resolution_key, 'fault', p_fault), p_resolution_key);
   PERFORM private.emit_event('dispute', p_dispute_id::text, 'dispute.resolved',
     jsonb_build_object('dispute_id', p_dispute_id, 'request_id', v_dispute.request_id,
                        'refund_minor', p_refund_minor, 'service_charge_refund_minor', v_scref,
-                       'resolution_key', p_resolution_key, 'by', v_uid));
+                       'resolution_key', p_resolution_key, 'fault', p_fault, 'by', v_uid));
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
     jsonb_build_object('status', 'resolved'));
   RETURN 'resolved'::public.dispute_status;
 END $$;
+REVOKE ALL ON FUNCTION public.resolve_dispute(text, uuid, text, bigint, text, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.resolve_dispute(text, uuid, text, bigint, text, text)
+  TO authenticated;
 
 -- ---------------------------------------------------------------------------------------------
--- dispute_resolution_quote. Latest before this: 20261208120100_customer_service_charge.sql;
--- same arguments and columns, so it is replaced in place and keeps its grants.
+-- dispute_resolution_quote. Latest before this: 20261208120100_customer_service_charge.sql. It
+-- takes the same finding as resolve_dispute; the columns are unchanged.
 -- ---------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.dispute_resolution_quote(p_dispute_id uuid, p_refund_bps integer)
+DROP FUNCTION public.dispute_resolution_quote(uuid, integer);
+CREATE FUNCTION public.dispute_resolution_quote(
+  p_dispute_id uuid, p_refund_bps integer, p_fault text DEFAULT NULL)
 RETURNS TABLE (
   currency char(3), held_minor bigint, refund_minor bigint, commission_minor bigint,
   gateway_fee_minor bigint, provider_minor bigint,
@@ -445,7 +491,8 @@ BEGIN
        ARRAY['super_admin', 'dispute_officer']::public.admin_role[]) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
   END IF;
-  IF p_refund_bps IS NULL OR p_refund_bps < 0 OR p_refund_bps > 10000 THEN
+  IF p_refund_bps IS NULL OR p_refund_bps < 0 OR p_refund_bps > 10000
+     OR (p_fault IS NOT NULL AND p_fault NOT IN ('customer', 'provider', 'platform', 'none')) THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
 
@@ -466,7 +513,7 @@ BEGIN
   END IF;
 
   v_refund := private.apply_bps(v_payment.job_amount_minor, p_refund_bps);
-  v_scref := CASE WHEN v_refund > 0 THEN v_payment.service_charge_minor ELSE 0 END;
+  v_scref := private.dispute_charge_back(p_fault, v_refund, v_payment.service_charge_minor);
   SELECT coalesce(sum(r.amount_minor), 0)::bigint INTO v_refunded
   FROM public.refunds r WHERE r.payment_id = v_payment.id AND r.status <> 'failed';
   IF v_refunded + v_refund + v_scref > v_payment.amount_minor THEN
@@ -485,6 +532,9 @@ BEGIN
                       v_kept - v_comm - v_fee, v_scref, v_refund + v_scref,
                       v_payment.service_charge_minor - v_scref, v_promo;
 END $$;
+REVOKE ALL ON FUNCTION public.dispute_resolution_quote(uuid, integer, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.dispute_resolution_quote(uuid, integer, text) TO authenticated;
 
 -- ---------------------------------------------------------------------------------------------
 -- Referral rewards off at launch, everywhere.

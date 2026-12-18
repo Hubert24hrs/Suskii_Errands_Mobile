@@ -35,8 +35,10 @@
 >
 > Both postings sum to zero. On the way back (ADR-0054, superseding the proportional rule of
 > 2026-12-08): a customer who cancels (5a, 5b) keeps paying the whole charge at any stage; a
-> provider who cancels gets the customer all of it back; a dispute decision (6a) that gives any of
-> the price back returns all of it, and one that gives nothing back keeps it; a card success after
+> provider who cancels gets the customer all of it back; a dispute decision (6a) returns all of it
+> when the officer finds the provider or Suskii at fault and none of it when the finding is the
+> customer or nobody, whatever happens to the price (with no finding recorded, any of the price
+> back returns all of it); a card success after
 > the attempt closed (5d) and a chargeback (7) return everything. Goods money (3a–3d) and tips (2)
 > carry no charge, and the goods-money surcharge is zero while the platform bears fees.
 

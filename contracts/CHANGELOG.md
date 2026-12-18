@@ -6,14 +6,20 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
-**PATCH**: the owner's rules of 2026-12-18 (`20261218190000`, ADR-0054). No signature, return
-shape or error code changes. `cancel_job` keeps the whole 5% service charge when the customer
+**MINOR**: the owner's rules of 2026-12-18 (`20261218190000`, ADR-0054). Additive only: no return
+shape or error code changes, and every existing call still works. `resolve_dispute` and
+`dispute_resolution_quote` take an optional `p_fault` (`customer`, `provider`, `platform` or
+`none`; anything else is `ERR_INVALID_ARGUMENT`), and `disputes.fault` records it for both parties
+to read. With a finding, the whole charge comes back for `provider` or `platform` and none of it
+for `customer` or `none`, whatever happens to the price; send the same finding to the quote and to
+the decision. Without one, any of the price back returns the whole charge and nothing back keeps
+it. A decision that returns the charge alone leaves the payment `partially_refunded`.
+`state-machines/job.json` transitions 28 and 29 state the rule. `cancel_job` keeps the whole 5% service charge when the customer
 cancels and returns all of it when the provider cancels; a customer at `completed_by_provider` is
 refused with `ERR_JOB_NOT_CANCELLABLE` (detail: open a dispute instead), which is what
 `state-machines/job.json` transition 24 already said. Transition 25 now lists
-`completed_by_provider`, where a provider could always cancel. `resolve_dispute` and
-`dispute_resolution_quote` return the whole charge when any of the price goes back and none
-otherwise. `countries.referral_rate_bps` is 0 everywhere, so referral screens show nothing earned.
+`completed_by_provider`, where a provider could always cancel. `countries.referral_rate_bps` is 0
+everywhere, so referral screens show nothing earned.
 No app calls `cancel_job` yet; when one does, show that the charge is kept before the customer
 confirms.
 

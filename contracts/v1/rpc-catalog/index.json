@@ -6202,6 +6202,13 @@
               "format": "date-time"
             },
             "nullable": false
+          },
+          {
+            "name": "fault",
+            "type": {
+              "type": "string"
+            },
+            "nullable": true
           }
         ]
       },
@@ -6226,7 +6233,7 @@
     {
       "name": "dispute_resolution_quote",
       "schema": "public",
-      "signature": "public.dispute_resolution_quote(uuid, integer)",
+      "signature": "public.dispute_resolution_quote(uuid, integer, text)",
       "arguments": [
         {
           "name": "p_dispute_id",
@@ -6244,6 +6251,15 @@
             "type": "integer"
           },
           "optional": false
+        },
+        {
+          "name": "p_fault",
+          "sql_type": "text",
+          "schema": {
+            "type": "string"
+          },
+          "optional": true,
+          "default": "NULL"
         }
       ],
       "returns": {
@@ -15808,7 +15824,7 @@
     {
       "name": "resolve_dispute",
       "schema": "public",
-      "signature": "public.resolve_dispute(text, uuid, text, bigint, text)",
+      "signature": "public.resolve_dispute(text, uuid, text, bigint, text, text)",
       "arguments": [
         {
           "name": "p_idempotency_key",
@@ -15850,6 +15866,15 @@
             "type": "string"
           },
           "optional": false
+        },
+        {
+          "name": "p_fault",
+          "sql_type": "text",
+          "schema": {
+            "type": "string"
+          },
+          "optional": true,
+          "default": "NULL"
         }
       ],
       "returns": {
