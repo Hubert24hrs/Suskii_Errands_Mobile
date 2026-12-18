@@ -322,6 +322,26 @@ OD-67).
 | `gateway_available` | −115.00 | gateway debits the charge plus its fee |
 | **Sum** | **0.00** | zero-sum ✓ |
 
+#### 7a. Chargeback while the money is still held (before 1c; ADR-0055)
+
+Nothing has been recognised, so there is nothing to claw back: the hold goes to the gateway with
+the charge, and the gateway's fee is a loss. In the owner's NGN example (100,000.00 price,
+5,000.00 service charge) with a 2,500.00 chargeback fee:
+
+| Account | Amount (NGN) | Why |
+|---|---:|---|
+| `held_funds` | +105,000.00 | the hold is released: the bank took the money back |
+| `chargeback_losses` | +2,500.00 | the gateway's chargeback fee |
+| `gateway_available` | −107,500.00 | the gateway debits the charge plus its fee |
+| **Sum** | **0.00** | zero-sum ✓ |
+
+The collection fee booked at 1a stays a platform cost, and any referral commission still pending
+is closed. The job moves to `refunded` (transition 34) and the provider is told it has stopped:
+they are paid for it only if Suskii wins the chargeback (owner, 2026-12-18, OD-74), and that
+posting is not written yet. Finance gets a `chargeback_contest` task, as after 7. A job with
+goods money is not posted here at all: its chargeback is recorded for a person
+(`chargeback_needs_review`), and the job and its hold stay as they are until finance decides.
+
 #### 8. Payout reversed by the bank after success
 
 | Account | Amount (USD) | Why |

@@ -301,6 +301,36 @@ cancellation (even one whose refund failed): posting it would release held funds
 fails and the gateway retries until someone settles it by hand, as for float jobs and already-refunded
 payments. A chargeback on a **tip** is now posted (posting 2 reversed from the ledger).
 
+**Update 2026-12-18 (`20261218200000`, ADR-0055).** Such a chargeback no longer fails the webhook:
+`gateway_record_chargeback` records it as a `chargeback_needs_review` payment exception and
+answers the gateway, so it appears in the console's exceptions list instead of in the retries.
+
+## Chargebacks and jobs the sweeps hold (2026-12-18, ADR-0055)
+
+Four exception kinds, all in the console's payment exceptions list (finance and super admin):
+
+- **`chargeback_contest`**: one for every chargeback the books took, held or settled, job or tip,
+  under the gateway's reference. Contest it at the gateway with the job record (proofs, PINs,
+  chat, location trail). If the money was still held, the job is already `refunded` and the
+  provider was told to stop. If the chargeback is won, record what the gateway returned in the
+  resolution note: paying the provider after a win is not built yet, so it is a manual decision.
+- **`chargeback_needs_review`**: a chargeback the books refused (the payment was already
+  refunded, a dispute decision or cancellation had released the hold, the job carried goods
+  money, or a tip was never captured). Nothing was posted. Decide which repayment to unwind with
+  finance's lead, post an `adjustment` if one is needed, then resolve the row. If the gateway
+  reports it again, the same row opens again. **If the job is still in a working state** (a job
+  with goods money is the usual case), contact the provider first, before they buy anything: the
+  customer's payment is gone, and the job has not stopped on its own.
+- **`earnings_recognise_failed`**: a confirmed job whose earnings could not be recognised, with
+  the error in `detail.reason_key`; the reference is the request id. The hourly sweep skips it
+  while the row is open. Fix the cause, then resolve the row: the next sweep (minute 23) tries
+  once more, and a second failure opens the same row.
+- **`float_release_failed`**: the same for the goods-money sweep (minute 37).
+
+A failure that passes on its own is not held: goods money not released yet, a top-up waiting
+for the customer, or a lock or deadlock. Each new row also records a `payment_exception` health
+check at `warn`; nothing pages.
+
 ## A refund our relay refused (2026-12-17)
 
 Found in the staging end-to-end run: the relay image still running predated the refund path

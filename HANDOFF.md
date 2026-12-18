@@ -6424,3 +6424,32 @@ Part of the owner's security pass of 2026-12-18 (ADR-0052, `20261218120000`).
 - **Who is affected.** No client code: no app or website ever called the two removed functions. `concierge_start`, `concierge_begin_turn`, `my_ai_usage` and the tools are unchanged.
 - **Deploy.** Migrations run before functions, so for about a minute a turn answers `ERR_INTERNAL` and the app offers the form.
   - On the sandbox, apply the migration and deploy `concierge` back to back.
+
+## 2026-12-18 — chargebacks and the money sweeps: what the frontends need to know (Claude, for Kimi)
+
+Backend change `20261218200000_chargebacks_and_sweep_backoff` (ADR-0055, contracts MINOR). No
+signature changed and nothing breaks; four small follow-ups.
+
+1. **Console, payment exceptions (web-admin, `src/lib/i18n.ts` `kinds` and `explanations`).** Four
+   new kinds show as "Unrecognised kind" until labelled, and two older ones never were
+   (`customer_overcharged`, `refund_outcome_unknown`). Suggested wording:
+   - `chargeback_contest`: "Chargeback to contest". The customer's bank took the payment back.
+     Contest it at the gateway with the job record; resolve with what the gateway decided.
+   - `chargeback_needs_review`: "Chargeback needs review". The bank took back a payment that was
+     already refunded or released. Nothing was booked: decide what to unwind, then resolve.
+   - `earnings_recognise_failed`: "Earnings stuck". The job's earnings could not be recognised.
+     The reference is the request id: link it to the job. Fix the cause, then resolve, and the
+     next hourly run tries again.
+   - `float_release_failed`: "Goods money stuck". The same for the goods-money release.
+2. **Apps: a paid job can now become `refunded` from any working state** (`paid_held` through
+   `confirmed`, and `disputed`) when the customer's bank charges the payment back (not a job with
+   goods money: finance decides those by hand). Both apps
+   already render `refunded`; please check the provider's job execution screen leaves its working
+   controls when the status flips mid-job (the change arrives through the usual status broadcast).
+3. **The provider's notice** is the cancellation one (`notification.job.cancelled.title` / `.body`)
+   with `params.reason = 'payment_reversed'` and no amount. When notification keys are rendered,
+   that reason should read along the lines of "The customer's payment was reversed by their bank,
+   so this job has stopped."
+4. **Disputes can now close as `resolved` with `resolution_key = 'charged_back'`** and no
+   `refund_minor`. The dispute views (customer, provider and console) should say "Closed: the
+   payment was charged back" rather than show it as an officer's decision.

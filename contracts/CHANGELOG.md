@@ -6,6 +6,19 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: chargebacks and the money sweeps (2026-12-18, `20261218200000`, ADR-0055). Additive:
+- `state-machines/job.json` transition 34: a chargeback while the money is held moves a job from
+  any working state, `disputed` included, to `refunded` (system, reason `charged_back`); a job
+  with goods money is not moved, because its chargeback is recorded for a person. An open
+  dispute on it becomes `resolved` with `resolution_key = 'charged_back'` and no `refund_minor`.
+  The provider (and a business's worker) gets `notification.job.cancelled.title` /
+  `.body` with `params.reason = 'payment_reversed'`, `by_provider = false` and no amount.
+- `payment_exceptions.kind` gains `chargeback_contest`, `chargeback_needs_review`,
+  `earnings_recognise_failed` and `float_release_failed`. For the last two, `reference` is the
+  request id.
+- `gateway_record_chargeback` (service role only) returns NULL instead of raising when the
+  chargeback needs a person.
+No signature changes. Clients that show a job's status already handle `refunded`.
 **PATCH**: Edge Function hardening (2026-12-18, `edge-functions.openapi.yaml`). Request bodies have a
 ceiling: 16 KiB for an app's or the website's JSON, 32 KiB for `device-integrity`, 64 KiB for
 `payments-webhook` and `revenuecat-webhook`; past it the answer is `413 ERR_INVALID_ARGUMENT`.
