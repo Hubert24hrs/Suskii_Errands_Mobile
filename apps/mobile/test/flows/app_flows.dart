@@ -55,6 +55,7 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _payWithPromo,
   'track the provider on the way': _tracking,
   'chat and a masked call': _chatAndCall,
+  'a call link waits for a tap on Call before ringing': _callLinkWaits,
   'provider journey: start, manual arrival, pickup PIN': _providerArrival,
   'pickup PIN: six digits start the work, a short entry is refused':
       _providerSixDigitPin,
@@ -124,6 +125,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'Meet: swipe right likes, left passes, a mutual like is a match':
       _meetSwipeDeck,
   'Meet: report a profile, blocking it too': _meetReportAndBlock,
+  'Meet: a profile or status link waits for a tap before it is opened':
+      _meetLinkWaits,
   'Meet: Nearby by distance band, and meet-ups as Events': _meetNearbyBands,
   "Meet: a match's status opens in the viewer": _meetStatusView,
   'Meet: deleting the Meet profile returns to onboarding': _meetDeleteProfile,
@@ -166,8 +169,15 @@ Future<void> _pickService(WidgetTester tester, String id) async {
   await settle(tester);
 }
 
-Future<void> _go(WidgetTester tester, TestApp app, String route) async {
-  app.container.read(routerProvider).go(route);
+/// Navigates the way [extra] says: `const InAppLaunch()` for the app's own
+/// navigation (a button, a notification), nothing for a link from outside.
+Future<void> _go(
+  WidgetTester tester,
+  TestApp app,
+  String route, {
+  Object? extra,
+}) async {
+  app.container.read(routerProvider).go(route, extra: extra);
   await settle(tester);
 }
 
@@ -502,13 +512,50 @@ Future<void> _chatAndCall(WidgetTester tester) async {
   await settle(tester);
   expect(find.text(message), findsOneWidget);
 
-  await _go(tester, app, AppRoutes.customerRequestCallPath('req-2'));
+  // As a call notification opens it: the app's own navigation.
+  await _go(
+    tester,
+    app,
+    AppRoutes.customerRequestCallPath('req-2'),
+    extra: const InAppLaunch(),
+  );
   await settle(tester, timeout: const Duration(seconds: 5));
   expect(find.text(l10n.callMaskedNote), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('call.start')), findsNothing);
   await _tap(tester, find.byTooltip(l10n.callEnd));
   await settle(tester, timeout: const Duration(seconds: 5));
   // Opened directly (as a notification would), the call has nothing to pop
   // back to and returns to the request instead.
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.customerRequestDetailPath('req-2'),
+  );
+  await app.dispose(tester);
+}
+
+/// A link from outside the app (an App Link, another app's intent) opens the
+/// call screen quiet: nothing rings and no microphone opens until the person
+/// taps Call.
+Future<void> _callLinkWaits(WidgetTester tester) async {
+  final app = await _signedInApp(tester);
+  bool started() => app.database.idempotentResults.values.any(
+    (r) => r.$1 == 'startCall:req-2',
+  );
+  await _go(tester, app, '/app${AppRoutes.customerRequestCallPath('req-2')}');
+  expect(
+    app.container.read(routerProvider).state.uri.path,
+    AppRoutes.customerRequestCallPath('req-2'),
+  );
+  expect(find.byKey(const ValueKey<String>('call.start')), findsOneWidget);
+  expect(find.text(l10n.callConnecting), findsNothing);
+  expect(started(), isFalse);
+
+  await _tap(tester, find.byKey(const ValueKey<String>('call.start')));
+  await settle(tester, timeout: const Duration(seconds: 5));
+  expect(started(), isTrue);
+  expect(find.byKey(const ValueKey<String>('call.start')), findsNothing);
+  await _tap(tester, find.byTooltip(l10n.callEnd));
+  await settle(tester, timeout: const Duration(seconds: 5));
   expect(
     app.container.read(routerProvider).state.uri.path,
     AppRoutes.customerRequestDetailPath('req-2'),
@@ -709,6 +756,22 @@ Future<void> _providerSixDigitPin(WidgetTester tester) async {
   await settle(tester, timeout: const Duration(seconds: 5));
   expect(find.byType(SecureScreen), findsNothing);
   expect(app.database.requests['req-p1']!.status, JobStatus.inProgress);
+  // The PIN names the attempt on the handset only: the key the server keeps
+  // for it is random and says nothing about the PIN.
+  final pinKeys = <String>[
+    for (final entry in app.database.idempotentResults.entries)
+      if (entry.value.$1.startsWith('verifyHandoverPin:')) entry.key,
+  ];
+  expect(pinKeys, hasLength(1));
+  expect(pinKeys.single, isNot(contains('428135')));
+  expect(
+    pinKeys.single.split(':').last,
+    matches(
+      RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      ),
+    ),
+  );
   await app.dispose(tester);
 }
 
@@ -1817,10 +1880,47 @@ Future<void> _meetOffKeepsMeetups(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
+/// A link from outside the app to somebody's Meet profile or status opens a
+/// holding screen: the profile is not loaded (opening it records a visit its
+/// owner sees) and the status is not marked as seen until the person taps.
+Future<void> _meetLinkWaits(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  const open = ValueKey<String>('link.open');
+  final profileMenu = find.byKey(
+    const ValueKey<String>('meet.menu.meet-p-tobi'),
+  );
+  await _go(tester, app, '/app${AppRoutes.meetProfilePath('meet-p-tobi')}');
+  expect(find.byKey(open), findsOneWidget);
+  expect(profileMenu, findsNothing);
+  await _tap(tester, find.byKey(open));
+  expect(find.byKey(open), findsNothing);
+  expect(profileMenu, findsOneWidget);
+
+  bool seen() => app.database.meet.statuses
+      .where((s) => s.profileId == 'meet-p-chidi')
+      .any((s) => s.viewers.contains('meet-p-ada'));
+  expect(seen(), isFalse);
+  await _go(tester, app, '/app${AppRoutes.meetStatusPath('meet-p-chidi')}');
+  expect(find.byKey(open), findsOneWidget);
+  expect(seen(), isFalse);
+  await _tap(tester, find.byKey(open));
+  expect(seen(), isTrue);
+  await app.dispose(tester);
+}
+
 /// Report from a profile in two taps, blocking too by default.
 Future<void> _meetReportAndBlock(WidgetTester tester) async {
   final app = await _meetApp(tester);
-  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-tobi'));
+  // From inside Meet, as a person opening a profile is. Before Meet has
+  // loaded, a route redirects through /meet and arrives as a link would,
+  // behind the View profile tap.
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await _go(
+    tester,
+    app,
+    AppRoutes.meetProfilePath('meet-p-tobi'),
+    extra: const InAppLaunch(),
+  );
   await tester.tap(find.byKey(const ValueKey<String>('meet.menu.meet-p-tobi')));
   await settle(tester);
   await tester.tap(find.byKey(const ValueKey<String>('meet.menu.report')));
@@ -1958,18 +2058,33 @@ Future<void> _meetProfileSendMessage(WidgetTester tester) async {
   await settle(tester);
 
   // Kofi and Ada already talk.
-  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-kofi'));
+  await _go(
+    tester,
+    app,
+    AppRoutes.meetProfilePath('meet-p-kofi'),
+    extra: const InAppLaunch(),
+  );
   await _tap(tester, send);
   expect(_path(app), AppRoutes.meetChatPath('meet-c-2'));
 
   // Amaka has asked Ada (the fixture's request).
-  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-amaka'));
+  await _go(
+    tester,
+    app,
+    AppRoutes.meetProfilePath('meet-p-amaka'),
+    extra: const InAppLaunch(),
+  );
   expect(find.text(l10n.meetReachSeeTheirs), findsOneWidget);
   await _tap(tester, send);
   expect(_path(app), AppRoutes.meetRequests);
 
   // Tobi: write, send, and the button says it is waiting.
-  await _go(tester, app, AppRoutes.meetProfilePath('meet-p-tobi'));
+  await _go(
+    tester,
+    app,
+    AppRoutes.meetProfilePath('meet-p-tobi'),
+    extra: const InAppLaunch(),
+  );
   await _tap(tester, send);
   await tester.enterText(
     find.byKey(const ValueKey<String>('meet.reach.text')),

@@ -104,6 +104,7 @@ class AppConfig {
       'APP_FLAVOR',
       defaultValue: 'dev',
     );
+    const siteOrigin = String.fromEnvironment('PUBLIC_SITE_ORIGIN');
     return AppConfig(
       flavor: AppFlavor.values.asNameMap()[flavorName] ?? AppFlavor.dev,
       supabaseUrl: const String.fromEnvironment('SUPABASE_URL'),
@@ -126,10 +127,9 @@ class AppConfig {
         'REVENUECAT_ANDROID_KEY',
       ),
       revenueCatIosKey: const String.fromEnvironment('REVENUECAT_IOS_KEY'),
-      publicSiteOrigin: const String.fromEnvironment(
-        'PUBLIC_SITE_ORIGIN',
-        defaultValue: defaultPublicSiteOrigin,
-      ),
+      publicSiteOrigin: siteOrigin.isEmpty
+          ? defaultPublicSiteOrigin
+          : siteOrigin,
     );
   }
 }
