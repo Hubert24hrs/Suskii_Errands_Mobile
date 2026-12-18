@@ -7,7 +7,8 @@
 --    (`paid_after_close`) and a chargeback still return everything, as before.
 -- 2. A customer cannot cancel once the provider has marked the job done: a problem then goes
 --    through a dispute. The refusal is `ERR_JOB_NOT_CANCELLABLE`, as at every other stage that
---    refuses, so an installed app already knows how to say it.
+--    refuses. (No app calls `cancel_job` yet, so this and rule 1's cancellation half reach users
+--    only once the frontends wire paid-job cancellation; see HANDOFF.md, 2026-12-18.)
 -- 3. No cash referral rewards at launch: the rate is 0 in Nigeria and Rwanda, and in the five
 --    wave-1 countries too, because they open on Rwanda's terms (ADR-0048) and would otherwise
 --    start paying 2.5% the day one opens. The column default goes to 0 for the same reason. At a

@@ -47,10 +47,10 @@ service left open:
    carry no charge.
 5. **No cancelling once the provider marks the job done.** `cancel_job` refuses a **customer** at
    `completed_by_provider` with `ERR_JOB_NOT_CANCELLABLE` and the detail "the job is marked done:
-   open a dispute instead". Same code as every other refusal, so installed apps already handle it.
-   The goods-receipt refusal is checked first and keeps its own detail. `open_dispute` already
-   accepts `completed_by_provider`. A provider can still cancel at that stage, which refunds the
-   customer in full.
+   open a dispute instead", the code every other refusal uses. The goods-receipt refusal is
+   checked first and keeps its own detail. `open_dispute` already accepts `completed_by_provider`.
+   A provider can still cancel at that stage, which refunds the customer in full; the contract's
+   transition 25 (`contracts/v1/state-machines/job.json`) now lists it, as the code always allowed.
 6. **No cash referral rewards.** `countries.referral_rate_bps` is 0 in every country, and its column
    default is 0, so a wave-1 country (ADR-0048: Rwanda's terms) cannot start paying 2.5% the day it
    opens. At a rate of 0, `referral_track_job` and `accrue_referrals` write nothing: no commission
@@ -67,6 +67,11 @@ earlier tests that encoded the old rule updated (`100_service_charge`, `104_revi
 
 ## Consequences
 
+- **None of decisions 1, 2 and 5 reaches a user yet.** Neither app calls `cancel_job`: both call
+  `cancel_request`, which refuses every paid job, so a paid job cannot be cancelled in the app at
+  all. Kimi was asked to wire it on 2026-09-21 and it is still open (`HANDOFF.md`, 2026-12-18).
+  Until then a paid job is cancelled only through support. The dispute rule (decision 3) does
+  reach users, through the officer console.
 - A customer who cancels before the provider sets off gets the price back but not the 5%. The app
   must say so before they confirm, and the cancel action must be hidden once the job is marked
   done (both filed for the frontend in `HANDOFF.md`).
