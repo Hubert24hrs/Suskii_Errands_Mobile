@@ -157,8 +157,10 @@ jobs:
           set -euo pipefail
           eval "$(supabase status -o env --workdir "$GITHUB_WORKSPACE")"
           npm ci
+          # The functions port is built into the console (its fetches and its CSP), so it must match
+          # FUNCTIONS_PORT in tests/web-admin-e2e/env.ts.
           NEXT_PUBLIC_SUPABASE_URL="$API_URL" NEXT_PUBLIC_SUPABASE_ANON_KEY="$ANON_KEY" \
-            NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL=http://127.0.0.1:54390 \
+            NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL=http://127.0.0.1:9390 \
             npm run build -w apps/web-admin
           npx playwright install --with-deps chromium
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" \
