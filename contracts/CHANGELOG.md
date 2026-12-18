@@ -13,7 +13,7 @@ and `admin_user_search` only finds people in them. `decide_kyc_step` refuses the
 the account. `create_meetup` and `join_meetup` can raise `ERR_MEET_UNAVAILABLE` and `ERR_MEET_SUSPENDED`.
 `meet_swipe` refuses a like from a member on a hold with `ERR_MEET_PROFILE_NOT_FOUND`. Signatures unchanged.
 
-**MINOR**: security pass 2026-12-18 (`20261218160000`–`20261218160300`, ADR-0053). Signatures unchanged.
+**MINOR**: security pass 2026-12-18 (`20261218160000`–`20261218160400`, ADR-0053). Signatures unchanged.
 - **Staff sessions.** Staff powers need a live session and a TOTP code entered in the last 12 hours;
   revoking the session ends them on the next call.
 - **Staff country scope.** Scoped staff read and work only inside their countries: tickets
@@ -33,6 +33,12 @@ the account. `create_meetup` and `join_meetup` can raise `ERR_MEET_UNAVAILABLE` 
   nonces (never for an SOS). An upload past `limits.uploads_per_day.<bucket>` in `avatars`,
   `kyc-docs` or `request-media` is refused by the bucket policy. See `error-codes/codes.json`.
 - **Meet.** A store item from an environment other than `production` or `sandbox` gives no access.
+- **Payouts, off until configured (`20261218160400`).** `payouts.new_account_hold_hours` holds a
+  new payout account: a withdrawal to it is refused with the new `ERR_PAYOUT_ACCOUNT_ON_HOLD`, and
+  a job's automatic payout goes to an older verified account or waits. `payouts.require_recent_auth`
+  makes adding a payout account, choosing the default and asking for a withdrawal need a sign-in in
+  the last five minutes (`ERR_REAUTH_REQUIRED`). Adding an account sends its owner a `system`
+  notification (`notification.payout_account.added.title` / `.body`).
 - **Added (service_role only).** `gateway_note_invalid_webhook` counts refused webhook signatures.
   Payment webhooks are stored minimised (ADR-0053).
 
