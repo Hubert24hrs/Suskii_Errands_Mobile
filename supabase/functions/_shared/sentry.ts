@@ -3,7 +3,9 @@
 // not isolate requests that share a runtime.
 
 import * as Sentry from "@sentry/deno";
+import { deploymentEnvironment } from "./environment.ts";
 import { type ErrorReporter, noopReporter } from "./observability.ts";
+import { scrubEvent } from "./scrub.ts";
 
 export function sentryReporterFromEnv(
   env: (key: string) => string | undefined = (k) => Deno.env.get(k),
@@ -13,19 +15,19 @@ export function sentryReporterFromEnv(
 
   Sentry.init({
     dsn,
-    environment: env("SUSKII_ENV") ?? "development",
+    environment: deploymentEnvironment(env("SUSKII_ENV")),
     release: env("SUSKII_RELEASE"),
     defaultIntegrations: false,
     tracesSampleRate: 0,
     sendDefaultPii: false,
     // Scrubbing is enforced here, not trusted to call sites: no request, user or breadcrumbs
-    // ever leave the function.
+    // ever leave the function, and quoted values in messages are replaced (scrub.ts).
     beforeSend(event) {
       delete event.request;
       delete event.user;
       delete event.breadcrumbs;
       delete event.extra;
-      return event;
+      return scrubEvent(event);
     },
   });
 
