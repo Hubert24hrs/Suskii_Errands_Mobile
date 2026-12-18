@@ -6405,3 +6405,5 @@ The owner asked for a full security pass before going public. The PRs are listed
 - **The concierge request card** should show urgency, scheduled time and landmark notes, which it hides today (AI.10).
 - **Referral links:** build them from config. `suskii.app` is not confirmed as ours, and the owner is deciding.
 - **The marketing site's canonical URL** is still the `suskii.example` placeholder.
+- **Admin smoke flake (predates this pass):** the desktop smoke tests can stall on the console logo's image request, and a rerun clears it. Proposed fix: serve the logo `unoptimized` from a small 64 px export (`SignInClient.tsx:104`, `AppShell.tsx:56`; the source PNG is 451×512, 256 KB). Separately, "renders cleanly" passes most signed-out console routes before they redirect to sign-in, so it isn't checking the page it means to.
+- **Two console tabs (#211, fails safe):** answering the code prompt in one tab leaves the other tab's prompt open, and cancelling that one signs out every tab. Fix in `checkSecondFactor`: close the prompt once the code is fresh again.

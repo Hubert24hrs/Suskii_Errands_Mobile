@@ -21,10 +21,10 @@
 | #212 | Database | Staff sessions and country scope, bounded amounts, minimised webhook storage (ADR-0053), per-person write limits and upload quotas, and payout step-up (off until configured). |
 | #214 | Edge Functions, deploy, repository | Payment webhooks, body limits, environment handling, error reporting, deploy settings, `.gitignore`, `.env.example` files and the policy checker (detailed under "What changed"). It supersedes #213. |
 | AI2_PR | AI (stacked on #207) | UTC usage windows, a lower allowance for new accounts, escaped prompt delimiters, a wider link filter, capped parallel tool calls, moderated landmark notes, and a CI check of the concierge's RPC list. |
-| MON_PR | Monitoring (stacked on #212) | Forecast and per-service budget alerts, and `health?scope=cost` and `scope=security` with uptime checks and alert policies. |
+| #217 | Monitoring (stacked on #212) | A forecast alert on the monthly budget; Vertex AI and Maps budgets that stay dormant until their billing service ids are set; `health?scope=cost` and `scope=security` with uptime checks and alert policies. Terraform applies the alerts only after the migration and the new `health` function are deployed. |
 | #215 | Mobile dependencies | 13 patch and minor updates from the safe Flutter set, lockfile only, each released at least two weeks before. |
 
-**Merge order.** The database migrations must reach `db push` in timestamp order: **#207 → #210 → #212 → AI2_PR → MON_PR**. After #207 merges, GitHub retargets AI2_PR to `main`, and it will look ready before #212 is in. Wait for #212. The other PRs can merge at any point.
+**Merge order.** The database migrations must reach `db push` in timestamp order: **#207 → #210 → #212 → AI2_PR → #217**. Merge with merge commits, as this repository does. Branches are not deleted on merge, so GitHub will not retarget the two stacked PRs by itself. After #207 merges, change AI2_PR's base to `main`. After #212 merges, do the same for #217. Then merge each in order. Neither needs a rebase. AI2_PR must not go in before #212, even though it will look ready. The other PRs can merge at any point.
 
 **Before #214's functions reach any project, check its `SUSKII_ENV`.** #214 treats every value except exactly `development` or `staging` as production, including an unset one. In production, the payment functions refuse to start with a Flutterwave test key. A project that runs test-mode payments must therefore say `staging`, and the production project must say `production`.
 
@@ -182,7 +182,7 @@ Admin search matches a literal prefix in both the database (#210) and the consol
 | Postgres, Auth, PostgREST, Storage, Edge Functions | Each Supabase project's Logs Explorer. There is no drain yet (`infra/terraform/README.md`) | The plan's retention |
 | Edge Function errors | Sentry, with a request id, once the owner sets the DSN (#214) | Sentry's plan |
 | Staff and sensitive actions | `audit.log` and `audit.kyc_access` in the database | Monthly partitions |
-| Health and cost | `health` probes → Cloud Monitoring uptime checks → alert policies → `ALERT_EMAILS` (MON_PR adds cost and security) | Cloud Monitoring |
+| Health and cost | `health` probes → Cloud Monitoring uptime checks → alert policies → `ALERT_EMAILS` (#217 adds cost and security) | Cloud Monitoring |
 | Web apps | Cloudflare Workers observability (#211) | Cloudflare's plan |
 | Deploys | GitHub Actions logs, with secrets and alert addresses masked (#209) | GitHub's retention |
 
