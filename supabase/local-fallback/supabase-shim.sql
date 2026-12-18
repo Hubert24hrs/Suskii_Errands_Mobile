@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS auth.users (
   banned_until       timestamptz,
   deleted_at         timestamptz,
   last_sign_in_at    timestamptz,
+  -- When GoTrue last sent each kind of auth email; the cost alarm counts them (20261218180000).
+  confirmation_sent_at     timestamptz,
+  recovery_sent_at         timestamptz,
+  email_change_sent_at     timestamptz,
+  reauthentication_sent_at timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now()
 );
 

@@ -35,12 +35,18 @@ module "environment" {
   health_check_api_key    = var.health_check_api_key
   # Supabase Free (the testers' sandbox): a 60 s health check from six regions is about 260k of
   # the 500k monthly Edge Function calls, and the SOS alarm (60 s, three regions) another 130k.
-  # The SOS alarm keeps the minute; an outage can wait five. Back to 60 s on a paid plan.
+  # The SOS alarm keeps the minute; an outage can wait five. Back to 60 s on a paid plan. The cost
+  # and security alarms (alarms.tf, 900 s, three regions) add about 17k between them.
   uptime_check_period = "300s"
   deploy_ai_service   = var.deploy_ai_service
   ai_service_image    = var.ai_service_image
   backup_worker_image = var.backup_worker_image
   flw_relay_image     = var.flw_relay_image
+
+  # Budgets beside the monthly one (budgets.tf). Amounts and billing service ids are owner-set and
+  # may be written here; project numbers come from the environment only.
+  maps_budget_project_numbers = var.maps_budget_project_numbers
+  ops_project_number          = var.ops_project_number
 }
 
 output "workload_identity_provider" {
