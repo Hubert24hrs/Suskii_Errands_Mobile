@@ -64,9 +64,9 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_uid   uuid := private.require_user();
   v_limit integer := least(greatest(coalesce(p_limit, 20), 1), 50);
 BEGIN
+  PERFORM private.require_user();
   -- Published and not rejected, as the read policy always required, and only what customers
   -- said about the provider: nothing that names a customer or a job.
   RETURN QUERY
