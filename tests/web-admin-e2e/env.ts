@@ -3,7 +3,9 @@
 export const SUPABASE_URL = process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321';
 export const ANON_KEY = required('SUPABASE_ANON_KEY');
 export const SERVICE_KEY = required('SUPABASE_SERVICE_ROLE_KEY');
-export const FUNCTIONS_PORT = 54390;
+// Below 32768, outside the range Linux hands to outbound connections (32768-60999): Deno opens
+// dozens of those fetching packages just before it binds this port, and one of them can hold it.
+export const FUNCTIONS_PORT = 9390;
 export const ADMIN_PORT = 3203;
 export const PASSWORD = 'e2e-Admin-Password-123!';
 

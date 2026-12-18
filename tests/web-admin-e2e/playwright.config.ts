@@ -9,7 +9,7 @@ import { ADMIN_PORT, ANON_KEY, FUNCTIONS_PORT, SERVICE_KEY, SUPABASE_URL } from 
  * backend's own functions. Build the console with the Supabase env first:
  *
  *   NEXT_PUBLIC_SUPABASE_URL=… NEXT_PUBLIC_SUPABASE_ANON_KEY=… \
- *   NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL=http://127.0.0.1:54390 npm run build -w apps/web-admin
+ *   NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL=http://127.0.0.1:9390 npm run build -w apps/web-admin
  *   npx playwright test -c tests/web-admin-e2e
  *
  * `kyc-document-url` is served by Deno here rather than by the edge-runtime container, so
