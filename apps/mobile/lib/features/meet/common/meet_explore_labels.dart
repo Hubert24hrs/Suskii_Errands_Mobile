@@ -22,6 +22,10 @@ abstract final class MeetExLabels {
     'sporty' => l10n.meetMoodSporty,
     'romantic' => l10n.meetMoodRomantic,
     'naughty' => l10n.meetMoodNaughty,
+    'date_night' => l10n.meetMoodDateNight,
+    'looking_for_company' => l10n.meetMoodLookingForCompany,
+    'night_out' => l10n.meetMoodNightOut,
+    'flirty' => l10n.meetMoodFlirty,
     _ => _fallback(mood),
   };
 
@@ -35,6 +39,10 @@ abstract final class MeetExLabels {
     'sporty' => '⚽',
     'romantic' => '🌹',
     'naughty' => '😈',
+    'date_night' => '🍷',
+    'looking_for_company' => '🥂',
+    'night_out' => '🌙',
+    'flirty' => '😏',
     _ => '✨',
   };
 
