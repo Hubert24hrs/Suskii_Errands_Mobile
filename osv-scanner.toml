@@ -3,9 +3,10 @@
 # today, and expires, so CI goes red again on the date and somebody looks.
 #
 # No advisories are ignored (2026-12-18). The last two entries were removed then:
-# - GHSA-rj75-hqrm-r3gf (postcss-selector-parser): fixed in 6.1.5 as well as 7.1.6, and the
-#   lockfile now resolves 6.1.6, which Tailwind CSS 3.4's ^6.1.2 accepts.
-# - GHSA-vfj7-8cjw-p6xm (braces): the advisory was withdrawn on 2026-10-23, so it matched nothing.
+# - GHSA-rj75-hqrm-r3gf (postcss-selector-parser): patched in 6.1.5 and in 7.1.6 [V] (GitHub
+#   advisory database). The lockfile resolves 6.1.6, inside tailwindcss 3.4.19's range ^6.1.2.
+# - GHSA-vfj7-8cjw-p6xm (braces): withdrawn on 2026-10-23 [V] (GitHub advisory database and
+#   OSV), so it no longer matches anything.
 #
 # Template for a new entry:
 # [[IgnoredVulns]]
