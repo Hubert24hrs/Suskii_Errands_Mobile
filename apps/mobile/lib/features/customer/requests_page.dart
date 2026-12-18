@@ -11,7 +11,9 @@ import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/job_card.dart';
 
-final _requestHistoryProvider = FutureProvider<List<JobRequest>>(
+/// The customer's past requests. Public so the shell can reload it when the
+/// Requests tab is opened (K.5).
+final customerRequestHistoryProvider = FutureProvider<List<JobRequest>>(
   (ref) => ref.watch(requestRepositoryProvider).getMyRequestHistory(),
 );
 
@@ -24,7 +26,7 @@ class CustomerRequestsPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final active = ref.watch(activeJobsProvider);
-    final history = ref.watch(_requestHistoryProvider);
+    final history = ref.watch(customerRequestHistoryProvider);
     final categories =
         ref.watch(categoriesProvider).value ?? const <ServiceCategory>[];
 
@@ -70,7 +72,7 @@ class CustomerRequestsPage extends ConsumerWidget {
         onRefresh: () async {
           ref
             ..invalidate(activeJobsProvider)
-            ..invalidate(_requestHistoryProvider);
+            ..invalidate(customerRequestHistoryProvider);
           await ref.read(activeJobsProvider.future);
         },
         child: bothEmpty
@@ -98,7 +100,7 @@ class CustomerRequestsPage extends ConsumerWidget {
                   const SizedBox(height: SSpacing.sm),
                   section(
                     history,
-                    () => ref.invalidate(_requestHistoryProvider),
+                    () => ref.invalidate(customerRequestHistoryProvider),
                   ),
                 ],
               ),

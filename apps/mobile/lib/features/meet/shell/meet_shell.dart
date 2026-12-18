@@ -21,7 +21,9 @@ class MeetShell extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
   /// Home, Chats, Explore, Activity, Account.
+  static const int _exploreTab = 2;
   static const int _activityTab = 3;
+  static const int _accountTab = 4;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,16 +44,24 @@ class MeetShell extends ConsumerWidget {
         child: _MeetNavTheme(
           child: AppShellScaffold(
             navigationShell: navigationShell,
-            // Activity is kept alive between visits: reload it on the way in, so a like that
-            // arrived meanwhile shows without a pull-to-refresh.
+            // Tabs are kept alive between visits: reload what can change elsewhere on the way
+            // in, so it shows without a pull-to-refresh. Activity: a like that arrived (K.2).
+            // Explore: the area map after a Rewind or a pass changed who counts (K.7).
+            // Account: the verified tick after a moderator approves the selfie (K.6).
             onTabSelected: (int index) {
-              if (index != _activityTab) return;
-              ref
-                ..invalidate(meetActivityCountsProvider)
-                ..invalidate(meetLikesProvider)
-                ..invalidate(meetLikesReceivedProvider)
-                ..invalidate(meetVisitorsProvider)
-                ..invalidate(meetMatchesProvider);
+              switch (index) {
+                case _exploreTab:
+                  ref.invalidate(meetAreaMapProvider);
+                case _activityTab:
+                  ref
+                    ..invalidate(meetActivityCountsProvider)
+                    ..invalidate(meetLikesProvider)
+                    ..invalidate(meetLikesReceivedProvider)
+                    ..invalidate(meetVisitorsProvider)
+                    ..invalidate(meetMatchesProvider);
+                case _accountTab:
+                  ref.invalidate(meetMyProfileProvider);
+              }
             },
             destinations: <ShellDestination>[
               ShellDestination(
