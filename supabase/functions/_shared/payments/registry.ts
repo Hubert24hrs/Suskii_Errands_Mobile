@@ -1,3 +1,4 @@
+import { deploymentEnvironment } from "../environment.ts";
 import { FlutterwavePaymentProvider } from "./flutterwave.ts";
 import { ConsolePaymentProvider, type PaymentProvider } from "./provider.ts";
 
@@ -9,7 +10,7 @@ import { ConsolePaymentProvider, type PaymentProvider } from "./provider.ts";
  * production would tell a customer they had paid when nobody had.
  */
 export function providersFromEnv(env: (name: string) => string | undefined): Map<string, PaymentProvider> {
-  const environment = env("SUSKII_ENV") ?? "development";
+  const environment = deploymentEnvironment(env("SUSKII_ENV"));
   const providers = new Map<string, PaymentProvider>([
     ["console", new ConsolePaymentProvider(environment, env("CONSOLE_WEBHOOK_SECRET") ?? "")],
   ]);

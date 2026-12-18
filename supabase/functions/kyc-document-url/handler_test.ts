@@ -1,4 +1,6 @@
 import { assertEquals } from "@std/assert";
+import { withBrowserCors } from "../_shared/http.ts";
+import { instrument } from "../_shared/observability.ts";
 import { AccessRefusedError, createDocumentUrlHandler, type DocumentUrlDeps } from "./handler.ts";
 
 console.log = () => {};
@@ -106,9 +108,25 @@ Deno.test("the database must answer with the path it audited", async () => {
 
 Deno.test("a signing failure is an internal error, not a partial answer", async () => {
   const { d } = deps({ sign: () => Promise.reject(new Error("storage down")) });
-  const res = await createDocumentUrlHandler(d)(post({ upload_ref: REF, reason_code: "kyc_review" }));
+  // Thrown to instrument(), which reports it and answers 500 with a request id; CORS outside it,
+  // as index.ts wires it, so the admin console can still read that answer.
+  const instrumented = instrument("kyc-document-url", createDocumentUrlHandler(d));
+  const res = await withBrowserCors(post({ upload_ref: REF, reason_code: "kyc_review" }), instrumented);
   assertEquals(res.status, 500);
-  assertEquals(await res.json(), { error: { code: "ERR_INTERNAL" } });
+  const body = await res.json();
+  assertEquals(body.error.code, "ERR_INTERNAL");
+  assertEquals(res.headers.get("access-control-allow-origin"), "*");
+  assertEquals(res.headers.get("x-request-id"), body.error.request_id);
+  assertEquals(res.headers.get("access-control-expose-headers")?.includes("x-request-id"), true);
+});
+
+Deno.test("a body over the cap is refused before anything is asked", async () => {
+  const { d, calls } = deps();
+  const res = await createDocumentUrlHandler(d)(
+    post({ upload_ref: REF, reason_code: "kyc_review", pad: "x".repeat(20_000) }),
+  );
+  assertEquals(res.status, 413);
+  assertEquals(calls, []);
 });
 
 // Meet v5 M1-PR9: a verification selfie.

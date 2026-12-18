@@ -440,13 +440,19 @@ Deno.test("listBanks: sorted, bank rail, malformed rows dropped", async () => {
 Deno.test("registry: no key, no flutterwave; a live key needs explicit permission", () => {
   const env = (vars: Record<string, string>) => (name: string) => vars[name];
   assertEquals(providersFromEnv(env({})).has("flutterwave"), false);
-  assertEquals(providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x" })).has("flutterwave"), true);
+  assertEquals(
+    providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x", SUSKII_ENV: "staging" })).has("flutterwave"),
+    true,
+  );
   assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK-live" })));
   assertEquals(
     providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK-live", FLW_ALLOW_LIVE: "true" })).has("flutterwave"),
     true,
   );
   assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x", SUSKII_ENV: "production" })));
+  // An environment that is unset or misspelt is production, so a test key is refused there too.
+  assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x" })));
+  assertThrows(() => providersFromEnv(env({ FLW_SECRET_KEY: "FLWSECK_TEST-x", SUSKII_ENV: "Staging" })));
 });
 
 Deno.test("relay (ADR-0039): only the whitelisted calls go through it, with its secret", async () => {

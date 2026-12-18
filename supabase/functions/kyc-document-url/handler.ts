@@ -11,6 +11,7 @@
 // the role and the scope, never their own attempt) and writes `audit.kyc_access`; only then is
 // `meet-verify/<uid>/<verification_id>.jpg` signed, for 300 s (design §2.4).
 
+import { MAX_CLIENT_JSON_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 
 export const DOCUMENT_URL_TTL_SECONDS = 60;
@@ -53,13 +54,11 @@ const STATUS_FOR: Record<string, number> = {
 export function createDocumentUrlHandler(deps: DocumentUrlDeps) {
   return async (req: Request): Promise<Response> => {
     if (req.method !== "POST") return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
-    let body: { subject?: unknown; upload_ref?: unknown; verification_id?: unknown; reason_code?: unknown };
-    try {
-      body = await req.json();
-    } catch {
-      return errorResponse(400, "ERR_INVALID_ARGUMENT");
-    }
-    if (body === null || typeof body !== "object") return errorResponse(400, "ERR_INVALID_ARGUMENT");
+    const parsed = await readJsonObject<
+      { subject?: unknown; upload_ref?: unknown; verification_id?: unknown; reason_code?: unknown }
+    >(req, MAX_CLIENT_JSON_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
     if (body.subject === "meet_verification") return await meetSelfie(deps, body);
     if (body.subject !== undefined && body.subject !== "kyc_document") {
       return errorResponse(400, "ERR_INVALID_ARGUMENT");
@@ -80,8 +79,9 @@ export function createDocumentUrlHandler(deps: DocumentUrlDeps) {
       if (err instanceof AccessRefusedError) {
         return errorResponse(STATUS_FOR[err.code] ?? 403, err.code);
       }
+      // Ours: instrument() reports it and answers 500 with a request id.
       deps.log("error", "kyc_document_url.access_failed");
-      return errorResponse(500, "ERR_INTERNAL");
+      throw err;
     }
     // The database answers with the path it audited; sign that and nothing else.
     if (path !== uploadRef) {
@@ -94,9 +94,9 @@ export function createDocumentUrlHandler(deps: DocumentUrlDeps) {
       const expiresAt = new Date(deps.now() + DOCUMENT_URL_TTL_SECONDS * 1000).toISOString();
       // Never cached: the URL is a capability, and a cached copy outlives its sixty seconds.
       return json({ url, expires_at: expiresAt }, 200, { "cache-control": "no-store" });
-    } catch {
+    } catch (err) {
       deps.log("error", "kyc_document_url.sign_failed");
-      return errorResponse(500, "ERR_INTERNAL");
+      throw err;
     }
   };
 }
@@ -119,7 +119,7 @@ async function meetSelfie(
       return errorResponse(STATUS_FOR[err.code] ?? 403, err.code);
     }
     deps.log("error", "kyc_document_url.meet_access_failed");
-    return errorResponse(500, "ERR_INTERNAL");
+    throw err;
   }
   // The audited path is `<uid>/<verification_id>.jpg`, the attempt asked for and nothing else.
   const parts = typeof path === "string" ? path.split("/") : [];
@@ -132,8 +132,8 @@ async function meetSelfie(
     const url = await deps.signMeetVerify(path, MEET_SELFIE_URL_TTL_SECONDS);
     const expiresAt = new Date(deps.now() + MEET_SELFIE_URL_TTL_SECONDS * 1000).toISOString();
     return json({ url, expires_at: expiresAt }, 200, { "cache-control": "no-store" });
-  } catch {
+  } catch (err) {
     deps.log("error", "kyc_document_url.meet_sign_failed");
-    return errorResponse(500, "ERR_INTERNAL");
+    throw err;
   }
 }

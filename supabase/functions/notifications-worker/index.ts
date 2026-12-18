@@ -1,6 +1,7 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
 import { createAdminClient } from "@supabase/server/core";
+import { deploymentEnvironment } from "../_shared/environment.ts";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
@@ -19,7 +20,7 @@ import { type ClaimedEvent, createNotificationsWorker } from "./handler.ts";
 // Apple account). Every other channel is still the console sender, which refuses to run in
 // production, so a deployment that never registered a real one fails loudly instead of quietly
 // dropping every job alert on the platform.
-const environment = Deno.env.get("SUSKII_ENV") ?? "development";
+const environment = deploymentEnvironment(Deno.env.get("SUSKII_ENV"));
 const admin = createAdminClient();
 
 const senders = new Map<string, NotificationSender>(

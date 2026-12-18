@@ -1,17 +1,31 @@
 import { assertEquals } from "@std/assert";
+import { instrument } from "../_shared/observability.ts";
 import { FlutterwavePaymentProvider } from "../_shared/payments/flutterwave.ts";
-import { ConsolePaymentProvider, hmacSha256Hex } from "../_shared/payments/provider.ts";
-import { createPaymentsWebhookHandler, type WebhookDeps } from "./handler.ts";
+import {
+  ConsolePaymentProvider,
+  hmacSha256Hex,
+  type PaymentProvider,
+  sha256Hex,
+} from "../_shared/payments/provider.ts";
+import {
+  createPaymentsWebhookHandler,
+  type PayoutRecord,
+  storedPayload,
+  transferBelongsToPayout,
+  type WebhookDeps,
+} from "./handler.ts";
 
 const SECRET = "test-secret";
 
 function deps(overrides: Partial<WebhookDeps> = {}) {
   const calls: string[] = [];
+  const stored: unknown[] = [];
   const seen = new Set<string>();
   const base: WebhookDeps = {
     providers: new Map([["console", new ConsolePaymentProvider("development", SECRET)]]),
-    ingest(gateway, eventId, valid) {
+    ingest(gateway, eventId, valid, payload) {
       calls.push(`ingest:${gateway}:${eventId}:${valid}`);
+      stored.push(payload);
       if (seen.has(eventId)) return Promise.resolve(null);
       seen.add(eventId);
       return Promise.resolve(1);
@@ -24,7 +38,11 @@ function deps(overrides: Partial<WebhookDeps> = {}) {
       calls.push(`fail:${reference}:${reason}`);
       return Promise.resolve();
     },
-    recordPayoutResult(_g, reference, status) {
+    // The payout the reference was recorded on, with no transfer id yet.
+    findPayout(gateway, reference) {
+      return Promise.resolve({ id: "payout-1", gateway, gatewayReference: reference, gatewayTransferId: null });
+    },
+    recordPayoutResult(_payoutId, _g, reference, status) {
       calls.push(`payout:${reference}:${status}`);
       return Promise.resolve();
     },
@@ -35,7 +53,7 @@ function deps(overrides: Partial<WebhookDeps> = {}) {
     log() {},
     ...overrides,
   };
-  return { deps: base, calls };
+  return { deps: base, calls, stored };
 }
 
 async function post(handler: (r: Request) => Promise<Response>, body: string, signature?: string) {
@@ -67,15 +85,64 @@ Deno.test("a verified charge is stored, verified again, then captured — in tha
   assertEquals(calls, ["ingest:console:evt-1:true", "capture:console-1:500000:NGN:14500"]);
 });
 
-Deno.test("a forged signature is stored as evidence, acknowledged, and never acted on", async () => {
-  const { deps: d, calls } = deps();
-  const res = await post(createPaymentsWebhookHandler(d), charge("evt-2"), "deadbeef");
-  // 200, because retrying a forged event helps nobody. Stored under a hash of its own body: the
-  // provider never parsed it, so there is no id of theirs to trust.
-  assertEquals(res.status, 200);
-  assertEquals(calls.length, 1);
-  assertEquals(calls[0].startsWith("ingest:console:sha256:"), true);
-  assertEquals(calls[0].endsWith(":false"), true);
+Deno.test("a forged signature is refused with 401, never stored or acted on, and counted", async () => {
+  const noted: string[] = [];
+  const logged: Array<Record<string, unknown> | undefined> = [];
+  const { deps: d, calls } = deps({
+    noteInvalidSignature(gateway) {
+      noted.push(gateway);
+      return Promise.resolve();
+    },
+    log: (_level, event, fields) => {
+      if (event === "payments.webhook.signature_invalid") logged.push(fields);
+    },
+  });
+  const body = charge("evt-2");
+  const res = await post(createPaymentsWebhookHandler(d), body, "deadbeef");
+  assertEquals(res.status, 401);
+  assertEquals(await res.json(), { error: { code: "ERR_UNAUTHENTICATED" } });
+  assertEquals(calls, []);
+  assertEquals(noted, ["console"]);
+  // Only its size and a hash: nothing whoever sent it chose.
+  assertEquals(logged, [{
+    gateway: "console",
+    length: body.length,
+    sha256: await sha256Hex(body),
+    reason: "signature_mismatch",
+  }]);
+});
+
+Deno.test("counting a refused signature can fail or hang without changing the 401", async () => {
+  for (
+    const note of [
+      () => Promise.reject(new Error("function does not exist")),
+      () => {
+        throw new Error("thrown before any promise");
+      },
+      () => new Promise<void>(() => {}),
+    ]
+  ) {
+    const { deps: d, calls } = deps({ noteInvalidSignature: note });
+    const res = await post(createPaymentsWebhookHandler(d), charge("evt-2b"), "deadbeef");
+    assertEquals(res.status, 401);
+    assertEquals(calls, []);
+  }
+});
+
+Deno.test("a body over 64 KiB is refused with 413 before it is verified or stored", async () => {
+  let verified = false;
+  const provider = new ConsolePaymentProvider("development", SECRET);
+  const verify = provider.verifyWebhook.bind(provider);
+  provider.verifyWebhook = (raw, headers) => {
+    verified = true;
+    return verify(raw, headers);
+  };
+  const { deps: d, calls } = deps({ providers: new Map([["console", provider]]) });
+  const body = JSON.stringify({ event_id: "evt-big", kind: "charge.succeeded", pad: "x".repeat(70_000) });
+  const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
+  assertEquals(res.status, 413);
+  assertEquals(verified, false);
+  assertEquals(calls, []);
 });
 
 Deno.test("the gateway's retry of an event we have seen changes nothing", async () => {
@@ -125,6 +192,22 @@ Deno.test("transfer outcomes route to the payout seam", async () => {
   }
 });
 
+Deno.test("a transfer that is not one of our payouts is noted and left alone", async () => {
+  const marked: Array<string | undefined> = [];
+  const { deps: d, calls } = deps({
+    findPayout: () => Promise.resolve(null),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const body = JSON.stringify({ event_id: "t-manual", kind: "transfer.succeeded", reference: "manual-1" });
+  const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
+  assertEquals(res.status, 200);
+  assertEquals(calls, ["ingest:console:t-manual:true"]);
+  assertEquals(marked, ["not_ours"]);
+});
+
 Deno.test("an event we do not understand is recorded and left alone", async () => {
   const { deps: d, calls } = deps();
   const body = JSON.stringify({ event_id: "evt-6", kind: "vendor.invented", reference: "r" });
@@ -140,8 +223,7 @@ Deno.test("an event with no id is stored but not processed", async () => {
   assertEquals(res.status, 200);
   // Keyed by a hash of the body, because it still has to be recorded; not acted on, because an
   // event we cannot de-duplicate by its own id could be processed twice.
-  assertEquals(calls.length, 1);
-  assertEquals(calls[0].startsWith("ingest:console:sha256:"), true);
+  assertEquals(calls, [`ingest:console:sha256:${await sha256Hex(body)}:true`]);
 });
 
 Deno.test("our own failure asks for a retry; a gateway's mistake does not", async () => {
@@ -149,8 +231,10 @@ Deno.test("our own failure asks for a retry; a gateway's mistake does not", asyn
     capturePayment: () => Promise.reject(new Error("database down")),
   });
   const body = charge("evt-7");
-  const res = await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
+  const handler = instrument("payments-webhook", createPaymentsWebhookHandler(d));
+  const res = await post(handler, body, await hmacSha256Hex(SECRET, body));
   assertEquals(res.status, 500);
+  assertEquals((await res.json()).error.code, "ERR_INTERNAL");
 });
 
 Deno.test("an unknown gateway is a 404, not a guess", async () => {
@@ -181,7 +265,7 @@ Deno.test("an event processed cleanly is marked processed; one that failed is le
       return Promise.resolve();
     },
   });
-  const handler = createPaymentsWebhookHandler(d);
+  const handler = instrument("payments-webhook", createPaymentsWebhookHandler(d));
   const body = charge("evt-8");
   const sig = await hmacSha256Hex(SECRET, body);
   assertEquals((await post(handler, body, sig)).status, 500);
@@ -213,6 +297,36 @@ Deno.test("a failed charge the gateway confirms as failed fails the payment", as
   const body = JSON.stringify({ event_id: "evt-10", kind: "charge.failed", reference: "console-1" });
   await post(createPaymentsWebhookHandler(d), body, await hmacSha256Hex(SECRET, body));
   assertEquals(calls[1], "fail:console-1:gateway_declined");
+});
+
+Deno.test("a reversal or chargeback is acted on only from the development provider", async () => {
+  // A gateway whose events are signed but cannot be verified this way: the claim is not enough.
+  const unused = () => Promise.reject(new Error("not called"));
+  const signedOnly: PaymentProvider = {
+    name: "signed-only",
+    createCheckout: unused,
+    createTransfer: unused,
+    createRefund: unused,
+    resolveAccount: unused,
+    verifyCharge: unused,
+    verifyTransfer: unused,
+    listBanks: unused,
+    verifyWebhook: (raw: string) => {
+      const parsed = JSON.parse(raw);
+      return Promise.resolve({ valid: true, eventId: parsed.event_id, kind: parsed.kind, gatewayReference: "ref-1" });
+    },
+  };
+  for (const kind of ["transfer.reversed", "chargeback"]) {
+    const { deps: d, calls } = deps({ providers: new Map([["signed-only", signedOnly]]) });
+    const res = await createPaymentsWebhookHandler(d)(
+      new Request("https://x.invalid/payments-webhook/signed-only", {
+        method: "POST",
+        body: JSON.stringify({ event_id: `x-${kind}`, kind }),
+      }),
+    );
+    assertEquals(res.status, 200);
+    assertEquals(calls, [`ingest:signed-only:x-${kind}:true`]);
+  }
 });
 
 // Flutterwave, end to end through the handler with its API mocked.
@@ -259,6 +373,147 @@ Deno.test("flutterwave: a charge is verified as the transaction the webhook name
     "ingest:flutterwave:charge.completed:285959875:successful:true",
     "capture:suskii-p1:499950:NGN:7000",
   ]);
+});
+
+Deno.test("flutterwave: only what identifies the event and its money is stored, with a hash of the bytes", async () => {
+  const provider = flutterwave(() => ({
+    status: "success",
+    data: { id: 285959875, tx_ref: "suskii-p1", status: "successful", amount: 5000, currency: "NGN", app_fee: 70 },
+  }));
+  const { deps: d, stored } = deps({ providers: new Map([["flutterwave", provider]]) });
+  const event = {
+    event: "charge.completed",
+    data: {
+      ...flwCharge.data,
+      flw_ref: "FLW-MOCK-1",
+      merchant_fee: 0,
+      ip: "203.0.113.9",
+      device_fingerprint: "abc123",
+      narration: "CARD Transaction",
+      customer: { id: 1, name: "A Customer", phone_number: "08000000000", email: "a@example.invalid" },
+      card: { first_6digits: "553188", last_4digits: "2950", issuer: "MASTERCARD", token: "flw-t1", expiry: "09/32" },
+    },
+    meta_data: { originatorname: "A Customer" },
+    "event.type": "CARD_TRANSACTION",
+  };
+  await flwPost(createPaymentsWebhookHandler(d), event);
+  // ADR-0053's fields and nothing else: no customer, card, IP, fingerprint or narration.
+  assertEquals(stored, [{
+    event: "charge.completed",
+    data: {
+      id: 285959875,
+      tx_ref: "suskii-p1",
+      flw_ref: "FLW-MOCK-1",
+      status: "successful",
+      amount: 5000,
+      currency: "NGN",
+      app_fee: 70,
+    },
+    _raw_sha256: await sha256Hex(JSON.stringify(event)),
+  }]);
+});
+
+Deno.test("flutterwave: a transfer event keeps its reference and fee, never the account it paid", async () => {
+  const provider = flutterwave(() => ({
+    status: "success",
+    data: { id: 1933, reference: "suskii-payout-x", status: "SUCCESSFUL", fee: 10.75, currency: "NGN" },
+  }));
+  const { deps: d, stored } = deps({ providers: new Map([["flutterwave", provider]]) });
+  const event = {
+    event: "transfer.completed",
+    "event.type": "Transfer",
+    data: {
+      id: 1933,
+      account_number: "0690000040",
+      bank_name: "ACCESS BANK NIGERIA",
+      full_name: "A Provider",
+      amount: 5000,
+      fee: 10.75,
+      currency: "NGN",
+      status: "SUCCESSFUL",
+      reference: "suskii-payout-x",
+      narration: "Suskii payout",
+      meta: { note: "x" },
+    },
+  };
+  await flwPost(createPaymentsWebhookHandler(d), event);
+  assertEquals(stored, [{
+    event: "transfer.completed",
+    data: { id: 1933, reference: "suskii-payout-x", status: "SUCCESSFUL", amount: 5000, currency: "NGN", fee: 10.75 },
+    _raw_sha256: await sha256Hex(JSON.stringify(event)),
+  }]);
+});
+
+Deno.test("the stored shape: older flat events and the console's land in the same fields", () => {
+  // Flutterwave's older flat charge, as 20261218160200 rewrites the stored ones.
+  assertEquals(
+    storedPayload(
+      {
+        "event.type": "CARD_TRANSACTION",
+        txRef: "suskii-p1",
+        flwRef: "FLW-MOCK-2",
+        id: 7,
+        status: "successful",
+        amount: 50,
+        currency: "NGN",
+        appfee: 1,
+        merchantfee: 0,
+        IP: "203.0.113.9",
+        customer: { email: "a@example.invalid" },
+        entity: { card6: "553188", card_last4: "2950" },
+      },
+      "h",
+    ),
+    {
+      event: "CARD_TRANSACTION",
+      data: {
+        id: 7,
+        tx_ref: "suskii-p1",
+        flw_ref: "FLW-MOCK-2",
+        status: "successful",
+        amount: 50,
+        currency: "NGN",
+        app_fee: 1,
+      },
+      _raw_sha256: "h",
+    },
+  );
+  // Flutterwave's older transfer shape.
+  assertEquals(
+    storedPayload(
+      {
+        "event.type": "Transfer",
+        transfer: {
+          id: 9,
+          reference: "suskii-payout-y",
+          status: "FAILED",
+          amount: 10,
+          currency: "NGN",
+          fee: 0,
+          fullname: "A",
+        },
+      },
+      "h",
+    ),
+    {
+      event: "Transfer",
+      data: { id: 9, reference: "suskii-payout-y", status: "FAILED", amount: 10, currency: "NGN", fee: 0 },
+      _raw_sha256: "h",
+    },
+  );
+  // The development provider's own event.
+  assertEquals(storedPayload(JSON.parse(charge("evt-s")), "h"), {
+    event: "charge.succeeded",
+    data: { reference: "console-1", currency: "NGN", amount_minor: 500000, fee_minor: 14500 },
+    _raw_sha256: "h",
+  });
+  // Nothing from a body that is not an object; objects are never kept; strings are bounded.
+  assertEquals(storedPayload([1, 2], "h"), { _raw_sha256: "h" });
+  assertEquals(storedPayload(null, "h"), { _raw_sha256: "h" });
+  assertEquals(
+    storedPayload({ data: { id: { nested: 1 }, card: { token: "t" } }, id: 1, status: "x".repeat(500) }, "h"),
+    { data: { id: 1, status: "x".repeat(200) }, _raw_sha256: "h" },
+  );
 });
 
 // Audit A.4: the hosted checkout stays open after a declined card, so our one tx_ref can carry a
@@ -346,7 +601,7 @@ Deno.test("a success the database gave back is acknowledged and noted on the eve
   assertEquals(marked, ["refunded"]);
 });
 
-Deno.test("flutterwave: a wrong verif-hash is stored and never verified", async () => {
+Deno.test("flutterwave: a wrong verif-hash is refused unstored and never verified", async () => {
   let asked = false;
   const provider = flutterwave(() => {
     asked = true;
@@ -354,16 +609,18 @@ Deno.test("flutterwave: a wrong verif-hash is stored and never verified", async 
   });
   const { deps: d, calls } = deps({ providers: new Map([["flutterwave", provider]]) });
   const res = await flwPost(createPaymentsWebhookHandler(d), flwCharge, "wrong");
-  assertEquals(res.status, 200);
+  assertEquals(res.status, 401);
   assertEquals(asked, false);
-  assertEquals(calls.length, 1);
-  assertEquals(calls[0].endsWith(":false"), true);
+  assertEquals(calls, []);
 });
 
 Deno.test("flutterwave: a transfer webhook is checked against the transfer itself", async () => {
   const provider = flutterwave((url) => {
     assertEquals(url, "https://api.flutterwave.com/v3/transfers/1933");
-    return { status: "success", data: { id: 1933, status: "FAILED", fee: 10.75, currency: "NGN" } };
+    return {
+      status: "success",
+      data: { id: 1933, reference: "suskii-payout-x_PMCKDU_1", status: "FAILED", fee: 10.75, currency: "NGN" },
+    };
   });
   const { deps: d, calls } = deps({ providers: new Map([["flutterwave", provider]]) });
   // The webhook claims success; the gateway's own record says it failed. The record wins.
@@ -379,6 +636,83 @@ Deno.test("flutterwave: a transfer webhook is checked against the transfer itsel
     },
   });
   assertEquals(calls[1], "payout:suskii-payout-x_PMCKDU_1:failed");
+});
+
+// A transfer outcome is recorded on a payout only when the transfer is shown to be that payout's.
+const PAYOUT_ID = "0b9c2f61-7c1e-4a51-9a4e-2f3a1c5d6e7f";
+const PAYOUT_REF = `suskii-payout-${PAYOUT_ID}`;
+
+function transferEvent(id: number, status = "FAILED") {
+  return { event: "transfer.completed", data: { id, reference: `${PAYOUT_REF}_PMCKDU_1`, status, currency: "NGN" } };
+}
+
+function transferGateway(record: Record<string, unknown>) {
+  return flutterwave(() => ({ status: "success", data: { currency: "NGN", fee: 10, ...record } }));
+}
+
+async function transferOutcome(payout: PayoutRecord, gatewayRecord: Record<string, unknown>, event: unknown) {
+  const marked: Array<string | undefined> = [];
+  const { deps: d, calls } = deps({
+    providers: new Map([["flutterwave", transferGateway(gatewayRecord)]]),
+    findPayout: () => Promise.resolve(payout),
+    markProcessed: (_id, note) => {
+      marked.push(note);
+      return Promise.resolve();
+    },
+  });
+  const res = await flwPost(createPaymentsWebhookHandler(d), event);
+  assertEquals(res.status, 200);
+  return { recorded: calls.slice(1), note: marked[0] };
+}
+
+Deno.test("flutterwave: a transfer whose id differs from the payout's recorded transfer is not recorded", async () => {
+  const payout = { id: PAYOUT_ID, gateway: "flutterwave", gatewayReference: PAYOUT_REF, gatewayTransferId: "1933" };
+  const other = await transferOutcome(payout, { id: 2044, status: "FAILED" }, transferEvent(2044));
+  assertEquals(other, { recorded: [], note: "transfer_mismatch" });
+  const same = await transferOutcome(payout, { id: 1933, status: "FAILED" }, transferEvent(1933));
+  assertEquals(same.recorded, [`payout:${PAYOUT_REF}_PMCKDU_1:failed`]);
+});
+
+Deno.test("flutterwave: before a transfer id is recorded, the gateway's own reference must name the payout", async () => {
+  const payout = { id: PAYOUT_ID, gateway: null, gatewayReference: null, gatewayTransferId: null };
+  // The test-mode suffix is allowed for.
+  const ours = await transferOutcome(
+    payout,
+    { id: 1933, status: "FAILED", reference: `${PAYOUT_REF}_PMCKDU_1` },
+    transferEvent(1933),
+  );
+  assertEquals(ours.recorded, [`payout:${PAYOUT_REF}_PMCKDU_1:failed`]);
+  // A real transfer of somebody else's, presented under this payout's reference.
+  const theirs = await transferOutcome(
+    payout,
+    { id: 1933, status: "FAILED", reference: "suskii-payout-11111111-2222-4333-8444-555555555555" },
+    transferEvent(1933),
+  );
+  assertEquals(theirs, { recorded: [], note: "transfer_mismatch" });
+});
+
+Deno.test("flutterwave: when the gateway states no reference, a failure is not believed and a success is", async () => {
+  const payout = { id: PAYOUT_ID, gateway: null, gatewayReference: null, gatewayTransferId: null };
+  const failed = await transferOutcome(payout, { id: 1933, status: "FAILED" }, transferEvent(1933));
+  assertEquals(failed, { recorded: [], note: "transfer_unproven" });
+  const succeeded = await transferOutcome(
+    payout,
+    { id: 1933, status: "SUCCESSFUL" },
+    transferEvent(1933, "SUCCESSFUL"),
+  );
+  assertEquals(succeeded.recorded, [`payout:${PAYOUT_REF}_PMCKDU_1:succeeded`]);
+});
+
+Deno.test("transferBelongsToPayout, case by case", () => {
+  const recorded = { id: PAYOUT_ID, gateway: "flutterwave", gatewayReference: PAYOUT_REF, gatewayTransferId: "1" };
+  assertEquals(transferBelongsToPayout(recorded, "1", undefined, "failed"), "match");
+  assertEquals(transferBelongsToPayout(recorded, "2", PAYOUT_REF, "succeeded"), "mismatch");
+  const fresh = { ...recorded, gatewayTransferId: null };
+  assertEquals(transferBelongsToPayout(fresh, "2", PAYOUT_REF, "failed"), "match");
+  assertEquals(transferBelongsToPayout(fresh, "2", `${PAYOUT_REF}_PMCKDU_3`, "failed"), "match");
+  assertEquals(transferBelongsToPayout(fresh, "2", "suskii-payout-other", "succeeded"), "mismatch");
+  assertEquals(transferBelongsToPayout(fresh, "2", undefined, "failed"), "unproven");
+  assertEquals(transferBelongsToPayout(fresh, "2", undefined, "succeeded"), "match");
 });
 
 Deno.test("flutterwave: a card charged more than the price is captured at the price and noted for finance", async () => {

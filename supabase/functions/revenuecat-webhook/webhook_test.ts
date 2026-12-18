@@ -128,6 +128,14 @@ Deno.test("a malformed body or event id is a 400", async () => {
   assertEquals((await post(ev({ id: "bad id with spaces" }))).status, 400);
 });
 
+Deno.test("a body over 64 KiB is refused with 413 and nothing is stored; the auth check still comes first", async () => {
+  const { post, calls } = harness();
+  const big = ev({ padding: "x".repeat(70_000) });
+  assertEquals((await post(big)).status, 413);
+  assertEquals(calls, []);
+  assertEquals((await post(big, "Bearer wrong")).status, 401);
+});
+
 Deno.test("fetchSubscriptions: 404 is an empty list, errors carry the status, pages are followed", async () => {
   const cfg = { projectId: "proj1", secretKey: "sk_test", baseUrl: "https://api.example" };
   const urls: string[] = [];

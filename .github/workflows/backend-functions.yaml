@@ -4,7 +4,8 @@ name: backend-functions
 # On main it runs as the first stage of pipeline-main.yaml, which deploys only if it passes.
 on:
   pull_request:
-    paths: ['supabase/functions/**', '.github/workflows/backend-functions.yaml']
+    paths: ['supabase/functions/**', 'supabase/tools/check_function_auth.py',
+            'supabase/tools/check_function_imports.py', '.github/workflows/backend-functions.yaml']
   workflow_call:
 
 permissions:
@@ -41,6 +42,12 @@ jobs:
       # function with its own and nothing else. This is the difference two failed deploys found.
       - name: Every import a function reaches is in its own deno.json
         run: python3 ../tools/check_function_imports.py .
+
+      # config.toml turns the platform's JWT check off for every function, because each one checks
+      # its caller itself through withSupabase. A function without it, or open to anybody without
+      # saying it verifies a vendor's signature, would ship unauthenticated by omission.
+      - name: Every function states who may call it
+        run: python3 ../tools/check_function_auth.py .
 
       - name: Tests
         run: deno test --allow-env

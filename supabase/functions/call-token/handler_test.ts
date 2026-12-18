@@ -1,5 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { decodeProtectedHeader, jwtVerify } from "jose";
+import { instrument } from "../_shared/observability.ts";
 import { createCallTokenHandler, RpcError } from "./handler.ts";
 import { credentialsFromEnv, roomToken, TOKEN_TTL_S } from "./token.ts";
 
@@ -99,10 +100,29 @@ Deno.test("the database's refusals keep their codes", async () => {
   assertEquals((await res.json()).error.code, "ERR_CALL_WINDOW_CLOSED");
 });
 
+Deno.test("our own failure is reported, not shown to the caller as a refusal", async () => {
+  const handler = createCallTokenHandler({
+    credentials: CREDS,
+    log: () => {},
+    sign: () => Promise.reject(new Error("signing broke")),
+    rpc: () => Promise.resolve([ringing(true)]),
+  });
+  const res = await instrument("call-token", handler)(
+    new Request("http://x/call-token", {
+      method: "POST",
+      body: JSON.stringify({ request_id: JOB, idempotency_key: KEY }),
+    }),
+  );
+  assertEquals(res.status, 500);
+  assertEquals((await res.json()).error.code, "ERR_INTERNAL");
+});
+
 Deno.test("bad input is refused before anything runs", async () => {
   const h = harness(ringing(true));
   assertEquals((await h.post({ request_id: "nope", idempotency_key: KEY })).status, 400);
   assertEquals((await h.post({ request_id: JOB, idempotency_key: "short" })).status, 400);
+  assertEquals((await h.post(null)).status, 400);
+  assertEquals((await h.post({ request_id: JOB, idempotency_key: KEY, pad: "x".repeat(20_000) })).status, 413);
   assertEquals(h.calls.length, 0);
 });
 

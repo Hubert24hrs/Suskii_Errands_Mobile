@@ -1,6 +1,8 @@
+import { MAX_CLIENT_JSON_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 import type { PaymentProvider, PayoutInstitution } from "../_shared/payments/provider.ts";
 import { checkoutOptions, type CountryPaymentRoute, providersFor, routeFor } from "../_shared/payments/routing.ts";
+import { WireError, wireStatus } from "../_shared/wire.ts";
 
 export { checkoutOptions };
 
@@ -11,7 +13,9 @@ export { checkoutOptions };
 //                 the worker next runs; an existing link is returned, never replaced
 //   verify        "I'm back from the payment page" — asks the gateway, and holds the funds if it
 //                 says paid. Throttled per payment, because a client can call it in a loop
-//   institutions  the banks and mobile money operators a provider can be paid through
+//   institutions  the banks and mobile money operators a provider can be paid through. A
+//                 directory changes rarely and each fetch costs a gateway call, so it is kept per
+//                 country, and each person may ask a bounded number of times
 //
 // The caller is a signed-in user and every decision about money is still the database's: this
 // function reads the payment with the service role, checks it belongs to the caller, and hands
@@ -58,6 +62,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VERIFY_EVERY_MS = 10_000;
 const TIMEOUT_MS = 10_000;
 
+/** A directory a gateway answered is kept this long; one it did not, only briefly. */
+export const DIRECTORY_FRESH_MS = 60 * 60_000;
+export const DIRECTORY_RETRY_MS = 60_000;
+/**
+ * Per person and per isolate. The app asks once when the bank picker opens; a durable limit across
+ * isolates needs a database counter like `consume_geocode_quota`.
+ */
+export const DIRECTORY_LOOKUPS_PER_WINDOW = 20;
+export const DIRECTORY_WINDOW_MS = 10 * 60_000;
+const TRACKED_PEOPLE = 10_000;
+
 function ok(body: unknown): Response {
   return json(body, 200, { "cache-control": "no-store" });
 }
@@ -65,20 +80,20 @@ function ok(body: unknown): Response {
 const refuse = (status: number, code: string) => errorResponse(status, code);
 
 export function createPaymentsClientHandler(deps: ClientDeps) {
-  return async function handle(req: Request, userId: string): Promise<Response> {
-    if (req.method !== "POST") return refuse(405, "ERR_METHOD_NOT_ALLOWED");
-    let body: Record<string, unknown>;
-    try {
-      body = await req.json();
-    } catch {
-      return refuse(400, "ERR_INVALID_ARGUMENT");
-    }
+  const directory = directoryCache(deps);
+  const mayLookUp = windowLimiter(deps.now, DIRECTORY_LOOKUPS_PER_WINDOW, DIRECTORY_WINDOW_MS);
+
+  async function act(body: Record<string, unknown>, userId: string): Promise<Response> {
     const action = body.action;
 
     if (action === "institutions") {
       const country = typeof body.country_code === "string" ? body.country_code.toUpperCase() : "";
       if (!/^[A-Z]{2}$/.test(country)) return refuse(400, "ERR_INVALID_ARGUMENT");
-      return ok({ institutions: await institutions(deps, country) });
+      if (!mayLookUp(userId)) {
+        deps.log("warn", "payments.client.institutions_rate_limited");
+        return refuse(429, "ERR_RATE_LIMITED");
+      }
+      return ok({ institutions: await directory(country) });
     }
 
     if (action !== "checkout" && action !== "verify") return refuse(400, "ERR_INVALID_ARGUMENT");
@@ -90,12 +105,73 @@ export function createPaymentsClientHandler(deps: ClientDeps) {
     if (!payment || payment.payer_id !== userId) return refuse(404, "ERR_PAYMENT_NOT_FOUND");
 
     return action === "checkout" ? await checkout(deps, payment, userId) : await verify(deps, payment);
+  }
+
+  return async function handle(req: Request, userId: string): Promise<Response> {
+    if (req.method !== "POST") return refuse(405, "ERR_METHOD_NOT_ALLOWED");
+    const body = await readJsonObject<Record<string, unknown>>(req, MAX_CLIENT_JSON_BYTES);
+    if (!body.ok) return body.response;
+    try {
+      return await act(body.value, userId);
+    } catch (err) {
+      // A refusal the database explains with a code is the client's to act on. Anything else is
+      // ours: instrument() reports it and answers 500 with a request id.
+      if (err instanceof WireError) return refuse(wireStatus(err.code), err.code);
+      throw err;
+    }
   };
 }
 
-async function institutions(deps: ClientDeps, country: string): Promise<PayoutInstitution[]> {
+interface Directory {
+  institutions: PayoutInstitution[];
+  /** A gateway answered with its banks, so the answer is worth keeping. */
+  answered: boolean;
+}
+
+/** One fetch per country however many ask at once, kept for as long as the answer deserves. */
+function directoryCache(deps: ClientDeps): (country: string) => Promise<PayoutInstitution[]> {
+  const entries = new Map<string, { until: number; value: Promise<Directory> }>();
+  return (country) => {
+    const hit = entries.get(country);
+    if (hit && hit.until > deps.now()) return hit.value.then((d) => d.institutions);
+    const entry = { until: deps.now() + DIRECTORY_RETRY_MS, value: institutions(deps, country) };
+    entries.set(country, entry);
+    entry.value.then(
+      (d) => {
+        if (d.answered) entry.until = deps.now() + DIRECTORY_FRESH_MS;
+      },
+      () => {
+        if (entries.get(country) === entry) entries.delete(country);
+      },
+    );
+    return entry.value.then((d) => d.institutions);
+  };
+}
+
+/** A fixed window per key. The oldest windows are forgotten first, so memory stays bounded. */
+function windowLimiter(now: () => number, limit: number, windowMs: number): (key: string) => boolean {
+  const windows = new Map<string, { start: number; count: number }>();
+  return (key) => {
+    const t = now();
+    const current = windows.get(key);
+    if (current && t - current.start < windowMs) {
+      if (current.count >= limit) return false;
+      current.count++;
+      return true;
+    }
+    windows.delete(key);
+    windows.set(key, { start: t, count: 1 });
+    for (const [k, w] of windows) {
+      if (windows.size <= TRACKED_PEOPLE && t - w.start < windowMs) break;
+      windows.delete(k);
+    }
+    return true;
+  };
+}
+
+async function institutions(deps: ClientDeps, country: string): Promise<Directory> {
   const route = routeFor(country, await deps.routes());
-  if (!route) return [];
+  if (!route) return { institutions: [], answered: false };
   // Mobile money operators first: in Rwanda they are how most providers are paid.
   const operators: PayoutInstitution[] = (route.mobileMoneyOperators ?? []).map((o) => ({
     code: o.code,
@@ -106,9 +182,9 @@ async function institutions(deps: ClientDeps, country: string): Promise<PayoutIn
     const provider = deps.providers.get(name);
     if (!provider) continue;
     const banks = await provider.listBanks(country, AbortSignal.timeout(TIMEOUT_MS));
-    if (banks.length > 0) return [...operators, ...banks];
+    if (banks.length > 0) return { institutions: [...operators, ...banks], answered: true };
   }
-  return operators;
+  return { institutions: operators, answered: false };
 }
 
 /**

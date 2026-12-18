@@ -6,6 +6,15 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: Edge Function hardening (2026-12-18, `edge-functions.openapi.yaml`). Request bodies have a
+ceiling: 16 KiB for an app's or the website's JSON, 32 KiB for `device-integrity`, 64 KiB for
+`payments-webhook` and `revenuecat-webhook`; past it the answer is `413 ERR_INVALID_ARGUMENT`.
+`payments-client`'s `institutions` is cached per country and limited per person (`429
+ERR_RATE_LIMITED`), and a database refusal there keeps its own `ERR_` code instead of a generic
+failure. `device-integrity` answers `{passed}` only; the reasons stay on the server. Every browser
+response exposes `x-request-id`, including a 500. `payments-webhook` refuses a bad signature with
+401 and stores nothing for it, and stores a verified event minimised (ADR-0053). No app or website
+reads any field that changed, so no client change is needed.
 **MINOR**: Ask Suskii hardening, security pass 2026-12-18 (`20261218170000`; branch stacked on
 the settlement change below, #207). Additive for every client built against v1:
 - `concierge_start` and `concierge_begin_turn` refuse an anonymous session with

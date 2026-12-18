@@ -116,7 +116,7 @@ export interface RefundResult {
 }
 
 export interface WebhookVerification {
-  /** False means the signature did not check out. The event is still stored, as evidence. */
+  /** False means the signature did not check out, and the event is refused unstored. */
   valid: boolean;
   /** The gateway's own event id, which is what de-duplication is keyed on. */
   eventId?: string;
@@ -162,6 +162,9 @@ export interface TransferVerification {
   ok: boolean;
   status?: "pending" | "succeeded" | "failed";
   feeMinor?: number;
+  /** The transfer's id and our reference for it, as the gateway's own record states them. */
+  transferId?: string;
+  reference?: string;
   reason?: string;
 }
 
@@ -206,9 +209,14 @@ export interface PaymentProvider {
 export class ConsolePaymentProvider implements PaymentProvider {
   readonly name = "console";
 
+  /**
+   * `environment` is `deploymentEnvironment()`'s answer, so anything but development or staging
+   * is production. With no webhook secret no console webhook is trusted: a default would be a
+   * value anybody can read in this file.
+   */
   constructor(
     private readonly environment: string,
-    private readonly webhookSecret: string = "console-secret",
+    private readonly webhookSecret: string = "",
   ) {}
 
   private disabled(): { ok: false; reason: string } | null {
