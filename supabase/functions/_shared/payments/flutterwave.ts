@@ -307,7 +307,9 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
   }
 
   async verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification> {
-    const result = await this.call<{ status?: string; fee?: number; currency?: string }>(
+    const result = await this.call<
+      { id?: number | string; reference?: string; status?: string; fee?: number; currency?: string }
+    >(
       "GET",
       `/transfers/${encodeURIComponent(transferId)}`,
       undefined,
@@ -320,6 +322,12 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       ok: true,
       status: status === "SUCCESSFUL" ? "succeeded" : status === "FAILED" ? "failed" : "pending",
       feeMinor: currency ? safeFromMajor(result.data.fee, currency) : undefined,
+      transferId: result.data.id === undefined || result.data.id === null ? undefined : String(result.data.id),
+      // The transfer object from POST /v3/transfers carries `reference` [V, SDK sample]; that
+      // GET /v3/transfers/:id returns the same object is by analogy [A] — VERIFY-IN-RESEARCH
+      // against the sandbox. Without it the webhook believes a failure only when the payout's
+      // recorded transfer id matches.
+      reference: typeof result.data.reference === "string" ? result.data.reference : undefined,
     };
   }
 

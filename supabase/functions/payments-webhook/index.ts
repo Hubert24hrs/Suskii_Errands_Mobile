@@ -8,7 +8,7 @@ import { providersFromEnv } from "../_shared/payments/registry.ts";
 import { payoutIdFromReference } from "../_shared/payments/provider.ts";
 // The money functions live in `private`, which PostgREST cannot reach and must not. The
 // `gateway_*` wrappers in `public` are the seam's only door, granted to `service_role` alone.
-import { createPaymentsWebhookHandler } from "./handler.ts";
+import { createPaymentsWebhookHandler, type PayoutRecord } from "./handler.ts";
 
 // Called by a payment gateway, not by an app: no JWT and no API key, authenticated by the
 // provider's own signature inside the handler (config.toml sets verify_jwt = false).
@@ -18,6 +18,17 @@ import { createPaymentsWebhookHandler } from "./handler.ts";
 // so its route answers 404 instead of accepting events nobody can verify.
 const admin = createAdminClient();
 const providers = providersFromEnv((name) => Deno.env.get(name));
+
+const PAYOUT_COLUMNS = "id, gateway, gateway_reference, gateway_transfer_id";
+
+function payoutRecord(row: Record<string, unknown>): PayoutRecord {
+  return {
+    id: String(row.id),
+    gateway: (row.gateway as string | null) ?? null,
+    gatewayReference: (row.gateway_reference as string | null) ?? null,
+    gatewayTransferId: (row.gateway_transfer_id as string | null) ?? null,
+  };
+}
 
 const handler = createPaymentsWebhookHandler({
   providers,
@@ -30,6 +41,11 @@ const handler = createPaymentsWebhookHandler({
     });
     if (error) throw new Error(error.message);
     return (data as number | null) ?? null;
+  },
+  async noteInvalidSignature(gateway) {
+    // A bounded counter per gateway for alerting; it stores no body. Ignored when it fails or does
+    // not exist yet: refusing the event is the part that matters.
+    await admin.rpc("gateway_note_invalid_webhook", { p_gateway: gateway }).abortSignal(AbortSignal.timeout(1500));
   },
   async capturePayment(gateway, reference, amountMinor, currency, feeMinor, chargeId) {
     const { data, error } = await admin.rpc("gateway_capture_payment", {
@@ -66,37 +82,31 @@ const handler = createPaymentsWebhookHandler({
     const { error } = await admin.rpc("gateway_mark_webhook_processed", { p_id: rowId, p_error: note ?? null });
     if (error) throw new Error(error.message);
   },
-  async recordPayoutResult(gateway, reference, status, feeMinor, reasonKey) {
+  async findPayout(gateway, reference) {
     const { data, error } = await admin
       .from("payouts")
-      .select("id")
+      .select(PAYOUT_COLUMNS)
       .eq("gateway", gateway)
       .eq("gateway_reference", reference)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    let payoutId = data?.id as string | undefined;
-    if (!payoutId) {
-      // The attempt that made this transfer may never have heard back, so the payout carries no
-      // reference yet. Our references name the payout; take it from there, but only for a payout
-      // that has no other gateway or reference recorded.
-      const named = payoutIdFromReference(reference);
-      if (named) {
-        const found = await admin
-          .from("payouts")
-          .select("id, gateway, gateway_reference")
-          .eq("id", named)
-          .maybeSingle();
-        if (found.error) throw new Error(found.error.message);
-        const row = found.data;
-        if (
-          row && (row.gateway === null || row.gateway === gateway) &&
-          (row.gateway_reference === null || row.gateway_reference === reference)
-        ) payoutId = row.id;
-      }
-    }
-    // A transfer we did not make (one sent from the dashboard by hand) is not ours to record.
-    if (!payoutId) return;
-    const { error: rpcError } = await admin.rpc("gateway_record_payout_result", {
+    if (data) return payoutRecord(data);
+    // The attempt that made this transfer may never have heard back, so the payout carries no
+    // reference yet. Our references name the payout; take it from there, but only for a payout
+    // that has no other gateway or reference recorded.
+    const named = payoutIdFromReference(reference);
+    if (!named) return null;
+    const found = await admin.from("payouts").select(PAYOUT_COLUMNS).eq("id", named).maybeSingle();
+    if (found.error) throw new Error(found.error.message);
+    const row = found.data;
+    if (
+      row && (row.gateway === null || row.gateway === gateway) &&
+      (row.gateway_reference === null || row.gateway_reference === reference)
+    ) return payoutRecord(row);
+    return null;
+  },
+  async recordPayoutResult(payoutId, gateway, reference, status, feeMinor, reasonKey) {
+    const { error } = await admin.rpc("gateway_record_payout_result", {
       p_payout_id: payoutId,
       p_status: status,
       p_gateway: gateway,
@@ -104,7 +114,7 @@ const handler = createPaymentsWebhookHandler({
       p_fee_minor: feeMinor,
       p_reason_key: reasonKey ?? null,
     });
-    if (rpcError) throw new Error(rpcError.message);
+    if (error) throw new Error(error.message);
   },
   async recordChargeback(gateway, reference, feeMinor) {
     const { data, error } = await admin
@@ -128,6 +138,7 @@ const handler = createPaymentsWebhookHandler({
 export default {
   fetch: instrument(
     "payments-webhook",
+    // auth: public (signature-verified) — each provider's verifyWebhook, before anything is stored.
     withSupabase({ auth: "none", cors: "disabled" }, (req) => handler(req)),
     { reporter: sentryReporterFromEnv() },
   ),
