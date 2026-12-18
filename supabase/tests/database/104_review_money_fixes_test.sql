@@ -8,6 +8,10 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(48);
 
+-- A tip is refused more than `tip_window_days` after the job was confirmed (20261218160100); the
+-- chargeback cases below tip a job confirmed a month ago.
+INSERT INTO public.remote_config (key, value, client_visible) VALUES ('tip_window_days', '60', false);
+
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
     jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', 'aal1')::text, true);

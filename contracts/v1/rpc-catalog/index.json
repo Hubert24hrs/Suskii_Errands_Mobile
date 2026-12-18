@@ -332,6 +332,7 @@
         "ERR_ILLEGAL_TRANSITION",
         "ERR_INVALID_ARGUMENT",
         "ERR_JOB_NOT_FOUND",
+        "ERR_PRICE_OUT_OF_RANGE",
         "ERR_REQUEST_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
@@ -342,7 +343,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260921121200_promos_and_tips.sql"
+      "defined_in": "20261218160100_client_amounts_bounded.sql"
     },
     {
       "name": "add_trusted_contact",
@@ -3838,7 +3839,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261013120200_admin_step_up.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "archive_payout_account",
@@ -7028,7 +7029,8 @@
       "errors": [
         "ERR_INVALID_ARGUMENT",
         "ERR_KYC_STEP_INVALID",
-        "ERR_PERMISSION_DENIED"
+        "ERR_PERMISSION_DENIED",
+        "ERR_REAUTH_REQUIRED"
       ],
       "idempotency_key": null,
       "security_definer": true,
@@ -7041,9 +7043,10 @@
           "super_admin",
           "verification_officer"
         ],
-        "mfa": "aal2"
+        "mfa": "aal2",
+        "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261012130100_kyc_completeness.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "get_meetup",
@@ -15393,7 +15396,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120800_support_and_admin.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "report_user",
@@ -15931,7 +15934,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261205120000_flutterwave_payments.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "respond_float_top_up",
@@ -17547,7 +17550,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921121400_disputes.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "submit_float_receipt",
@@ -18238,7 +18241,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120800_support_and_admin.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "unblock_user",
@@ -18520,7 +18523,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20260921120800_support_and_admin.sql"
+      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
     },
     {
       "name": "verification_summary",

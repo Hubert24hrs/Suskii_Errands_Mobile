@@ -35,10 +35,15 @@ INSERT INTO public.admin_users (user_id, roles) VALUES
 CREATE TEMP TABLE cr (name text PRIMARY KEY, val text);
 GRANT ALL ON cr TO authenticated;
 
+-- An aal2 session carries a code entered just now: reading KYC data asks for one under five
+-- minutes old (20261218160000).
 CREATE FUNCTION pg_temp.act(p_user text, p_aal text DEFAULT 'aal1') RETURNS void
 LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
-    jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', p_aal)::text, true);
+    (jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', p_aal)
+     || CASE WHEN p_aal = 'aal2' THEN jsonb_build_object('amr', jsonb_build_array(
+          jsonb_build_object('method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))
+        ELSE '{}'::jsonb END)::text, true);
   SELECT NULL::void;
 $fn$;
 

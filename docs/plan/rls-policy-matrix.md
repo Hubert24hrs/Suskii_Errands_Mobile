@@ -210,7 +210,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 | `get_shared_trip(token)` | **anon** with valid, unexpired, unrevoked token — the one intentional anon read | — | — | — | — |
 | `disputes` | R:own, F (`open_dispute`) | R:part | R:scope | R + F (`assign`, `resolve`) | R |
 | `dispute_evidence` | F (`submit_evidence`) | R:part (own submissions) | R:scope | R | R |
-| `support_tickets`, `ticket_messages` | R:own, F (`open_ticket`, `reply`) | — | R + F | R:scope | R |
+| `support_tickets`, `ticket_messages` | R:own, F (`open_ticket`, `reply`) | — | R:scope + F | R:scope | R |
 
 ## 10. Platform internals
 
