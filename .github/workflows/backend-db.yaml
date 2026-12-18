@@ -32,6 +32,12 @@ jobs:
       # CI-only placeholder so config.toml's send_sms hook validates; not a real secret.
       SEND_SMS_HOOK_SECRETS: v1,whsec_Y2ktb25seS1wbGFjZWhvbGRlci1ub3QtYS1zZWNyZXQ=
     steps:
+      # The local stack listens on 54320-54329, inside the range Linux hands to outbound
+      # connections (32768-60999). Image pulls retried across registries open hundreds of
+      # them, and on 2026-12-18 one held 54324 as Docker bound it ("address already in use").
+      - name: Keep the local stack's ports out of the ephemeral range
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
