@@ -102,7 +102,7 @@ SELECT throws_ok(
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- The webhook intake: raw first, de-duplicated, and an invalid signature kept as evidence.
+-- The webhook intake: stored first, de-duplicated, and an invalid signature counted.
 -- ---------------------------------------------------------------------------
 SELECT ok(private.record_gateway_checkout((SELECT id FROM pm WHERE name = 'p'),
             'flutterwave', 'FLW-REF-0001', 'https://checkout.invalid/FLW-REF-0001'),
@@ -115,11 +115,12 @@ SELECT public.gateway_mark_webhook_processed(
 SELECT is(private.ingest_webhook('flutterwave', 'evt-0001', true,
             '{"event": "charge.completed"}'::jsonb), NULL,
   'and once processed, the gateway''s retry of the same event id is recognised, not processed twice');
-SELECT ok(private.ingest_webhook('flutterwave', 'evt-forged', false,
-            '{"event": "charge.completed"}'::jsonb) IS NOT NULL,
-  'a forged signature is stored rather than discarded: it is evidence somebody tried');
-SELECT is((SELECT error FROM public.webhook_events WHERE gateway_event_id = 'evt-forged'),
-  'ERR_INVALID_PAYLOAD', 'marked as refused, and never acted on');
+SELECT is(private.ingest_webhook('flutterwave', 'evt-forged', false,
+            '{"event": "charge.completed"}'::jsonb), NULL,
+  'a forged signature is refused and never acted on');
+SELECT ok(NOT EXISTS (SELECT 1 FROM public.webhook_events WHERE gateway_event_id = 'evt-forged')
+          AND EXISTS (SELECT 1 FROM private.webhook_rejections WHERE gateway = 'flutterwave'),
+  'it is counted rather than stored (ADR-0053)');
 
 -- ---------------------------------------------------------------------------
 -- Transition 8 and money-flows 1a.

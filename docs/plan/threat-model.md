@@ -112,7 +112,7 @@ This model concentrates on threats specific to *this* platform — a paid-upfron
 | **S** | Forged "payment succeeded" webhook | Signature verification **and** a server-side verify call to the gateway before any state change (spec; job lifecycle #8) | L |
 | **T** | Replayed webhook re-triggers payment or payout | Raw event stored and de-duplicated on `(gateway, gateway_event_id)`; state machine idempotent | L |
 | **T** | Payout redirected to an attacker's account | Payout account must name-match the verified identity; changes require face re-verification and biometric/PIN confirmation; cooling-off before the first payout to a new account (spec + §1 SIM swap control) | M |
-| **R** | Dispute over whether money moved | Ledger + stored raw webhooks + gateway references; daily reconciliation (money flows) | L |
+| **R** | Dispute over whether money moved | Ledger + minimised webhooks with a SHA-256 of each body received (ADR-0053) + gateway references; daily reconciliation (money flows) | L |
 | **I** | Secrets in logs or error reports | Secrets only in Vault / Secret Manager; log redaction; Sentry scrubbing | L |
 | **E** | Service role key leaks into a client bundle | Never in client code or repo (spec); CI check scans build artefacts for the key pattern | L |
 

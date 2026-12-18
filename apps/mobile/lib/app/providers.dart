@@ -182,7 +182,12 @@ final walletRepositoryProvider = Provider<WalletRepository>((ref) {
 final referralRepositoryProvider = Provider<ReferralRepository>((ref) {
   ref.watch(sessionUserIdProvider);
   final gateway = ref.watch(supabaseGatewayProvider);
-  if (gateway != null) return SupabaseReferralRepository(gateway);
+  if (gateway != null) {
+    return SupabaseReferralRepository(
+      gateway,
+      siteOrigin: ref.watch(appConfigProvider).publicSiteOrigin,
+    );
+  }
   return MockReferralRepository(
     ref.watch(mockDatabaseProvider),
     ref.watch(mockBehaviorProvider),

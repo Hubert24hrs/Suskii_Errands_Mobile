@@ -9,9 +9,15 @@ import 'supabase_wallet_repository.dart';
 /// and the referral list come from the `my_referral_*` RPCs; withdrawals go
 /// through `request_withdrawal` with the referral-earnings source.
 class SupabaseReferralRepository implements ReferralRepository {
-  SupabaseReferralRepository(this._gateway);
+  SupabaseReferralRepository(
+    this._gateway, {
+    this.siteOrigin = AppConfig.defaultPublicSiteOrigin,
+  });
 
   final SupabaseGateway _gateway;
+
+  /// The public website the invitation link points at (`AppConfig`).
+  final String siteOrigin;
 
   @override
   Future<ReferralSummary> getSummary() async {
@@ -27,7 +33,7 @@ class SupabaseReferralRepository implements ReferralRepository {
     final now = DateTime.now().toUtc();
     return ReferralSummary(
       code: code as String,
-      shareLink: 'https://suskii.app/r/$code',
+      shareLink: referralShareLink(code, origin: siteOrigin),
       invitedCount: referrals.length,
       activeReferrals: referrals.where((row) {
         final expiresAt = row['expires_at'] as String?;

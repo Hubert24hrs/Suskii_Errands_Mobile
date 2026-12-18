@@ -160,7 +160,10 @@ variable "backup_storage_sync_schedule" {
 variable "storage_sync_buckets" {
   description = "Supabase Storage bucket ids to mirror. kyc-docs goes to its own bucket."
   type        = list(string)
-  default     = ["avatars", "request-media", "chat-media", "proofs", "receipts", "kyc-docs"]
+  # Every bucket the migrations create, except meet-inbox and meet-verify (biometric selfies that
+  # meet-verify-purge deletes): whether they are backed up waits on the DPIA decision.
+  # services/workers/tests/test_storage_sync.py fails when this list and the migrations disagree.
+  default = ["avatars", "request-media", "chat-media", "job-proofs", "receipts", "kyc-docs", "meet-media"]
 }
 
 variable "flw_relay_image" {

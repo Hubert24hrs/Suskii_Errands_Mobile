@@ -83,8 +83,9 @@ SELECT throws_ok(
 SELECT throws_ok(
   format($$SELECT public.preview_promo('LASTYEAR', %L)$$, (SELECT id FROM pt WHERE name = 'r')),
   'P0001', 'ERR_PROMO_INVALID', 'and so does one that has expired');
-SELECT is((SELECT count(code)::int FROM public.promo_codes), 2,
-  'an expired code is not even listed: the read policy hides it');
+-- Codes are not listed at all (20261218150700): a customer checks one through preview_promo.
+SELECT throws_ok($$SELECT count(code) FROM public.promo_codes$$, '42501', NULL,
+  'no code is listed to a customer, live or expired');
 
 -- ---------------------------------------------------------------------------
 -- 4a: the charge is reduced.

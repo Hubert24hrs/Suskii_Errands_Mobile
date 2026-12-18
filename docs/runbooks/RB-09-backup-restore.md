@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Claude Code / ops |
 | Severity | SEV1 for production data loss or corruption (RB-01) |
-| Last rehearsed | **2026-10-13, locally**: the logical-backup path (dump, verify, damage, restore) against the CLI's local stack, with the real worker. PITR, Storage restore and every console step are **not** rehearsed: they need staging (client actions 1 and 8). Quarterly drill on staging, first one before launch |
+| Last rehearsed | **2026-10-13, locally**: the logical-backup path (dump, verify, damage, restore) against the CLI's local stack, with the real worker, restoring into a plain PostgreSQL database. PITR, Storage restore and every console step are **not** rehearsed: they need staging (client actions 1 and 8). **The data-only restore into a Supabase project (rewritten 2026-12-18) is not yet rehearsed on a Supabase target.** Quarterly drill on staging, first one before launch |
 | Related | [infra-cicd.md](../plan/infra-cicd.md) §8 (targets); RB-01, RB-07, RB-13, RB-14; `infra/terraform` (backup bucket) |
 
 ## What exists, and what does not yet
@@ -14,9 +14,9 @@ Be honest about this during an incident: plan with what is actually there.
 | Layer | Target (§8) | Status on 2026-09-16 |
 |---|---|---|
 | Supabase **point-in-time recovery (PITR)** on production | RPO ≤ 5 min [A — confirm granularity on the chosen plan] | Planned: enabled when the production project is created (client action). PITR is a paid add-on [S] |
-| Daily **logical backup** (`pg_dump`) to the EU backup bucket | Survives loss of the Supabase project or account | **Built** (`services/workers`, `suskii-backup dump`): snapshot-consistent dump plus manifest with exact row counts; Cloud Run Job at 02:15 UTC in Terraform. Not yet running anywhere: needs the GCP project and the `supabase-db-backup-url` secret |
-| Nightly **automated restore test** of the logical backup | Row counts and ledger balance check | **Built** (`suskii-backup verify`): checksum, full restore into a throwaway database, exact row counts, audit chain, ledger zero-sum; Cloud Run Job at 04:15 UTC; results in the `health` endpoint (`backup_dump`, `backup_verify`) once `ops.backup_max_age_hours` is set |
-| Storage bucket sync (private buckets, `kyc-docs` separately) | Nightly | **Built** (`suskii-backup storage-sync`): incremental, immutable copies with a per-run index; `kyc-docs` into its own bucket; Cloud Run Job at 03:15 UTC; tested against the real Storage API in CI |
+| Daily **logical backup** (`pg_dump`) to the EU backup bucket | Survives loss of the Supabase project or account | **Built** (`services/workers`, `suskii-backup dump`): snapshot-consistent dump plus manifest with exact row counts, the dumped schemas and, from 2026-12-18, the source's newest applied migration (`migration_head`), which a restore deploys up to; Cloud Run Job at 02:15 UTC in Terraform. Not yet running anywhere: needs the GCP project and the `supabase-db-backup-url` secret |
+| Nightly **automated restore test** of the logical backup | Row counts and ledger balance check | **Built** (`suskii-backup verify`): checksum, full restore into a throwaway **plain PostgreSQL** database, exact row counts, audit chain, ledger zero-sum; Cloud Run Job at 04:15 UTC; results in the `health` endpoint (`backup_dump`, `backup_verify`) once `ops.backup_max_age_hours` is set. It proves the dump is intact and complete, **not** that it restores into a Supabase project: see below |
+| Storage bucket sync (private buckets, `kyc-docs` separately) | Nightly | **Built** (`suskii-backup storage-sync`): incremental, immutable copies with a per-run index; `kyc-docs` into its own bucket; Cloud Run Job at 03:15 UTC; tested against the real Storage API in CI. Buckets: every one the migrations create except `meet-inbox` and `meet-verify`, which wait on the DPIA decision (Terraform `storage_sync_buckets`, kept equal to the migrations by a unit test). A missing bucket or a failed listing fails that bucket alone, and the run exits non-zero |
 | Schema and configuration as code | Rebuild a project from git | **Exists**: migrations, `config.toml`, Terraform, deploy pipelines (RB-14) |
 
 **RTO target: ≤ 4 h [A].** The logical backup, its restore test and the storage sync are built, but only protect production once they run there (GCP project, secrets, `backup_worker_image`) and have passed for several nights. Until then production relies on PITR alone, which does not cover Storage objects. Running them in production remains a launch blocker (Phase 10 "backups, PITR").
@@ -66,22 +66,68 @@ Restoring the whole database **rewinds everyone's data** to the chosen point: pa
 4. **Reconcile what was rewound**: payments confirmed by gateways after the pinned time (gateway dashboards and stored webhooks), verifications completed at the KYC vendor, payouts sent. Replay them through the normal functions; never re-insert rows by hand.
 5. Switch features back on one at a time; watch health and Sentry for 30 minutes.
 
-### Restore from a logical backup (project lost, or PITR unavailable)
+### Restore from a logical backup into a Supabase project (project lost, or PITR unavailable)
 
-1. Pick the newest backup with a passing `.verify-*.json` next to its manifest in the backup bucket (`db/prod/…`). Never use a backup that has no manifest.
-2. Download the `.dump` and check its sha256 against the manifest.
-3. Create the replacement project and deploy schema-independent configuration through the pipeline (RB-14) **without** running migrations; the dump carries the schema.
-4. Prepare the empty database the way `suskii-backup verify` does, or the restore stops at its first statement (found by the 2026-10-13 rehearsal): the dump recreates `public` itself, and our schemas need the platform's roles and extensions to exist.
+**Not yet rehearsed on a Supabase target.** The 2026-10-13 rehearsal restored into a plain PostgreSQL database. The path below follows from how `pg_dump`, `pg_restore` and Supabase projects behave [A]. Prove it in the first staging drill before anyone relies on it, and write down every step that differs.
+
+**Why the full restore does not work on a Supabase project.** `suskii-backup verify` restores the whole dump with `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction` into a fresh plain PostgreSQL database, and that proves the dump is intact and complete. The same command against a Supabase project fails in three ways:
+1. **It stops at `auth`.** The default `BACKUP_SCHEMAS` includes `auth`, so the dump carries `CREATE SCHEMA auth` and the auth tables. A Supabase project already has a platform-owned `auth` schema, and the single transaction rolls back at that statement.
+2. **No grants survive.** `--no-privileges` skips every GRANT and REVOKE, about 650 lines in the migrations: schema usage, the column-level grants (for example on `payments.checkout_url`) and the function allowlist that `00_structure_test.sql` asserts. The apps would be locked out. Re-granting schema access by hand would make functions that were revoked from `PUBLIC` callable again.
+3. **The project would not run.** The dump leaves out schemas that a Supabase project needs and our migrations fill:
+   - `supabase_migrations`: without the history, the pipeline would replay every migration over the restored objects;
+   - `cron`: the scheduled jobs (outbox dispatchers, `sos-escalate`, partition maintenance and the rest);
+   - `storage`: the bucket rows and the `storage.objects` policies;
+   - `realtime`: its policies;
+   - `vault`: the field-encryption KEK, `edge_functions_url` and `worker_api_key`.
+
+`verify` cannot see any of this, because it counts rows only in the schemas it dumped. **So the schema comes from the migrations and the backup supplies only the data.**
+
+1. **Pick the backup.**
+   - Take the newest one with a passing `.verify-*.json` next to its manifest (`db/prod/…`). Never use a backup that has no manifest.
+   - Download the `.dump` and check its sha256 against the manifest.
+   - Note two manifest fields. `migration_head` is the newest migration the source had applied; manifests written before 2026-12-18 do not have it, so take the newest migration in the commit that was deployed to that environment at the backup's `created_at` (GitHub Deployments, RB-14). `dumped_schemas` is what the dump holds.
+2. **Create the project and deploy up to that migration.**
+   - Create the replacement project in the client's Supabase organisation and point the pipeline at it (RB-14).
+   - Deploy the repository at the commit that added `migration_head` (put a branch on that commit and deploy it the way RB-14 deploys a release). The schema, grants, policies, cron jobs, buckets, and storage and realtime policies then match the backup:
+     ```bash
+     git log -1 --format=%H --diff-filter=A -- "supabase/migrations/${MIGRATION_HEAD}_*.sql"
+     ```
+     Migrations are only ever added in order (the deploy refuses an older one), so that commit has every migration up to the head and none after it. Newer migrations come in step 9.
+3. **Pause every scheduled job** so that no dispatcher acts on rows while they load. Write the active job ids into the incident log first; step 9 re-activates exactly those.
    ```sql
-   DROP SCHEMA public;
-   CREATE SCHEMA IF NOT EXISTS extensions;
-   CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
-   CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;
-   -- and, on a server that is not a Supabase project: CREATE ROLE anon, authenticated,
-   -- service_role, supabase_auth_admin NOLOGIN (a Supabase project already has them)
+   SELECT jobid, jobname FROM cron.job WHERE active ORDER BY jobid;
+   SELECT cron.alter_job(jobid, active := false) FROM cron.job WHERE active;
    ```
-   Then restore with `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction` into it, and apply any migrations newer than the dump through the pipeline.
-5. Run the same checks as `suskii-backup verify` (row counts, audit chain, ledger) and the health endpoint before reopening traffic.
+4. **Load the data with triggers off.**
+   - Triggers must not fire during the load. `refunds_request_execution` would ask the gateway again for every `pending` refund, on top of the outbox row restored with it, and the audit-log trigger would rewrite the hash chain. With triggers off, the chain stays identical.
+   - Leave out the tables the new project's auth service has already filled. That is at least `auth.schema_migrations`; check `auth.instances` and any other auth table that is not empty in the new project [VERIFY in the first drill].
+   - Then load in one transaction:
+     ```bash
+     pg_restore -l "$DUMP" | grep -v 'TABLE DATA auth schema_migrations' > restore.list
+     PGOPTIONS='-c session_replication_role=replica' \
+       pg_restore --data-only --no-owner --no-privileges --exit-on-error --single-transaction \
+         -L restore.list -d "$TARGET_DB_URL" "$DUMP"
+     ```
+   - **VERIFY in the first drill** that the project's `postgres` role may set `session_replication_role`. Supabase's own migration guide uses it [S]. If the role may not, the connection is refused before anything is written: stop and raise it with Supabase support. Never load with triggers on.
+5. **Re-seed Vault.** The dump never contains it.
+   - Restore the field-encryption KEK from escrow (RB-16 §1). Without it, sealed columns cannot be opened (`ERR_ENCRYPTION_KEY_UNAVAILABLE`, RB-16 §4).
+   - Run `python supabase/tools/set_worker_key.py <new-project-ref>`. It writes `worker_api_key` and `edge_functions_url`, and proves the database can reach the workers.
+6. **Restore Storage objects** bucket by bucket, from the index that matches the backup's time (next section).
+7. **Check before any traffic.**
+   - `npx supabase@2.117.0 test db --db-url "$TARGET_DB_URL" supabase/tests/database/00_structure_test.sql`: grants, the function allowlist and RLS match the migrations [VERIFY: needs the `pgtap` extension, and the CLI's flags against a remote database].
+   - Row counts against the manifest's `table_row_counts`.
+   - `SELECT private.audit_verify_chain();` returns NULL, and `SELECT private.run_audit_chain_check();` returns `ok`.
+   - `SELECT * FROM ledger.reconcile();` returns no rows, and the zero-sum query `suskii-backup verify` runs finds no unbalanced transaction (RB-03).
+   - `GET /functions/v1/health` returns 200.
+8. **Reconcile what was rewound** while dispatch is still paused. That means payments confirmed by gateways after the backup, verifications completed at the KYC vendor, and payouts and refunds sent (PITR section, step 4). A payout or refund that is `pending` in the backup but was really sent afterwards would be sent again by its dispatcher, so settle each one before step 9.
+9. **Roll forward, then resume.**
+   - Deploy the current `main` through the pipeline, so migrations newer than `migration_head` apply over the restored data.
+   - Then check `cron.job` again, because a migration that re-schedules a job can re-activate it.
+   - Re-activate exactly the jobs recorded in step 3, plus any job a newer migration added:
+     ```sql
+     SELECT cron.alter_job(jobid, active := true) FROM cron.job WHERE jobid IN (/* ids from step 3 */);
+     ```
+   - Switch features back on one at a time (RB-13), and watch health and Sentry for 30 minutes.
 
 ### Restore Storage objects
 

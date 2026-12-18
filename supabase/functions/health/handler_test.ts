@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { createHealthHandler, type HealthSnapshot, type SafetyAlarm } from "./handler.ts";
+import { createHealthHandler, type HealthSnapshot, type SafetyAlarm, type ScopedAlarm } from "./handler.ts";
 
 const snapshot = (status: HealthSnapshot["status"]): HealthSnapshot => ({
   status,
@@ -100,4 +100,69 @@ Deno.test("an unknown scope is refused rather than read as the default", async (
     new Request("http://localhost/health?scope=everything"),
   );
   assertEquals(res.status, 400);
+});
+
+const scoped = (status: ScopedAlarm["status"], check = "ai_spend"): ScopedAlarm => ({
+  status,
+  checked_at: "2026-12-18T18:00:00Z",
+  checks: { [check]: { status, day_pct: status === "fail" ? 85 : 10 } },
+});
+const scopedRequest = (scope: string) => new Request(`http://localhost/health?scope=${scope}`);
+const never = () => Promise.reject(new Error("this scope must not be read"));
+
+for (const scope of ["cost", "security"] as const) {
+  const deps = (alarm: () => Promise<ScopedAlarm>) => ({
+    getHealth: never,
+    getSafetyAlarm: never,
+    getCostAlarm: scope === "cost" ? alarm : never,
+    getSecurityAlarm: scope === "security" ? alarm : never,
+  });
+
+  Deno.test(`the ${scope} scope returns 503 when a check fails, reading only its own alarm`, async () => {
+    const res = await createHealthHandler(deps(() => Promise.resolve(scoped("fail"))))(scopedRequest(scope));
+    assertEquals(res.status, 503);
+    assertEquals((await res.json()).checks.ai_spend.status, "fail");
+    assertEquals(res.headers.get("cache-control"), "no-store");
+  });
+
+  Deno.test(`the ${scope} scope is 200 when it is ok or only warns`, async () => {
+    for (const status of ["ok", "warn"] as const) {
+      const res = await createHealthHandler(deps(() => Promise.resolve(scoped(status))))(scopedRequest(scope));
+      assertEquals(res.status, 200);
+      assertEquals((await res.json()).status, status);
+    }
+  });
+
+  Deno.test(`a ${scope} alarm that cannot run pages, without the error`, async () => {
+    const res = await createHealthHandler(deps(() => Promise.reject(new Error("permission denied for get_x"))))(
+      scopedRequest(scope),
+    );
+    assertEquals(res.status, 503);
+    const body = await res.json();
+    assertEquals(body, { status: "fail", reason: "unreachable" });
+  });
+
+  Deno.test(`a deployment without the ${scope} alarm refuses the scope rather than reading the default`, async () => {
+    const res = await createHealthHandler({ getHealth: () => Promise.resolve(snapshot("ok")) })(scopedRequest(scope));
+    assertEquals(res.status, 400);
+  });
+}
+
+Deno.test("a failing cost or security alarm never fails the default scope", async () => {
+  const res = await createHealthHandler({
+    getHealth: () => Promise.resolve(snapshot("ok")),
+    getCostAlarm: () => Promise.resolve(scoped("fail")),
+    getSecurityAlarm: () => Promise.resolve(scoped("fail", "webhook_signatures")),
+  })(get());
+  assertEquals(res.status, 200);
+});
+
+Deno.test("a scope named after an object property is refused, not looked up", async () => {
+  for (const scope of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    const res = await createHealthHandler({
+      getHealth: () => Promise.resolve(snapshot("ok")),
+      getCostAlarm: () => Promise.resolve(scoped("ok")),
+    })(scopedRequest(scope));
+    assertEquals(res.status, 400, scope);
+  }
 });

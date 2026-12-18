@@ -11,6 +11,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/seed/**'
       - 'supabase/local-fallback/**'
+      - 'infra/terraform/modules/environment/variables.tf'
       - '.github/workflows/services-workers.yaml'
   pull_request:
     paths:
@@ -18,7 +19,17 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/seed/**'
       - 'supabase/local-fallback/**'
+      - 'infra/terraform/modules/environment/variables.tf'
       - '.github/workflows/services-workers.yaml'
+  # How the image reaches dev or prod (and staging again on demand): run this workflow from main
+  # with the environment, then set the printed digest as BACKUP_WORKER_IMAGE on infra-<env>.
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Push the backup worker image to this environment's registry
+        required: true
+        type: choice
+        options: [dev, staging, prod]
 
 permissions:
   contents: read
@@ -159,19 +170,28 @@ jobs:
           docker run "${common[@]}" suskii-backup:ci verify
           ls "$RUNNER_TEMP"/backups/db/ci/*/*/*/ | grep -E '\.verify-.*\.json$'
 
-  # The image that passed `image` goes to staging's registry, so Terraform can create the backup
-  # jobs from its digest (BACKUP_WORKER_IMAGE in the infra-staging environment, RB-09). Prod is
-  # promoted by the same digest rather than rebuilt (infra-cicd.md §6.1).
+  # The image that passed `image` goes to an environment's own registry, so Terraform can create the
+  # backup jobs from its digest (BACKUP_WORKER_IMAGE in the infra-<env> environment, RB-09). Every
+  # push to main publishes to staging; dev and prod are published by dispatching this workflow, the
+  # way services-flw-relay.yaml does, because each environment has its own registry and no project
+  # reads another's. Each publish rebuilds from the same commit after the checks above pass.
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || github.event_name == 'workflow_dispatch'
     needs: [image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: staging
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
     permissions:
       contents: read
       id-token: write
     steps:
+      - name: Production images come from main only
+        if: github.event_name == 'workflow_dispatch' && inputs.environment == 'prod' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::publish to prod only from main (this run is on ${GITHUB_REF})"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -181,6 +201,7 @@ jobs:
       - name: Build and push
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          TARGET_ENV: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
         run: |
           set -euo pipefail
           image="europe-west2-docker.pkg.dev/$GCP_PROJECT_ID/suskii/backup-worker"
@@ -192,7 +213,7 @@ jobs:
           {
             echo "### Backup worker image"
             echo
-            echo "Set this as \`BACKUP_WORKER_IMAGE\` in the \`infra-staging\` environment, then run infra-deploy:"
+            echo "Set this as \`BACKUP_WORKER_IMAGE\` in the \`infra-$TARGET_ENV\` environment, then run infra-deploy:"
             echo
             echo "\`$image@$digest\`"
           } >> "$GITHUB_STEP_SUMMARY"

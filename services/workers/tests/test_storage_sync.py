@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -7,11 +8,14 @@ from urllib.parse import unquote
 
 import pytest
 
-from suskii_workers.backup import storage_sync
+from suskii_workers.backup import cli, storage_sync
 from suskii_workers.backup.storage import LocalStorage
 from suskii_workers.backup.storage_sync import SupabaseStorageSource, sync_bucket, sync_buckets
 
 KEY = "sb_secret_test"
+REPO = Path(__file__).resolve().parents[3]
+# Created by migrations but deliberately not mirrored: both wait on the DPIA decision.
+NOT_MIRRORED = {"meet-inbox", "meet-verify"}
 
 
 class FakeStorage:
@@ -20,6 +24,7 @@ class FakeStorage:
     def __init__(self):
         self.buckets: dict[str, dict[str, bytes]] = {}
         self.lie_about_size: set[str] = set()
+        self.fail_listing: dict[str, int] = {}  # bucket -> offset whose page answers 500
         self.list_calls = 0
 
     def list(self, bucket: str, prefix: str, limit: int, offset: int) -> list[dict]:
@@ -60,19 +65,32 @@ def fake(monkeypatch):
                 self.end_headers()
             return ok
 
+        def _json(self, status: int, payload: object) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_POST(self):
             if not self._authorised():
                 return
             bucket = unquote(self.path.removeprefix("/storage/v1/object/list/"))
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            payload = json.dumps(state.list(bucket, body["prefix"], body["limit"], body["offset"])).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(payload)
+            if state.fail_listing.get(bucket) == body["offset"]:
+                self._json(500, {"statusCode": "500", "error": "internal"})
+                return
+            self._json(200, state.list(bucket, body["prefix"], body["limit"], body["offset"]))
 
         def do_GET(self):
             if not self._authorised():
+                return
+            if self.path.startswith("/storage/v1/bucket/"):
+                bucket = unquote(self.path.removeprefix("/storage/v1/bucket/"))
+                if bucket in state.buckets:
+                    self._json(200, {"id": bucket, "name": bucket, "public": False})
+                else:
+                    self._json(400, {"statusCode": "404", "error": "Bucket not found"})
                 return
             bucket, path = unquote(self.path.removeprefix("/storage/v1/object/")).split("/", 1)
             data = state.buckets[bucket][path]
@@ -190,3 +208,102 @@ def test_requests_carry_the_api_key_headers(fake, tmp_path: Path):
     wrong = SupabaseStorageSource(fake.source._base.removesuffix("/storage/v1"), "wrong-key", timeout_s=5)
     with pytest.raises(Exception, match="401"):
         list(wrong.list_objects("proofs"))
+
+
+def test_a_missing_bucket_fails_alone_and_the_others_still_sync(fake, tmp_path: Path):
+    fake.buckets["avatars"] = {"u1.png": b"face"}
+    fake.buckets["receipts"] = {"r.jpg": b"receipt"}
+    storage = LocalStorage(tmp_path)
+
+    results = sync_buckets(fake.source, storage, None, "test", ["avatars", "proofs", "receipts"], NOW)
+
+    assert [r.bucket for r in results] == ["avatars", "proofs", "receipts"]
+    avatars, missing, receipts = results
+    assert avatars.ok and receipts.ok and receipts.copied == 1
+    assert missing.failed == ["<bucket>: HTTPError 400"]
+    assert not missing.ok and not missing.listing_complete
+    assert storage.list_keys("storage/test/proofs/") == []
+
+
+def test_a_listing_that_breaks_part_way_marks_nothing_deleted(fake, tmp_path: Path):
+    fake.buckets["chat-media"] = {f"m{i}.png": f"m{i}".encode() for i in range(7)}
+    storage = LocalStorage(tmp_path)
+    sync_bucket(fake.source, storage, "test", "chat-media", NOW)
+
+    fake.buckets["chat-media"]["m0.png"] = b"m0, edited"
+    fake.fail_listing["chat-media"] = 3  # the second page of three
+    broken = sync_bucket(fake.source, storage, "test", "chat-media", NOW + timedelta(days=1))
+
+    assert broken.failed == ["<listing>: HTTPError 500"]
+    assert not broken.ok and not broken.listing_complete
+    assert (broken.copied, broken.unchanged, broken.deleted_in_source) == (1, 2, 0)
+    index = latest_index(storage, "chat-media")
+    assert index["listing_complete"] is False
+    assert set(index["objects"]) == set(fake.buckets["chat-media"])
+    assert not any(entry.get("deleted_at") for entry in index["objects"].values())
+    assert storage.get_bytes(index["objects"]["m0.png"]["key"]) == b"m0, edited"
+
+    del fake.fail_listing["chat-media"]
+    again = sync_bucket(fake.source, storage, "test", "chat-media", NOW + timedelta(days=2))
+    assert again.ok and again.listing_complete
+    assert (again.copied, again.unchanged, again.deleted_in_source) == (0, 7, 0)
+
+
+def test_a_destination_error_in_one_bucket_does_not_stop_the_others(fake, tmp_path: Path):
+    fake.buckets["avatars"] = {"u1.png": b"face"}
+    fake.buckets["receipts"] = {"r.jpg": b"receipt"}
+    storage = LocalStorage(tmp_path)
+    original = storage.put_bytes
+
+    def refuse_avatars(data: bytes, key: str, content_type: str) -> None:
+        if key.startswith("storage/test/avatars/"):
+            raise RuntimeError("destination refused the write")
+        original(data, key, content_type)
+
+    storage.put_bytes = refuse_avatars
+    avatars, receipts = sync_buckets(fake.source, storage, None, "test", ["avatars", "receipts"], NOW)
+
+    assert avatars.failed == ["<bucket>: RuntimeError"] and not avatars.listing_complete
+    assert receipts.ok and receipts.copied == 1
+
+
+def test_cli_records_a_failed_bucket_and_exits_non_zero(fake, tmp_path: Path, monkeypatch, capsys):
+    fake.buckets["avatars"] = {"u1.png": b"face"}
+    recorded: list[tuple] = []
+    monkeypatch.setattr(
+        cli, "_record_health", lambda url, key, ok, detail: recorded.append((key, ok, detail))
+    )
+    monkeypatch.setenv("SUSKII_ENV", "test")
+    monkeypatch.setenv("BACKUP_STORAGE_URL", (tmp_path / "backup").as_uri())
+    monkeypatch.setenv("SUPABASE_URL", fake.source._base.removesuffix("/storage/v1"))
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", KEY)
+    monkeypatch.setenv("STORAGE_SYNC_BUCKETS", "proofs,avatars")
+
+    assert cli.main(["storage-sync"]) == 1
+
+    ((key, ok, detail),) = recorded
+    assert (key, ok) == ("storage_sync", False)
+    assert detail["buckets"]["proofs"]["listing_complete"] is False
+    assert detail["buckets"]["proofs"]["failed"] == ["<bucket>: HTTPError 400"]
+    assert detail["buckets"]["avatars"]["copied"] == 1
+    assert detail["buckets"]["avatars"]["listing_complete"] is True
+    logged = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert (logged["level"], logged["ok"]) == ("error", False)
+
+
+def test_the_default_bucket_list_matches_the_buckets_the_migrations_create():
+    created: set[str] = set()
+    for migration in (REPO / "supabase" / "migrations").glob("*.sql"):
+        text = migration.read_text(encoding="utf-8")
+        for insert in re.findall(r"INSERT INTO storage\.buckets[^;]*;", text, flags=re.IGNORECASE):
+            created |= set(re.findall(r"\(\s*'([a-z0-9-]+)'", insert))
+    variables = (REPO / "infra" / "terraform" / "modules" / "environment" / "variables.tf").read_text(
+        encoding="utf-8"
+    )
+    default = re.search(r'variable "storage_sync_buckets" \{.*?default\s*=\s*\[(.*?)\]', variables, re.S)
+    assert default, "storage_sync_buckets has no default list"
+    listed = set(re.findall(r'"([a-z0-9-]+)"', default.group(1)))
+
+    assert "job-proofs" in created and len(created) >= 9
+    assert listed <= created, f"listed but no migration creates them: {sorted(listed - created)}"
+    assert created - listed == NOT_MIRRORED, f"created but not mirrored: {sorted(created - listed)}"

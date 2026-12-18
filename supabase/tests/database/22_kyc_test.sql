@@ -4,6 +4,11 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(41);
+-- The documents are uploaded first: submit_kyc_step checks they exist (20261218150400).
+INSERT INTO storage.objects (bucket_id, name) VALUES
+  ('kyc-docs', '6b111111-1111-4111-8111-ffffffffffff/nin-front.jpg'),
+  ('kyc-docs', '6b111111-1111-4111-8111-ffffffffffff/nin-front-2.jpg'),
+  ('kyc-docs', '6b333333-3333-4333-8333-ffffffffffff/officer-id.jpg');
 
 -- An admin session that entered its TOTP code just now: `aal2`, and the step-up the sensitive
 -- verbs ask for (audit Z.11).

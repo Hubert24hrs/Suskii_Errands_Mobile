@@ -47,3 +47,9 @@ variable "flw_relay_image" {
   type        = string
   default     = null
 }
+
+variable "maps_budget_project_numbers" {
+  description = "Project numbers the Maps budget watches when the geocoding key is not in this project. Never committed: TF_VAR_maps_budget_project_numbers."
+  type        = list(string)
+  default     = []
+}

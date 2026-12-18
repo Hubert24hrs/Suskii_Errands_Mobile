@@ -43,6 +43,8 @@ export const ErrorCodes = {
   payoutAccountNotFound: 'ERR_PAYOUT_ACCOUNT_NOT_FOUND',
   paymentNotFound: 'ERR_PAYMENT_NOT_FOUND',
   rateLimited: 'ERR_RATE_LIMITED',
+  // Cloudflare Turnstile said no, or gave no token in time (sign-in forms).
+  captchaFailed: 'ERR_CAPTCHA_FAILED',
 
   // Verification
   otpInvalid: 'ERR_OTP_INVALID',

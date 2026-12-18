@@ -2561,7 +2561,7 @@ class MockReferralRepository extends _MockRepo implements ReferralRepository {
     return db.referrals[currentUser.id] ??
         ReferralSummary(
           code: 'NEW-USER',
-          shareLink: 'https://suskii.app/r/NEW-USER',
+          shareLink: referralShareLink('NEW-USER'),
           invitedCount: 0,
           activeReferrals: 0,
           earnedTotal: Money(0, _currency()),

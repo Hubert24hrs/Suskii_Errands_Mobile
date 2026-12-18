@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. Tables a client may read directly through PostgREST, with the column and column-level privileges they hold. RLS decides WHICH ROWS -- see docs/plan/rls-policy-matrix.md; these grants decide WHICH COLUMNS. A column absent from an UPDATE grant is server-owned and cannot be written from a client at all.",
-  "count": 78,
+  "count": 77,
   "tables": [
     {
       "name": "public.account_deletion_requests",
@@ -4232,7 +4232,30 @@
       "privileges": {
         "SELECT": {
           "authenticated": [
-            "*"
+            "address_line",
+            "business_type",
+            "city",
+            "contact_email",
+            "contact_phone",
+            "country_code",
+            "created_at",
+            "created_by",
+            "id",
+            "industry",
+            "is_customer",
+            "is_provider",
+            "legal_name",
+            "onboarded_by",
+            "registration_masked",
+            "reviewed_by",
+            "state_region",
+            "suspended_until",
+            "suspension_reason_key",
+            "tax_id_masked",
+            "updated_at",
+            "verification_note_key",
+            "verification_status",
+            "verified_at"
           ]
         },
         "UPDATE": {
@@ -5257,171 +5280,17 @@
       "privileges": {
         "SELECT": {
           "authenticated": [
-            "*"
+            "action",
+            "active",
+            "country_code",
+            "created_at",
+            "id",
+            "key",
+            "kind"
           ]
         }
       },
       "defined_in": "20260921120200_moderation.sql"
-    },
-    {
-      "name": "public.promo_codes",
-      "columns": [
-        {
-          "name": "id",
-          "type": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "nullable": false,
-          "server_default": true
-        },
-        {
-          "name": "code",
-          "type": {
-            "type": "string"
-          },
-          "nullable": false,
-          "server_default": false
-        },
-        {
-          "name": "country_code",
-          "type": {
-            "type": "string"
-          },
-          "nullable": false,
-          "server_default": false
-        },
-        {
-          "name": "currency",
-          "type": {
-            "type": "string"
-          },
-          "nullable": false,
-          "server_default": false
-        },
-        {
-          "name": "discount_kind",
-          "type": {
-            "type": "string",
-            "enum": [
-              "fixed",
-              "percent"
-            ],
-            "enum_name": "discount_kind"
-          },
-          "nullable": false,
-          "server_default": false
-        },
-        {
-          "name": "discount_value",
-          "type": {
-            "type": "integer"
-          },
-          "nullable": false,
-          "server_default": false
-        },
-        {
-          "name": "max_discount_minor",
-          "type": {
-            "type": "integer"
-          },
-          "nullable": true,
-          "server_default": false
-        },
-        {
-          "name": "budget_minor",
-          "type": {
-            "type": "integer"
-          },
-          "nullable": true,
-          "server_default": false
-        },
-        {
-          "name": "spent_minor",
-          "type": {
-            "type": "integer"
-          },
-          "nullable": false,
-          "server_default": true
-        },
-        {
-          "name": "max_uses",
-          "type": {
-            "type": "integer"
-          },
-          "nullable": true,
-          "server_default": false
-        },
-        {
-          "name": "per_user_limit",
-          "type": {
-            "type": "integer"
-          },
-          "nullable": false,
-          "server_default": true
-        },
-        {
-          "name": "stacks_with_referral",
-          "type": {
-            "type": "boolean"
-          },
-          "nullable": false,
-          "server_default": true
-        },
-        {
-          "name": "starts_at",
-          "type": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "nullable": false,
-          "server_default": true
-        },
-        {
-          "name": "ends_at",
-          "type": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "nullable": true,
-          "server_default": false
-        },
-        {
-          "name": "active",
-          "type": {
-            "type": "boolean"
-          },
-          "nullable": false,
-          "server_default": true
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "nullable": false,
-          "server_default": true
-        }
-      ],
-      "privileges": {
-        "SELECT": {
-          "authenticated": [
-            "active",
-            "code",
-            "country_code",
-            "currency",
-            "discount_kind",
-            "discount_value",
-            "ends_at",
-            "id",
-            "max_discount_minor",
-            "stacks_with_referral",
-            "starts_at"
-          ]
-        }
-      },
-      "defined_in": "20260921121200_promos_and_tips.sql"
     },
     {
       "name": "public.promo_redemptions",
@@ -7839,7 +7708,13 @@
       "privileges": {
         "SELECT": {
           "authenticated": [
-            "*"
+            "active",
+            "city_id",
+            "country_code",
+            "created_at",
+            "escalation_phone",
+            "id",
+            "name"
           ]
         }
       },
@@ -8269,7 +8144,12 @@
       "privileges": {
         "SELECT": {
           "authenticated": [
-            "*"
+            "created_at",
+            "id",
+            "name",
+            "phone_masked",
+            "relationship_key",
+            "user_id"
           ]
         }
       },
@@ -8524,7 +8404,16 @@
       "privileges": {
         "SELECT": {
           "authenticated": [
-            "*"
+            "assigned_worker_id",
+            "created_at",
+            "documents_expire_on",
+            "documents_status",
+            "id",
+            "organization_id",
+            "owner_user_id",
+            "plate_masked",
+            "type",
+            "updated_at"
           ]
         }
       },

@@ -23,11 +23,39 @@ export interface SafetyAlarm {
   meet_child_safety_oldest_seconds?: number | null;
 }
 
+// `?scope=cost` (RL.12, AI.8) and `?scope=security` (FINDINGS §12): 503 while AI spend, geocoding or
+// auth email is past its threshold, or while refused webhook signatures, new fraud flags or failed
+// device integrity are. Each has its own uptime check and alert, for the same reason as safety: none
+// of them is an outage, and none may block a deploy. Counts and percentages only.
+export interface ScopedAlarm {
+  status: "ok" | "warn" | "fail";
+  checked_at: string;
+  checks: Record<string, { status: string; [key: string]: unknown }>;
+  window_minutes?: number;
+}
+
 export interface HealthDeps {
   getHealth(): Promise<HealthSnapshot>;
   getSafetyAlarm?(): Promise<SafetyAlarm>;
+  getCostAlarm?(): Promise<ScopedAlarm>;
+  getSecurityAlarm?(): Promise<ScopedAlarm>;
   release?: string;
   now?: () => number;
+}
+
+// The alarm behind a scope, or undefined for one this deployment does not answer. A switch, not an
+// object lookup, so `?scope=constructor` cannot reach a prototype.
+function alarmFor(scope: string, deps: HealthDeps): (() => Promise<{ status: string }>) | undefined {
+  switch (scope) {
+    case "safety":
+      return deps.getSafetyAlarm?.bind(deps);
+    case "cost":
+      return deps.getCostAlarm?.bind(deps);
+    case "security":
+      return deps.getSecurityAlarm?.bind(deps);
+    default:
+      return undefined;
+  }
 }
 
 export function createHealthHandler(deps: HealthDeps) {
@@ -38,16 +66,18 @@ export function createHealthHandler(deps: HealthDeps) {
     const noStore = { "cache-control": "no-store" };
 
     const scope = new URL(req.url).searchParams.get("scope");
-    if (scope === "safety" && deps.getSafetyAlarm) {
+    if (scope !== null) {
+      const getAlarm = alarmFor(scope, deps);
+      if (!getAlarm) return json({ error: { code: "ERR_INVALID_ARGUMENT" } }, 400, noStore);
       try {
-        const alarm = await deps.getSafetyAlarm();
+        const alarm = await getAlarm();
         return json(alarm, alarm.status === "fail" ? 503 : 200, noStore);
       } catch {
-        // Not knowing whether somebody is waiting pages too: for an SOS that is the safe direction.
+        // Not knowing pages too. For an SOS that is the safe direction, and for the others an alarm
+        // that cannot run must not look like one with nothing to say.
         return json({ status: "fail", reason: "unreachable" }, 503, noStore);
       }
     }
-    if (scope !== null) return json({ error: { code: "ERR_INVALID_ARGUMENT" } }, 400, noStore);
 
     const started = now();
     let snapshot: HealthSnapshot;

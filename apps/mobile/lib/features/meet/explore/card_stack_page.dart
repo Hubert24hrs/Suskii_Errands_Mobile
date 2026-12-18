@@ -162,7 +162,7 @@ class _MeetCardStackPageState extends ConsumerState<MeetCardStackPage> {
               bottom: SSpacing.xl,
               child: MeetSwipeRail(
                 onSuperInterest: _deck.superInterest,
-                onChat: () => context.push(
+                onChat: () => context.pushInApp(
                   AppRoutes.meetProfilePath(cards.first.profileId),
                 ),
                 onLike: _deck.like,
@@ -232,7 +232,7 @@ class MeetExploreSwipeCard extends StatelessWidget {
       openLabel: l10n.meetOpenProfile,
       moreLabel: l10n.meetMore,
       railWidth: MeetSwipeRail.width,
-      onOpen: () => context.push(AppRoutes.meetProfilePath(c.profileId)),
+      onOpen: () => context.pushInApp(AppRoutes.meetProfilePath(c.profileId)),
       onMore: () => showMeetPersonActions(
         context,
         profileId: c.profileId,

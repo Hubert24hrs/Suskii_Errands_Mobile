@@ -58,7 +58,8 @@ SELECT is(
        -- The country follows the person when they travel (20261203140000).
        'public.change_my_country', 'public.country_at_point',
        -- Ask Suskii usage and cost control (20261103120200).
-       'public.concierge_release_turn', 'public.my_ai_usage', 'public.admin_ai_usage_summary',
+       -- Settling a turn is the service role's alone (20261218120000).
+       'public.my_ai_usage', 'public.admin_ai_usage_summary',
        'public.admin_ai_users', 'public.admin_set_ai_quota', 'public.admin_grant_ai_credits',
        'public.admin_set_ai_suspension', 'public.admin_set_ai_budget', 'public.admin_set_ai_tier',
        'public.admin_set_ai_enabled',
@@ -132,7 +133,7 @@ SELECT is(
        'public.get_meetup', 'public.my_meetups', 'public.join_meetup', 'public.leave_meetup',
        'public.cancel_meetup', 'public.meetup_attendees',
        -- Ask Suskii, the concierge (20261026190000).
-       'public.concierge_start', 'public.concierge_begin_turn', 'public.concierge_record_turn',
+       'public.concierge_start', 'public.concierge_begin_turn',
        -- Meet v5 M1 (20261126120100; matrix §11): every client and admin RPC of design §4.2 and
        -- §4.3. The skeleton built the last four and M1-PR3 (20261126120200) the first sixteen;
        -- the rest are stubs until their own PR lands.
@@ -210,6 +211,9 @@ SELECT is(
        -- Matrix `receipts`: "assigned provider, item-float jobs" may upload; the insert policy
        -- asks it as the uploader, and it answers only for auth.uid() (20261215130000).
        'private.may_upload_float_receipt',
+       -- Daily upload counts in the avatars, kyc-docs and request-media insert policies
+       -- (20261218160300); it answers only for auth.uid().
+       'private.upload_quota_ok',
        'private.chat_is_open', 'private.try_uuid', 'private.may_join_topic',
        'private.may_read_request_media', 'private.is_job_participant',
        'private.path_request_id',
@@ -220,7 +224,11 @@ SELECT is(
        'public.admin_business_profile', 'public.admin_onboarding_authorise',
        'public.admin_onboardings_list',
        -- Pick, then negotiate (20261210190000).
-       'public.release_pick', 'public.set_related_categories')),
+       'public.release_pick', 'public.set_related_categories',
+       -- Ratings read through functions; storage policies ask two questions (20261218150200,
+       -- 20261218150700).
+       'public.my_rating', 'public.provider_reviews',
+       'private.request_media_in_use', 'private.may_upload_job_proof')),
   '{}'::text[], 'authenticated can execute only allowlisted functions');
 
 -- A gate written with `is_any_admin()` or `enum_range(NULL::public.admin_role)` admits every

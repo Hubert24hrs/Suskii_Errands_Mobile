@@ -271,6 +271,8 @@ final pushRegistrationProvider = Provider<PushRegistration?>((ref) {
           'p_app_version': version,
           'p_push_token': token,
         }),
+    // A tap on one of the app's own notifications is the app's navigation:
+    // a call notification answers the call (see InAppLaunch).
     navigate: (data) => ref
         .read(routerProvider)
         .go(
@@ -279,6 +281,7 @@ final pushRegistrationProvider = Provider<PushRegistration?>((ref) {
             ref.read(modeControllerProvider),
             requestId: data['request_id'],
           ),
+          extra: const InAppLaunch(),
         ),
   );
   ref.onDispose(registration.dispose);

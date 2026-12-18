@@ -1,3 +1,4 @@
+import errorPageEn from './errorPage.en';
 import meetEn from './meet.en';
 import payoutEn from './payout.en';
 import providerEn from './provider.en';
@@ -190,6 +191,7 @@ const en = {
     ERR_PAYMENT_TTL_EXPIRED: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
     ERR_PAYMENT_NOT_FOUND: 'We could not find that payment.',
     ERR_RATE_LIMITED: 'Too many attempts. Wait a moment and try again.',
+    ERR_CAPTCHA_FAILED: 'The security check did not pass. Try again.',
     ERR_CONSENT_REQUIRED: 'Please give consent before continuing.',
     ERR_KYC_STEP_INVALID: 'This step cannot be submitted right now.',
     ERR_INVALID_CREDENTIALS: 'That email or password is not right. Try again or use Forgot password.',
@@ -995,6 +997,7 @@ const en = {
     body: 'The page you are looking for does not exist or has moved.',
     cta: 'Back to dashboard',
   },
+  errorPage: errorPageEn,
   provider: providerEn,
   meetV5: meetEn,
   payout: payoutEn,

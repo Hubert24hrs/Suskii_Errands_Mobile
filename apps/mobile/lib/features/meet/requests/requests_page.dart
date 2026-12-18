@@ -157,7 +157,7 @@ class _ListState extends ConsumerState<_List> {
                           : null,
                       onTap: p == null
                           ? null
-                          : () => context.push(
+                          : () => context.pushInApp(
                               AppRoutes.meetProfilePath(p.profileId),
                             ),
                     ),

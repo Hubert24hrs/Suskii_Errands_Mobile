@@ -103,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
                     "unchanged": r.unchanged,
                     "deleted_in_source": r.deleted_in_source,
                     "failed": r.failed[:20],
+                    "listing_complete": r.listing_complete,
                 }
                 for r in results
             }

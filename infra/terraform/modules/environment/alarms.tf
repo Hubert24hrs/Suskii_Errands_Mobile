@@ -1,0 +1,146 @@
+# health?scope=cost and health?scope=security (security pass 2026-12-18; RL.12, AI.8, FINDINGS §12).
+# Built like the SOS alarm in main.tf, for the same reasons: each has its own check and policy, so
+# neither can block the deploy smoke test, which reads the default scope; three regions, and two of
+# three failing pages, so one flaky checker does not. What each check means and what to do about it
+# is RB-01, "Cost and security alarms". Apply this only after migration 20261218180000 and the
+# health function that answers these scopes have reached the project it probes, or both alerts
+# open on their first probe.
+#
+# Each probe is an Edge Function call: at the default 900 s from three regions, about 8,640 a month
+# per alarm.
+
+resource "google_monitoring_uptime_check_config" "cost_alarm" {
+  count            = local.uptime_checks ? 1 : 0
+  project          = var.project_id
+  display_name     = "suskii-${var.environment}-cost-alarm"
+  timeout          = "10s"
+  period           = var.cost_alarm_period
+  selected_regions = ["EUROPE", "SOUTH_AMERICA", "USA_VIRGINIA"]
+
+  http_check {
+    path           = "/functions/v1/health?scope=cost"
+    port           = 443
+    use_ssl        = true
+    validate_ssl   = true
+    request_method = "GET"
+    mask_headers   = true
+    headers = {
+      apikey = var.health_check_api_key
+    }
+    accepted_response_status_codes {
+      status_class = "STATUS_CLASS_2XX"
+    }
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project_id
+      host       = "${var.supabase_project_ref}.supabase.co"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_monitoring_alert_policy" "cost_alarm" {
+  count                 = local.uptime_checks ? 1 : 0
+  project               = var.project_id
+  display_name          = "suskii-${var.environment}: cost alarm"
+  combiner              = "OR"
+  severity              = "WARNING"
+  notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
+
+  conditions {
+    display_name = "AI spend, geocoding or auth email past its threshold"
+    condition_threshold {
+      filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.cost_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 1
+      aggregations {
+        alignment_period     = var.cost_alarm_period
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["resource.label.*"]
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "**Spend is past an alarm threshold.** `GET /functions/v1/health?scope=cost` with the `monitoring` key says which check: `ai_spend` (share of the day's or the month's `ai.budget`; at 100% the concierge stops for everybody), `geocode` (share of the platform's daily geocoding ceiling; at 100% address search stops) or `auth_emails` (accounts sent an auth email in the last hour). RB-01, *Cost and security alarms*, says what to do for each. It clears when the check does, and while it is open it cannot page again: fix the cause, or move the threshold on purpose, so the next problem can page. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run: check the health function and the database (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+  }
+}
+
+resource "google_monitoring_uptime_check_config" "security_alarm" {
+  count            = local.uptime_checks ? 1 : 0
+  project          = var.project_id
+  display_name     = "suskii-${var.environment}-security-alarm"
+  timeout          = "10s"
+  period           = var.security_alarm_period
+  selected_regions = ["EUROPE", "SOUTH_AMERICA", "USA_VIRGINIA"]
+
+  http_check {
+    path           = "/functions/v1/health?scope=security"
+    port           = 443
+    use_ssl        = true
+    validate_ssl   = true
+    request_method = "GET"
+    mask_headers   = true
+    headers = {
+      apikey = var.health_check_api_key
+    }
+    accepted_response_status_codes {
+      status_class = "STATUS_CLASS_2XX"
+    }
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project_id
+      host       = "${var.supabase_project_ref}.supabase.co"
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_monitoring_alert_policy" "security_alarm" {
+  count                 = local.uptime_checks ? 1 : 0
+  project               = var.project_id
+  display_name          = "suskii-${var.environment}: security alarm"
+  combiner              = "OR"
+  severity              = "ERROR"
+  notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
+
+  conditions {
+    display_name = "Refused webhooks, fraud flags or failed device integrity past their thresholds"
+    condition_threshold {
+      filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.security_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 1
+      aggregations {
+        alignment_period     = var.security_alarm_period
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["resource.label.*"]
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "**Something security-relevant is happening faster than usual.** `GET /functions/v1/health?scope=security` with the `monitoring` key gives counts over the last `window_minutes`: `webhook_signatures` (refused webhook signatures, by gateway: forgery, or our webhook secret out of step with the gateway's), `fraud_flags` (new flags, by rule: the risk queue) or `device_integrity` (accounts newly failing the device check: an attack, or the verifier failing for everybody). RB-01, *Cost and security alarms*, says what to do for each. Counts only: no account is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+  }
+}

@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
             production: process.env.NODE_ENV === 'production',
             allowGeolocation: true,
             googleMaps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
+            turnstile: Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
           }),
           // Nothing in the signed-in app, Suskii Meet above all, is for search engines.
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },

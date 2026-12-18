@@ -142,8 +142,10 @@ SELECT ok((SELECT distance_m FROM public.provider_feed()) BETWEEN 0 AND 2000,
   'the card carries a distance, not the customer''s coordinates');
 SELECT is((SELECT already_offered FROM public.provider_feed()), false,
   'nothing offered on it yet');
-SELECT is((SELECT count(*)::int FROM public.provider_feed(20, 100)), 0,
-  'a tighter radius excludes it, so the radius is real');
+-- The feed works in whole kilometres (20261218150000), so the smallest radius is one; the
+-- radius excluding a card is asserted in 99_security_1218_data_exposure_test.
+SELECT is((SELECT count(*)::int FROM public.provider_feed(20, 100)), 1,
+  'a radius under a kilometre counts as one, and the card is inside it');
 
 -- Offering flips the flag, and the feed still shows the request rather than hiding it.
 INSERT INTO pids VALUES ('offer', public.create_offer(
