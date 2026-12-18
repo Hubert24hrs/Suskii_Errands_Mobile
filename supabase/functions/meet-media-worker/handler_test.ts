@@ -95,6 +95,16 @@ const inbox = (main = bytes("gps_exif.jpg"), thumb = thumbnail()) => ({
   [`meet-inbox/${THUMB}`]: thumb,
 });
 
+/** The orientation block a phone keeps for a portrait photo (6: turn 90° clockwise to show). */
+const PORTRAIT = new Uint8Array([
+  ...[0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00], // APP1, Exif\0\0
+  ...[0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01], // big-endian TIFF, one entry
+  ...[0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00], // Orientation, SHORT, 6
+  ...[0x00, 0x00, 0x00, 0x00], // no next IFD
+]);
+/** A fixture as the phone uploads a portrait photo: its JFIF header, then the orientation. */
+const portrait = (jpeg: Uint8Array) => new Uint8Array([...jpeg.subarray(0, 20), ...PORTRAIT, ...jpeg.subarray(20)]);
+
 Deno.test("claims only the meet_media aggregate", async () => {
   const h = harness([], {});
   await createMeetMediaWorker(h.deps)();
@@ -232,5 +242,16 @@ Deno.test("an unusable photo status is reported as a failed status", async () =>
 Deno.test("a photo status without a well-formed thumbnail id of its own is refused", () => {
   for (const thumbId of [undefined, "nope", PHOTO]) {
     assertEquals(ingestTarget(status({ thumb_id: thumbId })), null, String(thumbId));
+  }
+});
+
+Deno.test("a portrait photo keeps its orientation, so it is not shown sideways", async () => {
+  const h = harness([ingest()], inbox(portrait(bytes("gps_exif.jpg")), portrait(thumbnail())));
+  const result = await createMeetMediaWorker(h.deps)();
+  assertEquals(result, { claimed: 1, ingested: 1, rejected: 0, discarded: 0, failed: 0 });
+  for (const path of [`meet-media/${PROFILE}/p/${PHOTO}.jpg`, `meet-media/${PROFILE}/pt/${PHOTO}.jpg`]) {
+    const written = h.store.get(path)!;
+    assertEquals(metadataBlocks(written), [], path);
+    assertEquals([...written.subarray(20, 20 + PORTRAIT.length)], [...PORTRAIT], path);
   }
 });
