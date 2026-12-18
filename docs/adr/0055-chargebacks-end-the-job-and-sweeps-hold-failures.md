@@ -44,8 +44,8 @@ job record.
    job charged back after its earnings were recognised is left where it is: the work was done, and
    posting 7 already takes the money back from the provider. **A job that carries goods money is
    not ended either**: `record_chargeback` has always refused its chargeback, because which
-   repayment to unwind is a judgment, so it goes to a person under decision 3, and the job and its
-   payment stay as they are until finance decides.
+   repayment to unwind is a judgment, so it goes to a person under decision 3. The job is not
+   stopped, but nothing is paid out on it until finance decides (decision 4).
 2. **Every chargeback the books take is a task for finance.** One `chargeback_contest` row in
    `payment_exceptions` per charged-back payment, held or settled, job or tip, under the gateway's
    own reference, so finance can contest it with the job record.
@@ -65,7 +65,10 @@ job record.
    and 55P03). A goods-money job with a top-up the customer has not answered is not attempted at
    all until the top-up is paid, declined or expires. The earnings sweep also skips a job whose
    goods money is held this way, because its earnings cannot be recognised before that money is
-   released.
+   released. **Both sweeps also skip a job while a `chargeback_needs_review` row is open on any of
+   its payments but a tip**: the bank has taken that money back, so neither the goods money nor
+   the earnings are paid out until finance resolves the row, and resolving it lets the next run
+   settle the job as usual.
 5. **The same chargeback twice does nothing twice.** If a `chargeback` posting already exists for
    the payment, `record_chargeback` returns it and sends no second notice, flag, event or task.
 6. **Jobs the old code left behind are moved once.** `private.repair_charged_back_jobs()` runs in
@@ -79,8 +82,11 @@ job record.
   nobody will pay for.
 - A goods-money job charged back while held keeps running until finance acts on its
   `chargeback_needs_review` row, so its provider is not told to stop. Ending it automatically
-  would leave a `refunded` job with a payment still marked held, which is worse. RB-02 tells
-  finance to contact the provider before they spend their own money on the goods.
+  would leave a `refunded` job with a payment still marked held, which is worse. Nothing is paid
+  out on it meanwhile, with one exception: a customer who approves the receipt themselves still
+  releases the goods money, because `approve_float_receipt` calls the release directly. RB-02
+  tells finance to contact the provider before they spend their own money on the goods, and to
+  check the receipt.
 - The sweeps no longer fail the same job every hour: a job they cannot settle is held for a
   person and skipped.
 - The cost is that a job which would have cleared on its own, by a cause not listed in decision 4,

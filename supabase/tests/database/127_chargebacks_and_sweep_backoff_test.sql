@@ -6,7 +6,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(39);
+SELECT plan(45);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -380,7 +380,56 @@ SELECT is((SELECT (SELECT count(*) FROM private.outbox o
   'and does not try the job whose goods money is held, which stays confirmed with one task');
 
 -- ---------------------------------------------------------------------------------------------
--- 8. Any other refusal still fails the webhook, so the gateway retries it.
+-- 8. A job with goods money charged back mid-job: the books refuse it for a person, and nothing
+--    is paid out on the job until that person has decided.
+-- ---------------------------------------------------------------------------------------------
+INSERT INTO cs VALUES ('gc', pg_temp.agreed_job('gc000001', 1000000, 50000));
+INSERT INTO cs VALUES ('gc_pay', pg_temp.pay('gc000001', (SELECT id FROM cs WHERE name = 'gc')));
+UPDATE public.requests SET status = 'in_progress' WHERE id = (SELECT id FROM cs WHERE name = 'gc');
+SELECT is(public.gateway_record_chargeback((SELECT id FROM cs WHERE name = 'gc_pay'), 2500,
+            'gateway_chargeback'), NULL::bigint,
+  'a chargeback on a job with goods money is recorded for a person');
+-- The job carries on: 300.00 of the 500.00 is spent, the work is done and the customer confirms.
+UPDATE public.requests SET status = 'confirmed' WHERE id = (SELECT id FROM cs WHERE name = 'gc');
+UPDATE public.jobs SET item_float_spent_minor = 30000
+WHERE request_id = (SELECT id FROM cs WHERE name = 'gc');
+-- Separately: recording the spend stamps the receipt's time, so the clock is set back after it.
+UPDATE public.jobs
+SET completed_at = now() - interval '3 days', item_float_submitted_at = now() - interval '3 days',
+    confirmed_at = now() - interval '30 days'
+WHERE request_id = (SELECT id FROM cs WHERE name = 'gc');
+SELECT is(private.auto_approve_float_receipts(), 0, 'the goods-money sweep leaves it alone');
+SELECT is(private.recognise_due_earnings(), 0, 'and so does the earnings sweep');
+SELECT is((SELECT (SELECT e.kind || ' ' || (e.detail ->> 'reason_key')
+                   FROM public.payment_exceptions e
+                   WHERE e.payment_id = (SELECT id FROM cs WHERE name = 'gc_pay')
+                     AND e.resolved_at IS NULL)
+                  || ' ' || (SELECT count(*) FROM private.outbox o
+                             WHERE o.aggregate_id = (SELECT id::text FROM cs WHERE name = 'gc')
+                               AND o.event_type IN ('float.auto_release_failed',
+                                                    'earnings.recognise_failed'))::text
+                  || ' ' || (SELECT count(*) FROM public.payment_exceptions e
+                             WHERE e.reference = (SELECT id::text FROM cs WHERE name = 'gc'))::text
+                  || ' ' || (SELECT p.status::text FROM public.payments p
+                             WHERE p.id = (SELECT id FROM cs WHERE name = 'gc_pay'))
+                  || ' ' || (SELECT (j.item_float_approved_at IS NULL)::text FROM public.jobs j
+                             WHERE j.request_id = (SELECT id FROM cs WHERE name = 'gc'))),
+  'chargeback_needs_review ERR_ILLEGAL_TRANSITION 0 0 held true',
+  'nothing was tried and nothing failed: the money is still held and the goods money unreleased');
+
+SELECT pg_temp.as_admin('c7a00003-0000-4000-8000-000000000003');
+SET LOCAL ROLE authenticated;
+SELECT public.resolve_payment_exception(
+  (SELECT e.id FROM public.payment_exceptions e
+   WHERE e.payment_id = (SELECT id FROM cs WHERE name = 'gc_pay') AND e.resolved_at IS NULL),
+  'Won at the gateway; settle the job as normal');
+RESET ROLE;
+SELECT is(private.auto_approve_float_receipts(), 1,
+  'once finance has decided, the next sweep releases the goods money');
+SELECT is(private.recognise_due_earnings(), 1, 'and the earnings follow');
+
+-- ---------------------------------------------------------------------------------------------
+-- 9. Any other refusal still fails the webhook, so the gateway retries it.
 -- ---------------------------------------------------------------------------------------------
 SELECT throws_ok($$SELECT public.gateway_record_chargeback(
                      'c7a0dead-0000-4000-8000-000000000001', 2500, 'gateway_chargeback')$$,

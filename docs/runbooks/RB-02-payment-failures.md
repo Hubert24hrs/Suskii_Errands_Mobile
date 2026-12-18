@@ -320,7 +320,12 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   finance's lead, post an `adjustment` if one is needed, then resolve the row. If the gateway
   reports it again, the same row opens again. **If the job is still in a working state** (a job
   with goods money is the usual case), contact the provider first, before they buy anything: the
-  customer's payment is gone, and the job has not stopped on its own.
+  customer's payment is gone, and the job has not stopped on its own. While the row is open,
+  neither hourly run pays out on that job: no goods money is released and no earnings are
+  recognised. Resolve it only once the money is settled one way or the other, because the next
+  run then settles the job as usual; if the provider is not to be paid, leave the row open for
+  now. One path is not held: a customer who approves the receipt themselves still releases the
+  goods money, so check whether a receipt is waiting.
 - **`earnings_recognise_failed`**: a confirmed job whose earnings could not be recognised, with
   the error in `detail.reason_key`; the reference is the request id. The hourly sweep skips it
   while the row is open. Fix the cause, then resolve the row: the next sweep (minute 23) tries

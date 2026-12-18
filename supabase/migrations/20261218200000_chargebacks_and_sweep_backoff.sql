@@ -8,7 +8,7 @@
 --     every hour, and never left. It now moves to `refunded` (job transition 34), any open dispute
 --     on it is closed as `charged_back`, and the provider is told the job has stopped. A job that
 --     carries goods money is the exception: its chargeback is still refused for a person (below),
---     so the job and its payment stay as they are until somebody decides.
+--     so the job is not stopped, but nothing is paid out on it until somebody decides.
 --   * **Every chargeback the books take is a task for finance.** Suskii contests it with the job
 --     record (owner, 2026-12-18), so each one gets a `chargeback_contest` row in
 --     `payment_exceptions`, held or settled, job payment or tip. Paying the provider when a
@@ -19,7 +19,9 @@
 --     on goods money, because which of two repayments to unwind is not arithmetic. The webhook's
 --     door, `gateway_record_chargeback`, now catches that refusal and records a
 --     `chargeback_needs_review` exception, so the gateway is answered and a person is told, where
---     before the webhook failed and the gateway retried until somebody noticed.
+--     before the webhook failed and the gateway retried until somebody noticed. While that row is
+--     open on any of a job's payments but a tip, neither hourly sweep pays out on the job: no goods
+--     money is released and no earnings are recognised, because the bank has taken the money back.
 --   * **A job the hourly sweeps cannot settle waits for a person instead of failing every hour.**
 --     A failure that will repeat is now recorded once (`earnings_recognise_failed`,
 --     `float_release_failed`) and the job is skipped until finance resolves it; resolving it
@@ -415,7 +417,8 @@ END $$;
 
 -- recognise_due_earnings, restated whole from 20260921121000: a job held for a person is skipped,
 -- including one whose goods money is held (its earnings cannot be recognised before that money is
--- released), and a failure that will repeat holds it.
+-- released) and one whose chargeback a person is reviewing, and a failure that will repeat holds
+-- it.
 CREATE OR REPLACE FUNCTION private.recognise_due_earnings(p_limit integer DEFAULT 200)
 RETURNS integer
 LANGUAGE plpgsql
@@ -438,6 +441,10 @@ BEGIN
                       WHERE e.reference = j.request_id::text
                         AND e.kind IN ('earnings_recognise_failed', 'float_release_failed')
                         AND e.resolved_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM public.payment_exceptions e
+                      JOIN public.payments p ON p.id = e.payment_id
+                      WHERE p.request_id = j.request_id AND p.kind <> 'tip'
+                        AND e.kind = 'chargeback_needs_review' AND e.resolved_at IS NULL)
     ORDER BY j.confirmed_at
     LIMIT least(greatest(coalesce(p_limit, 200), 1), 1000)
   LOOP
@@ -468,8 +475,9 @@ BEGIN
 END $$;
 
 -- auto_approve_float_receipts, restated whole from 20261215130000: a job held for a person is
--- skipped, a top-up the customer has not answered yet is left to its own expiry instead of being
--- attempted, and a failure that will repeat holds the job.
+-- skipped, and so is one whose chargeback a person is reviewing; a top-up the customer has not
+-- answered yet is left to its own expiry instead of being attempted, and a failure that will
+-- repeat holds the job.
 CREATE OR REPLACE FUNCTION private.auto_approve_float_receipts(p_limit integer DEFAULT 200)
 RETURNS integer
 LANGUAGE plpgsql
@@ -496,6 +504,10 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM public.payment_exceptions e
                       WHERE e.reference = j.request_id::text
                         AND e.kind = 'float_release_failed' AND e.resolved_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM public.payment_exceptions e
+                      JOIN public.payments p ON p.id = e.payment_id
+                      WHERE p.request_id = j.request_id AND p.kind <> 'tip'
+                        AND e.kind = 'chargeback_needs_review' AND e.resolved_at IS NULL)
     ORDER BY greatest(j.completed_at, coalesce(j.item_float_submitted_at, j.completed_at))
     LIMIT least(greatest(coalesce(p_limit, 200), 1), 1000)
   LOOP

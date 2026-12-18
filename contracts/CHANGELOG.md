@@ -17,7 +17,9 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
   `earnings_recognise_failed` and `float_release_failed`. For the last two, `reference` is the
   request id.
 - `gateway_record_chargeback` (service role only) returns NULL instead of raising when the
-  chargeback needs a person.
+  chargeback needs a person. While that `chargeback_needs_review` row is open on a job's payment
+  (not a tip), the job's goods money is not released and its earnings are not recognised by the
+  hourly runs.
 No signature changes. Clients that show a job's status already handle `refunded`.
 **PATCH**: Edge Function hardening (2026-12-18, `edge-functions.openapi.yaml`). Request bodies have a
 ceiling: 16 KiB for an app's or the website's JSON, 32 KiB for `device-integrity`, 64 KiB for

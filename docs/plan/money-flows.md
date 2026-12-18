@@ -340,7 +340,8 @@ is closed. The job moves to `refunded` (transition 34) and the provider is told 
 they are paid for it only if Suskii wins the chargeback (owner, 2026-12-18, OD-74), and that
 posting is not written yet. Finance gets a `chargeback_contest` task, as after 7. A job with
 goods money is not posted here at all: its chargeback is recorded for a person
-(`chargeback_needs_review`), and the job and its hold stay as they are until finance decides.
+(`chargeback_needs_review`), and while that row is open the hourly runs pay nothing out of the
+hold: no goods money is released and no earnings are recognised until finance decides.
 
 #### 8. Payout reversed by the bank after success
 

@@ -6435,8 +6435,10 @@ signature changed and nothing breaks; four small follow-ups.
    (`customer_overcharged`, `refund_outcome_unknown`). Suggested wording:
    - `chargeback_contest`: "Chargeback to contest". The customer's bank took the payment back.
      Contest it at the gateway with the job record; resolve with what the gateway decided.
-   - `chargeback_needs_review`: "Chargeback needs review". The bank took back a payment that was
-     already refunded or released. Nothing was booked: decide what to unwind, then resolve.
+   - `chargeback_needs_review`: "Chargeback needs review". The bank took back a payment the books
+     could not simply reverse (already refunded or released, or a job with goods money). Nothing
+     was booked, and nothing is paid out on the job until this is resolved: decide what to unwind,
+     then resolve.
    - `earnings_recognise_failed`: "Earnings stuck". The job's earnings could not be recognised.
      The reference is the request id: link it to the job. Fix the cause, then resolve, and the
      next hourly run tries again.
