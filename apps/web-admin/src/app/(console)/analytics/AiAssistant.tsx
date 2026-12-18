@@ -9,6 +9,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { NAV_SECTIONS } from '@/lib/access';
+import { actionHref } from '@/lib/assistantLinks';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { aiAdminRepository } from '@/lib/repositories';
@@ -19,9 +21,9 @@ import { errorText, isSessionError } from '../_shared';
 const inputClasses =
   'w-full rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary placeholder:text-ink-secondary disabled:opacity-50 dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary dark:placeholder:text-ink-dark-secondary';
 
-function actionHref(action: { module: string; targetId?: string }): string {
-  return action.targetId === undefined ? action.module : `${action.module}/${action.targetId}`;
-}
+const CONSOLE_PAGES: ReadonlySet<string> = new Set(
+  NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.href)),
+);
 
 export function AiAssistant() {
   const router = useRouter();
@@ -127,28 +129,33 @@ export function AiAssistant() {
                 <p className="max-w-[80%] whitespace-pre-wrap rounded-lg border border-outline bg-surface px-md py-sm text-body-medium text-ink-primary dark:border-outline-dark dark:bg-surface-dark dark:text-ink-dark-primary">
                   {message.body}
                 </p>
-                {message.proposedActions?.map((action) => (
-                  <div
-                    key={`${action.module}-${action.targetId ?? ''}`}
-                    className="flex w-full max-w-md flex-col gap-xs rounded-lg border border-outline bg-surface-muted p-md dark:border-outline-dark dark:bg-surface-dark-muted"
-                  >
-                    <span className="text-label-small text-ink-secondary dark:text-ink-dark-secondary">
-                      {dict.analytics.assistant.actionCardTitle}
-                    </span>
-                    <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-                      {action.label}
-                    </span>
-                    <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                      {action.rationale}
-                    </span>
-                    <Link
-                      href={actionHref(action)}
-                      className="mt-xs w-fit rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
+                {message.proposedActions?.map((action) => {
+                  const href = actionHref(action, CONSOLE_PAGES);
+                  return (
+                    <div
+                      key={`${action.module}-${action.targetId ?? ''}`}
+                      className="flex w-full max-w-md flex-col gap-xs rounded-lg border border-outline bg-surface-muted p-md dark:border-outline-dark dark:bg-surface-dark-muted"
                     >
-                      {dict.analytics.assistant.actionCardCta}
-                    </Link>
-                  </div>
-                ))}
+                      <span className="text-label-small text-ink-secondary dark:text-ink-dark-secondary">
+                        {dict.analytics.assistant.actionCardTitle}
+                      </span>
+                      <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                        {action.label}
+                      </span>
+                      <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                        {action.rationale}
+                      </span>
+                      {href !== undefined ? (
+                        <Link
+                          href={href}
+                          className="mt-xs w-fit rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
+                        >
+                          {dict.analytics.assistant.actionCardCta}
+                        </Link>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             ),
           )}
