@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -78,9 +79,12 @@ import '../features/startup/route_not_found_page.dart';
 import '../features/startup/startup_error_page.dart';
 import '../features/verification/customer_verification_page.dart';
 import '../features/welcome/welcome_page.dart';
+import 'in_app_launch.dart';
 import 'meet_providers.dart';
 import 'providers.dart';
 import 'secure_screen.dart';
+
+export 'in_app_launch.dart' show InAppLaunch, InAppNavigation;
 
 /// Leaving a screen that closes itself. Routes are flat, so a screen opened
 /// by a deep link or a notification has nothing under it to pop back to.
@@ -480,7 +484,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.customerRequestsNew,
         builder: (context, state) {
           final q = state.uri.queryParameters;
-          final priceMinor = int.tryParse(q['priceMinor'] ?? '');
           return CreateRequestPage(
             prefill: q.isEmpty
                 ? null
@@ -494,9 +497,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                     urgency: Urgency.values
                         .where((u) => u.name == q['urgency'])
                         .firstOrNull,
-                    preferredPrice: priceMinor == null
-                        ? null
-                        : Money(priceMinor, q['currency'] ?? 'NGN'),
+                    // A link never sets the currency: the form prices in
+                    // the country's own.
+                    preferredPriceMinor: int.tryParse(q['priceMinor'] ?? ''),
                   ),
           );
         },
@@ -534,8 +537,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.customerRequestCall,
-        builder: (context, state) =>
-            CallPage(jobId: state.pathParameters['id']!),
+        builder: (context, state) => CallPage(
+          jobId: state.pathParameters['id']!,
+          autoStart: launchedInApp(state),
+        ),
       ),
       GoRoute(
         path: AppRoutes.meet,
@@ -587,7 +592,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.meetProfile,
         builder: (context, state) => MeetFrame(
           secure: true,
-          child: MeetProfilePage(profileId: state.pathParameters['profileId']!),
+          // Opening a profile records a visit its owner can see.
+          child: LinkOpenGate(
+            open: launchedInApp(state),
+            icon: Icons.person_outline,
+            label: (l10n) => l10n.meetViewProfile,
+            fallback: AppRoutes.meetDiscover,
+            child: MeetProfilePage(
+              profileId: state.pathParameters['profileId']!,
+            ),
+          ),
         ),
       ),
       GoRoute(
@@ -617,8 +631,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => MeetFrame(
           secure: true,
           immersive: true,
-          child: MeetStatusViewerPage(
-            profileId: state.pathParameters['profileId']!,
+          // Viewing a status tells its owner who saw it.
+          child: LinkOpenGate(
+            open: launchedInApp(state),
+            icon: Icons.amp_stories_outlined,
+            label: (l10n) => l10n.meetViewStatus,
+            fallback: AppRoutes.meetChats,
+            child: MeetStatusViewerPage(
+              profileId: state.pathParameters['profileId']!,
+            ),
           ),
         ),
       ),
@@ -770,6 +791,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           returnPath: AppRoutes.providerJobExecutionPath(
             state.pathParameters['id']!,
           ),
+          autoStart: launchedInApp(state),
         ),
       ),
       // Suskii Meet v5: Home, Chats, Explore, Activity, Account.

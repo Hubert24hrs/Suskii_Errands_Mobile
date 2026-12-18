@@ -21,7 +21,8 @@
   (`health?scope=safety`) until somebody picks it up: setting the report to `reviewing` clears the
   page, and resolving it is section 4. Everything below about reports, child safety and bans still
   applies, and still needs a person: until a `meet_moderator` exists, ordinary reports wait and
-  `meet_moderation_sla` will warn and then fail. To return a country to human review:
+  `meet_moderation_sla` will warn and then record a fail, which `/health` shows as a warning (see
+  *The alarm*). To return a country to human review:
   `update public.remote_config set value = 'false' where key = 'meet.photos.auto_approve' and
   country_code = '<CC>';` (two moderators with a second factor are then needed again before the
   rollout can widen).
@@ -53,8 +54,17 @@ The console's Meet queues are ordered by priority, then by `sla_due_at`:
 suspension of at least 30 days, and a repeat goes to a permanent-ban request (design §8.8).
 
 **The alarm.** The `meet-health` job (every 15 minutes) records `meet_moderation_sla` through
-`private.record_health_check`; it warns when any item passes its `sla_due_at`. `meet_media_backlog`
-warns when photos sit in `processing` (the media worker is behind or failing).
+`private.record_health_check`: `warn` when any item passes its `sla_due_at`, `fail` when a
+child-safety (priority 1) item does. Since 2026-12-18 (`20261218180000`) the default `/health` scope
+reads it, at most as `warn`, with `recorded_status` keeping a recorded `fail` and `detail` the
+counts: it shows in the body and on dashboards, and never blocks a deploy or pages the outage alert.
+What pages is the safety alarm (`health?scope=safety`), while a child-safety **report** is `open`.
+
+**Gap: some late child-safety work pages nobody.** A priority-1 moderation **case** (raised by the
+filter, not by a report), and a child-safety report moved to `reviewing` and left past its two-hour
+SLA, reach only that warning. Until an alarm covers them, whoever holds the Meet queue reads
+`cases_child_safety_late` and `reports_child_safety_late` in `/health` at every change of shift.
+`meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
 **Dashboard SQL** until `kpi_meet_safety` exists (M3). Run it in the Supabase SQL editor for the
 right project, as the database owner: no Meet table is granted to any client role (design §2.2), and

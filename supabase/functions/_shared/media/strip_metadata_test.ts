@@ -180,3 +180,147 @@ Deno.test("animation is refused: a moderator approves the frame they see", () =>
   png.set(new TextEncoder().encode("acTL"), at);
   assertEquals(assertThrows(() => stripMetadata(png), MediaError).reason, "animated");
 });
+
+// ---------------------------------------------------------------------------
+// JPEG orientation: the one EXIF value that survives.
+// ---------------------------------------------------------------------------
+
+function join(...parts: ArrayLike<number>[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+function segment(marker: number, payload: ArrayLike<number>): Uint8Array {
+  const length = payload.length + 2;
+  return join([0xff, marker, length >> 8, length & 0xff], payload);
+}
+
+/** The block the stripper writes for an orientation, byte for byte. apps/mobile writes the same. */
+function orientationBlock(value: number): Uint8Array {
+  return new Uint8Array([
+    ...[0xff, 0xe1, 0x00, 0x22], // APP1, 34 bytes after the marker
+    ...[0x45, 0x78, 0x69, 0x66, 0x00, 0x00], // Exif\0\0
+    ...[0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08], // big-endian TIFF, IFD0 at 8
+    ...[0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01], // one entry: Orientation, SHORT, 1
+    ...[0x00, value, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], // the value, then no next IFD
+  ]);
+}
+
+/** An EXIF block as a camera writes one: the maker, the orientation unless null, and a GPS IFD. */
+function exifBlock(little: boolean, orientation: number | null, type: 3 | 4 = 3): Uint8Array {
+  const maker = new TextEncoder().encode("PhoneMaker\0");
+  const entries = orientation === null ? 2 : 3;
+  const gps = 8 + 2 + entries * 12 + 4;
+  const makerAt = gps + 2 + 12 + 4;
+  const tiff = new Uint8Array(makerAt + maker.length);
+  const v = new DataView(tiff.buffer);
+  tiff.set(little ? [0x49, 0x49] : [0x4d, 0x4d]);
+  v.setUint16(2, 42, little);
+  v.setUint32(4, 8, little);
+  v.setUint16(8, entries, little);
+  let at = 10;
+  const entry = (tag: number, kind: number, count: number, value: number) => {
+    v.setUint16(at, tag, little);
+    v.setUint16(at + 2, kind, little);
+    v.setUint32(at + 4, count, little);
+    if (kind === 3) v.setUint16(at + 8, value, little);
+    else v.setUint32(at + 8, value, little);
+    at += 12;
+  };
+  entry(0x010f, 2, maker.length, makerAt); // Make
+  if (orientation !== null) entry(0x0112, type, 1, orientation);
+  entry(0x8825, 4, 1, gps); // the GPS IFD
+  v.setUint16(gps, 1, little);
+  v.setUint16(gps + 2, 0x0001, little); // GPSLatitudeRef, ASCII, "N"
+  v.setUint16(gps + 4, 2, little);
+  v.setUint32(gps + 6, 2, little);
+  tiff.set([0x4e, 0x00], gps + 10);
+  tiff.set(maker, makerAt);
+  return segment(0xe1, join(new TextEncoder().encode("Exif\0\0"), tiff));
+}
+
+/** Every APP1 segment before the scan, in order. */
+function app1Segments(jpeg: Uint8Array): number[][] {
+  const found: number[][] = [];
+  for (let i = 2; i + 3 < jpeg.length && jpeg[i] === 0xff && jpeg[i + 1] !== 0xda;) {
+    const end = i + 2 + ((jpeg[i + 2] << 8) | jpeg[i + 3]);
+    if (jpeg[i + 1] === 0xe1) found.push([...jpeg.subarray(i, end)]);
+    i = end;
+  }
+  return found;
+}
+
+const CLEAN = stripMetadata(image("gps_exif.jpg")).bytes;
+// SOI and the bare JFIF header; then the frame, the scan and EOI.
+const HEAD = CLEAN.subarray(0, 20);
+const BODY = CLEAN.subarray(20);
+const jpegWith = (...segments: Uint8Array[]) => join(HEAD, ...segments, BODY);
+
+Deno.test("JPEG: the orientation survives alone in a block of its own; GPS, the maker and the rest go", () => {
+  const fixture = image("gps_exif.jpg");
+  const input = join(fixture.subarray(0, 20), exifBlock(false, 6), fixture.subarray(20));
+  const out = stripMetadata(input);
+  assertEquals(out.bytes, jpegWith(orientationBlock(6)));
+  assertEquals(metadataBlocks(out.bytes), []);
+  for (const leak of LEAKS.filter((l) => l !== "Exif")) assert(!contains(out.bytes, leak), `"${leak}" survived`);
+  assertEquals([out.width, out.height], [400, 320], "the stored pixels, which the size rules measure");
+  assertEquals(stripMetadata(out.bytes).bytes, out.bytes, "stripping twice changes nothing");
+});
+
+Deno.test("JPEG: the orientation is read in either byte order, and only 2-8 are kept", () => {
+  for (const little of [true, false]) {
+    for (let orientation = 0; orientation <= 9; orientation++) {
+      const out = stripMetadata(jpegWith(exifBlock(little, orientation))).bytes;
+      const expected = orientation >= 2 && orientation <= 8 ? [[...orientationBlock(orientation)]] : [];
+      assertEquals(app1Segments(out), expected, `${little ? "II" : "MM"} ${orientation}`);
+    }
+  }
+});
+
+Deno.test("JPEG: an orientation written as a LONG is read too", () => {
+  for (const little of [true, false]) {
+    assertEquals(app1Segments(stripMetadata(jpegWith(exifBlock(little, 8, 4))).bytes), [[...orientationBlock(8)]]);
+  }
+});
+
+Deno.test("JPEG: no orientation tag, no block", () => {
+  const out = stripMetadata(jpegWith(exifBlock(false, null))).bytes;
+  assertEquals(out, CLEAN);
+  assert(!contains(out, "Exif"));
+});
+
+Deno.test("JPEG: an EXIF block that cannot be read loses its orientation, not the picture", () => {
+  const exif = exifBlock(false, 6);
+  const badOrder = exif.slice();
+  badOrder.set([0x58, 0x58], 10);
+  const badMagic = exif.slice();
+  badMagic[13] = 43;
+  const badOffset = exif.slice();
+  badOffset.set([0, 0, 9, 0], 14);
+  const cut = segment(0xe1, exif.subarray(4, 24));
+  for (const broken of [badOrder, badMagic, badOffset, cut]) {
+    assertEquals(stripMetadata(jpegWith(broken)).bytes, CLEAN);
+  }
+});
+
+Deno.test("JPEG: only the first EXIF block counts, as for a decoder", () => {
+  const out = stripMetadata(jpegWith(exifBlock(false, 3), exifBlock(true, 6))).bytes;
+  assertEquals(app1Segments(out), [[...orientationBlock(3)]]);
+});
+
+Deno.test("the check after stripping accepts the orientation block and nothing that only resembles it", () => {
+  assertEquals(metadataBlocks(jpegWith(orientationBlock(6))), []);
+  for (const value of [0, 1, 9]) assertEquals(metadataBlocks(jpegWith(orientationBlock(value))), ["jpeg:e1"]);
+  const longer = segment(0xe1, join(orientationBlock(6).subarray(4), [0]));
+  const otherTag = orientationBlock(6);
+  otherTag[21] = 0x10; // 0x0110, the camera model
+  for (const block of [longer, otherTag]) assertEquals(metadataBlocks(jpegWith(block)), ["jpeg:e1"]);
+  // A JFIF header is 14 bytes of payload. This one carries 270, and its length's low byte still reads 16.
+  const jfif = segment(0xe0, join(new TextEncoder().encode("JFIF\0"), new Uint8Array(265)));
+  assertEquals(metadataBlocks(join(HEAD.subarray(0, 2), jfif, BODY)), ["jpeg:e0"]);
+});

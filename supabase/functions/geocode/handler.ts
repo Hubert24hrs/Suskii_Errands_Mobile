@@ -6,6 +6,7 @@
 // Nothing here is stored and nothing here is logged but the outcome: a position is personal data
 // and the address is the customer's to keep, which they do through `set_home_place`.
 
+import { MAX_CLIENT_JSON_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 
 export interface GeocodeDeps {
@@ -17,20 +18,6 @@ export interface GeocodeDeps {
   allow(): Promise<boolean>;
   fetch(url: string): Promise<Response>;
   log(level: "info" | "warn" | "error", event: string, fields?: Record<string, unknown>): void;
-}
-
-/** CORS for the website: a bearer token travels in a header, never a cookie, so any origin is safe. */
-export const CORS_HEADERS: Record<string, string> = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
-  "access-control-allow-methods": "POST, OPTIONS",
-  "access-control-max-age": "86400",
-};
-
-export function withCors(response: Response): Response {
-  const headers = new Headers(response.headers);
-  for (const [k, v] of Object.entries(CORS_HEADERS)) headers.set(k, v);
-  return new Response(response.body, { status: response.status, headers });
 }
 
 const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z]{2})?$/;
@@ -61,12 +48,12 @@ export function pickAddress(results: GoogleResult[]): string | null {
 export function createGeocodeHandler(deps: GeocodeDeps) {
   return async (req: Request): Promise<Response> => {
     if (req.method !== "POST") return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
-    let body: { lat?: unknown; lng?: unknown; language?: unknown };
-    try {
-      body = await req.json();
-    } catch {
-      return errorResponse(400, "ERR_INVALID_ARGUMENT");
-    }
+    const parsed = await readJsonObject<{ lat?: unknown; lng?: unknown; language?: unknown }>(
+      req,
+      MAX_CLIENT_JSON_BYTES,
+    );
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
     const lat = typeof body.lat === "number" ? body.lat : NaN;
     const lng = typeof body.lng === "number" ? body.lng : NaN;
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {

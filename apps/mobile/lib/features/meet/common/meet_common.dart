@@ -497,8 +497,10 @@ Future<void> showMeetPersonActions(
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     unawaited(
-                      GoRouter.of(context)
-                          .push(AppRoutes.meetProfilePath(profileId)),
+                      GoRouter.of(context).push(
+                        AppRoutes.meetProfilePath(profileId),
+                        extra: const InAppLaunch(),
+                      ),
                     );
                   },
                 ),

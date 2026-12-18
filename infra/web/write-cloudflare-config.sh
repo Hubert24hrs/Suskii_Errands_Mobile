@@ -59,6 +59,7 @@ cat > "$dir/wrangler.jsonc" <<EOF
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "workers_dev": false,
   "preview_urls": false,
+  "observability": { "enabled": true },
   "routes": [$routes],
   "vars": { $vars }
 }

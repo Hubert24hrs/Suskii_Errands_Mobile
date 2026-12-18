@@ -16,6 +16,7 @@ import {
   requestRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import type { GeoPoint, HandoverPinKind, JobRequest, JobStatus, ProofKind } from '@/mocks/types';
 import { formatBpsPercent } from '@/lib/money';
 import { Modal } from '@/components/Modal';
@@ -436,10 +437,20 @@ function ProofSection({
       const fileId = `${file.name}:${file.size}:${file.lastModified}`;
       const held = pending.current;
       const reuse = held !== null && held.fileId === fileId && held.kind === kind;
-      // Upload first, then record: the server refuses a path with nothing behind it.
-      const storagePath = reuse
-        ? held.storagePath
-        : await mediaUploadRepository.upload({ bucket: 'job-proofs', file, requestId: jobId });
+      let storagePath: string;
+      if (reuse) {
+        storagePath = held.storagePath;
+      } else {
+        // A photo is re-encoded first, so the camera's location and the rest of its metadata
+        // never reach storage.
+        const prepared = await prepareDocumentForUpload(file);
+        if (!bucketAccepts('job-proofs', prepared)) {
+          setNotice({ text: dict.newRequest.photoType, tone: 'error' });
+          return;
+        }
+        // Upload first, then record: the server refuses a path with nothing behind it.
+        storagePath = await mediaUploadRepository.upload({ bucket: 'job-proofs', file: prepared, requestId: jobId });
+      }
       const key = reuse ? held.key : newIdempotencyKey();
       pending.current = { fileId, kind, storagePath, key };
       await providerJobRepository.submitProof({

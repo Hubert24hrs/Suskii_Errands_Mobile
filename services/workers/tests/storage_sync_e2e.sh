@@ -34,14 +34,29 @@ second="$(uv run suskii-backup storage-sync)"
 echo "$first"
 echo "$second"
 
-python3 - "$first" "$second" "$dest/backup" "$bucket" <<'PY'
+# A bucket that does not exist fails on its own: the run exits 1 and the real bucket still syncs.
+missing="e2e-no-such-bucket"
+set +e
+third="$(STORAGE_SYNC_BUCKETS="$missing,$bucket" uv run suskii-backup storage-sync)"
+third_status=$?
+set -e
+echo "$third"
+[ "$third_status" -eq 1 ] || { echo "expected exit 1 with a missing bucket, got $third_status"; exit 1; }
+
+python3 - "$first" "$second" "$dest/backup" "$bucket" "$third" "$missing" <<'PY'
 import json, pathlib, sys
 first, second = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 root, bucket = pathlib.Path(sys.argv[3]), sys.argv[4]
+third, missing = json.loads(sys.argv[5]), sys.argv[6]
 f, s = first["buckets"][bucket], second["buckets"][bucket]
 assert first["ok"] and second["ok"], (first, second)
 assert (f["copied"], f["unchanged"]) == (3, 0), f
 assert (s["copied"], s["unchanged"]) == (0, 3), s
+assert not third["ok"], third
+t, m = third["buckets"][bucket], third["buckets"][missing]
+assert t["listing_complete"] and not t["failed"] and (t["copied"], t["unchanged"]) == (0, 3), t
+assert not m["listing_complete"] and m["failed"][0].startswith("<bucket>: "), m
+assert not (root / "storage" / "ci" / missing).exists(), "a missing bucket must not get an index"
 index_dir = root / "storage" / "ci" / bucket / "index"
 index = json.loads(sorted(index_dir.iterdir())[-1].read_text())["objects"]
 expected = {"jobs/0001/before.txt": "before photo", "jobs/0001/after.txt": "after photo", "root.txt": "root object"}

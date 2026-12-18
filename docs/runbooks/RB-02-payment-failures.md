@@ -186,7 +186,17 @@ ten payments individually before declaring it over.
   "preferred payment methods" overrides the `payment_options` we send. It is disabled on Faberon
   (2026-12-11); if it comes back, disable it again.
 - **Every webhook failing the signature.** `FLW_SECRET_HASH` does not match the dashboard's secret
-  hash. Fix the secret; the stored events are evidence, not work to replay.
+  hash. Since 2026-12-18 (ADR-0053) a refused event is answered 401 and **not stored**; the function
+  logs `payments.webhook.signature_invalid` with only the gateway, the body's length and its
+  SHA-256, and counts it per gateway per quarter hour (`gateway_note_invalid_webhook`). Flutterwave
+  retries anything that is not 2xx, so fix the secret and the events come back on their own; replay
+  from the dashboard any that ran out of retries.
+- **What a stored event holds (ADR-0053).** The event type, the transaction's id and references,
+  status, amount, currency, fees and `_raw_sha256`, the hash of the exact body received. No customer
+  or card details. To see the rest, ask Flutterwave for the transaction (`verifyCharge` /
+  `verifyTransfer`, or the dashboard); to prove a resent body is the one received, compare its
+  SHA-256 with `_raw_sha256`.
+- **A body over 64 KiB is answered 413** and never read further. Nothing a gateway sends is near that.
 - **Secrets.** `FLW_SECRET_KEY`, `FLW_SECRET_HASH` via `supabase secrets set`; never in an app or a
   file. A live key is refused without `FLW_ALLOW_LIVE=true`.
 - **Putting a project in test mode.** `python supabase/tools/set_flutterwave_keys.py <project-ref>`

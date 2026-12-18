@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -203,8 +202,9 @@ class MeetTileGrid extends StatelessWidget {
           onTap: onTap == null
               ? (blurred
                     ? null
-                    : () =>
-                          context.push(AppRoutes.meetProfilePath(c.profileId)))
+                    : () => context.pushInApp(
+                        AppRoutes.meetProfilePath(c.profileId),
+                      ))
               : () => onTap!(c),
         );
       },

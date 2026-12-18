@@ -18,8 +18,11 @@ info:
   version: 1.0.0
   description: >
     Every endpoint returns errors as `{ "error": { "code": "ERR_...", "request_id": "..." } }`
-    with the code drawn from contracts/v1/error-codes/codes.json, and echoes `x-request-id`.
-    Money never appears in a request body here: the server computes it. See money.schema.json.
+    with the code drawn from contracts/v1/error-codes/codes.json, and echoes `x-request-id`
+    (exposed to browsers, so a page can show it with an error). Money never appears in a request
+    body here: the server computes it. See money.schema.json. Request bodies have a ceiling: 16 KiB
+    for an app's or the website's JSON, 32 KiB for `device-integrity`, 64 KiB for a gateway's or a
+    store's event; past it the answer is `413 ERR_INVALID_ARGUMENT` and the body is not read on.
 
 servers:
   - url: https://{project_ref}.supabase.co/functions/v1
@@ -49,9 +52,10 @@ components:
       in: header
       name: webhook-signature
       description: >
-        Standard Webhooks signature over the raw request body. The body is stored before it is
-        parsed and de-duplicated before it is acted on, so a replay is cheap and a forgery is
-        rejected before it can reach the ledger.
+        Standard Webhooks signature over the raw request body (on `payments-webhook`, the
+        gateway's own scheme). A request that fails it is refused before anything is parsed or
+        stored; an event that passes is de-duplicated before it is acted on, so a replay is cheap
+        and a forgery never reaches the ledger.
     workerKey:
       type: apiKey
       in: header
@@ -122,6 +126,7 @@ paths:
                   passed: { type: boolean }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
 
   /admin-onboard:
     post:
@@ -176,6 +181,8 @@ paths:
         '400': { description: 'ERR_INVALID_ARGUMENT, ERR_COUNTRY_NOT_SUPPORTED' }
         '403': { description: 'ERR_PERMISSION_DENIED' }
         '409': { description: 'ERR_ACCOUNT_EXISTS, ERR_ORGANIZATION_ALREADY_REGISTERED, ERR_ALREADY_IN_ORGANIZATION' }
+        '413': { description: 'ERR_INVALID_ARGUMENT: body over 16 KiB' }
+        '500': { description: 'ERR_INTERNAL with a request_id: our failure, reported; the half-made sign-in is removed' }
   /kyc-document-url:
     post:
       tags: [admin]
@@ -244,6 +251,7 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
 
   /concierge:
     post:
@@ -274,12 +282,20 @@ paths:
         the store app is unchanged. The same values are on the stored row in `ai_messages`
         (`proposed_action`, `action_target`).
 
+        Help (`client_actions: 3`): the action may also be `open_page:<key>`, a card that opens one of
+        the app's own pages, the key from the concierge's page list (`[a-z_]+`). An app ignores a key it
+        does not know. `action_target` is null with it.
+
         Usage (20261103120200): each person has a daily and a monthly allowance of messages, checked
         and reserved on the server under a lock, so messages sent at once cannot get past it. A reply
-        that never reached the model is not counted. When a limit stops a message, `limited` names it
-        and `reset_at` says when it lifts; `usage` is what is left, for the screen to show (also
-        readable at any time from the RPC `my_ai_usage`). `409 ERR_IDEMPOTENCY_IN_PROGRESS` means the
-        same key is already being answered: wait, then retry with the same key.
+        that never reached the model is not counted. The day is the last 24 hours and the month the
+        last 30 days (20261218170000), so a message comes back when the one it replaced is that old,
+        and an account in its first 24 hours has a smaller daily allowance (`ai.quota.new_account`).
+        When a limit stops a message, `limited` names it and `reset_at` says when it lifts; `usage` is
+        what is left, for the screen to show (also readable at any time from the RPC `my_ai_usage`).
+        `409 ERR_IDEMPOTENCY_IN_PROGRESS` means the same key is already being answered: wait, then
+        retry with the same key. An anonymous session is `401 ERR_UNAUTHENTICATED`, here and from
+        `concierge_start`.
       requestBody:
         required: true
         content:
@@ -294,7 +310,10 @@ paths:
                 client_actions:
                   type: integer
                   minimum: 1
-                  description: The newest action set the app can show. 2 adds the publish card and the page cards; absent means 1.
+                  maximum: 3
+                  description: >
+                    The newest action set the app can show. 2 adds the publish card and the page cards,
+                    3 adds `open_page`; absent means 1. The server reads a larger number as 3.
       responses:
         '200':
           description: The reply, as recorded.
@@ -306,10 +325,15 @@ paths:
                 properties:
                   reply: { type: string, description: 'Redacted and filtered: no links off the app, no numbers.' }
                   proposed_action:
-                    type: string
-                    enum: [none, handoff_to_form, show_sos_card, show_publish_card, open_requests,
-                           open_request, open_support, open_settings]
-                    description: The last five only for `client_actions >= 2`.
+                    anyOf:
+                      - type: string
+                        enum: [none, handoff_to_form, show_sos_card, show_publish_card, open_requests,
+                               open_request, open_support, open_settings]
+                      - type: string
+                        pattern: '^open_page:[a-z_]+$'
+                    description: >
+                      The last five of the list only for `client_actions >= 2`; `open_page:<key>` only
+                      for `client_actions >= 3`.
                   action_target:
                     type: string
                     format: uuid
@@ -338,7 +362,10 @@ paths:
                     type: string
                     format: date-time
                     nullable: true
-                    description: When `limited` lifts. Day and month are the person's own midnight and first of the month.
+                    description: >
+                      When `limited` lifts. For the day and the month: when enough counted messages
+                      are 24 hours or 30 days old for one more to fit, or when a new account stops
+                      being new if that is sooner. It does not depend on the person's time zone.
                   usage:
                     type: object
                     nullable: true
@@ -398,6 +425,7 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
   /geocode:
@@ -439,6 +467,7 @@ paths:
                   label: { type: [string, 'null'], maxLength: 200 }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
@@ -517,6 +546,7 @@ paths:
                   will_renew: { type: [boolean, 'null'] }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
   /revenuecat-webhook:
@@ -537,6 +567,7 @@ paths:
         '200': { description: Processed, duplicate or ignored. }
         '400': { description: Not a RevenueCat event. }
         '401': { description: Wrong Authorization value. }
+        '413': { description: Body over 64 KiB; checked after the Authorization value. }
         '500': { description: Retry. }
         '503': { description: Not configured on this environment. }
 
@@ -560,8 +591,10 @@ paths:
         will resolve it — never show that as paid. The realtime payment row stays the source of
         truth. **`institutions`**: the banks and mobile money operators a provider in
         `country_code` can be paid through — Rwanda lists MTN MoMo (`MTN`) and Airtel Money
-        (`MPS`) first with `rail: mobile_money`. Nothing the client sends is used as an amount, a
-        reference or a status.
+        (`MPS`) first with `rail: mobile_money`. A country's list is cached for an hour, and each
+        person may ask 20 times in ten minutes (`429 ERR_RATE_LIMITED` past that). Nothing the
+        client sends is used as an amount, a reference or a status. A refusal the database
+        explains keeps its own code; anything else is `500 ERR_INTERNAL` with a `request_id`.
       requestBody:
         required: true
         content:
@@ -599,6 +632,8 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
@@ -610,17 +645,24 @@ paths:
         - webhookSignature: []
       summary: A payment gateway reporting a charge, a transfer or a refund.
       description: >
-        The order is the contract: verify the signature over the **raw** body, store the raw
-        event, de-duplicate across partitions, verify server-side with the gateway, and only then
-        post to the ledger. A client cannot reach this path and cannot confirm its own payment —
+        The order is the contract: verify the signature over the **raw** body, store the event,
+        de-duplicate across partitions, verify server-side with the gateway, and only then post to
+        the ledger. A client cannot reach this path and cannot confirm its own payment —
         `confirm_payment` has no grant to any client role, and a pgTAP test asserts it.
         Route `/payments-webhook/flutterwave` checks the `verif-hash` header against
         `FLW_SECRET_HASH`; the amount posted is the one Flutterwave reports on verification, never
-        the webhook body's. A failure on our side answers 500 and leaves the event unprocessed, so
-        the gateway's retry is processed rather than dropped as a duplicate.
+        the webhook body's. A refused signature is answered 401 and **not stored**: it is counted
+        per gateway for alerting and the gateway retries. A verified event is stored minimised
+        (ADR-0053): the event type, the transaction's id and references, status, amount, currency,
+        fees and `_raw_sha256`, the SHA-256 of the exact body received; no customer or card details.
+        A transfer event is recorded against a payout only when the gateway's own record ties the
+        transfer to it. A failure on our side answers 500 and leaves the event unprocessed, so the
+        gateway's retry is processed rather than dropped as a duplicate.
       responses:
         '200': { description: Stored. Idempotent on the gateway's event id. }
+        '400': { description: 'Signed, but not JSON.' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
 
   /payments-worker:
     post:
@@ -721,26 +763,34 @@ paths:
         - workerKey: []
       summary: Uptime and dependency check for Cloud Monitoring.
       description: |
-        Two uptime checks call this. The default scope is the platform's health: 503 when any check
+        Four uptime checks call this. The default scope is the platform's health: 503 when any check
         fails, 200 with warnings in the body. `scope=safety` is RB-06's alarm: 503 while an escalated
         SOS is unacknowledged, or while that cannot be known. It carries counts and an age only.
-        The deploy smoke test reads the default scope, so an SOS never blocks a deploy.
+        `scope=cost` (`get_cost_alarm`) is 503 while AI spend is past `ops.cost_fail_pct` of the
+        day's or the month's `ai.budget`, geocoding past that share of `geocode.daily_platform`, or
+        auth email past `ops.cost_auth_emails_per_hour`. `scope=security` (`get_security_alarm`) is
+        503 while refused webhook signatures, new fraud flags or accounts newly failing device
+        integrity in the last `window_minutes` reach their thresholds. Both carry counts and
+        percentages only, and both answer 503 when they cannot run. The deploy smoke test reads the
+        default scope, so no alarm ever blocks a deploy.
       parameters:
         - name: scope
           in: query
           required: false
-          schema: { type: string, enum: [safety] }
+          schema: { type: string, enum: [safety, cost, security] }
       responses:
         '200':
-          description: Healthy, or nobody waiting on an SOS.
+          description: Healthy, nobody waiting on an SOS, or a cost or security alarm that is ok or only warns.
           content:
             application/json:
               schema:
                 oneOf:
                   - type: object
+                    description: The default, cost and security scopes.
                     properties:
                       status: { type: string, enum: [ok, warn] }
                       checks: { type: object, additionalProperties: true }
+                      window_minutes: { type: integer, description: Security scope only. }
                   - type: object
                     properties:
                       status: { type: string, enum: [ok] }
@@ -748,13 +798,14 @@ paths:
         '400':
           description: An unknown scope (`ERR_INVALID_ARGUMENT`). Never read as the default.
         '503':
-          description: A check failed, the database is unreachable, or an escalated SOS is unacknowledged.
+          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, or a cost or security check is past its threshold.
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   status: { type: string, enum: [fail] }
+                  reason: { type: string, enum: [unreachable] }
                   checks: { type: object, additionalProperties: true }
                   unacknowledged: { type: integer }
                   oldest_escalated_seconds: { type: integer, nullable: true }

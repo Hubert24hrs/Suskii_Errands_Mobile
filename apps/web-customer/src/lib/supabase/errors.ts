@@ -71,6 +71,9 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'session_not_found':
     case 'session_expired':
       return new AppError(ErrorCodes.unauthenticated);
+    // Cloudflare Turnstile, when the project has captcha protection on.
+    case 'captcha_failed':
+      return new AppError(ErrorCodes.captchaFailed);
   }
   if (isStorageRefusal(e)) return new AppError(ErrorCodes.permissionDenied);
   // Failed fetches surface as TypeError in browsers.

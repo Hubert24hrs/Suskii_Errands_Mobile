@@ -7,9 +7,9 @@
       "action": "When support tickets can name a conversation, add the read through private.support_ticket_scope and remove this waiver."
     },
     {
-      "id": "scope:support_tickets",
-      "reason": "Not a divergence. The matrix gives Support plain `R + F` on support_tickets -- they own the queue -- and the `R:scope` in that row belongs to the Dispute column, which the policy denies entirely. Narrower than specified, and fail-closed.",
-      "action": "None. The heuristic reads the row, not the column."
+      "id": "scope-role:support_tickets:dispute_officer",
+      "reason": "Not a divergence in the permissive direction. Support reads tickets in its own countries (20261218160000, audit 2026-12-18 M2); the `R:scope` the matrix gives the Dispute column is denied entirely, as it always has been. Narrower than specified, and fail-closed.",
+      "action": "None until a dispute officer needs a ticket; then admit the role through the same scope helper."
     },
     {
       "id": "scope:notifications",

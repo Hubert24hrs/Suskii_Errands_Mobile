@@ -1,3 +1,4 @@
+import { MAX_CLIENT_JSON_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 import { type SlimPurchase, slimSubscriptions, STORE_TRANSACTION_ID } from "../_shared/revenuecat/client.ts";
 import { creditBoostPurchases } from "../_shared/revenuecat/boosts.ts";
@@ -51,14 +52,11 @@ function boostOutcome(results: string[]): string {
 export function createMeetSubscriptionHandler(deps: MeetSubscriptionDeps) {
   return async function handle(req: Request): Promise<Response> {
     if (req.method !== "POST") return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
-    let body: { action?: unknown; transaction_id?: unknown };
-    try {
-      body = await req.json();
-    } catch {
-      return errorResponse(400, "ERR_INVALID_ARGUMENT");
-    }
-    if (body?.action === "boost_sync") return boostSync(body.transaction_id);
-    if (body?.action !== "sync") return errorResponse(400, "ERR_INVALID_ARGUMENT");
+    const parsed = await readJsonObject<{ action?: unknown; transaction_id?: unknown }>(req, MAX_CLIENT_JSON_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
+    if (body.action === "boost_sync") return boostSync(body.transaction_id);
+    if (body.action !== "sync") return errorResponse(400, "ERR_INVALID_ARGUMENT");
 
     if (!deps.fetchSubscriptions) return errorResponse(503, "ERR_SUBSCRIPTIONS_UNAVAILABLE");
     const ref = await deps.claimSync();

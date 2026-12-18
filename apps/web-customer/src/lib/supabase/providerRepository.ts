@@ -6,6 +6,7 @@
 // toggle is `set_online`, and job execution is `set_job_status`, `verify_pin`
 // and `submit_proof`. The server owns every state machine.
 
+import { bucketAccepts } from '@/lib/imageUpload';
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { Unsubscribe } from '@/mocks/repos/base';
 import {
@@ -398,6 +399,9 @@ export class SupabaseMediaUploadRepository {
 
   async upload(options: { bucket: UploadBucket; file: Blob; requestId?: string }): Promise<string> {
     if (options.file.size === 0) throw new AppError(ErrorCodes.invalidArgument);
+    // The screens check first and say why; this is the floor under them. A file is sent with the
+    // type the browser read from it, never a catch-all type the bucket would have to guess at.
+    if (!bucketAccepts(options.bucket, options.file)) throw new AppError(ErrorCodes.invalidArgument);
     const me = await this.gateway.currentAuthUserId();
     if (!me) throw new AppError(ErrorCodes.unauthenticated);
     const jobScoped = options.bucket === 'job-proofs' || options.bucket === 'receipts';
@@ -405,7 +409,7 @@ export class SupabaseMediaUploadRepository {
     const folder = jobScoped ? options.requestId! : me;
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     const name = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    const contentType = options.file.type || 'application/octet-stream';
+    const contentType = options.file.type;
     const path = `${folder}/${name}.${extensions[contentType] ?? 'bin'}`;
     await this.gateway.uploadBinary(options.bucket, path, options.file, contentType);
     return path;

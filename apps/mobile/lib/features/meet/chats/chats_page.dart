@@ -215,7 +215,7 @@ class _StatusRow extends ConsumerWidget {
             isMe: true,
             segments: mine?.statuses.length ?? 0,
             seen: mine?.statuses.length ?? 0,
-            onTap: () => context.push(
+            onTap: () => context.pushInApp(
               mine == null || mine.statuses.isEmpty
                   ? AppRoutes.meetStatusNew
                   : AppRoutes.meetStatusPath(mine.profile.profileId),
@@ -230,8 +230,9 @@ class _StatusRow extends ConsumerWidget {
                 label: e.profile.firstName,
                 segments: e.statuses.length,
                 seen: e.statuses.where((s) => s.seen).length,
-                onTap: () =>
-                    context.push(AppRoutes.meetStatusPath(e.profile.profileId)),
+                onTap: () => context.pushInApp(
+                  AppRoutes.meetStatusPath(e.profile.profileId),
+                ),
               ),
             ),
         ],
@@ -299,8 +300,9 @@ class _Featured extends ConsumerWidget {
                   child: InkWell(
                     key: ValueKey<String>('meet.featured.${c.profileId}'),
                     customBorder: const CircleBorder(),
-                    onTap: () =>
-                        context.push(AppRoutes.meetProfilePath(c.profileId)),
+                    onTap: () => context.pushInApp(
+                      AppRoutes.meetProfilePath(c.profileId),
+                    ),
                     child: Column(
                       children: <Widget>[
                         Stack(

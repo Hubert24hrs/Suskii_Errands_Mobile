@@ -69,6 +69,8 @@ const handler = createRevenueCatWebhookHandler({
 export default {
   fetch: instrument(
     "revenuecat-webhook",
+    // auth: public (signature-verified) — the Authorization value set in RevenueCat's dashboard,
+    // compared in constant time before the body is read.
     withSupabase({ auth: "none", cors: "disabled" }, (req) => handler(req)),
     { reporter: sentryReporterFromEnv() },
   ),

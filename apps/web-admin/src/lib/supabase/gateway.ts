@@ -11,6 +11,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { prefixPattern } from '../prefixSearch';
 import { mapSupabaseError } from './errors';
 
 export type Row = Record<string, unknown>;
@@ -131,10 +132,9 @@ export class SupabaseGateway {
         if ((options.inValues ?? []).length === 0) return [];
         query = query.in(options.inColumn, options.inValues as string[]);
       }
-      if (options.prefixColumn !== undefined && options.prefixValue) {
-        // Escape the LIKE wildcards so a search for "50%" means fifty percent.
-        const escaped = options.prefixValue.replace(/[\\%_]/g, (c) => `\\${c}`);
-        query = query.ilike(options.prefixColumn, `${escaped}%`);
+      const pattern = prefixPattern(options.prefixValue);
+      if (options.prefixColumn !== undefined && pattern !== undefined) {
+        query = query.ilike(options.prefixColumn, pattern);
       }
       if (options.orderBy !== undefined) {
         query = query.order(options.orderBy, { ascending: options.ascending ?? true });

@@ -16,18 +16,29 @@ import '../../app/router.dart';
 /// state and local audio controls. One active call per job — a second start
 /// is refused with ERR_CALL_IN_PROGRESS.
 class CallPage extends ConsumerStatefulWidget {
-  const CallPage({required this.jobId, this.returnPath, super.key});
+  const CallPage({
+    required this.jobId,
+    this.returnPath,
+    this.autoStart = false,
+    super.key,
+  });
 
   final String jobId;
 
   /// Where the screen goes when the call ends: the job, from either side.
   final String? returnPath;
 
+  /// Ring straight away: the person tapped Call inside the app (or a call
+  /// notification). Opened by a link from outside the app, the screen waits
+  /// for their own tap on Call, so a link alone never opens a microphone.
+  final bool autoStart;
+
   @override
   ConsumerState<CallPage> createState() => _CallPageState();
 }
 
 class _CallPageState extends ConsumerState<CallPage> {
+  late bool _started = widget.autoStart;
   CallSession? _session;
   CallState _state = CallState.connecting;
   Object? _error;
@@ -49,7 +60,7 @@ class _CallPageState extends ConsumerState<CallPage> {
   void initState() {
     super.initState();
     _adapter = ref.read(callAdapterProvider);
-    unawaited(_start());
+    if (_started) unawaited(_start());
   }
 
   void _close() {
@@ -62,6 +73,7 @@ class _CallPageState extends ConsumerState<CallPage> {
 
   Future<void> _start() async {
     setState(() {
+      _started = true;
       _error = null;
       _state = CallState.connecting;
     });
@@ -122,6 +134,14 @@ class _CallPageState extends ConsumerState<CallPage> {
                   onClose: _close,
                   onRetry: _start,
                   retryLabel: l10n.actionRetry,
+                )
+              : !_started
+              ? _StartBody(
+                  note: l10n.callMaskedNote,
+                  startLabel: l10n.callStart,
+                  onStart: _start,
+                  closeLabel: l10n.actionCancel,
+                  onClose: _close,
                 )
               : Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -189,6 +209,66 @@ class _CallPageState extends ConsumerState<CallPage> {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// A call screen opened by a link: nothing rings until the person asks.
+class _StartBody extends StatelessWidget {
+  const _StartBody({
+    required this.note,
+    required this.startLabel,
+    required this.onStart,
+    required this.closeLabel,
+    required this.onClose,
+  });
+
+  final String note;
+  final String startLabel;
+  final VoidCallback onStart;
+  final String closeLabel;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(SSpacing.xl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          CircleAvatar(
+            radius: 48,
+            backgroundColor: theme.colorScheme.primary,
+            child: Icon(
+              Icons.person_outline,
+              size: 48,
+              color: theme.colorScheme.onPrimary,
+            ),
+          ),
+          const SizedBox(height: SSpacing.xl),
+          Text(
+            note,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onInverseSurface,
+            ),
+          ),
+          const SizedBox(height: SSpacing.xl),
+          SButton(
+            key: const ValueKey<String>('call.start'),
+            label: startLabel,
+            icon: Icons.call,
+            onPressed: onStart,
+          ),
+          const SizedBox(height: SSpacing.sm),
+          SButton(
+            label: closeLabel,
+            variant: SButtonVariant.ghost,
+            onPressed: onClose,
+          ),
+        ],
       ),
     );
   }

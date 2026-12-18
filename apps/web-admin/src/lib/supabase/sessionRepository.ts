@@ -22,8 +22,13 @@ export class SupabaseSessionRepository extends SupabaseAdminRepo {
   async signIn(
     email: string,
     password: string,
+    captchaToken?: string,
   ): Promise<{ mfaRequired: true; enrolment?: TotpEnrolment }> {
-    const { error } = await this.gw.auth.signInWithPassword({ email: email.trim(), password });
+    const { error } = await this.gw.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
+    });
     if (error) throw mapSupabaseError(error);
 
     // The claim is a hint (the server re-reads admin_users); it is enough to stop a
@@ -129,9 +134,21 @@ export class SupabaseSessionRepository extends SupabaseAdminRepo {
     return signedIn.session;
   }
 
-  async signOut(): Promise<void> {
+  /**
+   * When this session last passed an authenticator code: the newest `totp` entry of the token's
+   * `amr`, read from the stored token without a request. Epoch 0 when it has none; null when there
+   * is no aal2 session to check.
+   */
+  async secondFactorAt(): Promise<Date | null> {
+    const aal = await this.gw.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal.error || aal.data?.currentLevel !== 'aal2') return null;
+    return new Date(lastTotpMs(aal.data.currentAuthenticationMethods));
+  }
+
+  /** `local` ends this browser's session only; the default ends every session of the account. */
+  async signOut(scope: 'global' | 'local' = 'global'): Promise<void> {
     this.pendingFactorId = null;
-    await this.gw.auth.signOut();
+    await this.gw.auth.signOut({ scope });
   }
 
   /** The demo persona switcher has no meaning against real accounts. */

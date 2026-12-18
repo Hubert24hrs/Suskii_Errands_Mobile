@@ -6,12 +6,143 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: Edge Function hardening (2026-12-18, `edge-functions.openapi.yaml`). Request bodies have a
+ceiling: 16 KiB for an app's or the website's JSON, 32 KiB for `device-integrity`, 64 KiB for
+`payments-webhook` and `revenuecat-webhook`; past it the answer is `413 ERR_INVALID_ARGUMENT`.
+`payments-client`'s `institutions` is cached per country and limited per person (`429
+ERR_RATE_LIMITED`), and a database refusal there keeps its own `ERR_` code instead of a generic
+failure. `device-integrity` answers `{passed}` only; the reasons stay on the server. Every browser
+response exposes `x-request-id`, including a 500. `payments-webhook` refuses a bad signature with
+401 and stores nothing for it, and stores a verified event minimised (ADR-0053). No app or website
+reads any field that changed, so no client change is needed.
+**MINOR**: Ask Suskii hardening, security pass 2026-12-18 (`20261218170000`; branch stacked on
+the settlement change below, #207). Additive for every client built against v1:
+- `concierge_start` and `concierge_begin_turn` refuse an anonymous session with
+  `ERR_UNAUTHENTICATED` (401 from the `concierge` Edge Function). Anonymous sign-ins are off, so
+  no client meets it today. Signatures unchanged.
+- The allowance counts the last 24 hours and the last 30 days instead of the person's own day and
+  month, so `reset_at`, `day_resets_at` and `month_resets_at` are when a counted message leaves its
+  window. An account in its first 24 hours has a smaller daily allowance, remote config
+  `ai.quota.new_account` (global default `{"daily": 5, "hours": 24}`, not client-visible); a
+  limit staff set for the person wins. Same `limited` values, same `usage` keys.
+- A request's landmark notes are moderated when it is published, as its description is. A match
+  there holds the request for a person (it still publishes) and never refuses it; the case's
+  labels carry `"field": "landmark_note"`. `publish_request` raises nothing new.
+- `edge-functions.openapi.yaml`, `/concierge`: `client_actions` gains `maximum: 3`, and
+  `proposed_action` documents `open_page:<key>`, which `client_actions: 3` has been able to
+  receive since the help cards shipped. The concierge's replies and the errand fields it fills in
+  now lose links written without a scheme as well.
+
+**MINOR, breaking narrowly**: security pass 2026-12-18, data (`20261218150000`–`20261218150800`).
+Two functions added; one table and some columns no longer readable by clients; inputs checked
+more strictly. MINOR rather than MAJOR for the same reason as 1.1.0: no shipped client reads what
+was removed (`apps/`, `packages/`, `services/` and `supabase/functions` checked), and every client
+selects explicit columns. Catalogue goes from 286 functions to 288.
+
+### Breaking, narrowly
+- **`promo_codes` is not readable by clients.** A customer checks a code with `preview_promo`, staff
+  list codes with `admin_promo_codes`.
+- **Column grants without sealed values**: `organizations` (no `registration_number_ciphertext`,
+  `registration_blind_index`, `tax_id_ciphertext`), `vehicles` (no `plate_ciphertext`,
+  `plate_blind_index`) and `trusted_contacts` (no `phone_ciphertext`, `phone_blind_index`); the
+  `*_masked` columns stay. `sos_partners` no longer grants `integration` or `secret_ref`;
+  `prohibited_items` no longer grants `match_terms`. **`select('*')` on these five tables now fails.**
+- **`ratings`**: a client reads the ratings it gave and the published ratings about it. A provider's
+  published reviews are read through `provider_reviews`.
+- **`referrals`**: a blocked referral is no longer readable by the two people in it (staff unchanged).
+- **`favorites`**: read by its customer and by super admin only.
+
+### Added
+- **`my_rating(p_request_id uuid)`**: the caller's own rating on a job.
+- **`provider_reviews(p_provider_id uuid, p_limit integer DEFAULT 20, p_before timestamptz DEFAULT
+  NULL)`** -> `(stars, tags, comment, visible_at)`: a provider's published reviews, newest first, at
+  most 50 a page, without ids.
+
+### Changed
+- **`provider_feed`**: `distance_m` is measured from the pickup as the card shows it (two decimal
+  places) and given in 500 m bands, at least 500. `p_radius_m` is rounded up to whole kilometres,
+  1 to 50. Same signature.
+- **`get_shared_trip`**: the position is the job's own latest location sample, shown while the
+  provider is `en_route`, `arrived` or `in_progress`; `updated_at` is that sample's time.
+  **`create_trip_share`** needs a job between `paid_held` and `in_progress` (otherwise
+  `ERR_JOB_NOT_FOUND`) and caps a link at 240 minutes.
+- **`create_request`**: coordinates must be real places (`ERR_INVALID_ARGUMENT`); at most ten
+  `p_media_paths`, each an object already uploaded to `request-media` in the caller's own folder and
+  named `<1-64 letters, digits or hyphens>.jpg|jpeg|png|webp` (`ERR_INVALID_ARGUMENT`); `scheduled_at`
+  at most 92 days ahead.
+- **`send_message`**: an offer card's `p_offer_id` must be an offer on the same request; a shared
+  location must be a real place. **`set_job_status`** and **`submit_proof`** check coordinates the same
+  way; `submit_proof` refuses a device capture time more than a day ahead or more than 30 days old.
+- **`submit_kyc_step`** refuses a reference with no object in `kyc-docs` (`ERR_UPLOAD_NOT_FOUND`).
+- **`register_vehicle`**: an assigned worker must be a worker of the same business.
+  **`invite_member`** refuses the role `owner`. Both `ERR_INVALID_ARGUMENT`.
+- **`admin_user_search`** and **`audit_search`** match a literal prefix.
+- **Direct writes** (`ERR_INVALID_ARGUMENT`): `profiles.display_name` and
+  `provider_profiles.business_name` refuse control characters, direction overrides and spaces alone;
+  `profiles.avatar_path` must name an object in the owner's own folder; a verified provider's
+  `vehicle_type` and `business_name` change only through the server; rating tags are the six
+  `ratingTag*` keys the apps offer, at most six; `user_devices.app_version` is `X.Y.Z` with an
+  optional suffix and push tokens are at most 4096 characters. Bounded by NOT VALID checks:
+  `calls.quality` (an object, 2 KB), `dispute_evidence.reference` (an object, 4 KB),
+  `organizations.contact_email` (254 characters).
+- **Storage**: a `request-media` object attached to a request is not deleted by its owner; a
+  `job-proofs` upload needs the assigned provider or worker on a job `in_progress` or
+  `completed_by_provider`.
+**MAJOR**: settling an Ask Suskii turn is the server's alone (`20261218120000`, ADR-0052).
+`concierge_record_turn` and `concierge_release_turn` are removed from the client surface and
+replaced by `gateway_concierge_record_turn` and `gateway_concierge_release_turn` (service_role
+only, the person as `p_user_id`), which the `concierge` Edge Function calls for the person it
+verified. No app or website called the removed functions; migration note in `HANDOFF.md`
+("2026-12-18 — Ask Suskii settlement server-only"). `concierge_start` and `concierge_begin_turn`
+are unchanged.
+
+### Removed (breaking)
+- **`concierge_record_turn`** and **`concierge_release_turn`**: the Edge Function settles turns.
+
 **PATCH**: audit 2026-12-17 (`20261217150000`). Scoped staff are now refused outside their
 countries by `admin_revoke_user_sessions`, `dispute_queue`, `assign_dispute`, `resolve_dispute`,
 `admin_user_summary`, `admin_organization_summary` and `verification_summary` (`ERR_PERMISSION_DENIED`),
 and `admin_user_search` only finds people in them. `decide_kyc_step` refuses the admin who onboarded
 the account. `create_meetup` and `join_meetup` can raise `ERR_MEET_UNAVAILABLE` and `ERR_MEET_SUSPENDED`.
 `meet_swipe` refuses a like from a member on a hold with `ERR_MEET_PROFILE_NOT_FOUND`. Signatures unchanged.
+
+**MINOR**: security pass 2026-12-18 (`20261218160000`–`20261218160400`, ADR-0053). Signatures unchanged.
+- **Staff sessions.** Staff powers need a live session and a TOTP code entered in the last 12 hours;
+  revoking the session ends them on the next call.
+- **Staff country scope.** Scoped staff read and work only inside their countries: tickets
+  (`ticket_queue`, `reply_to_ticket`, `update_ticket` → `ERR_TICKET_NOT_FOUND`), ticket messages,
+  SOS incidents and partners, `approve_withdrawal` (`ERR_PERMISSION_DENIED`),
+  `resolve_payment_exception` (`ERR_PAYMENT_NOT_FOUND`) and staff evidence on a dispute. A ticket is
+  assigned only to an enabled agent who covers its country (`ERR_INVALID_ARGUMENT`).
+- **Second factor.** `get_kyc_step_payload` asks for a TOTP code under five minutes old (`ERR_REAUTH_REQUIRED`).
+- **New `ERR_PRICE_OUT_OF_RANGE` cases.** `add_tip`: no more than the job's price (`tip_max_bps`,
+  and `tip_max_minor` per country when set). Offers in a category without its own guardrail are
+  held to the country's highest cap, and a country with none takes no offers. Goods money
+  (`requests.item_float_minor`) is capped per country (`item_float_max_minor`, else that cap).
+- **Other `add_tip` limits.** One live tip a job. None on a `closed` job, and none more than
+  `tip_window_days` (7) after confirmation (`ERR_ILLEGAL_TRANSITION`).
+- **Rate limits (`ERR_RATE_LIMITED`).** Writes past a person's limit are refused: requests created,
+  offers and counter-offers, errand chat messages, tickets, reports, calls started and integrity
+  nonces (never for an SOS). An upload past `limits.uploads_per_day.<bucket>` in `avatars`,
+  `kyc-docs` or `request-media` is refused by the bucket policy. See `error-codes/codes.json`.
+- **Meet.** A store item from an environment other than `production` or `sandbox` gives no access.
+- **Payouts, off until configured (`20261218160400`).** `payouts.new_account_hold_hours` holds a
+  new payout account: a withdrawal to it is refused with the new `ERR_PAYOUT_ACCOUNT_ON_HOLD`, and
+  a job's automatic payout goes to an older verified account or waits. `payouts.require_recent_auth`
+  makes adding a payout account, choosing the default and asking for a withdrawal need a sign-in in
+  the last five minutes (`ERR_REAUTH_REQUIRED`). Adding an account sends its owner a `system`
+  notification (`notification.payout_account.added.title` / `.body`).
+- **Added (service_role only).** `gateway_note_invalid_webhook` counts refused webhook signatures.
+  Payment webhooks are stored minimised (ADR-0053).
+
+**MINOR**: security pass 2026-12-18, monitoring (`20261218180000`). Stacked on the backend entry
+(`20261218160000`–`20261218160400`): it reads the tables that entry adds, so it merges after it. No
+client-facing change.
+- **Added (service_role only).** `get_cost_alarm` and `get_security_alarm`, read by the `health`
+  function's two new scopes, `cost` and `security` (`edge-functions.openapi.yaml`). Each answers
+  `{status, checked_at, checks}`, and the security one also `window_minutes`; 503 on `fail`.
+- **`get_health`** gains a `meet_moderation_sla` check, read at most as `warn` (`recorded_status`
+  keeps a recorded `fail`). The snapshot's shape is unchanged.
 
 **MINOR**: `gateway_refund_begin`, `gateway_refund_unsent` and `gateway_refund_outcome_unknown`
 (service_role only): a refund is written down before it is sent and held for a person, as the

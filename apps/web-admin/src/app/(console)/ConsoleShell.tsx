@@ -8,7 +8,9 @@ import { PERMISSIONS, sessionRepository } from '@/lib/repositories';
 import { isSuperAdmin, scopeBadge, visibleNav } from '@/lib/access';
 import { AppShell, type NavItem } from '@/components/AppShell';
 import { StateBlock } from '@/components/StateBlock';
+import { clearActivity } from '@/lib/sessionLimits';
 import { countryName, errorText, isSessionError, roleLabel, useAdminSession } from './_shared';
+import { SessionGuard } from './SessionGuard';
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -72,6 +74,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   });
 
   const signOut = async () => {
+    clearActivity(window.localStorage);
     try {
       await sessionRepository.signOut();
     } finally {
@@ -81,16 +84,19 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AppShell
-      appName={dict.meta.title}
-      navItems={navItems}
-      adminName={session.admin.name}
-      adminRoleLabel={badge}
-      superAdmin={isSuperAdmin(roles)}
-      signOutLabel={dict.auth.signOut}
-      onSignOut={() => void signOut()}
-    >
-      {children}
-    </AppShell>
+    <>
+      <SessionGuard />
+      <AppShell
+        appName={dict.meta.title}
+        navItems={navItems}
+        adminName={session.admin.name}
+        adminRoleLabel={badge}
+        superAdmin={isSuperAdmin(roles)}
+        signOutLabel={dict.auth.signOut}
+        onSignOut={() => void signOut()}
+      >
+        {children}
+      </AppShell>
+    </>
   );
 }

@@ -9,7 +9,10 @@ name: _deploy-supabase
 #   vars:    SUPABASE_PROJECT_REF, SITE_URL, ADDITIONAL_REDIRECT_URLS, SUSKII_ENV,
 #            GCP_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_DEPLOYER_SA, ANDROID_PACKAGE_NAME,
 #            IOS_APP_ID, APP_ATTEST_ENVIRONMENT, APP_ATTEST_VALIDATION_CATEGORIES (optional),
-#            GOOGLE_CLIENT_IDS, GOOGLE_SKIP_NONCE_CHECK, APPLE_CLIENT_IDS (optional)
+#            GOOGLE_CLIENT_IDS, GOOGLE_SKIP_NONCE_CHECK, APPLE_CLIENT_IDS,
+#            SUPABASE_AUTH_CAPTCHA_ENABLED (optional; true turns CAPTCHA on)
+# Production refuses SUSKII_ENV other than "production", GOOGLE_SKIP_NONCE_CHECK=true and any
+# FLW_ALLOW_TEST_IN_PRODUCTION, whether a GitHub variable or a function secret on the project.
 #   secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD, HEALTH_CHECK_API_KEY,
 #            SUPABASE_AUTH_CAPTCHA_SECRET, SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET,
 #            SUPABASE_AUTH_EXTERNAL_APPLE_SECRET (all optional)
@@ -65,6 +68,8 @@ jobs:
           GCP_DEPLOYER_SA: ${{ vars.GCP_DEPLOYER_SA }}
           SUSKII_ENV: ${{ vars.SUSKII_ENV }}
           HEALTH_CHECK_API_KEY: ${{ secrets.HEALTH_CHECK_API_KEY }}
+          GOOGLE_SKIP_NONCE_CHECK: ${{ vars.GOOGLE_SKIP_NONCE_CHECK }}
+          FLW_ALLOW_TEST_IN_PRODUCTION: ${{ vars.FLW_ALLOW_TEST_IN_PRODUCTION }}
         run: |
           set -euo pipefail
           [[ "$ENVIRONMENT" =~ ^(dev|staging|production)$ ]] || { echo "::error::bad environment $ENVIRONMENT"; exit 1; }
@@ -79,6 +84,22 @@ jobs:
             echo "::error::environment '$ENVIRONMENT' is missing: ${missing[*]} (see RB-14)"
             exit 1
           fi
+          # The functions treat any SUSKII_ENV but development or staging as production; the
+          # deploy makes production say so, and refuses the switches that weaken it.
+          if [ "$ENVIRONMENT" = production ]; then
+            if [ "$SUSKII_ENV" != production ]; then
+              echo "::error::the production environment must set SUSKII_ENV=production"
+              exit 1
+            fi
+            if [ -n "$GOOGLE_SKIP_NONCE_CHECK" ] && [ "$GOOGLE_SKIP_NONCE_CHECK" != false ]; then
+              echo "::error::GOOGLE_SKIP_NONCE_CHECK is not allowed in production"
+              exit 1
+            fi
+            if [ -n "$FLW_ALLOW_TEST_IN_PRODUCTION" ]; then
+              echo "::error::FLW_ALLOW_TEST_IN_PRODUCTION is not allowed in production"
+              exit 1
+            fi
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +108,19 @@ jobs:
       - uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
         with:
           version: 2.117.0
+
+      # The switch that lets a Flutterwave test key run in production is a function secret, set
+      # by hand if at all, so the project itself is asked. Names only: values are never read.
+      - name: Production — no test-mode payment switch on the project
+        if: inputs.environment == 'production'
+        run: |
+          set -euo pipefail
+          names="$(supabase secrets list --project-ref "$SUPABASE_PROJECT_REF" -o json \
+            | jq -r '(if type == "object" then .secrets else . end)[].name')"
+          if printf '%s\n' "$names" | grep -qx 'FLW_ALLOW_TEST_IN_PRODUCTION'; then
+            echo "::error::FLW_ALLOW_TEST_IN_PRODUCTION is set on the production project; unset it before deploying"
+            exit 1
+          fi
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -177,13 +211,15 @@ jobs:
           for value in "$sentry_dsn" "$play_sa" "$fcm_sa" "$vertex_sa" "$livekit_secret" "$geocoding_key"; do
             if [ -n "$value" ]; then echo "::add-mask::$value"; fi
           done
+          # An optional value is written only when there is one: `secrets set` overwrites, so an
+          # empty line here would blank a value somebody set on the project by hand.
           {
             printf "SEND_SMS_HOOK_SECRETS='%s'\n" "$SEND_SMS_HOOK_SECRETS"
             printf "SUSKII_ENV='%s'\n" "$SUSKII_ENV"
             printf "SUSKII_RELEASE='%s'\n" "$SHA"
-            printf "SENTRY_DSN='%s'\n" "$sentry_dsn"
-            printf "ANDROID_PACKAGE_NAME='%s'\n" "$ANDROID_PACKAGE_NAME"
-            printf "GOOGLE_PLAY_INTEGRITY_SERVICE_ACCOUNT='%s'\n" "$play_sa"
+            if [ -n "$sentry_dsn" ]; then printf "SENTRY_DSN='%s'\n" "$sentry_dsn"; fi
+            if [ -n "$ANDROID_PACKAGE_NAME" ]; then printf "ANDROID_PACKAGE_NAME='%s'\n" "$ANDROID_PACKAGE_NAME"; fi
+            if [ -n "$play_sa" ]; then printf "GOOGLE_PLAY_INTEGRITY_SERVICE_ACCOUNT='%s'\n" "$play_sa"; fi
             if [ -n "$fcm_sa" ]; then printf "FCM_SERVICE_ACCOUNT_JSON='%s'\n" "$fcm_sa"; fi
             if [ -n "$vertex_sa" ]; then printf "VERTEX_SERVICE_ACCOUNT_JSON='%s'\n" "$vertex_sa"; fi
             if [ -n "$livekit_secret" ]; then
@@ -191,8 +227,11 @@ jobs:
                 "$livekit_url" "$livekit_key" "$livekit_secret"
             fi
             if [ -n "$geocoding_key" ]; then printf "GOOGLE_GEOCODING_API_KEY='%s'\n" "$geocoding_key"; fi
-            printf "IOS_APP_ID='%s'\n" "$IOS_APP_ID"
-            printf "APP_ATTEST_ENVIRONMENT='%s'\n" "${APP_ATTEST_ENVIRONMENT:-production}"
+            if [ -n "$IOS_APP_ID" ]; then printf "IOS_APP_ID='%s'\n" "$IOS_APP_ID"; fi
+            # Unset, device-integrity verifies against Apple's production environment.
+            if [ -n "$APP_ATTEST_ENVIRONMENT" ]; then
+              printf "APP_ATTEST_ENVIRONMENT='%s'\n" "$APP_ATTEST_ENVIRONMENT"
+            fi
             if [ -n "$APP_ATTEST_VALIDATION_CATEGORIES" ]; then
               printf "APP_ATTEST_VALIDATION_CATEGORIES='%s'\n" "$APP_ATTEST_VALIDATION_CATEGORIES"
             fi
@@ -212,6 +251,7 @@ jobs:
           GOOGLE_CLIENT_IDS: ${{ vars.GOOGLE_CLIENT_IDS }}
           GOOGLE_SKIP_NONCE_CHECK: ${{ vars.GOOGLE_SKIP_NONCE_CHECK }}
           APPLE_CLIENT_IDS: ${{ vars.APPLE_CLIENT_IDS }}
+          SUPABASE_AUTH_CAPTCHA_ENABLED: ${{ vars.SUPABASE_AUTH_CAPTCHA_ENABLED }}
         run: |
           set -euo pipefail
           bash supabase/deploy/write-remote-config.sh supabase/config.toml

@@ -5,7 +5,30 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(58);
+SELECT plan(68);
+-- The concierge function settles a turn with the service role, for the person it verified from the
+-- session (20261218120000). These stand in for it, as whoever the test is acting as.
+CREATE FUNCTION pg_temp.record_turn(
+  p_conversation_id uuid, p_idempotency_key text, p_user_body text, p_reply text, p_language text,
+  p_state jsonb, p_draft jsonb, p_proposed_action text, p_safety_flags text[] DEFAULT '{}',
+  p_model_id text DEFAULT NULL, p_prompt_version text DEFAULT NULL, p_tokens_in integer DEFAULT NULL,
+  p_tokens_out integer DEFAULT NULL, p_tokens_thought integer DEFAULT NULL,
+  p_latency_ms integer DEFAULT NULL, p_tool_calls jsonb DEFAULT NULL, p_location text DEFAULT NULL,
+  p_action_target uuid DEFAULT NULL) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER AS $fn$
+  SELECT public.gateway_concierge_record_turn(auth.uid(), p_conversation_id, p_idempotency_key,
+    p_user_body, p_reply, p_language, p_state, p_draft, p_proposed_action, p_safety_flags,
+    p_model_id, p_prompt_version, p_tokens_in, p_tokens_out, p_tokens_thought, p_latency_ms,
+    p_tool_calls, p_location, p_action_target);
+$fn$;
+CREATE FUNCTION pg_temp.release_turn(
+  p_conversation_id uuid, p_idempotency_key text, p_model_id text DEFAULT NULL,
+  p_location text DEFAULT NULL, p_tokens_in integer DEFAULT 0, p_tokens_out integer DEFAULT 0,
+  p_tokens_thought integer DEFAULT 0) RETURNS void
+LANGUAGE sql SECURITY DEFINER AS $fn$
+  SELECT public.gateway_concierge_release_turn(auth.uid(), p_conversation_id, p_idempotency_key,
+    p_model_id, p_location, p_tokens_in, p_tokens_out, p_tokens_thought);
+$fn$;
 
 INSERT INTO auth.users (id, phone) VALUES
   ('a1000000-0000-4000-8000-000000000001', '2348000007001'),   -- the customer
@@ -13,7 +36,10 @@ INSERT INTO auth.users (id, phone) VALUES
   ('a1000000-0000-4000-8000-000000000003', '2348000007003'),   -- super admin
   ('a1000000-0000-4000-8000-000000000004', '2348000007004'),   -- finance officer
   ('a1000000-0000-4000-8000-000000000005', '2348000007005');   -- support agent
-UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'a1000000-%';
+-- Accounts a few days old: a new account's smaller allowance (20261218170000) is tested on its
+-- own in 124_security_1218_ai_test.
+UPDATE public.profiles SET country_code = 'NG', created_at = now() - interval '3 days'
+WHERE user_id::text LIKE 'a1000000-%';
 INSERT INTO public.admin_users (user_id, roles) VALUES
   ('a1000000-0000-4000-8000-000000000003', ARRAY['super_admin']::public.admin_role[]),
   ('a1000000-0000-4000-8000-000000000004', ARRAY['finance_officer']::public.admin_role[]),
@@ -44,7 +70,7 @@ DECLARE v_begin jsonb;
 BEGIN
   v_begin := public.concierge_begin_turn(p_conv, p_key);
   IF (v_begin ->> 'reserved')::boolean THEN
-    PERFORM public.concierge_record_turn(p_conv, p_key, 'hello', 'ok', 'en', '{}'::jsonb, NULL, 'none',
+    PERFORM pg_temp.record_turn(p_conv, p_key, 'hello', 'ok', 'en', '{}'::jsonb, NULL, 'none',
       '{}', CASE WHEN p_in > 0 THEN 'gemini-3.5-flash' END, NULL, p_in, p_out, 0, 10, NULL, p_location);
   END IF;
   RETURN v_begin;
@@ -105,10 +131,13 @@ SELECT is((public.my_ai_usage() ->> 'remaining_today')::int, 0, 'the screen show
 SELECT is((public.my_ai_usage() ->> 'available')::boolean, true,
   'while the assistant itself is still available');
 RESET ROLE;
+-- The windows are the last 24 hours and the last 30 days (20261218170000), not the person's own
+-- calendar, which read a time zone the person sets.
 SELECT is((SELECT (b ->> 'reset_at')::timestamptz FROM b2),
-  (date_trunc('day', now() AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000001'))
-     + interval '1 day') AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000001'),
-  'with the time it comes back: midnight where the person is');
+  (SELECT min(u.created_at) + interval '24 hours' FROM public.ai_usage u
+   WHERE u.user_id = 'a1000000-0000-4000-8000-000000000001' AND u.funded_by = 'allowance'
+     AND u.status <> 'released'),
+  'with the time it comes back: when the oldest message counted today is a day old');
 
 -- Credits extend it, and go back when the model never runs.
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000005', 'aal2');
@@ -132,13 +161,13 @@ INSERT INTO cv SELECT 'd', id FROM public.concierge_start('key-ai-start-00000000
 CREATE TEMP TABLE s4 AS SELECT public.concierge_begin_turn((SELECT id FROM cv WHERE name = 'd'), 'key-ai-retry-000000000001');
 SELECT is((public.concierge_begin_turn((SELECT id FROM cv WHERE name = 'd'), 'key-ai-retry-000000000001')
            ->> 'limited'), 'in_progress', 'a retry while the first attempt is in flight waits');
-CREATE TEMP TABLE s5 AS SELECT 1 AS done FROM (SELECT public.concierge_release_turn((SELECT id FROM cv WHERE name = 'd'),
+CREATE TEMP TABLE s5 AS SELECT 1 AS done FROM (SELECT pg_temp.release_turn((SELECT id FROM cv WHERE name = 'd'),
   'key-ai-retry-000000000001', 'gemini-3.5-flash', 'europe-west2', 1000, 0, 0)) x;
 SELECT is((public.my_ai_usage() ->> 'used_today')::int, 1, 'a failure after the model ran counts');
 SELECT is((public.concierge_begin_turn((SELECT id FROM cv WHERE name = 'd'), 'key-ai-retry-000000000001')
            ->> 'reserved'), 'true', 'its retry is reserved again');
 SELECT is((public.my_ai_usage() ->> 'used_today')::int, 1, 'without being counted a second time');
-CREATE TEMP TABLE s6 AS SELECT public.concierge_record_turn((SELECT id FROM cv WHERE name = 'd'), 'key-ai-retry-000000000001',
+CREATE TEMP TABLE s6 AS SELECT pg_temp.record_turn((SELECT id FROM cv WHERE name = 'd'), 'key-ai-retry-000000000001',
   'hello', 'ok', 'en', '{}'::jsonb, NULL, 'none', '{}', 'gemini-3.5-flash', NULL, 1000, 100, 0, 10, NULL,
   'europe-west2');
 RESET ROLE;
@@ -180,9 +209,10 @@ CREATE TEMP TABLE b3 AS SELECT public.concierge_begin_turn((SELECT id FROM cv WH
 SELECT is((SELECT b ->> 'limited' FROM b3), 'month', 'the 151st message of the month is refused');
 RESET ROLE;
 SELECT is((SELECT (b ->> 'reset_at')::timestamptz FROM b3),
-  (date_trunc('month', now() AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000002'))
-     + interval '1 month') AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000002'),
-  'and comes back on the first of next month');
+  (SELECT min(u.created_at) + interval '30 days' FROM public.ai_usage u
+   WHERE u.user_id = 'a1000000-0000-4000-8000-000000000002' AND u.funded_by = 'allowance'
+     AND u.status <> 'released'),
+  'and comes back when the oldest message counted this month is 30 days old');
 
 -- A person's own override, and its expiry.
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000005', 'aal2');
@@ -284,6 +314,54 @@ RESET ROLE;
 SELECT is((SELECT array_agg(action ORDER BY id) FROM audit.log WHERE action LIKE 'ai.%'),
   ARRAY['ai.credits_granted', 'ai.quota_set', 'ai.suspended', 'ai.suspension_lifted', 'ai.budget_set',
         'ai.tier_set', 'ai.disabled', 'ai.enabled'], 'every control is in the audit log');
+
+-- 20261218120000: settling a turn is the server's alone, and never trusts the counts it is given.
+SELECT hasnt_function('public', 'concierge_record_turn', 'the session-callable record_turn is gone');
+SELECT hasnt_function('public', 'concierge_release_turn', 'and so is release_turn');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.gateway_concierge_record_turn(uuid, uuid, '
+            || 'text, text, text, text, jsonb, jsonb, text, text[], text, text, integer, integer, integer, '
+            || 'integer, jsonb, text, uuid)', 'EXECUTE')
+          AND NOT has_function_privilege('anon', 'public.gateway_concierge_record_turn(uuid, uuid, text, '
+            || 'text, text, text, jsonb, jsonb, text, text[], text, text, integer, integer, integer, '
+            || 'integer, jsonb, text, uuid)', 'EXECUTE')
+          AND has_function_privilege('service_role', 'public.gateway_concierge_record_turn(uuid, uuid, '
+            || 'text, text, text, text, jsonb, jsonb, text, text[], text, text, integer, integer, integer, '
+            || 'integer, jsonb, text, uuid)', 'EXECUTE'),
+  'recording a turn is for the service role only');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.gateway_concierge_release_turn(uuid, uuid, '
+            || 'text, text, text, integer, integer, integer)', 'EXECUTE')
+          AND NOT has_function_privilege('anon', 'public.gateway_concierge_release_turn(uuid, uuid, text, '
+            || 'text, text, integer, integer, integer)', 'EXECUTE')
+          AND has_function_privilege('service_role', 'public.gateway_concierge_release_turn(uuid, uuid, '
+            || 'text, text, text, integer, integer, integer)', 'EXECUTE'),
+  'and so is releasing one');
+SELECT pg_temp.act('a1000000-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT public.gateway_concierge_release_turn(auth.uid(), (SELECT id FROM cv WHERE name = 'd'),
+    'key-ai-clamp-000000000002')$$,
+  '42501', 'permission denied for function gateway_concierge_release_turn',
+  'a signed-in session cannot settle a turn itself');
+RESET ROLE;
+INSERT INTO public.ai_usage (user_id, conversation_id, feature, country_code, idempotency_key, funded_by)
+SELECT 'a1000000-0000-4000-8000-000000000002', id, 'concierge.text', 'NG', 'key-ai-clamp-000000000001',
+       'allowance'
+FROM cv WHERE name = 'd';
+SELECT throws_ok($$SELECT public.gateway_concierge_release_turn(NULL, (SELECT id FROM cv WHERE name = 'd'),
+    'key-ai-clamp-000000000001')$$,
+  '28000', 'ERR_UNAUTHENTICATED', 'the service role must name the person');
+SELECT throws_ok($$SELECT public.gateway_concierge_release_turn('a1000000-0000-4000-8000-000000000001',
+    (SELECT id FROM cv WHERE name = 'd'), 'key-ai-clamp-000000000001')$$,
+  'P0001', 'ERR_CONVERSATION_NOT_FOUND', 'and the conversation must be theirs');
+SELECT lives_ok($$SELECT public.gateway_concierge_release_turn('a1000000-0000-4000-8000-000000000002',
+    (SELECT id FROM cv WHERE name = 'd'), 'key-ai-clamp-000000000001', 'gemini-3.5-flash', 'europe-west2',
+    2147483647, 2147483647, 2147483647)$$,
+  'counts out of all proportion still settle');
+SELECT is((SELECT ARRAY[tokens_in, tokens_out, tokens_thought] FROM public.ai_usage
+           WHERE idempotency_key = 'key-ai-clamp-000000000001'),
+  ARRAY[1000000, 100000, 100000], 'at the per-settlement ceilings, never above');
+SELECT is((SELECT cost_micros FROM public.ai_usage WHERE idempotency_key = 'key-ai-clamp-000000000001'),
+  private.ai_cost_micros('gemini-3.5-flash', 'europe-west2', 1000000, 200000),
+  'and cost what the clamped counts cost');
 
 SELECT * FROM finish();
 ROLLBACK;

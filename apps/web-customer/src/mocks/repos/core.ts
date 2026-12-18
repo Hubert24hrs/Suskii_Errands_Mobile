@@ -119,7 +119,7 @@ export class MockAuthRepository extends MockRepo {
     return updated;
   }
 
-  async signInWithPassword(email: string, password: string): Promise<AppUser> {
+  async signInWithPassword(email: string, password: string, _captchaToken?: string): Promise<AppUser> {
     await this.gate();
     const key = email.trim().toLowerCase();
     const known = this.passwords.get(key);
@@ -133,6 +133,7 @@ export class MockAuthRepository extends MockRepo {
     email: string,
     password: string,
     _options?: { countryCode?: string; language?: string },
+    _captchaToken?: string,
   ): Promise<void> {
     await this.gate();
     if (!MockAuthRepository.strong(password)) throw new AppError(ErrorCodes.weakPassword);
@@ -146,11 +147,11 @@ export class MockAuthRepository extends MockRepo {
     return this.signInAs(email.trim().toLowerCase());
   }
 
-  async resendSignUpCode(_email: string): Promise<void> {
+  async resendSignUpCode(_email: string, _captchaToken?: string): Promise<void> {
     await this.gate();
   }
 
-  async requestPasswordReset(_email: string): Promise<void> {
+  async requestPasswordReset(_email: string, _captchaToken?: string): Promise<void> {
     await this.gate();
   }
 

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Build flavors. Selected with `--dart-define-from-file=config/env/<f>.json`.
 enum AppFlavor { dev, staging, prod }
 
@@ -22,7 +24,12 @@ class AppConfig {
     required this.firebaseProjectId,
     required this.revenueCatAndroidKey,
     required this.revenueCatIosKey,
+    this.publicSiteOrigin = defaultPublicSiteOrigin,
   });
+
+  /// The public website: suskiierrand.com, whose pages explain what the app
+  /// does to somebody who does not have it yet.
+  static const String defaultPublicSiteOrigin = 'https://suskiierrand.com';
 
   final AppFlavor flavor;
 
@@ -81,6 +88,10 @@ class AppConfig {
   final String revenueCatAndroidKey;
   final String revenueCatIosKey;
 
+  /// Where links meant for people outside the app point (a referral
+  /// invitation). See [referralShareLink].
+  final String publicSiteOrigin;
+
   bool get isProd => flavor == AppFlavor.prod;
 
   /// True when no backend is configured and every repository is the mock:
@@ -93,6 +104,7 @@ class AppConfig {
       'APP_FLAVOR',
       defaultValue: 'dev',
     );
+    const siteOrigin = String.fromEnvironment('PUBLIC_SITE_ORIGIN');
     return AppConfig(
       flavor: AppFlavor.values.asNameMap()[flavorName] ?? AppFlavor.dev,
       supabaseUrl: const String.fromEnvironment('SUPABASE_URL'),
@@ -115,6 +127,59 @@ class AppConfig {
         'REVENUECAT_ANDROID_KEY',
       ),
       revenueCatIosKey: const String.fromEnvironment('REVENUECAT_IOS_KEY'),
+      publicSiteOrigin: siteOrigin.isEmpty
+          ? defaultPublicSiteOrigin
+          : siteOrigin,
     );
   }
+}
+
+/// The invitation link for referral [code], on the public website at
+/// [origin]. Only an https origin is used; anything else is the default
+/// site. The code travels in the link itself, so it can still be read and
+/// typed into the app where the page does not fill it in.
+String referralShareLink(
+  String code, {
+  String origin = AppConfig.defaultPublicSiteOrigin,
+}) {
+  final parsed = Uri.tryParse(origin);
+  final site = parsed != null && parsed.scheme == 'https' && parsed.host != ''
+      ? Uri(
+          scheme: 'https',
+          host: parsed.host,
+          port: parsed.hasPort ? parsed.port : null,
+        )
+      : Uri.parse(AppConfig.defaultPublicSiteOrigin);
+  return site
+      .replace(
+        path: '/en/referrals',
+        queryParameters: <String, String>{'code': code},
+      )
+      .toString();
+}
+
+/// What is wrong with [key] as the Supabase key an app carries, or null.
+///
+/// An app may carry only the publishable key: `sb_publishable_...`, or a JWT
+/// made out for the `anon` role. A secret key (`sb_secret_...`) or a JWT made
+/// out for any other role is the server's own and would let every request
+/// past row-level security, so the app refuses to start with one. Only a key
+/// positively identified is refused: one that cannot be read, or a JWT with
+/// no role in it, is let through, so a change in the provider's key format
+/// can never stop the app from starting. The answer never contains the key.
+String? clientKeyProblem(String key) {
+  final trimmed = key.trim();
+  if (trimmed.startsWith('sb_secret_')) return 'a secret key';
+  final parts = trimmed.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final claims = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    final role = claims is Map ? claims['role'] : null;
+    if (role is String && role != 'anon') return 'a key for another role';
+  } on Object {
+    return null;
+  }
+  return null;
 }

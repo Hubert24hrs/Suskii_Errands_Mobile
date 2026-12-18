@@ -8,7 +8,7 @@ name: backend-db
 # On main it runs as the first stage of pipeline-main.yaml, which deploys only if it passes.
 on:
   pull_request:
-    paths: ['supabase/**', '.github/workflows/backend-db.yaml',
+    paths: ['supabase/**', '.github/workflows/backend-db.yaml', 'services/ai/tools/**',
             'contracts/v1/fixtures/meet/contact_filter_cases.json',
             'packages/suskii_data/lib/src/supabase/**', 'packages/suskii_data/test/integration/**',
             'apps/web-admin/**', 'packages/web-config/**', 'tests/web-admin-e2e/**',

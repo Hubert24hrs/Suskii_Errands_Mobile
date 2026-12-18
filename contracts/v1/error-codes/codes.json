@@ -192,8 +192,8 @@
       "sqlstate": null,
       "http_status": 429,
       "retryable": true,
-      "description": "An Edge Function's per-account allowance is spent for this window. Today only `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota).",
-      "client_action": "Carry on without it: for geocode, let the customer type the address."
+      "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
+      "client_action": "Carry on without it: for geocode, let the customer type the address. For a database write, tell the person they have done that too often and to try again later; do not retry automatically."
     },
     {
       "code": "ERR_PROFILE_NOT_FOUND",
@@ -467,8 +467,8 @@
       "sqlstate": "P0001",
       "http_status": 401,
       "retryable": true,
-      "description": "A sensitive admin action (approving a withdrawal, resolving a dispute, opening a KYC document, proposing or signing a configuration change) needs a TOTP code entered in the last five minutes. Read from the session's `amr`; `aal2` alone is not enough.",
-      "client_action": "Ask for a fresh code (`mfa.challengeAndVerify` on the same session), then retry with the same idempotency key."
+      "description": "A sensitive admin action (approving a withdrawal, resolving a dispute, opening a KYC document, proposing or signing a configuration change) needs a TOTP code entered in the last five minutes. Read from the session's `amr`; `aal2` alone is not enough. Also, when `payouts.require_recent_auth` is true (remote config, off by default): adding a payout account, making one the default and asking for a withdrawal need a sign-in by any method in the last five minutes.",
+      "client_action": "Ask for a fresh code (`mfa.challengeAndVerify` on the same session), then retry with the same idempotency key. For the payout actions, have the person sign in again (one-time code or password), then retry with the same idempotency key."
     },
     {
       "code": "ERR_PRICE_OUT_OF_RANGE",
@@ -1198,6 +1198,17 @@
       "retryable": false,
       "description": "No payout account with that id for this user, or it has not been verified with the bank yet. An unverified account is not somewhere money may be sent.",
       "client_action": "Send them to add or re-verify a payout account. Show `verified_at` on the account list so the state is never a surprise."
+    },
+    {
+      "code": "ERR_PAYOUT_ACCOUNT_ON_HOLD",
+      "status": "implemented",
+      "category": "money",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 409,
+      "retryable": false,
+      "description": "The payout account was added more recently than `payouts.new_account_hold_hours` (remote config, 0 by default, so nothing is held until the owner sets it). A new account receives no money until it is that old: a withdrawal to it is refused, and a job's automatic payout goes to an older verified account or waits for the next run. It protects a person whose account somebody else has signed in to.",
+      "client_action": "Tell the person the account is new and can receive money after the hold, and offer an older account if they have one. Do not retry automatically."
     },
     {
       "code": "ERR_PAYOUT_NOT_FOUND",

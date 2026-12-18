@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
+import { httpsCheckoutUrl } from '@/lib/checkoutUrl';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatBpsPercent } from '@/lib/money';
 import { rememberPayReturn } from '@/lib/payReturn';
@@ -274,7 +275,7 @@ function FloatTopUpPayment({
     setBusy(true);
     setError(null);
     try {
-      const url = await paymentRepository.getCheckoutUrl({ paymentId, jobId: job.id });
+      const url = httpsCheckoutUrl(await paymentRepository.getCheckoutUrl({ paymentId, jobId: job.id }));
       if (url) {
         rememberPayReturn({ paymentId, jobId: job.id });
         window.location.assign(url);
@@ -493,9 +494,15 @@ export function PayClient({
   /** The gateway's hosted page, in this tab: its redirect brings the
    * customer back to /pay/return, which returns here. */
   const openCheckout = (paymentId: string, url: string) => {
+    const checkout = httpsCheckoutUrl(url);
+    if (!checkout) {
+      setError(dict.payment.checkoutOpenFailed);
+      return;
+    }
     rememberPayReturn({ paymentId, jobId });
-    window.location.assign(url);
+    window.location.assign(checkout);
   };
+  const checkoutLink = httpsCheckoutUrl(session?.checkoutUrl);
 
   /** The hosted page again: from this attempt if it had one, else asked for
    * (after a reload, or when the first answer came back without one). */
@@ -738,14 +745,14 @@ export function PayClient({
               >
                 {busy ? dict.common.loading : dict.payment.openCheckout}
               </button>
-              {session?.checkoutUrl ? (
+              {checkoutLink ? (
                 <a
-                  href={session.checkoutUrl}
+                  href={checkoutLink}
                   target="_blank"
                   rel="noreferrer"
                   className="mt-sm block break-all text-body-small text-brand-primary underline dark:text-brand-secondary"
                 >
-                  {session.checkoutUrl}
+                  {checkoutLink}
                 </a>
               ) : null}
             </div>

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -194,7 +193,7 @@ class _People extends ConsumerWidget {
                         subtitle: MeetLabels.activity(l10n, c.active),
                         verified: c.verified,
                         verifiedLabel: l10n.meetVerified,
-                        onTap: () => context.push(
+                        onTap: () => context.pushInApp(
                           AppRoutes.meetProfilePath(c.profileId),
                         ),
                       ),

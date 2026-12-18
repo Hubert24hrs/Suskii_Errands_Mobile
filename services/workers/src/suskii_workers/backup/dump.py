@@ -29,6 +29,13 @@ WHERE n.nspname = ANY(%s)
 ORDER BY 1, 2
 """
 
+# NULL-safe: false when the table does not exist (plain PostgreSQL) or this role cannot read it.
+MIGRATION_HEAD_READABLE_SQL = (
+    "SELECT coalesce(has_table_privilege("
+    "to_regclass('supabase_migrations.schema_migrations'), 'SELECT'), false)"
+)
+MIGRATION_HEAD_SQL = "SELECT max(version) FROM supabase_migrations.schema_migrations"
+
 
 @dataclass(frozen=True)
 class DumpConfig:
@@ -58,6 +65,8 @@ def run_dump(cfg: DumpConfig, storage: Storage, now: datetime) -> Manifest:
                 )
                 counts[f"{schema}.{table}"] = conn.execute(query).fetchone()[0]
 
+            migration_head = _migration_head(conn)
+
             # pg_dump must run while this transaction holds the exported snapshot open.
             args, env = connection_args(cfg.source_url)
             cmd = [
@@ -83,7 +92,23 @@ def run_dump(cfg: DumpConfig, storage: Storage, now: datetime) -> Manifest:
             server_version=server_version,
             dumped_schemas=list(cfg.schemas),
             table_row_counts=counts,
+            migration_head=migration_head,
         )
         storage.put_file(dump_path, dump_key)
         storage.put_bytes(manifest.to_json(), f"{stem}.manifest.json", "application/json")
         return manifest
+
+
+def _migration_head(conn: psycopg.Connection) -> str | None:
+    """Read inside the dump's snapshot. Optional metadata must never fail a backup, so any error
+    is rolled back to a savepoint, which keeps the transaction holding the snapshot usable."""
+    conn.execute("SAVEPOINT migration_head")
+    try:
+        head = None
+        if conn.execute(MIGRATION_HEAD_READABLE_SQL).fetchone()[0]:
+            head = conn.execute(MIGRATION_HEAD_SQL).fetchone()[0]
+        conn.execute("RELEASE SAVEPOINT migration_head")
+        return head
+    except psycopg.Error:
+        conn.execute("ROLLBACK TO SAVEPOINT migration_head")
+        return None

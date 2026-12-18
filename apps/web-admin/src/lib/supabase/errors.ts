@@ -44,6 +44,9 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'over_request_rate_limit':
     case 'too_many_enrolled_mfa_factors':
       return new AppError(ErrorCodes.invalidState);
+    // Cloudflare Turnstile, when the project has captcha protection on.
+    case 'captcha_failed':
+      return new AppError('ERR_CAPTCHA_FAILED');
   }
   if (error instanceof TypeError) return new AppError(ErrorCodes.network);
   return new AppError(ErrorCodes.unknown);

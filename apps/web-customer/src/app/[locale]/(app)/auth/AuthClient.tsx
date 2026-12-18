@@ -15,6 +15,7 @@ import type { Locale } from '@/lib/i18n';
 import { resolveSignUpCountry } from '@/lib/deviceCountry';
 import { addressPromptSeen } from '@/lib/addressLookup';
 import { authRepository, supabaseGateway } from '@/lib/repositories';
+import { useTurnstile } from '@/lib/turnstile';
 import { isAppError, ErrorCodes } from '@/mocks/errors';
 import type { AuthState, SocialProvider } from '@/mocks/types';
 import { errorText } from '../requests/_shared';
@@ -59,6 +60,8 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
   const [recovering, setRecovering] = useState(false);
   const resetVerified = useRef(false);
   const country = useRef<Promise<string> | null>(null);
+  // Off unless a Turnstile site key was built in; then each checked call takes its own token.
+  const captcha = useTurnstile();
   // Started on load and awaited on sign up, so a quick tap cannot beat it.
   const signUpCountry = () => (country.current ??= resolveSignUpCountry());
 
@@ -106,13 +109,13 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     if (!value) return;
     await run(async () => {
       try {
-        await authRepository.signInWithPassword(value, password);
+        await authRepository.signInWithPassword(value, password, await captcha.token());
         onSignedIn();
       } catch (e) {
         // The password was right and the email is not confirmed: send the
         // code again and ask for it, rather than leave them stuck.
         if (!isAppError(e, ErrorCodes.emailNotConfirmed)) throw e;
-        await authRepository.resendSignUpCode(value);
+        await authRepository.resendSignUpCode(value, await captcha.token());
         go('confirm');
       }
     });
@@ -124,10 +127,12 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     if (!isStrongPassword(password)) return setError(dict.errors.ERR_WEAK_PASSWORD);
     if (password !== passwordAgain) return setError(t.passwordMismatch);
     await run(async () => {
-      await authRepository.signUpWithPassword(value, password, {
-        countryCode: await signUpCountry(),
-        language: locale,
-      });
+      await authRepository.signUpWithPassword(
+        value,
+        password,
+        { countryCode: await signUpCountry(), language: locale },
+        await captcha.token(),
+      );
       go('confirm');
     });
   }
@@ -143,7 +148,7 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
     const value = validEmail();
     if (!value) return;
     await run(async () => {
-      await authRepository.requestPasswordReset(value);
+      await authRepository.requestPasswordReset(value, await captcha.token());
       go('resetVerify');
     });
   }
@@ -181,8 +186,8 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
 
   async function resend() {
     await run(async () => {
-      if (step === 'confirm') await authRepository.resendSignUpCode(email.trim());
-      else await authRepository.requestPasswordReset(email.trim());
+      if (step === 'confirm') await authRepository.resendSignUpCode(email.trim(), await captcha.token());
+      else await authRepository.requestPasswordReset(email.trim(), await captcha.token());
     });
   }
 
@@ -345,6 +350,8 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
             {showToggle}
           </>
         ) : null}
+
+        {captcha.enabled ? <div ref={captcha.ref} data-testid="auth-captcha" /> : null}
 
         {error ? (
           <p role="alert" data-testid="auth-error" className="text-body-medium text-error dark:text-error-dark">

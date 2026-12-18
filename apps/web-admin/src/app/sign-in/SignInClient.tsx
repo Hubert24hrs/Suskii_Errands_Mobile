@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { dict } from '@/lib/i18n';
 import { sessionRepository, usingRealBackend, type TotpEnrolment } from '@/lib/repositories';
+import { markActivity, takeSignOutReason } from '@/lib/sessionLimits';
+import { useTurnstile } from '@/lib/turnstile';
 import { StateBlock } from '@/components/StateBlock';
 import { errorText } from '../(console)/_shared';
 import Image from 'next/image';
@@ -24,7 +26,17 @@ export function SignInClient() {
   const [checking, setChecking] = useState(true);
   // First sign-in against the real backend: the authenticator is enrolled here.
   const [enrolment, setEnrolment] = useState<TotpEnrolment | null>(null);
+  // Why the console last signed this browser out (idle, or the 12-hour code), said once.
+  const [notice, setNotice] = useState<string | null>(null);
+  // Off unless a Turnstile site key was built in.
+  const captcha = useTurnstile();
   const hint = usingRealBackend ? dict.auth.liveHint : dict.auth.demoHint;
+
+  useEffect(() => {
+    const reason = takeSignOutReason(window.sessionStorage);
+    if (reason === 'idle') setNotice(dict.auth.idleSignedOut);
+    else if (reason === 'secondFactor') setNotice(dict.auth.secondFactorSignedOut);
+  }, []);
 
   // Already signed in → straight to the console.
   useEffect(() => {
@@ -52,7 +64,7 @@ export function SignInClient() {
     setBusy(true);
     setError(null);
     try {
-      const result = await sessionRepository.signIn(email, password);
+      const result = await sessionRepository.signIn(email, password, await captcha.token());
       // Only the real backend enrols; the mock answers without one.
       setEnrolment((result as { enrolment?: TotpEnrolment }).enrolment ?? null);
       setStep('mfa');
@@ -69,6 +81,7 @@ export function SignInClient() {
     setError(null);
     try {
       await sessionRepository.verifyMfa(code);
+      markActivity(window.localStorage, Date.now());
       router.replace('/');
     } catch (err) {
       setError(errorText(err));
@@ -99,6 +112,15 @@ export function SignInClient() {
           <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
             {dict.auth.title}
           </h1>
+          {notice ? (
+            <p
+              role="status"
+              data-testid="sign-in-notice"
+              className="rounded-md border border-outline bg-surface-muted px-md py-sm text-body-medium text-ink-primary dark:border-outline-dark dark:bg-surface-dark-muted dark:text-ink-dark-primary"
+            >
+              {notice}
+            </p>
+          ) : null}
           <div className="flex flex-col gap-xs">
             <label htmlFor="email" className={labelClasses}>
               {dict.auth.emailLabel}
@@ -127,6 +149,7 @@ export function SignInClient() {
               className={inputClasses}
             />
           </div>
+          {captcha.enabled ? <div ref={captcha.ref} data-testid="sign-in-captcha" /> : null}
           {error ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">
               {error}

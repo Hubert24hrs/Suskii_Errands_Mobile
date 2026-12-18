@@ -6,6 +6,10 @@
 // is walked, only the blocks an image needs to be drawn are kept (an allowlist, so a private or
 // future metadata chunk goes too), and the image data is copied exactly as it came.
 //
+// One EXIF value survives: a JPEG's orientation. Phones store a portrait photo as landscape pixels
+// and say "turn this" in that tag, so without it the photo shows sideways. It describes the pixels,
+// not the person, and it is written into a fresh block of our own rather than copied.
+//
 // Refused outright: anything whose container cannot be walked to its end, and animation (an
 // animated WebP or APNG), because a moderator approves the frame they see and nobody else would
 // see only that frame.
@@ -95,10 +99,11 @@ type Stripped = { width: number; height: number; bytes: Uint8Array };
 // ---------------------------------------------------------------------------
 // JPEG: markers FFxx; every segment but SOI, EOI, RSTn and TEM carries a two-byte length.
 // Kept: frame and scan structure (C0-CF, DB-DF, DA). Dropped: APP1-APP15, COM and the reserved
-// JPGn range (F0-FD). APP0 is kept only as a bare JFIF header with any embedded thumbnail cut
-// away; anything else in APP0 (a JFXX thumbnail) goes. Entropy-coded data after SOS runs to the
-// next marker that is not a stuffed FF00 or a restart marker, and anything after EOI goes too:
-// that is where some phones append a second picture.
+// JPGn range (F0-FD), except that the orientation in the first EXIF block is rewritten alone, in
+// a minimal APP1, where that block was. APP0 is kept only as a bare JFIF header with any embedded
+// thumbnail cut away; anything else in APP0 (a JFXX thumbnail) goes. Entropy-coded data after SOS
+// runs to the next marker that is not a stuffed FF00 or a restart marker, and anything after EOI
+// goes too: that is where some phones append a second picture.
 // ---------------------------------------------------------------------------
 function jpegKeeps(marker: number): boolean {
   return (marker >= 0xc0 && marker <= 0xcf) || (marker >= 0xda && marker <= 0xdf);
@@ -107,6 +112,7 @@ function jpegKeeps(marker: number): boolean {
 function stripJpeg(b: Uint8Array): Stripped {
   const parts: Uint8Array[] = [b.subarray(0, 2)];
   let width = 0, height = 0;
+  let exifSeen = false;
   let i = 2;
   while (true) {
     if (i + 1 >= b.length || b[i] !== 0xff) throw new MediaError("corrupt");
@@ -144,6 +150,13 @@ function stripJpeg(b: Uint8Array): Stripped {
         header[17] = 0;
         parts.push(header);
       }
+    } else if (marker === 0xe1) {
+      // Decoders read the first EXIF block, so only its orientation counts.
+      if (!exifSeen && length >= 8 && ascii(b, i + 4, 6) === "Exif\0\0") {
+        exifSeen = true;
+        const orientation = exifOrientation(b, i + 10, end);
+        if (orientation !== null && orientation >= 2 && orientation <= 8) parts.push(orientationSegment(orientation));
+      }
     } else if (jpegKeeps(marker)) {
       parts.push(b.subarray(i, end));
     }
@@ -162,6 +175,63 @@ function stripJpeg(b: Uint8Array): Stripped {
     }
   }
   return { width, height, bytes: concat(parts) };
+}
+
+// The Orientation tag (0x0112) of IFD0 in the TIFF structure from `tiff` to `end`, or null when
+// there is none or it cannot be read with certainty. A block that cannot be read only loses its
+// orientation: it is dropped either way.
+function exifOrientation(b: Uint8Array, tiff: number, end: number): number | null {
+  if (tiff + 8 > end) return null;
+  let little: boolean;
+  if (b[tiff] === 0x49 && b[tiff + 1] === 0x49) little = true;
+  else if (b[tiff] === 0x4d && b[tiff + 1] === 0x4d) little = false;
+  else return null;
+  const data = new DataView(b.buffer, b.byteOffset + tiff, end - tiff);
+  if (data.getUint16(2, little) !== 42) return null;
+  const ifd = data.getUint32(4, little);
+  if (ifd < 8 || ifd + 2 > data.byteLength) return null;
+  const count = data.getUint16(ifd, little);
+  for (let k = 0; k < count; k++) {
+    const entry = ifd + 2 + k * 12;
+    if (entry + 12 > data.byteLength) return null;
+    if (data.getUint16(entry, little) !== 0x0112) continue;
+    if (data.getUint32(entry + 4, little) !== 1) return null;
+    const type = data.getUint16(entry + 2, little);
+    if (type === 3) return data.getUint16(entry + 8, little);
+    if (type === 4) return data.getUint32(entry + 8, little);
+    return null;
+  }
+  return null;
+}
+
+// An APP1 holding nothing but the orientation: "Exif\0\0", a big-endian TIFF header, IFD0 with
+// one SHORT entry (tag 0x0112) and no next IFD. apps/mobile (lib/app/image_metadata.dart) writes
+// the same bytes, so the block the phone wrote comes through as it was. The phone also keeps the
+// ICC profile and Adobe's header, which this file still drops.
+const ORIENTATION_TEMPLATE = [
+  ...[0xff, 0xe1, 0x00, 0x22], // APP1, 34 bytes after the marker
+  ...[0x45, 0x78, 0x69, 0x66, 0x00, 0x00], // Exif\0\0
+  ...[0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08], // MM, 42, IFD0 at 8
+  ...[0x00, 0x01], // one entry
+  ...[0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01], // Orientation, SHORT, count 1
+  ...[0x00, 0x00, 0x00, 0x00], // the value (set below) and padding
+  ...[0x00, 0x00, 0x00, 0x00], // no next IFD
+];
+const ORIENTATION_VALUE_AT = 29;
+
+function orientationSegment(orientation: number): Uint8Array {
+  const segment = Uint8Array.from(ORIENTATION_TEMPLATE);
+  segment[ORIENTATION_VALUE_AT] = orientation;
+  return segment;
+}
+
+function isOrientationSegment(b: Uint8Array, at: number, end: number): boolean {
+  if (end - at !== ORIENTATION_TEMPLATE.length || end > b.length) return false;
+  for (let k = 0; k < ORIENTATION_TEMPLATE.length; k++) {
+    if (k !== ORIENTATION_VALUE_AT && b[at + k] !== ORIENTATION_TEMPLATE[k]) return false;
+  }
+  const value = b[at + ORIENTATION_VALUE_AT];
+  return value >= 2 && value <= 8;
 }
 
 // ---------------------------------------------------------------------------
@@ -268,10 +338,14 @@ export function metadataBlocks(input: Uint8Array): string[] {
     while (i + 3 < input.length && input[i] === 0xff) {
       const m = input[i + 1];
       if (m === 0xda || m === 0xd9) break;
-      if (m === 0xe0 ? ascii(input, i + 4, 5) !== "JFIF\0" || input[i + 3] !== 16 : !jpegKeeps(m)) {
-        found.push(`jpeg:${m.toString(16)}`);
-      }
-      i += 2 + ((input[i + 2] << 8) | input[i + 3]);
+      const end = i + 2 + ((input[i + 2] << 8) | input[i + 3]);
+      const allowed = m === 0xe0
+        ? end - i === 18 && ascii(input, i + 4, 5) === "JFIF\0"
+        : m === 0xe1
+        ? isOrientationSegment(input, i, end)
+        : jpegKeeps(m);
+      if (!allowed) found.push(`jpeg:${m.toString(16)}`);
+      i = end;
     }
   } else if (kind === "png") {
     const view = new DataView(input.buffer, input.byteOffset, input.byteLength);

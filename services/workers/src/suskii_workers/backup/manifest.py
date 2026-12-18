@@ -22,6 +22,10 @@ class Manifest:
     server_version: str
     dumped_schemas: list[str]
     table_row_counts: dict[str, int]
+    # The source's newest applied migration, or None where `supabase_migrations` is absent or
+    # unreadable (and in manifests written before it was recorded). A restore into a Supabase
+    # project deploys the migrations up to this version, then loads the data (RB-09).
+    migration_head: str | None = None
     format_version: int = FORMAT_VERSION
 
     def to_json(self) -> bytes:
