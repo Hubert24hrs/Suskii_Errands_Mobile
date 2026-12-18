@@ -10,6 +10,9 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(56);
 
+-- The scenarios need a country that pays referrals: none does at launch (ADR-0054).
+UPDATE public.countries SET referral_rate_bps = 250 WHERE code = 'NG';
+
 -- The worked examples below are money-flows 1a–1d at the Phase 5 terms (12.5%, the provider bears
 -- the collection fee). ADR-0034 moved production to 10% with the platform bearing it; these files
 -- pin the old terms because they test the mechanics, and 98_flutterwave_payments tests the new.

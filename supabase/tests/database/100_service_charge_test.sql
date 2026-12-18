@@ -306,23 +306,23 @@ SELECT results_eq(
   format($$SELECT refund_minor, service_charge_refund_minor, customer_refund_minor,
                   commission_minor, provider_minor, service_charge_kept_minor, promo_minor
            FROM public.dispute_resolution_quote(%L, 5000)$$, (SELECT id FROM sc WHERE name = 'dsp')),
-  $$VALUES (450000::bigint, 25000::bigint, 475000::bigint, 50000::bigint, 450000::bigint,
-            25000::bigint, 50000::bigint)$$,
-  'half back: 4,500.00 of the job and 250.00 of the charge, so 4,750.00 to the customer');
+  $$VALUES (450000::bigint, 50000::bigint, 500000::bigint, 50000::bigint, 450000::bigint,
+            0::bigint, 50000::bigint)$$,
+  'half back: 4,500.00 of the job and the whole 500.00 charge, so 5,000.00 to the customer (ADR-0054)');
 SELECT is(public.resolve_dispute('key-sc-res-0000001', (SELECT id FROM sc WHERE name = 'dsp'),
             'partial_refund', 450000, 'Half the order was missing; half of it returned.'),
   'resolved'::public.dispute_status, 'the officer resolves it as quoted');
 RESET ROLE;
 
 SELECT is((SELECT amount_minor FROM public.refunds
-           WHERE request_id = (SELECT id FROM sc WHERE name = 'pr')), 475000::bigint,
-  'the customer''s refund carries their share of the service charge');
+           WHERE request_id = (SELECT id FROM sc WHERE name = 'pr')), 500000::bigint,
+  'a decision that gives any of the price back returns the whole service charge (ADR-0054)');
 SELECT is((SELECT status FROM public.payments WHERE id = (SELECT id FROM sc WHERE name = 'pr_pay')),
   'partially_refunded'::public.payment_status, 'and the payment says partially refunded');
 SELECT is(-pg_temp.posted((SELECT id FROM sc WHERE name = 'pr'), 'provider_earnings'),
   450000::bigint, 'the provider keeps half the agreed price less 10%: the promo is never theirs');
 SELECT is(-pg_temp.posted((SELECT id FROM sc WHERE name = 'pr'), 'service_charge_revenue'),
-  25000::bigint, 'the platform keeps the charge on the half that was kept');
+  0::bigint, 'the platform keeps none of the charge once a decision gives money back');
 SELECT is(pg_temp.posted((SELECT id FROM sc WHERE name = 'pr'), 'platform_promo_expense'),
   50000::bigint, 'and funds the promo on that half, so a dispute on a promo job balances');
 SELECT is((SELECT (params ->> 'refund_minor')::bigint FROM public.notifications
@@ -331,12 +331,12 @@ SELECT is((SELECT (params ->> 'refund_minor')::bigint FROM public.notifications
   'the provider is told the decision on the job''s price, which says nothing of the charge');
 SELECT is((SELECT (params ->> 'refund_minor')::bigint FROM public.notifications
            WHERE user_id = 'c5c00001-0000-4000-8000-000000000001'
-             AND title_key = 'notification.dispute.resolved.title'), 475000::bigint,
+             AND title_key = 'notification.dispute.resolved.title'), 500000::bigint,
   'the customer is told what comes back to them');
 SELECT is((SELECT count(*)::int FROM ledger.unbalanced_transactions()), 0, 'it balances');
 
 -- ---------------------------------------------------------------------------
--- Cancellations: the charge follows the price.
+-- Cancellations: a customer who cancels keeps paying the charge (ADR-0054).
 -- ---------------------------------------------------------------------------
 INSERT INTO sc VALUES ('early', pg_temp.agreed_job('ce000001', 2000000));
 SELECT pg_temp.pay('ce000001', (SELECT id FROM sc WHERE name = 'early'));
@@ -345,11 +345,11 @@ SET LOCAL ROLE authenticated;
 SELECT results_eq(
   format($$SELECT refund_minor, fee_minor FROM public.cancel_job('key-sc-cancel-ce000001', %L,
              'changed_my_mind')$$, (SELECT id FROM sc WHERE name = 'early')),
-  $$VALUES (2100000::bigint, 0::bigint)$$,
-  'cancelled before the provider sets off: the 20,000.00 and its 1,000.00 charge all come back');
+  $$VALUES (2000000::bigint, 0::bigint)$$,
+  'cancelled before the provider sets off: the 20,000.00 comes back and the 1,000.00 charge is kept');
 RESET ROLE;
-SELECT is(pg_temp.posted((SELECT id FROM sc WHERE name = 'early'), 'service_charge_revenue'),
-  0::bigint, 'the platform keeps none of the charge on a job that never started');
+SELECT is(-pg_temp.posted((SELECT id FROM sc WHERE name = 'early'), 'service_charge_revenue'),
+  100000::bigint, 'the platform keeps the whole charge when the customer cancels (ADR-0054)');
 SELECT is((SELECT (payload ->> 'refund_minor')::bigint FROM public.job_events
            WHERE request_id = (SELECT id FROM sc WHERE name = 'early') AND to_status = 'cancelled'),
   2000000::bigint, 'the job''s record, which both sides read, says 20,000.00: the job''s terms');
@@ -364,11 +364,11 @@ SET LOCAL ROLE authenticated;
 SELECT results_eq(
   format($$SELECT refund_minor, fee_minor FROM public.cancel_job('key-sc-cancel-cl000001', %L,
              'no_longer_needed')$$, (SELECT id FROM sc WHERE name = 'late')),
-  $$VALUES (1890000::bigint, 200000::bigint)$$,
-  'cancelled once the provider set off: a 2,000.00 fee, and 18,900.00 back with the rest of the charge');
+  $$VALUES (1800000::bigint, 200000::bigint)$$,
+  'cancelled once the provider set off: a 2,000.00 fee, 18,000.00 back, and the charge kept');
 RESET ROLE;
 SELECT is(-pg_temp.posted((SELECT id FROM sc WHERE name = 'late'), 'service_charge_revenue'),
-  10000::bigint, 'the platform keeps the 5% on the fee: 100.00');
+  100000::bigint, 'the platform keeps the whole 5%: 1,000.00');
 SELECT is(-pg_temp.posted((SELECT id FROM sc WHERE name = 'late'), 'provider_earnings'),
   180000::bigint, 'and the provider is compensated 1,800.00: the fee less 10%');
 SELECT is((SELECT (payload ->> 'refund_minor')::bigint FROM public.job_events

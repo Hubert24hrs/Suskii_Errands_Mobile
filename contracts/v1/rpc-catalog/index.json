@@ -4404,7 +4404,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261215130000_remove_direct_payment.sql"
+      "defined_in": "20261218190000_owner_decisions_2026_12_18.sql"
     },
     {
       "name": "cancel_meetup",
@@ -6332,7 +6332,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261208120100_customer_service_charge.sql"
+      "defined_in": "20261218190000_owner_decisions_2026_12_18.sql"
     },
     {
       "name": "end_call",
@@ -15888,7 +15888,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
+      "defined_in": "20261218190000_owner_decisions_2026_12_18.sql"
     },
     {
       "name": "resolve_payment_exception",

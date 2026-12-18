@@ -388,14 +388,14 @@ SELECT results_eq(
   format($$SELECT refund_minor, fee_minor, currency
            FROM public.cancel_job('key-nd-cancel-stale01', %L, 'changed_mind')$$,
     (SELECT id FROM nd WHERE name = 'stale')),
-  $$VALUES (8400::bigint, 0::bigint, 'RWF'::char(3))$$,
-  'and cancelling before the provider sets off refunds all of it, service charge included');
+  $$VALUES (8000::bigint, 0::bigint, 'RWF'::char(3))$$,
+  'and cancelling before the provider sets off refunds the price; the customer keeps paying the charge');
 RESET ROLE;
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM nd WHERE name = 'stale')),
   'cancelled'::public.job_status, 'the job is cancelled');
 SELECT is((SELECT sum(amount_minor)::bigint FROM public.refunds
-           WHERE request_id = (SELECT id FROM nd WHERE name = 'stale')), 8400::bigint,
-  'with a refund for the whole payment');
+           WHERE request_id = (SELECT id FROM nd WHERE name = 'stale')), 8000::bigint,
+  'with a refund for all of it but the 400 RWF service charge (ADR-0054)');
 
 -- ---------------------------------------------------------------------------
 -- A receipt the customer never answers: a day to look, then released.
