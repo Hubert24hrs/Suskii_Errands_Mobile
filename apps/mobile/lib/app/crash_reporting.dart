@@ -27,14 +27,32 @@ Future<void> runWithCrashReporting(
   }, appRunner: appRunner);
 }
 
-/// Strips identity and request payloads from an event before it is sent.
+/// Strips identity and request payloads from an event before it is sent,
+/// and the quoted values inside error messages (see [scrubErrorText]).
 SentryEvent? scrubEvent(SentryEvent event, Hint hint) {
   event
     ..user = null
     ..request = null
     ..serverName = null;
+  for (final exception in event.exceptions ?? const <SentryException>[]) {
+    exception.value = scrubErrorText(exception.value);
+  }
+  final message = event.message;
+  if (message != null) {
+    message
+      ..formatted = scrubErrorText(message.formatted) ?? ''
+      ..params = null;
+  }
   return event;
 }
+
+final RegExp _quoted = RegExp('"[^"]*"');
+
+/// An error message with its quoted values blanked. A server error often
+/// quotes back what was sent (`invalid input syntax for type uuid: "..."`),
+/// and that can be somebody's input. The message around it, the `ERR_` code
+/// and the SQLSTATE stay, because those are what a crash report is for.
+String? scrubErrorText(String? text) => text?.replaceAll(_quoted, '"…"');
 
 /// HTTP breadcrumbs carry URLs with ids and query strings; drop them.
 Breadcrumb? scrubBreadcrumb(Breadcrumb? breadcrumb, Hint hint) {

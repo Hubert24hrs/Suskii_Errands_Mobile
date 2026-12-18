@@ -74,7 +74,11 @@ class _ProviderJobExecutionPageState
 
   bool _busy = false;
   String? _transitionKey;
-  String? _pinKey;
+
+  /// One random key per PIN entry, held so a retry of the same entry
+  /// replays. The PIN names the intent here, in memory, and never goes into
+  /// the key the server stores.
+  final IdempotencyKeys _pinKeys = IdempotencyKeys();
 
   /// A proof uploaded but not yet filed (see [_addProof]).
   ({ProofKind kind, String path, String key, DateTime capturedAt})?
@@ -255,7 +259,7 @@ class _ProviderJobExecutionPageState
   /// PIN entry for pickup (arrived) and delivery (in_progress). A verified
   /// pickup PIN moves the job to IN_PROGRESS inside the verify call — that
   /// transition is not settable directly; a verified delivery PIN only
-  /// satisfies the completion gate. The key is scoped to kind + PIN value so
+  /// satisfies the completion gate. The key is held per kind + PIN value so
   /// a retry of the same entry replays without spending another attempt.
   Future<void> _openPinSheet({required HandoverPinKind kind}) async {
     final pin = await showModalBottomSheet<String>(
@@ -265,7 +269,8 @@ class _ProviderJobExecutionPageState
       builder: (_) => const _PinEntrySheet(),
     );
     if (pin == null || !mounted) return;
-    _pinKey = 'pin-${widget.jobId}-${kind.name}-$pin';
+    final intent = '${kind.name}:$pin';
+    final key = _pinKeys.forIntent(intent);
     await _run(() async {
       final result = await ref
           .read(jobProgressRepositoryProvider)
@@ -273,8 +278,9 @@ class _ProviderJobExecutionPageState
             widget.jobId,
             pin,
             kind: kind,
-            idempotencyKey: _pinKey!,
+            idempotencyKey: key,
           );
+      if (result.verified) _pinKeys.done(intent);
       if (!mounted) return;
       if (!result.verified) {
         showSToast(
@@ -544,7 +550,7 @@ class _ProviderJobExecutionPageState
             variant: SButtonVariant.secondary,
             icon: Icons.call_outlined,
             onPressed: () => unawaited(
-              context.push(AppRoutes.providerJobCallPath(widget.jobId)),
+              context.pushInApp(AppRoutes.providerJobCallPath(widget.jobId)),
             ),
           ),
           Padding(

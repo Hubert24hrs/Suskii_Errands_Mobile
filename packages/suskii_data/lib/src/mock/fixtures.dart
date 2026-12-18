@@ -1530,7 +1530,7 @@ class MockDatabase {
     referrals = <String, ReferralSummary>{
       'user-ada': const ReferralSummary(
         code: 'ADA-7K2',
-        shareLink: 'https://suskii.app/r/ADA-7K2',
+        shareLink: 'https://suskiierrand.com/en/referrals?code=ADA-7K2',
         invitedCount: 14,
         activeReferrals: 5,
         earnedTotal: Money(1245000, 'NGN'),

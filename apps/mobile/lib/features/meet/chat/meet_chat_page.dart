@@ -241,7 +241,9 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
     final l10n = AppLocalizations.of(context);
     switch (value) {
       case 'profile':
-        unawaited(context.push(AppRoutes.meetProfilePath(c.profile.profileId)));
+        unawaited(
+          context.pushInApp(AppRoutes.meetProfilePath(c.profile.profileId)),
+        );
       case 'game':
         await _openGames();
       case 'tips':
@@ -335,7 +337,7 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
           title: c == null
               ? null
               : InkWell(
-                  onTap: () => context.push(
+                  onTap: () => context.pushInApp(
                     AppRoutes.meetProfilePath(c.profile.profileId),
                   ),
                   child: Row(

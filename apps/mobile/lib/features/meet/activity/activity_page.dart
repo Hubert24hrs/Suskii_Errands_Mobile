@@ -314,7 +314,7 @@ class _Named extends StatelessWidget {
     ),
     title: Text(line),
     trailing: MeetPersonMenu(profileId: card.profileId, name: card.firstName),
-    onTap: () => context.push(AppRoutes.meetProfilePath(card.profileId)),
+    onTap: () => context.pushInApp(AppRoutes.meetProfilePath(card.profileId)),
   );
 }
 

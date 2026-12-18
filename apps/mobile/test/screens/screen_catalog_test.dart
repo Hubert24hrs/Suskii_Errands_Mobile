@@ -115,7 +115,10 @@ Future<TestApp> _signedIn(
 }
 
 Future<void> _visit(WidgetTester tester, TestApp app, String route) async {
-  app.container.read(routerProvider).go(route);
+  // As the app itself opens each screen. A link from outside holds a call or
+  // somebody's Meet profile or status behind a tap (InAppLaunch), which the
+  // flows cover.
+  app.container.read(routerProvider).go(route, extra: const InAppLaunch());
   await settle(tester);
   expect(tester.takeException(), isNull, reason: route);
   expect(

@@ -117,7 +117,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         .nonNulls
         .firstOrNull;
     unawaited(
-      context.push(
+      context.pushInApp(
         conversation == null
             ? AppRoutes.meetProfilePath(card.profileId)
             : AppRoutes.meetChatPath(conversation),
@@ -589,7 +589,8 @@ class _Card extends ConsumerWidget {
       openLabel: l10n.meetOpenProfile,
       moreLabel: l10n.meetMore,
       railWidth: MeetSwipeRail.width,
-      onOpen: () => context.push(AppRoutes.meetProfilePath(card.profileId)),
+      onOpen: () =>
+          context.pushInApp(AppRoutes.meetProfilePath(card.profileId)),
       onMore: () => showMeetPersonActions(
         context,
         profileId: card.profileId,
