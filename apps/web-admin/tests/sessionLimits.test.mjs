@@ -12,6 +12,7 @@ import {
   isIdle,
   markActivity,
   readLastActivity,
+  secondFactorExpired,
   secondFactorStale,
   setSignOutReason,
   takeSignOutReason,
@@ -57,6 +58,17 @@ test('a new code is asked for five minutes before the 12 hour limit', () => {
 
 test('a session with no authenticator code on record is stale', () => {
   assert.equal(secondFactorStale(0, 100 * HOUR), true);
+});
+
+test('signed out once the last code is 12 hours old, asked before that', () => {
+  const now = 100 * HOUR;
+  // Inside the five minutes the console asks; it signs out only at the limit itself.
+  assert.equal(secondFactorExpired(now - (11 * HOUR + 59 * MINUTE), now), false);
+  assert.equal(secondFactorStale(now - (11 * HOUR + 59 * MINUTE), now), true);
+  assert.equal(secondFactorExpired(now - 12 * HOUR, now), true);
+  assert.equal(secondFactorExpired(now - 30 * HOUR, now), true);
+  // No code on record is asked for, not signed out.
+  assert.equal(secondFactorExpired(0, now), false);
 });
 
 test('activity is shared through storage and can be cleared', () => {

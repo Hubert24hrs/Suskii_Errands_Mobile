@@ -2,7 +2,8 @@
 
 // Enforces the two limits in lib/sessionLimits.ts while the console is open: signs out here after
 // 30 minutes without a pointer or a key, and asks for a new authenticator code before the
-// backend's 12-hour limit on the last one, signing out if the admin declines.
+// backend's 12-hour limit on the last one, signing out if the admin declines or the limit passes
+// with the question unanswered.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ import {
   isIdle,
   markActivity,
   readLastActivity,
+  secondFactorExpired,
   secondFactorStale,
   setSignOutReason,
   type SignOutReason,
@@ -32,6 +34,8 @@ export function SessionGuard() {
   const [codeError, setCodeError] = useState<string | null>(null);
   const ending = useRef(false);
   const asking = useRef(false);
+  /** A code is being verified: the old one may pass 12 hours meanwhile, and must not end the session. */
+  const confirming = useRef(false);
   /** This tab's own record, used only when storage holds none (blocked, or cleared elsewhere). */
   const lastActivity = useRef(Date.now());
 
@@ -62,7 +66,7 @@ export function SessionGuard() {
   }, [endSession]);
 
   const checkSecondFactor = useCallback(async () => {
-    if (ending.current || asking.current) return;
+    if (ending.current || confirming.current) return;
     let at: Date | null;
     try {
       at = await sessionRepository.secondFactorAt();
@@ -70,13 +74,20 @@ export function SessionGuard() {
       // A session that is gone is ConsoleShell's to handle.
       return;
     }
-    if (at === null || ending.current || asking.current) return;
-    if (secondFactorStale(at.getTime(), Date.now())) {
+    if (at === null || ending.current || confirming.current) return;
+    const now = Date.now();
+    // Past the limit the backend refuses every staff call, and a question left open (or a laptop
+    // woken after a night asleep) does not keep the console signed in.
+    if (secondFactorExpired(at.getTime(), now)) {
+      void endSession('secondFactor');
+      return;
+    }
+    if (!asking.current && secondFactorStale(at.getTime(), now)) {
       asking.current = true;
       setCodeError(null);
       setAskCode(true);
     }
-  }, []);
+  }, [endSession]);
 
   useEffect(() => {
     const storage = window.localStorage;
@@ -114,6 +125,7 @@ export function SessionGuard() {
   }, [checkIdle, checkSecondFactor]);
 
   const confirmCode = async (code: string) => {
+    confirming.current = true;
     try {
       // A verified code renews the `totp` entry of the session's token.
       await sessionRepository.reauth('session.second_factor', code);
@@ -121,6 +133,8 @@ export function SessionGuard() {
       if (isSessionError(error)) void endSession('secondFactor');
       else setCodeError(errorText(error));
       return;
+    } finally {
+      confirming.current = false;
     }
     asking.current = false;
     setAskCode(false);

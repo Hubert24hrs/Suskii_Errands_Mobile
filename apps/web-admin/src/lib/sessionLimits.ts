@@ -5,7 +5,8 @@
 //    is kept in localStorage, so a tab in use keeps the console's other tabs signed in too.
 //  - Second factor: the backend answers a staff call only while the session's newest authenticator
 //    code (the `totp` entry of the token's `amr`) is under 12 hours old. The console asks for a new
-//    code five minutes before that, so a request in flight does not meet the server's limit first.
+//    code five minutes before that, so a request in flight does not meet the server's limit first,
+//    and signs out at 12 hours if none was given: an unanswered prompt does not keep it open.
 //    The `amr` timestamp is the server's clock and `Date.now()` is the browser's: the five minutes
 //    also absorb ordinary clock drift.
 
@@ -32,6 +33,14 @@ export function isIdle(lastActivityMs: number, nowMs: number): boolean {
 /** True when the console should ask for a new code. A session with no code at all is stale. */
 export function secondFactorStale(lastTotpMs: number, nowMs: number): boolean {
   return lastTotpMs <= 0 || nowMs - lastTotpMs >= SECOND_FACTOR_ASK_AT_MS;
+}
+
+/**
+ * True once the newest code is 12 hours old: the console signs out instead of asking. A session
+ * with no code on record is asked for one (secondFactorStale), not signed out here.
+ */
+export function secondFactorExpired(lastTotpMs: number, nowMs: number): boolean {
+  return lastTotpMs > 0 && nowMs - lastTotpMs >= SECOND_FACTOR_MAX_AGE_MS;
 }
 
 /** The last recorded activity, or null when none is recorded or storage is unavailable. */
