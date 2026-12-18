@@ -42,6 +42,15 @@ the account. `create_meetup` and `join_meetup` can raise `ERR_MEET_UNAVAILABLE` 
 - **Added (service_role only).** `gateway_note_invalid_webhook` counts refused webhook signatures.
   Payment webhooks are stored minimised (ADR-0053).
 
+**MINOR**: security pass 2026-12-18, monitoring (`20261218180000`). Stacked on the backend entry
+(`20261218160000`–`20261218160400`): it reads the tables that entry adds, so it merges after it. No
+client-facing change.
+- **Added (service_role only).** `get_cost_alarm` and `get_security_alarm`, read by the `health`
+  function's two new scopes, `cost` and `security` (`edge-functions.openapi.yaml`). Each answers
+  `{status, checked_at, checks}`, and the security one also `window_minutes`; 503 on `fail`.
+- **`get_health`** gains a `meet_moderation_sla` check, read at most as `warn` (`recorded_status`
+  keeps a recorded `fail`). The snapshot's shape is unchanged.
+
 **MINOR**: `gateway_refund_begin`, `gateway_refund_unsent` and `gateway_refund_outcome_unknown`
 (service_role only): a refund is written down before it is sent and held for a person, as the
 payment exception `refund_outcome_unknown`, when its outcome is unknown. `get_health` gains a
