@@ -7,7 +7,7 @@
 2. Every finding was checked against the code before it was fixed.
 3. Findings are written up here as **what now holds**. How a weakness could have been used stays in the private report set until every backend the public uses has the fix.
 
-**Status:** every PR below was merged into `main` on 2026-12-18, on the owner's approval, in the order given under *Merge order*, and the pipeline deployed `main` to staging. Nothing here is live on the sandbox, which serves the public app, until the owner applies it there.
+**Status:** every PR below was merged into `main` on 2026-12-18, on the owner's approval, in the order given under *Merge order*, and the pipeline deployed the database and server-function changes to staging. The website and app changes go out with the next web deploy and app build, which are started by hand. Nothing here is live on the sandbox, which serves the public app, until the owner applies it there.
 
 ## Pull requests
 
