@@ -5,7 +5,8 @@ Each rule comes from a decision already recorded in the repository:
 
   P1  ADR-0010      rejected client packages never enter a manifest or lockfile
   P2  ADR-0002      user-facing copy never calls held funds "escrow"
-  P3  CLAUDE.md     no server secret or service-role credential in client code
+  P3  CLAUDE.md     no server secret or service-role credential in client code, and no
+                    workflow that feeds a server secret into a client build
   P4  PRD SH-02/25  no READ_CONTACTS / READ_SMS / RECEIVE_SMS Android permissions
                     (Contact Picker and SMS Retriever make them unnecessary; Play policy)
 
@@ -17,6 +18,9 @@ Usage: python infra/policy/policy_check.py [repo_root]
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import os
 import re
 import sys
@@ -42,18 +46,31 @@ COPY_JSON_DIR_HINTS = ("locales", "messages", "i18n", "l10n")
 ESCROW = re.compile(r"\bescrow", re.IGNORECASE)
 
 CLIENT_ROOTS = ("apps", "packages")
-CLIENT_SUFFIXES = {".dart", ".ts", ".tsx", ".js", ".jsx", ".json", ".yaml", ".yml", ".env", ".xml", ".plist", ".properties", ".gradle", ".kts"}
-SECRET_PATTERNS = [
+CLIENT_SUFFIXES = {
+    ".dart", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".html", ".json", ".yaml", ".yml", ".env",
+    ".xml", ".plist", ".xcconfig", ".swift", ".kt", ".properties", ".gradle", ".kts",
+}
+# Names that only matter inside client code: a deploy workflow or a server may say them.
+NAME_PATTERNS = [
     (re.compile(r"service_role", re.IGNORECASE), "Supabase service role reference"),
-    (re.compile(r"sb_secret_[A-Za-z0-9_-]{10,}"), "Supabase secret API key"),
     (re.compile(r"SUPABASE_SECRET_KEYS?"), "Supabase secret key variable"),
-    # base64 of '"role":"service_role"' inside a JWT payload
-    (re.compile(r"InJvbGUiOiJzZXJ2aWNlX3JvbGUi"), "JWT carrying the service_role claim"),
+]
+# Values that are a credential wherever they appear, workflows included.
+VALUE_PATTERNS = [
+    (re.compile(r"sb_secret_[A-Za-z0-9_-]{10,}"), "Supabase secret API key"),
     (re.compile(r"FLWSECK(_TEST)?-[A-Za-z0-9]{8,}"), "Flutterwave secret key"),
     (re.compile(r"\bsk_(live|test)_[A-Za-z0-9]{16,}"), "Paystack or Stripe secret key"),
-    (re.compile(r"whsec_[A-Za-z0-9+/=]{20,}"), "webhook signing secret"),
+    (re.compile(r"\bsk_[A-Za-z0-9]{20,}"), "RevenueCat or other secret API key"),
     (re.compile(r"-----BEGIN (RSA |EC )?PRIVATE KEY-----"), "private key"),
 ]
+WEBHOOK_SECRET = re.compile(r"whsec_([A-Za-z0-9+/=]{20,})")
+JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.(eyJ[A-Za-z0-9_-]{5,})\.[A-Za-z0-9_-]*")
+WORKFLOW_DIR = (".github", "workflows")
+# A value that ends up in a client build, taken from a secret whose name says it is a server one.
+CLIENT_BOUND_FROM_SERVER_SECRET = re.compile(
+    r"(NEXT_PUBLIC_[A-Z0-9_]*|SUPABASE_ANON_KEY|--dart-define[= ][A-Za-z0-9_]+=)\s*:?\s*"
+    r"[\"']?\$\{\{\s*secrets\.([A-Z0-9_]*(?:SERVICE|SECRET)[A-Z0-9_]*)"
+)
 
 FORBIDDEN_ANDROID_PERMISSIONS = {
     "android.permission.READ_CONTACTS": "PRD SH-25: use the Android Contact Picker",
@@ -118,6 +135,41 @@ def check_escrow(root: Path, path: Path) -> list[Finding]:
     ]
 
 
+def jwt_role(payload: str) -> str | None:
+    """The `role` claim of a JWT payload segment, or None when it has none or does not decode."""
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return None
+    role = claims.get("role") if isinstance(claims, dict) else None
+    return role if isinstance(role, str) else None
+
+
+def is_placeholder_webhook_secret(encoded: str) -> bool:
+    """CI and local examples carry a readable stand-in such as base64 of 'ci-only-placeholder-...'."""
+    try:
+        text = base64.b64decode(encoded + "=" * (-len(encoded) % 4)).decode("ascii")
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return False
+    return "placeholder" in text and text.isprintable()
+
+
+def credential_values(line: str) -> list[str]:
+    labels = [label for pattern, label in VALUE_PATTERNS if pattern.search(line)]
+    labels += ["webhook signing secret" for m in WEBHOOK_SECRET.finditer(line)
+               if not is_placeholder_webhook_secret(m.group(1))]
+    for m in JWT.finditer(line):
+        role = jwt_role(m.group(1))
+        if role is not None and role != "anon":
+            labels.append(f"JWT carrying the {role} role")
+    return labels
+
+
+def is_workflow(root: Path, path: Path) -> bool:
+    parts = path.relative_to(root).parts
+    return parts[:2] == WORKFLOW_DIR and path.suffix in {".yaml", ".yml"}
+
+
 def check_client_secrets(root: Path, path: Path) -> list[Finding]:
     relative = path.relative_to(root)
     if not relative.parts or relative.parts[0] not in CLIENT_ROOTS:
@@ -126,10 +178,25 @@ def check_client_secrets(root: Path, path: Path) -> list[Finding]:
         return []
     findings = []
     for number, line in enumerate(read_lines(path), start=1):
-        for pattern, label in SECRET_PATTERNS:
-            if pattern.search(line):
-                findings.append(Finding("P3-client-secret", rel(root, path), number,
-                                        f"{label} in client code: clients use only the publishable key"))
+        labels = [label for pattern, label in NAME_PATTERNS if pattern.search(line)]
+        for label in labels + credential_values(line):
+            findings.append(Finding("P3-client-secret", rel(root, path), number,
+                                    f"{label} in client code: clients use only the publishable key"))
+    return findings
+
+
+def check_workflow_secrets(root: Path, path: Path) -> list[Finding]:
+    if not is_workflow(root, path):
+        return []
+    findings = []
+    for number, line in enumerate(read_lines(path), start=1):
+        for label in credential_values(line):
+            findings.append(Finding("P3-workflow-secret", rel(root, path), number,
+                                    f"{label} written into a workflow: reference a secret instead"))
+        for m in CLIENT_BOUND_FROM_SERVER_SECRET.finditer(line):
+            findings.append(Finding("P3-workflow-secret", rel(root, path), number,
+                                    f"{m.group(1).rstrip('=: ')} takes secrets.{m.group(2)}: a client build "
+                                    "may only receive public values"))
     return findings
 
 
@@ -148,7 +215,8 @@ def rel(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-CHECKS = (check_banned_packages, check_escrow, check_client_secrets, check_android_permissions)
+CHECKS = (check_banned_packages, check_escrow, check_client_secrets, check_workflow_secrets,
+          check_android_permissions)
 
 
 def run(root: Path) -> list[Finding]:
