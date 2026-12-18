@@ -1,4 +1,5 @@
 import hashlib
+import json
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,6 +48,14 @@ def test_manifest_round_trip_and_version_guard():
     assert Manifest.from_json(manifest.to_json()) == manifest
     with pytest.raises(ValueError, match="format_version"):
         Manifest.from_json(manifest.to_json().replace(b'"format_version": 1', b'"format_version": 99'))
+
+
+def test_manifest_records_the_migration_head_and_still_reads_older_manifests():
+    manifest = make_manifest(migration_head="20261218120000")
+    assert Manifest.from_json(manifest.to_json()).migration_head == "20261218120000"
+    older = json.loads(make_manifest().to_json())
+    del older["migration_head"]
+    assert Manifest.from_json(json.dumps(older).encode()).migration_head is None
 
 
 def test_sha256_file(tmp_path: Path):
