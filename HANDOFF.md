@@ -5,6 +5,105 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-14 — Claude Code — hand audit of the November–December changes (PR #190)
+
+`docs/audit/AUDIT-2026-12-14.md`. Backend only; no frontend file changed. Three High findings are fixed:
+
+- **B.1**: a country admin could decide KYC, open identity documents, or close SOS incidents, fraud flags and moderation cases in **any** country. The scope is now enforced in all five write functions. The web-admin console needs no change, but a scoped admin who tries another country now gets `ERR_PERMISSION_DENIED`.
+- **A.1**: a payout Flutterwave refuses for a bad account used to stay `requested` for ever, with the money locked. It now fails and releases the money.
+- **A.2**: console webhooks were signed with a public default secret. `CONSOLE_WEBHOOK_SECRET` must now be set on staging for console flows.
+
+Also fixed:
+
+- **A.3**: a refund that timed out was recorded as failed; it now retries.
+- **Country change**: `change_my_country` no longer refuses a provider who has ever been countered.
+- **Picked requests**: a request's photos are hidden from other providers once the customer picks.
+- **"Help me choose"** ranks only live provider offers.
+- **Meet**: `meet_nearby` is capped at 500.
+
+Open items needing the owner (default price caps, org country policy, bid expiry during a pick, `meet.vip.accept_sandbox=false` on prod) are listed in the audit file.
+
+## 2026-12-14 — Claude Code — first Flutterwave payout succeeded (provider withdrawal, end to end)
+
+Flutterwave support: transfers are a merchant setting. Faberon's Settings → Business preferences →
+Security → Transfer preferences was "Disable all transfers"; now **"Enable Transfers via API only"**
+(test mode). The payout then failed as "Account resolve failed" — the provider's account was a
+made-up GTBank number. Chidi now has Flutterwave's test account (Access Bank `044`, name check
+`matched`); the old payout was failed per RB-04 and the sweep's new one went **`succeeded`**
+(₦11,700, 2026-12-14 21:15 UTC). That closes the last leg of the owner's end-to-end goal:
+customer pays → held → provider works → earnings → **paid out to a bank account through Flutterwave**.
+
+#189 (deployed to staging by hand: payments-worker): in test mode an unrecognised transfer refusal
+keeps Flutterwave's text, digits masked, in `private.outbox.last_error`. Found on the way: a refused
+Flutterwave transfer **burns its reference**, so re-driving the same payout returns
+`gateway_duplicate_reference`; fail it and let a new payout be made (RB-04 updated). The owner's
+Faberon test secret key was rotated 2026-12-11.
+
+---
+
+## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
+
+**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
+100879343, test mode) instead of the old account (100868121). Done on the dashboard, by the owner
+or with them signed in: Local Cards and Bank Transfer – Nigeria on; "preferred payment methods"
+**disabled** (it overrode `payment_options`, which is why card checkout opened on bank transfer);
+relay IP `35.246.102.218` whitelisted. Test secret key and a new webhook hash set with
+`supabase/tools/set_flutterwave_keys.py lglvoguvycdrwwxqynul`; webhook URL
+`…/functions/v1/payments-webhook/flutterwave` saved on the dashboard. **Rotate the test secret key
+after testing**: a screenshot taken while moving off the API keys page showed its first characters
+(deleted at once).
+
+**Card payment, end to end (verified).** Request "Deliver a sealed envelope…", Chidi bid ₦3,000,
+accepted, ₦3,150 paid with Flutterwave's published test Mastercard, checkout opened directly on
+Card, payment `held`, confirmed by the server-side verify on return; the webhook arrived with a
+valid signature.
+
+**#184 (merged, deployed to staging: payments-webhook, payments-client, payments-worker).** Faberon
+delivers charge webhooks in the older **flat** shape (`txRef`, `appfee`, `"event.type"` at the top
+level, no `event`/`data`). The adapter read only v3, so the event had no id and the handler stored
+it and stopped (`no_event_id`). Harmless for this card payment, fatal for anything that settles
+after the app closes. The flat shape now maps to `charge.completed` with the v3 event id, so both
+de-duplicate; nothing in it is trusted, the handler still verifies by reference.
+
+**Withdrawal: blocked by Flutterwave, not by us.** Chidi's ₦11,700 payout (outbox 5630) re-driven
+twice per RB-04: the IP refusal is gone and Flutterwave now answers `gateway_not_enabled`, meaning
+transfers are not switched on for merchant 100879343. Emailed Flutterwave support from the owner's
+Gmail (cc the company address, ref FLW-643187). The dashboard's "Two-Factor Authentication
+Indemnity Clause" is **not** it (it waives 2FA for dashboard transfers; accepting returned
+`NO_SETTING`) and was cancelled. When Flutterwave confirms, reset event 5630 again. Payouts of
+₦14,400 ×2 and RWF 45 from earlier runs are also still `requested`.
+
+**Meet, as a free member then as Gold** (Gold granted as a `TEST_STORE` sandbox row and removed
+afterwards; nothing bought). Free: Rewind opens the Gold paywall; 1 super interest a day, the
+second refused with "resets at midnight" and **no upsell, correctly** (no tier raises it); the 51st
+like opens the Gold paywall; Boost opens the paid boost sheet with "Gold includes a free boost";
+Likes you is hidden behind Get Gold; the people map is locked; messaging before a match opens the
+Premium paywall; wink, chat with a match and joining events are free. Gold: Likes you shows Kemi;
+Rewind works (swipe left, rewind brought the card back); Viewed you and the map open; message
+request sent; swipe right on Kemi made a **match**, then the 👋 quick reply and the "This or that"
+icebreaker; hosted a meet-up (then cancelled it); free weekly boost recorded as `weekly_perk`. Meet
+screens are `SecureScreen` (no screenshots), so drive them with `C:/Users/HP/suskii-test/ui.sh`, a
+text-only accessibility dump. The boost sheet closes itself after 6 s, so read it quickly.
+
+**Fixed from the run:**
+- **#186 (open)**: meet-ups named people by their **errands** name. "Who's going" showed a blank
+  chip for Tobi (errands name empty) and "Hosted by" was blank; a member with a different Meet name
+  had their errands name shown to strangers. `private.meetup_rows` and `meetup_attendees` now use
+  `meet_profiles.first_name`, falling back to the errands first name only without a Meet profile.
+  Migration `20261211120000_meetup_meet_names`, test `108_meetup_meet_names_test` (4 assertions).
+  **Needs a staging migration deploy after merge.**
+- **#185 (open), Kimi-owned files, changed under the owner's "fix any bug" instruction**:
+  `create_request_page.dart` now `pushReplacement`s the request page after Publish / Save draft, so
+  Back no longer lands on a filled-in form for an errand that exists (no duplicate was possible:
+  the draft id and keys are held). `filters_page.dart`: the age `RangeSlider` gets
+  `semanticFormatterCallback`, so TalkBack reads ages, not "0%" and "52%". Needs a new build to
+  reach the phone.
+
+**Noted, not changed:** "Get Gold" on Activity is merged into its card's semantics, so a
+screen-reader double-tap on the card does not hit the button. A layout call for Kimi.
+
+---
+
 ## 2026-12-10 (part 6) — Claude Code — Pick, then negotiate (inDrive-style booking)
 
 Owner brief: every provider of the service hears about a new order, individuals and businesses bid,
@@ -5853,3 +5952,380 @@ Recommendations D-01…D-10 are in `docs/research/CHECKPOINT-PHASE-0.md`. The ma
 
 ### Plugin/SDK decisions pending (per spec "plugins_to_evaluate")
 To be decided per milestone; paid SDKs (e.g. flutter_background_geolocation) NOT adopted without flagging here.
+
+## 2026-12-17, Claude Code: audit 2026-12-14 open findings fixed (backend), app follow-ups for Kimi
+
+Branch `fix/audit-open-findings` (`130f37c` plus the docs commit), **not yet merged or deployed**.
+Details: `docs/audit/AUDIT-2026-12-14.md`, section *Open findings fixed*. Contracts: PATCH entry
+under `[Unreleased]` in `contracts/CHANGELOG.md`; no signature, enum or error-code changes
+(`counter_offer` now lists the existing `ERR_PICK_ACTIVE`).
+
+What changed on the server:
+
+- **B.5** (`20261215120000`): during a pick, a frozen bid can still be accepted at its price, even
+  after its original clock ran out; countering it answers `ERR_PICK_ACTIVE` (was
+  `ERR_OFFER_EXPIRED`).
+- **B.6** (`20261215120100`): request-media rows and photos follow one feed-card rule and end when
+  the request closes. A picked provider's `decline_offer` now releases the pick whatever reason it
+  sends.
+- **M.3** (`20261215120300`): `meet_explore`'s `areas` leave out areas below
+  `meet.map.min_count` and count only people the viewer could be shown, like `meet_area_map`.
+  `meet.vip.accept_sandbox` now ships `false`.
+- **M.2** (`20261215120350`): a `not_credited` boost is credited by a sweep within about a minute
+  once the Meet profile is live and visible; a replay answers `not_credited` truthfully instead of
+  `already_applied`.
+- **A.4** (`20261215120400`, `20261215120410`): a card success after a declined attempt on the same
+  checkout is funded, or refunded in full with refund reason `paid_after_close`.
+
+App changes needed (all yours to decide; none blocks the server change):
+
+1. **B.5 (cosmetic, web-customer):**
+   `apps/web-customer/src/app/[locale]/(app)/requests/[id]/OffersBoard.tsx` shows the "Expires in"
+   countdown on bids that are on hold (frozen) during a pick, because the condition is
+   `offer.expiresAt && offer.status === 'pending'`. Those bids then read "Expired" although they
+   are not ageing and come back with a fresh turn. Hide the countdown when `onHold`, as mobile
+   `cards.dart` already does (it shows `SCountdownTimer` only when actionable).
+2. **M.2 (optional copy):** `meetBoostNotCredited` could say the boost starts by itself, within
+   about a minute, once the Meet profile is live and visible again.
+3. **M.2 (optional mock parity):** `MockMeetSubscriptionRepository.syncBoostPurchase`
+   (`packages/suskii_data/lib/src/mock/mock_meet_subscription.dart`) never credits an owed purchase
+   later.
+4. **A.4 (notification strings):** the customer gets a notification with keys
+   `notification.payment.refunded.title` / `.body` and `reason_key` `paid_after_close`. Add app and
+   i18n strings if they are missing.
+5. **A.4 (refund reason):** refunds can now carry `reason_code` `paid_after_close`. Wherever refund
+   reasons are mapped (app and admin), render it, for example "Paid after the payment attempt had
+   closed, refunded in full".
+6. **A.4 (web-admin finance):** `admin_finance_summary`'s `collected_minor`, `gateway_fees_minor`
+   and `payments_count` now include `paid_after_close` attempts (no shape change). The
+   payment-exceptions screen may show `late_capture` rows whose `detail.reason` is
+   `charge_id_unknown` or that carry `recorded_charge_id`; render those.
+
+B.6 and M.3 need no app change.
+
+**Heads-up for Meet testing on staging:** once this deploys, `meet.vip.accept_sandbox` is `false`
+until someone turns it on for staging (RB-20, *Sandbox purchases*). Until then RevenueCat Test Store
+subscriptions give no perks and Test Store boosts are stored `not_credited`. That is expected, not
+an app bug; the sweep credits the boosts once the switch is on.
+
+## 2026-12-15 — direct payment removed (ADR-0051)
+
+**Owner's decision, 2026-12-15:** errands are paid **only in the app**. The customer pays Suskii
+through the Flutterwave checkout, the money is held (never "escrow") until the errand is done, and
+the provider is paid out after it. No country may run in direct (cash) mode any more. ADR-0051
+supersedes ADR-0025. OD-30, OD-32, OD-35 and the direct-payment half of OD-34 are superseded, and
+OD-72 is new.
+
+Branch `feat/remove-direct-payment` (worktree `C:/Users/HP/wt-nodirect`), **not pushed**. It
+integrates `feat/nd-db` (05f4236, f0e989f, 6bdb351), `feat/nd-concierge` (a4848ee, 95eb125),
+`feat/nd-app` (b169be9, a07aaad, f184043, 514dd34) and `feat/nd-web` (9afc06b, a70a15b, dad5ae4),
+then 1e0c37a (contracts regenerated) and 35f9de8. The docs are in the commit "docs: ADR-0051 in-app
+payment only; supersede ADR-0025".
+
+### Migration note (contracts MAJOR, `contracts/CHANGELOG.md` [Unreleased])
+
+- **Removed RPCs: `confirm_hire(text, uuid)` and `record_goods_receipt(text, uuid, bigint, text)`.**
+  Every hire is now `start_payment`. Goods money is the item float: `submit_float_receipt`,
+  `approve_float_receipt`, `request_float_top_up` and `respond_float_top_up`. A client still calling
+  either removed function gets "function does not exist".
+- **Retired error codes:** `ERR_DIRECT_PAYMENT_ONLY`, `ERR_PAYMENT_REQUIRED` and `ERR_GOODS_OVER_CAP`
+  (status `retired`, `retired_in` 20261215130000 in `error-codes/codes.json`). Nothing raises them
+  any more. Their client mappings were removed in both apps.
+- **Retired transitions:** 32 (`confirm_hire`, agreed → assigned) and 33 (a direct job closing after
+  its chat window), marked `retired` in `state-machines/job.json`.
+- **`config.client.payment_mode`:** `'direct'` is gone. Absent means in the app; the CHECK allows only
+  `in_app` or nothing. `CountryPack.paymentMode`, `PaymentMode` and `paysDirectly` were removed from
+  both clients. `concierge_begin_turn` no longer returns `payment_mode`.
+- **Columns kept until `min_supported_app_version` passes the builds that select them:**
+  `jobs.direct_payment`, `goods_spent_minor`, `goods_receipt_path` and `goods_recorded_at` (expand,
+  then contract, ADR-0040 §4). Nothing writes them. **No client in this change selects them**
+  (`requestRowColumns` and the website's request select dropped the two they used). A later
+  migration drops them, so do not select them again.
+- **New server rules the clients rely on:**
+  - A float job cannot move to `completed_by_provider` before a receipt, or an open or paid top-up,
+    exists: `ERR_PROOF_REQUIRED`, detail `float_receipt`.
+  - A job already `confirmed` without a receipt may file a first receipt or ask a first top-up,
+    never a second.
+  - A receipt of 0 needs no photo, so `p_storage_path` is NULL. Send the null explicitly: the
+    argument has no default.
+  - Once goods are receipted, `cancel_job` refuses (`ERR_JOB_NOT_CANCELLABLE`) and the way out is a
+    dispute.
+  - The receipt photo goes to bucket `receipts`, path `<request_id>/...`, which the
+    `receipts_provider_insert` policy now checks through `private.may_upload_float_receipt`.
+
+### Release order: both ways, one coordinated cut-over
+
+- The new app and website builds need `20261215130000` first. Before it, the `receipts` upload
+  policy reads `payments` as the provider, which `20261208120100` made payer-only, so every receipt
+  upload is refused.
+- The migration needs the new builds first. Its completion check stops every installed build from
+  marking a goods errand complete, because none of them can file a receipt.
+- Build 35, the one live on Play, also predates the in-app checkout (#164), so it cannot pay in the
+  app.
+- Ship together: the migration, the concierge function (after its eval gate in
+  `services/ai/README.md`), the app build with `min_supported_app_version` raised to it, and the
+  website.
+- **Neither app shows a forced-update screen yet** (HANDOFF part 19 X.2, RB-13). Raising the minimum
+  version therefore does nothing on a phone. Kimi: the blocking update screen (PRD SH-35) should
+  ship in a build before the cut-over, so the cut-over can rely on it.
+- **Merging to `main` deploys to staging.** `pipeline-main` pushes the migration, then the
+  functions, the concierge included. Run RB-08's step-1 query on staging and rehearse the cut-over
+  there before merging.
+- **Production will be a new project built from the migrations** (owner, 2026-12-15), so there is
+  nothing to drain there. The live testers' backend keeps Nigeria and Rwanda direct until launch
+  day. RB-08 *Cut-over from direct to in-app*, which has not been rehearsed, drains it: Phase A at
+  least 48 hours ahead, during which nobody can hire there. It is then retired, or migrated by
+  hand.
+
+### New in-app float-receipt screens (D4, OD-04)
+
+**Mobile app**
+- **Provider:** `goods_receipt_card.dart` sits on the job execution page. It shows what was prepaid,
+  files what the goods cost with a receipt photo (no photo for 0), or asks the customer for a top-up
+  when the goods cost more than the float.
+  - **Mark complete** waits for the goods-money stream and is held until a receipt or top-up
+    exists.
+  - A confirmed job without a receipt gets its own intro and may file once.
+  - After a declined or expired top-up the receipt can be corrected.
+- **Customer:** `goods_money_section.dart` sits on the request detail. It shows the receipt and its
+  photo, approves it, and says when it approves itself (`float_auto_approve_hours`). It approves and
+  pays, or declines, a top-up.
+- **Payment page:** pays a `float_top_up` as its own payment kind and never starts a job payment over
+  it. Tips are ignored when finding the job's payment.
+- **On the same screens:** the handover PIN field takes exactly six digits, as the server issues.
+  The PIN card, the payment page, the checkout WebView and the provider's PIN sheet are wrapped in
+  `SecureScreen`.
+
+**Website (web-customer)**
+- **Provider:** `ProviderFloatSection.tsx` on the job execution page. It files the receipt with a
+  photo, may correct it until approved, and asks for a top-up, capped at `float_top_up_max_bps` from
+  bootstrap and shown before the photo uploads.
+- **Customer:** `FloatReceiptCard.tsx` on the request detail approves the receipt and approves or
+  declines a top-up. An approved top-up is paid in `PayClient.tsx`.
+- **Other changes:**
+  - The request form's photos now upload (`imageUpload.ts`).
+  - Private images (receipts, request photos) render through `PrivateImage.tsx` and
+    `privateObjects.ts`.
+  - The money links that direct mode hid (`MoneyLinksFilter.ts`, `DashboardCards.tsx`) are deleted.
+- **Not verified against a live backend:** the PostgREST embed
+  `float_top_ups(..., payments!float_top_ups_payment_id_fkey(...))` assumes Postgres' default
+  foreign-key name.
+
+**Removed from both clients:** Confirm hire, the goods-cap wording on the request form, the direct
+"pay the provider" notices, the provider's "collect from the customer" card, the direct goods-receipt
+sheet (`record_goods_receipt`), and the profile and header rules that hid Wallet, Referrals, Promos and
+Disputes in a direct country.
+
+### Kimi-owned files changed (apps/, packages/, tests/web-smoke/)
+
+Claude Code changed these files rather than filing findings, on the owner's instruction to remove direct
+payment from the whole platform in one change; it is not a standing licence. Please review them as
+your own.
+
+- `apps/mobile/lib/app/error_l10n.dart` (changed)
+- `apps/mobile/lib/app/providers.dart` (changed)
+- `apps/mobile/lib/app/router.dart` (changed)
+- `apps/mobile/lib/features/customer/checkout_webview_page.dart` (changed)
+- `apps/mobile/lib/features/customer/create_request_page.dart` (changed)
+- `apps/mobile/lib/features/customer/goods_money_section.dart` (added)
+- `apps/mobile/lib/features/customer/payment_page.dart` (changed)
+- `apps/mobile/lib/features/customer/profile_page.dart` (changed)
+- `apps/mobile/lib/features/customer/request_detail_page.dart` (changed)
+- `apps/mobile/lib/features/provider/goods_receipt_card.dart` (added)
+- `apps/mobile/lib/features/provider/provider_job_execution_page.dart` (changed)
+- `apps/mobile/lib/features/provider/provider_offer_card.dart` (changed)
+- `apps/mobile/lib/features/shared/goods_money.dart` (added)
+- `apps/mobile/test/flows/app_flows.dart` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/page.tsx` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/provider/ProviderFeedClient.tsx` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/provider/jobs/[id]/JobExecutionClient.tsx` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/provider/jobs/[id]/ProviderFloatSection.tsx` (added)
+- `apps/web-customer/src/app/[locale]/(app)/provider/offers/ProviderOfferCard.tsx` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/requests/[id]/FloatReceiptCard.tsx` (added)
+- `apps/web-customer/src/app/[locale]/(app)/requests/[id]/RequestDetailClient.tsx` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/requests/[id]/pay/PayClient.tsx` (changed)
+- `apps/web-customer/src/app/[locale]/(app)/requests/new/NewRequestClient.tsx` (changed)
+- `apps/web-customer/src/components/AppHeader.tsx` (changed)
+- `apps/web-customer/src/components/DashboardCards.tsx` (deleted)
+- `apps/web-customer/src/components/MoneyLinksFilter.ts` (deleted)
+- `apps/web-customer/src/components/PrivateImage.tsx` (added)
+- `apps/web-customer/src/lib/i18n/en.ts` (changed)
+- `apps/web-customer/src/lib/i18n/provider.en.ts` (changed)
+- `apps/web-customer/src/lib/imageUpload.ts` (added)
+- `apps/web-customer/src/lib/money.ts` (changed)
+- `apps/web-customer/src/lib/privateObjects.ts` (added)
+- `apps/web-customer/src/lib/repositories.ts` (changed)
+- `apps/web-customer/src/lib/supabase/bootstrapRepository.ts` (changed)
+- `apps/web-customer/src/lib/supabase/errors.ts` (changed)
+- `apps/web-customer/src/lib/supabase/gateway.ts` (changed)
+- `apps/web-customer/src/lib/supabase/itemFloatRepository.ts` (added)
+- `apps/web-customer/src/lib/supabase/jobProgressRepository.ts` (changed)
+- `apps/web-customer/src/lib/supabase/mappers.ts` (changed)
+- `apps/web-customer/src/lib/supabase/paymentRepository.ts` (changed)
+- `apps/web-customer/src/lib/supabase/providerRepository.ts` (changed)
+- `apps/web-customer/src/lib/supabase/requestRepository.ts` (changed)
+- `apps/web-customer/src/mocks/errors.ts` (changed)
+- `apps/web-customer/src/mocks/fixtures.ts` (changed)
+- `apps/web-customer/src/mocks/repos/core.ts` (changed)
+- `apps/web-customer/src/mocks/repos/jobs.ts` (changed)
+- `apps/web-customer/src/mocks/repos/provider.ts` (changed)
+- `apps/web-customer/src/mocks/repositories.ts` (changed)
+- `apps/web-customer/src/mocks/types.ts` (changed)
+- `packages/suskii_data/CHANGELOG.md` (changed)
+- `packages/suskii_data/lib/src/mock/fixtures.dart` (changed)
+- `packages/suskii_data/lib/src/mock/mock_repositories.dart` (changed)
+- `packages/suskii_data/lib/src/supabase/supabase_bootstrap_repository.dart` (changed)
+- `packages/suskii_data/lib/src/supabase/supabase_item_float_repository.dart` (added)
+- `packages/suskii_data/lib/src/supabase/supabase_job_progress_repository.dart` (changed)
+- `packages/suskii_data/lib/src/supabase/supabase_mappers.dart` (changed)
+- `packages/suskii_data/lib/src/supabase/supabase_payment_repository.dart` (changed)
+- `packages/suskii_data/lib/src/supabase/supabase_request_repository.dart` (changed)
+- `packages/suskii_data/lib/suskii_data.dart` (changed)
+- `packages/suskii_data/test/direct_payment_test.dart` (deleted)
+- `packages/suskii_data/test/mock_item_float_test.dart` (added)
+- `packages/suskii_data/test/mock_m8_provider_execution_test.dart` (changed)
+- `packages/suskii_data/test/supabase_item_float_test.dart` (added)
+- `packages/suskii_data/test/supabase_mappers_test.dart` (changed)
+- `packages/suskii_data/test/supabase_payment_kinds_test.dart` (added)
+- `packages/suskii_domain/CHANGELOG.md` (changed)
+- `packages/suskii_domain/lib/src/entities/bootstrap.dart` (changed)
+- `packages/suskii_domain/lib/src/entities/catalog.dart` (changed)
+- `packages/suskii_domain/lib/src/entities/item_float.dart` (added)
+- `packages/suskii_domain/lib/src/entities/payment.dart` (changed)
+- `packages/suskii_domain/lib/src/entities/request.dart` (changed)
+- `packages/suskii_domain/lib/src/enums.dart` (changed)
+- `packages/suskii_domain/lib/src/repositories/repositories.dart` (changed)
+- `packages/suskii_domain/lib/suskii_domain.dart` (changed)
+- `packages/suskii_l10n/CHANGELOG.md` (changed)
+- `packages/suskii_l10n/lib/l10n/app_en.arb` (changed)
+- `tests/web-smoke/smoke.spec.ts` (changed)
+
+### Goldens to re-record on Linux CI (never on Windows)
+
+`apps/mobile/test/screens/screen_catalog_test.dart`, light and dark:
+- `customer_profile.png` (profile_page)
+- `customer_requests_new.png` (create_request_page)
+- `customer_requests_req_1.png` (request_detail_page)
+- `customer_requests_req_2.png` (request_detail_page)
+- `customer_requests_req_6_pay.png` (payment_page, top-up branch, SecureScreen)
+- `provider_offers.png` (provider_offer_card)
+
+### Verified locally
+
+- pgTAP: 115 of 115 files. `71_direct_payment_test` was removed and `115_direct_payment_removed_test`
+  added (86 assertions).
+- `check_production_reference.sql` on migrations without the seed: "ok (NG, RW and wave-1 go-live
+  gaps: {})".
+- Deno: 368 tests, lint and check.
+- Flutter: analyze clean. suskii_domain 58, suskii_core 13, suskii_data 790, suskii_design 101, and
+  apps/mobile 210 with goldens excluded. Chrome: 13 and 51.
+- Web: all three apps build. Playwright smoke: 218 passed, desktop and phone.
+- Python checks: 0 findings, including screen parity and frontend calls.
+
+### Open
+
+- **OD-72 (owner):**
+  - The goods reimbursement stays in the provider's wallet until withdrawn.
+  - A dispute officer cannot correct a bogus receipt.
+  - A float job confirmed with no receipt before the migration stays unsettled until its provider
+    files one. RB-08 has the query.
+- **Backend follow-up:** `private.auto_approve_float_receipts` counts from `jobs.completed_at`. It
+  should count from the receipt's submission.
+- **Concierge v2.1 and v3.1:** the live-model evals have not run, because they need Vertex.
+- **Not verified live:** the Flutterwave checkout for a `float_top_up` payment.
+- **Published terms (OD-34):** they still describe direct payment, deliberately, until the cut-over
+  (ADR-0051 D5).
+
+## 2026-12-17 — Claude Code: new payment exception kind `customer_overcharged` (for Kimi, web-admin)
+
+Branch `fix/flw-refund-relay-charged` (migration `20261217120000`) adds a fifth kind to
+`payment_exceptions`: `customer_overcharged`, when Flutterwave reports the card paid more than the
+price (`charged_amount` > `amount`). Detail: `expected`, `excess`, `charge_id`. The console already
+falls back to "Unrecognised kind", so nothing breaks, but please add to `apps/web-admin/src/lib/i18n.ts`
+(`payments.exceptions.kinds` / `explanations`) and the finance mock's kind union:
+
+- label: "Customer overcharged"
+- explanation: "The card paid more than the price, so the gateway is passing its fee to the customer.
+  Fix the Flutterwave fee setting, then decide with the owner whether to refund the excess."
+
+Also stale since audit A.4 (#194): the `late_capture` explanation still says "refund the customer by
+hand at the gateway". A success after an attempt closed is now funded or refunded automatically;
+`late_capture` now means a second distinct charge, or one with no charge id (RB-03 lists the four
+cases). Suggested text: "A second charge on one payment, or one the system could not match. Check
+RB-03 before refunding by hand: some resolve automatically."
+
+## 2026-12-17 — staging end-to-end run: four frontend findings (for Kimi, mobile)
+
+Found on the staging app (`com.suskiierrands.app.staging`, build from c5fc4bb) with the phone as customer and the PC as provider. Backend findings from the same run are fixed in PR #197 (refund refused by our relay) and the Meet rewind PR (rewind across midnight).
+
+1. **Match page says "This match has ended" for a brand-new match** (`apps/mobile/lib/features/meet/match/match_page.dart`). Liking back from a profile invalidates `meetMatchesProvider` and pushes the match page at once; while the list refetches, the page renders the *previous* list, does not find the new match id, and shows `meetMatchGone`. It corrected itself a few seconds later. Suggest: while `matches.isRefreshing` (or `isLoading`) and the id is missing, show the loading state, not the empty one.
+2. **"Likes you" tab does not refresh when reopened.** A like that arrived while the app was open showed only after a pull-to-refresh; switching tabs away and back kept the old empty list and no badge.
+3. **Goods money is labelled "Item float"** on the request form ("Item float (optional)", collapsed under "More details") and on the request detail. "Float" is our ledger word; customers would say "money for the items" / "goods money" — the new receipt card already says "Goods money". Consider also not hiding it for Shopping.
+4. **Meet-up detail: "0 going · 10 spots left" with the host listed under "Who's going".** The server does not count the host as an attendee (correct); the list should label the host as host, or the header should not read as if nobody is going.
+
+Also seen, not bugs: the free Explore "Nearby" list is empty for a member who has swiped on everyone; the customer's status timeline does not show *en route* / *arrived* (it jumps from Paid to In progress).
+
+## 2026-12-17 — the four findings above are fixed, plus three more (Claude, at the owner's instruction)
+
+The owner told Claude to fix the four frontend findings above itself rather than leave them to
+Kimi, and to run a full-platform audit and fix what it found
+(`docs/audit/AUDIT-2026-12-17.md`). These changes are in Kimi's code, on branch
+`fix/app-findings-and-mood`. This is **not standing licence**: the default is still to file.
+
+- **K.1** `match_page.dart`: while the matches list reloads and the new match is not in the old
+  copy, it shows a spinner, not `meetMatchGone`.
+- **K.2** `meet_shell.dart` and `app_shell.dart`: `AppShellScaffold` takes an optional
+  `onTabSelected`. Meet uses it to invalidate the Activity providers (counts, likes, likes
+  received, visitors, matches) when the Activity tab is tapped.
+- **K.3** `app_en.arb`: "Item float" becomes "Goods money" in the customer-facing labels, and
+  "Money for the goods" for the row inside the goods money card. Keys unchanged.
+- **K.4** `meet_detail_page.dart`: the host is labelled "{name} (host)" (new key
+  `meetAttendeeHost`). The count already excludes the host.
+- **Mood removed** (owner): "horny" is out of `kMeetMoods`, the labels and the arb. Migration
+  `20261217160000` drops it from `meet.moods` and clears it from anyone who had it set.
+- **W.1** (Medium, money) web-admin `CreatePromoModal.tsx`: budget and max discount were typed
+  in minor units, so "50000" next to NGN made a ₦500 budget. They are now typed in ordinary
+  units and converted with `parseMajorUnits`.
+- **W.2** (Medium, money) `provider_tools_page.dart`: the earnings goal fell back to NGN's
+  exponent before the wallet loaded, saving a Rwandan's goal 100× too large. It falls back to
+  the country pack's currency, as `feed_request_sheet.dart` does.
+- **W.3** (Medium) web-customer `JobExecutionClient.tsx`: a proof retried after a failure was
+  uploaded again under a new key. It now keeps the path and key until recorded (file matched by
+  name, size and modified time), as mobile's `_pendingProof` does.
+
+Checked: `flutter analyze` clean; mobile tests pass without goldens (210) and `suskii_domain`
+passes (58); both web apps type-check; web-admin tests pass (49). The goldens fail on Claude's
+Windows machine on screens it did not touch, so CI's Linux run decides them. If the catalog
+goldens change because of the K.3 label, they need re-recording with `goldens-record`.
+
+Still yours, filed in the audit rather than fixed: A.1 (the payments console takes the newest
+200 rows before filtering) and A.2 (`ERR_INVALID_STATE` mapped for "same approver", which the
+server raises as `ERR_PERMISSION_DENIED`).
+
+## 2026-12-17 — on-device run on build cb5dcae: one more frontend finding (for Kimi, mobile)
+
+The full errand flow passed on the phone against staging: post, counter-offer, Flutterwave test
+card (₦5,775 held), pickup and delivery PINs, proof, confirm, earnings recognised (+₦4,950) and a
+withdrawal paid by Flutterwave. The "Goods money" label and the mood list without "horny" were
+seen on the device.
+
+- **K.5 (Low)** The Requests tab does not refetch when it is opened. After paying and leaving the
+  request screen, Active jobs still showed the job's earlier status (a different job only) until
+  pulled down to refresh. Suggest invalidating the requests list provider when the tab is
+  selected, as K.2 now does for Meet's Activity tab (`AppShellScaffold.onTabSelected`), or
+  listening to the request's realtime channel.
+
+## 2026-12-17 — four new Meet moods (Claude, at the owner's instruction)
+
+Branch `feat/meet-moods-night`: `kMeetMoods`, `MeetExploreLabels.mood`/`moodEmoji` and four arb
+keys (`meetMoodDateNight`, `meetMoodLookingForCompany`, `meetMoodNightOut`, `meetMoodFlirty`)
+for 🍷 Date night, 🥂 Looking for company, 🌙 Night out and 😏 Flirty, in place of the removed
+"horny". Server list in migration `20261217170000`. Any translation file (e.g. a Pidgin arb in
+progress) needs the four keys too.
+
+### 2026-12-18 — on-device Meet run, staging build with #202 + #204 (Claude)
+
+Verified on the phone against staging: mood sheet (all 13 + "No mood", no overflow), event "(host)" label (K.4), Activity refetch on tab return (K.2), the unsubscribed Gold prompt and paywall, a RevenueCat **Test Store** Gold purchase, Likes you revealed after it, like-back → match screen without the "match has ended" flash (K.1), chat (quick reply + typed message reached `meet_messages`), swipe like/pass, Rewind, and Meet Verify (selfie submitted, approved in the admin console's "Meet selfies", `photo_verified_at` set).
+
+- **K.6 (Low)** — after a moderator approves the selfie, the Meet Account screen keeps "Get verified" and the Verify page keeps "Your verification is in review" until the app is fully restarted; leaving and reopening the screens does not refetch. Suggest invalidating the verification/profile providers when the Account tab or the Verify page is opened (same shape as K.2/K.5), or listening for the decision on the user's realtime topic.
+- Follow-up from #203 (`docs/store/play-console-location-declaration.md`): when targetSdk moves to 37, move the one-off "Use my location" to the system location button, and consider coarse location for Meet.
