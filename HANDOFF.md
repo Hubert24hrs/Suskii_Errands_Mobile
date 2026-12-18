@@ -6329,3 +6329,12 @@ Verified on the phone against staging: mood sheet (all 13 + "No mood", no overfl
 
 - **K.6 (Low)** — after a moderator approves the selfie, the Meet Account screen keeps "Get verified" and the Verify page keeps "Your verification is in review" until the app is fully restarted; leaving and reopening the screens does not refetch. Suggest invalidating the verification/profile providers when the Account tab or the Verify page is opened (same shape as K.2/K.5), or listening for the decision on the user's realtime topic.
 - Follow-up from #203 (`docs/store/play-console-location-declaration.md`): when targetSdk moves to 37, move the one-off "Use my location" to the system location button, and consider coarse location for Meet.
+
+### 2026-12-18 — K.5 and K.6 fixed, plus K.7 (Claude, at the owner's instruction)
+
+Same shape as K.2: a tab is kept alive between visits, so its data is reloaded in the shell's `onTabSelected`.
+
+- **K.5**: `CustomerShell` (now a `ConsumerWidget`) reloads `activeJobsProvider` and `customerRequestHistoryProvider` when the Requests tab is tapped. The history provider was the private `_requestHistoryProvider` in `requests_page.dart`; it is public now so the shell can reach it.
+- **K.6**: `MeetShell` reloads `meetMyProfileProvider` when the Account tab is tapped, so the verified tick appears after a moderator approves the selfie, without a restart.
+- **K.7 (new, Low)**: Explore's people map kept its last result after a pass or a Rewind changed who it counts (phone, 2026-12-18: Rewind brought a member back and the map still said "Nobody here right now" until a tab switch). `MeetShell` reloads `meetAreaMapProvider` when the Explore tab is tapped.
+- Test: `apps/mobile/test/flows/tab_refresh_test.dart`, one case per finding. All three fail on the old shells and pass now.

@@ -1,20 +1,34 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/providers.dart';
 import '../shared/app_shell.dart';
+import 'requests_page.dart';
 
 /// Customer mode shell: Home / Requests / Messages / Profile.
-class CustomerShell extends StatelessWidget {
+class CustomerShell extends ConsumerWidget {
   const CustomerShell({required this.navigationShell, super.key});
 
   final StatefulNavigationShell navigationShell;
 
+  /// Home, Requests, Messages, Profile.
+  static const int _requestsTab = 1;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     return AppShellScaffold(
       navigationShell: navigationShell,
+      // Requests is kept alive between visits: reload it on the way in, so a
+      // request that changed meanwhile shows without a pull-to-refresh (K.5).
+      onTabSelected: (int index) {
+        if (index != _requestsTab) return;
+        ref
+          ..invalidate(activeJobsProvider)
+          ..invalidate(customerRequestHistoryProvider);
+      },
       destinations: <ShellDestination>[
         ShellDestination(
           icon: Icons.home_outlined,
