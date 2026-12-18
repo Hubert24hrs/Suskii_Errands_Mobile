@@ -8,9 +8,13 @@ name: web-deploy
 #   vars:    CLOUDFLARE_ACCOUNT_ID, WEB_ZONE (e.g. suskiierrand.com), WORKERS_PLAN (free|paid),
 #            NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL,
 #            ANDROID_APP_ID, ANDROID_CERT_SHA256, IOS_BUNDLE_ID, APPLE_TEAM_ID (the .well-known files;
-#            public, and Worker vars rather than build env because those routes read them per request)
-#   secrets: CLOUDFLARE_API_TOKEN, NEXT_PUBLIC_SUPABASE_ANON_KEY,
-#            NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (optional; the customer site draws no map without it)
+#            public, and Worker vars rather than build env because those routes read them per request),
+#            NEXT_PUBLIC_TURNSTILE_SITE_KEY (optional; the sign-in forms of the customer site and
+#            the console show Cloudflare Turnstile only when it is set, infra/web/README.md)
+#   secrets: CLOUDFLARE_API_TOKEN, NEXT_PUBLIC_SUPABASE_ANON_KEY (the publishable or anon key; the
+#            build refuses anything else), NEXT_PUBLIC_GOOGLE_MAPS_API_KEY (optional; the customer
+#            site draws no map without it)
+# Each secret reaches only the steps that use it: the install and the build run third-party code.
 # The admin console is deployed only when a Cloudflare Access application already covers its
 # host, and the smoke test fails if it answers an unauthenticated request.
 on:
@@ -67,7 +71,6 @@ jobs:
       APP: ${{ matrix.app }}
       DEPLOY: ${{ inputs.deploy }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       WEB_ZONE: ${{ vars.WEB_ZONE }}
       WORKERS_PLAN: ${{ vars.WORKERS_PLAN }}
       NEXT_TELEMETRY_DISABLED: '1'
@@ -83,6 +86,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # Whether the token is set, not the token: this step has no use for it.
+          HAS_CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         run: |
           set -euo pipefail
           missing=()
@@ -93,18 +98,25 @@ jobs:
             [ -n "$SUPABASE_URL" ] || missing+=(NEXT_PUBLIC_SUPABASE_URL)
             [ -n "$SUPABASE_ANON_KEY" ] || missing+=(NEXT_PUBLIC_SUPABASE_ANON_KEY)
           fi
-          if [ "$DEPLOY" = true ] && [ -z "$CLOUDFLARE_API_TOKEN" ]; then missing+=(CLOUDFLARE_API_TOKEN); fi
+          if [ "$DEPLOY" = true ] && [ "$HAS_CLOUDFLARE_API_TOKEN" != true ]; then missing+=(CLOUDFLARE_API_TOKEN); fi
           if [ "${#missing[@]}" -gt 0 ]; then
             echo "::error::environment web-production is missing: ${missing[*]}"
             exit 1
           fi
           [[ "$WORKERS_PLAN" =~ ^(free|paid)$ ]] || { echo "::error::WORKERS_PLAN must be free or paid"; exit 1; }
           case "$SUPABASE_URL" in ''|https://*) ;; *) echo "::error::NEXT_PUBLIC_SUPABASE_URL must be https"; exit 1 ;; esac
+          # Whatever this holds is published in every visitor's JavaScript: a publishable key or
+          # the anon JWT only, checked without printing it.
+          if [ -n "$SUPABASE_ANON_KEY" ]; then
+            python3 infra/web/check_public_keys.py key SUPABASE_ANON_KEY
+          fi
 
       # Deploying the console without Access in front would publish it to the internet, so this runs
       # before anything is built.
       - name: Admin console is behind Cloudflare Access
         if: matrix.app == 'web-admin' && inputs.deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
           host="admin.$WEB_ZONE"
@@ -140,11 +152,41 @@ jobs:
       - name: Build
         working-directory: apps/${{ matrix.app }}
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL }}
-          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+          # Each site is built with only what it reads (.env.example in each app): the public site
+          # talks to no backend, so neither the backend nor its key is in its build or its CSP.
+          NEXT_PUBLIC_SUPABASE_URL: ${{ matrix.app != 'web-marketing' && vars.NEXT_PUBLIC_SUPABASE_URL || '' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ matrix.app != 'web-marketing' && secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || '' }}
+          NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL: ${{ matrix.app == 'web-admin' && vars.NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL || '' }}
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ matrix.app == 'web-customer' && secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '' }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ matrix.app != 'web-marketing' && vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '' }}
         run: ../../node_modules/.bin/opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
+
+      # Static assets are served by Cloudflare before the Worker runs, so next.config's headers
+      # never reach them; Workers reads the assets' own headers from _headers in that directory.
+      - name: Static asset headers
+        working-directory: apps/${{ matrix.app }}/.open-next/assets
+        run: |
+          set -euo pipefail
+          # Everything here is published as is: no source map belongs in it, and no dotfile outside
+          # Next's own output (whose chunk folders follow the routes, app/.well-known included).
+          stray="$(find . -mindepth 1 \( -name '*.map' -o \( -name '.*' -not -path './_next/static/*' \) \) -print)"
+          if [ -n "$stray" ]; then
+            echo "::error::the static assets would publish files that do not belong there:"
+            echo "$stray"
+            exit 1
+          fi
+          cat >> _headers <<'EOF'
+          /*
+            X-Content-Type-Options: nosniff
+          /_next/static/*
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          cat _headers
+
+      # The anon key is public by design; a secret key or a service_role JWT in the output would be
+      # served to every visitor.
+      - name: No secret keys in the build
+        run: python3 infra/web/check_public_keys.py scan "apps/$APP/.open-next"
 
       # Workers Free accepts at most 3 MiB compressed per Worker [S, developers.cloudflare.com/workers/platform/limits].
       - name: Worker size
@@ -165,6 +207,8 @@ jobs:
       - name: Deploy
         if: inputs.deploy
         working-directory: apps/${{ matrix.app }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: ../../node_modules/.bin/wrangler deploy
 
       - name: Smoke test
@@ -190,14 +234,30 @@ jobs:
             [[ "$code" =~ ^($2)$ ]] || { echo "::error::$1 answered $code, expected $2"; return 1; }
             echo "$1 -> $code"
           }
+          # Plain HTTP is never served: Cloudflare's Always Use HTTPS answers it with a permanent
+          # redirect to the same host over HTTPS (infra/web/README.md, one-time setup).
+          https_only() { # host
+            local headers code location
+            headers="$(fetch "http://$1/")" || { echo "::error::http://$1/ did not answer within three minutes"; return 1; }
+            code="$(status "$headers")"
+            location="$(awk 'tolower($1) == "location:" { print $2; exit }' <<<"$headers" | tr -d '\r')"
+            if ! [[ "$code" =~ ^(301|308)$ ]] || [[ "$location" != "https://$1/"* ]]; then
+              echo "::error::http://$1/ answered $code ${location:-without a Location}, expected 301 or 308 to https://$1/ (Always Use HTTPS)"
+              return 1
+            fi
+            echo "http://$1/ -> $code to https"
+          }
           case "$APP" in
             web-marketing)
               check "https://$WEB_ZONE/en" 200
               check "https://$WEB_ZONE/en/legal/privacy" 200
               check "https://$WEB_ZONE/en/delete-account" 200
-              check "https://$WEB_ZONE/.well-known/assetlinks.json" 200 ;;
+              check "https://$WEB_ZONE/.well-known/assetlinks.json" 200
+              https_only "$WEB_ZONE"
+              https_only "www.$WEB_ZONE" ;;
             web-customer)
-              check "https://app.$WEB_ZONE/" '200|307|308' ;;
+              check "https://app.$WEB_ZONE/" '200|307|308'
+              https_only "app.$WEB_ZONE" ;;
             web-admin)
               # Access answers an unauthenticated request with a redirect to its login page; the
               # console itself must never be what answers. The first answer decides: a console
@@ -208,5 +268,6 @@ jobs:
                 echo "::error::https://admin.$WEB_ZONE/ is not behind Cloudflare Access (HTTP $code)"
                 exit 1
               fi
-              echo "https://admin.$WEB_ZONE/ -> $code to Cloudflare Access" ;;
+              echo "https://admin.$WEB_ZONE/ -> $code to Cloudflare Access"
+              https_only "admin.$WEB_ZONE" ;;
           esac

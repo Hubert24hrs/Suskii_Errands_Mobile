@@ -354,6 +354,7 @@ const providerEn = {
     idNumber: 'ID number',
     selfieBody: 'The selfie check needs your phone camera. Open the Suskii app to take it.',
     file: 'Upload a photo or PDF',
+    fileType: 'Use a JPEG or PNG photo, or a PDF, of up to 15 MB.',
     licence: 'Driving licence',
     registration: 'Vehicle registration',
     insurance: 'Insurance (optional)',

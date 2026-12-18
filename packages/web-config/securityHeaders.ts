@@ -22,6 +22,9 @@ export function securityHeaders(options: {
    * Only when a Maps key is configured, so a build without maps keeps the
    * tighter policy. */
   googleMaps?: boolean;
+  /** Allow Cloudflare Turnstile on the sign-in forms. Only when a Turnstile site key is
+   * configured at build time, so a build without one keeps the tighter policy. */
+  turnstile?: boolean;
 }): Header[] {
   const supabase = options.supabaseUrl ? new URL(options.supabaseUrl) : undefined;
   // Realtime's socket follows the API's scheme: wss in every deployed environment, ws
@@ -38,14 +41,19 @@ export function securityHeaders(options: {
         style: ' https://fonts.googleapis.com',
       }
     : { script: '', img: '', connect: [] as string[], font: '', style: '' };
+  // Turnstile's script and the iframe it draws the challenge in both come from this origin
+  // (developers.cloudflare.com/turnstile/reference/content-security-policy).
+  const turnstile = options.turnstile ? ' https://challenges.cloudflare.com' : '';
+  const frameSrc = `${options.googleMaps ? ' *.google.com' : ''}${turnstile}`;
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${options.production ? '' : " 'unsafe-eval'"}${maps.script}`,
+    `script-src 'self' 'unsafe-inline'${options.production ? '' : " 'unsafe-eval'"}${maps.script}${turnstile}`,
     `style-src 'self' 'unsafe-inline'${maps.style}`,
     `img-src 'self' data: blob:${supabase ? ` ${supabase.origin}` : ''}${maps.img}`,
     `font-src 'self' data:${maps.font}`,
     `connect-src 'self' ${[...supabaseOrigins, ...(options.connectSrc ?? []), ...maps.connect].join(' ')}`.trim(),
-    ...(options.googleMaps ? ['frame-src *.google.com', 'worker-src blob:'] : []),
+    ...(frameSrc ? [`frame-src${frameSrc}`] : []),
+    ...(options.googleMaps ? ['worker-src blob:'] : []),
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -69,14 +77,18 @@ export function securityHeaders(options: {
         `geolocation=(${options.allowGeolocation ? 'self' : ''})`,
         'payment=()',
         'usb=()',
-        'interest-cohort=()',
+        // Topics API (FLoC's replacement); interest-cohort is no longer recognised.
+        'browsing-topics=()',
       ].join(', '),
     },
   ];
   if (options.production) {
     headers.push({
       key: 'Strict-Transport-Security',
-      value: 'max-age=63072000; includeSubDomains; preload',
+      // No `preload` yet: submitting the domain to the browsers' preload lists is hard to undo
+      // and binds every subdomain to HTTPS for good. It waits for the owner's sign-off after an
+      // inventory of the zone's DNS records shows nothing served over plain HTTP.
+      value: 'max-age=63072000; includeSubDomains',
     });
   }
   return headers;

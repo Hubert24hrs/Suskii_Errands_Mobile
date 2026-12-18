@@ -23,6 +23,7 @@ const nextConfig: NextConfig = {
           connectSrc: process.env.NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL
             ? [new URL(process.env.NEXT_PUBLIC_SUPABASE_FUNCTIONS_URL).origin]
             : [],
+          turnstile: Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
         }),
       },
     ];
