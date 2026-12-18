@@ -206,7 +206,8 @@ function exifOrientation(b: Uint8Array, tiff: number, end: number): number | nul
 
 // An APP1 holding nothing but the orientation: "Exif\0\0", a big-endian TIFF header, IFD0 with
 // one SHORT entry (tag 0x0112) and no next IFD. apps/mobile (lib/app/image_metadata.dart) writes
-// the same bytes, so a photo the phone has already stripped comes through unchanged.
+// the same bytes, so the block the phone wrote comes through as it was. The phone also keeps the
+// ICC profile and Adobe's header, which this file still drops.
 const ORIENTATION_TEMPLATE = [
   ...[0xff, 0xe1, 0x00, 0x22], // APP1, 34 bytes after the marker
   ...[0x45, 0x78, 0x69, 0x66, 0x00, 0x00], // Exif\0\0

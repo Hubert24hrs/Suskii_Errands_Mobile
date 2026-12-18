@@ -269,7 +269,7 @@ Deno.test("JPEG: the orientation survives alone in a block of its own; GPS, the 
   assertEquals(metadataBlocks(out.bytes), []);
   for (const leak of LEAKS.filter((l) => l !== "Exif")) assert(!contains(out.bytes, leak), `"${leak}" survived`);
   assertEquals([out.width, out.height], [400, 320], "the stored pixels, which the size rules measure");
-  assertEquals(stripMetadata(out.bytes).bytes, out.bytes, "a photo the phone already stripped comes through as it is");
+  assertEquals(stripMetadata(out.bytes).bytes, out.bytes, "stripping twice changes nothing");
 });
 
 Deno.test("JPEG: the orientation is read in either byte order, and only 2-8 are kept", () => {
