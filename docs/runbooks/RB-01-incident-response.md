@@ -5,7 +5,7 @@
 | Owner | Claude Code / ops |
 | Severity | Defines SEV1–SEV3 for every other runbook |
 | Last rehearsed | Not yet — tabletop exercise before the first production deploy; then every 6 months |
-| Related | [infra-cicd.md](../plan/infra-cicd.md) §7 (SLOs, alerts); RB-07 (breach), RB-09 (restore), RB-13 (kill switch), RB-14 (deploy and rollback) |
+| Related | [infra-cicd.md](../plan/infra-cicd.md) §7 (SLOs, alerts); RB-02 (payments), RB-07 (breach), RB-09 (restore), RB-10 (keys), RB-13 (kill switch), RB-14 (deploy and rollback), RB-17 (Meet moderation) |
 
 Response times and on-call staffing below are **proposals [A]**: the client decides who is on call and when (timeline client actions). Until then, the named on-call is whoever holds the pager rota the client approves.
 
@@ -26,9 +26,11 @@ Safety overrides everything: **any report that a person may be in danger is hand
 | Source | Example |
 |---|---|
 | Uptime alert | *suskii-prod: health check failing* (Cloud Monitoring, email channels) |
-| Health body | `checks.audit_chain.status = fail`, `checks.outbox.status = fail`, `checks.scheduled_jobs.status = warn` |
+| Health body | `checks.audit_chain.status = fail`, `checks.outbox.status = fail`, `checks.scheduled_jobs.status = warn`; `checks.meet_moderation_sla.status = warn` is a late Meet moderation queue (RB-17), never an outage |
+| Cost alarm | *suskii-prod: cost alarm* (`health?scope=cost`): AI spend, geocoding or auth email past its threshold. See [Cost and security alarms](#cost-and-security-alarms) |
+| Security alarm | *suskii-prod: security alarm* (`health?scope=security`): refused webhook signatures, new fraud flags or failed device integrity past their thresholds. Same section |
 | Sentry | New issue spike on a function, filtered by `release` |
-| Budget alert | GCP budget at 80% or 100% |
+| Budget alert | GCP budget at 50%, 80% or 100%, or forecast to pass 100% by the month's end; the same for the Vertex AI, Maps and `suskii-ops` budgets once their ids are set (`infra/terraform/modules/environment/budgets.tf`) |
 | Support / users | Tickets, social media, partner calls (SOS partner, gateway, KYC vendor) |
 | Vendors | Status pages or account managers for Supabase, Flutterwave, Paystack, Smile ID, LiveKit, SMS providers |
 
@@ -72,7 +74,51 @@ A small team will double up; the roles still need names in the incident channel.
 | Scheduled jobs | Health `checks.scheduled_jobs`; `cron.job_run_details` | No failures in the last hour, and `window_covers_hour` true (false means more than 5,000 runs an hour, so the count is incomplete) |
 | Every call timing out at once | PostgREST logs: `57014 canceling statement due to statement timeout` on `get_health`, `get_safety_alarm` and `get_bootstrap`; `cron.job_run_details`: `job startup timeout`; `pg_stat_statements` ordered by `total_exec_time` | On Free/Nano this is the instance starved, not one query broken: find what has been eating the allowance (2026-11-30 it was the health probe itself, [INCIDENT-2026-11-30](../audit/INCIDENT-2026-11-30.md)) |
 | Vendors | Status pages of Supabase, GCP, Flutterwave, Paystack, Smile ID, LiveKit, SMS providers | Operational |
-| Costs | GCP billing, Supabase usage | No unexpected spike (e.g. SMS pumping, R-31) |
+| Costs | GCP billing, Supabase usage; `health?scope=cost` | No unexpected spike (e.g. SMS pumping, R-31) |
+| Security signals | `health?scope=security` | `status` ok |
+
+## Cost and security alarms
+
+Two alarms beside the health check, each with its own uptime check and alert policy
+(`infra/terraform/modules/environment/alarms.tf`, every 15 minutes from three regions), so that
+neither can block a deploy. Read the body with the `monitoring` key, or as the database owner in
+the SQL editor; both give counts and percentages only, never a person:
+
+```sql
+select public.get_cost_alarm();      -- health?scope=cost
+select public.get_security_alarm();  -- health?scope=security
+```
+
+Each check is `ok`, `warn` (shown in the body, pages nobody), `fail` (pages) or `skipped` (a
+count check whose threshold is 0, or a share of a ceiling that is unset or 0). The thresholds are global `remote_config` integers: change them on the console's
+config page, or in an emergency with the upsert RB-13 uses. **An open alarm cannot page again**
+while it stays open, so close it on purpose: fix the cause, or move the threshold and write down why
+in the incident log, so that the next problem can page.
+
+| Check | What it counts | First action | Threshold (default) |
+|---|---|---|---|
+| `ai_spend` | Share of the day's and the month's `ai.budget` spent, estimated from token counts at the list prices in `ai.pricing`. At 100% the concierge answers everybody with the form until the day or month turns | Console → AI usage, by cost: who is spending it. Spend concentrated in a few accounts: suspend their AI (`admin_set_ai_suspension`). Real growth: the owner decides whether to raise `ai.budget` (`admin_set_ai_budget`, super admin with a second factor). Runaway or harmful output: switch the concierge off (`concierge.text`, RB-13). SEV3, or SEV2 when the concierge has stopped for everyone | `ops.cost_warn_pct` (50), `ops.cost_fail_pct` (80) |
+| `geocode` | Share of `geocode.daily_platform` used today (UTC). At 100% address search refuses everybody until midnight UTC, and the count stops there | Most of it from a few accounts: lower `geocode.hourly_per_user`. Real growth: check the Google quota and the Maps budget, then raise `geocode.daily_platform` | Same two percentages |
+| `auth_emails` | Accounts sent an auth email (sign-up, password or sign-in code, email change) in the last hour, read from GoTrue's send times on `auth.users`: a lower bound, one per account | A sign-up flood, or the reset form used against somebody. Supabase → Authentication → Users, newest first; the email provider's dashboard for bounces and its quota. The brake is GoTrue's own email rate limit (Authentication → Rate Limits). `warn` with `reason: unmeasurable` means GoTrue changed those columns: the check needs fixing, the others still work | `ops.cost_auth_emails_per_hour` (25) |
+| `webhook_signatures` | Refused webhook signatures in the window, by gateway (`by_gateway`); a 15-minute bucket that overlaps the window counts whole | Every Flutterwave webhook refused at once: our `FLW_SECRET_HASH` is out of step with the dashboard (RB-02, *Every webhook failing the signature*); payments still confirm through `verify` on return, settlements that arrive later wait. A stream of refusals while genuine webhooks still pass: somebody is forging them. Nothing is stored or acted on for a refused one; if it continues, rotate the webhook secret (RB-10) | `ops.security_webhook_refusals` (10) |
+| `fraud_flags` | New fraud flags in the window, by rule (`by_rule`), device integrity apart | Console → Risk. A burst from one rule just after the hourly sweep is often one pattern, such as one handset behind many accounts. A flag bans nobody (OD-25): suspending somebody is a person's decision | `ops.security_fraud_flags` (20) |
+| `device_integrity` | Accounts newly flagged for failing the device check. One open flag per account, so a handset failing all day is one | Many accounts on one platform at once, just after a release or a configuration change, is the verifier and not the users: read the `device-integrity` function's logs for its reasons before acting on any account. A few accounts: Console → Risk | `ops.security_integrity_failures` (10) |
+
+The window is `ops.security_window_minutes` (60; 5 to 1440). A body of
+`{"status":"fail","reason":"unreachable"}` means the alarm itself could not run: the function or
+the database is down, and the health check is usually failing too. An HTTP 400 with
+`ERR_INVALID_ARGUMENT` means the `health` function deployed there predates the scope: the alarm was
+applied before the backend reached that project. Deploy the database and functions first (RB-14),
+then apply the infrastructure.
+
+**Budget alerts beside these.** A Vertex AI budget alert with no `ai_spend` alarm is spend the
+database never metered: a Vertex key used outside the concierge (rotate it, RB-10) or a price change
+(`ai.pricing`). The same holds for Maps and `geocode`. A forecast alert arrives mid-month, while
+there is still time to act.
+
+**Not watched here.** SMS sends (SMS pumping, R-31: the SMS vendor's own dashboard),
+LiveKit minutes, and the email provider's own quota. A child-safety item in Meet's queue pages
+through the safety alarm only while a report is `open` (RB-17).
 
 ## Resolution
 
