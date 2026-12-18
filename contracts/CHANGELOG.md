@@ -13,6 +13,29 @@ and `admin_user_search` only finds people in them. `decide_kyc_step` refuses the
 the account. `create_meetup` and `join_meetup` can raise `ERR_MEET_UNAVAILABLE` and `ERR_MEET_SUSPENDED`.
 `meet_swipe` refuses a like from a member on a hold with `ERR_MEET_PROFILE_NOT_FOUND`. Signatures unchanged.
 
+**MINOR**: security pass 2026-12-18 (`20261218160000`–`20261218160300`, ADR-0053). Signatures unchanged.
+- **Staff sessions.** Staff powers need a live session and a TOTP code entered in the last 12 hours;
+  revoking the session ends them on the next call.
+- **Staff country scope.** Scoped staff read and work only inside their countries: tickets
+  (`ticket_queue`, `reply_to_ticket`, `update_ticket` → `ERR_TICKET_NOT_FOUND`), ticket messages,
+  SOS incidents and partners, `approve_withdrawal` (`ERR_PERMISSION_DENIED`),
+  `resolve_payment_exception` (`ERR_PAYMENT_NOT_FOUND`) and staff evidence on a dispute. A ticket is
+  assigned only to an enabled agent who covers its country (`ERR_INVALID_ARGUMENT`).
+- **Second factor.** `get_kyc_step_payload` asks for a TOTP code under five minutes old (`ERR_REAUTH_REQUIRED`).
+- **New `ERR_PRICE_OUT_OF_RANGE` cases.** `add_tip`: no more than the job's price (`tip_max_bps`,
+  and `tip_max_minor` per country when set). Offers in a category without its own guardrail are
+  held to the country's highest cap, and a country with none takes no offers. Goods money
+  (`requests.item_float_minor`) is capped per country (`item_float_max_minor`, else that cap).
+- **Other `add_tip` limits.** One live tip a job. None on a `closed` job, and none more than
+  `tip_window_days` (7) after confirmation (`ERR_ILLEGAL_TRANSITION`).
+- **Rate limits (`ERR_RATE_LIMITED`).** Writes past a person's limit are refused: requests created,
+  offers and counter-offers, errand chat messages, tickets, reports, calls started and integrity
+  nonces (never for an SOS). An upload past `limits.uploads_per_day.<bucket>` in `avatars`,
+  `kyc-docs` or `request-media` is refused by the bucket policy. See `error-codes/codes.json`.
+- **Meet.** A store item from an environment other than `production` or `sandbox` gives no access.
+- **Added (service_role only).** `gateway_note_invalid_webhook` counts refused webhook signatures.
+  Payment webhooks are stored minimised (ADR-0053).
+
 **MINOR**: `gateway_refund_begin`, `gateway_refund_unsent` and `gateway_refund_outcome_unknown`
 (service_role only): a refund is written down before it is sent and held for a person, as the
 payment exception `refund_outcome_unknown`, when its outcome is unknown. `get_health` gains a
