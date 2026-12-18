@@ -6352,7 +6352,7 @@ The owner asked for a full security pass before going public. The PRs are listed
   - captures: deleted after reading, with location and other metadata stripped;
   - handover PIN idempotency keys per intent.
 - **#211 (web):** error boundaries; PKCE and local sign-out; the admin idle and 12-hour sign-out; Turnstile plumbing (off); CSV cells; prefix search; assistant links; canvas re-encoding of uploads; the deploy guards.
-- **FLUTTER_PR:** `pubspec.lock` only.
+- **#215:** `pubspec.lock` only. 13 patch and minor updates, each released at least two weeks before. Native packages are unchanged, but `geolocator` and `image_picker` move: try location and photo picking on a device before the next release.
 
 **New refusals to map. Show the generic text until a screen maps them.**
 - **`ERR_RATE_LIMITED`** now also comes from the database: new requests, offers, errand chat, tickets, reports, calls and integrity checks. Do not auto-retry. Say "Too many tries, wait a little."
@@ -6371,6 +6371,13 @@ The owner asked for a full security pass before going public. The PRs are listed
 - **Admin console:**
   - staff calls need a TOTP entered within 12 hours, as well as a live session;
   - `get_kyc_step_payload` needs one under 5 minutes, which `useSensitiveAction` already handles. Wrap the KYC document viewer in it when you build it; nothing calls that function today.
+
+**Edge Function responses that changed (#214)**
+- **`payments-client`** passes the database's `ERR_` codes through instead of one generic code. `institutions` answers 429 after 20 calls in 10 minutes per person.
+- **Request bodies** over 16 KiB get 413 `ERR_INVALID_ARGUMENT` (32 KiB for `device-integrity`, 64 KiB for webhooks). Nothing the apps send today comes close.
+- **`x-request-id`** is now readable from browsers on the functions a website calls: `payments-client`, `geocode`, `kyc-document-url` and `admin-onboard`. A 500 from them also carries CORS headers now, so the page can read it. Show the id on error screens for support.
+- **`admin-onboard`:** a failed account creation is 500, no longer 502. The code is unchanged (`ERR_INTERNAL`).
+- **`device-integrity`** answers `{passed}` only. No app calls it today.
 
 **Reads that changed (#210)**
 - **`ratings`:** you read your own ratings, plus published ratings about you, without ids. Use `my_rating(p_request_id)` and `provider_reviews(p_provider_id, p_limit, p_before)` for new screens. The mobile reads of `ratings` still work.

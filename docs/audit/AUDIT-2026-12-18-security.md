@@ -19,28 +19,30 @@
 | #210 | Database | Narrower reads and input checks (detailed under "What changed"). |
 | #211 | Web | Hardens the web apps and their deploy (detailed under "What changed"). |
 | #212 | Database | Staff sessions and country scope, bounded amounts, minimised webhook storage (ADR-0053), per-person write limits and upload quotas, and payout step-up (off until configured). |
-| EDGE_PR | Edge Functions, deploy, repository | Payment webhooks, body limits, environment handling, error reporting, deploy settings, `.gitignore`, `.env.example` files and the policy checker (detailed under "What changed"). It supersedes #213. |
+| #214 | Edge Functions, deploy, repository | Payment webhooks, body limits, environment handling, error reporting, deploy settings, `.gitignore`, `.env.example` files and the policy checker (detailed under "What changed"). It supersedes #213. |
 | AI2_PR | AI (stacked on #207) | UTC usage windows, a lower allowance for new accounts, escaped prompt delimiters, a wider link filter, capped parallel tool calls, moderated landmark notes, and a CI check of the concierge's RPC list. |
 | MON_PR | Monitoring (stacked on #212) | Forecast and per-service budget alerts, and `health?scope=cost` and `scope=security` with uptime checks and alert policies. |
-| FLUTTER_PR | Mobile dependencies | The safe Flutter set, lockfile only. |
+| #215 | Mobile dependencies | 13 patch and minor updates from the safe Flutter set, lockfile only, each released at least two weeks before. |
 
 **Merge order.** The database migrations must reach `db push` in timestamp order: **#207 → #210 → #212 → AI2_PR → MON_PR**. After #207 merges, GitHub retargets AI2_PR to `main`, and it will look ready before #212 is in. Wait for #212. The other PRs can merge at any point.
+
+**Before #214's functions reach any project, check its `SUSKII_ENV`.** #214 treats every value except exactly `development` or `staging` as production, including an unset one. In production, the payment functions refuse to start with a Flutterwave test key. A project that runs test-mode payments must therefore say `staging`, and the production project must say `production`.
 
 ## What changed, by area
 
 **Secrets and keys**
 - Release builds of the app and the web apps refuse any Supabase key that is not anon or publishable (#208, #211).
-- The CI policy check decodes tokens and fails on any role other than anon in client code and workflows. It also fails on RevenueCat secret keys, on credentials written into workflows, and on a client build that takes its value from a server secret (EDGE_PR).
+- The CI policy check decodes tokens and fails on any role other than anon in client code and workflows. It also fails on RevenueCat secret keys, on credentials written into workflows, and on a client build that takes its value from a server secret (#214).
 - The Cloudflare token reaches only the two deploy steps that need it (#211).
 - The iOS release can use its own restricted Maps key (#208), and release builds receive the RevenueCat public keys (#208).
-- `.gitignore` covers key files, service-account files, local tool credentials, Terraform variable files and build output (EDGE_PR, #211).
-- Every service and app has a `.env.example` with names and placeholders only (EDGE_PR, #211).
+- `.gitignore` covers key files, service-account files, local tool credentials, Terraform variable files and build output (#214, #211).
+- Every service and app has a `.env.example` with names and placeholders only (#214, #211).
 
 **Who may do what**
-- Staff powers need a live session and a second factor entered within 12 hours. Staff work inside their countries: tickets, SOS, partners, withdrawal approval, payment exceptions and dispute evidence. Reading a KYC document needs a second factor under five minutes old (#212).
+- Staff powers need a live session and a second factor entered within 12 hours. Staff work inside their countries: tickets, SOS, partners, withdrawal approval, payment exceptions and dispute evidence. Reading decrypted KYC data needs a second factor entered in the last five minutes, as KYC documents already did (#212).
 - Media attached to a request must be the caller's own uploaded objects. A business assigns vehicles only to its own workers, and the owner role cannot be handed out by invitation (#210).
 - A verified provider's vehicle type and business name change only through the server (#210).
-- Every Edge Function must declare who may call it, and CI fails one that does not (EDGE_PR).
+- Every Edge Function must declare who may call it, and CI fails one that does not (#214).
 
 **What the database shows**
 - Provider-feed distances are banded.
@@ -63,11 +65,11 @@ All of the above is #210.
 **Payment webhooks**
 - A refused signature is answered 401 before anything is stored, and is only counted.
 - Bodies have a size ceiling.
-- Stored Flutterwave events keep only the fields the platform uses, plus a SHA-256 of the original (ADR-0053; EDGE_PR and #212).
+- Stored Flutterwave events keep only the fields the platform uses, plus a SHA-256 of the original (ADR-0053; #214 and #212).
 - The database applies the same rule, so an older receiver cannot store more.
 - Retention by partition is ready and waits on counsel (OD-73).
 
-**Limits** (#212, EDGE_PR, AI2_PR)
+**Limits** (#212, #214, AI2_PR)
 - Per-person hourly and daily limits on new requests, offers, errand chat, support tickets, reports, calls and integrity checks. SOS is never limited.
 - Daily upload quotas.
 - A platform-wide daily geocoding ceiling.
@@ -103,7 +105,7 @@ Both settings are off until the app ships its confirmation prompt (HANDOFF).
 - Release builds show a generic error screen.
 - Crash reports scrub personal data.
 
-**Errors and reporting** (EDGE_PR)
+**Errors and reporting** (#214)
 - Failures reach Sentry with a request id.
 - CORS headers survive a 500.
 - An unknown environment counts as production, so console providers cannot run there.
@@ -156,8 +158,8 @@ Admin search matches a literal prefix in both the database (#210) and the consol
 | Offer amount | The category's guardrail, or else the country's highest cap | #212 |
 | Goods money (item float) | The country's cap; only where the category allows it | #212 |
 | Tip | At most the job's price, once, within the window | #212 |
-| Webhook bodies | A size ceiling; signature first | EDGE_PR |
-| Edge Function request bodies | Size ceilings before parsing | EDGE_PR |
+| Webhook bodies | A size ceiling; signature first | #214 |
+| Edge Function request bodies | Size ceilings before parsing | #214 |
 
 ### Security headers on the web apps, and what each does
 
@@ -178,7 +180,7 @@ Admin search matches a literal prefix in both the database (#210) and the consol
 | Source | Destination | Kept for |
 |---|---|---|
 | Postgres, Auth, PostgREST, Storage, Edge Functions | Each Supabase project's Logs Explorer. There is no drain yet (`infra/terraform/README.md`) | The plan's retention |
-| Edge Function errors | Sentry, with a request id, once the owner sets the DSN (EDGE_PR) | Sentry's plan |
+| Edge Function errors | Sentry, with a request id, once the owner sets the DSN (#214) | Sentry's plan |
 | Staff and sensitive actions | `audit.log` and `audit.kyc_access` in the database | Monthly partitions |
 | Health and cost | `health` probes → Cloud Monitoring uptime checks → alert policies → `ALERT_EMAILS` (MON_PR adds cost and security) | Cloud Monitoring |
 | Web apps | Cloudflare Workers observability (#211) | Cloudflare's plan |
