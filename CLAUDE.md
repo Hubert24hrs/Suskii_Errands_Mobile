@@ -126,7 +126,7 @@ Two rules: never delete a decision or a finding, supersede it; and every factual
 - Money is integer minor units + ISO 4217 code (use the exponent table: UGX = 0). Never use floats.
 - All state and money writes go through database functions or Edge Functions. RLS on every exposed table with pgTAP allow/deny tests.
 - `SECURITY DEFINER` functions use an empty `search_path`, check `auth.uid()` and role/mode, and validate inputs.
-- Idempotency keys on every create, transition and money operation. Webhooks: verify signature, store raw, de-duplicate, then verify server-side.
+- Idempotency keys on every create, transition and money operation. Webhooks: verify signature, store minimised (the fields used plus a SHA-256 of the raw body, ADR-0053), de-duplicate, then verify server-side.
 - No service-role key in any client or repo. Secrets live in Supabase Vault or GCP Secret Manager. Don't use pgsodium (ADR-0007).
 - Held funds are "held", never "escrow" (ADR-0002).
 - Never fabricate vendor APIs, model names or legal requirements. Mark uncertain items `VERIFY-IN-RESEARCH`.

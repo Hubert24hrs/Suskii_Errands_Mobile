@@ -90,7 +90,7 @@ sequenceDiagram
     API-->>C: checkout URL (Custom Tab / SFSafariViewController)
     C->>GW: pays
     GW->>WH: charge.completed webhook
-    WH->>WH: verify signature, store raw, de-duplicate on event id
+    WH->>WH: verify signature, store minimised (ADR-0053), de-duplicate on event id
     WH->>GW: verify transaction (server-side)
     WH->>L: post 1a — held_funds credited
     WH->>API: PAYMENT_PENDING → PAID_HELD
