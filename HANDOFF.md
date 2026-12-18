@@ -6338,3 +6338,63 @@ Same shape as K.2: a tab is kept alive between visits, so its data is reloaded i
 - **K.6**: `MeetShell` reloads `meetMyProfileProvider` when the Account tab is tapped, so the verified tick appears after a moderator approves the selfie, without a restart.
 - **K.7 (new, Low)**: Explore's people map kept its last result after a pass or a Rewind changed who it counts (phone, 2026-12-18: Rewind brought a member back and the map still said "Nobody here right now" until a tab switch). `MeetShell` reloads `meetAreaMapProvider` when the Explore tab is tapped.
 - Test: `apps/mobile/test/flows/tab_refresh_test.dart`, one case per finding. All three fail on the old shells and pass now.
+
+## 2026-12-18 — security pass: what the frontends need to know (Claude, for Kimi)
+
+The owner asked for a full security pass before going public. The PRs are listed in `docs/audit/AUDIT-2026-12-18-security.md`. Every change below keeps old app builds working. What follows is what your screens will meet, and what is yours to build.
+
+**Kimi-owned files Claude changed, on the owner's explicit instruction for this pass**
+- **#208 (mobile):**
+  - links: `detectSessionInUri: false`; call and profile routes act only when opened in the app; the currency link parameter is ignored;
+  - keys: `clientKeyProblem` refuses any key that is not anon or publishable;
+  - crash-report scrubbing;
+  - a release error widget;
+  - captures: deleted after reading, with location and other metadata stripped;
+  - handover PIN idempotency keys per intent.
+- **#211 (web):** error boundaries; PKCE and local sign-out; the admin idle and 12-hour sign-out; Turnstile plumbing (off); CSV cells; prefix search; assistant links; canvas re-encoding of uploads; the deploy guards.
+- **FLUTTER_PR:** `pubspec.lock` only.
+
+**New refusals to map. Show the generic text until a screen maps them.**
+- **`ERR_RATE_LIMITED`** now also comes from the database: new requests, offers, errand chat, tickets, reports, calls and integrity checks. Do not auto-retry. Say "Too many tries, wait a little."
+- **Daily upload quotas** (`avatars`, `kyc-docs`, `request-media`) refuse through Storage's policy. That arrives as a 403 Storage error, not an `ERR_` code, so treat a 403 on upload as "upload limit reached for today".
+- **`ERR_PRICE_OUT_OF_RANGE`** from `add_tip` when:
+  - the tip is above the job's price;
+  - the job already has a tip;
+  - the tip is outside the window;
+  - the job is closed.
+- **`ERR_PRICE_OUT_OF_RANGE`** from offers in a category with no guardrail, when above the country's cap.
+- **`ERR_PAYOUT_ACCOUNT_ON_HOLD`** (new, 409): a withdrawal to a payout account newer than the configured hold. Off until the owner sets `payouts.new_account_hold_hours`.
+- **`ERR_REAUTH_REQUIRED`** from adding a payout account, making one the default, and withdrawing, once `payouts.require_recent_auth` is on. **The app needs a "Confirm it's you" step first.**
+  - The step: re-authenticate (OTP or password, whichever the account uses), then retry the same call with the same idempotency key.
+  - The owner turns the flag on only after that ships.
+  - A biometric prompt may sit in front of it as a local gate, never instead of it.
+- **Admin console:**
+  - staff calls need a TOTP entered within 12 hours, as well as a live session;
+  - `get_kyc_step_payload` needs one under 5 minutes, which `useSensitiveAction` already handles. Wrap the KYC document viewer in it when you build it; nothing calls that function today.
+
+**Reads that changed (#210)**
+- **`ratings`:** you read your own ratings, plus published ratings about you, without ids. Use `my_rating(p_request_id)` and `provider_reviews(p_provider_id, p_limit, p_before)` for new screens. The mobile reads of `ratings` still work.
+- **Promo codes:** `promo_codes` is no longer client-readable. Use `preview_promo`.
+- **Masked columns:** only the `*_masked` columns are granted on `organizations`, `vehicles` and `trusted_contacts`. Every current select already uses them.
+- **`provider_feed`:** distances come in 500 m bands.
+- **`get_shared_trip`:** answers only while the provider is en route, arrived or working. `create_trip_share` needs a running job and caps a link at 4 h.
+
+**Inputs the server now refuses (#210)**
+- coordinates out of range;
+- more than ten request photos, or a photo not yet uploaded to the caller's own folder: upload first, then create;
+- a KYC reference to an object that is not uploaded;
+- a schedule more than 92 days ahead;
+- names with control or bidirectional characters;
+- an avatar path outside `uid/`.
+
+**Notification keys needing strings**
+- `notification.payout_account.added.title` and `.body`: "A payout account was added to your Suskii account. If this wasn't you, contact support."
+- They are sent whenever an account is added. Until the ARB strings exist, the key itself is shown.
+
+**Yours to build (filed, not done)**
+- **The step-up prompt above.** It blocks turning on `payouts.require_recent_auth`.
+- **Turnstile in the mobile app.** Captcha cannot be switched on until every client sends a token. The web is wired.
+- **A "Devices and sessions" screen** using `list_sessions` / `revoke_session` (DR.5).
+- **The concierge request card** should show urgency, scheduled time and landmark notes, which it hides today (AI.10).
+- **Referral links:** build them from config. `suskii.app` is not confirmed as ours, and the owner is deciding.
+- **The marketing site's canonical URL** is still the `suskii.example` placeholder.
