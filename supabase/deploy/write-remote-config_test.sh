@@ -44,6 +44,20 @@ check "SMS hook points at the deployed function" \
   "r['auth']['hook']['send_sms']['uri'] == 'https://$REF.supabase.co/functions/v1/auth-send-sms'"
 check "no CAPTCHA, Google or Apple unless configured" \
   "'captcha' not in r['auth'] and 'external' not in r['auth']"
+check "email codes last ten minutes and verification attempts are limited" \
+  "r['auth']['email'] == {'max_frequency': '1m0s', 'otp_expiry': 600} and r['auth']['rate_limit'] == {'token_verifications': 15}"
+check "phone sign-up and the SMS settings are left to the base config" \
+  "'sms' not in r['auth']"
+
+fresh
+run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="http://localhost:3000/auth/callback,http://127.0.0.1:3000,https://app.example.com/**,suskii://auth"
+check "http is accepted for localhost and 127.0.0.1, with https and the app scheme" \
+  "r['auth']['additional_redirect_urls'] == ['http://localhost:3000/auth/callback', 'http://127.0.0.1:3000', 'https://app.example.com/**', 'suskii://auth']"
+
+fresh
+run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" SUPABASE_AUTH_CAPTCHA_SECRET=x
+check "a CAPTCHA secret alone does not turn CAPTCHA on" "'captcha' not in r['auth']"
 
 fresh
 run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
@@ -55,7 +69,8 @@ check "Apple: client IDs, no secret for native-only" \
   "r['auth']['external']['apple'] == {'enabled': True, 'client_id': 'com.suskii.errands,com.suskii.errands.web'}"
 
 fresh
-run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" SUPABASE_AUTH_CAPTCHA_SECRET=x \
+run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" SUPABASE_AUTH_CAPTCHA_ENABLED=true \
+  SUPABASE_AUTH_CAPTCHA_SECRET=x \
   GOOGLE_CLIENT_IDS="111-web.apps.googleusercontent.com" SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=x \
   APPLE_CLIENT_IDS="com.suskii.errands" SUPABASE_AUTH_EXTERNAL_APPLE_SECRET=x
 check "secrets are env() references, never values" \
@@ -79,6 +94,22 @@ refuses "a redirect URL with a quote (TOML injection)" SUPABASE_PROJECT_REF="$RE
 refuses "a redirect URL with a backslash" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
   ADDITIONAL_REDIRECT_URLS='https://a.example.com"'
 refuses "a non-Google client ID" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" GOOGLE_CLIENT_IDS="abc"
+refuses "CAPTCHA turned on without its secret" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  SUPABASE_AUTH_CAPTCHA_ENABLED=true
+refuses "a CAPTCHA flag that is not true or false" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  SUPABASE_AUTH_CAPTCHA_ENABLED=yes SUPABASE_AUTH_CAPTCHA_SECRET=x
+refuses "an http redirect to a host that is not local" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="http://app.example.com"
+refuses "an http redirect dressed as localhost" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="http://localhost.example.com"
+refuses "a redirect with a wildcard host" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="https://*.example.com/**"
+refuses "another app's scheme" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="otherapp://auth"
+refuses "a script URL" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="javascript:alert(1)"
+refuses "an empty redirect entry" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
+  ADDITIONAL_REDIRECT_URLS="https://a.example.com,"
 refuses "a bad skip-nonce value" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
   GOOGLE_CLIENT_IDS="1-a.apps.googleusercontent.com" GOOGLE_SKIP_NONCE_CHECK=yes
 refuses "an Apple client ID with spaces" SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" APPLE_CLIENT_IDS="com.a b"

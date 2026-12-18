@@ -7,7 +7,11 @@
 # project_id is not a real 20-letter project ref, which would break every local `supabase start`.
 #
 # Required env: SUPABASE_PROJECT_REF, SITE_URL
-# Optional env: ADDITIONAL_REDIRECT_URLS (comma-separated), SUPABASE_AUTH_CAPTCHA_SECRET,
+# Optional env: ADDITIONAL_REDIRECT_URLS (comma-separated; each https, http on localhost or
+#   127.0.0.1 only, or the app's suskii:// scheme, and never a wildcard host),
+#   SUPABASE_AUTH_CAPTCHA_ENABLED (true turns CAPTCHA on, and then needs
+#   SUPABASE_AUTH_CAPTCHA_SECRET; off otherwise, because CAPTCHA on refuses every sign-in from an
+#   app that does not send a token yet), SUPABASE_AUTH_CAPTCHA_SECRET,
 #   GOOGLE_CLIENT_IDS (comma-separated, web client first), GOOGLE_SKIP_NONCE_CHECK (true when an
 #   iOS client ID is listed), SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET (web OAuth only),
 #   APPLE_CLIENT_IDS (comma-separated bundle IDs, plus the Services ID for web),
@@ -17,6 +21,12 @@
 # Secrets referenced (resolved by the CLI from the environment at push time):
 #   SEND_SMS_HOOK_SECRETS, SUPABASE_AUTH_CAPTCHA_SECRET, SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET,
 #   SUPABASE_AUTH_EXTERNAL_APPLE_SECRET
+#
+# One-time codes: the email code lives ten minutes and verification attempts are limited per IP
+# ([auth.email] otp_expiry and [auth.rate_limit] token_verifications, both CLI 2.117 keys). The
+# SMS code's lifetime has no key in this CLI's [auth.sms] table, so it is set in the project's
+# dashboard and not here. Phone sign-up stays as it is: [auth.sms] enable_signup = false would
+# also stop existing users signing in by phone, which is the owner's decision to make.
 set -euo pipefail
 
 CONFIG="${1:-supabase/config.toml}"
@@ -54,10 +64,40 @@ if [ -n "${GOOGLE_CLIENT_IDS:-}" ] && [ -z "${APPLE_CLIENT_IDS:-}" ]; then
   echo "::warning::Google sign-in is enabled without Sign in with Apple (spec platform rule for iOS)"
 fi
 
+captcha_enabled="${SUPABASE_AUTH_CAPTCHA_ENABLED:-false}"
+if ! [[ "$captcha_enabled" =~ ^(true|false)$ ]]; then
+  echo "SUPABASE_AUTH_CAPTCHA_ENABLED must be true or false" >&2
+  exit 1
+fi
+if [ "$captcha_enabled" = true ] && [ -z "${SUPABASE_AUTH_CAPTCHA_SECRET:-}" ]; then
+  echo "SUPABASE_AUTH_CAPTCHA_ENABLED is true but SUPABASE_AUTH_CAPTCHA_SECRET is not set" >&2
+  exit 1
+fi
+if [ "$captcha_enabled" = false ] && [ -n "${SUPABASE_AUTH_CAPTCHA_SECRET:-}" ]; then
+  echo "CAPTCHA secret present but SUPABASE_AUTH_CAPTCHA_ENABLED is not true: CAPTCHA stays off"
+fi
+
 no_toml_breakers='^[^"\\[:space:]]+$'
 if [ -n "${ADDITIONAL_REDIRECT_URLS:-}" ] && ! [[ "$ADDITIONAL_REDIRECT_URLS" =~ $no_toml_breakers ]]; then
   echo "ADDITIONAL_REDIRECT_URLS must be comma-separated URLs without quotes or spaces" >&2
   exit 1
+fi
+# Where Auth may send a user with a code or a session in the URL. A wildcard host would match a
+# stranger's site on the same platform, so a host is always written out.
+redirect_allowed() {
+  [[ "$1" =~ ^https://[^/*?#]+(/.*)?$ ]] ||
+    [[ "$1" =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]+)?(/.*)?$ ]] ||
+    [[ "$1" =~ ^suskii://.*$ ]]
+}
+if [ -n "${ADDITIONAL_REDIRECT_URLS:-}" ]; then
+  # The extra comma keeps an empty entry ("a,,b" or a trailing comma) in the list, so it is refused.
+  IFS=',' read -r -a redirect_list <<< "$ADDITIONAL_REDIRECT_URLS,"
+  for url in "${redirect_list[@]}"; do
+    if ! redirect_allowed "$url"; then
+      echo "ADDITIONAL_REDIRECT_URLS: '$url' is not https, http on localhost, or suskii://" >&2
+      exit 1
+    fi
+  done
 fi
 
 redirects="[]"
@@ -78,12 +118,16 @@ fi
   # The base 1s exists for local tests; a deployed project keeps the hosted default between emails.
   echo "[remotes.deploy.auth.email]"
   echo "max_frequency = \"1m0s\""
+  echo "otp_expiry = 600"
+  echo ""
+  echo "[remotes.deploy.auth.rate_limit]"
+  echo "token_verifications = 15"
   echo ""
   echo "[remotes.deploy.auth.hook.send_sms]"
   echo "enabled = true"
   echo "uri = \"https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/auth-send-sms\""
   echo "secrets = \"env(SEND_SMS_HOOK_SECRETS)\""
-  if [ -n "${SUPABASE_AUTH_CAPTCHA_SECRET:-}" ]; then
+  if [ "$captcha_enabled" = true ]; then
     echo ""
     echo "[remotes.deploy.auth.captcha]"
     echo "enabled = true"
