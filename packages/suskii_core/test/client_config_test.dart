@@ -1,0 +1,97 @@
+import 'dart:convert';
+
+import 'package:suskii_core/suskii_core.dart';
+import 'package:test/test.dart';
+
+/// A JWT-shaped key with [claims] as its payload, unpadded as JWTs are.
+String _jwt(Map<String, Object?> claims) {
+  String part(Object value) =>
+      base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+  return '${part({'alg': 'HS256', 'typ': 'JWT'})}.${part(claims)}.c2ln';
+}
+
+void main() {
+  group('clientKeyProblem', () {
+    test('refuses a secret key', () {
+      expect(clientKeyProblem('sb_secret_abc123'), isNotNull);
+      expect(clientKeyProblem('  sb_secret_abc123 '), isNotNull);
+    });
+
+    test('refuses a JWT whose role is service_role', () {
+      final key = _jwt(<String, Object?>{
+        'iss': 'supabase',
+        'role': 'service_role',
+      });
+      expect(clientKeyProblem(key), isNotNull);
+    });
+
+    test('decodes a payload whose length is not a multiple of four', () {
+      // Unpadded base64url, as JWTs are: normalize must restore the padding
+      // or the decode throws and the guard would wave the key through.
+      final lengths = <int>{};
+      for (final filler in <String>['', 'a', 'ab', 'abc']) {
+        final key = _jwt(<String, Object?>{
+          'role': 'service_role',
+          'x': filler,
+        });
+        lengths.add(key.split('.')[1].length % 4);
+        expect(clientKeyProblem(key), isNotNull, reason: filler);
+      }
+      // Every residue but 1 (which base64 cannot produce) was exercised.
+      expect(lengths, containsAll(<int>[0, 2, 3]));
+    });
+
+    test('accepts the publishable and anon keys', () {
+      expect(clientKeyProblem('sb_publishable_abc123'), isNull);
+      expect(clientKeyProblem(_jwt(<String, Object?>{'role': 'anon'})), isNull);
+    });
+
+    test('lets through what it cannot read rather than refusing', () {
+      expect(clientKeyProblem(''), isNull);
+      expect(clientKeyProblem('a.b.c'), isNull);
+      expect(clientKeyProblem('not-a-key'), isNull);
+      expect(
+        clientKeyProblem('x.${base64Url.encode(utf8.encode('[1]'))}.y'),
+        isNull,
+      );
+    });
+
+    test('never repeats the key it was given', () {
+      const key = 'sb_secret_do_not_print_me';
+      expect(clientKeyProblem(key), isNot(contains('do_not_print_me')));
+    });
+  });
+
+  group('referralShareLink', () {
+    test('points at the public website with the code in the link', () {
+      expect(
+        referralShareLink('ADA-7K2'),
+        'https://suskiierrand.com/en/referrals?code=ADA-7K2',
+      );
+    });
+
+    test('uses a configured https origin', () {
+      expect(
+        referralShareLink('ADA-7K2', origin: 'https://staging.example.com/x'),
+        'https://staging.example.com/en/referrals?code=ADA-7K2',
+      );
+    });
+
+    test('falls back to the default site for anything but https', () {
+      for (final origin in <String>['http://example.com', 'example.com', '']) {
+        expect(
+          referralShareLink('ADA-7K2', origin: origin),
+          startsWith('https://suskiierrand.com/'),
+          reason: origin,
+        );
+      }
+    });
+
+    test('encodes the code', () {
+      expect(
+        referralShareLink('A B&C'),
+        'https://suskiierrand.com/en/referrals?code=A+B%26C',
+      );
+    });
+  });
+}

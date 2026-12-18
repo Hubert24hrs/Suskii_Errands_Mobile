@@ -16,8 +16,9 @@ import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
 
 /// Optional prefill when the concierge hands off to the form (A.3) or the
-/// home category grid preselects a category. Money arrives as minor units +
-/// currency — the form is the ONLY place price fields are set (A.2).
+/// home category grid preselects a category. Money arrives as minor units
+/// only: the currency is always the country's, never the link's, and the
+/// form is the ONLY place price fields are set (A.2).
 class CreateRequestPrefill {
   const CreateRequestPrefill({
     this.categoryId,
@@ -27,7 +28,7 @@ class CreateRequestPrefill {
     this.pickupLandmark,
     this.destinationLabel,
     this.urgency,
-    this.preferredPrice,
+    this.preferredPriceMinor,
   });
 
   /// A service key, or `custom` with [customCategoryLabel].
@@ -38,7 +39,9 @@ class CreateRequestPrefill {
   final String? pickupLandmark;
   final String? destinationLabel;
   final Urgency? urgency;
-  final Money? preferredPrice;
+
+  /// In minor units of the country's currency.
+  final int? preferredPriceMinor;
 }
 
 /// Create-request form. Creates a DRAFT first (free, verification not
@@ -121,10 +124,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       _landmarkController.text = prefill.pickupLandmark ?? '';
       _destinationController.text = prefill.destinationLabel ?? '';
       _urgency = prefill.urgency ?? _urgency;
-      final price = prefill.preferredPrice;
-      if (price != null) {
-        _priceMinor = price.minorUnits;
-        _priceController.text = _majorText(price);
+      final priceMinor = prefill.preferredPriceMinor;
+      if (priceMinor != null && priceMinor > 0) {
+        _priceMinor = priceMinor;
+        _priceController.text = _majorText(Money(priceMinor, _currency));
       }
       // Drop-off and landmark live under "More details"; open it when they
       // arrive filled so nothing handed over is hidden.

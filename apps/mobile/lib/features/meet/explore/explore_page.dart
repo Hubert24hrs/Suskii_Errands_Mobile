@@ -806,7 +806,8 @@ class _SpotlightCardState extends ConsumerState<_SpotlightCard> {
           fit: StackFit.expand,
           children: <Widget>[
             GestureDetector(
-              onTap: () => context.push(AppRoutes.meetProfilePath(c.profileId)),
+              onTap: () =>
+                  context.pushInApp(AppRoutes.meetProfilePath(c.profileId)),
               child: SNetworkPhoto(path: path),
             ),
             Positioned(

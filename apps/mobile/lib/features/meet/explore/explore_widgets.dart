@@ -203,8 +203,9 @@ class MeetTileGrid extends StatelessWidget {
           onTap: onTap == null
               ? (blurred
                     ? null
-                    : () =>
-                          context.push(AppRoutes.meetProfilePath(c.profileId)))
+                    : () => context.pushInApp(
+                        AppRoutes.meetProfilePath(c.profileId),
+                      ))
               : () => onTap!(c),
         );
       },

@@ -211,6 +211,8 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     }
   }
 
+  /// What the publish card posts. Every field read here is shown on
+  /// [ConciergeDraftSummaryCard]: add to both or to neither.
   CreateRequestInput _inputFor(ConciergeDraft draft, GeoPoint point) {
     final pickup = draft.pickup;
     return CreateRequestInput(
@@ -264,8 +266,6 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
       if (draft?.urgency != null) 'urgency': draft!.urgency!.name,
       if (draft?.preferredPrice != null)
         'priceMinor': draft!.preferredPrice!.minorUnits.toString(),
-      if (draft?.preferredPrice != null)
-        'currency': draft!.preferredPrice!.currencyCode,
     };
     unawaited(
       context.push(
@@ -473,7 +473,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
                   if (_sending || _streaming.isNotEmpty)
                     _Bubble(text: _streaming, streaming: true),
                   if (draft != null && draft.categoryId != null)
-                    _DraftSummaryCard(draft: draft),
+                    ConciergeDraftSummaryCard(draft: draft),
                   if (last != null &&
                       last.role == ConciergeRole.assistant &&
                       !_sending)
@@ -573,15 +573,21 @@ class _Bubble extends StatelessWidget {
   }
 }
 
-class _DraftSummaryCard extends ConsumerWidget {
-  const _DraftSummaryCard({required this.draft});
+/// What Ask Suskii has gathered, as it will be posted: every field the
+/// publish card's tap sends (see `_inputFor`) is on this card, landmark
+/// notes, urgency and time included, so nothing goes out unseen.
+class ConciergeDraftSummaryCard extends ConsumerWidget {
+  const ConciergeDraftSummaryCard({required this.draft, super.key});
 
   final ConciergeDraft draft;
+
+  static bool _has(String? text) => text != null && text.trim().isNotEmpty;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final material = MaterialLocalizations.of(context);
     final cats = ref.watch(categoriesProvider).value ?? const [];
     var category = draft.isCustomCategory
         ? (draft.customCategoryLabel ?? l10n.catCustom)
@@ -591,6 +597,11 @@ class _DraftSummaryCard extends ConsumerWidget {
         category = serviceName(l10n, c);
       }
     }
+    final pickup = draft.pickup;
+    final destination = draft.destination;
+    final scheduledAt = draft.scheduledAt?.toLocal();
+    Widget line(String label, String value) =>
+        Text('$label: $value', style: theme.textTheme.bodySmall);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(SSpacing.md),
@@ -602,22 +613,26 @@ class _DraftSummaryCard extends ConsumerWidget {
             Text(category, style: theme.textTheme.bodyMedium),
             if (draft.description != null)
               Text(draft.description!, style: theme.textTheme.bodySmall),
-            if (draft.pickup != null && draft.pickup!.label.isNotEmpty)
-              Text(
-                '${l10n.detailPickupLabel}: ${draft.pickup!.label}',
-                style: theme.textTheme.bodySmall,
-              ),
-            if (draft.destination != null &&
-                draft.destination!.label.isNotEmpty)
-              Text(
-                '${l10n.detailDestinationLabel}: ${draft.destination!.label}',
-                style: theme.textTheme.bodySmall,
+            if (pickup != null && pickup.label.isNotEmpty)
+              line(l10n.detailPickupLabel, pickup.label),
+            if (_has(pickup?.landmarkNote))
+              line(l10n.detailLandmarkLabel, pickup!.landmarkNote!.trim()),
+            if (destination != null && destination.label.isNotEmpty)
+              line(l10n.detailDestinationLabel, destination.label),
+            if (_has(destination?.landmarkNote))
+              line(l10n.detailLandmarkLabel, destination!.landmarkNote!.trim()),
+            line(
+              l10n.detailUrgencyLabel,
+              urgencyLabel(l10n, draft.urgency ?? Urgency.standard),
+            ),
+            if (scheduledAt != null)
+              line(
+                l10n.detailScheduledLabel,
+                '${material.formatMediumDate(scheduledAt)} '
+                '${material.formatTimeOfDay(TimeOfDay.fromDateTime(scheduledAt))}',
               ),
             if (draft.preferredPrice != null)
-              Text(
-                '${l10n.detailPriceLabel}: ${draft.preferredPrice!.format()}',
-                style: theme.textTheme.bodySmall,
-              ),
+              line(l10n.detailPriceLabel, draft.preferredPrice!.format()),
           ],
         ),
       ),

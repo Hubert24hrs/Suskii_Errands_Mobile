@@ -362,7 +362,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
                   variant: SButtonVariant.secondary,
                   icon: Icons.call_outlined,
                   onPressed: () => unawaited(
-                    context.push(
+                    context.pushInApp(
                       AppRoutes.customerRequestCallPath(widget.jobId),
                     ),
                   ),

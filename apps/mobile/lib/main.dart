@@ -11,12 +11,13 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 
 import 'app/app.dart';
+import 'app/auth_client_options.dart';
 import 'app/crash_reporting.dart';
 import 'app/device_country.dart';
 import 'app/providers.dart';
 import 'app/push_notifications.dart';
+import 'app/release_error_widget.dart';
 import 'app/revenuecat_store.dart';
-import 'app/secure_session_storage.dart';
 
 /// Single entrypoint; the flavor comes from --dart-define-from-file:
 ///   flutter run --flavor dev --dart-define-from-file=config/env/dev.json
@@ -26,6 +27,20 @@ import 'app/secure_session_storage.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final config = AppConfig.fromEnvironment();
+  // The release script refuses to build with a secret Supabase key; this
+  // refuses to run with one. The message names the kind of key, never the
+  // key itself.
+  final keyProblem = clientKeyProblem(config.supabaseAnonKey);
+  if (keyProblem != null) {
+    throw StateError(
+      'SUPABASE_ANON_KEY is $keyProblem. An app carries only the '
+      'publishable (anon) key.',
+    );
+  }
+  // A screen that fails to build shows a plain sentence, not the error.
+  if (kReleaseMode) {
+    ErrorWidget.builder = (_) => const ReleaseErrorWidget();
+  }
   final info = await PackageInfo.fromPlatform();
   final prefs = await SharedPreferences.getInstance();
   final deviceCountry = await detectDeviceCountry();
@@ -43,9 +58,7 @@ Future<void> main() async {
         await Supabase.initialize(
           url: config.supabaseUrl,
           publishableKey: config.supabaseAnonKey,
-          authOptions: FlutterAuthClientOptions(
-            localStorage: SecureSessionStorage(),
-          ),
+          authOptions: appAuthClientOptions(),
         );
       }
       // The VIP store, once, and only when this build carries the

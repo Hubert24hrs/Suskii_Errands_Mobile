@@ -6,7 +6,10 @@
 #
 # A staging or prod build without a backend would be the mock app (AppConfig.usesMockBackend)
 # shipped to a store, so this refuses to write one. Nothing here is a secret in the security
-# sense: these values end up in the app binary, as every public client key does.
+# sense: these values end up in the app binary, as every public client key does. That is why
+# SUPABASE_ANON_KEY must be the publishable key (sb_publishable_..., or a JWT whose role is
+# anon): anything else is refused, and the key is never printed. A staging or prod build
+# without SENTRY_DSN is allowed but warned about, because its crashes would go unseen.
 #
 #   SUPABASE_URL=... SUPABASE_ANON_KEY=... tool/write_release_env.sh prod
 set -euo pipefail
@@ -22,12 +25,33 @@ if [ "$env" != dev ]; then
     test -n "${!v:-}" || { echo "$v is empty: a $env build would run on the mock backend"; exit 1; }
   done
   case "$SUPABASE_URL" in https://*) ;; *) echo "SUPABASE_URL must be https for $env"; exit 1 ;; esac
+  test -n "${SENTRY_DSN:-}" ||
+    echo "::warning::SENTRY_DSN is empty: this $env build will not report crashes"
 fi
 
 mkdir -p "$(dirname "$out")"
 python3 - "$src" "$out" <<'PY'
-import json, os, sys
+import base64, json, os, sys
 src, out = sys.argv[1], sys.argv[2]
+
+
+def jwt_role(key):
+    parts = key.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        payload = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
+        claims = json.loads(payload)
+    except Exception:
+        return None
+    return claims.get("role") if isinstance(claims, dict) else None
+
+
+anon_key = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+if anon_key and not (anon_key.startswith("sb_publishable_") or jwt_role(anon_key) == "anon"):
+    sys.exit("SUPABASE_ANON_KEY is not the publishable (anon) key; an app must never carry "
+             "a secret or service_role key. Refusing to write the define file.")
+
 defines = json.load(open(src))
 for key in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SENTRY_DSN", "GOOGLE_MAPS_API_KEY",
             "FIREBASE_ANDROID_API_KEY", "FIREBASE_ANDROID_APP_ID", "FIREBASE_MESSAGING_SENDER_ID",

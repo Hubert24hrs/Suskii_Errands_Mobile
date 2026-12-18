@@ -194,7 +194,7 @@ class _People extends ConsumerWidget {
                         subtitle: MeetLabels.activity(l10n, c.active),
                         verified: c.verified,
                         verifiedLabel: l10n.meetVerified,
-                        onTap: () => context.push(
+                        onTap: () => context.pushInApp(
                           AppRoutes.meetProfilePath(c.profileId),
                         ),
                       ),
