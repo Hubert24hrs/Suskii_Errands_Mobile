@@ -58,7 +58,8 @@ SELECT is(
        -- The country follows the person when they travel (20261203140000).
        'public.change_my_country', 'public.country_at_point',
        -- Ask Suskii usage and cost control (20261103120200).
-       'public.concierge_release_turn', 'public.my_ai_usage', 'public.admin_ai_usage_summary',
+       -- Settling a turn is the service role's alone (20261218120000).
+       'public.my_ai_usage', 'public.admin_ai_usage_summary',
        'public.admin_ai_users', 'public.admin_set_ai_quota', 'public.admin_grant_ai_credits',
        'public.admin_set_ai_suspension', 'public.admin_set_ai_budget', 'public.admin_set_ai_tier',
        'public.admin_set_ai_enabled',
@@ -132,7 +133,7 @@ SELECT is(
        'public.get_meetup', 'public.my_meetups', 'public.join_meetup', 'public.leave_meetup',
        'public.cancel_meetup', 'public.meetup_attendees',
        -- Ask Suskii, the concierge (20261026190000).
-       'public.concierge_start', 'public.concierge_begin_turn', 'public.concierge_record_turn',
+       'public.concierge_start', 'public.concierge_begin_turn',
        -- Meet v5 M1 (20261126120100; matrix §11): every client and admin RPC of design §4.2 and
        -- §4.3. The skeleton built the last four and M1-PR3 (20261126120200) the first sixteen;
        -- the rest are stubs until their own PR lands.

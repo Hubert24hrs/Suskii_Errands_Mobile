@@ -8,8 +8,11 @@ import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
 import { createConciergeHandler, RpcError } from "./handler.ts";
 
-// Ask Suskii (ADR-0024). Called by the app with the customer's session; every database call is
-// made as that customer, so RLS and the function grants apply exactly as they do to the app.
+// Ask Suskii (ADR-0024, ADR-0052). Called by the app with the customer's session. The turn is
+// begun and every tool runs as that customer, so RLS and the function grants apply exactly as they
+// do to the app. Settling the turn (recording the reply and what the model used, or releasing a
+// reservation) is made with the service role for the person verified from the session, never for
+// one named by the request.
 //
 // Vertex is reached with the `concierge-vertex` service account (roles/aiplatform.user only),
 // whose key is VERTEX_SERVICE_ACCOUNT_JSON. Without it the function still answers: every turn
@@ -35,16 +38,22 @@ const llm = vertexFromEnv();
 
 // The website calls this too (2026-12-02). The browser's CORS preflight carries no Authorization
 // header, so it is answered before the session check rather than refused by it.
+function unwrap({ data, error }: { data: unknown; error: { message?: string } | null }): unknown {
+  if (error) {
+    const code = error.message?.match(WIRE_CODE)?.[0];
+    if (code) throw new RpcError(code);
+    throw new Error(error.message);
+  }
+  return data;
+}
+
 const handler = withSupabase({ auth: "user" }, (req, ctx) =>
   createConciergeHandler({
     async rpc(fn, args) {
-      const { data, error } = await ctx.supabase.rpc(fn, args);
-      if (error) {
-        const code = error.message?.match(WIRE_CODE)?.[0];
-        if (code) throw new RpcError(code);
-        throw new Error(error.message);
-      }
-      return data;
+      return unwrap(await ctx.supabase.rpc(fn, args));
+    },
+    async meter(fn, args) {
+      return unwrap(await ctx.supabaseAdmin.rpc(fn, { ...args, p_user_id: ctx.userClaims!.id }));
     },
     llm,
     log,

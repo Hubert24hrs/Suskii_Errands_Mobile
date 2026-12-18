@@ -61,6 +61,16 @@ selects explicit columns. Catalogue goes from 286 functions to 288.
 - **Storage**: a `request-media` object attached to a request is not deleted by its owner; a
   `job-proofs` upload needs the assigned provider or worker on a job `in_progress` or
   `completed_by_provider`.
+**MAJOR**: settling an Ask Suskii turn is the server's alone (`20261218120000`, ADR-0052).
+`concierge_record_turn` and `concierge_release_turn` are removed from the client surface and
+replaced by `gateway_concierge_record_turn` and `gateway_concierge_release_turn` (service_role
+only, the person as `p_user_id`), which the `concierge` Edge Function calls for the person it
+verified. No app or website called the removed functions; migration note in `HANDOFF.md`
+("2026-12-18 — Ask Suskii settlement server-only"). `concierge_start` and `concierge_begin_turn`
+are unchanged.
+
+### Removed (breaking)
+- **`concierge_record_turn`** and **`concierge_release_turn`**: the Edge Function settles turns.
 
 **PATCH**: audit 2026-12-17 (`20261217150000`). Scoped staff are now refused outside their
 countries by `admin_revoke_user_sessions`, `dispute_queue`, `assign_dispute`, `resolve_dispute`,
