@@ -5,6 +5,105 @@ Each agent appends a dated entry at the end of every milestone/phase. Newest fir
 
 ---
 
+## 2026-12-14 — Claude Code — hand audit of the November–December changes (PR #190)
+
+`docs/audit/AUDIT-2026-12-14.md`. Backend only; no frontend file changed. Three High findings are fixed:
+
+- **B.1**: a country admin could decide KYC, open identity documents, or close SOS incidents, fraud flags and moderation cases in **any** country. The scope is now enforced in all five write functions. The web-admin console needs no change, but a scoped admin who tries another country now gets `ERR_PERMISSION_DENIED`.
+- **A.1**: a payout Flutterwave refuses for a bad account used to stay `requested` for ever, with the money locked. It now fails and releases the money.
+- **A.2**: console webhooks were signed with a public default secret. `CONSOLE_WEBHOOK_SECRET` must now be set on staging for console flows.
+
+Also fixed:
+
+- **A.3**: a refund that timed out was recorded as failed; it now retries.
+- **Country change**: `change_my_country` no longer refuses a provider who has ever been countered.
+- **Picked requests**: a request's photos are hidden from other providers once the customer picks.
+- **"Help me choose"** ranks only live provider offers.
+- **Meet**: `meet_nearby` is capped at 500.
+
+Open items needing the owner (default price caps, org country policy, bid expiry during a pick, `meet.vip.accept_sandbox=false` on prod) are listed in the audit file.
+
+## 2026-12-14 — Claude Code — first Flutterwave payout succeeded (provider withdrawal, end to end)
+
+Flutterwave support: transfers are a merchant setting. Faberon's Settings → Business preferences →
+Security → Transfer preferences was "Disable all transfers"; now **"Enable Transfers via API only"**
+(test mode). The payout then failed as "Account resolve failed" — the provider's account was a
+made-up GTBank number. Chidi now has Flutterwave's test account (Access Bank `044`, name check
+`matched`); the old payout was failed per RB-04 and the sweep's new one went **`succeeded`**
+(₦11,700, 2026-12-14 21:15 UTC). That closes the last leg of the owner's end-to-end goal:
+customer pays → held → provider works → earnings → **paid out to a bank account through Flutterwave**.
+
+#189 (deployed to staging by hand: payments-worker): in test mode an unrecognised transfer refusal
+keeps Flutterwave's text, digits masked, in `private.outbox.last_error`. Found on the way: a refused
+Flutterwave transfer **burns its reference**, so re-driving the same payout returns
+`gateway_duplicate_reference`; fail it and let a new payout be made (RB-04 updated). The owner's
+Faberon test secret key was rotated 2026-12-11.
+
+---
+
+## 2026-12-11 — Claude Code — staging moved to Faberon's Flutterwave; end-to-end run, card and Meet
+
+**Flutterwave account.** Staging now collects through **Faberon Group Technologies** (merchant
+100879343, test mode) instead of the old account (100868121). Done on the dashboard, by the owner
+or with them signed in: Local Cards and Bank Transfer – Nigeria on; "preferred payment methods"
+**disabled** (it overrode `payment_options`, which is why card checkout opened on bank transfer);
+relay IP `35.246.102.218` whitelisted. Test secret key and a new webhook hash set with
+`supabase/tools/set_flutterwave_keys.py lglvoguvycdrwwxqynul`; webhook URL
+`…/functions/v1/payments-webhook/flutterwave` saved on the dashboard. **Rotate the test secret key
+after testing**: a screenshot taken while moving off the API keys page showed its first characters
+(deleted at once).
+
+**Card payment, end to end (verified).** Request "Deliver a sealed envelope…", Chidi bid ₦3,000,
+accepted, ₦3,150 paid with Flutterwave's published test Mastercard, checkout opened directly on
+Card, payment `held`, confirmed by the server-side verify on return; the webhook arrived with a
+valid signature.
+
+**#184 (merged, deployed to staging: payments-webhook, payments-client, payments-worker).** Faberon
+delivers charge webhooks in the older **flat** shape (`txRef`, `appfee`, `"event.type"` at the top
+level, no `event`/`data`). The adapter read only v3, so the event had no id and the handler stored
+it and stopped (`no_event_id`). Harmless for this card payment, fatal for anything that settles
+after the app closes. The flat shape now maps to `charge.completed` with the v3 event id, so both
+de-duplicate; nothing in it is trusted, the handler still verifies by reference.
+
+**Withdrawal: blocked by Flutterwave, not by us.** Chidi's ₦11,700 payout (outbox 5630) re-driven
+twice per RB-04: the IP refusal is gone and Flutterwave now answers `gateway_not_enabled`, meaning
+transfers are not switched on for merchant 100879343. Emailed hi@flutterwavego.com from the owner's
+Gmail (cc info@faberongroups.com, ref FLW-643187). The dashboard's "Two-Factor Authentication
+Indemnity Clause" is **not** it (it waives 2FA for dashboard transfers; accepting returned
+`NO_SETTING`) and was cancelled. When Flutterwave confirms, reset event 5630 again. Payouts of
+₦14,400 ×2 and RWF 45 from earlier runs are also still `requested`.
+
+**Meet, as a free member then as Gold** (Gold granted as a `TEST_STORE` sandbox row and removed
+afterwards; nothing bought). Free: Rewind opens the Gold paywall; 1 super interest a day, the
+second refused with "resets at midnight" and **no upsell, correctly** (no tier raises it); the 51st
+like opens the Gold paywall; Boost opens the paid boost sheet with "Gold includes a free boost";
+Likes you is hidden behind Get Gold; the people map is locked; messaging before a match opens the
+Premium paywall; wink, chat with a match and joining events are free. Gold: Likes you shows Kemi;
+Rewind works (swipe left, rewind brought the card back); Viewed you and the map open; message
+request sent; swipe right on Kemi made a **match**, then the 👋 quick reply and the "This or that"
+icebreaker; hosted a meet-up (then cancelled it); free weekly boost recorded as `weekly_perk`. Meet
+screens are `SecureScreen` (no screenshots), so drive them with `C:/Users/HP/suskii-test/ui.sh`, a
+text-only accessibility dump. The boost sheet closes itself after 6 s, so read it quickly.
+
+**Fixed from the run:**
+- **#186 (open)**: meet-ups named people by their **errands** name. "Who's going" showed a blank
+  chip for Tobi (errands name empty) and "Hosted by" was blank; a member with a different Meet name
+  had their errands name shown to strangers. `private.meetup_rows` and `meetup_attendees` now use
+  `meet_profiles.first_name`, falling back to the errands first name only without a Meet profile.
+  Migration `20261211120000_meetup_meet_names`, test `108_meetup_meet_names_test` (4 assertions).
+  **Needs a staging migration deploy after merge.**
+- **#185 (open), Kimi-owned files, changed under the owner's "fix any bug" instruction**:
+  `create_request_page.dart` now `pushReplacement`s the request page after Publish / Save draft, so
+  Back no longer lands on a filled-in form for an errand that exists (no duplicate was possible:
+  the draft id and keys are held). `filters_page.dart`: the age `RangeSlider` gets
+  `semanticFormatterCallback`, so TalkBack reads ages, not "0%" and "52%". Needs a new build to
+  reach the phone.
+
+**Noted, not changed:** "Get Gold" on Activity is merged into its card's semantics, so a
+screen-reader double-tap on the card does not hit the button. A layout call for Kimi.
+
+---
+
 ## 2026-12-10 (part 6) — Claude Code — Pick, then negotiate (inDrive-style booking)
 
 Owner brief: every provider of the service hears about a new order, individuals and businesses bid,
