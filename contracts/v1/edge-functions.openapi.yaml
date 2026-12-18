@@ -18,8 +18,11 @@ info:
   version: 1.0.0
   description: >
     Every endpoint returns errors as `{ "error": { "code": "ERR_...", "request_id": "..." } }`
-    with the code drawn from contracts/v1/error-codes/codes.json, and echoes `x-request-id`.
-    Money never appears in a request body here: the server computes it. See money.schema.json.
+    with the code drawn from contracts/v1/error-codes/codes.json, and echoes `x-request-id`
+    (exposed to browsers, so a page can show it with an error). Money never appears in a request
+    body here: the server computes it. See money.schema.json. Request bodies have a ceiling: 16 KiB
+    for an app's or the website's JSON, 32 KiB for `device-integrity`, 64 KiB for a gateway's or a
+    store's event; past it the answer is `413 ERR_INVALID_ARGUMENT` and the body is not read on.
 
 servers:
   - url: https://{project_ref}.supabase.co/functions/v1
@@ -49,9 +52,10 @@ components:
       in: header
       name: webhook-signature
       description: >
-        Standard Webhooks signature over the raw request body. The body is stored before it is
-        parsed and de-duplicated before it is acted on, so a replay is cheap and a forgery is
-        rejected before it can reach the ledger.
+        Standard Webhooks signature over the raw request body (on `payments-webhook`, the
+        gateway's own scheme). A request that fails it is refused before anything is parsed or
+        stored; an event that passes is de-duplicated before it is acted on, so a replay is cheap
+        and a forgery never reaches the ledger.
     workerKey:
       type: apiKey
       in: header
@@ -122,6 +126,7 @@ paths:
                   passed: { type: boolean }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
 
   /admin-onboard:
     post:
@@ -176,6 +181,8 @@ paths:
         '400': { description: 'ERR_INVALID_ARGUMENT, ERR_COUNTRY_NOT_SUPPORTED' }
         '403': { description: 'ERR_PERMISSION_DENIED' }
         '409': { description: 'ERR_ACCOUNT_EXISTS, ERR_ORGANIZATION_ALREADY_REGISTERED, ERR_ALREADY_IN_ORGANIZATION' }
+        '413': { description: 'ERR_INVALID_ARGUMENT: body over 16 KiB' }
+        '500': { description: 'ERR_INTERNAL with a request_id: our failure, reported; the half-made sign-in is removed' }
   /kyc-document-url:
     post:
       tags: [admin]
@@ -244,6 +251,7 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
 
   /concierge:
     post:
@@ -398,6 +406,7 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
   /geocode:
@@ -439,6 +448,7 @@ paths:
                   label: { type: [string, 'null'], maxLength: 200 }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
@@ -517,6 +527,7 @@ paths:
                   will_renew: { type: [boolean, 'null'] }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
   /revenuecat-webhook:
@@ -537,6 +548,7 @@ paths:
         '200': { description: Processed, duplicate or ignored. }
         '400': { description: Not a RevenueCat event. }
         '401': { description: Wrong Authorization value. }
+        '413': { description: Body over 64 KiB; checked after the Authorization value. }
         '500': { description: Retry. }
         '503': { description: Not configured on this environment. }
 
@@ -560,8 +572,10 @@ paths:
         will resolve it — never show that as paid. The realtime payment row stays the source of
         truth. **`institutions`**: the banks and mobile money operators a provider in
         `country_code` can be paid through — Rwanda lists MTN MoMo (`MTN`) and Airtel Money
-        (`MPS`) first with `rail: mobile_money`. Nothing the client sends is used as an amount, a
-        reference or a status.
+        (`MPS`) first with `rail: mobile_money`. A country's list is cached for an hour, and each
+        person may ask 20 times in ten minutes (`429 ERR_RATE_LIMITED` past that). Nothing the
+        client sends is used as an amount, a reference or a status. A refusal the database
+        explains keeps its own code; anything else is `500 ERR_INTERNAL` with a `request_id`.
       requestBody:
         required: true
         content:
@@ -599,6 +613,8 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
 
@@ -610,17 +626,24 @@ paths:
         - webhookSignature: []
       summary: A payment gateway reporting a charge, a transfer or a refund.
       description: >
-        The order is the contract: verify the signature over the **raw** body, store the raw
-        event, de-duplicate across partitions, verify server-side with the gateway, and only then
-        post to the ledger. A client cannot reach this path and cannot confirm its own payment —
+        The order is the contract: verify the signature over the **raw** body, store the event,
+        de-duplicate across partitions, verify server-side with the gateway, and only then post to
+        the ledger. A client cannot reach this path and cannot confirm its own payment —
         `confirm_payment` has no grant to any client role, and a pgTAP test asserts it.
         Route `/payments-webhook/flutterwave` checks the `verif-hash` header against
         `FLW_SECRET_HASH`; the amount posted is the one Flutterwave reports on verification, never
-        the webhook body's. A failure on our side answers 500 and leaves the event unprocessed, so
-        the gateway's retry is processed rather than dropped as a duplicate.
+        the webhook body's. A refused signature is answered 401 and **not stored**: it is counted
+        per gateway for alerting and the gateway retries. A verified event is stored minimised
+        (ADR-0053): the event type, the transaction's id and references, status, amount, currency,
+        fees and `_raw_sha256`, the SHA-256 of the exact body received; no customer or card details.
+        A transfer event is recorded against a payout only when the gateway's own record ties the
+        transfer to it. A failure on our side answers 500 and leaves the event unprocessed, so the
+        gateway's retry is processed rather than dropped as a duplicate.
       responses:
         '200': { description: Stored. Idempotent on the gateway's event id. }
+        '400': { description: 'Signed, but not JSON.' }
         '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
 
   /payments-worker:
     post:
