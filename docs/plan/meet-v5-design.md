@@ -345,7 +345,7 @@ web-admin: Meet moderation, reports, verifications, readiness and testers (M1); 
 1. The client picks a photo with the system picker (no `CAMERA` or `READ_MEDIA` permission). It produces a 1080 px JPEG at quality 80 and a 320 px thumb, then uploads both to `meet-inbox`.
 2. `meet_submit_photo` validates both inbox paths and emits outbox `('meet_media', profile_id, 'meet.media.ingest', {kind:'photo', id})`.
 3. `meet-media-worker` strips metadata in `_shared/media/strip_metadata.ts`:
-   - JPEG: APP1–APP15 and COM segments;
+   - JPEG: APP1–APP15 and COM segments, except the first EXIF block's orientation, which is rewritten alone in a minimal APP1 (phones store a portrait photo as landscape pixels plus that tag, so without it the photo shows sideways). The app writes the same block before upload;
    - PNG: tEXt, iTXt, zTXt, eXIf and tIME chunks;
    - WebP: EXIF and XMP chunks, clearing the VP8X flags.
 4. It checks the magic bytes, the size and the dimensions (main 320–4096 px, thumb 160–480 px), and computes SHA-256.
