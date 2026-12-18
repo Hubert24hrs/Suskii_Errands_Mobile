@@ -2,7 +2,10 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(32);
+SELECT plan(33);
+-- The photo the request attaches is uploaded first: create_request checks it exists (20261218150400).
+INSERT INTO storage.objects (bucket_id, name) VALUES
+  ('request-media', 'e1111111-1111-4111-8111-111111111111/parcel.jpg');
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e1111111-1111-4111-8111-111111111111', '2348000000091'),   -- customer
@@ -73,8 +76,8 @@ SELECT public.confirm_completion('key-rt-confirm-c-0000001', (SELECT id FROM rt 
 -- The customer rates first.
 -- ---------------------------------------------------------------------------
 INSERT INTO rt VALUES ('rate_c', public.rate_job('key-rt-rate-c-00000000001',
-  (SELECT id FROM rt WHERE name = 'r'), 5::smallint, ARRAY['on_time', 'polite'],
-  'Waited two hours and kept me posted.'));
+  (SELECT id FROM rt WHERE name = 'r'), 5::smallint,
+  ARRAY['ratingTagPunctual', 'ratingTagCommunicative'], 'Waited two hours and kept me posted.'));
 SELECT ok((SELECT id FROM rt WHERE name = 'rate_c') IS NOT NULL, 'the customer rates the provider');
 SELECT is((SELECT direction FROM public.ratings WHERE id = (SELECT id FROM rt WHERE name = 'rate_c')),
   'customer_to_provider'::public.rating_direction, 'the direction follows from who called');
@@ -85,7 +88,7 @@ SELECT ok((SELECT visible_at IS NULL FROM public.ratings
   'it is not visible yet: the other side has not rated');
 SELECT is(
   public.rate_job('key-rt-rate-c-00000000001', (SELECT id FROM rt WHERE name = 'r'), 5::smallint,
-    ARRAY['on_time', 'polite'], 'Waited two hours and kept me posted.'),
+    ARRAY['ratingTagPunctual', 'ratingTagCommunicative'], 'Waited two hours and kept me posted.'),
   (SELECT id FROM rt WHERE name = 'rate_c'), 'a repeated key replays the first rating');
 SELECT throws_ok(
   format($$SELECT public.rate_job('key-rt-rate-c-00000000002', %L, 4::smallint)$$,
@@ -124,7 +127,7 @@ SELECT set_config('request.jwt.claims',
   '{"sub": "e2222222-2222-4222-8222-222222222222", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
 INSERT INTO rt VALUES ('rate_p', public.rate_job('key-rt-rate-p-00000000001',
-  (SELECT id FROM rt WHERE name = 'r'), 4::smallint, ARRAY['clear_instructions'], NULL));
+  (SELECT id FROM rt WHERE name = 'r'), 4::smallint, ARRAY['ratingTagCommunicative'], NULL));
 SELECT is((SELECT count(*)::int FROM public.ratings), 2,
   'once both have rated, both are visible');
 SELECT is((SELECT stars FROM public.ratings WHERE id = (SELECT id FROM rt WHERE name = 'rate_c')),
@@ -138,8 +141,12 @@ SELECT ok((SELECT visible_at IS NOT NULL FROM public.ratings
 SELECT set_config('request.jwt.claims',
   '{"sub": "e3333333-3333-4333-8333-333333333333", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.ratings), 2,
-  'a published rating is public: that is what makes a reputation checkable');
+-- Published reviews are public through provider_reviews, without ids (20261218150200); the rows
+-- themselves belong to the two people on the job.
+SELECT is((SELECT count(*)::int FROM public.provider_reviews('e2222222-2222-4222-8222-222222222222')),
+  1, 'a published review is public: that is what makes a reputation checkable');
+SELECT is((SELECT count(*)::int FROM public.ratings), 0,
+  'while the rating rows, with who rated whom on which job, are not');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------

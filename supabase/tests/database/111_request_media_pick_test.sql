@@ -72,6 +72,8 @@ $fn$;
 -- The customer publishes an errand with one photo.
 CREATE FUNCTION pg_temp.publish(p_req text) RETURNS void LANGUAGE plpgsql AS $fn$
 BEGIN
+  -- Uploaded first: create_request checks the photo exists (20261218150400).
+  INSERT INTO storage.objects (bucket_id, name) VALUES ('request-media', pg_temp.path(p_req));
   PERFORM pg_temp.act('customer');
   SET LOCAL ROLE authenticated;
   INSERT INTO pm VALUES (p_req, public.create_request('key-111-create-' || p_req,

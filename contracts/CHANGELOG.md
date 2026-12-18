@@ -6,6 +6,61 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR, breaking narrowly**: security pass 2026-12-18, data (`20261218150000`–`20261218150800`).
+Two functions added; one table and some columns no longer readable by clients; inputs checked
+more strictly. MINOR rather than MAJOR for the same reason as 1.1.0: no shipped client reads what
+was removed (`apps/`, `packages/`, `services/` and `supabase/functions` checked), and every client
+selects explicit columns. Catalogue goes from 286 functions to 288.
+
+### Breaking, narrowly
+- **`promo_codes` is not readable by clients.** A customer checks a code with `preview_promo`, staff
+  list codes with `admin_promo_codes`.
+- **Column grants without sealed values**: `organizations` (no `registration_number_ciphertext`,
+  `registration_blind_index`, `tax_id_ciphertext`), `vehicles` (no `plate_ciphertext`,
+  `plate_blind_index`) and `trusted_contacts` (no `phone_ciphertext`, `phone_blind_index`); the
+  `*_masked` columns stay. `sos_partners` no longer grants `integration` or `secret_ref`;
+  `prohibited_items` no longer grants `match_terms`. **`select('*')` on these five tables now fails.**
+- **`ratings`**: a client reads the ratings it gave and the published ratings about it. A provider's
+  published reviews are read through `provider_reviews`.
+- **`referrals`**: a blocked referral is no longer readable by the two people in it (staff unchanged).
+- **`favorites`**: read by its customer and by super admin only.
+
+### Added
+- **`my_rating(p_request_id uuid)`**: the caller's own rating on a job.
+- **`provider_reviews(p_provider_id uuid, p_limit integer DEFAULT 20, p_before timestamptz DEFAULT
+  NULL)`** -> `(stars, tags, comment, visible_at)`: a provider's published reviews, newest first, at
+  most 50 a page, without ids.
+
+### Changed
+- **`provider_feed`**: `distance_m` is measured from the pickup as the card shows it (two decimal
+  places) and given in 500 m bands, at least 500. `p_radius_m` is rounded up to whole kilometres,
+  1 to 50. Same signature.
+- **`get_shared_trip`**: the position is the job's own latest location sample, shown while the
+  provider is `en_route`, `arrived` or `in_progress`; `updated_at` is that sample's time.
+  **`create_trip_share`** needs a job between `paid_held` and `in_progress` (otherwise
+  `ERR_JOB_NOT_FOUND`) and caps a link at 240 minutes.
+- **`create_request`**: coordinates must be real places (`ERR_INVALID_ARGUMENT`); at most ten
+  `p_media_paths`, each an object already uploaded to `request-media` in the caller's own folder and
+  named `<1-64 letters, digits or hyphens>.jpg|jpeg|png|webp` (`ERR_INVALID_ARGUMENT`); `scheduled_at`
+  at most 92 days ahead.
+- **`send_message`**: an offer card's `p_offer_id` must be an offer on the same request; a shared
+  location must be a real place. **`set_job_status`** and **`submit_proof`** check coordinates the same
+  way; `submit_proof` refuses a device capture time more than a day ahead or more than 30 days old.
+- **`submit_kyc_step`** refuses a reference with no object in `kyc-docs` (`ERR_UPLOAD_NOT_FOUND`).
+- **`register_vehicle`**: an assigned worker must be a worker of the same business.
+  **`invite_member`** refuses the role `owner`. Both `ERR_INVALID_ARGUMENT`.
+- **`admin_user_search`** and **`audit_search`** match a literal prefix.
+- **Direct writes** (`ERR_INVALID_ARGUMENT`): `profiles.display_name` and
+  `provider_profiles.business_name` refuse control characters, direction overrides and spaces alone;
+  `profiles.avatar_path` must name an object in the owner's own folder; a verified provider's
+  `vehicle_type` and `business_name` change only through the server; rating tags are the six
+  `ratingTag*` keys the apps offer, at most six; `user_devices.app_version` is `X.Y.Z` with an
+  optional suffix and push tokens are at most 4096 characters. Bounded by NOT VALID checks:
+  `calls.quality` (an object, 2 KB), `dispute_evidence.reference` (an object, 4 KB),
+  `organizations.contact_email` (254 characters).
+- **Storage**: a `request-media` object attached to a request is not deleted by its owner; a
+  `job-proofs` upload needs the assigned provider or worker on a job `in_progress` or
+  `completed_by_provider`.
 **MAJOR**: settling an Ask Suskii turn is the server's alone (`20261218120000`, ADR-0052).
 `concierge_record_turn` and `concierge_release_turn` are removed from the client surface and
 replaced by `gateway_concierge_record_turn` and `gateway_concierge_release_turn` (service_role
