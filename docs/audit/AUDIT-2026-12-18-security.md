@@ -7,7 +7,7 @@
 2. Every finding was checked against the code before it was fixed.
 3. Findings are written up here as **what now holds**. How a weakness could have been used stays in the private report set until every backend the public uses has the fix.
 
-**Status:** every PR below is open, green in CI, and **not merged**. Nothing here is live on the sandbox, which serves the public app, until the owner applies it there.
+**Status:** every PR below was merged into `main` on 2026-12-18, on the owner's approval, in the order given under *Merge order*, and the pipeline deployed `main` to staging. Nothing here is live on the sandbox, which serves the public app, until the owner applies it there.
 
 ## Pull requests
 
@@ -23,6 +23,7 @@
 | #218 | AI (stacked on #207) | Rolling 24-hour and 30-day allowances, a smaller one for new accounts, anonymous sessions refused, customer text escaped as data, a wider link filter, a cap on tool calls per answer, moderated landmark notes, and a CI check that walks every file the assistant's function reaches. It replaces #216, closed unmerged. |
 | #217 | Monitoring (stacked on #212) | A forecast alert on the monthly budget; Vertex AI and Maps budgets that stay dormant until their billing service ids are set; `health?scope=cost` and `scope=security` with uptime checks and alert policies. Terraform applies the alerts only after the migration and the new `health` function are deployed. |
 | #215 | Mobile dependencies | 13 patch and minor updates from the safe Flutter set, lockfile only, each released at least two weeks before. |
+| #220 | Meet photos (server) | The server's metadata strip keeps a JPEG's orientation, rewritten alone in a minimal block, so a portrait photo is not shown sideways. Location and every other EXIF field are still removed. |
 
 **Merge order.** The database migrations must reach `db push` in timestamp order: **#207 → #210 → #212 → #218 → #217**. Merge with merge commits, as this repository does. Branches are not deleted on merge, so GitHub will not retarget the two stacked PRs by itself. After #207 merges, change #218's base to `main`. After #212 merges, do the same for #217. Then merge each in order. Neither needs a rebase. #218 must not go in before #212, even though it will look ready. The other PRs can merge at any point. A trial merge of every branch in this order, on 2026-12-18, conflicted only in the changelog, the ADR index, the generated catalogue and `HANDOFF.md`. With both sides kept and the catalogue regenerated, it passed every repository checker, all Deno tests and every pgTAP file. No database function or policy is defined by two of the PRs. Each merge that touches `supabase/` deploys to staging. On #214's merge, staging's email code lifetime becomes ten minutes and its code-verification limit becomes 15 per five minutes per IP address.
 
@@ -111,7 +112,7 @@ Both settings are off until the app ships its confirmation prompt (HANDOFF).
 - A call link does not start a call by itself.
 - External opens do not record Meet visits.
 - A link cannot set the request currency.
-- Photos are stripped on the phone before upload of location and every other metadata block except the orientation. A picture that can't be stripped with certainty is refused rather than uploaded as it is. The picker's copies are deleted after use.
+- Photos are stripped on the phone before upload of location and every other metadata block except the orientation. A picture that can't be stripped with certainty is refused rather than uploaded as it is. The server's own strip keeps the same orientation block (#220), so a portrait photo stays upright. The picker's copies are deleted after use.
 - Release builds show a generic error screen.
 - Crash reports scrub personal data.
 
