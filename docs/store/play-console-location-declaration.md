@@ -5,9 +5,9 @@
 | Owner | Claude Code (answers); the owner submits them in Play Console |
 | Date | 2026-12-18 |
 | For | `com.suskiierrands.app`, every release from 1.5.0 (version code 35) |
-| Deadline | **28 January 2027** as Play Console shows it to the owner. Secondary sources give 27 January 2027 `[S]` |
+| Deadline | **27 January 2027**, the effective date in Google's policy preview and deadlines table `[V]`. The owner saw 28 January in a notice, probably a time-zone difference: submit before the 27th |
 | Related | [play-data-safety.md](play-data-safety.md); [play-console-meet-declarations.md](play-console-meet-declarations.md); `AndroidManifest.xml`; `lib/app/device_location.dart`; OD-27 |
-| Status | **Draft answers.** The account holder is responsible for what Play Console says (RB-15). The console's question wording was not read on the day: answer each question by the facts below, not by matching words. `VERIFY-IN-RESEARCH` |
+| Status | **Draft answers, form not yet open.** On 2026-12-18 the organisation account's Play Console had no declaration to fill in for this app: App content showed nothing needing attention, and Policy status showed no issues at app or account level. Fill it in when it appears under App content. The account holder is responsible for what Play Console says (RB-15). The console's question wording has not been seen yet: answer each question by the facts below, not by matching words |
 
 ## What Google now asks
 
@@ -16,8 +16,12 @@ declaration saying why approximate location, or Android's new location button, d
 needs. One-off or occasional location requests are expected to use the location button `[S]`.
 Sources: [heise](https://www.heise.de/en/news/Google-will-require-Android-apps-to-justify-location-access-starting-in-January-11529128.html),
 [Dataconomy](https://dataconomy.com/2026/11/18/google-to-require-android-apps-to-justify-precise-location/).
-Google's own policy page was not read for this draft: check the Play Console *Policy status* page
-before submitting.
+Google's own policy preview confirms it `[V]`: effective 27 January 2027, apps targeting Android 17
+(API 37) must use the location button for one-time or infrequent requests, and an app that uses
+`ACCESS_FINE_LOCATION` must submit a Play Console declaration explaining why approximate location or
+the location button is not enough.
+Sources, read 2026-12-18: [policy preview](https://support.google.com/googleplay/android-developer/answer/16909972#location-permissions),
+[deadlines table](https://support.google.com/googleplay/android-developer/table/12921780) (announced 2026-04-15).
 
 ## What the app asks for (from the code, 2026-12-18)
 
