@@ -9,6 +9,7 @@
 // sensitive action sends `kind: "assertion"` with the same key_id. A verdict with reason
 // `app_attest_key_unknown` tells the app to generate and attest a new key.
 
+import { MAX_INTEGRITY_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
 import { type AppAttestPolicy, sha256, verifyAssertion, verifyAttestation } from "../_shared/integrity/app_attest.ts";
@@ -101,12 +102,9 @@ export function createDeviceIntegrityHandler(deps: DeviceIntegrityDeps) {
   return async (req: Request, userId: string): Promise<Response> => {
     if (req.method !== "POST") return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
 
-    let body: RequestBody;
-    try {
-      body = await req.json();
-    } catch {
-      return errorResponse(400, "ERR_INVALID_ARGUMENT");
-    }
+    const parsed = await readJsonObject<RequestBody>(req, MAX_INTEGRITY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
     if (
       typeof body.nonce !== "string" || body.nonce.length < 16 || body.nonce.length > 500 ||
       typeof body.token !== "string" || body.token.length === 0 || body.token.length > 20_000
@@ -126,8 +124,8 @@ export function createDeviceIntegrityHandler(deps: DeviceIntegrityDeps) {
       consumed = await deps.store.consumeNonce(body.nonce, userId);
     } catch (err) {
       if (err instanceof NonceRejectedError) return errorResponse(400, "ERR_INTEGRITY_NONCE_INVALID");
-      log("error", "device_integrity.nonce_store_error", { error: String(err) });
-      return errorResponse(500, "ERR_INTERNAL");
+      // Our failure: instrument() reports it and answers 500 with a request id.
+      throw err;
     }
 
     let verdict: IntegrityVerdict;
@@ -144,7 +142,7 @@ export function createDeviceIntegrityHandler(deps: DeviceIntegrityDeps) {
         } catch (err) {
           // A token Google cannot decode is treated as failed, not unevaluated: forged or
           // replayed tokens land here.
-          log("warn", "device_integrity.decode_failed", { error: String(err) });
+          log("warn", "device_integrity.decode_failed", { error_name: err instanceof Error ? err.name : typeof err });
           verdict = {
             status: "fail",
             platform: "android",
@@ -170,20 +168,17 @@ export function createDeviceIntegrityHandler(deps: DeviceIntegrityDeps) {
             nowMs: now(),
           });
         } catch (err) {
-          log("error", "device_integrity.app_attest_store_error", { error: String(err) });
-          return errorResponse(500, "ERR_INTERNAL");
+          log("error", "device_integrity.app_attest_store_error", {
+            error_name: err instanceof Error ? err.name : typeof err,
+          });
+          throw err;
         }
       }
     } else {
       verdict = unevaluated("web", "platform_not_attestable", now());
     }
 
-    try {
-      await deps.store.saveVerdict(consumed.deviceId, userId, verdict);
-    } catch (err) {
-      log("error", "device_integrity.save_failed", { error: String(err) });
-      return errorResponse(500, "ERR_INTERNAL");
-    }
+    await deps.store.saveVerdict(consumed.deviceId, userId, verdict);
 
     log("info", "device_integrity.verdict", {
       device_id: consumed.deviceId,
@@ -191,7 +186,10 @@ export function createDeviceIntegrityHandler(deps: DeviceIntegrityDeps) {
       status: verdict.status,
       reasons: verdict.reasons,
     });
-    return json({ status: verdict.status, reasons: verdict.reasons, purpose: consumed.purpose });
+    // The app is told only whether it passed (contracts/v1/edge-functions.openapi.yaml). The
+    // reasons stay on the device row and in the log, where somebody deciding can read them; a
+    // client told which check it failed is told what to change.
+    return json({ passed: verdict.status === "pass" });
   };
 }
 

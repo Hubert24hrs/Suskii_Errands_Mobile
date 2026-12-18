@@ -5,6 +5,7 @@ import type {
   PlayIntegrityPayload,
 } from "../_shared/integrity/play_integrity.ts";
 import { evaluatePlayIntegrity } from "../_shared/integrity/play_integrity.ts";
+import { instrument } from "../_shared/observability.ts";
 import {
   type AppAttestDeps,
   type AppAttestKeyRecord,
@@ -92,6 +93,14 @@ const decoderReturning = (p: PlayIntegrityPayload | Error): PlayIntegrityDecoder
 const post = (body: unknown) =>
   new Request("http://localhost/device-integrity", { method: "POST", body: JSON.stringify(body) });
 
+/** The app is told only whether it passed; the verdict and its reasons are what was stored. */
+async function verdict(res: Response, store: MemoryStore) {
+  const stored = store.saved.at(-1)?.verdict;
+  assertEquals(res.status, 200);
+  assertEquals(await res.json(), { passed: stored?.status === "pass" });
+  return { status: stored?.status, reasons: stored?.reasons };
+}
+
 const androidNonce: ConsumedNonce = { deviceId: "dev-1", purpose: "go_online", platform: "android" };
 
 Deno.test("android: verifies the token and stores the verdict on the device", async () => {
@@ -103,8 +112,7 @@ Deno.test("android: verifies the token and stores the verdict on the device", as
     now: () => NOW,
   });
   const res = await handler(post({ nonce: NONCE, token: "token" }), USER);
-  assertEquals(res.status, 200);
-  assertEquals(await res.json(), { status: "pass", reasons: [], purpose: "go_online" });
+  assertEquals(await verdict(res, store), { status: "pass", reasons: [] });
   assertEquals(store.saved[0].deviceId, "dev-1");
   assertEquals(store.saved[0].userId, USER);
 });
@@ -117,15 +125,17 @@ Deno.test("android: a token Google cannot decode is stored as a failure", async 
     androidPackageName: PACKAGE,
     now: () => NOW,
   });
-  const body = await (await handler(post({ nonce: NONCE, token: "forged" }), USER)).json();
-  assertEquals(body.status, "fail");
-  assertEquals(store.saved[0].verdict.reasons, ["token_decode_failed"]);
+  const body = await verdict(await handler(post({ nonce: NONCE, token: "forged" }), USER), store);
+  assertEquals(body, { status: "fail", reasons: ["token_decode_failed"] });
 });
 
 Deno.test("android without credentials is recorded as unevaluated, never as a pass", async () => {
   const store = new MemoryStore(androidNonce);
-  const body = await (await createDeviceIntegrityHandler({ store })(post({ nonce: NONCE, token: "t" }), USER)).json();
-  assertEquals(body, { status: "unevaluated", reasons: ["play_integrity_not_configured"], purpose: "go_online" });
+  const body = await verdict(
+    await createDeviceIntegrityHandler({ store })(post({ nonce: NONCE, token: "t" }), USER),
+    store,
+  );
+  assertEquals(body, { status: "unevaluated", reasons: ["play_integrity_not_configured"] });
 });
 
 const iosNonce: ConsumedNonce = { deviceId: "dev-2", purpose: "payment", platform: "ios" };
@@ -208,15 +218,18 @@ Deno.test("iOS: attestation stores the key, then assertions pass and advance the
   const attest = new MemoryAppAttestStore();
   const handler = iosHandler(store, attest);
 
-  const attested =
-    await (await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER))
-      .json();
-  assertEquals(attested, { status: "pass", reasons: [], purpose: "payment" });
+  const attested = await verdict(
+    await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER),
+    store,
+  );
+  assertEquals(attested, { status: "pass", reasons: [] });
   assertEquals(store.saved[0].verdict.signals?.validationCategory, 4);
   assertEquals(attest.keys.get(KEY_ID)?.deviceId, "dev-2");
 
-  const asserted = await (await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "assertion" }), USER))
-    .json();
+  const asserted = await verdict(
+    await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "assertion" }), USER),
+    store,
+  );
   assertEquals(asserted.status, "pass");
   assertEquals(attest.keys.get(KEY_ID)?.record.signCount, 1);
 });
@@ -227,25 +240,32 @@ Deno.test("iOS: a key attested twice, an unknown key and a lost counter race all
   const handler = iosHandler(store, attest);
   const attestation = post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" });
   await handler(attestation, USER);
-  const again = await (await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER))
-    .json();
+  const again = await verdict(
+    await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER),
+    store,
+  );
   assertEquals(again.reasons, ["app_attest_key_already_registered"]);
 
   const otherKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)));
-  const unknown = await (await handler(post({ nonce: NONCE, token: TOKEN, key_id: otherKey, kind: "assertion" }), USER))
-    .json();
-  assertEquals(unknown, { status: "fail", reasons: ["app_attest_key_unknown"], purpose: "payment" });
+  const unknown = await verdict(
+    await handler(post({ nonce: NONCE, token: TOKEN, key_id: otherKey, kind: "assertion" }), USER),
+    store,
+  );
+  assertEquals(unknown, { status: "fail", reasons: ["app_attest_key_unknown"] });
 
-  const foreignUser =
-    await (await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "assertion" }), "u2"))
-      .json();
+  const foreignUser = await verdict(
+    await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "assertion" }), "u2"),
+    store,
+  );
   assertEquals(foreignUser.reasons, ["app_attest_key_unknown"]);
 
   const replay = iosHandler(store, attest, {
     verifyAssertion: () => Promise.resolve({ ok: true, counter: 0, extensions: {} }),
   });
-  const raced = await (await replay(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "assertion" }), USER))
-    .json();
+  const raced = await verdict(
+    await replay(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "assertion" }), USER),
+    store,
+  );
   assertEquals(raced.reasons, ["counter_not_increasing"]);
 });
 
@@ -255,24 +275,27 @@ Deno.test("iOS: verification failures are stored as failures with Apple's reason
   const handler = iosHandler(store, attest, {
     verifyAttestation: () => Promise.resolve({ ok: false, reason: "certificate_chain_invalid" }),
   });
-  const body = await (await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER))
-    .json();
-  assertEquals(body, { status: "fail", reasons: ["certificate_chain_invalid"], purpose: "payment" });
+  const body = await verdict(
+    await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER),
+    store,
+  );
+  assertEquals(body, { status: "fail", reasons: ["certificate_chain_invalid"] });
   assertEquals(attest.keys.size, 0);
 
   const badReceipt = iosHandler(store, attest, {
     verifyReceipt: () => Promise.resolve({ ok: false, reason: "receipt_chain_invalid" }),
   });
-  const receiptBody = await (await badReceipt(
-    post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }),
-    USER,
-  )).json();
+  const receiptBody = await verdict(
+    await badReceipt(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }), USER),
+    store,
+  );
   assertEquals(receiptBody.reasons, ["receipt_chain_invalid"]);
   assertEquals(attest.keys.size, 0);
 
-  const notBase64 =
-    await (await handler(post({ nonce: NONCE, token: "%%%", key_id: KEY_ID, kind: "attestation" }), USER))
-      .json();
+  const notBase64 = await verdict(
+    await handler(post({ nonce: NONCE, token: "%%%", key_id: KEY_ID, kind: "attestation" }), USER),
+    store,
+  );
   assertEquals(notBase64.reasons, ["attestation_malformed"]);
 });
 
@@ -286,23 +309,40 @@ Deno.test("iOS: requests without key_id and kind are refused; unconfigured App A
   );
   assertEquals((await handler(post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "other" }), USER)).status, 400);
 
-  const unconfigured = await (await createDeviceIntegrityHandler({ store })(
-    post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }),
-    USER,
-  )).json();
-  assertEquals(unconfigured, { status: "unevaluated", reasons: ["app_attest_not_configured"], purpose: "payment" });
+  const unconfigured = await verdict(
+    await createDeviceIntegrityHandler({ store })(
+      post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }),
+      USER,
+    ),
+    store,
+  );
+  assertEquals(unconfigured, { status: "unevaluated", reasons: ["app_attest_not_configured"] });
 });
 
 Deno.test("iOS: a store error is a 500, not a verdict", async () => {
   const store = new MemoryStore(iosNonce);
   const attest = new MemoryAppAttestStore();
   attest.registerKey = () => Promise.reject(new Error("db down"));
-  const res = await iosHandler(store, attest)(
+  // Thrown to instrument(), which reports it and answers 500 with a request id.
+  const handler = iosHandler(store, attest);
+  const res = await instrument("device-integrity", (req) => handler(req, USER))(
     post({ nonce: NONCE, token: TOKEN, key_id: KEY_ID, kind: "attestation" }),
-    USER,
   );
   assertEquals(res.status, 500);
+  assertEquals((await res.json()).error.code, "ERR_INTERNAL");
   assertEquals(store.saved.length, 0);
+});
+
+Deno.test("a body over the cap is refused before the nonce is spent", async () => {
+  let consumed = false;
+  const store = new MemoryStore(androidNonce);
+  store.consumeNonce = () => {
+    consumed = true;
+    return Promise.resolve(androidNonce);
+  };
+  const res = await createDeviceIntegrityHandler({ store })(post({ nonce: NONCE, token: "t".repeat(40_000) }), USER);
+  assertEquals(res.status, 413);
+  assertEquals(consumed, false);
 });
 
 Deno.test("a rejected nonce stores nothing", async () => {

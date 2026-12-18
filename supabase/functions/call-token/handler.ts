@@ -7,6 +7,7 @@
 // already ringing them, `start_call` says so (`is_caller` false) and the call is answered here,
 // so an incoming call needs no second code path in the app.
 
+import { MAX_CLIENT_JSON_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 import type { LiveKitCredentials, RoomToken } from "./token.ts";
 
@@ -47,12 +48,12 @@ const STATUS_FOR: Record<string, number> = {
 export function createCallTokenHandler(deps: CallTokenDeps) {
   return async (req: Request): Promise<Response> => {
     if (req.method !== "POST") return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
-    let body: { request_id?: unknown; idempotency_key?: unknown };
-    try {
-      body = await req.json();
-    } catch {
-      return errorResponse(400, "ERR_INVALID_ARGUMENT");
-    }
+    const parsed = await readJsonObject<{ request_id?: unknown; idempotency_key?: unknown }>(
+      req,
+      MAX_CLIENT_JSON_BYTES,
+    );
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value;
     const requestId = typeof body.request_id === "string" ? body.request_id : "";
     const key = typeof body.idempotency_key === "string" ? body.idempotency_key : "";
     if (!UUID.test(requestId) || key.length < 16 || key.length > 100) {
@@ -89,7 +90,8 @@ export function createCallTokenHandler(deps: CallTokenDeps) {
     } catch (err) {
       if (err instanceof RpcError) return errorResponse(STATUS_FOR[err.code] ?? 400, err.code);
       deps.log("error", "call.token_failed", { error: err instanceof Error ? err.name : "unknown" });
-      return errorResponse(500, "ERR_INTERNAL");
+      // Ours, not the caller's: instrument() reports it and answers 500 with a request id.
+      throw err;
     }
   };
 }

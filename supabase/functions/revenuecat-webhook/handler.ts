@@ -7,6 +7,7 @@ import {
   timingSafeEqual,
 } from "../_shared/revenuecat/client.ts";
 import { creditBoostPurchases } from "../_shared/revenuecat/boosts.ts";
+import { BodyTooLargeError, MAX_WEBHOOK_BYTES, readBody } from "../_shared/body.ts";
 
 // RevenueCat's webhook, for the Meet VIP subscription (ADR-0035). RevenueCat does not sign its
 // webhooks; it sends back a fixed Authorization header we chose in its dashboard, so that header
@@ -76,8 +77,12 @@ export function createRevenueCatWebhookHandler(deps: RevenueCatWebhookDeps) {
 
     let body: { event?: Record<string, unknown> };
     try {
-      body = await req.json();
-    } catch {
+      body = JSON.parse(await readBody(req, MAX_WEBHOOK_BYTES));
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) {
+        deps.log("warn", "revenuecat.webhook.too_large");
+        return new Response("payload too large", { status: 413 });
+      }
       return new Response("bad request", { status: 400 });
     }
     const event = body?.event;

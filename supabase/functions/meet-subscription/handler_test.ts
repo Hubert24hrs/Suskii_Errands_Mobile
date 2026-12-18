@@ -129,6 +129,8 @@ Deno.test("no RevenueCat configuration or an outage is ERR_SUBSCRIPTIONS_UNAVAIL
 Deno.test("anything but action sync is refused; the body cannot name a customer", async () => {
   const { post, calls } = harness();
   assertEquals((await post({ action: "grant" })).status, 400);
+  assertEquals((await post(null)).status, 400);
+  assertEquals((await post({ action: "sync", pad: "x".repeat(20_000) })).status, 413);
   assertEquals((await post({ action: "sync", customer_ref: "someone-else" })).status, 200);
   assertEquals(calls, ["claim", "fetch:ref-1", "apply:ref-1"]);
 });

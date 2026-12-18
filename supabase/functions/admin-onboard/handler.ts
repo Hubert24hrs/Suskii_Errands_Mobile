@@ -11,6 +11,7 @@
 //      profile or the business, and records who onboarded whom.
 // If step 3 refuses, the sign-in from step 2 is deleted, so a refusal leaves nothing behind.
 
+import { MAX_CLIENT_JSON_BYTES, readJsonObject } from "../_shared/body.ts";
 import { errorResponse, json } from "../_shared/http.ts";
 
 export type OnboardPayload = {
@@ -152,9 +153,11 @@ export function createOnboardHandler(deps: OnboardDeps) {
     if (req.method !== "POST") {
       return errorResponse(405, "ERR_METHOD_NOT_ALLOWED");
     }
+    const body = await readJsonObject(req, MAX_CLIENT_JSON_BYTES);
+    if (!body.ok) return body.response;
     let payload: OnboardPayload;
     try {
-      payload = parsePayload(await req.json());
+      payload = parsePayload(body.value);
     } catch {
       return errorResponse(400, "ERR_INVALID_ARGUMENT");
     }
@@ -177,10 +180,9 @@ export function createOnboardHandler(deps: OnboardDeps) {
       if (err instanceof AccountExistsError) {
         return errorResponse(409, "ERR_ACCOUNT_EXISTS");
       }
-      deps.log("error", "admin-onboard: create user failed", {
-        error: String(err),
-      });
-      return errorResponse(502, "ERR_INTERNAL");
+      // Auth's message can repeat the email or phone it refused, so only the error's name.
+      deps.log("error", "admin-onboard: create user failed", { error_name: errorName(err) });
+      throw err;
     }
 
     try {
@@ -201,7 +203,7 @@ export function createOnboardHandler(deps: OnboardDeps) {
         deps.log(
           "error",
           "admin-onboard: could not remove a half-made account",
-          { error: String(cleanup) },
+          { user_id: userId, error_name: errorName(cleanup) },
         );
       }
       return refuse(deps, err, "complete");
@@ -209,10 +211,15 @@ export function createOnboardHandler(deps: OnboardDeps) {
   };
 }
 
+/** A refusal with a code is the admin's to act on; anything else is ours, and is rethrown. */
 function refuse(deps: OnboardDeps, err: unknown, step: string): Response {
   if (err instanceof WireError) {
     return errorResponse(STATUS_FOR[err.code] ?? 400, err.code);
   }
-  deps.log("error", `admin-onboard: ${step} failed`, { error: String(err) });
-  return errorResponse(500, "ERR_INTERNAL");
+  deps.log("error", `admin-onboard: ${step} failed`, { error_name: errorName(err) });
+  throw err;
+}
+
+function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
 }

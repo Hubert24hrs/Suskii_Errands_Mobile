@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { instrument } from "../_shared/observability.ts";
 import { AccountExistsError, createOnboardHandler, type OnboardDeps, parsePayload, WireError } from "./handler.ts";
 
 const ACTOR = "a1111111-1111-4111-8111-111111111111";
@@ -112,6 +113,23 @@ Deno.test("a refused completion deletes the sign-in it just made", async () => {
   assertEquals(calls.at(-1), `delete:${NEW_USER}`);
 });
 
+Deno.test("our own failure is reported by name only, and cleans up after itself", async () => {
+  const logged: Array<Record<string, unknown> | undefined> = [];
+  const { d, calls } = deps({
+    complete: () => Promise.reject(new Error("connection to a@example.invalid refused")),
+    log: (_level, _message, fields) => logged.push(fields),
+  });
+  const res = await instrument("admin-onboard", createOnboardHandler(d))(post(INDIVIDUAL));
+  assertEquals(res.status, 500);
+  assertEquals((await res.json()).error.code, "ERR_INTERNAL");
+  assertEquals(calls.at(-1), `delete:${NEW_USER}`);
+  assertEquals(logged, [{ error_name: "Error" }]);
+
+  const created = deps({ createUser: () => Promise.reject(new Error("a@example.invalid is invalid")) });
+  const failed = await instrument("admin-onboard", createOnboardHandler(created.d))(post(INDIVIDUAL));
+  assertEquals(failed.status, 500);
+});
+
 Deno.test("bad bodies are refused before anything happens", async () => {
   for (
     const body of [
@@ -128,6 +146,10 @@ Deno.test("bad bodies are refused before anything happens", async () => {
     assertEquals(res.status, 400, JSON.stringify(body));
     assertEquals(calls, []);
   }
+  const oversized = deps();
+  const tooBig = await createOnboardHandler(oversized.d)(post({ ...INDIVIDUAL, pad: "x".repeat(20_000) }));
+  assertEquals(tooBig.status, 413);
+  assertEquals(oversized.calls, []);
   const { d } = deps();
   assertEquals(
     (await createOnboardHandler(d)(

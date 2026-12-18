@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
-import { createGeocodeHandler, pickAddress, withCors } from "./handler.ts";
+import { withBrowserCors } from "../_shared/http.ts";
+import { createGeocodeHandler, pickAddress } from "./handler.ts";
 
 function harness(
   answer: () => Promise<Response>,
@@ -135,8 +136,34 @@ Deno.test("pickAddress keeps a short label and drops a leading plus code", () =>
   assertEquals(pickAddress([{ formatted_address: "x".repeat(300) }])?.length, 200);
 });
 
-Deno.test("CORS headers on every answer", () => {
-  const res = withCors(new Response(null, { status: 204 }));
-  assertEquals(res.headers.get("access-control-allow-origin"), "*");
-  assertEquals(res.headers.get("access-control-allow-methods"), "POST, OPTIONS");
+Deno.test("CORS headers on every answer, the preflight and our own failure included", async () => {
+  const failing = () => Promise.resolve(new Response(null, { status: 500 }));
+  for (const method of ["OPTIONS", "POST"]) {
+    const res = await withBrowserCors(new Request("http://x/geocode", { method }), failing);
+    assertEquals(res.status, method === "OPTIONS" ? 204 : 500);
+    assertEquals(res.headers.get("access-control-allow-origin"), "*");
+    assertEquals(res.headers.get("access-control-allow-methods"), "POST, OPTIONS");
+    assertEquals(res.headers.get("access-control-expose-headers"), "x-request-id");
+  }
+});
+
+Deno.test("a body over the cap is refused before the allowance is spent", async () => {
+  let spent = false;
+  const handler = createGeocodeHandler({
+    apiKey: "k",
+    allow: () => {
+      spent = true;
+      return Promise.resolve(true);
+    },
+    fetch: () => Promise.reject(new Error("not called")),
+    log: () => {},
+  });
+  const res = await handler(
+    new Request("http://x/geocode", {
+      method: "POST",
+      body: JSON.stringify({ lat: 6, lng: 3, pad: "x".repeat(20_000) }),
+    }),
+  );
+  assertEquals(res.status, 413);
+  assertEquals(spent, false);
 });
