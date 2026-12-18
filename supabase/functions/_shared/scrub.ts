@@ -6,9 +6,16 @@
 const QUOTED = /"[^"\n]*"|'[^'\n]*'|`[^`\n]*`/g;
 // Postgres states a conflicting key as `Key (column)=(value)`.
 const KEY_VALUE = /=\([^)\n]*\)/g;
+// A vendor can also name the address or the number it refused without quoting it.
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const PHONE = /\+\d[\d ().-]{5,}\d/g;
 
 export function scrubMessage(message: string): string {
-  return message.replace(QUOTED, '"…"').replace(KEY_VALUE, "=(…)");
+  return message
+    .replace(QUOTED, '"…"')
+    .replace(KEY_VALUE, "=(…)")
+    .replace(EMAIL, "<email>")
+    .replace(PHONE, "<phone>");
 }
 
 export interface ScrubbableEvent {
