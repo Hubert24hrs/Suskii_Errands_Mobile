@@ -61,4 +61,39 @@ Sending mail as the domain is not set up. Supabase Auth still sends from the own
    policy that allows the admin team's emails only. The workflow will not deploy the console
    until this exists.
 3. **GitHub environment `web-production`**, with a required reviewer, holding the variables and
-   secrets listed at the top of `web-deploy.yaml`.
+   secrets listed at the top of `web-deploy.yaml`. `NEXT_PUBLIC_SUPABASE_ANON_KEY` must be the
+   publishable key or the anon JWT: the build refuses a secret key or the service_role JWT, and
+   scans its own output for either before anything is uploaded.
+4. **TLS** (owner, Cloudflare dashboard, zone `<zone>`, SSL/TLS > Edge Certificates):
+   - Always Use HTTPS: **On**;
+   - Minimum TLS Version: **TLS 1.2**;
+   - TLS 1.3: **On**.
+
+   The smoke test checks the first: `http://` on every host must answer 301 or 308 to `https://`
+   on the same host, so a deploy fails until it is on.
+5. **Cloudflare Turnstile** (optional; off until this step is done). A widget in Managed mode
+   for the hostnames `app.<zone>` and `admin.<zone>`; its site key goes in the variable
+   `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and the next deploy shows it on the sign-in, sign-up and
+   password reset forms of both sites. With only the site key set, the sites send a token and
+   Supabase ignores it, so this half is safe on its own. The secret key is the switch, and it
+   comes **last**: as the GitHub secret `SUPABASE_AUTH_CAPTCHA_SECRET`, the next backend deploy
+   turns Supabase's captcha protection on (`supabase/deploy/write-remote-config.sh`), and Supabase
+   then refuses a password sign-in, a sign-up, a resend or a reset without a token from **every**
+   client of the project, the mobile app included. It waits until the app sends one too.
+
+HSTS is sent without `preload` (`packages/web-config/securityHeaders.ts`). Adding it, and
+submitting the zone to the browsers' preload list, waits for the owner's sign-off after an
+inventory of the zone's DNS records: once preloaded, no subdomain can be served over plain HTTP,
+and leaving the list takes months.
+
+## Headers and logs
+
+`next.config.ts` sets each app's headers on what the Worker answers, but Cloudflare serves the
+static assets (`/_next/static/...`, `/brand/...`) before the Worker runs. The workflow writes
+`.open-next/assets/_headers` after the build: `nosniff` on every asset and a year's immutable
+cache on `/_next/static/`, whose file names carry a content hash. It also fails the build if a
+dotfile or a source map would be published with the assets.
+
+Each Worker has Workers Logs on (`observability` in the generated `wrangler.jsonc`). A visitor who
+hits a server error sees a reference (Next's error digest) and nothing else; the same digest is
+in the Worker's log next to the error itself.

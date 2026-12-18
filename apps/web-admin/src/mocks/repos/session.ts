@@ -18,7 +18,11 @@ export class MockSessionRepository extends MockRepo {
    * simulates the post-authz backend, not credential storage) but rejects
    * unknown/inactive staff accounts. Returns an MFA challenge.
    */
-  async signIn(email: string, _password: string): Promise<{ mfaRequired: true }> {
+  async signIn(
+    email: string,
+    _password: string,
+    _captchaToken?: string,
+  ): Promise<{ mfaRequired: true }> {
     await this.gate();
     const admin = Object.values(this.db.adminUsers).find(
       (a) => a.email.toLowerCase() === email.trim().toLowerCase(),
@@ -80,7 +84,13 @@ export class MockSessionRepository extends MockRepo {
     return session;
   }
 
-  async signOut(): Promise<void> {
+  /** The demo has no authenticator to ask again, so the 12-hour check never fires here. */
+  async secondFactorAt(): Promise<Date | null> {
+    await this.gate();
+    return null;
+  }
+
+  async signOut(_scope?: 'global' | 'local'): Promise<void> {
     await this.gate();
     if (this.db.session) {
       this.audit('session.sign_out', `admin/${this.db.session.adminId}`);

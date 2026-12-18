@@ -5,6 +5,7 @@
 // arithmetic only.
 
 import type { ReactNode } from 'react';
+import { toCsv } from '@/lib/csv';
 
 export const inputClass =
   'w-full rounded-md border border-outline bg-surface px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark dark:text-ink-dark-primary';
@@ -50,13 +51,9 @@ export function usdInput(micros: number): string {
   return fraction ? `${dollars}.${fraction}` : String(dollars);
 }
 
-/** Downloads rows as a CSV file named [name]. */
+/** Downloads rows as a CSV file named [name], every cell safe to open in a spreadsheet. */
 export function downloadCsv(name: string, header: string[], rows: Array<Array<string | number>>): void {
-  const cell = (v: string | number) => {
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = [header, ...rows].map((r) => r.map(cell).join(',')).join('\n');
+  const csv = toCsv(header, rows);
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;

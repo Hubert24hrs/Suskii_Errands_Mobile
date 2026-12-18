@@ -38,7 +38,10 @@ export class SupabaseGateway {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !anonKey) return null;
-    return new SupabaseGateway(createClient(url, anonKey));
+    // PKCE: a sign-in that comes back from Google carries a one-time code in the query, which
+    // supabase-js exchanges on load with a verifier only this browser holds, rather than the
+    // tokens themselves in the URL. The emailed six-digit codes are unaffected.
+    return new SupabaseGateway(createClient(url, anonKey, { auth: { flowType: 'pkce' } }));
   }
 
   get auth(): SupabaseClient['auth'] {

@@ -93,6 +93,7 @@ const en = {
     ERR_ALREADY_IN_ORGANIZATION: 'This person already owns or belongs to another business.',
     ERR_UPSTREAM_UNAVAILABLE: 'The sign-in service did not answer. Nothing was created; try again.',
     ERR_METHOD_NOT_ALLOWED: 'Something went wrong. Please try again.',
+    ERR_CAPTCHA_FAILED: 'The security check did not pass. Try again.',
   },
   auth: {
     title: 'Sign in to Suskii Admin',
@@ -117,6 +118,19 @@ const en = {
       'Scan this code with your authenticator app (Google Authenticator, 1Password, Authy), then enter the 6-digit code it shows.',
     enrolSecretLabel: 'Or enter this key by hand',
     enrolQrAlt: 'QR code for your authenticator app',
+    idleSignedOut: 'You were signed out after 30 minutes without activity. Sign in again to continue.',
+    secondFactorSignedOut: 'Staff access needs a fresh authenticator code every 12 hours. Sign in again to continue.',
+    secondFactor: {
+      title: 'Enter a new code',
+      body: 'Staff access needs an authenticator code at least every 12 hours. Enter the code from your app to keep working, or cancel to sign out.',
+      confirmCta: 'Continue',
+    },
+  },
+  errorBoundary: {
+    title: 'Something went wrong',
+    body: 'This page could not be shown. Try again, and if it keeps happening, give the reference below to an engineer.',
+    retry: 'Try again',
+    reference: 'Reference',
   },
   nav: {
     dashboard: 'Dashboard',

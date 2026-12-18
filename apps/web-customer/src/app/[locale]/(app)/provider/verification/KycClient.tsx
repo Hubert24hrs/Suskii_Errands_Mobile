@@ -7,6 +7,7 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { bootstrapRepository, mediaUploadRepository, providerKycRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import type { KycStep, KycStepInput, KycStepKind, KycStepStatus, PayoutAccountResult } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -25,6 +26,9 @@ import {
 } from '../_shared';
 
 type Feedback = { text: string; tone: 'success' | 'error' } | undefined;
+
+/** A file kyc-docs would refuse, caught before it is sent. */
+class FileNotAccepted extends Error {}
 
 function tone(status: KycStepStatus) {
   switch (status) {
@@ -187,7 +191,13 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
   const key = useRef<{ forInput: string; key: string }>(undefined);
   const v = (name: string) => values[name] ?? '';
   const set = (name: string) => (value: string) => setValues((current) => ({ ...current, [name]: value }));
-  const upload = (file: File) => mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+  // A photo of a document is re-encoded first, so the camera's location and the rest of its
+  // metadata never reach storage; a PDF goes as it is.
+  const upload = async (original: File) => {
+    const file = await prepareDocumentForUpload(original);
+    if (!bucketAccepts('kyc-docs', file)) throw new FileNotAccepted();
+    return mediaUploadRepository.upload({ bucket: 'kyc-docs', file });
+  };
 
   async function build(): Promise<KycStepInput | undefined> {
     switch (step.kind) {
@@ -252,7 +262,7 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
       key.current = undefined;
       onDone();
     } catch (error) {
-      setNotice({ text: errorText(dict, error), tone: 'error' });
+      setNotice({ text: error instanceof FileNotAccepted ? t.fileType : errorText(dict, error), tone: 'error' });
     } finally {
       setBusy(false);
     }

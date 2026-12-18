@@ -4,11 +4,29 @@
 // and the rest of a photo's metadata never reach storage (the buckets keep what they are sent),
 // and a phone photo of several megabytes lands well inside the buckets' 10 MB limit.
 
+import type { UploadBucket } from '@/mocks/types';
+
 /** What the photo buckets accept (`request-media`, `receipts`, `job-proofs`). */
 export const UPLOAD_IMAGE_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** The buckets' `file_size_limit`. */
 export const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+
+const PDF = 'application/pdf';
+
+/**
+ * Each bucket's `allowed_mime_types` and `file_size_limit`, as the migrations set them
+ * (20260917120200_storage_buckets, 20260918120400_proofs_and_media, 20260922120200_scoped_reads).
+ * Storage enforces them; checking first means a refused file is never sent, and nothing goes up
+ * under a type the browser could not name.
+ */
+const BUCKETS: Record<UploadBucket, { types: readonly string[]; maxBytes: number }> = {
+  avatars: { types: UPLOAD_IMAGE_TYPES, maxBytes: 5 * 1024 * 1024 },
+  'kyc-docs': { types: ['image/jpeg', 'image/png', PDF], maxBytes: 15 * 1024 * 1024 },
+  'request-media': { types: UPLOAD_IMAGE_TYPES, maxBytes: UPLOAD_MAX_BYTES },
+  'job-proofs': { types: [...UPLOAD_IMAGE_TYPES, PDF], maxBytes: UPLOAD_MAX_BYTES },
+  receipts: { types: [...UPLOAD_IMAGE_TYPES, PDF], maxBytes: UPLOAD_MAX_BYTES },
+};
 
 const MAX_EDGE = 2048;
 const JPEG_QUALITY = 0.8;
@@ -54,4 +72,19 @@ export async function prepareImageForUpload(file: File): Promise<File> {
 /** A type the buckets accept, with something in it, under their size limit. */
 export function isUploadableImage(file: Blob): boolean {
   return UPLOAD_IMAGE_TYPES.includes(file.type) && file.size > 0 && file.size <= UPLOAD_MAX_BYTES;
+}
+
+/** A type `bucket` accepts, with something in it, under its size limit. */
+export function bucketAccepts(bucket: UploadBucket, file: Blob): boolean {
+  const rules = BUCKETS[bucket];
+  return rules.types.includes(file.type) && file.size > 0 && file.size <= rules.maxBytes;
+}
+
+/**
+ * A document as it should be uploaded: a PDF as it is, anything else through
+ * `prepareImageForUpload`, so a photo of an ID or a proof keeps its pixels and loses its
+ * metadata. `bucketAccepts` then decides whether the result may go.
+ */
+export async function prepareDocumentForUpload(file: File): Promise<File> {
+  return file.type === PDF ? file : prepareImageForUpload(file);
 }

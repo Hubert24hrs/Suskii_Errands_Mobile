@@ -66,9 +66,13 @@ export class SupabaseAuthRepository {
 
   /** Email and password (2026-12-01). A wrong password and an email with no
    * account are the same ERR_INVALID_CREDENTIALS, so nobody learns which. */
-  async signInWithPassword(email: string, password: string): Promise<AppUser> {
+  async signInWithPassword(email: string, password: string, captchaToken?: string): Promise<AppUser> {
     try {
-      const { error } = await this.gateway.auth.signInWithPassword({ email: email.trim(), password });
+      const { error } = await this.gateway.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+        ...(captchaToken ? { options: { captchaToken } } : {}),
+      });
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
@@ -78,12 +82,17 @@ export class SupabaseAuthRepository {
 
   /** GoTrue answers an email that already has an account as it answers a new
    * one (confirmations on) and sends nothing, so the page never says which. */
-  async signUpWithPassword(email: string, password: string, options?: SignUpOptions): Promise<void> {
+  async signUpWithPassword(
+    email: string,
+    password: string,
+    options?: SignUpOptions,
+    captchaToken?: string,
+  ): Promise<void> {
     try {
       const { error } = await this.gateway.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: signUpMetadata(options) },
+        options: { data: signUpMetadata(options), ...(captchaToken ? { captchaToken } : {}) },
       });
       if (error) throw error;
     } catch (error) {
@@ -101,9 +110,13 @@ export class SupabaseAuthRepository {
     return fetchMyProfile(this.gateway);
   }
 
-  async resendSignUpCode(email: string): Promise<void> {
+  async resendSignUpCode(email: string, captchaToken?: string): Promise<void> {
     try {
-      const { error } = await this.gateway.auth.resend({ type: 'signup', email: email.trim() });
+      const { error } = await this.gateway.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        ...(captchaToken ? { options: { captchaToken } } : {}),
+      });
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
@@ -112,9 +125,12 @@ export class SupabaseAuthRepository {
 
   /** Emails a six digit code whether or not the email has an account. It is
    * also how an account made by email code sets its first password. */
-  async requestPasswordReset(email: string): Promise<void> {
+  async requestPasswordReset(email: string, captchaToken?: string): Promise<void> {
     try {
-      const { error } = await this.gateway.auth.resetPasswordForEmail(email.trim());
+      const { error } = await this.gateway.auth.resetPasswordForEmail(
+        email.trim(),
+        captchaToken ? { captchaToken } : undefined,
+      );
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
@@ -160,9 +176,10 @@ export class SupabaseAuthRepository {
     }
   }
 
+  /** This browser only: signing out of the website leaves the person's other devices signed in. */
   async signOut(): Promise<void> {
     try {
-      const { error } = await this.gateway.auth.signOut();
+      const { error } = await this.gateway.auth.signOut({ scope: 'local' });
       if (error) throw error;
     } catch (error) {
       throw mapSupabaseError(error);

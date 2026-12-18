@@ -26,8 +26,9 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/:path*',
+        // No Supabase origin: nothing on the public site talks to the backend, so its policy
+        // does not name it.
         headers: securityHeaders({
-          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
           production: process.env.NODE_ENV === 'production',
           allowGeolocation: false,
         }),
