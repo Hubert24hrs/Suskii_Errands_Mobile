@@ -6338,3 +6338,15 @@ Same shape as K.2: a tab is kept alive between visits, so its data is reloaded i
 - **K.6**: `MeetShell` reloads `meetMyProfileProvider` when the Account tab is tapped, so the verified tick appears after a moderator approves the selfie, without a restart.
 - **K.7 (new, Low)**: Explore's people map kept its last result after a pass or a Rewind changed who it counts (phone, 2026-12-18: Rewind brought a member back and the map still said "Nobody here right now" until a tab switch). `MeetShell` reloads `meetAreaMapProvider` when the Explore tab is tapped.
 - Test: `apps/mobile/test/flows/tab_refresh_test.dart`, one case per finding. All three fail on the old shells and pass now.
+
+### 2026-12-18 — Ask Suskii settlement server-only (Claude; migration note for contracts MAJOR)
+
+Part of the owner's security pass of 2026-12-18 (ADR-0052, `20261218120000`).
+
+- **What changed.** `concierge_record_turn` and `concierge_release_turn` are no longer callable by any client.
+  - Turns are now settled through `gateway_concierge_record_turn` and `gateway_concierge_release_turn`. These are service_role only and take the person as `p_user_id`.
+  - The `concierge` Edge Function calls them for the person it verified from the session.
+  - `private.ai_settle` clamps every token count and a row's totals.
+- **Who is affected.** No client code: no app or website ever called the two removed functions. `concierge_start`, `concierge_begin_turn`, `my_ai_usage` and the tools are unchanged.
+- **Deploy.** Migrations run before functions, so for about a minute a turn answers `ERR_INTERNAL` and the app offers the form.
+  - On the sandbox, apply the migration and deploy `concierge` back to back.

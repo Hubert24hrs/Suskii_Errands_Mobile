@@ -32,13 +32,13 @@ function harness(
   beginOverrides: Record<string, unknown> = {},
   opts: { failRecord?: boolean; clientActions?: number } = {},
 ) {
-  const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const calls: Array<{ fn: string; args: Record<string, unknown>; via: "rpc" | "meter" }> = [];
   const llm = new FakeLlm(llmReplies);
   const handler = createConciergeHandler({
     llm,
     log: () => {},
     rpc(fn, args) {
-      calls.push({ fn, args });
+      calls.push({ fn, args, via: "rpc" });
       if (fn === "concierge_begin_turn") return Promise.resolve(begin(beginOverrides));
       if (fn === "get_price_band") {
         return Promise.resolve([{
@@ -50,7 +50,6 @@ function harness(
           basis: "rules",
         }]);
       }
-      if (fn === "concierge_release_turn") return Promise.resolve(null);
       if (fn === "concierge_recent_requests") {
         return Promise.resolve([{
           id: MY_REQUEST,
@@ -62,7 +61,13 @@ function harness(
           created_at: "2026-12-01T09:00:00Z",
         }]);
       }
-      if (fn === "concierge_record_turn") {
+      return Promise.reject(new Error(`unexpected rpc ${fn}`));
+    },
+    // Settling runs with the service role in the binding; here it is only recorded.
+    meter(fn, args) {
+      calls.push({ fn, args, via: "meter" });
+      if (fn === "gateway_concierge_release_turn") return Promise.resolve(null);
+      if (fn === "gateway_concierge_record_turn") {
         if (opts.failRecord) return Promise.reject(new Error("database went away"));
         return Promise.resolve({
           id: "1",
@@ -73,7 +78,7 @@ function harness(
           language: args.p_language,
         });
       }
-      return Promise.reject(new Error(`unexpected rpc ${fn}`));
+      return Promise.reject(new Error(`unexpected meter ${fn}`));
     },
   });
   const send = (text: string) =>
@@ -88,7 +93,7 @@ function harness(
         }),
       }),
     );
-  const recorded = () => calls.find((c) => c.fn === "concierge_record_turn")?.args ?? {};
+  const recorded = () => calls.find((c) => c.fn === "gateway_concierge_record_turn")?.args ?? {};
   return { send, calls, llm, recorded };
 }
 
@@ -221,7 +226,12 @@ Deno.test("text inside the message is wrapped as data, after the state", async (
 
 Deno.test("bad requests and database refusals keep their codes", async () => {
   const h = harness([]);
-  const bad = await createConciergeHandler({ llm: new FakeLlm([]), log: () => {}, rpc: () => Promise.resolve(null) })(
+  const bad = await createConciergeHandler({
+    llm: new FakeLlm([]),
+    log: () => {},
+    rpc: () => Promise.resolve(null),
+    meter: () => Promise.resolve(null),
+  })(
     new Request("http://x", {
       method: "POST",
       body: JSON.stringify({ conversation_id: "nope", text: "x", idempotency_key: KEY }),
@@ -232,6 +242,7 @@ Deno.test("bad requests and database refusals keep their codes", async () => {
     llm: new FakeLlm([]),
     log: () => {},
     rpc: () => Promise.reject(new RpcError("ERR_CONVERSATION_NOT_FOUND")),
+    meter: () => Promise.resolve(null),
   })(
     new Request("http://x", {
       method: "POST",
@@ -292,7 +303,7 @@ Deno.test("a failure after the model ran settles what it spent", async () => {
   const h = harness([turn({ reply: "Where to?" })], { reserved: true }, { failRecord: true });
   const res = await h.send("Deliver a parcel");
   assertEquals(res.status, 500);
-  const release = h.calls.find((c) => c.fn === "concierge_release_turn")?.args ?? {};
+  const release = h.calls.find((c) => c.fn === "gateway_concierge_release_turn")?.args ?? {};
   assertEquals(release.p_tokens_in, 100);
   assertEquals(release.p_tokens_out, 20);
   assertEquals(release.p_model_id, "test-model");
@@ -301,7 +312,24 @@ Deno.test("a failure after the model ran settles what it spent", async () => {
 Deno.test("nothing to settle when nothing was reserved", async () => {
   const h = harness([turn({ reply: "Where to?" })], { reserved: false }, { failRecord: true });
   await h.send("Deliver a parcel");
-  assertEquals(h.calls.filter((c) => c.fn === "concierge_release_turn").length, 0);
+  assertEquals(h.calls.filter((c) => c.fn === "gateway_concierge_release_turn").length, 0);
+});
+
+Deno.test("settling a turn never goes through the customer's session", async () => {
+  // Recorded and released through the meter (the service role, for the verified person), and
+  // nothing that settles is ever asked of the customer's own client.
+  const ok = harness([turn({ reply: "Where to?" })], { reserved: true });
+  assertEquals((await ok.send("Deliver a parcel")).status, 200);
+  const failed = harness([turn({ reply: "Where to?" })], { reserved: true }, { failRecord: true });
+  assertEquals((await failed.send("Deliver a parcel")).status, 500);
+  const all = [...ok.calls, ...failed.calls];
+  const settling = all.filter((c) => /record_turn|release_turn/.test(c.fn));
+  assertEquals(settling.map((c) => `${c.via}:${c.fn}`), [
+    "meter:gateway_concierge_record_turn",
+    "meter:gateway_concierge_record_turn",
+    "meter:gateway_concierge_release_turn",
+  ]);
+  for (const c of settling) assertEquals("p_user_id" in c.args, false, "the binding adds the person, not the handler");
 });
 
 Deno.test("the output budget caps every model call in the turn", async () => {
