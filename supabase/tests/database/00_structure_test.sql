@@ -211,6 +211,9 @@ SELECT is(
        -- Matrix `receipts`: "assigned provider, item-float jobs" may upload; the insert policy
        -- asks it as the uploader, and it answers only for auth.uid() (20261215130000).
        'private.may_upload_float_receipt',
+       -- Daily upload counts in the avatars, kyc-docs and request-media insert policies
+       -- (20261218160300); it answers only for auth.uid().
+       'private.upload_quota_ok',
        'private.chat_is_open', 'private.try_uuid', 'private.may_join_topic',
        'private.may_read_request_media', 'private.is_job_participant',
        'private.path_request_id',
@@ -221,7 +224,11 @@ SELECT is(
        'public.admin_business_profile', 'public.admin_onboarding_authorise',
        'public.admin_onboardings_list',
        -- Pick, then negotiate (20261210190000).
-       'public.release_pick', 'public.set_related_categories')),
+       'public.release_pick', 'public.set_related_categories',
+       -- Ratings read through functions; storage policies ask two questions (20261218150200,
+       -- 20261218150700).
+       'public.my_rating', 'public.provider_reviews',
+       'private.request_media_in_use', 'private.may_upload_job_proof')),
   '{}'::text[], 'authenticated can execute only allowlisted functions');
 
 -- A gate written with `is_any_admin()` or `enum_range(NULL::public.admin_role)` admits every
