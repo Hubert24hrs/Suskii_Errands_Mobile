@@ -74,10 +74,12 @@ Sending mail as the domain is not set up. Supabase Auth still sends from the own
 5. **Cloudflare Turnstile** (optional; off until this step is done). A widget in Managed mode
    for the hostnames `app.<zone>` and `admin.<zone>`; its site key goes in the variable
    `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and the next deploy shows it on the sign-in, sign-up and
-   password reset forms of both sites. The secret key goes in Supabase (Authentication > Attack
-   Protection > captcha, provider Turnstile), and that switch comes **last**: Supabase then
-   refuses a password sign-in, a sign-up or a reset without a token from **every** client of the
-   project, the mobile app included, so it waits until the app sends one too.
+   password reset forms of both sites. With only the site key set, the sites send a token and
+   Supabase ignores it, so this half is safe on its own. The secret key is the switch, and it
+   comes **last**: as the GitHub secret `SUPABASE_AUTH_CAPTCHA_SECRET`, the next backend deploy
+   turns Supabase's captcha protection on (`supabase/deploy/write-remote-config.sh`), and Supabase
+   then refuses a password sign-in, a sign-up, a resend or a reset without a token from **every**
+   client of the project, the mobile app included. It waits until the app sends one too.
 
 HSTS is sent without `preload` (`packages/web-config/securityHeaders.ts`). Adding it, and
 submitting the zone to the browsers' preload list, waits for the owner's sign-off after an

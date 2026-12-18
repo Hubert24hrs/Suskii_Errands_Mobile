@@ -49,6 +49,12 @@ out/
 *.tsbuildinfo
 .turbo/
 pnpm-lock.yaml.tmp
+# What a Cloudflare build leaves behind (infra/web): the Worker bundle, with every build-time
+# value inlined, and the two configs the workflow generates for it.
+.open-next/
+.wrangler/
+apps/*/wrangler.jsonc
+apps/*/open-next.config.ts
 
 # IDE / OS
 .idea/
