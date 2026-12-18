@@ -350,16 +350,18 @@ RESET ROLE;
 SELECT is((SELECT currency::text || ':' || budget_minor::text FROM public.promo_codes
            WHERE code = 'WELCOME10'), 'NGN:5000000', 'in naira, with its budget');
 
+-- Staff reach codes through admin_promo_codes; the table is not granted (20261218150700).
+INSERT INTO ac VALUES ('promo_id', (SELECT id FROM public.promo_codes WHERE code = 'WELCOME10')::text);
 SELECT pg_temp.act('a3333333-3333-4333-8333-535353535353');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
   format($$SELECT public.propose_config_change('key-ac-promo-terms-001', 'promo_code', %L,
       '{"discount_value": 5000}')$$,
-    (SELECT id FROM public.promo_codes WHERE code = 'WELCOME10')),
+    (SELECT val FROM ac WHERE name = 'promo_id')),
   '22023', 'ERR_INVALID_ARGUMENT',
   'a live promo''s terms do not change under the customers who have seen them');
 SELECT ok(public.propose_config_change('key-ac-promo-pause-001', 'promo_code',
-  (SELECT id FROM public.promo_codes WHERE code = 'WELCOME10')::text,
+  (SELECT val FROM ac WHERE name = 'promo_id'),
   '{"active": false}') IS NOT NULL, 'its on/off switch may');
 RESET ROLE;
 

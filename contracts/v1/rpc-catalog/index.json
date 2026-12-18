@@ -3444,7 +3444,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "admin_user_summary",
@@ -4125,7 +4125,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261013120000_admin_console.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "available_balance",
@@ -4816,275 +4816,6 @@
         "authenticated": true
       },
       "defined_in": "20261202140000_ask_suskii_actions.sql"
-    },
-    {
-      "name": "concierge_record_turn",
-      "schema": "public",
-      "signature": "public.concierge_record_turn(uuid, text, text, text, text, jsonb, jsonb, text, text[], text, text, integer, integer, integer, integer, jsonb, text, uuid)",
-      "arguments": [
-        {
-          "name": "p_conversation_id",
-          "sql_type": "uuid",
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_idempotency_key",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_user_body",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_reply",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_language",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_state",
-          "sql_type": "jsonb",
-          "schema": {
-            "type": "object"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_draft",
-          "sql_type": "jsonb",
-          "schema": {
-            "type": "object"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_proposed_action",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_safety_flags",
-          "sql_type": "text[]",
-          "schema": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "optional": true,
-          "default": "'{}'"
-        },
-        {
-          "name": "p_model_id",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_prompt_version",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_tokens_in",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_tokens_out",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_tokens_thought",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_latency_ms",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_tool_calls",
-          "sql_type": "jsonb",
-          "schema": {
-            "type": "object"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_location",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_action_target",
-          "sql_type": "uuid",
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "optional": true,
-          "default": "NULL"
-        }
-      ],
-      "returns": {
-        "kind": "scalar",
-        "schema": {
-          "type": "object"
-        }
-      },
-      "errors": [
-        "ERR_CONVERSATION_NOT_FOUND",
-        "ERR_INVALID_ARGUMENT"
-      ],
-      "idempotency_key": "p_idempotency_key",
-      "security_definer": true,
-      "executable_by": [
-        "authenticated"
-      ],
-      "requires": {
-        "authenticated": true
-      },
-      "defined_in": "20261202140000_ask_suskii_actions.sql"
-    },
-    {
-      "name": "concierge_release_turn",
-      "schema": "public",
-      "signature": "public.concierge_release_turn(uuid, text, text, text, integer, integer, integer)",
-      "arguments": [
-        {
-          "name": "p_conversation_id",
-          "sql_type": "uuid",
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_idempotency_key",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": false
-        },
-        {
-          "name": "p_model_id",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_location",
-          "sql_type": "text",
-          "schema": {
-            "type": "string"
-          },
-          "optional": true,
-          "default": "NULL"
-        },
-        {
-          "name": "p_tokens_in",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "0"
-        },
-        {
-          "name": "p_tokens_out",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "0"
-        },
-        {
-          "name": "p_tokens_thought",
-          "sql_type": "integer",
-          "schema": {
-            "type": "integer"
-          },
-          "optional": true,
-          "default": "0"
-        }
-      ],
-      "returns": {
-        "kind": "none"
-      },
-      "errors": [
-        "ERR_CONVERSATION_NOT_FOUND"
-      ],
-      "idempotency_key": "p_idempotency_key",
-      "security_definer": true,
-      "executable_by": [
-        "authenticated"
-      ],
-      "requires": {
-        "authenticated": true
-      },
-      "defined_in": "20261103120200_ai_usage.sql"
     },
     {
       "name": "concierge_start",
@@ -5894,7 +5625,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260918120000_marketplace_requests.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "create_trip_share",
@@ -5945,7 +5676,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261012130200_wallet_home_and_trip_share.sql"
+      "defined_in": "20261218150100_trip_share_job_scoped.sql"
     },
     {
       "name": "decide_business_verification",
@@ -8103,7 +7834,7 @@
       "requires": {
         "authenticated": false
       },
-      "defined_in": "20260921120000_safety.sql"
+      "defined_in": "20261218150100_trip_share_job_scoped.sql"
     },
     {
       "name": "heartbeat",
@@ -8248,7 +7979,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260922120800_provider_card_and_keys.sql"
+      "defined_in": "20261218150800_vehicle_worker_and_invites.sql"
     },
     {
       "name": "invite_member_by_phone",
@@ -13481,6 +13212,109 @@
       "defined_in": "20261013120100_business_console_and_provider_tools.sql"
     },
     {
+      "name": "my_rating",
+      "schema": "public",
+      "signature": "public.my_rating(uuid)",
+      "arguments": [
+        {
+          "name": "p_request_id",
+          "sql_type": "uuid",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optional": false
+        }
+      ],
+      "returns": {
+        "kind": "rows",
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "request_id",
+            "type": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "direction",
+            "type": {
+              "type": "string",
+              "enum": [
+                "customer_to_provider",
+                "provider_to_customer"
+              ],
+              "enum_name": "rating_direction"
+            }
+          },
+          {
+            "name": "stars",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tags",
+            "type": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "comment",
+            "type": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "moderation_status",
+            "type": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected"
+              ],
+              "enum_name": "moderation_status"
+            }
+          },
+          {
+            "name": "visible_at",
+            "type": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "created_at",
+            "type": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ]
+      },
+      "errors": [],
+      "idempotency_key": null,
+      "security_definer": true,
+      "executable_by": [
+        "authenticated"
+      ],
+      "requires": {
+        "authenticated": true
+      },
+      "defined_in": "20261218150200_ratings_without_ids.sql"
+    },
+    {
       "name": "my_referral_code",
       "schema": "public",
       "signature": "public.my_referral_code()",
@@ -14338,7 +14172,7 @@
         "authenticated": true,
         "active_provider": true
       },
-      "defined_in": "20261210190000_pick_and_negotiate.sql"
+      "defined_in": "20261218150000_feed_distance_snapped.sql"
     },
     {
       "name": "provider_home_summary",
@@ -14412,6 +14246,84 @@
         "authenticated": true
       },
       "defined_in": "20261012130200_wallet_home_and_trip_share.sql"
+    },
+    {
+      "name": "provider_reviews",
+      "schema": "public",
+      "signature": "public.provider_reviews(uuid, integer, timestamp with time zone)",
+      "arguments": [
+        {
+          "name": "p_provider_id",
+          "sql_type": "uuid",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "optional": false
+        },
+        {
+          "name": "p_limit",
+          "sql_type": "integer",
+          "schema": {
+            "type": "integer"
+          },
+          "optional": true,
+          "default": "20"
+        },
+        {
+          "name": "p_before",
+          "sql_type": "timestamp with time zone",
+          "schema": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "optional": true,
+          "default": "NULL"
+        }
+      ],
+      "returns": {
+        "kind": "rows",
+        "columns": [
+          {
+            "name": "stars",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tags",
+            "type": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "comment",
+            "type": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visible_at",
+            "type": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ]
+      },
+      "errors": [],
+      "idempotency_key": null,
+      "security_definer": true,
+      "executable_by": [
+        "authenticated"
+      ],
+      "requires": {
+        "authenticated": true
+      },
+      "defined_in": "20261218150200_ratings_without_ids.sql"
     },
     {
       "name": "publish_request",
@@ -15153,7 +15065,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261012130000_sealed_pii.sql"
+      "defined_in": "20261218150800_vehicle_worker_and_invites.sql"
     },
     {
       "name": "reinstate_organization",
@@ -16539,7 +16451,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260918120600_chat_and_realtime.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "set_active_mode",
@@ -16939,7 +16851,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260918120300_jobs.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "set_member_options",
@@ -17870,7 +17782,8 @@
         }
       },
       "errors": [
-        "ERR_INVALID_ARGUMENT"
+        "ERR_INVALID_ARGUMENT",
+        "ERR_UPLOAD_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -17880,7 +17793,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261012130100_kyc_completeness.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "submit_police_clearance",
@@ -18065,7 +17978,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260927120000_account_lifecycle.sql"
+      "defined_in": "20261218150400_inputs_checked.sql"
     },
     {
       "name": "suspend_organization",
