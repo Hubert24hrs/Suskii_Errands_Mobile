@@ -37,8 +37,7 @@ export function limitReply(reason: string): string {
     case "day":
       return "You have reached your daily Suskii AI usage limit. Please come back tomorrow." + form;
     case "month":
-      return "You have used your monthly AI allowance. Your allowance will reset at the beginning of next month." +
-        form;
+      return "You have used your monthly AI allowance. Each message comes back 30 days after you sent it." + form;
     case "budget":
       return "Suskii AI is taking a short break. Please try again later." + form;
     case "suspended":

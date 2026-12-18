@@ -36,7 +36,10 @@ INSERT INTO auth.users (id, phone) VALUES
   ('a1000000-0000-4000-8000-000000000003', '2348000007003'),   -- super admin
   ('a1000000-0000-4000-8000-000000000004', '2348000007004'),   -- finance officer
   ('a1000000-0000-4000-8000-000000000005', '2348000007005');   -- support agent
-UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'a1000000-%';
+-- Accounts a few days old: a new account's smaller allowance (20261218170000) is tested on its
+-- own in 124_security_1218_ai_test.
+UPDATE public.profiles SET country_code = 'NG', created_at = now() - interval '3 days'
+WHERE user_id::text LIKE 'a1000000-%';
 INSERT INTO public.admin_users (user_id, roles) VALUES
   ('a1000000-0000-4000-8000-000000000003', ARRAY['super_admin']::public.admin_role[]),
   ('a1000000-0000-4000-8000-000000000004', ARRAY['finance_officer']::public.admin_role[]),
@@ -128,10 +131,13 @@ SELECT is((public.my_ai_usage() ->> 'remaining_today')::int, 0, 'the screen show
 SELECT is((public.my_ai_usage() ->> 'available')::boolean, true,
   'while the assistant itself is still available');
 RESET ROLE;
+-- The windows are the last 24 hours and the last 30 days (20261218170000), not the person's own
+-- calendar, which read a time zone the person sets.
 SELECT is((SELECT (b ->> 'reset_at')::timestamptz FROM b2),
-  (date_trunc('day', now() AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000001'))
-     + interval '1 day') AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000001'),
-  'with the time it comes back: midnight where the person is');
+  (SELECT min(u.created_at) + interval '24 hours' FROM public.ai_usage u
+   WHERE u.user_id = 'a1000000-0000-4000-8000-000000000001' AND u.funded_by = 'allowance'
+     AND u.status <> 'released'),
+  'with the time it comes back: when the oldest message counted today is a day old');
 
 -- Credits extend it, and go back when the model never runs.
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000005', 'aal2');
@@ -203,9 +209,10 @@ CREATE TEMP TABLE b3 AS SELECT public.concierge_begin_turn((SELECT id FROM cv WH
 SELECT is((SELECT b ->> 'limited' FROM b3), 'month', 'the 151st message of the month is refused');
 RESET ROLE;
 SELECT is((SELECT (b ->> 'reset_at')::timestamptz FROM b3),
-  (date_trunc('month', now() AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000002'))
-     + interval '1 month') AT TIME ZONE private.user_timezone('a1000000-0000-4000-8000-000000000002'),
-  'and comes back on the first of next month');
+  (SELECT min(u.created_at) + interval '30 days' FROM public.ai_usage u
+   WHERE u.user_id = 'a1000000-0000-4000-8000-000000000002' AND u.funded_by = 'allowance'
+     AND u.status <> 'released'),
+  'and comes back when the oldest message counted this month is 30 days old');
 
 -- A person's own override, and its expiry.
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000005', 'aal2');
