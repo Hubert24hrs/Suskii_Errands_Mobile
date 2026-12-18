@@ -377,10 +377,12 @@ sides as above; when a job needs a decision, ask the customer to open a dispute 
 screen. For a job that is legitimately long, raise `ops.stalled_job_hours` (0 turns the check
 off) and write down why in the incident log, because an open alert cannot page again.
 
-**Before the alarm can page** (RB-14): deploy the `health` function with the `money` scope, then
-apply the infrastructure. In the other order the new uptime check gets a 400 from the old
-function and alerts at once. On staging, the jobs left over from end-to-end runs will trip it
-the day it goes live; working through them is a fair rehearsal of this section.
+**Switching it on** (RB-14), in this order: deploy the `health` function with the `money` scope;
+wait until the console has the stalled-jobs screen; then apply the infrastructure. Applied before
+the function, the new uptime check gets a 400 and alerts at once. Applied before the screen,
+nobody can record a check or open a review, so the alert stays open (only `ops.stalled_job_hours`
+= 0 closes it) and a new stall cannot page. On staging, the jobs left over from end-to-end runs
+will trip it the day it goes live; working through them is a fair rehearsal of this section.
 
 ## A refund our relay refused (2026-12-17)
 

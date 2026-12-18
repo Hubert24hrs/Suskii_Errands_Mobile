@@ -85,7 +85,9 @@ had none.
 - Every state that holds a customer's money now has a clock.
 - **The alarm pages nobody until two manual steps are done**: the `health` function deployed
   with this scope, then Terraform applied (`infra-deploy` runs by hand). In that order: applied
-  first, the check would get a 400 from the old function and alert at once (RB-14).
+  first, the check would get a 400 from the old function and alert at once (RB-14). And apply
+  Terraform only once the console's stalled-jobs screen exists: until then support cannot record
+  a check or open a review, so the alert would stay open and a new stall could not page.
 - On staging, the jobs left over from end-to-end runs will trip it as soon as it is live. Working
   through them is a reasonable first rehearsal of RB-02's new section.
 - Support can keep a job off the list indefinitely by checking it every 48 hours. That is
