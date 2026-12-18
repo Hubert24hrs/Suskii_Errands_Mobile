@@ -16,6 +16,10 @@ Future<void> showMeetMoodSheet(BuildContext context) =>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      // Above the Meet tab bar, which otherwise covers the last row, and allowed to grow
+      // and scroll: thirteen moods no longer fit the default half-height sheet.
+      useRootNavigator: true,
+      isScrollControlled: true,
       builder: (_) => const _MoodSheet(),
     );
 
@@ -38,7 +42,7 @@ class _MoodSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(SSpacing.gutter),
         child: Column(
           mainAxisSize: MainAxisSize.min,
