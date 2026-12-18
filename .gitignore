@@ -33,14 +33,39 @@ packages/suskii_l10n/lib/src/gen/
 .env.*
 !.env.example
 !.env.sample
-config/env/*.local.json
+**/config/env/*.local.json
 **/secrets.json
 **/service-account*.json
+**/*sa-key*.json
+**/credentials.json
+**/play-key.json
+**/api_key.json
 **/google-services.json
 **/GoogleService-Info.plist
 *.keystore
 *.jks
 key.properties
+# Private keys and certificates with their keys
+*.pem
+*.key
+*.pfx
+*.p8
+*.p12
+id_rsa*
+id_ed25519*
+# Local tool credentials and settings
+.npmrc
+.netrc
+.pgpass
+.dev.vars
+.wrangler/
+.open-next/
+.mcp.json
+.kimi/
+.claude/settings.local.json
+# Terraform variable files hold real values; the examples are committed
+*.tfvars
+!*.tfvars.example
 
 # Node (web apps land in M7/M8)
 node_modules/
