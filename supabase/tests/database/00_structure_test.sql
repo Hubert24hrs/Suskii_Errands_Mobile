@@ -210,6 +210,9 @@ SELECT is(
        -- Matrix `receipts`: "assigned provider, item-float jobs" may upload; the insert policy
        -- asks it as the uploader, and it answers only for auth.uid() (20261215130000).
        'private.may_upload_float_receipt',
+       -- Daily upload counts in the avatars, kyc-docs and request-media insert policies
+       -- (20261218160300); it answers only for auth.uid().
+       'private.upload_quota_ok',
        'private.chat_is_open', 'private.try_uuid', 'private.may_join_topic',
        'private.may_read_request_media', 'private.is_job_participant',
        'private.path_request_id',

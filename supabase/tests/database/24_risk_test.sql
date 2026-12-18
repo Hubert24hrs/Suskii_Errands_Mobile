@@ -129,8 +129,11 @@ SELECT is(private.risk_device_reuse(), 0, 'and it is raised once, not on every s
 SELECT is((SELECT subject_kind FROM public.fraud_flags WHERE rule_key = 'device_reuse'), 'device',
   'the subject is the handset, not any one of the people on it');
 
--- Velocity.
+-- Velocity. The flag is tested past the hourly request limit (20261218160300), which is lifted
+-- here: the rule still matters for writes the limit does not see.
 SELECT is(private.risk_velocity(), 0, 'an ordinary customer trips nothing');
+INSERT INTO public.remote_config (key, value, client_visible) VALUES
+  ('limits.requests_per_hour', '50', false), ('limits.requests_per_day', '50', false);
 INSERT INTO public.requests
   (customer_id, country_code, category_id, description, pickup_label, currency)
 SELECT '8d111111-1111-4111-8111-cccccccccccc', 'NG',
