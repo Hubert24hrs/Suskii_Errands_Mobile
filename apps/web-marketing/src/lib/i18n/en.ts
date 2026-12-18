@@ -1,3 +1,5 @@
+import errorPageEn from './errorPage.en';
+
 const en = {
   meta: {
     title: 'Suskii : Errands & Meet | errands, shopping and deliveries in Nigeria',
@@ -293,6 +295,7 @@ const en = {
     body: 'The page you are looking for does not exist or has moved.',
     cta: 'Back to home',
   },
+  errorPage: errorPageEn,
   payReturn: {
     metaTitle: 'Payment',
     title: "We're confirming your payment",
