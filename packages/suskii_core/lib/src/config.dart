@@ -160,12 +160,13 @@ String referralShareLink(
 
 /// What is wrong with [key] as the Supabase key an app carries, or null.
 ///
-/// An app may carry only the publishable (anon) key. A secret key
-/// (`sb_secret_...`) or a JWT whose role is `service_role` would let every
-/// request past row-level security, so the app refuses to start with one.
-/// Only a key positively identified as secret is refused: one that cannot be
-/// read is let through, so a change in the provider's key format can never
-/// stop the app from starting. The answer never contains the key.
+/// An app may carry only the publishable key: `sb_publishable_...`, or a JWT
+/// made out for the `anon` role. A secret key (`sb_secret_...`) or a JWT made
+/// out for any other role is the server's own and would let every request
+/// past row-level security, so the app refuses to start with one. Only a key
+/// positively identified is refused: one that cannot be read, or a JWT with
+/// no role in it, is let through, so a change in the provider's key format
+/// can never stop the app from starting. The answer never contains the key.
 String? clientKeyProblem(String key) {
   final trimmed = key.trim();
   if (trimmed.startsWith('sb_secret_')) return 'a secret key';
@@ -175,9 +176,8 @@ String? clientKeyProblem(String key) {
     final claims = jsonDecode(
       utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
     );
-    if (claims is Map && claims['role'] == 'service_role') {
-      return 'a service_role key';
-    }
+    final role = claims is Map ? claims['role'] : null;
+    if (role is String && role != 'anon') return 'a key for another role';
   } on Object {
     return null;
   }

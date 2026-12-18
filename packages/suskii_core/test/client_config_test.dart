@@ -17,12 +17,15 @@ void main() {
       expect(clientKeyProblem('  sb_secret_abc123 '), isNotNull);
     });
 
-    test('refuses a JWT whose role is service_role', () {
-      final key = _jwt(<String, Object?>{
-        'iss': 'supabase',
-        'role': 'service_role',
-      });
-      expect(clientKeyProblem(key), isNotNull);
+    // The server's own key is a JWT made out for a role other than anon.
+    test('refuses a JWT made out for any role but anon', () {
+      for (final role in <String>['authenticated', 'supabase_admin']) {
+        expect(
+          clientKeyProblem(_jwt(<String, Object?>{'role': role})),
+          isNotNull,
+          reason: role,
+        );
+      }
     });
 
     test('decodes a payload whose length is not a multiple of four', () {
@@ -31,7 +34,7 @@ void main() {
       final lengths = <int>{};
       for (final filler in <String>['', 'a', 'ab', 'abc']) {
         final key = _jwt(<String, Object?>{
-          'role': 'service_role',
+          'role': 'supabase_admin',
           'x': filler,
         });
         lengths.add(key.split('.')[1].length % 4);
@@ -50,6 +53,7 @@ void main() {
       expect(clientKeyProblem(''), isNull);
       expect(clientKeyProblem('a.b.c'), isNull);
       expect(clientKeyProblem('not-a-key'), isNull);
+      expect(clientKeyProblem(_jwt(<String, Object?>{'iss': 'x'})), isNull);
       expect(
         clientKeyProblem('x.${base64Url.encode(utf8.encode('[1]'))}.y'),
         isNull,
@@ -57,8 +61,9 @@ void main() {
     });
 
     test('never repeats the key it was given', () {
-      const key = 'sb_secret_do_not_print_me';
-      expect(clientKeyProblem(key), isNot(contains('do_not_print_me')));
+      expect(clientKeyProblem('sb_secret_abc123'), isNot(contains('abc123')));
+      final jwt = _jwt(<String, Object?>{'role': 'supabase_admin'});
+      expect(clientKeyProblem(jwt), isNot(contains('supabase_admin')));
     });
   });
 
