@@ -1,12 +1,13 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
 import { createAdminClient } from "@supabase/server/core";
-import { BROWSER_CORS_HEADERS } from "../_shared/http.ts";
+import { withBrowserCors } from "../_shared/http.ts";
 import { log } from "../_shared/log.ts";
 import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
 import { providersFromEnv } from "../_shared/payments/registry.ts";
 import { type CountryPaymentRoute, routesFromRows } from "../_shared/payments/routing.ts";
+import { wireErrorFrom } from "../_shared/wire.ts";
 import { createPaymentsClientHandler, type PaymentRow } from "./handler.ts";
 
 // Called by the apps with the user's session; withSupabase auth "user" verifies the JWT. The
@@ -25,8 +26,9 @@ async function routes(): Promise<CountryPaymentRoute[]> {
   return cachedRoutes.routes;
 }
 
+/** A refusal with an `ERR_*` code reaches the client as that code; any other error is ours. */
 function rpcOrThrow(error: { message: string } | null) {
-  if (error) throw new Error(error.message);
+  if (error) throw wireErrorFrom(error);
 }
 
 const handler = createPaymentsClientHandler({
@@ -89,23 +91,15 @@ const handler = createPaymentsClientHandler({
   log,
 });
 
-const authed = withSupabase({ auth: "user" }, (req, ctx) => handler(req, ctx.userClaims!.id));
+const instrumented = instrument(
+  "payments-client",
+  withSupabase({ auth: "user" }, (req, ctx) => handler(req, ctx.userClaims!.id)),
+  { reporter: sentryReporterFromEnv() },
+);
 
-function withCors(response: Response): Response {
-  const headers = new Headers(response.headers);
-  for (const [k, v] of Object.entries(BROWSER_CORS_HEADERS)) headers.set(k, v);
-  return new Response(response.body, { status: response.status, headers });
-}
-
-// The website pays too. The preflight carries no Authorization header, so it is answered before
-// the session check rather than refused by it.
+// The website pays too. CORS is outermost: the preflight carries no Authorization header, so it
+// is answered before the session check, and the 500 an uncaught error becomes still reaches the
+// page with the headers it needs to read it.
 export default {
-  fetch: instrument(
-    "payments-client",
-    async (req: Request) => {
-      if (req.method === "OPTIONS") return withCors(new Response(null, { status: 204 }));
-      return withCors(await authed(req));
-    },
-    { reporter: sentryReporterFromEnv() },
-  ),
+  fetch: (req: Request) => withBrowserCors(req, instrumented),
 };

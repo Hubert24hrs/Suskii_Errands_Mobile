@@ -1,9 +1,14 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { ConsolePaymentProvider } from "../_shared/payments/provider.ts";
+import { WireError } from "../_shared/wire.ts";
 import {
   checkoutOptions,
   type ClientDeps,
   createPaymentsClientHandler,
+  DIRECTORY_FRESH_MS,
+  DIRECTORY_LOOKUPS_PER_WINDOW,
+  DIRECTORY_RETRY_MS,
+  DIRECTORY_WINDOW_MS,
   directoryOrder,
   type PaymentRow,
 } from "./handler.ts";
@@ -249,4 +254,85 @@ Deno.test("checkout opens on the method the customer chose", () => {
   assertEquals(checkoutOptions("crypto", "card,ussd"), "card,ussd");
   assertEquals(checkoutOptions("mobile_money", "card,banktransfer,ussd"), "card,banktransfer,ussd");
   assertEquals(checkoutOptions("card", undefined), undefined);
+});
+
+// RL.9: a directory costs a gateway call and changes rarely, and anyone signed in can ask.
+function countingDirectory(answer: () => Promise<Array<{ code: string; name: string; rail: "bank" }>>) {
+  const clock = { now: NOW };
+  let asked = 0;
+  const gateway = new ConsolePaymentProvider("development");
+  gateway.listBanks = () => {
+    asked++;
+    return answer();
+  };
+  const { handle } = setup(null, { providers: new Map([["console", gateway]]), now: () => clock.now });
+  return { handle, clock, asked: () => asked };
+}
+
+const BANKS = [{ code: "011", name: "First Bank of Nigeria", rail: "bank" as const }];
+
+Deno.test("institutions: a country's directory is fetched once and kept, however many ask", async () => {
+  const { handle, clock, asked } = countingDirectory(() => Promise.resolve(BANKS));
+  const answers = await Promise.all(
+    ["a", "b", "c"].map((user) => call(handle, { action: "institutions", country_code: "NG" }, user)),
+  );
+  assertEquals(answers.map((a) => a.body.institutions), [BANKS, BANKS, BANKS]);
+  assertEquals(asked(), 1);
+  clock.now += DIRECTORY_FRESH_MS - 1;
+  await call(handle, { action: "institutions", country_code: "NG" });
+  assertEquals(asked(), 1);
+  clock.now += 1;
+  await call(handle, { action: "institutions", country_code: "NG" });
+  assertEquals(asked(), 2);
+});
+
+Deno.test("institutions: a gateway that gave no banks is asked again soon, not an hour later", async () => {
+  let banks: typeof BANKS = [];
+  const { handle, clock, asked } = countingDirectory(() => Promise.resolve(banks));
+  assertEquals((await call(handle, { action: "institutions", country_code: "NG" })).body.institutions, []);
+  banks = BANKS;
+  await call(handle, { action: "institutions", country_code: "NG" });
+  assertEquals(asked(), 1);
+  clock.now += DIRECTORY_RETRY_MS;
+  assertEquals((await call(handle, { action: "institutions", country_code: "NG" })).body.institutions, BANKS);
+  assertEquals(asked(), 2);
+});
+
+Deno.test("institutions: each person may ask a bounded number of times a window", async () => {
+  const { handle, clock } = countingDirectory(() => Promise.resolve(BANKS));
+  for (let i = 0; i < DIRECTORY_LOOKUPS_PER_WINDOW; i++) {
+    assertEquals((await call(handle, { action: "institutions", country_code: "NG" })).status, 200);
+  }
+  const limited = await call(handle, { action: "institutions", country_code: "NG" });
+  assertEquals([limited.status, limited.body.error.code], [429, "ERR_RATE_LIMITED"]);
+  // Somebody else is not held to the first person's count.
+  assertEquals((await call(handle, { action: "institutions", country_code: "NG" }, "other")).status, 200);
+  clock.now += DIRECTORY_WINDOW_MS;
+  assertEquals((await call(handle, { action: "institutions", country_code: "NG" })).status, 200);
+});
+
+Deno.test("a database refusal keeps its code; our own failure is rethrown for instrument()", async () => {
+  const refused = setup(pending, { recordCheckout: () => Promise.reject(new WireError("ERR_PAYMENT_NOT_FOUND")) });
+  const r = await call(refused.handle, { action: "checkout", payment_id: PAYMENT_ID });
+  assertEquals([r.status, r.body.error.code], [404, "ERR_PAYMENT_NOT_FOUND"]);
+
+  const broken = setup(pending, { recordCheckout: () => Promise.reject(new Error("database down")) });
+  await assertRejects(
+    () => call(broken.handle, { action: "checkout", payment_id: PAYMENT_ID }),
+    Error,
+    "database down",
+  );
+});
+
+Deno.test("a body over the cap is refused before anything is read", async () => {
+  let loaded = false;
+  const { handle } = setup(pending, {
+    loadPayment: () => {
+      loaded = true;
+      return Promise.resolve(pending);
+    },
+  });
+  const r = await call(handle, { action: "verify", payment_id: PAYMENT_ID, pad: "x".repeat(20_000) });
+  assertEquals(r.status, 413);
+  assertEquals(loaded, false);
 });
