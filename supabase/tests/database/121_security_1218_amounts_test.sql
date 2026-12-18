@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(28);
+SELECT plan(32);
 
 UPDATE public.remote_config SET value = '0' WHERE key = 'service_charge_bps' AND country_code IS NULL;
 
@@ -178,6 +178,21 @@ SELECT public.gateway_note_invalid_webhook('Not A Gateway; --');
 RESET ROLE;
 SELECT results_eq($$SELECT gateway, rejected FROM private.webhook_rejections ORDER BY gateway$$,
   $$VALUES ('flutterwave'::text, 2)$$, 'refusals are counted per gateway, and a malformed name is not');
+SELECT is(private.ingest_webhook('flutterwave', 'evt-121-forged', false,
+            '{"event": "charge.completed"}'::jsonb), NULL,
+  'a receiver deployed before the change cannot store a refused signature either');
+SELECT ok(NOT EXISTS (SELECT 1 FROM public.webhook_events WHERE gateway_event_id = 'evt-121-forged')
+          AND (SELECT rejected FROM private.webhook_rejections WHERE gateway = 'flutterwave') = 3,
+  'it is counted with the rest');
+SELECT ok(private.ingest_webhook('flutterwave', 'evt-121-whole', true,
+  '{"event": "charge.completed", "data": {"id": 42, "tx_ref": "T-121", "status": "successful",
+    "amount": 500, "currency": "NGN", "customer": {"email": "someone@example.invalid"},
+    "card": {"first_6digits": "000000"}}}'::jsonb) IS NOT NULL,
+  'a verified event that arrives whole is stored');
+SELECT ok((SELECT payload #> '{data,customer}' IS NULL AND payload #> '{data,card}' IS NULL
+                  AND payload #>> '{data,tx_ref}' = 'T-121' AND payload ? '_stored_sha256'
+           FROM public.webhook_events WHERE gateway_event_id = 'evt-121-whole'),
+  'minimised on the way in: the customer and the card are gone, the references stay');
 
 CREATE TABLE public.webhook_events_y2020m01 PARTITION OF public.webhook_events
   FOR VALUES FROM ('2020-01-01') TO ('2020-02-01');

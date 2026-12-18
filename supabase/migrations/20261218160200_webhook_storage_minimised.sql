@@ -9,25 +9,35 @@
 -- Console events hold only amounts and references. RevenueCat's receiver has always dropped
 -- subscriber attributes, the one place an email or a name can appear; what it keeps is opaque ids,
 -- products and prices, so those rows are left as they are.
+CREATE FUNCTION private.minimised_flutterwave_payload(p_payload jsonb)
+RETURNS jsonb
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT jsonb_strip_nulls(jsonb_build_object(
+        'event', coalesce(p_payload ->> 'event', p_payload ->> 'event.type'),
+        'data', jsonb_strip_nulls(jsonb_build_object(
+          'id',        coalesce(p_payload #> '{data,id}', p_payload -> 'id', p_payload #> '{transfer,id}'),
+          'tx_ref',    coalesce(p_payload #>> '{data,tx_ref}', p_payload ->> 'txRef'),
+          'flw_ref',   coalesce(p_payload #>> '{data,flw_ref}', p_payload ->> 'flwRef'),
+          'reference', coalesce(p_payload #>> '{data,reference}', p_payload #>> '{transfer,reference}'),
+          'status',    coalesce(p_payload #>> '{data,status}', p_payload ->> 'status',
+                                p_payload #>> '{transfer,status}'),
+          'amount',    coalesce(p_payload #> '{data,amount}', p_payload -> 'amount',
+                                p_payload #> '{transfer,amount}'),
+          'currency',  coalesce(p_payload #>> '{data,currency}', p_payload ->> 'currency',
+                                p_payload #>> '{transfer,currency}'),
+          'app_fee',   coalesce(p_payload #> '{data,app_fee}', p_payload -> 'appfee'),
+          'fee',       coalesce(p_payload #> '{data,fee}', p_payload #> '{transfer,fee}'))),
+        '_stored_sha256', encode(sha256(convert_to(p_payload::text, 'UTF8')), 'hex'),
+        '_minimised', 'ADR-0053'));
+$$;
+REVOKE ALL ON FUNCTION private.minimised_flutterwave_payload(jsonb) FROM PUBLIC, anon, authenticated;
+
 UPDATE public.webhook_events w
-SET payload = jsonb_strip_nulls(jsonb_build_object(
-      'event', coalesce(w.payload ->> 'event', w.payload ->> 'event.type'),
-      'data', jsonb_strip_nulls(jsonb_build_object(
-        'id',        coalesce(w.payload #> '{data,id}', w.payload -> 'id', w.payload #> '{transfer,id}'),
-        'tx_ref',    coalesce(w.payload #>> '{data,tx_ref}', w.payload ->> 'txRef'),
-        'flw_ref',   coalesce(w.payload #>> '{data,flw_ref}', w.payload ->> 'flwRef'),
-        'reference', coalesce(w.payload #>> '{data,reference}', w.payload #>> '{transfer,reference}'),
-        'status',    coalesce(w.payload #>> '{data,status}', w.payload ->> 'status',
-                              w.payload #>> '{transfer,status}'),
-        'amount',    coalesce(w.payload #> '{data,amount}', w.payload -> 'amount',
-                              w.payload #> '{transfer,amount}'),
-        'currency',  coalesce(w.payload #>> '{data,currency}', w.payload ->> 'currency',
-                              w.payload #>> '{transfer,currency}'),
-        'app_fee',   coalesce(w.payload #> '{data,app_fee}', w.payload -> 'appfee'),
-        'fee',       coalesce(w.payload #> '{data,fee}', w.payload #> '{transfer,fee}'))),
-      '_stored_sha256', encode(sha256(convert_to(w.payload::text, 'UTF8')), 'hex'),
-      '_minimised', 'ADR-0053'))
-WHERE w.gateway = 'flutterwave' AND NOT (w.payload ? '_minimised');
+SET payload = private.minimised_flutterwave_payload(w.payload)
+WHERE w.gateway = 'flutterwave' AND NOT (w.payload ? '_minimised') AND NOT (w.payload ? '_raw_sha256');
 
 -- A refused signature leaves no row, so it is counted here instead: one row per gateway per
 -- quarter hour, which is what an alert needs and all it needs.
@@ -59,6 +69,53 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.gateway_note_invalid_webhook(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gateway_note_invalid_webhook(text) TO service_role;
+
+-- The database holds the same line for a receiver deployed before this change (the sandbox runs
+-- one until its functions are redeployed). A refused signature is counted and not stored, and no
+-- outbox event is queued for it; that receiver answers the gateway 200 on a NULL, as it did for a
+-- forgery. A Flutterwave body that arrives whole is minimised on the way in, so the old receiver
+-- cannot put back what the rewrite above removed.
+CREATE OR REPLACE FUNCTION private.ingest_webhook(
+  p_gateway text, p_event_id text, p_signature_valid boolean, p_payload jsonb)
+RETURNS bigint
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_id bigint;
+  v_processed timestamptz;
+  v_valid boolean;
+  v_payload jsonb := p_payload;
+BEGIN
+  IF NOT coalesce(p_signature_valid, false) THEN
+    PERFORM public.gateway_note_invalid_webhook(p_gateway);
+    RETURN NULL;
+  END IF;
+  IF p_gateway = 'flutterwave' AND p_payload IS NOT NULL
+     AND NOT (p_payload ? '_raw_sha256') AND NOT (p_payload ? '_minimised') THEN
+    v_payload := private.minimised_flutterwave_payload(p_payload);
+  END IF;
+
+  SELECT w.id, w.processed_at, w.signature_valid INTO v_id, v_processed, v_valid
+  FROM public.webhook_events w
+  WHERE w.gateway = p_gateway AND w.gateway_event_id = p_event_id
+  ORDER BY w.received_at
+  LIMIT 1;
+  IF FOUND THEN
+    -- Seen and finished, or a refusal stored before this change: the gateway is retrying.
+    IF v_processed IS NOT NULL OR NOT v_valid THEN
+      RETURN NULL;
+    END IF;
+    UPDATE public.webhook_events w SET attempts = w.attempts + 1 WHERE w.id = v_id;
+    RETURN v_id;
+  END IF;
+
+  INSERT INTO public.webhook_events (gateway, gateway_event_id, signature_valid, payload)
+  VALUES (p_gateway, p_event_id, true, v_payload)
+  ON CONFLICT DO NOTHING
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END $$;
 
 -- Retention. How long payment webhooks are kept is counsel's decision (OD-73), so nothing is
 -- dropped until `webhook_events.retention_months` is set. A partition goes only when its whole

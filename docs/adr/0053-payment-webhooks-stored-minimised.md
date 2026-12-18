@@ -31,7 +31,11 @@ who can reach the URL write into it.
 2. **A refused signature is not stored.** It is counted instead, per gateway per quarter hour, in
    `private.webhook_rejections` through `public.gateway_note_invalid_webhook` (service role only,
    called best-effort so a counting failure never changes the 401). The count is what an alert
-   needs; the bodies were attacker-chosen and never useful.
+   needs; the bodies were attacker-chosen and never useful. **The database holds the same line**:
+   `private.ingest_webhook` counts a refused signature and returns without storing it or queuing
+   an outbox event, and minimises a Flutterwave body that arrives whole. A receiver deployed
+   before this change (the sandbox, until its functions are redeployed) therefore can neither
+   store a refusal nor put back what decision 3 removes.
 3. **Rows already stored are rewritten the same way** by `20261218160200`, with `_stored_sha256`
    (the hash of the JSON that was stored, since the raw body no longer exists) and
    `_minimised = 'ADR-0053'` so the rewrite is visible and runs once.
