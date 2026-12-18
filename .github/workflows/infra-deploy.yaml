@@ -10,6 +10,12 @@ name: infra-deploy
 #   SUPABASE_PROJECT_REF (optional), MONTHLY_BUDGET_USD (optional; without it the env root's
 #   default applies, so set it wherever the budget was chosen by hand)
 # Environment secret: HEALTH_CHECK_API_KEY (optional until the Supabase project exists)
+#
+# ALERT_EMAILS and BILLING_ACCOUNT_ID are personal or account details. Keep them as environment
+# **secrets** of the same names: a secret is masked everywhere in the log. A variable still works,
+# but GitHub prints it once, in the header of the first step below, before it can be masked; every
+# later line (each step's env, Terraform's plan and apply output, the plan in the run summary)
+# shows *** instead.
 on:
   workflow_dispatch:
     inputs:
@@ -42,8 +48,33 @@ jobs:
     env:
       TF_IN_AUTOMATION: "1"
       TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
-      TF_VAR_alert_emails: ${{ vars.ALERT_EMAILS }}
     steps:
+      # First, so nothing after it can print them: the whole list, each address on its own (Terraform
+      # prints them one by one, and the address is a resource key), and the billing account id.
+      - name: Mask contact and billing details
+        working-directory: .
+        env:
+          ALERT_EMAILS: ${{ secrets.ALERT_EMAILS || vars.ALERT_EMAILS }}
+          BILLING_ACCOUNT_ID: ${{ secrets.BILLING_ACCOUNT_ID || vars.BILLING_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ALERT_EMAILS" ]; then
+            # Compacted to one line first: a mask command covers one line only. jq's own error
+            # would quote the value, so its stderr is dropped.
+            compact="$(jq -ce 'if type == "array" and all(.[]; type == "string") then . else error end' \
+              <<<"$ALERT_EMAILS" 2>/dev/null)" \
+              || { echo "::error::ALERT_EMAILS must be a JSON list of addresses"; exit 1; }
+            echo "::add-mask::$compact"
+            while IFS= read -r address; do
+              if [ -n "$address" ]; then echo "::add-mask::$address"; fi
+            done < <(jq -r '.[]' <<<"$compact")
+            echo "TF_VAR_alert_emails=$compact" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$BILLING_ACCOUNT_ID" ]; then
+            echo "::add-mask::$BILLING_ACCOUNT_ID"
+            echo "TF_VAR_billing_account_id=$BILLING_ACCOUNT_ID" >> "$GITHUB_ENV"
+          fi
+
       - name: Check configuration
         env:
           TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
@@ -66,7 +97,6 @@ jobs:
       - name: Optional Terraform inputs
         working-directory: .
         env:
-          BILLING_ACCOUNT_ID: ${{ vars.BILLING_ACCOUNT_ID }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           MONTHLY_BUDGET_USD: ${{ vars.MONTHLY_BUDGET_USD }}
           HEALTH_CHECK_API_KEY: ${{ secrets.HEALTH_CHECK_API_KEY }}
@@ -74,7 +104,6 @@ jobs:
           FLW_RELAY_IMAGE: ${{ vars.FLW_RELAY_IMAGE }}
         run: |
           set -euo pipefail
-          if [ -n "$BILLING_ACCOUNT_ID" ]; then echo "TF_VAR_billing_account_id=$BILLING_ACCOUNT_ID" >> "$GITHUB_ENV"; fi
           if [ -n "$SUPABASE_PROJECT_REF" ]; then echo "TF_VAR_supabase_project_ref=$SUPABASE_PROJECT_REF" >> "$GITHUB_ENV"; fi
           if [ -n "$MONTHLY_BUDGET_USD" ]; then
             [[ "$MONTHLY_BUDGET_USD" =~ ^[0-9]+$ ]] || { echo "::error::MONTHLY_BUDGET_USD must be a whole number of dollars, got '$MONTHLY_BUDGET_USD'"; exit 1; }
@@ -117,6 +146,24 @@ jobs:
           set -euo pipefail
           terraform plan -input=false -out=tfplan
           terraform show -no-color tfplan > "$RUNNER_TEMP/plan.txt"
+          # The summary is written as a file, so redact it here rather than rely on log masking.
+          python3 - "$RUNNER_TEMP/plan.txt" <<'PY'
+          import json, os, sys
+          path = sys.argv[1]
+          values = []
+          try:
+              values += [a for a in json.loads(os.environ.get("TF_VAR_alert_emails") or "[]") if a]
+          except ValueError:
+              pass
+          if os.environ.get("TF_VAR_billing_account_id"):
+              values.append(os.environ["TF_VAR_billing_account_id"])
+          with open(path, encoding="utf-8") as handle:
+              text = handle.read()
+          for value in sorted(set(values), key=len, reverse=True):
+              text = text.replace(value, "***")
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write(text)
+          PY
           { echo '### Terraform plan'; echo '```'; tail -c 60000 "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Apply

@@ -77,12 +77,12 @@ jobs:
           chmod +x osv-scanner_linux_amd64
           mv osv-scanner_linux_amd64 osv-scanner
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # Deno's deno.lock is not a format osv-scanner reads; Edge Function npm dependencies are
-      # pinned exactly in deno.json and reviewed on upgrade until a scanner supports it.
+      # Python's uv.lock is read since osv-scanner 2.x (docs/supported_languages_and_lockfiles.md
+      # at v2.6.0). Deno's deno.lock is not; `deno audit` below covers the Edge Functions instead.
       - name: Scan lockfiles
         run: |
           set -euo pipefail
-          mapfile -t lockfiles < <(git ls-files '*pubspec.lock' '*package-lock.json' '*pnpm-lock.yaml' '*yarn.lock')
+          mapfile -t lockfiles < <(git ls-files '*pubspec.lock' '*package-lock.json' '*pnpm-lock.yaml' '*yarn.lock' '*uv.lock')
           if [ "${#lockfiles[@]}" -eq 0 ]; then
             echo "No supported lockfiles committed yet."
             exit 0
@@ -90,3 +90,15 @@ jobs:
           args=()
           for f in "${lockfiles[@]}"; do args+=(-L "$f"); done
           osv-scanner scan "${args[@]}"
+      # Next 15.5 pins postcss 8.4.31, which carries advisories; the root package.json override
+      # replaces that nested copy. A bare `npm update` brings it back, so fail if it reappears.
+      - name: The nested postcss copy under next stays gone
+        run: |
+          jq -e '.packages["node_modules/next/node_modules/postcss"] == null' package-lock.json >/dev/null \
+            || { echo "::error::package-lock.json nests postcss under next again: restore the overrides entry and re-run npm install"; exit 1; }
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.6
+      - name: Known vulnerabilities in the Edge Functions' npm dependencies (deno audit)
+        working-directory: supabase/functions
+        run: deno audit

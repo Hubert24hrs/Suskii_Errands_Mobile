@@ -30,6 +30,7 @@ pytestmark = [
 ]
 
 SCHEMAS = ["public", "private", "audit", "ledger", "kyc", "auth"]
+NOW = datetime(2026, 12, 18, 2, 15, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -54,6 +55,31 @@ def test_dump_counts_rows_and_writes_manifest_last(backup):
     assert manifest.table_row_counts["public.currencies"] >= 6
     assert "audit.log" in manifest.table_row_counts
     assert manifest.dump_bytes > 0
+
+
+def test_dump_records_the_newest_applied_migration(tmp_path: Path, tools: PgTools):
+    # The CI source is plain PostgreSQL with the migrations applied by psql, so it has no
+    # supabase_migrations history; one is created for this test only and removed afterwards.
+    with psycopg.connect(SOURCE, autocommit=True) as conn:
+        if conn.execute("SELECT to_regclass('supabase_migrations.schema_migrations')").fetchone()[0]:
+            pytest.skip("the source already has a migration history")
+        absent = run_dump(DumpConfig("test", SOURCE, "db", SCHEMAS, tools), LocalStorage(tmp_path / "a"), NOW)
+        assert absent.migration_head is None
+        conn.execute("CREATE SCHEMA supabase_migrations")
+        try:
+            conn.execute("CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY)")
+            conn.execute(
+                "INSERT INTO supabase_migrations.schema_migrations VALUES (%s), (%s)",
+                ("20260916120000", "20261218120000"),
+            )
+            storage = LocalStorage(tmp_path / "b")
+            manifest = run_dump(DumpConfig("test", SOURCE, "db", SCHEMAS, tools), storage, NOW)
+        finally:
+            conn.execute("DROP SCHEMA supabase_migrations CASCADE")
+    assert manifest.migration_head == "20261218120000"
+    stored = Manifest.from_json(storage.get_bytes(manifest.dump_key.replace(".dump", ".manifest.json")))
+    assert stored.migration_head == "20261218120000"
+    assert stored.dumped_schemas == SCHEMAS
 
 
 def test_verify_restores_and_proves_the_backup(backup, tools: PgTools):
