@@ -9,6 +9,9 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
 SELECT plan(50);
+-- The documents are uploaded first: submit_kyc_step checks they exist (20261218150400).
+INSERT INTO storage.objects (bucket_id, name) VALUES
+  ('kyc-docs', 'c5222222-2222-4222-8222-000000000002/front.jpg');
 
 INSERT INTO auth.users (id, phone) VALUES
   ('c5211111-1111-4111-8111-000000000001', '2348000007001'),   -- customer

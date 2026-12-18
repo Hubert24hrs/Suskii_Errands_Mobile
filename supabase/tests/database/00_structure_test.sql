@@ -220,7 +220,11 @@ SELECT is(
        'public.admin_business_profile', 'public.admin_onboarding_authorise',
        'public.admin_onboardings_list',
        -- Pick, then negotiate (20261210190000).
-       'public.release_pick', 'public.set_related_categories')),
+       'public.release_pick', 'public.set_related_categories',
+       -- Ratings read through functions; storage policies ask two questions (20261218150200,
+       -- 20261218150700).
+       'public.my_rating', 'public.provider_reviews',
+       'private.request_media_in_use', 'private.may_upload_job_proof')),
   '{}'::text[], 'authenticated can execute only allowlisted functions');
 
 -- A gate written with `is_any_admin()` or `enum_range(NULL::public.admin_role)` admits every

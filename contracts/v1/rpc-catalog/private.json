@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. These are NOT callable by a client: PostgREST exposes only the public schema. They are granted to authenticated because an RLS policy calls them as the invoking role, and a grant with no explanation reads like a mistake. Listed so it does not.",
-  "count": 28,
+  "count": 30,
   "functions": [
     {
       "name": "admin_may_read_countries",
@@ -165,6 +165,14 @@
       "defined_in": "20261215130000_remove_direct_payment.sql"
     },
     {
+      "name": "may_upload_job_proof",
+      "signature": "private.may_upload_job_proof(text)",
+      "executable_by": [
+        "authenticated"
+      ],
+      "defined_in": "20261218150700_rls_leftovers.sql"
+    },
+    {
       "name": "meet_media_visible_to",
       "signature": "private.meet_media_visible_to(text, uuid)",
       "executable_by": [
@@ -203,6 +211,14 @@
         "authenticated"
       ],
       "defined_in": "20260918120400_proofs_and_media.sql"
+    },
+    {
+      "name": "request_media_in_use",
+      "signature": "private.request_media_in_use(text)",
+      "executable_by": [
+        "authenticated"
+      ],
+      "defined_in": "20261218150700_rls_leftovers.sql"
     },
     {
       "name": "staff_may_read_request_media",

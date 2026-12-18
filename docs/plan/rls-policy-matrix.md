@@ -71,7 +71,8 @@ Every table below has `ENABLE ROW LEVEL SECURITY` **and** `FORCE ROW LEVEL SECUR
 | `remote_config` (rev. 2026-11-26: the row was missing) | — | — (client-visible keys via `get_bootstrap()`) | R | R | R | R | — | R + F (four-eyes, via `propose_config_change()`) |
 | `config_changes` (rev. 2026-11-26: the row was missing) | — | — | R | R | R | R | — | R + F (`propose_config_change()`, `review_config_change()`) |
 | `legal_documents` | R | R | R | R | R | R | R | R + F |
-| `prohibited_items`, `price_bands` | — | — | R | — | — | R | — | R + F |
+| `prohibited_items` | — | R (active rules; not `match_terms`, 2026-12-18) | R (not `match_terms`) | — | — | R | — | R + F |
+| `price_bands` | — | — | R | — | — | R | — | R + F |
 
 Clients get country configuration through `get_bootstrap()`, which returns the **client-safe subset** — not by selecting `countries`, whose `config` holds vendor routing and thresholds (draft review 1.7).
 
@@ -103,9 +104,9 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `provider_services`, `provider_service_areas` | — | R:own, F (`update_services`) | — | R:org | R:scope | R:scope | R |
 | `provider_live_location` | — | F only (`heartbeat`, movement-gated) | position of **own assigned provider** during active job via Broadcast, not select | fleet map via F (`org_fleet_positions`) | — | — | — |
 | `availability_schedules` | — | R:own, I:own, **U:own(`weekday`, `start_time`, `end_time`)**, delete own | — | R:org | — | — | R |
-| `organizations` | — | R (members) | public name via card | R:org, **U:org-owner(`legal_name`)** before verification only | R:scope | R:scope | R |
+| `organizations` | — | R (members; registration number and tax id as `registration_masked` and `tax_id_masked` only, 2026-12-18) | public name via card | R:org, **U:org-owner(`legal_name`)** before verification only | R:scope | R:scope | R |
 | `organization_members` | — | R:own | — | R:org, F (`invite_member`, `set_member_role`) | R:scope | R:scope | R |
-| `vehicles` | — | R:own, F (`register_vehicle`) | vehicle type/colour via job snapshot | R:org, F | R:scope | R:scope | R |
+| `vehicles` | — | R:own (the plate as `plate_masked` only, 2026-12-18), F (`register_vehicle`; an assigned worker must be a worker of the same business) | vehicle type/colour via job snapshot | R:org, F | R:scope | R:scope | R |
 | `request_business_details` | — | R:own (the request's customer), F (`set_request_business_details`, draft only) | R:part (assigned provider, after funding) | R:org | R:scope | — | R |
 | `admin_onboardings` | — | — | — | — | — | — | R; a country admin reads only their own countries' rows, F (`admin_onboardings_list`) |
 
@@ -139,7 +140,7 @@ No role has table privileges on `kyc.*`. The matrix is expressed as **functions*
 | `offers` | — | R:own-request (all threads); F (`accept_offer`, `decline_offer`, `counter_offer`) | **R:own-thread only**; F (`create_offer`, `counter_offer`, `withdraw_offer`) | — | R:scope | R:scope | R |
 | `jobs` | — | R:part | R:part | R:part — **except `pickup_pin_hash`/`delivery_pin_hash`, which no role selects** | R:scope | R:scope | R |
 | `proofs` | — | R:part | F (`submit_proof`) | R:part (display path only) | R:scope | R:scope | R |
-| `ratings` | — | R (published, moderated); F (`rate_job`) | R (published); F | R:own-given | R:scope | R:scope | R |
+| `ratings` | — | R:own-given, and published ratings about them; a provider's published reviews via F (`provider_reviews`: stars, tags, comment, date, no ids); F (`rate_job`, `my_rating`) (2026-12-18) | R:own-given, and published ratings about them; F | R:own-given | R:scope | R:scope | R |
 | `reports` | — | I:own via F (`report_user`); R:own | same | — | R:scope + F | R:scope | R |
 
 The competitive invariant: **a provider never reads another provider's offer amount.** Enforced at two layers — `offers` RLS limits providers to their own thread, and the realtime channel carrying offers is per-provider private (§9). Neither relies on the client choosing not to render.
@@ -164,7 +165,7 @@ Participants, super admin and ticket- or case-scoped staff are unchanged. Branch
 | `withdrawals` | R:own, F (`request_withdrawal` — KYC, name match, min balance, biometric/PIN confirm on device, integrity token) | — | R:scope | R + F (approve) | — | R |
 | `tips` | R:own, F (`add_tip`) | R:part | R:scope | R | R:scope | R |
 | `float_top_ups` | F (`request_float_top_up` by the provider, `respond_float_top_up` by the customer; OD-04, one per job) | R:part | R:scope | R:scope | R:scope | R |
-| `promo_codes` | via F (`validate_promo`) | — | R | R | — | R + F (four-eyes) |
+| `promo_codes` | via F (`validate_promo`); no table read (2026-12-18) | — | R via F (`admin_promo_codes`) | R via F (`admin_promo_codes`) | — | R + F (four-eyes) |
 | `promo_redemptions` | R:own | — | R:scope | R | — | R |
 | `webhook_events` | — | — | — | R | — | R |
 | `my_balances()`, `available_balance()`, `my_wallet_transactions()` → balances, what is spendable, history (rev. 2026-10-13) | own | — | scope | scope | — | yes |
@@ -178,7 +179,7 @@ Participants, super admin and ticket- or case-scoped staff are unchanged. Branch
 | Table / function | User | Finance | Support | Super admin |
 |---|---|---|---|---|
 | `referral_codes` | R:own, F (`get_or_create_referral_code`) | R | R:scope | R |
-| `referrals` | R:own-as-referrer (referee **display name only**, never contact details); the referee reads their own row | R | R:scope | R |
+| `referrals` | R:own-as-referrer (referee **display name only**, never contact details); the referee reads their own row; a blocked referral is read by neither (2026-12-18) | R | R:scope | R |
 | `referral_commissions` | R:own | R + F (`release`, `reverse`) | R:scope | R |
 | `referral_campaigns` | via F (active campaign for my country) | R | R | R + F (four-eyes) |
 | `fraud_flags` | — | R + F (review) | R:scope | R |
