@@ -450,7 +450,8 @@ resource "google_cloud_scheduler_job" "backup" {
 }
 
 # ---------------------------------------------------------------------------
-# Alerting: notification channels, budget, uptime (§7, §9).
+# Alerting: notification channels, budget, uptime (§7, §9). The cost and security alarms are in
+# alarms.tf, the per-service budgets in budgets.tf.
 # ---------------------------------------------------------------------------
 resource "google_monitoring_notification_channel" "email" {
   for_each     = toset(var.alert_emails)
@@ -484,6 +485,12 @@ resource "google_billing_budget" "monthly" {
     content {
       threshold_percent = threshold_rules.value
     }
+  }
+
+  # Mid-month, while there is still time to act (RL.12). Vertex, Maps and suskii-ops: budgets.tf.
+  threshold_rules {
+    threshold_percent = 1.0
+    spend_basis       = "FORECASTED_SPEND"
   }
 
   all_updates_rule {
