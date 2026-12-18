@@ -81,6 +81,10 @@ interface Limits {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TOOL_ROUNDS = 3;
+// Tool calls a turn may run, however the model spreads them across its answers.
+const MAX_TOOL_CALLS = MAX_TOOL_ROUNDS * 2;
+// The markers the redaction writes ("<PHONE_1>"), which the prompt names.
+const PLACEHOLDER = /(<(?:EMAIL|CARD|PHONE|GOV_ID|ACCOUNT|NUMBER)_\d+>)/;
 const MAX_OUTPUT_PER_CALL = 600;
 // The database sends these with every turn; the defaults only cover a begin_turn from before
 // 20261103120200, so a function deployed ahead of the migration is never unbounded.
@@ -288,6 +292,18 @@ function estimateTokens(value: unknown): number {
   return Math.ceil(JSON.stringify(value).length / 4);
 }
 
+/**
+ * Something a person wrote, as the model is given it: inside `<user_content>`, with every other
+ * angle bracket escaped so nothing in it can close the block or open another. The redaction's
+ * markers keep theirs. Only the prompt is escaped; what is stored is what the person sent.
+ */
+export function asUserContent(text: string): string {
+  const escaped = text.split(PLACEHOLDER)
+    .map((piece, i) => i % 2 ? piece : piece.replace(/</g, "&lt;").replace(/>/g, "&gt;"))
+    .join("");
+  return `<user_content>${escaped}</user_content>`;
+}
+
 async function converse(
   deps: ConciergeDeps,
   begin: Begin,
@@ -316,18 +332,21 @@ async function converse(
   const schema = responseSchema(version, [...PAGE_KEYS]);
   const actions: readonly string[] = version === 3 ? ACTIONS_V3 : version === 2 ? ACTIONS : ACTIONS_V1;
   const requestIds = new Set<string>();
+  // The errand so far holds text the model wrote from the customer's words, outside the block, so
+  // its angle brackets are escaped too (JSON's own escapes, so it is still the same JSON).
+  const errand = JSON.stringify(begin.state ?? {}).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
   const current: Content = {
     role: "user",
     parts: [{
-      text: `Errand so far: ${JSON.stringify(begin.state ?? {})}\nThe customer's language so far: ${language}\n` +
-        `<user_content>${userBody}</user_content>`,
+      text: `Errand so far: ${errand}\nThe customer's language so far: ${language}\n` + asUserContent(userBody),
     }],
   };
   // The oldest turns go first when the prompt would not fit the per-call budget; the current
-  // message and the errand so far are never dropped.
+  // message and the errand so far are never dropped. The customer's earlier messages are data
+  // exactly as this one is.
   const history: Content[] = (begin.history ?? []).map((h) => ({
     role: h.role === "assistant" ? "model" : "user",
-    parts: [{ text: h.body }],
+    parts: [{ text: h.role === "assistant" ? h.body : asUserContent(h.body) }],
   }));
   const fixedCost = estimateTokens(system) + estimateTokens(declarations) + estimateTokens(current);
   while (history.length && fixedCost + estimateTokens(history) > limits.max_input_tokens_per_call) {
@@ -374,11 +393,30 @@ async function converse(
       spent.location = location;
 
       const calls = result.parts.filter((p) => p.functionCall);
-      if (calls.length && toolCalls.length < MAX_TOOL_ROUNDS * 2) {
+      if (calls.length) {
+        // One answer can ask for many tools at once. The turn runs only what is left of its
+        // budget, and every other call is answered without running, so the model can still reply.
+        // Asking again once the budget is spent counts against the two chances a refused answer
+        // gets (ai-design §5.3), so a model that keeps calling still ends on the form.
+        const callsLeft = Math.max(MAX_TOOL_CALLS - toolCalls.length, 0);
+        if (calls.length > callsLeft) {
+          deps.log("warn", "concierge.too_many_calls", { asked: calls.length, ran: callsLeft });
+          if (callsLeft === 0 && ++rejected >= 2) break;
+        }
         contents.push({ role: "model", parts: result.parts });
         const responses: Part[] = [];
-        for (const p of calls) {
+        for (const [i, p] of calls.entries()) {
           const call = p.functionCall!;
+          if (i >= callsLeft) {
+            responses.push({
+              functionResponse: {
+                name: call.name,
+                response: { error: "too_many_calls" },
+                ...(call.id ? { id: call.id } : {}),
+              },
+            });
+            continue;
+          }
           // Only a tool this app's turn declared: a model naming another one gets nothing.
           const declared = declarations.some((d) => d.name === call.name);
           const out: ToolOutcome = await (declared

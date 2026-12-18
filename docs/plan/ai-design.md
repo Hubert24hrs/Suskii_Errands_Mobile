@@ -243,8 +243,11 @@ Beyond ADR-0012's structural containment:
 | Turns per conversation | 30, then `handoff_to_form` | Concierge |
 | Token budget per user | 150k input + 15k output / day | All user-facing features |
 | Unverified users | half of the above | Spec lets them use the concierge; this caps abuse by throwaway accounts |
+| New accounts (built 2026-12-18) | 5 / day for the first 24 hours, `ai.quota.new_account`; a limit staff set for the person wins | Concierge text. Throwaway accounts made in bulk each get this, not the full tier |
 | Feature cost ceiling | Monthly per feature per country, alerts at 50/80/100% | Ops |
 | Kill switch | Remote-config flag per feature per country; off means the form flow, not an error | RB-13 |
+
+The allowance as built (`private.ai_quota`, 20261103120200 and 20261218170000) counts the **last 24 hours** and the **last 30 days** in absolute time, not the person's own day and month: those were read from `profiles.timezone`, which the person sets. Anonymous sessions cannot use the concierge at all.
 
 When a budget or kill switch trips, the concierge degrades to the **normal request form** with whatever slots it has. The app must never be blocked on the AI: every concierge outcome is also reachable through the ordinary request form.
 

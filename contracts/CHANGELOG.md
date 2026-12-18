@@ -6,6 +6,24 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: Ask Suskii hardening, security pass 2026-12-18 (`20261218170000`; branch stacked on
+the settlement change below, #207). Additive for every client built against v1:
+- `concierge_start` and `concierge_begin_turn` refuse an anonymous session with
+  `ERR_UNAUTHENTICATED` (401 from the `concierge` Edge Function). Anonymous sign-ins are off, so
+  no client meets it today. Signatures unchanged.
+- The allowance counts the last 24 hours and the last 30 days instead of the person's own day and
+  month, so `reset_at`, `day_resets_at` and `month_resets_at` are when a counted message leaves its
+  window. An account in its first 24 hours has a smaller daily allowance, remote config
+  `ai.quota.new_account` (global default `{"daily": 5, "hours": 24}`, not client-visible); a
+  limit staff set for the person wins. Same `limited` values, same `usage` keys.
+- A request's landmark notes are moderated when it is published, as its description is. A match
+  there holds the request for a person (it still publishes) and never refuses it; the case's
+  labels carry `"field": "landmark_note"`. `publish_request` raises nothing new.
+- `edge-functions.openapi.yaml`, `/concierge`: `client_actions` gains `maximum: 3`, and
+  `proposed_action` documents `open_page:<key>`, which `client_actions: 3` has been able to
+  receive since the help cards shipped. The concierge's replies and the errand fields it fills in
+  now lose links written without a scheme as well.
+
 **MAJOR**: settling an Ask Suskii turn is the server's alone (`20261218120000`, ADR-0052).
 `concierge_record_turn` and `concierge_release_turn` are removed from the client surface and
 replaced by `gateway_concierge_record_turn` and `gateway_concierge_release_turn` (service_role

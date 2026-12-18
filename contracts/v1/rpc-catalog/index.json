@@ -4716,7 +4716,8 @@
       },
       "errors": [
         "ERR_CONVERSATION_NOT_FOUND",
-        "ERR_IDEMPOTENCY_KEY_INVALID"
+        "ERR_IDEMPOTENCY_KEY_INVALID",
+        "ERR_UNAUTHENTICATED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -4726,7 +4727,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261215130000_remove_direct_payment.sql"
+      "defined_in": "20261218170000_ask_suskii_hardening.sql"
     },
     {
       "name": "concierge_recent_requests",
@@ -4838,7 +4839,8 @@
         }
       },
       "errors": [
-        "ERR_FEATURE_UNAVAILABLE"
+        "ERR_FEATURE_UNAVAILABLE",
+        "ERR_UNAUTHENTICATED"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -4848,7 +4850,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261026190000_concierge.sql"
+      "defined_in": "20261218170000_ask_suskii_hardening.sql"
     },
     {
       "name": "config_change_queue",
