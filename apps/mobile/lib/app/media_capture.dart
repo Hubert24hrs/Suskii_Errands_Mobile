@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import 'image_metadata.dart';
+
 /// A captured file, ready to upload.
 class CapturedMedia {
   const CapturedMedia({required this.bytes, required this.contentType});
@@ -23,6 +25,13 @@ class CapturedMedia {
 /// Nothing picked stays on the device: the picker's copies are deleted from
 /// the app's cache once read (see [discardPickedFile]), because these are
 /// identity documents, proofs and receipts.
+///
+/// Nothing about where or when it was taken leaves the device either: the
+/// picker copies the original's EXIF, GPS included, into the file it hands
+/// back, so the bytes are stripped of every metadata block before they are
+/// returned (see [_withoutMetadata]). A picture that cannot be stripped with
+/// certainty (an unknown format, an animation, a damaged file) is refused
+/// with a message and the result is null, as if the user had backed out.
 Future<CapturedMedia?> captureImage(
   BuildContext context, {
   ImagePicker? picker,
@@ -68,20 +77,53 @@ Future<CapturedMedia?> captureImage(
     requestFullMetadata: false,
   );
   if (file == null) return null;
-  final List<int> bytes;
+  final List<int> picked;
   try {
-    bytes = await file.readAsBytes();
+    picked = await file.readAsBytes();
   } finally {
     await discardPickedFile(file.path);
   }
-  final name = file.name.toLowerCase();
-  final contentType = name.endsWith('.png')
-      ? 'image/png'
-      : name.endsWith('.webp')
-      ? 'image/webp'
-      : 'image/jpeg';
-  return CapturedMedia(bytes: bytes, contentType: contentType);
+  final stripped = _withoutMetadata(picked);
+  if (stripped == null) {
+    if (context.mounted) await _showUnusable(context, l10n);
+    return null;
+  }
+  // The type the bytes say, not the file name: the picker's scaled copy keeps
+  // the original's name whatever it re-encoded it as.
+  return CapturedMedia(
+    bytes: stripped.bytes,
+    contentType: stripped.contentType,
+  );
 }
+
+/// [bytes] with every metadata block removed (see [stripImageMetadata]), or
+/// null when that cannot be done with certainty. The original, location and
+/// all, is never the fallback.
+StrippedImage? _withoutMetadata(List<int> bytes) {
+  try {
+    final stripped = stripImageMetadata(bytes);
+    return remainingImageMetadata(stripped.bytes).isEmpty ? stripped : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// A dialog rather than a snackbar: the picker is opened from bottom sheets
+/// too, and a snackbar would show under them.
+Future<void> _showUnusable(BuildContext context, AppLocalizations l10n) =>
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: Text(l10n.captureUnusable),
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('capture.unusable.ok'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.captureUnusableOk),
+          ),
+        ],
+      ),
+    );
 
 final RegExp _uuidName = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',

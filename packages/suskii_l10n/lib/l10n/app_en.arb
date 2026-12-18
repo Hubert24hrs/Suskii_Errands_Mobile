@@ -849,6 +849,8 @@
   "actionRemove": "Remove",
   "captureFromCamera": "Take a photo",
   "captureFromLibrary": "Choose from library",
+  "captureUnusable": "This picture can't be used. Take a new one or choose another.",
+  "captureUnusableOk": "OK",
   "deletionPendingTitle": "Your account is scheduled for deletion",
   "deletionPendingBody": "It will be deleted on {date}. Keep it, and nothing changes. Continue, and you will be signed out until then.",
   "@deletionPendingBody": {"placeholders": {"date": {"type": "String"}}},

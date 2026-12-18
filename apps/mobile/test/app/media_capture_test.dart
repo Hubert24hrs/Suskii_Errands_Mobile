@@ -1,7 +1,72 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
+// flutter_test has a captureImage of its own, for screenshots.
+import 'package:flutter_test/flutter_test.dart' hide captureImage;
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/image_metadata.dart';
 import 'package:suskii_mobile/app/media_capture.dart';
+
+import '../fixtures/media/media_fixtures.dart';
+
+/// Answers the picker with [bytes], under the name the Android plugin gives
+/// a scaled copy (which keeps the original's extension, whatever it holds).
+class _Picker extends ImagePickerPlatform {
+  _Picker(this.bytes);
+
+  final List<int> bytes;
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async =>
+      XFile.fromData(Uint8List.fromList(bytes), name: 'scaled_IMG_0001.webp');
+}
+
+/// Runs [captureImage] (camera only, so no source sheet) against a picker
+/// that answers with [picked]. [whileOpen] runs once the UI has settled,
+/// before the result is read.
+Future<CapturedMedia?> _capture(
+  WidgetTester tester,
+  List<int> picked, {
+  Future<void> Function()? whileOpen,
+}) async {
+  final previous = ImagePickerPlatform.instance;
+  ImagePickerPlatform.instance = _Picker(picked);
+  addTearDown(() => ImagePickerPlatform.instance = previous);
+  late BuildContext context;
+  await tester.pumpWidget(
+    MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: Builder(
+          builder: (c) {
+            context = c;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    ),
+  );
+  CapturedMedia? result;
+  var done = false;
+  unawaited(
+    captureImage(context, cameraOnly: true).then((r) {
+      result = r;
+      done = true;
+    }),
+  );
+  await tester.pumpAndSettle();
+  if (whileOpen != null) await whileOpen();
+  await tester.pumpAndSettle();
+  expect(done, isTrue, reason: 'captureImage finished');
+  return result;
+}
 
 /// The picker's cache, laid out as image_picker_android leaves it: a camera
 /// photo at `<cache>/<name>` and a library pick copied to
@@ -56,5 +121,74 @@ void main() {
     await discardPickedFile('${cache.path}/scaled_gone.jpg');
     await discardPickedFile('');
     expect(cache.existsSync(), isTrue);
+  });
+
+  group('what leaves captureImage', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+
+    testWidgets('a photo with GPS comes back without it, still upright', (
+      tester,
+    ) async {
+      final picked = jpegWith(<List<int>>[
+        jfifSegment,
+        exifSegment(endian: Endian.little, orientation: 6),
+        xmpSegment,
+        commentSegment,
+        iccSegment,
+      ]);
+      final result = await _capture(tester, picked);
+      expect(result, isNotNull);
+      final bytes = result!.bytes;
+      // The type the bytes say, not the scaled copy's ".webp" name.
+      expect(result.contentType, 'image/jpeg');
+      expect(remainingImageMetadata(bytes), isEmpty);
+      for (final leak in <String>[
+        'GPS',
+        'PhoneMaker',
+        'Admiralty',
+        'xpacket',
+      ]) {
+        expect(hasText(bytes, leak), isFalse, reason: '"$leak" survived');
+      }
+      expect(app1Segments(bytes), <List<int>>[orientationSegment(6)]);
+      expect(hasBytes(bytes, iccSegment), isTrue);
+      expect(scanOf(bytes), scanOf(picked));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('PNG and WebP come back stripped too', (tester) async {
+      for (final (name, type) in <(String, String)>[
+        ('text_chunks.png', 'image/png'),
+        ('xmp_exif.webp', 'image/webp'),
+      ]) {
+        final picked = fixtureImage(name);
+        final result = await _capture(tester, picked);
+        expect(result?.contentType, type);
+        expect(result?.bytes, stripImageMetadata(picked).bytes);
+        expect(remainingImageMetadata(result!.bytes), isEmpty);
+      }
+    });
+
+    for (final (what, bytes) in <(String, List<int>)>[
+      ('a damaged JPEG', fixtureImage('gps_exif.jpg').sublist(0, 4000)),
+      ('a GIF', ascii('GIF89a\x01\x00\x01\x00')),
+      ('an animated WebP', fixtureImage('xmp_exif.webp')..[20] |= 0x02),
+      ('nothing at all', <int>[]),
+    ]) {
+      testWidgets('$what is refused with a message, never uploaded as is', (
+        tester,
+      ) async {
+        final result = await _capture(
+          tester,
+          bytes,
+          whileOpen: () async {
+            expect(find.text(l10n.captureUnusable), findsOneWidget);
+            await tester.tap(find.text(l10n.captureUnusableOk));
+          },
+        );
+        expect(result, isNull);
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+    }
   });
 }

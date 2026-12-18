@@ -291,14 +291,32 @@ Future<void> _verifyIdentity(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
-/// Hands back a small JPEG instead of opening the camera or the library.
+/// A JPEG as a camera writes one, cut down to its structure: an EXIF block
+/// naming the phone, one 1×1 frame and its scan. The block must not reach
+/// the upload; the frame and the scan must.
+const List<int> _pickedPhoto = <int>[
+  0xFF, 0xD8, // SOI
+  0xFF, 0xE1, 0x00, 0x2D, // APP1, 45 bytes after the marker
+  0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // Exif\0\0
+  0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, // big-endian, IFD0 at 8
+  0x00, 0x01, // one entry: Make, ASCII, 11 bytes at offset 26
+  0x01, 0x0F, 0x00, 0x02, 0x00, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x1A,
+  0x00, 0x00, 0x00, 0x00, // no next IFD
+  0x50, 0x68, 0x6F, 0x6E, 0x65, 0x4D, 0x61, 0x6B, 0x65, 0x72, 0x00,
+  0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
+  0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS
+  0x00, // the scan
+  0xFF, 0xD9, // EOI
+];
+
+/// Hands back [_pickedPhoto] instead of opening the camera or the library.
 class _FakeImagePicker extends ImagePickerPlatform {
   @override
   Future<XFile?> getImageFromSource({
     required ImageSource source,
     ImagePickerOptions options = const ImagePickerOptions(),
   }) async => XFile.fromData(
-    Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0xFF, 0xD9]),
+    Uint8List.fromList(_pickedPhoto),
     name: 'document.jpg',
     mimeType: 'image/jpeg',
   );
@@ -319,6 +337,11 @@ Future<void> _providerKycUpload(WidgetTester tester) async {
   expect(find.text(l10n.kycCaptured), findsOneWidget);
   expect(app.database.uploadedObjects, hasLength(1));
   expect(app.database.uploadedObjects.keys.single, contains('.jpg'));
+  expect(
+    app.database.uploadedObjects.values.single,
+    28,
+    reason: 'SOI, the frame, the scan and EOI; the EXIF block stayed behind',
+  );
   await app.dispose(tester);
 }
 
