@@ -5,7 +5,9 @@ Each rule comes from a decision already recorded in the repository:
 
   P1  ADR-0010      rejected client packages never enter a manifest or lockfile
   P2  ADR-0002      user-facing copy never calls held funds "escrow"
-  P3  CLAUDE.md     no server secret or service-role credential in client code
+  P3  CLAUDE.md     no server secret or service-role credential in client code, and no
+                    workflow that writes a credential down or feeds a server secret into a
+                    client build
   P4  PRD SH-02/25  no READ_CONTACTS / READ_SMS / RECEIVE_SMS Android permissions
                     (Contact Picker and SMS Retriever make them unnecessary; Play policy)
   P5  CLAUDE.md     no key material anywhere in the repository: workflows, scripts, config,
@@ -20,6 +22,7 @@ Usage: python infra/policy/policy_check.py [repo_root]
 from __future__ import annotations
 
 import base64
+import json
 import os
 import re
 import sys
@@ -45,11 +48,18 @@ COPY_JSON_DIR_HINTS = ("locales", "messages", "i18n", "l10n")
 ESCROW = re.compile(r"\bescrow", re.IGNORECASE)
 
 CLIENT_ROOTS = ("apps", "packages")
-# Text a person or a build reads: code, config, scripts, markup and docs.
+WORKFLOW_DIR = (".github", "workflows")
+# What ships inside an app or a website: secret names matter here and only here.
+CLIENT_SUFFIXES = {
+    ".dart", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".html", ".json", ".yaml", ".yml", ".env",
+    ".xml", ".plist", ".xcconfig", ".swift", ".kt", ".properties", ".gradle", ".kts",
+}
+# Text a person or a build reads: code, config, scripts, markup and docs. Key material is looked
+# for in all of it.
 SCANNED_SUFFIXES = {
     ".dart", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".yaml", ".yml", ".env", ".xml",
-    ".plist", ".properties", ".gradle", ".kts", ".sh", ".bash", ".toml", ".html", ".py", ".sql", ".tf",
-    ".tfvars", ".md", ".txt", ".ini", ".cfg", ".conf", ".example",
+    ".plist", ".xcconfig", ".swift", ".kt", ".properties", ".gradle", ".kts", ".sh", ".bash", ".toml",
+    ".html", ".py", ".sql", ".tf", ".tfvars", ".md", ".txt", ".ini", ".cfg", ".conf", ".example",
 }
 
 
@@ -71,44 +81,76 @@ def _service_role_claims() -> str:
 
 
 # Key material: a value that is itself a credential. Looked for in every scanned file in the
-# repository (P5), because a key in a workflow, a script or a test fixture is as leaked as one in
-# an app. gitleaks scans the history; this runs on every pull request in seconds.
+# repository, because a key in a workflow, a script or a test fixture is as leaked as one in an
+# app. gitleaks scans the history; this runs on every pull request in seconds.
 KEY_MATERIAL = [
     (re.compile(r"sb_secret_[A-Za-z0-9_-]{10,}"), "Supabase secret API key"),
-    (re.compile(_service_role_claims()), "JWT carrying the service_role claim"),
     (re.compile(r"FLWSECK(_TEST)?-[A-Za-z0-9]{8,}"), "Flutterwave secret key"),
     (re.compile(r"\bsk_(live|test)_[A-Za-z0-9]{16,}"), "Paystack or Stripe secret key"),
-    (re.compile(r"\bsk_[A-Za-z0-9]{20,}\b"), "RevenueCat secret API key"),
-    (re.compile(r"whsec_([A-Za-z0-9+/]{20,}={0,2})"), "webhook signing secret"),
+    (re.compile(r"\bsk_[A-Za-z0-9]{20,}"), "RevenueCat secret API key"),
 ]
+WEBHOOK_SECRET = re.compile(r"whsec_([A-Za-z0-9+/]{20,}={0,2})")
+# A JWT's header and payload are base64url JSON objects, so both begin `eyJ`. The payload is
+# decoded and its role read: client code and workflows may carry the anon key and nothing else.
+JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.(eyJ[A-Za-z0-9_-]{5,})\.[A-Za-z0-9_-]*")
+# The same claim found without decoding, for a payload not written as one dotted token (split
+# across strings or lines).
+SERVICE_ROLE_CLAIM = re.compile(_service_role_claims())
 # A PEM private key is several lines; one counts when its body follows the header, not when a
 # test assembles one from a key it generated.
 PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\\n|\s)+[A-Za-z0-9+/]{40,}")
 
-# Names that are right on a server and wrong in an app (P3, client roots only).
+# Names that are right on a server and wrong in an app (client roots, shipping files only; a
+# build script there may name the service role in order to refuse it).
 CLIENT_SECRET_NAMES = [
     (re.compile(r"service_role", re.IGNORECASE), "Supabase service role reference"),
     (re.compile(r"SUPABASE_SECRET_KEYS?"), "Supabase secret key variable"),
 ]
+# In a workflow: a value that ends up in a client build, taken from a secret whose name says it
+# is a server one. The anon key from a secret named for it is fine.
+CLIENT_BOUND_FROM_SERVER_SECRET = re.compile(
+    r"(NEXT_PUBLIC_[A-Z0-9_]*|SUPABASE_ANON_KEY|--dart-define[= ][A-Za-z0-9_]+=)\s*:?\s*"
+    r"[\"']?\$\{\{\s*secrets\.([A-Z0-9_]*(?:SERVICE|SECRET)[A-Z0-9_]*)"
+)
+
+
+def jwt_role(payload: str) -> str | None:
+    """The `role` claim of a JWT payload segment, or None when it has none or does not decode."""
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except ValueError:
+        return None
+    role = claims.get("role") if isinstance(claims, dict) else None
+    return role if isinstance(role, str) else None
+
+
 def is_placeholder_signing_secret(encoded: str) -> bool:
-    """A Standard Webhooks secret is random bytes. One that decodes to readable text or to one
-    repeated byte is a documented placeholder (`ci-only-placeholder-…`, `AAAA…`), not a secret."""
+    """A Standard Webhooks secret is random bytes. A documented stand-in decodes to readable text
+    that calls itself a placeholder (`ci-only-placeholder-…`), or to one repeated byte (an older
+    example's all-zero key). Anything else counts as a real secret."""
     try:
         raw = base64.b64decode(encoded + "=" * (-len(encoded) % 4), validate=True)
     except ValueError:
         return False
-    return len(set(raw)) <= 1 or all(32 <= b < 127 for b in raw)
+    if len(set(raw)) <= 1:
+        return True
+    return all(32 <= b < 127 for b in raw) and "placeholder" in raw.decode("ascii").lower()
 
 
-def key_material(line: str) -> list[str]:
-    labels = []
-    for pattern, label in KEY_MATERIAL:
-        match = pattern.search(line)
-        if not match:
-            continue
-        if label == "webhook signing secret" and is_placeholder_signing_secret(match.group(1)):
-            continue
-        labels.append(label)
+def key_material(line: str, *, any_jwt_role: bool) -> list[str]:
+    """Credentials on one line. With any_jwt_role, a JWT with any role but anon counts (client code
+    and workflows); without it only service_role does, since tests elsewhere mint user tokens."""
+    labels = [label for pattern, label in KEY_MATERIAL if pattern.search(line)]
+    labels += ["webhook signing secret" for match in WEBHOOK_SECRET.finditer(line)
+               if not is_placeholder_signing_secret(match.group(1))]
+    decoded_service_role = False
+    for match in JWT.finditer(line):
+        role = jwt_role(match.group(1))
+        decoded_service_role = decoded_service_role or role == "service_role"
+        if role is not None and (role == "service_role" or (any_jwt_role and role != "anon")):
+            labels.append(f"JWT carrying the {role} role")
+    if not decoded_service_role and SERVICE_ROLE_CLAIM.search(line):
+        labels.append("service_role claim of a JWT")
     return labels
 
 
@@ -179,37 +221,65 @@ def is_scanned(path: Path) -> bool:
     return path.suffix in SCANNED_SUFFIXES or path.name.startswith(".env") or path.name == "Dockerfile"
 
 
+def is_client_code(root: Path, path: Path) -> bool:
+    parts = path.relative_to(root).parts
+    return bool(parts) and parts[0] in CLIENT_ROOTS
+
+
+def is_workflow(root: Path, path: Path) -> bool:
+    return path.relative_to(root).parts[:2] == WORKFLOW_DIR and path.suffix in {".yaml", ".yml"}
+
+
+def private_key_lines(path: Path) -> list[int]:
+    text = "\n".join(read_lines(path))
+    return [text.count("\n", 0, match.start()) + 1 for match in PRIVATE_KEY.finditer(text)]
+
+
 def check_client_secrets(root: Path, path: Path) -> list[Finding]:
-    relative = path.relative_to(root)
-    if not relative.parts or relative.parts[0] not in CLIENT_ROOTS or not is_scanned(path):
+    if not is_client_code(root, path) or not is_scanned(path):
         return []
+    ships = path.suffix in CLIENT_SUFFIXES or path.name.startswith(".env")
     findings = []
     for number, line in enumerate(read_lines(path), start=1):
-        labels = [label for pattern, label in CLIENT_SECRET_NAMES if pattern.search(line)]
-        labels += key_material(line)
-        for label in labels:
+        labels = [label for pattern, label in CLIENT_SECRET_NAMES if ships and pattern.search(line)]
+        for label in labels + key_material(line, any_jwt_role=True):
             findings.append(Finding("P3-client-secret", rel(root, path), number,
                                     f"{label} in client code: clients use only the publishable key"))
-    text = "\n".join(read_lines(path))
-    for match in PRIVATE_KEY.finditer(text):
-        findings.append(Finding("P3-client-secret", rel(root, path), text.count("\n", 0, match.start()) + 1,
+    for number in private_key_lines(path):
+        findings.append(Finding("P3-client-secret", rel(root, path), number,
                                 "private key in client code: clients use only the publishable key"))
     return findings
 
 
-def check_key_material(root: Path, path: Path) -> list[Finding]:
-    relative = path.relative_to(root)
-    # Client code is P3's, which reports the same patterns with the client-specific message.
-    if not relative.parts or relative.parts[0] in CLIENT_ROOTS or not is_scanned(path):
+def check_workflow_secrets(root: Path, path: Path) -> list[Finding]:
+    if not is_workflow(root, path):
         return []
     findings = []
     for number, line in enumerate(read_lines(path), start=1):
-        for label in key_material(line):
+        for label in key_material(line, any_jwt_role=True):
+            findings.append(Finding("P3-workflow-secret", rel(root, path), number,
+                                    f"{label} written into a workflow: reference a secret instead"))
+        for match in CLIENT_BOUND_FROM_SERVER_SECRET.finditer(line):
+            findings.append(Finding("P3-workflow-secret", rel(root, path), number,
+                                    f"{match.group(1).rstrip('=: ')} takes secrets.{match.group(2)}: a client "
+                                    "build may only receive public values"))
+    for number in private_key_lines(path):
+        findings.append(Finding("P3-workflow-secret", rel(root, path), number,
+                                "private key written into a workflow: reference a secret instead"))
+    return findings
+
+
+def check_key_material(root: Path, path: Path) -> list[Finding]:
+    # Client code and workflows are P3's, which hold them to the stricter rule.
+    if is_client_code(root, path) or is_workflow(root, path) or not is_scanned(path):
+        return []
+    findings = []
+    for number, line in enumerate(read_lines(path), start=1):
+        for label in key_material(line, any_jwt_role=False):
             findings.append(Finding("P5-key-material", rel(root, path), number,
                                     f"{label} committed: keys live in the platform's secret store"))
-    text = "\n".join(read_lines(path))
-    for match in PRIVATE_KEY.finditer(text):
-        findings.append(Finding("P5-key-material", rel(root, path), text.count("\n", 0, match.start()) + 1,
+    for number in private_key_lines(path):
+        findings.append(Finding("P5-key-material", rel(root, path), number,
                                 "private key committed: keys live in the platform's secret store"))
     return findings
 
@@ -229,7 +299,8 @@ def rel(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-CHECKS = (check_banned_packages, check_escrow, check_client_secrets, check_key_material, check_android_permissions)
+CHECKS = (check_banned_packages, check_escrow, check_client_secrets, check_workflow_secrets, check_key_material,
+          check_android_permissions)
 
 
 def run(root: Path) -> list[Finding]:
