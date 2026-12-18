@@ -6349,7 +6349,7 @@ The owner asked for a full security pass before going public. The PRs are listed
   - keys: `clientKeyProblem` refuses any key that is not anon or publishable;
   - crash-report scrubbing;
   - a release error widget;
-  - captures: deleted after reading, with location and other metadata stripped;
+  - captures: deleted after reading. `captureImage` strips location and every other metadata block except the orientation, in `lib/app/image_metadata.dart`, a port of the server's stripper. A picture it can't strip (damaged, animated, GIF, HEIC) gets a dialog and returns null. The content type comes from the bytes. New strings `captureUnusable` and `captureUnusableOk` are in `app_en.arb` only. `verify_page.dart` still hard-codes `image/jpeg` instead of using `CapturedMedia.contentType`, which is harmless for camera JPEGs;
   - handover PIN idempotency keys per intent.
 - **#211 (web):** error boundaries; PKCE and local sign-out; the admin idle and 12-hour sign-out; Turnstile plumbing (off); CSV cells; prefix search; assistant links; canvas re-encoding of uploads; the deploy guards.
 - **#215:** `pubspec.lock` only. 13 patch and minor updates, each released at least two weeks before. Native packages are unchanged, but `geolocator` and `image_picker` move: try location and photo picking on a device before the next release.
@@ -6378,6 +6378,12 @@ The owner asked for a full security pass before going public. The PRs are listed
 - **`x-request-id`** is now readable from browsers on the functions a website calls: `payments-client`, `geocode`, `kyc-document-url` and `admin-onboard`. A 500 from them also carries CORS headers now, so the page can read it. Show the id on error screens for support.
 - **`admin-onboard`:** a failed account creation is 500, no longer 502. The code is unchanged (`ERR_INTERNAL`).
 - **`device-integrity`** answers `{passed}` only. No app calls it today.
+
+**Ask Suskii (#218)**
+- `concierge` and `concierge_start` answer 401 `ERR_UNAUTHENTICATED` for an anonymous session. The apps never create one, so nothing changes.
+- Allowances now count the last 24 hours and the last 30 days. `reset_at`, `day_resets_at` and `month_resets_at` can be any time of day, not midnight, so always show a time for the day limit. "This month's messages" now means the last 30 days: consider rewording `conciergeUsageNoneMonth` and the web `noneMonth`.
+- A new account's smaller allowance arrives as the existing `limited: "day"` with `reset_at`, so the current copy covers it.
+- A landmark note never makes publishing fail. A match holds the request for review, with no new error.
 
 **Reads that changed (#210)**
 - **`ratings`:** you read your own ratings, plus published ratings about you, without ids. Use `my_rating(p_request_id)` and `provider_reviews(p_provider_id, p_limit, p_before)` for new screens. The mobile reads of `ratings` still work.

@@ -20,11 +20,11 @@
 | #211 | Web | Hardens the web apps and their deploy (detailed under "What changed"). |
 | #212 | Database | Staff sessions and country scope, bounded amounts, minimised webhook storage (ADR-0053), per-person write limits and upload quotas, and payout step-up (off until configured). |
 | #214 | Edge Functions, deploy, repository | Payment webhooks, body limits, environment handling, error reporting, deploy settings, `.gitignore`, `.env.example` files and the policy checker (detailed under "What changed"). It supersedes #213. |
-| AI2_PR | AI (stacked on #207) | UTC usage windows, a lower allowance for new accounts, escaped prompt delimiters, a wider link filter, capped parallel tool calls, moderated landmark notes, and a CI check of the concierge's RPC list. |
+| #218 | AI (stacked on #207) | Rolling 24-hour and 30-day allowances, a smaller one for new accounts, anonymous sessions refused, customer text escaped as data, a wider link filter, a cap on tool calls per answer, moderated landmark notes, and a CI check that walks every file the assistant's function reaches. It replaces #216, closed unmerged. |
 | #217 | Monitoring (stacked on #212) | A forecast alert on the monthly budget; Vertex AI and Maps budgets that stay dormant until their billing service ids are set; `health?scope=cost` and `scope=security` with uptime checks and alert policies. Terraform applies the alerts only after the migration and the new `health` function are deployed. |
 | #215 | Mobile dependencies | 13 patch and minor updates from the safe Flutter set, lockfile only, each released at least two weeks before. |
 
-**Merge order.** The database migrations must reach `db push` in timestamp order: **#207 → #210 → #212 → AI2_PR → #217**. Merge with merge commits, as this repository does. Branches are not deleted on merge, so GitHub will not retarget the two stacked PRs by itself. After #207 merges, change AI2_PR's base to `main`. After #212 merges, do the same for #217. Then merge each in order. Neither needs a rebase. AI2_PR must not go in before #212, even though it will look ready. The other PRs can merge at any point.
+**Merge order.** The database migrations must reach `db push` in timestamp order: **#207 → #210 → #212 → #218 → #217**. Merge with merge commits, as this repository does. Branches are not deleted on merge, so GitHub will not retarget the two stacked PRs by itself. After #207 merges, change #218's base to `main`. After #212 merges, do the same for #217. Then merge each in order. Neither needs a rebase. #218 must not go in before #212, even though it will look ready. The other PRs can merge at any point.
 
 **Before #214's functions reach any project, check its `SUSKII_ENV`.** #214 treats every value except exactly `development` or `staging` as production, including an unset one. In production, the payment functions refuse to start with a Flutterwave test key. A project that runs test-mode payments must therefore say `staging`, and the production project must say `production`.
 
@@ -69,7 +69,7 @@ All of the above is #210.
 - The database applies the same rule, so an older receiver cannot store more.
 - Retention by partition is ready and waits on counsel (OD-73).
 
-**Limits** (#212, #214, AI2_PR)
+**Limits** (#212, #214, #218)
 - Per-person hourly and daily limits on new requests, offers, errand chat, support tickets, reports, calls and integrity checks. SOS is never limited.
 - Daily upload quotas.
 - A platform-wide daily geocoding ceiling.
@@ -83,6 +83,16 @@ All of the above is #210.
 - A notification whenever an account is added.
 
 Both settings are off until the app ships its confirmation prompt (HANDOFF).
+
+**Ask Suskii** (#207, #218)
+- The model never reaches data directly. Each tool wraps a function the app already calls, runs as the signed-in person and checks its arguments. CI fails if the assistant can reach a function outside its allowlist (#218 extends the check to every file the deployed function loads).
+- Nothing the assistant proposes happens until the person taps it.
+- Customer messages, earlier turns and the errand draft reach the model as marked data, with their delimiters escaped (#218).
+- Replies are checked against a schema and filtered for links, bare domains included. The same filter runs on the errand fields the assistant fills in (#218).
+- One answer can run only a fixed number of tool calls; further calls are refused (#218).
+- Landmark notes are moderated like descriptions. A match holds the request for review (#218).
+- Only the server records usage (#207). Allowances count the last 24 hours and the last 30 days, and accounts under a day old get a smaller one. Anonymous sessions are refused (#218). Reaching a limit shows a plain message with the time it resets.
+- Not done: red-team evaluations, which spend model budget and wait for the owner; and a per-person daily cost cap.
 
 **Web** (#211)
 - Error boundaries.
@@ -101,7 +111,7 @@ Both settings are off until the app ships its confirmation prompt (HANDOFF).
 - A call link does not start a call by itself.
 - External opens do not record Meet visits.
 - A link cannot set the request currency.
-- Captures are deleted after use and carry no location.
+- Photos are stripped on the phone before upload of location and every other metadata block except the orientation. A picture that can't be stripped with certainty is refused rather than uploaded as it is. The picker's copies are deleted after use.
 - Release builds show a generic error screen.
 - Crash reports scrub personal data.
 
