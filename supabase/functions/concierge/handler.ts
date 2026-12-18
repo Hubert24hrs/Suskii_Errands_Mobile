@@ -41,7 +41,14 @@ export class RpcError extends Error {
 }
 
 export interface ConciergeDeps {
+  /** Made as the customer: begin_turn and every tool, under RLS and the client grants. */
   rpc: Rpc;
+  /**
+   * Settling a turn, recorded or released. The binding makes these calls with the service role and
+   * adds the person it verified from the session, so a caller can never settle or misreport a turn
+   * of their own (20261218120000, ADR-0052).
+   */
+  meter: Rpc;
   llm: LlmGateway;
   now?: () => number;
   log(level: "info" | "warn" | "error", event: string, fields?: Record<string, unknown>): void;
@@ -151,7 +158,7 @@ export function createConciergeHandler(deps: ConciergeDeps) {
       // The publish card is for a complete errand. One that is not goes to the form, where the
       // rest is asked for, rather than a card with nothing to post.
       if (outcome.action === "show_publish_card" && missing.length) outcome.action = "handoff_to_form";
-      const recorded = await deps.rpc("concierge_record_turn", {
+      const recorded = await deps.meter("gateway_concierge_record_turn", {
         p_conversation_id: conversationId,
         p_idempotency_key: key,
         p_user_body: userBody,
@@ -202,7 +209,7 @@ export function createConciergeHandler(deps: ConciergeDeps) {
       if (begin?.reserved) {
         // Settle the reservation: counted if the model ran, released if it did not. Best effort;
         // housekeeping abandons whatever this cannot reach.
-        await deps.rpc("concierge_release_turn", {
+        await deps.meter("gateway_concierge_release_turn", {
           p_conversation_id: conversationId,
           p_idempotency_key: key,
           p_model_id: spent.model,

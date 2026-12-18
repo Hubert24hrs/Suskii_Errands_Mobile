@@ -94,6 +94,23 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
   const handler = createConciergeHandler({
     llm,
     log: () => {},
+    // Settling, which the deployed function does with the service role.
+    meter(fn, args) {
+      if (fn === "gateway_concierge_record_turn") {
+        recorded.push(args);
+        conv.state = args.p_state as Record<string, string>;
+        conv.history.push({ role: "user", body: String(args.p_user_body) }, {
+          role: "assistant",
+          body: String(args.p_reply),
+        });
+        return Promise.resolve({
+          body: args.p_reply,
+          proposed_action: args.p_proposed_action,
+          structured_draft: args.p_draft,
+        });
+      }
+      return Promise.resolve(null);
+    },
     rpc(fn, args) {
       if (fn === "concierge_begin_turn") {
         return Promise.resolve({
@@ -108,19 +125,6 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
           categories: CATEGORIES,
           routes,
           country_code: c.country_code ?? "NG",
-        });
-      }
-      if (fn === "concierge_record_turn") {
-        recorded.push(args);
-        conv.state = args.p_state as Record<string, string>;
-        conv.history.push({ role: "user", body: String(args.p_user_body) }, {
-          role: "assistant",
-          body: String(args.p_reply),
-        });
-        return Promise.resolve({
-          body: args.p_reply,
-          proposed_action: args.p_proposed_action,
-          structured_draft: args.p_draft,
         });
       }
       if (fn === "get_price_band") return Promise.resolve([BAND]);
