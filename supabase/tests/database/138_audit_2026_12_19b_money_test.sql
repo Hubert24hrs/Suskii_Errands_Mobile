@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(18);
+SELECT plan(20);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -238,6 +238,36 @@ SELECT is((SELECT w.status::text FROM public.withdrawals w WHERE w.id = pg_temp.
 SELECT is(public.approve_withdrawal('key-138-approve-c4-0002', pg_temp.id('w4'), false,
     'chargeback_review'),
   'rejected'::public.withdrawal_status, 'rejecting it still works');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------------------------
+-- A.4 without a hold. A withdrawal inserted with nobody signed in skips the balance guard on
+--     purpose (back office, test fixtures), as the admin console's end-to-end seed inserts one:
+--     25,000.00 needing two signatures, for a provider with nothing held. Its approval is
+--     unchanged, even though the balance does not cover it.
+-- ---------------------------------------------------------------------------------------------
+SELECT set_config('request.jwt.claims', '', true);
+INSERT INTO public.withdrawals (user_id, source_account, payout_account_id, amount_minor, currency,
+                                status, approvals_required)
+VALUES ('d8b00003-0000-4000-8000-000000000003', 'provider_earnings',
+        'd8ba0000-0000-4000-8000-000000000003', 2500000, 'NGN', 'awaiting_approval', 2);
+INSERT INTO od SELECT 'w3', w.id FROM public.withdrawals w
+WHERE w.user_id = 'd8b00003-0000-4000-8000-000000000003';
+INSERT INTO public.approvals (subject_kind, subject_id, action, payload, requested_by, level)
+SELECT 'withdrawal', pg_temp.id('w3')::text, 'withdrawal.approve',
+       '{"amount_minor": 2500000, "currency": "NGN"}'::jsonb,
+       'd8b00003-0000-4000-8000-000000000003'::uuid, l
+FROM generate_series(1, 2) l;
+SELECT ok(private.chargeback_reserve_minor('d8b00003-0000-4000-8000-000000000003', 'NGN') = 0
+          AND private.available_minor('d8b00003-0000-4000-8000-000000000003', 'provider_earnings',
+                                      'NGN') < 0,
+  'an operator''s withdrawal the balance does not cover, with nothing held');
+
+SELECT pg_temp.as_admin('d8b00007-0000-4000-8000-000000000007');
+SET LOCAL ROLE authenticated;
+SELECT is(public.approve_withdrawal('key-138-approve-c3-0001', pg_temp.id('w3'), true, NULL),
+  'awaiting_approval'::public.withdrawal_status,
+  'the first signature is accepted as before, and the second is still needed');
 RESET ROLE;
 
 SELECT * FROM finish();

@@ -346,8 +346,13 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   shows nothing to withdraw. If they ask why, the answer is that a payment on one of their jobs
   is being reviewed with the bank. **Since `20261219200000` (audit 2026-12-19b):**
   - A withdrawal that was already waiting for an approver when the row opened cannot be approved
-    while the hold reaches into it. The console says the balance no longer covers it
-    (`ERR_INSUFFICIENT_BALANCE`). Reject it, or approve it once the row is resolved.
+    while the hold reaches into it. The console says part of the balance is held while finance
+    reviews a chargeback (`ERR_INSUFFICIENT_BALANCE`). Reject it, or approve it once the row is
+    resolved.
+  - **After booking a chargeback, check the provider's waiting withdrawals before approving them**
+    (audit 2026-12-19b, A.10). The booking takes the job's share back and the hold ends, so
+    approval no longer stops a withdrawal the balance does not cover. Reject one the provider's
+    available balance no longer covers.
   - A chargeback on a **tip** on the same job no longer lowers the hold: it takes back the tip,
     not the job's earnings.
   - The payout run leaves a job waiting only when that job has something to pay and a hold is

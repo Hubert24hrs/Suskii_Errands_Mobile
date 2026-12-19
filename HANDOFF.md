@@ -6968,5 +6968,6 @@ provider's bank, with every bug found fixed. `docs/audit/AUDIT-2026-12-19b.md` h
    settle them.
 
 **Filed, not fixed:**
-- A.6 to A.9 (Low): see the audit.
+- A.6 to A.10 (Low): see the audit. A.10 is what A.4 leaves open: after finance books a reviewed
+  chargeback, check the provider's waiting withdrawals before approving them (RB-02).
 - S.2, an alarm for a wrong webhook secret on a quiet platform, is a separate task.

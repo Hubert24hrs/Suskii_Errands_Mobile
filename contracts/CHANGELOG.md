@@ -8,9 +8,10 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 **PATCH**: audit 2026-12-19b (`20261219200000`).
 - `approve_withdrawal` refuses with `ERR_INSUFFICIENT_BALANCE`, detail "part of this balance is
-  held while finance reviews a chargeback", when the provider's available balance no longer covers
-  the withdrawal. That happens when a chargeback review opened after the request. Rejecting is
-  unchanged. The code is not new; the catalogue now lists it for this function.
+  held while finance reviews a chargeback", while a chargeback review on one of the provider's
+  jobs is open and what it holds leaves the balance short of the withdrawal. That happens when the
+  review opened after the request. With no review open, approving is unchanged, and so is
+  rejecting. The code is not new; the catalogue now lists it for this function.
 - `jobs.settled_at` is now written when a request becomes `settled`, and backfilled for jobs
   settled before. The column was always in the table and was always empty.
 - Signatures and return types unchanged; regenerated `errors` and `defined_in` for

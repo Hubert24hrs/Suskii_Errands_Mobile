@@ -21,7 +21,9 @@
 --     so the run waits for it and then sees the review.
 -- A.4 `approve_withdrawal` could pay out what the hold had set aside: only the request was checked.
 --     A review that opened between the request and the approval left the withdrawal approvable.
---     Approving now refuses while the hold reaches into it.
+--     Approving now refuses while a hold is open and reaches into it. Without a hold, approval is
+--     unchanged: a withdrawal inserted by an operator never passed the balance guard, and the
+--     admin console's end-to-end test approves one.
 -- A.5 `jobs.settled_at` was never written, so `analytics.jobs_daily.jobs_settled` was always zero.
 --     Found on the end-to-end run of 2026-12-19, whose job settled with the column empty.
 
@@ -207,15 +209,17 @@ BEGIN
   END IF;
 
   -- The request was checked against the balance; a chargeback review that opened since can hold
-  -- part of it (OD-78). This withdrawal is already counted against the balance, so a figure below
-  -- zero means the hold reaches into it, and approving would pay the held share out. It waits for
-  -- finance's decision on the chargeback, or is rejected (A.4). Under the lock the request and the
-  -- payout run take.
-  IF p_approve THEN
+  -- part of it (OD-78). This withdrawal is already counted against the balance, so with a hold
+  -- open a figure below zero means the hold reaches into it, and approving would pay the held
+  -- share out. It waits for finance's decision on the chargeback, or is rejected (A.4). Under the
+  -- lock the request and the payout run take.
+  -- Only while a hold is open: a withdrawal inserted with nobody signed in (back office, test
+  -- fixtures) skipped the balance guard on purpose, and its approval is unchanged.
+  IF p_approve AND v_w.source_account = 'provider_earnings' THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(
       'available:' || v_w.user_id::text || ':' || v_w.currency, 0));
-    IF private.available_minor(v_w.user_id, v_w.source_account::ledger.account_type,
-                               v_w.currency) < 0 THEN
+    IF private.chargeback_reserve_minor(v_w.user_id, v_w.currency) > 0
+       AND private.available_minor(v_w.user_id, 'provider_earnings', v_w.currency) < 0 THEN
       RAISE EXCEPTION 'ERR_INSUFFICIENT_BALANCE' USING ERRCODE = 'P0001',
         DETAIL = 'part of this balance is held while finance reviews a chargeback';
     END IF;

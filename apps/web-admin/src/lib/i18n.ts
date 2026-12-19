@@ -79,7 +79,7 @@ const en = {
     ERR_DISPUTE_NOT_FOUND: 'This dispute does not exist or is outside your countries.',
     ERR_WITHDRAWAL_NOT_FOUND: 'This withdrawal does not exist or is outside your countries.',
     ERR_INSUFFICIENT_BALANCE:
-      'The balance no longer covers this withdrawal, usually because finance is reviewing a chargeback on one of their jobs. Approve it once the review is closed, or reject it.',
+      'Part of this balance is held while finance reviews a chargeback, and what is left does not cover this withdrawal. Approve it once the review is closed, or reject it.',
     ERR_TICKET_NOT_FOUND: 'This ticket does not exist or is outside your countries.',
     ERR_SOS_NOT_FOUND: 'This SOS alert does not exist.',
     ERR_FRAUD_FLAG_NOT_FOUND: 'This risk case does not exist.',
