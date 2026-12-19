@@ -530,6 +530,83 @@ export interface DisputeCase {
    */
   heldAmount: Money;
   resolution?: DisputeResolutionRecord;
+  /** What the opener wrote. */
+  description?: string;
+  /** When the dispute team owes an answer. */
+  slaDueAt?: Date;
+  /** Each side's evidence window; an officer's question reopens one side's. */
+  customerEvidenceDueAt?: Date;
+  providerEvidenceDueAt?: Date;
+}
+
+/** Who a dispute officer found at fault; it decides how much service charge goes back. */
+export type DisputeFault = 'customer' | 'provider' | 'platform' | 'none';
+
+/** One evidence item as an officer sees it (`dispute_evidence_list`): both sides and staff. */
+export interface DisputeEvidenceItem {
+  id: string;
+  party: 'customer' | 'provider' | 'staff';
+  /** photo | receipt | message_range | location_range | call_record | pin_log | note */
+  kind: string;
+  note?: string;
+  createdAt: Date;
+  /** A short-lived signed link for a file; undefined for notes and files the policy refused. */
+  url?: string;
+}
+
+/** A photo the provider took on the job (`proofs`), signed for a short while. */
+export interface DisputeProofPhoto {
+  id: string;
+  kind: string;
+  capturedAt?: Date;
+  url?: string;
+}
+
+/** A question an officer asked one side. */
+export interface DisputeInfoRequestAdmin {
+  id: string;
+  party: 'customer' | 'provider';
+  message: string;
+  dueAt?: Date;
+  createdAt: Date;
+}
+
+/** A staff-only note on the case: never shown to either side. */
+export interface DisputeStaffNote {
+  kind: string;
+  note: string;
+  authorId?: string;
+  createdAt: Date;
+}
+
+/**
+ * `dispute_case_facts`: what the platform itself recorded about the job, for the officer. The
+ * shape grows with the backend, so the sections stay loosely typed and the screen renders the
+ * keys it knows and skips the rest.
+ */
+export interface DisputeCaseFacts {
+  sections: Record<string, Record<string, unknown> | unknown[]>;
+  infoRequests: DisputeInfoRequestAdmin[];
+  staffNotes: DisputeStaffNote[];
+}
+
+/** One side's record across their OTHER disputes (`dispute_party_history`). */
+export interface DisputePartyRecord {
+  jobsCompleted: number;
+  disputesOpened: number;
+  /** Disputes the other side opened against them. */
+  disputesAgainst: number;
+  /** Disputes staff opened on their jobs; undefined before the backend sends it. */
+  disputesOpenedByStaff?: number;
+  faultsFound: number;
+  refundsTotal: Money;
+  /** Resolution key → count. */
+  outcomes: Record<string, number>;
+}
+
+export interface DisputePartyHistory {
+  customer: DisputePartyRecord;
+  provider: DisputePartyRecord;
 }
 
 /**
@@ -577,6 +654,10 @@ export interface DisputeResolutionRecord {
    * far it has got at the gateway. Absent when nothing was refunded.
    */
   customerRefund?: { amount: Money; status: 'pending' | 'succeeded' | 'failed' };
+  /** Who was found at fault; undefined on decisions made before fault was recorded. */
+  fault?: DisputeFault;
+  /** The reason both sides read. */
+  partyReason?: string;
   byAdminId: string;
   at: Date;
 }

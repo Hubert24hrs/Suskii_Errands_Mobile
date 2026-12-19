@@ -11,6 +11,7 @@ import {
   asInteger,
   mapCustomerPaymentAmounts,
   mapDisputeResolutionQuote,
+  mapPartyHistory,
   mapFinanceSummaryRow,
   mapPaymentException,
   mapPayoutAmounts,
@@ -343,4 +344,42 @@ test('the resolution\'s refund prefers one that has not failed, then the newest'
 test('a resolution that refunded nothing has no refund to show', () => {
   assert.equal(pickResolutionRefund([refundRow], 'req-1', 'release_to_provider'), undefined);
   assert.equal(pickResolutionRefund([], 'req-1', 'partial_refund'), undefined);
+});
+
+// dispute_party_history (20261219150200): each side's record on OTHER disputes. The staff count
+// arrived later than the rest, so its absence must not read as "none".
+test('a party record maps every count and keeps a missing staff count unknown', () => {
+  const history = mapPartyHistory({
+    customer: {
+      jobs_completed: 14,
+      disputes_opened: 1,
+      disputes_against: 0,
+      faults_found: 0,
+      refunds_minor_total: 0,
+      currency: 'ngn',
+      outcomes: { released_to_provider: 1 },
+    },
+    provider: {
+      jobs_completed: '87',
+      disputes_opened: 0,
+      disputes_against: 2,
+      disputes_opened_by_staff: 1,
+      faults_found: 1,
+      refunds_minor_total: '250000',
+      currency: 'NGN',
+      outcomes: { partial_refund: 1, dispute_rejected: '1' },
+    },
+  });
+  assert.equal(history.customer.disputesOpenedByStaff, undefined);
+  assert.deepEqual(history.customer.refundsTotal, { amountMinor: 0, currency: 'NGN' });
+  assert.equal(history.provider.jobsCompleted, 87);
+  assert.equal(history.provider.disputesOpenedByStaff, 1);
+  assert.deepEqual(history.provider.refundsTotal, { amountMinor: 250000, currency: 'NGN' });
+  assert.deepEqual(history.provider.outcomes, { partial_refund: 1, dispute_rejected: 1 });
+});
+
+test('an absent side reads as an empty record, not an error', () => {
+  const history = mapPartyHistory(null);
+  assert.equal(history.provider.jobsCompleted, 0);
+  assert.deepEqual(history.provider.outcomes, {});
 });

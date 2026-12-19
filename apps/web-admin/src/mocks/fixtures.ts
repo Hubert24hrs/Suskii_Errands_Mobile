@@ -22,6 +22,8 @@ import type {
   CountryMetrics,
   CountryPackConfig,
   DisputeCase,
+  DisputeInfoRequestAdmin,
+  DisputeStaffNote,
   DocumentViewGrant,
   FeatureFlag,
   JobAdminView,
@@ -180,6 +182,10 @@ export class MockDatabase {
   disputes: Record<string, DisputeCase> = {};
   /** Keyed by dispute id: the payment and job figures the resolution quote needs. */
   disputeMoneyTerms: Record<string, MockDisputeMoneyTerms> = {};
+  /** Officers' questions to one side, by dispute id. */
+  disputeInfoRequests: Record<string, DisputeInfoRequestAdmin[]> = {};
+  /** Staff-only notes, by dispute id. */
+  disputeStaffNotes: Record<string, DisputeStaffNote[]> = {};
   tickets: Record<string, SupportTicketAdmin> = {};
   sosAlerts: Record<string, SosAlertAdmin> = {};
   riskCases: Record<string, RiskCase> = {};
@@ -539,6 +545,8 @@ export function createMockDatabase(): MockDatabase {
       providerId: 'mp-6', providerName: 'Chiamaka Ude', reasonKey: 'dispute.item_damaged',
       status: 'in_review', openedAt: daysAgo(2), assignedToAdminId: 'admin-sola',
       heldAmount: money(2_500_000, 'NGN'),
+      description: 'The table top arrived scratched along one edge.',
+      slaDueAt: hoursAgo(-22), customerEvidenceDueAt: hoursAgo(-2), providerEvidenceDueAt: hoursAgo(-2),
       evidence: [
         { id: 'ev-1', kind: 'photo', label: 'Scratched table top', uploadedBy: 'customer', uploadedAt: daysAgo(2) },
         { id: 'ev-2', kind: 'photo', label: 'Item condition at pickup', uploadedBy: 'provider', uploadedAt: daysAgo(2) },
@@ -550,6 +558,7 @@ export function createMockDatabase(): MockDatabase {
       providerId: 'mp-6', providerName: 'Chiamaka Ude', reasonKey: 'dispute.not_as_described',
       status: 'open', openedAt: hoursAgo(20),
       heldAmount: money(420_000, 'NGN'),
+      slaDueAt: hoursAgo(-4), customerEvidenceDueAt: hoursAgo(-28), providerEvidenceDueAt: hoursAgo(-28),
       evidence: [
         { id: 'ev-4', kind: 'location_log', label: 'Route deviation detected', uploadedBy: 'system', uploadedAt: hoursAgo(20) },
       ],

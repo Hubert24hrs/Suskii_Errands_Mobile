@@ -35,6 +35,18 @@ export function resolutionActionLabel(action: DisputeResolutionAction): string {
   return map[action];
 }
 
+/** A resolve_dispute key (`full_refund`, …) in words; an unknown key is shown as it is. */
+export function disputeResolutionKeyLabel(resolutionKey: string): string {
+  const a = dict.disputes.detail.actions;
+  const map: Record<string, string> = {
+    full_refund: a.refundFull,
+    partial_refund: a.refundPartial,
+    released_to_provider: a.releaseToProvider,
+    dispute_rejected: a.rejectDispute,
+  };
+  return map[resolutionKey] ?? resolutionKey;
+}
+
 /** Labels for the server-computed quote lines. */
 export function quoteLineLabel(key: keyof typeof dict.disputes.detail.quote) {
   return dict.disputes.detail.quote[key];

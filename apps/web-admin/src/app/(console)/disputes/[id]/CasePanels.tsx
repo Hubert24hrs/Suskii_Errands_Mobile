@@ -1,0 +1,425 @@
+'use client';
+
+// What a dispute officer weighs before deciding: both sides' evidence and staff's, the job's own
+// photos, what the platform recorded, each side's record on other disputes, the questions asked
+// and the staff notes. Every panel reads its own RPC, so one that fails does not take the
+// others with it.
+
+import { useRef, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { dict } from '@/lib/i18n';
+import { newIdempotencyKey } from '@/lib/idempotency';
+import { disputeRepository } from '@/lib/repositories';
+import type { DisputeCase, DisputePartyRecord } from '@/mocks/types';
+import { MoneyText } from '@/components/MoneyText';
+import { StateBlock } from '@/components/StateBlock';
+import { errorText, formatDateTime } from '../../_shared';
+import { disputeResolutionKeyLabel } from '../_shared';
+
+const cardClass =
+  'rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised';
+const muted = 'text-body-small text-ink-secondary dark:text-ink-dark-secondary';
+const inputClass =
+  'w-full rounded-md border border-outline bg-surface px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark dark:text-ink-dark-primary';
+
+function Panel({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
+  return (
+    <section className={cardClass} data-testid={testId}>
+      <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{title}</h2>
+      <div className="mt-md">{children}</div>
+    </section>
+  );
+}
+
+function PanelState({ query }: { query: { isPending: boolean; isError: boolean; error: unknown } }) {
+  if (query.isPending) return <StateBlock variant="loading" />;
+  if (query.isError) {
+    return (
+      <p role="alert" className="text-body-small text-error dark:text-error-dark">
+        {errorText(query.error)}
+      </p>
+    );
+  }
+  return null;
+}
+
+function Thumb({ url, label }: { url?: string; label: string }) {
+  if (!url) {
+    return (
+      <span className="flex h-32 w-32 items-center justify-center rounded-md border border-dashed border-outline p-sm text-center text-body-small text-ink-secondary dark:border-outline-dark dark:text-ink-dark-secondary">
+        {dict.disputes.detail.fileUnavailable}
+      </span>
+    );
+  }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="block w-fit" aria-label={label}>
+      {/* A short-lived signed link from a private bucket, so next/image cannot cache it. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={url}
+        alt={label}
+        className="h-32 w-32 rounded-md border border-outline object-cover dark:border-outline-dark"
+      />
+    </a>
+  );
+}
+
+export function EvidenceGallery({ dispute }: { dispute: DisputeCase }) {
+  const d = dict.disputes.detail;
+  const query = useQuery({
+    queryKey: ['disputes', 'evidence', dispute.id],
+    queryFn: () => disputeRepository.getEvidence(dispute.id),
+  });
+  const parties = ['customer', 'provider', 'staff'] as const;
+  return (
+    <Panel title={d.evidenceTitle} testId="dispute-evidence-gallery">
+      <PanelState query={query} />
+      {query.data && query.data.length === 0 ? <p className={muted}>{d.galleryEmpty}</p> : null}
+      {query.data && query.data.length > 0 ? (
+        <div className="flex flex-col gap-lg">
+          {parties.map((party) => {
+            const items = query.data.filter((e) => e.party === party);
+            if (items.length === 0) return null;
+            return (
+              <div key={party} className="flex flex-col gap-sm">
+                <h3 className="text-label-large text-ink-primary dark:text-ink-dark-primary">
+                  {d.galleryParty[party]} ({items.length})
+                </h3>
+                <div className="flex flex-wrap gap-md">
+                  {items.map((item) =>
+                    item.kind === 'note' ? (
+                      <div
+                        key={item.id}
+                        className="w-full rounded-md bg-surface-muted p-md dark:bg-surface-dark-muted"
+                      >
+                        <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                          {item.note}
+                        </p>
+                        <p className={muted}>{formatDateTime(item.createdAt)}</p>
+                      </div>
+                    ) : (
+                      <div key={item.id} className="flex flex-col gap-xs">
+                        <Thumb url={item.url} label={`${item.kind} ${formatDateTime(item.createdAt)}`} />
+                        <span className={muted}>
+                          {item.kind} · {formatDateTime(item.createdAt)}
+                        </span>
+                        {item.note ? <span className={muted}>{item.note}</span> : null}
+                      </div>
+                    ),
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
+export function ProofPhotos({ dispute }: { dispute: DisputeCase }) {
+  const d = dict.disputes.detail;
+  const query = useQuery({
+    queryKey: ['disputes', 'proofs', dispute.jobId],
+    queryFn: () => disputeRepository.getProofPhotos(dispute.jobId),
+  });
+  return (
+    <Panel title={d.proofsTitle} testId="dispute-proofs">
+      <PanelState query={query} />
+      {query.data && query.data.length === 0 ? <p className={muted}>{d.proofsEmpty}</p> : null}
+      {query.data && query.data.length > 0 ? (
+        <div className="flex flex-wrap gap-md">
+          {query.data.map((p) => (
+            <div key={p.id} className="flex flex-col gap-xs">
+              <Thumb url={p.url} label={p.kind} />
+              <span className={muted}>
+                {p.kind}
+                {p.capturedAt ? ` · ${formatDateTime(p.capturedAt)}` : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
+const TIMESTAMP_KEY = /(_at|_due_at)$/;
+
+function factValue(key: string, value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return value ? '✓' : '✗';
+  if (typeof value === 'string' && TIMESTAMP_KEY.test(key)) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : formatDateTime(date);
+  }
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+function humanKey(key: string): string {
+  const words = key.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** One section's known values; a key the backend did not send, or sent empty, is skipped. */
+function FactRows({ values }: { values: Record<string, unknown> }) {
+  const rows = Object.entries(values).filter(
+    ([, v]) => v !== null && v !== undefined && typeof v !== 'object',
+  );
+  const nested = Object.entries(values).filter(
+    ([, v]) => v !== null && typeof v === 'object' && !Array.isArray(v),
+  );
+  return (
+    <>
+      {rows.length > 0 ? (
+        <dl className="grid grid-cols-1 gap-x-lg gap-y-xs sm:grid-cols-2">
+          {rows.map(([key, value]) => (
+            <div key={key} className="flex flex-wrap justify-between gap-sm">
+              <dt className={muted}>{humanKey(key)}</dt>
+              <dd className="text-body-small text-ink-primary dark:text-ink-dark-primary">
+                {factValue(key, value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {nested.map(([key, value]) => (
+        <div key={key} className="mt-sm">
+          <p className="text-label-medium text-ink-primary dark:text-ink-dark-primary">
+            {humanKey(key)}
+          </p>
+          <FactRows values={value as Record<string, unknown>} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function CaseFacts({ dispute }: { dispute: DisputeCase }) {
+  const d = dict.disputes.detail;
+  const query = useQuery({
+    queryKey: ['disputes', 'facts', dispute.id],
+    queryFn: () => disputeRepository.getCaseFacts(dispute.id),
+  });
+  const labels = d.factSections as Record<string, string>;
+  const sections = query.data ? Object.entries(query.data.sections) : [];
+  return (
+    <>
+      <Panel title={d.factsTitle} testId="dispute-case-facts">
+        <PanelState query={query} />
+        {query.data && sections.length === 0 ? <p className={muted}>{d.factsEmpty}</p> : null}
+        <div className="flex flex-col gap-lg">
+          {sections.map(([key, value]) => (
+            <div key={key}>
+              <h3 className="text-label-large text-ink-primary dark:text-ink-dark-primary">
+                {labels[key] ?? humanKey(key)}
+              </h3>
+              {Array.isArray(value) ? (
+                value.length === 0 ? (
+                  <p className={muted}>{d.factsEmpty}</p>
+                ) : (
+                  <ul className="mt-xs flex flex-col gap-sm">
+                    {value.map((entry, i) => (
+                      <li key={i} className="rounded-md bg-surface-muted p-sm dark:bg-surface-dark-muted">
+                        {entry !== null && typeof entry === 'object' ? (
+                          <FactRows values={entry as Record<string, unknown>} />
+                        ) : (
+                          <span className={muted}>{String(entry)}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : (
+                <div className="mt-xs">
+                  <FactRows values={value} />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title={d.infoListTitle} testId="dispute-info-requests">
+        {query.data && query.data.infoRequests.length === 0 ? (
+          <p className={muted}>{dict.common.emptyGeneric}</p>
+        ) : null}
+        <ul className="flex flex-col gap-sm">
+          {(query.data?.infoRequests ?? []).map((r) => (
+            <li key={r.id} className="rounded-md bg-surface-muted p-md dark:bg-surface-dark-muted">
+              <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{r.message}</p>
+              <p className={muted}>
+                {d.galleryParty[r.party]} · {formatDateTime(r.createdAt)}
+                {r.dueAt ? ` · ${formatDateTime(r.dueAt)}` : ''}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <Panel title={d.staffNotesTitle} testId="dispute-staff-notes">
+        {query.data && query.data.staffNotes.length === 0 ? (
+          <p className={muted}>{d.staffNotesEmpty}</p>
+        ) : null}
+        <ul className="flex flex-col gap-sm">
+          {(query.data?.staffNotes ?? []).map((n, i) => (
+            <li key={i} className="rounded-md bg-surface-muted p-md dark:bg-surface-dark-muted">
+              <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{n.note}</p>
+              <p className={muted}>
+                {n.kind} · {n.authorId ?? ''} · {formatDateTime(n.createdAt)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </>
+  );
+}
+
+function RecordColumn({ title, record }: { title: string; record: DisputePartyRecord }) {
+  const h = dict.disputes.detail.history;
+  const line = (label: string, value: ReactNode) => (
+    <div className="flex flex-wrap justify-between gap-sm py-xs">
+      <span className={muted}>{label}</span>
+      <span className="text-body-small text-ink-primary dark:text-ink-dark-primary">{value}</span>
+    </div>
+  );
+  const outcomes = Object.entries(record.outcomes);
+  return (
+    <div className="flex flex-col">
+      <h3 className="text-label-large text-ink-primary dark:text-ink-dark-primary">{title}</h3>
+      {line(h.jobsCompleted, record.jobsCompleted)}
+      {line(h.disputesOpened, record.disputesOpened)}
+      {line(h.disputesAgainst, record.disputesAgainst)}
+      {record.disputesOpenedByStaff !== undefined
+        ? line(h.disputesOpenedByStaff, record.disputesOpenedByStaff)
+        : null}
+      {line(h.faultsFound, record.faultsFound)}
+      {line(
+        h.refundsTotal,
+        record.refundsTotal.currency ? (
+          <MoneyText
+            amountMinor={record.refundsTotal.amountMinor}
+            currency={record.refundsTotal.currency}
+          />
+        ) : (
+          record.refundsTotal.amountMinor
+        ),
+      )}
+      {outcomes.length > 0
+        ? line(
+            h.outcomes,
+            outcomes.map(([key, count]) => `${disputeResolutionKeyLabel(key)}: ${count}`).join(', '),
+          )
+        : null}
+    </div>
+  );
+}
+
+export function PartyHistory({ dispute }: { dispute: DisputeCase }) {
+  const d = dict.disputes.detail;
+  const query = useQuery({
+    queryKey: ['disputes', 'history', dispute.id],
+    queryFn: () => disputeRepository.getPartyHistory(dispute.id),
+  });
+  return (
+    <Panel title={d.historyTitle} testId="dispute-party-history">
+      <PanelState query={query} />
+      {query.data ? (
+        <div className="grid gap-lg sm:grid-cols-2">
+          <RecordColumn title={`${d.galleryParty.customer}: ${dispute.customerName}`} record={query.data.customer} />
+          <RecordColumn title={`${d.galleryParty.provider}: ${dispute.providerName}`} record={query.data.provider} />
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
+export function RequestInfoForm({ dispute }: { dispute: DisputeCase }) {
+  const d = dict.disputes.detail;
+  const queryClient = useQueryClient();
+  const [party, setParty] = useState<'customer' | 'provider'>('customer');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  // One key per question: kept across a retry, dropped once it is sent or the words change.
+  const key = useRef<string | null>(null);
+
+  const send = async () => {
+    key.current ??= newIdempotencyKey();
+    setBusy(true);
+    setError(null);
+    setSent(false);
+    try {
+      await disputeRepository.requestInfo(dispute.id, party, message, key.current);
+      key.current = null;
+      setMessage('');
+      setSent(true);
+      void queryClient.invalidateQueries({ queryKey: ['disputes'] });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title={d.infoTitle} testId="dispute-request-info">
+      <div className="flex flex-col gap-md">
+        <div className="flex flex-col gap-xs">
+          <label htmlFor="info-party" className="text-label-large text-ink-primary dark:text-ink-dark-primary">
+            {d.infoParty}
+          </label>
+          <select
+            id="info-party"
+            value={party}
+            onChange={(e) => {
+              setParty(e.target.value as 'customer' | 'provider');
+              key.current = null;
+            }}
+            className={inputClass}
+          >
+            <option value="customer">{`${d.galleryParty.customer}: ${dispute.customerName}`}</option>
+            <option value="provider">{`${d.galleryParty.provider}: ${dispute.providerName}`}</option>
+          </select>
+        </div>
+        <div className="flex flex-col gap-xs">
+          <label htmlFor="info-message" className="text-label-large text-ink-primary dark:text-ink-dark-primary">
+            {d.infoMessage}
+          </label>
+          <textarea
+            id="info-message"
+            rows={3}
+            value={message}
+            onChange={(e) => {
+              setMessage(e.target.value);
+              key.current = null;
+            }}
+            className={inputClass}
+          />
+          <p className={muted}>{d.infoHint}</p>
+        </div>
+        {error ? (
+          <p role="alert" className="text-body-small text-error dark:text-error-dark">
+            {error}
+          </p>
+        ) : null}
+        {sent ? (
+          <p role="status" className="text-body-small text-success dark:text-success-dark">
+            {d.infoSent}
+          </p>
+        ) : null}
+        <div>
+          <button
+            type="button"
+            disabled={busy || message.trim() === ''}
+            onClick={() => void send()}
+            className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+          >
+            {d.infoSend}
+          </button>
+        </div>
+      </div>
+    </Panel>
+  );
+}
