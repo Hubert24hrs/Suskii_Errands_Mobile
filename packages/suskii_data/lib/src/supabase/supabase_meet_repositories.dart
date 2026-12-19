@@ -620,14 +620,20 @@ class SupabaseMeetGameRepository implements MeetGameRepository {
     yield first;
     if (first.state != GameRoundState.waiting) return;
     final seen = jsonEncode(first.toJson());
-    await for (final next in _distinct(
-      _gw.refreshes(
-        topics: <String>['meet:${first.conversationId}'],
-        every: every,
-      ),
-      () => round(roundId),
-      (r) => jsonEncode(r.toJson()),
-    ).skipWhile((r) => jsonEncode(r.toJson()) == seen)) {
+    await for (final next
+        in _distinct(
+              _gw.refreshes(
+                topics: <String>['meet:${first.conversationId}'],
+                every: every,
+              ),
+              () => round(roundId),
+              (r) => jsonEncode(r.toJson()),
+            )
+            // `_distinct` reports a failure until its own first value, but
+            // the screen already has the round: a failed re-read keeps it
+            // as it is, and the next broadcast or tick tries again.
+            .handleError((Object _) {})
+            .skipWhile((r) => jsonEncode(r.toJson()) == seen)) {
       yield next;
       if (next.state != GameRoundState.waiting) return;
     }

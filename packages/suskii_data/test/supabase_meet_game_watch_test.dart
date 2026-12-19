@@ -4,13 +4,14 @@ import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:test/test.dart';
 
-/// `meet_get_round` answers with [current]; [pings] stands in for a
-/// broadcast on a joined topic.
+/// `meet_get_round` answers with [current], except on the reads numbered in
+/// [failing]; [pings] stands in for a broadcast on a joined topic.
 class _Gateway implements SupabaseGateway {
   _Gateway(this.current);
 
   Map<String, Object?> current;
   int reads = 0;
+  final Set<int> failing = <int>{};
   final List<List<String>> joined = <List<String>>[];
   final StreamController<void> pings = StreamController<void>.broadcast();
   bool left = false;
@@ -24,6 +25,7 @@ class _Gateway implements SupabaseGateway {
     expect(function, 'meet_get_round');
     expect(args['p_round_id'], 'r1');
     reads++;
+    if (failing.contains(reads)) throw StateError('network');
     return current;
   }
 
@@ -117,6 +119,42 @@ void main() {
       expect(gateway.left, isTrue);
     },
   );
+
+  test(
+    'a failed re-read keeps the round on screen; the next one reveals',
+    () async {
+      final gateway = _Gateway(_round('waiting', answered: true))
+        // Read 1 is the round itself; read 2, the re-read on joining, fails.
+        ..failing.add(2);
+      final seen = <GameRound>[];
+      final errors = <Object>[];
+      final done = Completer<void>();
+      SupabaseMeetGameRepository(gateway)
+          .watchRound('r1')
+          .listen(seen.add, onError: errors.add, onDone: done.complete);
+      await pumpEventQueue();
+      expect(gateway.reads, 2);
+      expect(seen.map((r) => r.state), <GameRoundState>[
+        GameRoundState.waiting,
+      ]);
+      expect(errors, isEmpty);
+
+      gateway.current = _round('revealed', answered: true, peerAnswered: true);
+      gateway.pings.add(null);
+      await done.future;
+      expect(seen.last.state, GameRoundState.revealed);
+      expect(errors, isEmpty);
+    },
+  );
+
+  test('a round that cannot be read at all is an error', () async {
+    final gateway = _Gateway(_round('waiting'))..failing.add(1);
+    await expectLater(
+      SupabaseMeetGameRepository(gateway).watchRound('r1'),
+      emitsError(isA<StateError>()),
+    );
+    expect(gateway.joined, isEmpty);
+  });
 
   test(
     'a round that is no longer waiting is read once and joins nothing',

@@ -6847,6 +6847,8 @@ round on the server.
     broadcasts `meet.game` for every answer. It does this through the gateway's `refreshes`,
     which also re-reads every 15 s and on a rejoin, so a missed broadcast costs at most that.
   - It ends as soon as the round is no longer waiting, which leaves the topic.
+  - A failed re-read is dropped: the screen keeps the round it has, and the next broadcast or
+    tick tries again. Only a failure of the first read is an error, as it was before.
   - No server change was needed.
 - The mock's version follows the mock's change stream. Its `_watch` helper moved from the chat
   repository to the shared base class so both can use it.
@@ -6861,9 +6863,18 @@ it can go stale. It is unchanged.
 - `apps/mobile/test/meet/meet_game_round_test.dart`: a round held open shows the other answer and
   "Same pick!" when it arrives. With the old one-shot provider put back, it fails (`Expected:
   'Jollof rice'`, `Actual: <null>`).
-- `packages/suskii_data/test/supabase_meet_game_watch_test.dart`: it joins `meet:<conversation>`,
-  re-reads on a broadcast, and ends and leaves at the reveal. A round that is not waiting is read
-  once and joins nothing.
+- `packages/suskii_data/test/supabase_meet_game_watch_test.dart`, four cases:
+  - It joins `meet:<conversation>`, re-reads on a broadcast, and ends and leaves at the reveal.
+  - A failed re-read leaves the round on screen, and the next broadcast reveals it. With the
+    guard removed, it fails with the error reaching the screen.
+  - A round that can't be read at all is an error.
+  - A round that isn't waiting is read once and joins nothing.
 - `packages/suskii_data/test/mock_meet_test.dart`: the mock's watched round reveals when the other
   member answers from their own session.
 - Analyzer clean on all three packages.
+- Suites:
+  - `apps/mobile`, the way CI runs it (`--exclude-tags golden`): 297 pass.
+  - `suskii_data`: 821 pass, and 22 are skipped (the integration tests).
+  - `suskii_domain`: 58 pass.
+  - The goldens are CI's to judge. It renders them on Ubuntu; on Windows they differ.
+- **Not yet checked on the phone.** It had come off USB by the time the build was ready.
