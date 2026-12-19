@@ -22,6 +22,11 @@ export interface NotificationMessage {
   params: Record<string, unknown>;
   deepLink?: string;
   urgent: boolean;
+  /**
+   * `"job"` when `private.notify` decided this push rings as a job alert (ADR-0059). Absent, never
+   * undefined, on everything else, so their payloads stay exactly what they were.
+   */
+  alert?: "job";
 }
 
 export interface DeliveryResult {
@@ -73,6 +78,8 @@ export function pushPayload(message: NotificationMessage): Record<string, unknow
     title_key: message.titleKey,
     ...(requestId ? { request_id: requestId } : {}),
     ...(message.deepLink ? { deep_link: message.deepLink } : {}),
+    // Tells the app to ring in the foreground too, where Android shows nothing on its own.
+    ...(message.alert ? { alert: message.alert } : {}),
   };
 }
 

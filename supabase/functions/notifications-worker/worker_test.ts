@@ -1,6 +1,7 @@
 import { assertEquals } from "@std/assert";
 import {
   ConsoleNotificationSender,
+  type NotificationMessage,
   type NotificationSender,
   payloadIsSafe,
   pushPayload,
@@ -339,5 +340,56 @@ Deno.test("a Meet push payload names nobody and carries no amount or gift", () =
   });
   for (const key of ["first_name", "cowries", "units", "gift_key"]) {
     assertEquals(payloadIsSafe({ notification_id: 1, [key]: "x" }), false, key);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Job alerts (ADR-0059): the worker carries the database's decision to the sender and adds none.
+// ---------------------------------------------------------------------------
+function capturing(): { senders: Map<string, NotificationSender>; seen: NotificationMessage[] } {
+  const s = senders();
+  const seen: NotificationMessage[] = [];
+  s.set("push", {
+    name: "capture",
+    channel: "push",
+    send: (m) => {
+      seen.push(m);
+      return Promise.resolve({ ok: true, provider: "capture" });
+    },
+  });
+  return { senders: s, seen };
+}
+
+function newJob(extra: Record<string, unknown> = {}): ClaimedEvent {
+  return notification(["push"], {
+    kind: "request_matched",
+    title_key: "notifRequestMatchedTitle",
+    body_key: "notifRequestMatchedBody",
+    params: { request_id: "req-9", distance_m: 1234 },
+    deep_link: "/provider/requests/req-9",
+    urgent: false,
+    ...extra,
+  });
+}
+
+Deno.test("a job alert decided by the database reaches the sender", async () => {
+  const { senders: s, seen } = capturing();
+  const { deps: d } = deps([newJob({ alert: "job" })], { senders: s });
+  await createNotificationsWorker(d)();
+  assertEquals(seen.length, 1);
+  assertEquals(seen[0].alert, "job");
+  assertEquals(pushPayload(seen[0]).alert, "job");
+  assertEquals(payloadIsSafe(pushPayload(seen[0])), true);
+});
+
+Deno.test("no alert on the event means none on the message, whatever the kind", async () => {
+  const { senders: s, seen } = capturing();
+  const { deps: d } = deps([newJob(), notification(["push"]), newJob({ alert: "siren" })], { senders: s });
+  await createNotificationsWorker(d)();
+  assertEquals(seen.length, 3);
+  // Absent rather than undefined, so the payload of every other push is exactly what it was.
+  for (const m of seen) {
+    assertEquals("alert" in m, false);
+    assertEquals("alert" in pushPayload(m), false);
   }
 });

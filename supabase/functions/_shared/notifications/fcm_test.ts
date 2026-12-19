@@ -207,3 +207,101 @@ Deno.test("a service account missing a field is refused before anything is sent"
   }
   assert(threw);
 });
+
+// ---------------------------------------------------------------------------
+// Job alerts (ADR-0059): only the server's `alert` decision makes a push ring; every other push
+// goes out exactly as it did before, byte for byte.
+// ---------------------------------------------------------------------------
+async function sentBody(m: NotificationMessage): Promise<string> {
+  const { fn, requests } = fakeFetch([ok]);
+  const sender = new FcmSender({
+    serviceAccount: await serviceAccount(),
+    onDeadToken: () => Promise.resolve(),
+    fetch: fn,
+  });
+  await sender.send(m, [{ deviceId: "d1", platform: "android", pushToken: "tok-1" }], signal());
+  return requests.filter((r) => r.url.includes("/messages:send"))[0].body;
+}
+
+const GENERIC =
+  '"notification":{"title":"Suskii : Errands & Meet","body":"You have a new update. Open the app to see it."}';
+
+Deno.test("an ordinary push is byte-identical to the one sent before job alerts existed", async () => {
+  // Captured from the sender as it was before ADR-0059, and compared as a string, not a shape:
+  // an added key, a reordered one or a null would all show up here.
+  assertEquals(
+    await sentBody(message),
+    `{"message":{"token":"tok-1",${GENERIC},` +
+      '"data":{"notification_id":"42","kind":"job_status","title_key":"notification.job.assigned.title",' +
+      '"request_id":"req-1","deep_link":"/jobs/req-1"},' +
+      '"android":{"priority":"high","ttl":"3600s"}}}',
+  );
+  assertEquals(
+    await sentBody({
+      notificationId: 7,
+      userId: "u",
+      kind: "chat_message",
+      titleKey: "notification.chat.title",
+      bodyKey: "notification.chat.body",
+      params: { request_id: "req-2" },
+      deepLink: "/chat/req-2",
+      urgent: false,
+    }),
+    `{"message":{"token":"tok-1",${GENERIC},` +
+      '"data":{"notification_id":"7","kind":"chat_message","title_key":"notification.chat.title",' +
+      '"request_id":"req-2","deep_link":"/chat/req-2"},' +
+      '"android":{"priority":"normal","ttl":"3600s"}}}',
+  );
+});
+
+const jobAlert: NotificationMessage = {
+  notificationId: 77,
+  userId: "22222222-2222-4222-8222-222222222222",
+  kind: "request_matched",
+  titleKey: "notifRequestMatchedTitle",
+  bodyKey: "notifRequestMatchedBody",
+  params: {
+    request_id: "b5999999-9999-4999-8999-aaaaaaaaaaaa",
+    distance_m: 1234,
+    category_id: "c0ffee00-0000-4000-8000-000000000000",
+    urgency: "now",
+  },
+  deepLink: "/provider/requests/b5999999-9999-4999-8999-aaaaaaaaaaaa",
+  urgent: false,
+  alert: "job",
+};
+
+Deno.test("a job alert rings on the job_alerts channel, at high priority, with the vibration pattern", async () => {
+  const body = JSON.parse(await sentBody(jobAlert)).message;
+  assertEquals(body.android, {
+    // High delivery priority wakes a dozing phone; `request_matched` is not urgent, so without the
+    // alert this would have been "normal".
+    priority: "high",
+    ttl: "3600s",
+    notification: {
+      channel_id: "job_alerts",
+      sound: "job_alert",
+      notification_priority: "PRIORITY_MAX",
+      default_vibrate_timings: false,
+      vibrate_timings: ["0s", "0.6s", "0.2s", "0.6s", "0.2s", "0.6s"],
+    },
+  });
+  // SH-17 holds: the lock screen learns that a job arrived, not what or where.
+  assertEquals(body.notification, {
+    title: "Suskii : Errands & Meet",
+    body: "You have a new update. Open the app to see it.",
+  });
+  assertEquals(body.data.alert, "job");
+  assertEquals(body.data.deep_link, "/provider/requests/b5999999-9999-4999-8999-aaaaaaaaaaaa");
+  assert(Object.values(body.data).every((v) => typeof v === "string"));
+  assert(payloadIsSafe(body.data));
+  const raw = JSON.stringify(body);
+  assert(!raw.includes("1234") && !raw.includes("c0ffee00") && !raw.includes("urgency"));
+});
+
+Deno.test("the kind alone never rings: a new job without the server's alert is an ordinary push", async () => {
+  const { alert: _alert, ...ordinary } = jobAlert;
+  const body = JSON.parse(await sentBody(ordinary)).message;
+  assertEquals(body.android, { priority: "normal", ttl: "3600s" });
+  assertEquals("alert" in body.data, false);
+});

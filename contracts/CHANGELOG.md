@@ -6,6 +6,18 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: job alerts (2026-12-19, `20261219160000`, ADR-0059). Additive:
+- A `request_matched` push carries `alert: "job"` in its FCM data when the server decided it
+  should ring: every provider the job reaches, online or offline, and never when quiet hours or the
+  provider's own setting took push away. It arrives at FCM high priority on the Android channel
+  `job_alerts`, with the sound `job_alert` (`res/raw`), `PRIORITY_MAX` and a 0.6 s vibration three
+  times. The visible text is unchanged and generic (SH-17).
+- Read the mark, not the kind: a push without `alert` is ordinary whatever its kind, and every
+  other push is byte-identical to before.
+- The app creates `job_alerts` at start and shows a job alert itself while it is open. Android
+  fixes a channel once it exists, so a new sound or pattern needs a new channel id. Until the
+  channel exists, a job alert arrives on FCM's fallback channel with the default sound.
+
 **MINOR**: dispute evidence and resolution (2026-12-19, `20261219150000`–`20261219150400`,
 ADR-0058). Additive:
 - Storage: private bucket `dispute-evidence`, JPEG, PNG or WebP up to 10 MiB, object name
