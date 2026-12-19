@@ -143,6 +143,11 @@ abstract class PriceBreakdown with _$PriceBreakdown {
     Money? actualGatewayFee,
     Money? tip,
     Money? referralCommissionTotal,
+
+    /// What a dispute took off the job price (`dispute_adjustment_minor`).
+    /// After a split, [platformCommission] and [net] are the kept figures,
+    /// so gross − adjustment − commission = net. Null when there was none.
+    Money? disputeAdjustment,
   }) = _PriceBreakdown;
 
   factory PriceBreakdown.fromJson(Map<String, dynamic> json) =>

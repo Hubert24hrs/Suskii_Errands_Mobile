@@ -330,7 +330,39 @@ String disputeResolutionLabel(AppLocalizations l10n, String key) =>
       'disputeResolvedFullRefund' => l10n.disputeResolvedFullRefund,
       'disputeResolvedReleased' => l10n.disputeResolvedReleased,
       'disputeResolvedRejected' => l10n.disputeResolvedRejected,
-      _ => key,
+      'disputeResolvedChargedBack' => l10n.disputeResolvedChargedBack,
+      _ => l10n.disputeStockOther,
+    };
+
+/// The decision in two or three words, from the wire resolution key.
+String disputeOutcomeLabel(AppLocalizations l10n, String resolutionKey) =>
+    switch (resolutionKey) {
+      'full_refund' => l10n.disputeOutcomeFullRefund,
+      'partial_refund' => l10n.disputeOutcomePartialRefund,
+      'released_to_provider' => l10n.disputeOutcomeReleased,
+      'dispute_rejected' => l10n.disputeOutcomeRejected,
+      'charged_back' => l10n.disputeOutcomeChargedBack,
+      _ => l10n.disputeOutcomeOther,
+    };
+
+/// What both sides read when the officer wrote no reason of their own:
+/// decisions made before reasons were recorded have none.
+String disputeStockReason(AppLocalizations l10n, String resolutionKey) =>
+    switch (resolutionKey) {
+      'full_refund' => l10n.disputeStockFullRefund,
+      'partial_refund' => l10n.disputeStockPartialRefund,
+      'released_to_provider' => l10n.disputeStockReleased,
+      'dispute_rejected' => l10n.disputeStockRejected,
+      'charged_back' => l10n.disputeStockChargedBack,
+      _ => l10n.disputeStockOther,
+    };
+
+String disputeFaultLabel(AppLocalizations l10n, DisputeFault fault) =>
+    switch (fault) {
+      DisputeFault.customer => l10n.disputeFaultCustomer,
+      DisputeFault.provider => l10n.disputeFaultProvider,
+      DisputeFault.platform => l10n.disputeFaultPlatform,
+      DisputeFault.none => l10n.disputeFaultNone,
     };
 
 String disputeReasonLabel(AppLocalizations l10n, String key) => switch (key) {

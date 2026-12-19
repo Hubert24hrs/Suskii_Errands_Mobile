@@ -4,40 +4,46 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'supabase_gateway.dart';
 import 'supabase_mappers.dart';
 
-/// DisputeRepository over Supabase: `open_dispute` freezes the payout and
-/// starts the SLA server-side; reads are RLS-scoped selects on `disputes`
-/// with the `requests(currency)` embed (the dispute row carries no currency)
-/// and evidence paths from `dispute_evidence`.
+/// DisputeRepository over Supabase. Reads go through `my_disputes` and
+/// `get_my_dispute`, which answer either side of the job (a provider's worker
+/// included) in that side's own terms: which amounts it may see, its own
+/// evidence and only a count of the other side's. `open_dispute` freezes the
+/// payout and starts the SLA server-side.
 class SupabaseDisputeRepository implements DisputeRepository {
   SupabaseDisputeRepository(this._gateway);
 
   final SupabaseGateway _gateway;
 
-  static const String _columns =
-      'id, request_id, opened_by, reason_code, description, status, '
-      'sla_due_at, resolution_key, refund_minor, created_at, '
-      'requests(currency)';
+  /// Private: each side uploads into its own folder and reads only that.
+  static const String evidenceBucket = 'dispute-evidence';
 
   @override
   Future<List<Dispute>> getMyDisputes() async {
-    final rows = await _gateway.selectList(
-      'disputes',
-      _columns,
-      orderBy: 'created_at',
-      ascending: false,
-    );
-    return Future.wait(
-      rows.map((row) async {
-        final id = SupabaseGateway.asId(row['id']);
-        return disputeFromRow(row, evidencePaths: await _evidencePaths(id));
-      }),
-    );
+    final result = await _gateway.rpc('my_disputes', <String, Object?>{
+      'p_limit': 50,
+    });
+    return (result as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map<dynamic, dynamic>>()
+        .map((row) => disputeFromPartyJson(Map<String, dynamic>.from(row)))
+        .toList(growable: false);
   }
 
+  @override
+  Future<Dispute> getDispute(String disputeId) async {
+    final result = await _gateway.rpc('get_my_dispute', <String, Object?>{
+      'p_dispute_id': disputeId,
+    });
+    if (result is! Map) throw const AppError(ErrorCodes.disputeNotFound);
+    return disputeFromPartyJson(Map<String, dynamic>.from(result));
+  }
+
+  /// The table stream is only the tick: `disputes` is readable by every
+  /// participant, and the view itself comes from `get_my_dispute`.
   @override
   Stream<Dispute?> watchDispute(String jobId) => _gateway
       .streamRows(
         'disputes',
+        columns: 'id, created_at, status',
         filterColumn: 'request_id',
         filterValue: jobId,
         topics: <String>['job:$jobId'],
@@ -48,9 +54,7 @@ class SupabaseDisputeRepository implements DisputeRepository {
           (a, b) =>
               (a['created_at'] as String).compareTo(b['created_at'] as String),
         );
-        final latest = rows.last;
-        final id = SupabaseGateway.asId(latest['id']);
-        return disputeFromRow(latest, evidencePaths: await _evidencePaths(id));
+        return getDispute(SupabaseGateway.asId(rows.last['id']));
       });
 
   @override
@@ -78,27 +82,64 @@ class SupabaseDisputeRepository implements DisputeRepository {
         'p_storage_path': path,
       });
     }
-    final row = await _gateway.selectSingle(
-      'disputes',
-      _columns,
-      column: 'id',
-      value: disputeId,
-    );
-    if (row == null) throw const AppError(ErrorCodes.unknown);
-    return disputeFromRow(row, evidencePaths: await _evidencePaths(disputeId));
+    return getDispute(disputeId);
   }
 
-  Future<List<String>> _evidencePaths(String disputeId) async {
-    final rows = await _gateway.selectList(
-      'dispute_evidence',
-      'storage_path',
-      column: 'dispute_id',
-      value: disputeId,
-      orderBy: 'created_at',
+  @override
+  Future<void> submitEvidencePhoto({
+    required String disputeId,
+    required String clientUuid,
+    required List<int> bytes,
+    required String contentType,
+  }) async {
+    final userId = _gateway.currentAuthUserId;
+    if (userId == null) throw const AppError(ErrorCodes.unauthenticated);
+    final path = disputeEvidencePath(
+      disputeId,
+      userId,
+      clientUuid,
+      contentType,
     );
-    return rows
-        .map((row) => row['storage_path'] as String?)
-        .whereType<String>()
-        .toList(growable: false);
+    // Objects cannot be overwritten or deleted by a client, so an object
+    // already at this name is this photo from an attempt whose answer was
+    // lost: file it under the same key rather than fail.
+    await _gateway.uploadBinary(
+      evidenceBucket,
+      path,
+      bytes,
+      contentType: contentType,
+      existingIsUploaded: true,
+    );
+    await _gateway.rpc('submit_dispute_evidence', <String, Object?>{
+      'p_idempotency_key': disputeEvidenceKey(disputeId, clientUuid),
+      'p_dispute_id': disputeId,
+      'p_kind': 'photo',
+      'p_storage_path': path,
+    });
+  }
+
+  @override
+  Future<void> submitEvidenceNote({
+    required String disputeId,
+    required String note,
+    required String idempotencyKey,
+  }) async {
+    await _gateway.rpc('submit_dispute_evidence', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_dispute_id': disputeId,
+      'p_kind': 'note',
+      'p_note': note,
+    });
+  }
+
+  @override
+  Future<void> withdrawDispute({
+    required String disputeId,
+    required String idempotencyKey,
+  }) async {
+    await _gateway.rpc('withdraw_dispute', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_dispute_id': disputeId,
+    });
   }
 }

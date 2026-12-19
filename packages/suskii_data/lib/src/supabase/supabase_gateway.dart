@@ -199,11 +199,17 @@ class SupabaseGateway {
 
   /// Uploads bytes to a private bucket. `upsert` is off: an object path is
   /// written once, so a retried upload cannot overwrite evidence.
+  ///
+  /// With [existingIsUploaded], an object already at [path] counts as this
+  /// upload: a retry whose first attempt reached storage but whose answer was
+  /// lost must not fail, and clients may not overwrite or delete objects.
+  /// Only for paths named by the caller's own intent, never a shared name.
   Future<void> uploadBinary(
     String bucket,
     String path,
     List<int> bytes, {
     required String contentType,
+    bool existingIsUploaded = false,
   }) async {
     try {
       await _client.storage
@@ -213,6 +219,9 @@ class SupabaseGateway {
             Uint8List.fromList(bytes),
             fileOptions: FileOptions(contentType: contentType),
           );
+    } on StorageException catch (error) {
+      if (existingIsUploaded && isStorageDuplicate(error)) return;
+      throw mapSupabaseError(error);
     } on Object catch (error) {
       throw mapSupabaseError(error);
     }
@@ -467,3 +476,10 @@ class _Topic {
   final Set<void Function()> joined = <void Function()>{};
   int refs = 0;
 }
+
+/// Storage's answer to writing an object that already exists. The service has
+/// said it both in the HTTP status and in the body, so both are read.
+bool isStorageDuplicate(StorageException error) =>
+    error.statusCode == '409' ||
+    error.error == 'Duplicate' ||
+    error.message.toLowerCase().contains('already exists');

@@ -1,3 +1,4 @@
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'supabase_gateway.dart';
@@ -343,6 +344,14 @@ PriceBreakdown? breakdownFromJobRow(Map<String, dynamic>? jobRow) {
     ),
     actualGatewayFee: moneyOrNull(jobRow['actual_gateway_fee_minor'], currency),
     tip: moneyOrNull(jobRow['tip_minor'], currency),
+    // Zero is what every job without a split carries; only a real one is a line.
+    disputeAdjustment: switch (jobRow['dispute_adjustment_minor']) {
+      final Object minor when SupabaseGateway.asMinorUnits(minor) != 0 => Money(
+        SupabaseGateway.asMinorUnits(minor),
+        currency,
+      ),
+      _ => null,
+    },
   );
 }
 
@@ -781,7 +790,12 @@ const Map<String, String> _disputeResolutionKeys = <String, String>{
   'partial_refund': 'disputeResolvedPartialRefund',
   'released_to_provider': 'disputeResolvedReleased',
   'dispute_rejected': 'disputeResolvedRejected',
+  'charged_back': 'disputeResolvedChargedBack',
 };
+
+/// The app's l10n key for a resolution wire key; an unknown key passes through.
+String disputeResolutionNoteKey(String resolutionKey) =>
+    _disputeResolutionKeys[resolutionKey] ?? resolutionKey;
 
 /// The app's reason key for a wire code, so the label lookup finds it.
 String disputeReasonFromWire(String code) {
@@ -821,6 +835,132 @@ Dispute disputeFromRow(
     refundAmount: moneyOrNull(row['refund_minor'], currency),
   );
 }
+
+DisputeRole? disputeRoleFromWire(Object? value) => switch (value) {
+  'customer' => DisputeRole.customer,
+  'provider' => DisputeRole.provider,
+  _ => null,
+};
+
+DisputeFault? disputeFaultFromWire(Object? value) => switch (value) {
+  'customer' => DisputeFault.customer,
+  'provider' => DisputeFault.provider,
+  'platform' => DisputeFault.platform,
+  'none' => DisputeFault.none,
+  _ => null,
+};
+
+List<Map<String, dynamic>> _jsonList(Object? value) => value is List
+    ? value
+          .whereType<Map<dynamic, dynamic>>()
+          .map(Map<String, dynamic>.from)
+          .toList()
+    : const <Map<String, dynamic>>[];
+
+/// A decision as one side sees it (`outcome` in `my_disputes` and
+/// `get_my_dispute`). The server sends only the amounts that side may see; a
+/// null amount is one it could not state, never zero.
+DisputeOutcome disputeOutcomeFromJson(
+  Map<String, dynamic> json,
+  String currency,
+) {
+  final reason = (json['party_reason'] as String?)?.trim();
+  return DisputeOutcome(
+    resolutionKey: json['resolution_key'] as String? ?? '',
+    partyReason: reason == null || reason.isEmpty ? null : reason,
+    fault: disputeFaultFromWire(json['fault']),
+    resolvedAt: _timestampOrNull(json['resolved_at']),
+    refundOnJob: moneyOrNull(json['refund_on_job_minor'], currency),
+    serviceChargeReturned: moneyOrNull(
+      json['service_charge_returned_minor'],
+      currency,
+    ),
+    customerReturned: moneyOrNull(json['customer_returned_minor'], currency),
+    providerReceived: moneyOrNull(json['provider_received_minor'], currency),
+  );
+}
+
+/// One dispute from `my_disputes` (the summary) or `get_my_dispute` (the
+/// summary plus this person's evidence, questions and what they may do).
+Dispute disputeFromPartyJson(Map<String, dynamic> json) {
+  final currency = json['currency'] as String? ?? 'NGN';
+  final outcomeJson = json['outcome'];
+  final outcome = outcomeJson is Map
+      ? disputeOutcomeFromJson(Map<String, dynamic>.from(outcomeJson), currency)
+      : null;
+  final evidence = _jsonList(json['my_evidence'])
+      .map(
+        (item) => DisputeEvidence(
+          id: SupabaseGateway.asId(item['id']),
+          kind: item['kind'] as String? ?? 'note',
+          storagePath: item['storage_path'] as String?,
+          note: item['note'] as String?,
+          createdAt: SupabaseGateway.asTimestamp(item['created_at']),
+        ),
+      )
+      .toList(growable: false);
+  final paths = evidence
+      .map((DisputeEvidence e) => e.storagePath)
+      .whereType<String>()
+      .toList(growable: false);
+  return Dispute(
+    id: SupabaseGateway.asId(json['id']),
+    jobId: SupabaseGateway.asId(json['request_id']),
+    reasonKey: disputeReasonFromWire(json['reason_code'] as String? ?? ''),
+    status: disputeStatusFromWire(json['status']),
+    createdAt: SupabaseGateway.asTimestamp(json['created_at']),
+    details: json['description'] as String?,
+    evidencePaths: paths.isEmpty ? null : paths,
+    slaDeadline: _timestampOrNull(json['sla_due_at']),
+    resolutionNoteKey: outcome == null
+        ? null
+        : disputeResolutionNoteKey(outcome.resolutionKey),
+    refundAmount: outcome?.refundOnJob,
+    myRole: disputeRoleFromWire(json['my_role']),
+    openedByMe: json['opened_by_me'] == true,
+    outcome: outcome,
+    myEvidence: evidence,
+    otherSideEvidenceCount:
+        (json['other_side_evidence_count'] as num?)?.toInt() ?? 0,
+    infoRequests: _jsonList(json['info_requests'])
+        .map(
+          (item) => DisputeInfoRequest(
+            id: SupabaseGateway.asId(item['id']),
+            message: item['message'] as String? ?? '',
+            dueAt: _timestampOrNull(item['due_at']),
+            createdAt: SupabaseGateway.asTimestamp(item['created_at']),
+          ),
+        )
+        .toList(growable: false),
+    evidenceDueAt: _timestampOrNull(json['evidence_due_at']),
+    canSubmitEvidence: json['can_submit_evidence'] == true,
+    canWithdraw: json['can_withdraw'] == true,
+    photoSlotsLeft: (json['photo_slots_left'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// The object name a dispute photo is uploaded to: the dispute, then the
+/// uploader, then a name the client chose once for this photo. The bucket's
+/// policy and `submit_dispute_evidence` both require exactly this shape.
+String disputeEvidencePath(
+  String disputeId,
+  String userId,
+  String clientUuid,
+  String contentType,
+) {
+  final extension = switch (contentType) {
+    'image/jpeg' => 'jpg',
+    'image/png' => 'png',
+    'image/webp' => 'webp',
+    _ => throw const AppError(ErrorCodes.invalidArgument),
+  };
+  return '$disputeId/$userId/$clientUuid.$extension';
+}
+
+/// The idempotency key for filing one photo: the same photo, retried, is the
+/// same filing (contract: `dispute.evidence:<dispute_id>:<client_uuid>`).
+String disputeEvidenceKey(String disputeId, String clientUuid) =>
+    'dispute.evidence:$disputeId:$clientUuid';
 
 /// A `withdrawals` row rendered as a wallet transaction. PROVISIONAL until
 /// CR-20260923-03 lands a client-readable ledger: the private double-entry
