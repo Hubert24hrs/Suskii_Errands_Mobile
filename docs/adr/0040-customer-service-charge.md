@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted; decision 5 superseded by ADR-0054 (2026-12-18) |
 | Date | 2026-12-08 |
 | Deciders | Owner, for the client, in writing (the brief of 2026-12-07 and its summary) |
 | Supersedes | ADR-0034 on what the customer pays (the agreed price alone). ADR-0034's 10% commission and "the platform carries every gateway fee" stand. OD-04's 3% goods-money surcharge while the platform bears the fees |
@@ -85,3 +85,7 @@ could subtract their way to the charge.
   carve-out for the owner to confirm in `docs/OPEN-DECISIONS.md` (note under OD-67). The decision
   above is unchanged; if the owner's answer is built, it needs a superseding ADR that names this
   carve-out.
+- **2026-12-18, superseded in part by ADR-0054.** The owner settled OD-67: the charge is kept when
+  the customer cancels and returned in full when the provider cancels or a dispute decision gives
+  any of the price back. Decision 5 above no longer describes the system; ADR-0054 does, and it
+  names the `paid_after_close` carve-out as the owner's rule applied.

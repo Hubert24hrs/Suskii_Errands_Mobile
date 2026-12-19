@@ -190,8 +190,8 @@ INSERT INTO rm VALUES ('cz', pg_temp.agreed_job('cz000001', 1000000));
 INSERT INTO rm VALUES ('cz_pay', pg_temp.pay('cz000001', (SELECT id FROM rm WHERE name = 'cz')));
 SELECT pg_temp.as_user('c6e00001-0000-4000-8000-000000000001');
 SELECT is((SELECT refund_minor FROM public.cancel_job('key-rm-cancel-cz000001',
-             (SELECT id FROM rm WHERE name = 'cz'), 'changed_my_mind')), 1050000::bigint,
-  'a job cancelled before the provider sets off refunds all 10,500.00');
+             (SELECT id FROM rm WHERE name = 'cz'), 'changed_my_mind')), 1000000::bigint,
+  'a job cancelled before the provider sets off refunds the 10,000.00; the customer keeps paying the charge');
 SELECT ok(private.fail_refund((SELECT id FROM public.refunds
                                WHERE request_id = (SELECT id FROM rm WHERE name = 'cz')),
                               'bank_rejected'),
@@ -204,7 +204,7 @@ SELECT throws_ok(
   'a chargeback after it is refused, though the failed refund is not counted as paid');
 SELECT is(pg_temp.posted((SELECT id FROM rm WHERE name = 'cz'), 'held_funds')
           || ' ' || pg_temp.posted((SELECT id FROM rm WHERE name = 'cz'), 'refunds_payable'),
-  '0 -1050000', 'the hold was released once, and the 10,500.00 is still recorded as owed');
+  '0 -1000000', 'the hold was released once, and the 10,000.00 is still recorded as owed');
 
 -- ---------------------------------------------------------------------------
 -- A tip charged back while the job's money is still held.
