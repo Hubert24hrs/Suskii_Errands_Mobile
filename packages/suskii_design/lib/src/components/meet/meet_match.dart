@@ -247,6 +247,9 @@ class _SQuickReplyBarState extends State<SQuickReplyBar> {
                 button: true,
                 enabled: widget.enabled,
                 label: widget.sendLabel,
+                // The child's tap is excluded with its semantics, so the node carries it:
+                // without this a screen reader finds nothing to press (audit 2026-12-19).
+                onTap: _send,
                 excludeSemantics: true,
                 child: GestureDetector(
                   key: const ValueKey<String>('meet.composer.send'),
@@ -385,6 +388,9 @@ class SMatchBubble extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label: semanticLabel ?? name,
+      // The child's tap is excluded with its semantics, so the node carries it:
+      // without this a screen reader finds nothing to press (audit 2026-12-19).
+      onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,

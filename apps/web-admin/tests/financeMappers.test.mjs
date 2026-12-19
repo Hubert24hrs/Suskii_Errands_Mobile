@@ -15,6 +15,7 @@ import {
   mapFinanceSummaryRow,
   mapPaymentException,
   mapPayoutAmounts,
+  mapStuckPayout,
   mapWithdrawalAmounts,
   pickResolutionRefund,
   sortPaymentExceptions,
@@ -382,4 +383,29 @@ test('an absent side reads as an empty record, not an error', () => {
   const history = mapPartyHistory(null);
   assert.equal(history.provider.jobsCompleted, 0);
   assert.deepEqual(history.provider.outcomes, {});
+});
+
+// staff_stuck_payouts as PostgREST returns it: bigint as a number, char(n) space-padded, a payout
+// nobody has checked yet with a null last check. The figures are the 2026-12-17 staging payout.
+test('a stuck payout keeps its own currency, the ids finance searches by, and no check yet', () => {
+  const view = mapStuckPayout({
+    payout_id: '4233e454-f251-463c-8889-477eba772d01',
+    status: 'pending',
+    currency: 'ngn',
+    amount_minor: 225000,
+    country_code: 'NG ',
+    gateway: 'flutterwave',
+    gateway_reference: null,
+    gateway_transfer_id: '2265063',
+    stuck_since: '2026-12-17T06:32:00Z',
+    hours_stuck: '61',
+    last_checked_at: null,
+  });
+  assert.deepEqual(view.amount, { amountMinor: 225000, currency: 'NGN' });
+  assert.equal(view.country, 'NG');
+  assert.equal(view.transferId, '2265063');
+  assert.equal(view.reference, undefined);
+  assert.equal(view.hoursStuck, 61);
+  assert.equal(view.lastCheckedAt, undefined);
+  assert.equal(view.stuckSince.toISOString(), '2026-12-17T06:32:00.000Z');
 });

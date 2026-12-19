@@ -16,6 +16,7 @@ import type {
   DisputeResolutionRecord,
   Money,
   PaymentAmounts,
+  StuckPayout,
 } from '@/mocks/types';
 
 type Row = Record<string, unknown>;
@@ -90,6 +91,22 @@ function optionalString(value: unknown): string | undefined {
 }
 
 /** One payment_exceptions row. Amount is absent when the gateway did not say. */
+/** A `staff_stuck_payouts` row. */
+export function mapStuckPayout(row: Row): StuckPayout {
+  return {
+    payoutId: String(row['payout_id']),
+    status: String(row['status'] ?? ''),
+    amount: money(row['amount_minor'], currencyOf(row)),
+    country: trimmed(row['country_code']).toUpperCase(),
+    gateway: String(row['gateway'] ?? ''),
+    transferId: optionalString(row['gateway_transfer_id']),
+    reference: optionalString(row['gateway_reference']),
+    stuckSince: new Date(String(row['stuck_since'])),
+    hoursStuck: asInteger(row['hours_stuck']),
+    lastCheckedAt: optionalDate(row['last_checked_at']),
+  };
+}
+
 export function mapPaymentException(row: Row): PaymentException {
   const currency = currencyOf(row);
   const amount =

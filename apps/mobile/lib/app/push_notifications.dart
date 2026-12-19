@@ -24,7 +24,9 @@ abstract interface class PushMessaging {
   Stream<String> get tokenRefreshes;
   Future<void> deleteToken();
 
-  /// The push that launched the app from a cold start, if any.
+  /// The push that launched the app from a cold start, if any. A platform
+  /// may describe the same launch again on every call, for as long as the
+  /// process lives.
   Future<Map<String, String>?> launchTap();
 
   /// Pushes tapped while the app was in memory.
@@ -234,6 +236,7 @@ class PushRegistration {
 
   StreamSubscription<String>? _refreshes;
   StreamSubscription<Map<String, String>>? _taps;
+  bool _launchFollowed = false;
 
   /// Not a hardware identifier: a random id minted once per install, so the
   /// server can keep one row per handset without the app reading anything
@@ -259,8 +262,14 @@ class PushRegistration {
     _refreshes ??= messaging.tokenRefreshes.listen((t) {
       if (t.isNotEmpty) unawaited(register(fingerprint, t));
     });
-    final launch = await messaging.launchTap();
-    if (launch != null) navigate(launch);
+    // Once: the launch belongs to the process, not to a session, and a later
+    // sign-in without a restart, perhaps as somebody else, must not be sent
+    // to the first one's notification again (audit 2026-12-19, B.7).
+    if (!_launchFollowed) {
+      _launchFollowed = true;
+      final launch = await messaging.launchTap();
+      if (launch != null) navigate(launch);
+    }
   }
 
   Future<void> signedOut() async {

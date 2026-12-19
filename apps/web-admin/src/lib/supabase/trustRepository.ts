@@ -339,6 +339,7 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
         reasonKey: String(row['reason_code']),
         status: action === 'reject' ? 'rejected' : (DISPUTE_STATUS[String(row['status'])] ?? 'open'),
         openedAt: SupabaseGateway.asTimestamp(row['created_at']),
+        openedById: row['opened_by'] ? String(row['opened_by']) : undefined,
         assignedToAdminId: row['assigned_officer_id'] ? String(row['assigned_officer_id']) : undefined,
         // The gallery reads dispute_evidence_list, which signs each file (getEvidence).
         evidence: [],

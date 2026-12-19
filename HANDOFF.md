@@ -6928,3 +6928,59 @@ answers "not finished" or the lookup itself fails.
 
 **Deploying:** merging to `main` deploys `payments-worker` to staging through `pipeline-main`. The
 next poll of the two payouts then logs which case they are.
+
+## 2026-12-19 — the app findings, fixed (Claude)
+
+Kimi is retired, so these were fixed rather than filed. Branch `fix/app-findings-2026-12-19`.
+They answer the items above for the apps:
+- "two small app findings from the device run";
+- "the audit of what merged after the security pass";
+- "the owner's answers to OD-77 and OD-78";
+- "stuck payouts: what the console needs".
+
+**Mobile**
+1. **B.6, the notification small icon.** `ic_stat_suskii` is a white shopping cart on
+   transparent (a Material icon, Apache 2.0). It is the small icon for the alert the app shows
+   while open (`jobAlertSmallIcon` in `job_alerts.dart`). The manifest also names it for the
+   pushes Android shows itself (`default_notification_icon`). `raw/keep.xml` keeps it through
+   resource shrinking, because only Dart names it.
+2. **B.7, a launch tap replayed.** `launchTap()` answers once. `PushRegistration` follows a
+   launch only on the process's first sign-in, so signing out and in again no longer reopens the
+   job, possibly under another account. A new test signs in, out and in, and expects one
+   navigation. It fails against the old code.
+3. **Screen readers could not press eight components.** Every one put
+   `excludeSemantics: true` on a Semantics node without giving that node the tap. TalkBack
+   announced a button and had nothing to press. The affected components:
+   - `SButton`, which covers "Get Gold" on the Likes card and "Reveal PIN";
+   - the Meet action rail (like, pass);
+   - the match sheet's send button;
+   - four list tiles and toggles in `meet_lists.dart`.
+   Each node now carries `onTap`. `semantics_tap_test.dart` presses them through the semantics
+   tree, and also scans `lib/` so no new component can hide a tap that way.
+4. **Already fixed, no change:** "You liked …" on the profile page is on `main`
+   (`meetLikeSent`). The morning's dispute findings were fixed by #229.
+
+**Console**
+5. **`ERR_CHARGEBACK_NEEDS_REVIEW` has its own message.** It no longer shows the generic error.
+6. **OD-77.** When the signed-in admin opened a review (`opened_by`), "Resolve dispute" stays
+   disabled. A note says another officer decides it. The server refuses the opener anyway; the
+   console now says why before anyone tries.
+7. **Stuck payouts, on the Payments page.** Finance officers and super admins get a list of
+   payouts the gateway has not answered for a day, from `staff_stuck_payouts`. Each card shows:
+   - the amount in its own currency;
+   - the gateway's transfer id and our reference, each with a copy button;
+   - how long it has waited, and the last check.
+
+   A required note and "Checked at the gateway" call `staff_check_stuck_payout`, with one key
+   per payout. If the payout was answered meanwhile (`ERR_ILLEGAL_TRANSITION`) or is gone
+   (`ERR_PAYOUT_NOT_FOUND`), the list refreshes and says why. There is deliberately no "mark
+   paid" or "mark failed". The mock build has one sample payout, so the panel can be seen without
+   a backend.
+
+**Still open for the apps**
+- The "Stalled jobs" console list (item 1 of "stalled paid jobs"). Until it exists,
+  `staff_check_stalled_job` is reachable only through the RPC.
+- Optimised images and the logo size on the web apps (see "the web smoke run's admin timeouts").
+- A staff "Withdraw review" button on the dispute page.
+- A field saying why a provider's available balance is below their earnings (OD-78, item 2).
+

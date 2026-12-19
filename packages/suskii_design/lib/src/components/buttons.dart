@@ -40,6 +40,12 @@ class SButton extends StatelessWidget {
     final scheme = theme.colorScheme;
     final palette = context.sColors;
     final disabled = onPressed == null || loading;
+    final VoidCallback? tap = disabled
+        ? null
+        : () {
+            SHaptics.light();
+            onPressed!();
+          };
 
     final (
       Color fg,
@@ -124,6 +130,9 @@ class SButton extends StatelessWidget {
       button: true,
       enabled: !disabled,
       label: label,
+      // The child's tap is excluded with its semantics, so the node carries it:
+      // without this a screen reader finds nothing to press (audit 2026-12-19).
+      onTap: tap,
       excludeSemantics: true,
       child: SPressable(
         enabled: !disabled,
@@ -138,12 +147,7 @@ class SButton extends StatelessWidget {
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
-                onTap: disabled
-                    ? null
-                    : () {
-                        SHaptics.light();
-                        onPressed!();
-                      },
+                onTap: tap,
                 borderRadius: SRadius.borderMd,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

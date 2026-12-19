@@ -36,6 +36,12 @@ const jobAlertSound = 'job_alert';
 /// (`vibrate_timings` in supabase/functions/_shared/notifications/fcm.ts).
 const jobAlertVibrationMs = <int>[0, 600, 200, 600, 200, 600];
 
+/// The status-bar icon, `res/drawable/ic_stat_suskii.xml`: a white shape on
+/// transparency, which is how Android draws a small icon. The launcher icon is
+/// adaptive and drew as a solid block (audit 2026-12-19, B.6). The manifest
+/// names the same icon for the pushes Android shows itself.
+const jobAlertSmallIcon = 'ic_stat_suskii';
+
 /// The push's visible text, exactly as the server sends it (fcm.ts).
 const jobAlertTitle = 'Suskii : Errands & Meet';
 const jobAlertBody = 'You have a new update. Open the app to see it.';
@@ -64,6 +70,7 @@ NotificationDetails jobAlertDetails() => NotificationDetails(
     channelDescription: jobAlertChannelDescription,
     importance: Importance.max,
     priority: Priority.max,
+    icon: jobAlertSmallIcon,
     sound: const RawResourceAndroidNotificationSound(jobAlertSound),
     vibrationPattern: Int64List.fromList(jobAlertVibrationMs),
     enableLights: true,
@@ -133,6 +140,7 @@ class JobAlerts {
 
   final FlutterLocalNotificationsPlugin _plugin;
   final _taps = StreamController<Map<String, String>>.broadcast();
+  bool _launchRead = false;
 
   /// Null off Android, or when the plugin will not start: the app works
   /// without it.
@@ -155,7 +163,7 @@ class JobAlerts {
       final alerts = JobAlerts._(plugin);
       await plugin.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(jobAlertSmallIcon),
         ),
         onDidReceiveNotificationResponse: alerts._tapped,
       );
@@ -172,8 +180,14 @@ class JobAlerts {
 
   Stream<Map<String, String>> get taps => _taps.stream;
 
-  /// The job alert that launched the app from a cold start, if any.
+  /// The job alert that launched the app from a cold start, if any, once.
+  ///
+  /// The plugin keeps describing the same launch for as long as the process
+  /// lives, so a second sign-in without a restart, perhaps as somebody else,
+  /// would be sent to the first one's job again (audit 2026-12-19, B.7).
   Future<Map<String, String>?> launchTap() async {
+    if (_launchRead) return null;
+    _launchRead = true;
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details == null || !details.didNotificationLaunchApp) return null;
     return jobAlertTapData(details.notificationResponse?.payload);
