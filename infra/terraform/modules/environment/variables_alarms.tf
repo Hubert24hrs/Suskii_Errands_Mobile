@@ -26,7 +26,7 @@ variable "security_alarm_period" {
 }
 
 variable "money_alarm_period" {
-  description = "How often the stalled-paid-jobs alarm (health?scope=money) is probed. A job counts as stalled after 48 hours, so 900 s loses nothing."
+  description = "How often the money alarm (health?scope=money: stalled paid jobs, stuck payouts) is probed. Its shortest threshold is 24 hours, so 900 s loses nothing."
   type        = string
   default     = "900s"
 

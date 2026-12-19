@@ -1214,12 +1214,12 @@
       "code": "ERR_PAYOUT_NOT_FOUND",
       "status": "implemented",
       "category": "money",
-      "surface": "internal",
+      "surface": "client",
       "sqlstate": "P0001",
-      "http_status": null,
+      "http_status": 400,
       "retryable": false,
-      "description": "No payout with that id. Raised inside the gateway seam.",
-      "client_action": "Never expected in an app."
+      "description": "No payout with that id, or, from the finance console's staff_check_stuck_payout, one outside the caller's countries: the same code for both, so a payout id cannot be probed. Also raised inside the gateway seam.",
+      "client_action": "Refresh the stuck payouts list."
     },
     {
       "code": "ERR_WITHDRAWAL_NOT_FOUND",

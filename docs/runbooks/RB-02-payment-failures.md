@@ -338,13 +338,13 @@ check at `warn`; nothing pages.
 
 ## Stalled paid jobs (2026-12-19, ADR-0056)
 
-The alert *suskii-prod: stalled paid jobs* (`health?scope=money`) means at least one job has its
-customer's money held and has not changed status for 48 hours: it is `paid_held`, `assigned`,
-`en_route`, `arrived` or `in_progress` and nobody has moved it. Its booked time counts as a
-change, so an errand paid days ahead starts its clock when it is due, and so does a check
-recorded by support. Nothing else does: a customer opening their PIN screen is not progress. A
-job whose chargeback is under review (`chargeback_needs_review`, above) is not counted. The alert
-is a count and names no job; it stays open until every stalled job has had one of the two
+The alert *suskii-prod: money alarm* (`health?scope=money`) with `checks.stalled_paid_jobs` failing
+means at least one job has its customer's money held and has not changed status for 48 hours: it is
+`paid_held`, `assigned`, `en_route`, `arrived` or `in_progress` and nobody has moved it. Its booked
+time counts as a change, so an errand paid days ahead starts its clock when it is due, and so does
+a check recorded by support. Nothing else does: a customer opening their PIN screen is not
+progress. A job whose chargeback is under review (`chargeback_needs_review`, above) is not counted.
+The alert is a count and names no job; it stays open until every stalled job has had one of the two
 decisions below.
 
 **The list.** Console → stalled jobs (`staff_stalled_jobs`), longest-stalled first, inside your
@@ -378,11 +378,12 @@ screen. For a job that is legitimately long, raise `ops.stalled_job_hours` (0 tu
 off) and write down why in the incident log, because an open alert cannot page again.
 
 **Switching it on** (RB-14), in this order: deploy the `health` function with the `money` scope;
-wait until the console has the stalled-jobs screen; then apply the infrastructure. Applied before
-the function, the new uptime check gets a 400 and alerts at once. Applied before the screen,
-nobody can record a check or open a review, so the alert stays open (only `ops.stalled_job_hours`
-= 0 closes it) and a new stall cannot page. On staging, the jobs left over from end-to-end runs
-will trip it the day it goes live; working through them is a fair rehearsal of this section.
+wait until the console has the stalled-jobs screen, and the stuck-payouts screen that shares the
+alert (RB-04, ADR-0057); then apply the infrastructure. Applied before the function, the new uptime
+check gets a 400 and alerts at once. Applied before the screen, nobody can record a check or open a
+review, so the alert stays open (only `ops.stalled_job_hours` = 0 closes it) and a new stall cannot
+page. On staging, the jobs left over from end-to-end runs will trip it the day it goes live;
+working through them is a fair rehearsal of this section.
 
 ## A refund our relay refused (2026-12-17)
 

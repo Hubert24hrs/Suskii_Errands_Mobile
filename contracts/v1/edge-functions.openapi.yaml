@@ -772,10 +772,12 @@ paths:
         503 while refused webhook signatures, new fraud flags or accounts newly failing device
         integrity in the last `window_minutes` reach their thresholds. `scope=money`
         (`get_money_alarm`, ADR-0056) is 503 while a paid job has had no status change for
-        `ops.stalled_job_hours` (48) and support has neither checked it nor opened a review on it.
-        All three carry counts and percentages only, never a person or a job, and answer 503 when
-        they cannot run. The deploy smoke test reads the default scope, so no alarm ever blocks a
-        deploy.
+        `ops.stalled_job_hours` (48) and support has neither checked it nor opened a review on it,
+        or (ADR-0057) while a payout has waited on the gateway for `ops.stuck_payout_hours` (24)
+        and finance has not checked it; `checks.stalled_paid_jobs` and `checks.stuck_payouts` say
+        which. All three carry counts and percentages only, never a person, a job or a payout, and
+        answer 503 when they cannot run. The deploy smoke test reads the default scope, so no alarm
+        ever blocks a deploy.
       parameters:
         - name: scope
           in: query
@@ -801,7 +803,7 @@ paths:
         '400':
           description: An unknown scope (`ERR_INVALID_ARGUMENT`). Never read as the default.
         '503':
-          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a cost or security check is past its threshold, or a paid job is stalled.
+          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a cost or security check is past its threshold, a paid job is stalled or a payout is stuck.
           content:
             application/json:
               schema:

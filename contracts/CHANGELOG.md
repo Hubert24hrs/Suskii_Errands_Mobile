@@ -6,6 +6,22 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: stuck payouts (2026-12-19, `20261219130000`, ADR-0057). Additive:
+- Two console functions for `finance_officer` and `super_admin`, each needing a step-up staff
+  session and acting only inside the caller's countries (the beneficiary's):
+  `staff_stuck_payouts(p_limit)` returns `payout_id`, `status`, `currency`, `amount_minor`,
+  `country_code`, `gateway`, `gateway_reference`, `gateway_transfer_id`, `stuck_since`,
+  `hours_stuck` and `last_checked_at`, longest-stuck first; `staff_check_stuck_payout(
+  p_idempotency_key, p_payout_id, p_note)` returns when the check was recorded. Neither changes a
+  payout or posts anything.
+- `error-codes/codes.json`: `ERR_PAYOUT_NOT_FOUND` can now reach an app (the console), so its
+  `surface` is `client` and its HTTP status 400. It also covers a payout outside the caller's
+  countries.
+- `edge-functions.openapi.yaml`: `health?scope=money` also fails while a payout has waited
+  `ops.stuck_payout_hours` (24) on the gateway; the body carries `checks.stuck_payouts` beside
+  `checks.stalled_paid_jobs`.
+No signature of an existing function changed.
+
 **MINOR**: stalled paid jobs (2026-12-19, `20261219120000`, ADR-0056). Additive:
 - `state-machines/job.json` transition 35: staff (`support_agent`, `dispute_officer`,
   `super_admin`) move a stalled paid job from `paid_held` through `in_progress` to `disputed`
