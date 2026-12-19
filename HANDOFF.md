@@ -6877,4 +6877,8 @@ it can go stale. It is unchanged.
   - `suskii_data`: 821 pass, and 22 are skipped (the integration tests).
   - `suskii_domain`: 58 pass.
   - The goldens are CI's to judge. It renders them on Ubuntu; on Windows they differ.
-- **Not yet checked on the phone.** It had come off USB by the time the build was ready.
+- **Seen working on the phone (staging, debug build of this branch), 17:10 UTC.**
+  - The phone answered "Live music" in a new round and kept the screen open.
+  - The other member answered "Movie night" from the PC at 17:10:38.
+  - By 17:10:45 the open screen showed both answers and "Different picks", without being left
+    or reopened.
