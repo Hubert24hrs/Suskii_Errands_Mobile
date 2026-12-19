@@ -81,12 +81,13 @@ const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
   'in_progress',
   'completed_by_provider',
   'confirmed',
-  'disputed',
-  'refunded',
 ]);
 
-/** Where a job can be once a dispute about it is decided: the card stays, with the outcome. */
+/** Where a dispute can have taken a job: still frozen, or decided and on to settlement or refund.
+ * The card stays, with the outcome, and no second dispute can be opened from here. */
 const AFTER_DISPUTE: ReadonlySet<JobStatus> = new Set([
+  'disputed',
+  'refunded',
   'settlement_pending',
   'settled',
   'closed',

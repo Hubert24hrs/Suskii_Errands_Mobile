@@ -400,6 +400,7 @@ export function DisputeDetailClient({
               <textarea
                 id="dispute-note"
                 rows={3}
+                maxLength={2000}
                 value={note}
                 placeholder={d.noteHint}
                 onChange={(e) => {
