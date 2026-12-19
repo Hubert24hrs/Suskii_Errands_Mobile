@@ -4166,7 +4166,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260921121500_payouts_and_withdrawals.sql"
+      "defined_in": "20261219190000_owner_decisions_review_and_chargeback_hold.sql"
     },
     {
       "name": "block_user",
@@ -16264,7 +16264,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261219170000_audit_2026_12_19_chargeback_holds.sql"
+      "defined_in": "20261219190000_owner_decisions_review_and_chargeback_hold.sql"
     },
     {
       "name": "resolve_payment_exception",

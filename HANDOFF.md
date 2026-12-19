@@ -6782,3 +6782,25 @@ in production:
    also saves a Worker call per image.
 2. **The logo is a 256 KB PNG (451×512) for a 28 px mark**, and production serves it whole. A
    small export or an SVG would bring it down to a few KB.
+
+## 2026-12-19 — the owner's answers to OD-77 and OD-78: two items for the apps (Claude, for Kimi)
+
+From ADR-0060 (migration `20261219190000`, branch `feat/owner-decisions-2026-12-19`). The owner
+answered both audit questions with "use your recommendation". Nothing breaks without an app change;
+item 1 is about the message an officer sees.
+
+1. **Console, deciding a dispute: the opener is refused.** `resolve_dispute` now refuses the staff
+   member who opened the review (`staff_open_dispute`, reason `stalled_job`) with
+   `ERR_PERMISSION_DENIED`, detail "you opened this review: another officer decides it". Super
+   admins included. web-admin shows its generic permission message for that code. Suggested:
+   when the dispute's `opened_by` is the signed-in admin, keep "Resolve dispute" disabled and say
+   "You opened this review, so another officer decides it. You can still withdraw it." Withdrawing
+   is unchanged and only the opener may do it. Disputes a customer or provider opened are
+   unaffected.
+2. **Provider earnings: the available balance can now be lower than the earnings.** While finance
+   reviews a chargeback on one of a provider's jobs, `available_balance('provider_earnings', …)`
+   leaves that job's share out, and it never returns less than zero. A withdrawal above it fails
+   with `ERR_INSUFFICIENT_BALANCE`, as before. No change is required. Where a screen shows both
+   the earnings and the available balance, a gap between them is now expected. There is no field
+   yet that says why. If providers ask, support's answer (RB-02) is that a payment on one of their
+   jobs is being reviewed with the bank.

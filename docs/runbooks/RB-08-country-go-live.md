@@ -96,6 +96,10 @@ that is not open; email accounts are accepted.
    Each signs in to the admin console and enrols TOTP (`aal2`) before any admin verb works. Every
    later staff change goes through `propose_config_change('admin_user', …)`. Record who ran the
    insert, and when, in `HANDOFF.md`.
+
+   **Keep at least two people among `super_admin` and `dispute_officer` from here on.** Since
+   2026-12-19 (OD-77, ADR-0060) the person who opens a review of a stalled job cannot decide it,
+   so with only one, a review they open can never be decided.
 2. **Legal pages.** `legal_documents` has no write path for a client or an admin, on purpose: a
    policy's version and URL are reviewed like code. Once counsel has approved and published the
    pages (action 16, OD-24), add a migration with the rows (`terms`, `privacy`, and for KYC
