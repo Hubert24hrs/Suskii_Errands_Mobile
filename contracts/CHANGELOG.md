@@ -6,6 +6,42 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: audit 2026-12-19b, A.6 to A.9 (`20261219220000`). Stacked on the two entries below. No
+client-facing change, and no generated file changes: every function here is `service_role` only.
+- `gateway_refund_begin` raises `ERR_CHARGEBACK_NEEDS_REVIEW` while a chargeback on the refund's
+  payment (or, a tip aside, on its job) waits for finance as an open `chargeback_needs_review`,
+  and once a chargeback is booked on the payment. Nothing is recorded, so the refund can still go
+  once finance resolves the review. `payments-worker` then stops the event instead of retrying it.
+- `gateway_confirm_payment` raises `ERR_CHARGEBACK_NEEDS_REVIEW` for a payment with a chargeback
+  recorded, as `capture_payment` already declined to fund one. It is `plpgsql` now, not `sql`.
+- `payment_exceptions`: a later report with a different `reason` replaces `detail`, keeps the
+  old one as `previous_reason` (and a changed amount as `previous_amount_minor`), and reopens a
+  resolved row with `reopened_at` and `previous_resolution`. A report that only repeats, names no
+  reason, or changes only the payment's `status` leaves the row alone. A `refund_outcome_unknown`
+  reported again after it was resolved reopens whatever it says.
+- The `why` finance reads on a `chargeback_needs_review` for a payment that is not `held` says
+  whether it funded the job: "this payment funded the job and is now <status>", or, as before,
+  "this payment did not fund the job".
+
+**MINOR**: audit 2026-12-19b, S.2 (`20261219210000`). Stacked on the entry below, so it merges after
+it. No client-facing change.
+- `get_security_alarm()` (service_role only, read by `health?scope=security`) gains a
+  `webhook_secret` check: `{status, refused_since_accepted, window_hours, fail_at}`. For each
+  gateway it counts the webhooks refused since that gateway last accepted one, over the last 24
+  hours. It fails at `ops.security_webhook_secret_refusals` (server-only remote config, default 3)
+  and warns at half; 0 switches it off. The alarm's top-level shape is unchanged.
+
+**PATCH**: audit 2026-12-19b (`20261219200000`).
+- `approve_withdrawal` refuses with `ERR_INSUFFICIENT_BALANCE`, detail "part of this balance is
+  held while finance reviews a chargeback", while a chargeback review on one of the provider's
+  jobs is open and what it holds leaves the balance short of the withdrawal. That happens when the
+  review opened after the request. With no review open, approving is unchanged, and so is
+  rejecting. The code is not new; the catalogue now lists it for this function.
+- `jobs.settled_at` is now written when a request becomes `settled`, and backfilled for jobs
+  settled before. The column was always in the table and was always empty.
+- Signatures and return types unchanged; regenerated `errors` and `defined_in` for
+  `approve_withdrawal`.
+
 **PATCH**: owner decisions 2026-12-19 (`20261219190000`, ADR-0060, OD-77 and OD-78).
 - `resolve_dispute` refuses the staff member who opened the review with `ERR_PERMISSION_DENIED`,
   detail "you opened this review: another officer decides it". Another dispute officer or a super

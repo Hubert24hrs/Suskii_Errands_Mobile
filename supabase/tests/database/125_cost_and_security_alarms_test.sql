@@ -142,8 +142,8 @@ SELECT is(pg_temp.cost('{checks,auth_emails,status}'), 'skipped', 'a limit of 0 
 SELECT is(ARRAY(SELECT jsonb_object_keys(public.get_security_alarm()) ORDER BY 1),
   ARRAY['checked_at', 'checks', 'status', 'window_minutes'], 'the security alarm''s shape');
 SELECT is(ARRAY(SELECT jsonb_object_keys(public.get_security_alarm() -> 'checks') ORDER BY 1),
-  ARRAY['device_integrity', 'fraud_flags', 'webhook_signatures'],
-  'it reads refused webhooks, new fraud flags and failed device integrity');
+  ARRAY['device_integrity', 'fraud_flags', 'webhook_secret', 'webhook_signatures'],
+  'it reads refused webhooks, a gateway refused since it last accepted one (20261219210000), new fraud flags and failed device integrity');
 
 -- Refused webhook signatures, through gateway_note_invalid_webhook.
 DELETE FROM private.webhook_rejections;
