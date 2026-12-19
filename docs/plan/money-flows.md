@@ -33,10 +33,14 @@
 > | 1c | `platform_revenue` | −10,000.00 | the commission |
 > | 1c | `service_charge_revenue` | −5,000.00 | the customer's service charge |
 >
-> Both postings sum to zero. On the way back the charge follows the price: a partial refund (5a, 6a)
-> returns the same share of it, a fault-free cancellation (5b) all of it, a late cancellation keeps
-> only the charge on the fee, and a chargeback (7) takes back everything (OD-67). Goods money (3a–3d)
-> and tips (2) carry no charge, and the goods-money surcharge is zero while the platform bears fees.
+> Both postings sum to zero. On the way back (ADR-0054, superseding the proportional rule of
+> 2026-12-08): a customer who cancels (5a, 5b) keeps paying the whole charge at any stage; a
+> provider who cancels gets the customer all of it back; a dispute decision (6a) returns all of it
+> when the officer finds the provider or Suskii at fault and none of it when the finding is the
+> customer or nobody, whatever happens to the price (with no finding recorded, any of the price
+> back returns all of it); a card success after
+> the attempt closed (5d) and a chargeback (7) return everything. Goods money (3a–3d) and tips (2)
+> carry no charge, and the goods-money surcharge is zero while the platform bears fees.
 
 This document shows, for every money path the spec names, what the gateway does and exactly which ledger entries are posted. It is the reference the Phase 5 posting functions are tested against.
 
@@ -292,9 +296,9 @@ amount, service charge included, is owed back to the customer and the platform a
 | `refunds_payable` | −100.00 | refund reason `paid_after_close`; 5c settles it when the gateway confirms |
 | **Sum** | **0.00** | zero-sum ✓ |
 
-Refunding the service charge here is a carve-out from the owner's 2026-12-15 answer to OD-67
-("never refund the service charge"), awaiting confirmation (`docs/OPEN-DECISIONS.md`, note under
-OD-67).
+Refunding the service charge here was a carve-out from the owner's 2026-12-15 answer to OD-67
+("never refund the service charge"). The owner's 2026-12-18 answer replaced that one: the charge
+comes back when the customer is not the cause, which covers this case (ADR-0054).
 
 #### 6a. Dispute resolved with a partial refund (before settlement)
 

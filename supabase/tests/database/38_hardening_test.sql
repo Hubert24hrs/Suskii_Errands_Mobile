@@ -141,6 +141,8 @@ SELECT throws_ok(
 
 -- ---------------------------------------------------------------------------
 -- T.4 — a promo that does not stack pays no referral.
+-- The scenario needs a country that pays referrals: Nigeria pays none at launch (ADR-0054).
+UPDATE public.countries SET referral_rate_bps = 250 WHERE code = 'NG';
 -- ---------------------------------------------------------------------------
 SELECT set_config('request.jwt.claims',
   jsonb_build_object('sub', 'd3333333-3333-4333-8333-555555555555',
