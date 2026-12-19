@@ -92,7 +92,15 @@ Future<PushMessaging?> initializePush(AppConfig config) async {
         projectId: config.firebaseProjectId,
       ),
     );
-    return FirebasePushMessaging(jobAlerts: await JobAlerts.start());
+    // The app's first frame waits for this, so a plugin that never answers
+    // must not hold the splash screen: past five seconds the app starts
+    // without foreground job alerts, and pushes still ring from the channel.
+    return FirebasePushMessaging(
+      jobAlerts: await JobAlerts.start().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => null,
+      ),
+    );
   } on Object {
     return null;
   }
