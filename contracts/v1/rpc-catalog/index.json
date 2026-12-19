@@ -4404,7 +4404,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261218190000_owner_decisions_2026_12_18.sql"
+      "defined_in": "20261219170000_audit_2026_12_19_chargeback_holds.sql"
     },
     {
       "name": "cancel_meetup",
@@ -16241,6 +16241,7 @@
         }
       },
       "errors": [
+        "ERR_CHARGEBACK_NEEDS_REVIEW",
         "ERR_DISPUTE_NOT_FOUND",
         "ERR_ILLEGAL_TRANSITION",
         "ERR_INVALID_ARGUMENT",
@@ -16263,7 +16264,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261219150100_dispute_resolution.sql"
+      "defined_in": "20261219170000_audit_2026_12_19_chargeback_holds.sql"
     },
     {
       "name": "resolve_payment_exception",

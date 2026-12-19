@@ -6,6 +6,16 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: audit 2026-12-19 (`20261219170000`). While a chargeback on a job waits for finance as a
+`chargeback_needs_review` row, `resolve_dispute` refuses with `ERR_CHARGEBACK_NEEDS_REVIEW` and
+`cancel_job` refuses either party with `ERR_JOB_NOT_CANCELLABLE` (detail: the payment is under
+review). Both work again once finance resolves the row; the settled-job payout sweep waits the same
+way. The service-role `gateway_record_chargeback` now sends a chargeback on a payment that is not
+`held` to finance instead of booking it. The service-role `gateway_capture_payment` answers
+`exception:late_capture` for a payment with a chargeback recorded, instead of refunding it or
+funding the job with it. Signatures unchanged; regenerated `defined_in` for `cancel_job` and
+`resolve_dispute`.
+
 **MINOR**: job alerts (2026-12-19, `20261219160000`, ADR-0059). Additive:
 - A `request_matched` push carries `alert: "job"` in its FCM data when the server decided it
   should ring: every provider the job reaches, online or offline, and never when quiet hours or the

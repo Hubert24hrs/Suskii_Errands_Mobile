@@ -316,7 +316,8 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   resolution note: paying the provider after a win is not built yet, so it is a manual decision.
 - **`chargeback_needs_review`**: a chargeback the books refused (the payment was already
   refunded, a dispute decision or cancellation had released the hold, the job carried goods
-  money, or a tip was never captured). Nothing was posted. Decide which repayment to unwind with
+  money, a tip was never captured, or the payment never funded the job: an attempt that had
+  already failed when the gateway took the money). Nothing was posted. Decide which repayment to unwind with
   finance's lead, post an `adjustment` if one is needed, then resolve the row. If the gateway
   reports it again, the same row opens again. **If the job is still in a working state** (a job
   with goods money is the usual case), contact the provider first, before they buy anything: the
@@ -324,8 +325,16 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   neither hourly run pays out on that job: no goods money is released and no earnings are
   recognised. Resolve it only once the money is settled one way or the other, because the next
   run then settles the job as usual; if the provider is not to be paid, leave the row open for
-  now. One path is not held: a customer who approves the receipt themselves still releases the
-  goods money, so check whether a receipt is waiting.
+  now. Since 2026-12-19 (`20261219170000`) three more paths wait while the row is open: neither
+  side can cancel the job (`ERR_JOB_NOT_CANCELLABLE`, "the payment is under review"), a dispute
+  officer cannot decide a dispute on it (`ERR_CHARGEBACK_NEEDS_REVIEW`), and the settled-job
+  payout run skips it. So a row left open also holds those up: resolve it as soon as the money is
+  settled. If the gateway later reports a success for a payment with a chargeback recorded, it
+  arrives as a `late_capture` with `reason: charged_back`. It is neither refunded nor used to fund
+  the job, so decide it together with the chargeback. Two paths are not held. A customer who
+  approves the receipt themselves still releases the goods money, so check whether a receipt is
+  waiting. And the provider can still withdraw earnings recognised before the chargeback arrived
+  (audit 2026-12-19 A.6).
 - **`earnings_recognise_failed`**: a confirmed job whose earnings could not be recognised, with
   the error in `detail.reason_key`; the reference is the request id. The hourly sweep skips it
   while the row is open. Fix the cause, then resolve the row: the next sweep (minute 23) tries
@@ -361,9 +370,10 @@ countries. For each job, read its history and chat, then call the provider and t
 **Dispute officers.** A review opened by support (reason `stalled_job`) is decided like any
 dispute: the money back to the customer, in full or in part, when the work was not done, or
 released to the provider when it was and the app was simply never updated, with the finding of
-fault (ADR-0054). Before refunding, check the job's payment exceptions: an open
-`chargeback_needs_review` means the customer's bank has already given the money back, and a
-refund would pay them twice.
+fault (ADR-0054). An open `chargeback_needs_review` on the job means the customer's bank has
+already given the money back, and a refund would pay them twice: since 2026-12-19 the decision is
+refused with `ERR_CHARGEBACK_NEEDS_REVIEW` until finance has resolved that row, so ask finance to
+settle the chargeback first.
 
 **Until the console has the screen** (Kimi), read the list as the database owner in the SQL
 editor:
@@ -375,7 +385,9 @@ select * from private.stalled_paid_jobs(private.stalled_job_hours());
 The check and the review need a staff session, so the SQL editor cannot record either. Call both
 sides as above; when a job needs a decision, ask the customer to open a dispute from the job
 screen. For a job that is legitimately long, raise `ops.stalled_job_hours` (0 turns the check
-off) and write down why in the incident log, because an open alert cannot page again.
+off) and write down why in the incident log, because an open alert cannot page again. Turning it
+off also stops staff opening reviews, because `staff_open_dispute` accepts only a job the check
+lists (audit 2026-12-19 B.3): raise the hours rather than setting 0 while a review may be needed.
 
 **Switching it on** (RB-14), in this order: deploy the `health` function with the `money` scope;
 wait until the console has the stalled-jobs screen, and the stuck-payouts screen that shares the
