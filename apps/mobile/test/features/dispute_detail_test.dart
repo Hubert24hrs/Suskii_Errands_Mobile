@@ -26,6 +26,9 @@ class _OneDispute implements DisputeRepository {
   Completer<void>? holdNotes;
   int listReads = 0;
 
+  /// The job's dispute stream, when a test drives it.
+  StreamController<Dispute?>? changes;
+
   /// What the server says once a photo has been tried, when that changed.
   Dispute Function(Dispute)? afterPhoto;
 
@@ -40,7 +43,7 @@ class _OneDispute implements DisputeRepository {
 
   @override
   Stream<Dispute?> watchDispute(String jobId) =>
-      Stream<Dispute?>.value(dispute);
+      changes?.stream ?? Stream<Dispute?>.value(dispute);
 
   @override
   Future<Dispute> openDispute({
@@ -157,8 +160,12 @@ const DisputeOutcome _partial = DisputeOutcome(
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
 
-  Future<_OneDispute> pump(WidgetTester tester, Dispute dispute) async {
-    final repo = _OneDispute(dispute);
+  Future<_OneDispute> pump(
+    WidgetTester tester,
+    Dispute dispute, {
+    StreamController<Dispute?>? changes,
+  }) async {
+    final repo = _OneDispute(dispute)..changes = changes;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -463,6 +470,31 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testWidgets("an officer's question shows on a page that is already open", (
+    tester,
+  ) async {
+    final changes = StreamController<Dispute?>();
+    addTearDown(changes.close);
+    final repo = await pump(tester, _dispute(), changes: changes);
+    changes.add(repo.dispute);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dispute-info-requests')), findsNothing);
+    // request_dispute_info moves updated_at, so the stream reports a change.
+    repo.dispute = repo.dispute.copyWith(
+      infoRequests: <DisputeInfoRequest>[
+        DisputeInfoRequest(
+          id: 'dir-9',
+          message: 'Send a photo of the gate.',
+          dueAt: _opened.add(const Duration(hours: 30)),
+          createdAt: _opened.add(const Duration(hours: 6)),
+        ),
+      ],
+    );
+    changes.add(repo.dispute);
+    await tester.pumpAndSettle();
+    expect(find.text('Send a photo of the gate.'), findsOneWidget);
   });
 
   testWidgets('an answer that lands after the page closed still refreshes', (
