@@ -426,8 +426,9 @@ final meetGameCatalogueProvider = FutureProvider.autoDispose<List<MeetGame>>(
   (ref) => ref.watch(meetGameRepositoryProvider).catalogue(),
 );
 
-final meetRoundProvider = FutureProvider.autoDispose.family<GameRound, String>(
-  (ref, id) => ref.watch(meetGameRepositoryProvider).round(id),
+/// Live while the round waits, so the reveal arrives on a screen held open.
+final meetRoundProvider = StreamProvider.autoDispose.family<GameRound, String>(
+  (ref, id) => ref.watch(meetGameRepositoryProvider).watchRound(id),
 );
 
 final meetDailyQuestionProvider = FutureProvider.autoDispose<DailyQuestion?>(

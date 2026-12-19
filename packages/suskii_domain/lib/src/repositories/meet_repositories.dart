@@ -240,6 +240,11 @@ abstract interface class MeetGameRepository {
 
   Future<GameRound> round(String roundId);
 
+  /// [round], then again each time it may have changed while it is still
+  /// `waiting` (the other member answering), so a screen held open shows the
+  /// reveal as it happens.
+  Stream<GameRound> watchRound(String roundId);
+
   /// Null when there is no question today.
   Future<DailyQuestion?> dailyQuestion();
 

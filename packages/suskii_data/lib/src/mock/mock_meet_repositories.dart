@@ -160,6 +160,30 @@ abstract class _MockMeetRepo extends _MockRepo {
 
   void _changed(String what) => meet.changes.add(what);
 
+  /// [read] at once and again on every Meet change: the mock's stand-in for
+  /// a stream that re-reads on a broadcast.
+  Stream<T> _watch<T>(Future<T> Function() read) {
+    late final StreamController<T> controller;
+    StreamSubscription<String>? sub;
+    Future<void> emit() async {
+      try {
+        final value = await read();
+        if (!controller.isClosed) controller.add(value);
+      } on Object catch (error) {
+        if (!controller.isClosed) controller.addError(error);
+      }
+    }
+
+    controller = StreamController<T>(
+      onListen: () {
+        unawaited(emit());
+        sub = meet.changes.stream.listen((_) => unawaited(emit()));
+      },
+      onCancel: () => sub?.cancel(),
+    );
+    return controller.stream;
+  }
+
   String _localDate() {
     final d = _now.toLocal();
     return '${d.year}-${d.month}-${d.day}';
@@ -1150,28 +1174,6 @@ class MockMeetChatRepository extends _MockMeetRepo
   Stream<MeetMessagePage> watchMessages(String conversationId) =>
       _watch(() => messages(conversationId));
 
-  Stream<T> _watch<T>(Future<T> Function() read) {
-    late final StreamController<T> controller;
-    StreamSubscription<String>? sub;
-    Future<void> emit() async {
-      try {
-        final value = await read();
-        if (!controller.isClosed) controller.add(value);
-      } on Object catch (error) {
-        if (!controller.isClosed) controller.addError(error);
-      }
-    }
-
-    controller = StreamController<T>(
-      onListen: () {
-        unawaited(emit());
-        sub = meet.changes.stream.listen((_) => unawaited(emit()));
-      },
-      onCancel: () => sub?.cancel(),
-    );
-    return controller.stream;
-  }
-
   @override
   Future<MeetSendResult> sendMessage({
     required String conversationId,
@@ -1721,6 +1723,18 @@ class MockMeetGameRepository extends _MockMeetRepo
       answers: state == GameRoundState.revealed ? _answers(r, me) : null,
     );
   }
+
+  /// Ends at the reveal or expiry, as the Supabase repository does.
+  @override
+  Stream<GameRound> watchRound(String roundId) =>
+      _watch(() => round(roundId)).transform(
+        StreamTransformer<GameRound, GameRound>.fromHandlers(
+          handleData: (round, sink) {
+            sink.add(round);
+            if (round.state != GameRoundState.waiting) sink.close();
+          },
+        ),
+      );
 
   @override
   Future<DailyQuestion?> dailyQuestion() async {
