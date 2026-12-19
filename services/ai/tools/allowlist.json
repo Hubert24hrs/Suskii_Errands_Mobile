@@ -50,6 +50,8 @@
     "staff_stalled_jobs",
     "staff_check_stalled_job",
     "staff_open_dispute",
+    "staff_stuck_payouts",
+    "staff_check_stuck_payout",
     "request_withdrawal",
     "approve_withdrawal",
     "add_payout_account",

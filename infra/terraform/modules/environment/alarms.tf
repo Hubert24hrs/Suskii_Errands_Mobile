@@ -145,9 +145,10 @@ resource "google_monitoring_alert_policy" "security_alarm" {
   }
 }
 
-# Stalled paid jobs (ADR-0056, OD-75): fails while a paid job has made no status change for 48 hours
-# and support has neither checked it nor opened a review on it. Level-triggered, so it stays red until
-# every stalled job has somebody's decision on it.
+# The money alarm. Stalled paid jobs (ADR-0056, OD-75): fails while a paid job has made no status
+# change for 48 hours and support has neither checked it nor opened a review on it. Stuck payouts
+# (ADR-0057): fails while a payout has waited 24 hours on the gateway and finance has not checked it.
+# Level-triggered, so it stays red until each one has somebody's decision on it.
 resource "google_monitoring_uptime_check_config" "money_alarm" {
   count            = local.uptime_checks ? 1 : 0
   project          = var.project_id
@@ -185,13 +186,13 @@ resource "google_monitoring_uptime_check_config" "money_alarm" {
 resource "google_monitoring_alert_policy" "money_alarm" {
   count                 = local.uptime_checks ? 1 : 0
   project               = var.project_id
-  display_name          = "suskii-${var.environment}: stalled paid jobs"
+  display_name          = "suskii-${var.environment}: money alarm"
   combiner              = "OR"
   severity              = "ERROR"
   notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
 
   conditions {
-    display_name = "A paid job has made no progress for 48 hours"
+    display_name = "A paid job or a payout has stopped moving"
     condition_threshold {
       filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.money_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
       duration        = "0s"
@@ -212,6 +213,6 @@ resource "google_monitoring_alert_policy" "money_alarm" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "**A paid job has made no progress for 48 hours.** The customer's money is held and nothing is moving. `GET /functions/v1/health?scope=money` with the `monitoring` key gives `stalled` (how many), `by_status` and `oldest_hours`. Support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides: the money back to the customer, or released to the provider. The alarm clears when every stalled job has one or the other. Counts only: no job is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+    content   = "**A paid job has made no progress for 48 hours, or a payout has waited 24 hours on the gateway.** `GET /functions/v1/health?scope=money` with the `monitoring` key says which: `checks.stalled_paid_jobs` and `checks.stuck_payouts`, each with how many, `by_status` and `oldest_hours`. A stalled job has the customer's money held and nothing moving: support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides. A stuck payout has left the provider's balance and not reached their bank: finance looks each transfer up on the gateway's dashboard and records what it said (RB-04, *Payout stuck at the gateway*). Never fail a stuck payout by hand: a transfer the gateway has accepted can still complete. The alarm clears when each one has had its decision. Counts only: nothing is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
   }
 }

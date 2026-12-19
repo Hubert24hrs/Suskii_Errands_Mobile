@@ -5,7 +5,7 @@
 | Owner | Claude Code / Finance |
 | Severity | SEV2. SEV1 if payouts are failing across a country — that is people's income |
 | Last rehearsed | **Not yet.** Rehearse on staging, including a reversal, before the first live country |
-| Related | ADR-0007 (envelope encryption); ADR-0011; money-flows 1d, 7, 8, 9; OD-10 (who pays transfer fees), OD-18 (withholding); RB-02, RB-03 |
+| Related | ADR-0007 (envelope encryption); ADR-0011; ADR-0057 (stuck payouts); money-flows 1d, 7, 8, 9; OD-10 (who pays transfer fees), OD-18 (withholding); RB-02, RB-03 |
 
 ## Why payouts have their own state machine
 
@@ -30,6 +30,8 @@ once, by a trigger on `withdrawals`, and `payments-worker` is woken to start the
 - Providers reporting money promised and not arriving.
 - A gateway reversal webhook.
 - Withdrawals sitting in `awaiting_approval` past the SLA because nobody approved them.
+- The money alarm (`health?scope=money`) with `checks.stuck_payouts` failing: a payout has waited
+  24 hours on the gateway. See *Payout stuck at the gateway* below.
 
 ## Impact
 
@@ -41,11 +43,14 @@ person on the other end may have planned around it.
 1. Open the incident (RB-01). Bring Finance in — approvals are theirs.
 2. Separate the three cases, because the fixes differ:
    ```sql
-   SELECT status, count(*), max(updated_at) FROM public.payouts
-   WHERE updated_at > now() - interval '24 hours' GROUP BY 1;
+   SELECT status, count(*), min(created_at) AS oldest FROM public.payouts
+   WHERE created_at > now() - interval '24 hours'
+      OR status IN ('requested', 'submitted', 'pending')
+   GROUP BY 1;
    SELECT status, count(*) FROM public.withdrawals
-   WHERE updated_at > now() - interval '24 hours' GROUP BY 1;
+   WHERE coalesce(paid_at, decided_at, created_at) > now() - interval '24 hours' GROUP BY 1;
    ```
+   Neither table has an `updated_at` column.
 3. If failures are **systemic** (one country, one rail, many providers), stop dispatching before you
    make it worse — a retry storm against a broken rail spends fees and proves nothing.
 
@@ -293,3 +298,66 @@ Retrying could never succeed, and the balance was reserved for ever. A live acco
 being name-checked is retried as before. Fix: the provider adds or picks a verified account and withdraws
 again. Note: if a finance officer's `approve_withdrawal` triggers this, its answer still says `approved`;
 reload the row.
+
+## Payout stuck at the gateway (2026-12-19, ADR-0057)
+
+The money alarm (`health?scope=money`, the alert *suskii-prod: money alarm*) with
+`checks.stuck_payouts` failing means at least one payout is still `requested`, `submitted` or
+`pending` 24 hours (`ops.stuck_payout_hours`) after it was made, or after finance last checked it.
+A healthy payout is final within minutes, so this is not the slow path above. Until it is answered,
+the provider has the amount neither in the app (it stays reserved for the payout) nor in their
+bank. The alert is a count and names no payout, and it stays open until every stuck payout has
+been checked or answered. `checks.stalled_paid_jobs` in the same body is RB-02's.
+
+Nothing else catches this. The worker asks the gateway about every `submitted` or `pending` payout
+every five minutes, for ever, and a non-final answer is not an error. `outbox_stuck` sees only an
+instruction the gateway refused. `payouts.last_reconciled_at` moves on every attempt to ask, an
+error included, so it says when we last asked and not that anything happened.
+
+**The list.** Console → stuck payouts (`staff_stuck_payouts`), longest-stuck first, inside your
+countries, with the gateway, our reference and the gateway's transfer id. Finance officers and
+super admins, in a step-up session. For each payout:
+
+1. Look the transfer up on the gateway's dashboard: on Flutterwave, Transfers, by the transfer id,
+   or by our reference (`suskii-payout-<payout id>`) when there is no transfer id.
+2. Record a check (`staff_check_stuck_payout`) with a note of what the dashboard showed and what
+   you did about it (required, up to 500 characters). The payout leaves the list and comes back in
+   24 hours if the gateway still has not answered. A payout known to be slow can be checked before
+   it alarms. Nobody can check their own.
+3. Then, by what the dashboard showed:
+   - **Still processing.** Ask the gateway's support about the transfer, with its id. Nothing on
+     our side can finish it.
+   - **Final there, still open here.** The worker's five-minute reconcile should have brought the
+     answer back: read the worker's logs for the payout and fix what stops it. That is a defect,
+     not a row to edit.
+   - **No transfer there at all.** *Flutterwave* above covers it: a refusal that will not clear by
+     itself, or a payout left `submitted` with no transfer. Both start from the gateway's own
+     record.
+
+**Never fail a stuck payout by hand because the alarm fired.** A transfer the gateway has accepted
+can still complete, and failing the payout releases the amount: the provider can withdraw it again
+and be paid twice. Nothing in the console marks a payout succeeded or failed, deliberately, and a
+check changes nothing but the clock: no status, no ledger posting, no notification.
+
+**Until the console has the screen** (Kimi), read the list as the database owner in the SQL editor:
+
+```sql
+select s.*, p.gateway, p.gateway_reference, p.gateway_transfer_id
+from private.stuck_payouts(private.stuck_payout_hours()) s
+join public.payouts p on p.id = s.payout_id;
+```
+
+A check needs a staff session, so the SQL editor cannot record one. Until the screen exists, a
+payout you have looked up and are waiting on can be kept off the alarm only by raising
+`ops.stuck_payout_hours` (0 turns the check off): write down why in the incident log, because an
+open alert cannot page again. Stopping dispatch for longer than a day (*D. Systemic failure on one
+rail*) trips it too, since the payouts waiting behind the stop are stuck by this definition: check
+each one with the reason.
+
+**Switching it on** (RB-14). It shares the uptime check and the alert with stalled paid jobs, so
+the order is RB-02's: deploy; wait until the console has both screens; then apply the
+infrastructure. **On staging, two payouts will trip it the moment this deploys**: `4233e454…`
+(₦2,250, Flutterwave transfer 2265063) and `8cf4cd39…` (₦1,800, transfer 2265073), both `pending`
+since 2026-12-17 with no webhook ever received. Look both up on Flutterwave's dashboard (test mode)
+first, and **never fail them by hand**. Working them through this section is a fair first
+rehearsal of it.

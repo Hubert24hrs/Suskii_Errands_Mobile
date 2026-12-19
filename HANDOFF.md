@@ -6516,3 +6516,28 @@ act on the alert.
    `by_staff` is true the text should not say the other side opened it; along the lines of
    "Suskii support has opened a review of this job because it has not moved for two days. We
    will be in touch."
+
+## 2026-12-19 — stuck payouts: what the console needs (Claude, for Kimi)
+
+Backend change `20261219130000_stuck_payout_alarm` (ADR-0057, contracts MINOR). A payout the
+gateway has not answered for 24 hours now fails the money alarm until finance has looked the
+transfer up. Nothing breaks; one follow-up, needed before finance can act on the alert.
+
+1. **Console, a "Stuck payouts" list (web-admin), for finance officers and super admins.**
+   `staff_stuck_payouts(p_limit)` returns `payout_id`, `status`, `currency`, `amount_minor`,
+   `country_code`, `gateway`, `gateway_reference`, `gateway_transfer_id`, `stuck_since`,
+   `hours_stuck` and `last_checked_at`, longest-stuck first, already scoped to the caller's
+   countries. Show the amount in the currency's own exponent, as the payments console does, and
+   the transfer id and our reference, which are what finance searches the gateway's dashboard by.
+   One button on each row, taking a note (required, up to 500 characters: what the dashboard
+   showed) and an idempotency key per payout, held the way `AdminUsersClient` holds them
+   (`keyFor('stuckpayout.check:' + payoutId)`):
+   - "Checked at the gateway": `staff_check_stuck_payout(p_idempotency_key, p_payout_id, p_note)`.
+     The row leaves the list; it comes back in 24 hours if the gateway still has not answered.
+     Errors: `ERR_ILLEGAL_TRANSITION` (the gateway answered meanwhile: refresh),
+     `ERR_PERMISSION_DENIED` (the payout is the caller's own, or the session needs step-up),
+     `ERR_PAYOUT_NOT_FOUND` (gone, or outside the caller's countries), `ERR_INVALID_ARGUMENT`
+     (no note).
+
+   There is deliberately no "mark paid" or "mark failed" button: the outcome only ever comes from
+   the gateway (ADR-0057, decision 5).

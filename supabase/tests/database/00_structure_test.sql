@@ -180,6 +180,9 @@ SELECT is(
        -- Stalled paid jobs (ADR-0056, 20261219120000): support's list, its check and its review,
        -- each checking for a staff session and the caller's countries inside.
        'public.staff_stalled_jobs', 'public.staff_check_stalled_job', 'public.staff_open_dispute',
+       -- Stuck payouts (ADR-0057, 20261219130000): finance's list and its check, each checking for
+       -- a staff session and the caller's countries inside.
+       'public.staff_stuck_payouts', 'public.staff_check_stuck_payout',
        'public.add_payout_account', 'public.available_balance',
        -- Flutterwave (ADR-0034, 20261205120000): payout accounts managed by their owner, and the
        -- finance console's exceptions and summary, each checking the caller inside.
