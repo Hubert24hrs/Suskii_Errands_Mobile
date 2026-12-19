@@ -1724,8 +1724,17 @@ class MockMeetGameRepository extends _MockMeetRepo
     );
   }
 
+  /// Ends at the reveal or expiry, as the Supabase repository does.
   @override
-  Stream<GameRound> watchRound(String roundId) => _watch(() => round(roundId));
+  Stream<GameRound> watchRound(String roundId) =>
+      _watch(() => round(roundId)).transform(
+        StreamTransformer<GameRound, GameRound>.fromHandlers(
+          handleData: (round, sink) {
+            sink.add(round);
+            if (round.state != GameRoundState.waiting) sink.close();
+          },
+        ),
+      );
 
   @override
   Future<DailyQuestion?> dailyQuestion() async {

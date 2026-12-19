@@ -147,6 +147,29 @@ void main() {
     },
   );
 
+  test(
+    'closing the screen while the round waits stops the re-reads at once',
+    () async {
+      final gateway = _Gateway(_round('waiting', answered: true));
+      final sub = SupabaseMeetGameRepository(gateway)
+          .watchRound('r1')
+          .listen((_) {});
+      await pumpEventQueue();
+      expect(gateway.joined, hasLength(1));
+      final reads = gateway.reads;
+
+      // Not awaited yet: a cancel that does not reach the re-reads never
+      // completes while the round stays the same.
+      final cancelled = sub.cancel();
+      await pumpEventQueue();
+      expect(gateway.left, isTrue);
+      gateway.pings.add(null);
+      await pumpEventQueue();
+      expect(gateway.reads, reads);
+      await cancelled;
+    },
+  );
+
   test('a round that cannot be read at all is an error', () async {
     final gateway = _Gateway(_round('waiting'))..failing.add(1);
     await expectLater(
