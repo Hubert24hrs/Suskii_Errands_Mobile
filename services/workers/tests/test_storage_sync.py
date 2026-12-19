@@ -14,8 +14,10 @@ from suskii_workers.backup.storage_sync import SupabaseStorageSource, sync_bucke
 
 KEY = "sb_secret_test"
 REPO = Path(__file__).resolve().parents[3]
-# Created by migrations but deliberately not mirrored: both wait on the DPIA decision.
-NOT_MIRRORED = {"meet-inbox", "meet-verify"}
+# Created by migrations but deliberately not mirrored. meet-inbox and meet-verify wait on the DPIA
+# decision; dispute-evidence waits on OD-76, because the mirror keeps a deleted object for 120 days
+# and the retention purge would not reach the copy (ADR-0058).
+NOT_MIRRORED = {"dispute-evidence", "meet-inbox", "meet-verify"}
 
 
 class FakeStorage:
