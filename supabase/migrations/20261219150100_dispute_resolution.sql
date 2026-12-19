@@ -92,7 +92,7 @@ DECLARE
   v_revenue  bigint;
   v_fee      bigint;
   v_fixed    integer := 0;
-  v_skipped  text[] := '{}';
+  v_skipped  text[] := ARRAY[]::text[];
 BEGIN
   FOR v_row IN
     SELECT d.id AS dispute_id, d.refund_minor, j.request_id, j.provider_id,
