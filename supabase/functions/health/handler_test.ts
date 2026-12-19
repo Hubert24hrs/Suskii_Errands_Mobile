@@ -110,12 +110,13 @@ const scoped = (status: ScopedAlarm["status"], check = "ai_spend"): ScopedAlarm 
 const scopedRequest = (scope: string) => new Request(`http://localhost/health?scope=${scope}`);
 const never = () => Promise.reject(new Error("this scope must not be read"));
 
-for (const scope of ["cost", "security"] as const) {
+for (const scope of ["cost", "security", "money"] as const) {
   const deps = (alarm: () => Promise<ScopedAlarm>) => ({
     getHealth: never,
     getSafetyAlarm: never,
     getCostAlarm: scope === "cost" ? alarm : never,
     getSecurityAlarm: scope === "security" ? alarm : never,
+    getMoneyAlarm: scope === "money" ? alarm : never,
   });
 
   Deno.test(`the ${scope} scope returns 503 when a check fails, reading only its own alarm`, async () => {
@@ -148,13 +149,36 @@ for (const scope of ["cost", "security"] as const) {
   });
 }
 
-Deno.test("a failing cost or security alarm never fails the default scope", async () => {
+Deno.test("a failing cost, security or money alarm never fails the default scope", async () => {
   const res = await createHealthHandler({
     getHealth: () => Promise.resolve(snapshot("ok")),
     getCostAlarm: () => Promise.resolve(scoped("fail")),
     getSecurityAlarm: () => Promise.resolve(scoped("fail", "webhook_signatures")),
+    getMoneyAlarm: () => Promise.resolve(scoped("fail", "stalled_paid_jobs")),
   })(get());
   assertEquals(res.status, 200);
+});
+
+Deno.test("the money scope passes its counts through and names no job", async () => {
+  const alarm: ScopedAlarm = {
+    status: "fail",
+    checked_at: "2026-12-19T09:00:00Z",
+    checks: {
+      stalled_paid_jobs: {
+        status: "fail",
+        stalled: 2,
+        by_status: { assigned: 1, paid_held: 1 },
+        oldest_hours: 50,
+        after_hours: 48,
+      },
+    },
+  };
+  const res = await createHealthHandler({
+    getHealth: never,
+    getMoneyAlarm: () => Promise.resolve(alarm),
+  })(scopedRequest("money"));
+  assertEquals(res.status, 503);
+  assertEquals(await res.json(), alarm);
 });
 
 Deno.test("a scope named after an object property is refused, not looked up", async () => {

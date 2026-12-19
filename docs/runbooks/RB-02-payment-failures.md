@@ -336,6 +336,54 @@ A failure that passes on its own is not held: goods money not released yet, a to
 for the customer, or a lock or deadlock. Each new row also records a `payment_exception` health
 check at `warn`; nothing pages.
 
+## Stalled paid jobs (2026-12-19, ADR-0056)
+
+The alert *suskii-prod: stalled paid jobs* (`health?scope=money`) means at least one job has its
+customer's money held and has not changed status for 48 hours: it is `paid_held`, `assigned`,
+`en_route`, `arrived` or `in_progress` and nobody has moved it. Its booked time counts as a
+change, so an errand paid days ahead starts its clock when it is due, and so does a check
+recorded by support. Nothing else does: a customer opening their PIN screen is not progress. A
+job whose chargeback is under review (`chargeback_needs_review`, above) is not counted. The alert
+is a count and names no job; it stays open until every stalled job has had one of the two
+decisions below.
+
+**The list.** Console → stalled jobs (`staff_stalled_jobs`), longest-stalled first, inside your
+countries. For each job, read its history and chat, then call the provider and then the customer.
+
+- **It is moving after all** (rebooked, waiting for a part, the provider forgot to update the
+  app): record a check with a note of what you were told (`staff_check_stalled_job`). The clock
+  restarts, and the job comes back in 48 hours if its status still has not changed. A job you
+  already know will be long can be checked before it alarms.
+- **It is not moving**: open a review (`staff_open_dispute`) with a note of what you found. The
+  job moves to `disputed`, both sides are told, and it joins the dispute queue. If you opened it
+  by mistake and no officer has taken it yet, withdraw it: the job goes back to where it stopped.
+
+**Dispute officers.** A review opened by support (reason `stalled_job`) is decided like any
+dispute: the money back to the customer, in full or in part, when the work was not done, or
+released to the provider when it was and the app was simply never updated, with the finding of
+fault (ADR-0054). Before refunding, check the job's payment exceptions: an open
+`chargeback_needs_review` means the customer's bank has already given the money back, and a
+refund would pay them twice.
+
+**Until the console has the screen** (Kimi), read the list as the database owner in the SQL
+editor:
+
+```sql
+select * from private.stalled_paid_jobs(private.stalled_job_hours());
+```
+
+The check and the review need a staff session, so the SQL editor cannot record either. Call both
+sides as above; when a job needs a decision, ask the customer to open a dispute from the job
+screen. For a job that is legitimately long, raise `ops.stalled_job_hours` (0 turns the check
+off) and write down why in the incident log, because an open alert cannot page again.
+
+**Switching it on** (RB-14), in this order: deploy the `health` function with the `money` scope;
+wait until the console has the stalled-jobs screen; then apply the infrastructure. Applied before
+the function, the new uptime check gets a 400 and alerts at once. Applied before the screen,
+nobody can record a check or open a review, so the alert stays open (only `ops.stalled_job_hours`
+= 0 closes it) and a new stall cannot page. On staging, the jobs left over from end-to-end runs
+will trip it the day it goes live; working through them is a fair rehearsal of this section.
+
 ## A refund our relay refused (2026-12-17)
 
 Found in the staging end-to-end run: the relay image still running predated the refund path
