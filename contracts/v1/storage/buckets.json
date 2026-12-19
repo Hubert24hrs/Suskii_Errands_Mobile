@@ -66,6 +66,31 @@
         }
       ]
     },
+    "dispute-evidence": {
+      "id": "dispute-evidence",
+      "public": false,
+      "defined_in": "20261219150000_dispute_evidence.sql",
+      "max_bytes": 10485760,
+      "allowed_mime_types": [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ],
+      "policies": [
+        {
+          "policy": "dispute_evidence_bucket_insert",
+          "action": "INSERT",
+          "role": "authenticated",
+          "clause": "WITH CHECK"
+        },
+        {
+          "policy": "dispute_evidence_bucket_read",
+          "action": "SELECT",
+          "role": "authenticated",
+          "clause": "USING"
+        }
+      ]
+    },
     "job-proofs": {
       "id": "job-proofs",
       "public": false,

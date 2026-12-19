@@ -144,6 +144,43 @@ Deno.test("refuses a bucket outside the allowlist, identity documents above all"
   assertEquals(calls.at(-1), "fail:7:ERR_INVALID_PAYLOAD:false");
 });
 
+Deno.test("erases a dispute's evidence folder, both sides' files, and nothing beside it", async () => {
+  const dispute = "66666666-6666-4666-8666-666666666666";
+  const other = "77777777-7777-4777-8777-777777777777";
+  const storage = fakeStorage([
+    `${dispute}/${USER}/a.jpg`,
+    `${dispute}/${USER}/b.webp`,
+    `${dispute}/22222222-2222-4222-8222-222222222222/c.png`,
+    `${other}/${USER}/d.jpg`,
+  ]);
+  const { deps: d, calls } = deps(
+    [erase({ bucket: "dispute-evidence", prefix: `${dispute}/` }, { aggregate_id: dispute })],
+    storage,
+  );
+  const result = await createStorageWorker(d)();
+  assertEquals(storage.removed.sort(), [
+    `${dispute}/${USER}/a.jpg`,
+    `${dispute}/${USER}/b.webp`,
+    `${dispute}/22222222-2222-4222-8222-222222222222/c.png`,
+  ]);
+  assertEquals([...storage.store], [`${other}/${USER}/d.jpg`], "another dispute's folder is untouched");
+  assertEquals(calls.at(-1), "complete:7");
+  assertEquals(result, { claimed: 1, completed: 1, failed: 0, removed: 3 });
+});
+
+Deno.test("a dispute's folder is erased only by an event about that dispute", () => {
+  const dispute = "66666666-6666-4666-8666-666666666666";
+  assertEquals(
+    erasureTarget(erase({ bucket: "dispute-evidence", prefix: `${dispute}/` }, { aggregate_id: USER })),
+    null,
+  );
+  assertEquals(
+    objectTarget(eraseObject({ bucket: "dispute-evidence", path: `${dispute}/${USER}/a.jpg` }, dispute)),
+    null,
+    "and never one file at a time",
+  );
+});
+
 Deno.test("an unknown event type fails without retry instead of being completed unread", async () => {
   const { deps: d, calls } = deps([erase({}, { event_type: "storage.something_else" })]);
   await createStorageWorker(d)();

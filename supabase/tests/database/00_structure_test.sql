@@ -234,7 +234,14 @@ SELECT is(
        -- Ratings read through functions; storage policies ask two questions (20261218150200,
        -- 20261218150700).
        'public.my_rating', 'public.provider_reviews',
-       'private.request_media_in_use', 'private.may_upload_job_proof')),
+       'private.request_media_in_use', 'private.may_upload_job_proof',
+       -- Dispute evidence (20261219150000, 20261219150200, ADR-0058): the parties' two reads, the
+       -- officer's four verbs, and the four questions the bucket and table policies ask.
+       'public.my_disputes', 'public.get_my_dispute', 'public.request_dispute_info',
+       'public.dispute_case_facts', 'public.dispute_evidence_list',
+       'public.dispute_party_history',
+       'private.my_dispute_party', 'private.dispute_officer_may_read',
+       'private.may_upload_dispute_evidence', 'private.may_read_dispute_evidence')),
   '{}'::text[], 'authenticated can execute only allowlisted functions');
 
 -- A gate written with `is_any_admin()` or `enum_range(NULL::public.admin_role)` admits every

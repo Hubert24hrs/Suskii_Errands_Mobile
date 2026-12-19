@@ -137,7 +137,8 @@ SELECT throws_ok(
   format($$SELECT public.submit_dispute_evidence('key-dp-ev-path-000001', %L, 'photo',
       'somebody-elses-folder/photo.jpg')$$,
     (SELECT id FROM dp WHERE name = 'd')),
-  '22023', 'ERR_INVALID_ARGUMENT', 'and it lives under this job''s own folder');
+  '22023', 'ERR_INVALID_ARGUMENT',
+  'and a file is filed from the caller''s own folder of the dispute bucket (ADR-0058)');
 SELECT ok(public.submit_dispute_evidence('key-dp-ev-c-00000001',
             (SELECT id FROM dp WHERE name = 'd'), 'note', NULL, '{}'::jsonb,
             'Nothing was ever delivered.') IS NOT NULL, 'the customer files a note');
@@ -145,9 +146,15 @@ RESET ROLE;
 SELECT set_config('request.jwt.claims',
   '{"sub": "b2222222-2222-4222-8222-333333333333", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
+-- Uploaded first, into the provider's own folder of `dispute-evidence` (ADR-0058).
+INSERT INTO storage.objects (bucket_id, name, owner)
+SELECT 'dispute-evidence', id::text || '/b2222222-2222-4222-8222-333333333333/doorstep.jpg',
+       'b2222222-2222-4222-8222-333333333333'
+FROM dp WHERE name = 'd';
 SELECT ok(public.submit_dispute_evidence('key-dp-ev-p-00000001',
             (SELECT id FROM dp WHERE name = 'd'), 'photo',
-            (SELECT id::text || '/doorstep.jpg' FROM dp WHERE name = 'r')) IS NOT NULL,
+            (SELECT id::text || '/b2222222-2222-4222-8222-333333333333/doorstep.jpg'
+             FROM dp WHERE name = 'd')) IS NOT NULL,
   'and the provider files a photo');
 SELECT is((SELECT count(*)::int FROM public.dispute_evidence), 1,
   'each side reads their own submission and not the other''s: evidence you can read before you

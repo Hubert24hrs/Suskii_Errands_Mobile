@@ -774,9 +774,11 @@ paths:
         (`get_money_alarm`, ADR-0056) is 503 while a paid job has had no status change for
         `ops.stalled_job_hours` (48) and support has neither checked it nor opened a review on it,
         or (ADR-0057) while a payout has waited on the gateway for `ops.stuck_payout_hours` (24)
-        and finance has not checked it; `checks.stalled_paid_jobs` and `checks.stuck_payouts` say
-        which. All three carry counts and percentages only, never a person, a job or a payout, and
-        answer 503 when they cannot run. The deploy smoke test reads the default scope, so no alarm
+        and finance has not checked it, or (ADR-0058) while a dispute is still open or under review
+        `ops.overdue_dispute_hours` (1) past the later of its SLA and either side's evidence window;
+        `checks.stalled_paid_jobs`, `checks.stuck_payouts` and `checks.overdue_disputes` say which.
+        All three carry counts and percentages only, never a person, a job, a payout or a dispute,
+        and answer 503 when they cannot run. The deploy smoke test reads the default scope, so no alarm
         ever blocks a deploy.
       parameters:
         - name: scope

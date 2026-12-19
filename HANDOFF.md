@@ -6555,6 +6555,75 @@ blocks anything.
    something to press. Wrapping it in a `Semantics(button: true, …)` (or making it a real
    button) fixes it.
 
+## 2026-12-19 — Claude Code — dispute evidence and resolution, the backend (ADR-0058)
+
+The owner asked for disputes an admin can actually decide: each side shows a photo, other measures
+help, and the admin refunds the customer, pays the provider, or pays part when the work is half
+done. Branch `feat/dispute-evidence`, migrations `20261219150000`–`20261219150400`, tests 130–132
+plus 33 and 00, contracts MINOR (`contracts/CHANGELOG.md`). **Not merged; needs the owner's
+approval like every merge.** The owner decided two things on 2026-12-19: only the admin sees both
+sides' evidence ("No, only the admin sees both"), and Claude builds the screens (CLAUDE.md
+ownership exception, not standing licence).
+
+**What changed, for anyone wiring a screen:**
+
+- Bucket `dispute-evidence`: upload to `<dispute_id>/<uid>/<client_uuid>.<ext>` (JPEG, PNG or WebP,
+  10 MiB, at most 10 per person), **strip the metadata first** (`apps/mobile/lib/app/image_metadata.dart`
+  on the phone; the web must re-encode), then file it with `submit_dispute_evidence` under the key
+  `dispute.evidence:<dispute_id>:<client_uuid>`. An upload answering "already exists" means an
+  earlier attempt got through: file it with the same key. New errors
+  `ERR_EVIDENCE_WINDOW_CLOSED`, `ERR_EVIDENCE_LIMIT_REACHED`, `ERR_EVIDENCE_NOT_UPLOADED`.
+- Each side has 48 hours from the opening; an officer can reopen one side for 24 with
+  `request_dispute_info`. A party reads only their own evidence, as files and as rows, plus a
+  count of the other side's.
+- `my_disputes()` and `get_my_dispute(id)` are the parties' reads. `outcome.party_reason` is what
+  the officer wrote for them; when it is null, show a stock sentence for `resolution_key`.
+- `resolve_dispute` gains `p_party_reason`. `p_note` is still required and is now staff-only
+  (`dispute_notes`). Old notes were moved there, so old disputes show the stock sentence.
+- Officer reads, each audited: `dispute_case_facts`, `dispute_evidence_list` (sign each file from the
+  `bucket` it names), `dispute_party_history`.
+- **Money:** a refund decided on a dispute now corrects `jobs.commission_minor` and `net_minor`, with
+  `dispute_adjustment_minor` for what came off; `get_job_earnings` gains that column, and
+  `my_pending_balance` no longer double-counts a decided job. The migration repairs rows already
+  decided where the arithmetic matches the ledger's posting (the staging case c143b2d3 should be
+  one; not checked against staging) and warns about any that do not.
+- `health?scope=money` gains `checks.overdue_disputes` (RB-02, *Disputes*). Evidence is erased 180
+  days after the dispute ends (OD-76, counsel).
+- Notification keys (all deep-link `/disputes/<id>`): `notification.dispute.evidence_added.*`,
+  `.info_requested.*`, `.evidence_reminder.*`; staff get `.evidence_added_staff.*`. Their copy is
+  part of the screens work.
+
+**The screens (Claude's plan; being built on a separate branch that merges this one):**
+
+1. *Customer and provider, app and customer website.* **Disputes** (`/disputes`): `my_disputes`,
+   newest first, with status, deadline and, once decided, the outcome in one line. **The case**
+   (`/disputes/<id>`): `get_my_dispute`; what was claimed; a countdown to `evidence_due_at`; my
+   evidence; "the other side has added N items" and nothing more; what an officer asked me for and
+   by when; Withdraw when `can_withdraw`; the outcome card with `party_reason` (or the stock
+   sentence) and the amounts for my role only. **Add evidence**: camera or gallery, strip, upload,
+   file, with `photo_slots_left` driving the picker and a note without a photo allowed.
+2. *Admin console.* The queue gains the deadline and an overdue marker. The case page has the facts
+   (timeline, proof distances, trail, chat and calls, goods money), both sides' evidence from
+   `dispute_evidence_list`, each side's record, "Ask for more" (`request_dispute_info`), and the
+   decision: `dispute_resolution_quote` to preview who gets what, then `resolve_dispute` with the
+   finding, the amount, the officer's note and the reason for the parties as two separate fields.
+
+**Two findings from the 2026-12-19 device run (for whoever owns those screens):**
+
+1. **Job screen, delivery PIN: "Reveal PIN" is not exposed as a button.** It works when tapped,
+   but the accessibility tree reports it as plain text, so a screen reader does not announce it as
+   something to press. Same fix as "Get Gold" above: `Semantics(button: true, …)` or a real button.
+2. **The open-dispute sheet promises "attach photos after opening", and no such screen exists.**
+   Until the screens above ship, a customer who opens a dispute is told to do something they
+   cannot. The case screen above is that screen; if it slips, the sentence should go.
+
+**Do not commit the uncommitted `apps/web-admin/src/lib/supabase/disputeRepository.ts` in the shared
+working tree as it is.** It predates `dispute_resolution_quote` (its quote throws
+`ERR_FEATURE_UNAVAILABLE`), sends resolution keys the parties' screens will not recognise
+(`refund_full`, `release_to_provider`, `reject` rather than `full_refund`, `released_to_provider`,
+`dispute_rejected`; the server stores whatever key it is given), refuses partial refunds outright,
+and passes neither a finding of fault nor a reason for the parties. The screens branch replaces it.
+
 ## 2026-12-19 — provider job alerts: what the app needs to know (Claude, for Kimi)
 
 Built on the owner's explicit request ("a beep/alarm that vibrates on service providers phone or
