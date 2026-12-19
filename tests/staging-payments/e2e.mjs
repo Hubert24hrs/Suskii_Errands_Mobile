@@ -246,7 +246,8 @@ async function runCountry(cc) {
     check(`${cc}: the transfer to the provider succeeds`, status === 'succeeded', status);
   }
 
-  // Job 2: paid, then cancelled by the customer before the provider set out: a full refund.
+  // Job 2: paid, then cancelled by the customer before the provider set out: the price comes
+  // back and the 5% service charge is kept (ADR-0054).
   // The refund half pays a second job; by hand on Flutterwave that is a second checkout, so skip it.
   if (GATEWAY === 'flutterwave') return;
   const job2 = await agreedJob(cc, customer, provider, 'refund');
@@ -260,7 +261,7 @@ async function runCountry(cc) {
     if (refund && ['succeeded', 'failed'].includes(refund.status)) break;
     await sleep(10000);
   }
-  check(`${cc}: the customer is refunded in full`, refund?.amount_minor === k.price && refund?.status === 'succeeded',
+  check(`${cc}: the customer is refunded the price`, refund?.amount_minor === k.price && refund?.status === 'succeeded',
     refund ? `${fmt(refund.amount_minor, cc)} ${refund.status}` : 'none');
 
   const unbalanced = sql('SELECT count(*) AS n FROM ledger.unbalanced_transactions()');

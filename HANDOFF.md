@@ -6425,6 +6425,35 @@ Part of the owner's security pass of 2026-12-18 (ADR-0052, `20261218120000`).
 - **Deploy.** Migrations run before functions, so for about a minute a turn answers `ERR_INTERNAL` and the app offers the form.
   - On the sandbox, apply the migration and deploy `concierge` back to back.
 
+---
+
+## 2026-12-18 — the owner's terms decisions: what the frontends need to do (Claude, for Kimi)
+
+The owner answered the open terms-of-service questions on 2026-12-18. The backend half is `20261218190000_owner_decisions_2026_12_18` (ADR-0054). Returns and error codes are unchanged, and the one new argument (item 4) is optional, so installed builds and the console keep working. What follows is the frontend half.
+
+**1. Cancelling a paid job is still not wired (open since the 2026-09-21 entry above).** Neither app calls `cancel_job`. Both call `cancel_request`, which refuses every paid job with `ERR_JOB_NOT_CANCELLABLE`, so once a customer has paid there is no way to cancel in the app, and a provider has none either. Wire it as the 2026-09-21 entry describes, with today's rules:
+- **Customer cancels:** the 5% service charge is **not** refunded, at any stage. Say so before they confirm, for example "The service charge isn't refunded." From `en_route` on, the 10% cancellation fee applies as before. The `refund_minor` that `cancel_job` returns to the customer is what comes back to them.
+- **Provider cancels:** the customer gets everything back, service charge included. The provider is told the refund in the job's own terms and never sees the charge.
+- **Hide Cancel for the customer once the job is `completed_by_provider`** and offer "Report a problem" (open a dispute) instead. A build that still calls it gets `ERR_JOB_NOT_CANCELLABLE` with the detail "the job is marked done: open a dispute instead".
+- A job with goods receipted still refuses with its own detail, "a goods receipt has been filed", as before.
+
+**2. Referral wording: no cash rewards at launch.** The rate is 0 in every country. Codes and attribution still work, and nothing is paid. These strings say otherwise:
+- `packages/suskii_l10n/lib/l10n/app_en.arb:615` `referralHowBody` ("you both get a reward"), and the earnings strings near it (`:610` "Total earned", `:613` "Withdraw referral earnings", `:616` "start earning"), in every locale. Hide the earnings and withdraw section while nothing has been earned.
+- `apps/web-marketing/src/lib/i18n/en.ts:71-73` ("you both earn wallet credit") and `:217-218` ("You both get wallet credit").
+- `apps/web-customer/src/lib/i18n/en.ts:61` ("earn credit together").
+- `apps/web-marketing/src/content/terms-of-service.ts:155`: "no cash" is right, but the reason given ("while customers pay providers directly") has been stale since direct payment was removed on 2026-12-15. Suggested: "Referrals earn no cash at launch."
+
+**3. Three smaller ones, found while re-checking the terms.**
+- `apps/web-marketing/src/lib/i18n/en.ts:260`: the contact page shows `support@suskii.example`, a placeholder. Replace it with the real support address (the owner to confirm which).
+- `apps/web-marketing/src/content/privacy-policy.ts:35` names the data controller as "Suskii Errands". The controller is the operating company, named in the new privacy policy draft, which the owner has.
+- `apps/mobile/lib/app/image_metadata.dart:72` says "three deliberate differences" from the server's stripper. The server now keeps the JPEG orientation too, so there are two (the ICC profile and the Adobe header). Comment only.
+
+**4. The officer console: record who was at fault (web-admin).** The service charge in a dispute now follows the officer's finding, not the refund. `dispute_resolution_quote` and `resolve_dispute` both take an optional `p_fault`: `customer`, `provider`, `platform` (Suskii) or `none`. The whole charge goes back to the customer for `provider` or `platform`, and none of it for `customer` or `none`, whatever the price refund is. That includes a decision giving none of the price back with the finding `platform`: the provider is paid in full and the customer gets the charge alone. Without `p_fault`, today's call, any of the price back returns the whole charge.
+- Ask the officer for the finding next to the refund choice, and send **the same value to both RPCs**. The quote is what the decision posts, as now.
+- Show the finding on the dispute: `disputes.fault`, readable by both parties like `resolution_key`. The apps can show it in the dispute detail too ("Found: provider at fault").
+- In the **customer's** dispute view, show what actually came back, not `disputes.refund_minor`. Both apps read that column today (`supabase_dispute_repository.dart:18`, `web-customer/src/lib/supabase/disputeRepository.ts:16`), and it is in the job's terms: it leaves out the charge that goes back with it, and reads 0 when the charge alone came back (finding `platform`, nothing of the price). The customer's `refunds` rows for the job, or the `refund_minor` in their `dispute.resolved` notification, carry the real amount. The provider's view keeps `disputes.refund_minor`.
+- While a paid job can't be cancelled in the app (item 1), customers who just want to cancel will open a dispute. Give the officer a way to decide one as the cancellation would be decided: the whole price back before the provider set off, the price less the 10% cancellation fee after, and the finding `customer`. The charge is then kept.
+
 ## 2026-12-18 — chargebacks and the money sweeps: what the frontends need to know (Claude, for Kimi)
 
 Backend change `20261218200000_chargebacks_and_sweep_backoff` (ADR-0055, contracts MINOR). No
