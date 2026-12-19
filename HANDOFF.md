@@ -6991,3 +6991,35 @@ Audit 2026-12-19b finding S.2, built the same day at the owner's request. Branch
   migration is deployed. That is the alarm working, not a new problem.
 - **Docs:** RB-02 has a new Resolution E, which explains how to tell a wrong secret from somebody
   posting to the route. RB-01 has a new table row, and the Terraform alert text names the check.
+
+## 2026-12-19 — audit 2026-12-19b, A.6 to A.9 fixed (Claude)
+
+Branch `fix/audit-2026-12-19b-low`, stacked on `feat/webhook-secret-alarm` (#239), which is stacked
+on #238. Migration `20261219220000_audit_2026_12_19b_low`, pgTAP `140` (18 assertions; the 12 that
+test a fix all fail without the migration), and one `payments-worker` change with two tests.
+Nothing for the apps: every function changed is `service_role` only, and no generated contract
+file changes.
+
+- **A.8:** `gateway_refund_begin` refuses with `ERR_CHARGEBACK_NEEDS_REVIEW` in two cases:
+  - a review on the refund's payment, or on its job, is open;
+  - a chargeback is booked on the payment.
+
+  The worker stops that event instead of retrying it. RB-02 has finance list the job's pending
+  refunds before resolving the review, then fail each one or re-issue it.
+- **A.6:** `record_payment_exception` used to keep only the first report.
+  - A later report with a different `reason` now replaces the detail, keeping `previous_reason`,
+    and reopens a resolved row.
+  - A `refund_outcome_unknown` reported again after finance resolved it reopens whatever it says.
+    Before, a re-issued refund that timed out again left the alarm green.
+- **A.7:** finance's `why` for a funding payment that is no longer `held` now says it funded the
+  job.
+- **A.9:** `gateway_confirm_payment` refuses a payment with a chargeback recorded.
+
+A.10 stays filed: it needs the balance guard to record which withdrawals it checked.
+
+Checks run locally:
+- pgTAP: `140` passes; the full suite is listed in the pull request.
+- `deno test` for `payments-worker`: 38 pass.
+- `generate_v1`: 0 out of date.
+- `check_frontend_calls`, `check_allowlist` and `check_rls_matrix`: clean.
+

@@ -512,7 +512,19 @@ async function doRefund(
   // Written down before it is sent: an attempt that died before recording its answer is found
   // here and held for a person, never sent again (audit 2026-12-17, P.1).
   if (deps.beginRefund) {
-    const begun = await deps.beginRefund(refundId);
+    let begun: "send" | "hold" | "done";
+    try {
+      begun = await deps.beginRefund(refundId);
+    } catch (error) {
+      // The customer's bank has taken the payment back, or finance is deciding whether it has:
+      // sending would repay them twice. It waits, unsent, for finance (RB-02). A retry would only
+      // hear the same until a person acts (audit 2026-12-19b, A.8).
+      if (error instanceof Error && error.message.includes("ERR_CHARGEBACK_NEEDS_REVIEW")) {
+        deps.log("warn", "payments.worker.refund_held_for_chargeback", { refund_id: refundId });
+        return { reason: "ERR_CHARGEBACK_NEEDS_REVIEW", retry: false };
+      }
+      throw error;
+    }
     if (begun === "done") return "done";
     if (begun === "hold") {
       await holdUnknownRefund(deps, refundId, "previous_attempt_unanswered");
