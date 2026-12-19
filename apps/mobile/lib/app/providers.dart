@@ -702,6 +702,28 @@ final disputeForJobProvider = StreamProvider.family<Dispute?, String>(
   (ref, jobId) => ref.watch(disputeRepositoryProvider).watchDispute(jobId),
 );
 
+/// One dispute as its participant sees it. The page invalidates it after
+/// each thing it files, so what it shows is always the server's answer.
+final disputeDetailProvider = FutureProvider.autoDispose
+    .family<Dispute, String>(
+      (ref, disputeId) =>
+          ref.watch(disputeRepositoryProvider).getDispute(disputeId),
+    );
+
+/// A photo this person filed as dispute evidence, downloaded with their
+/// session (the bucket is private, and each side reads only its own folder).
+/// Null on the mock, which has no objects to show.
+final disputeEvidencePhotoProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, path) async {
+      ref.watch(sessionUserIdProvider);
+      final gateway = ref.watch(supabaseGatewayProvider);
+      if (gateway == null) return null;
+      return gateway.authenticatedObject(
+        SupabaseDisputeRepository.evidenceBucket,
+        path,
+      );
+    });
+
 final supportTicketsProvider = StreamProvider<List<SupportTicket>>(
   (ref) => ref.watch(supportRepositoryProvider).watchTickets(),
 );

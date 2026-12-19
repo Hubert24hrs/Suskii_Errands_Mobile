@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -7,6 +8,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 
 const List<String> _reasonKeys = <String>[
   'disputeReasonNotDelivered',
@@ -16,14 +18,18 @@ const List<String> _reasonKeys = <String>[
 ];
 
 /// Open-dispute sheet (M5), shown from the job detail page while the job is
-/// in a disputable state. Opening freezes the payout server-side.
-Future<void> showOpenDisputeSheet(BuildContext context, String jobId) {
-  return showModalBottomSheet<void>(
+/// in a disputable state. Opening freezes the payout server-side, and the
+/// person goes straight on to the dispute page, which is where evidence is
+/// added.
+Future<void> showOpenDisputeSheet(BuildContext context, String jobId) async {
+  final disputeId = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (BuildContext context) => OpenDisputeSheet(jobId: jobId),
   );
+  if (disputeId == null || !context.mounted) return;
+  await context.push(AppRoutes.disputeDetailPath(disputeId));
 }
 
 class OpenDisputeSheet extends ConsumerStatefulWidget {
@@ -48,7 +54,7 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
     try {
       _disputeKey ??= newIdempotencyKey();
       final details = _details.text.trim();
-      await ref
+      final dispute = await ref
           .read(disputeRepositoryProvider)
           .openDispute(
             jobId: widget.jobId,
@@ -62,8 +68,8 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
         ..invalidate(disputeForJobProvider(widget.jobId));
       if (mounted) {
         final l10n = AppLocalizations.of(context);
-        Navigator.of(context).pop();
         showSToast(context, l10n.disputeOpenedToast);
+        Navigator.of(context).pop(dispute.id);
       }
     } on Object catch (error) {
       if (mounted) {

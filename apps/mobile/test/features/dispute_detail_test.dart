@@ -1,0 +1,330 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_domain/suskii_domain.dart';
+import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/error_l10n.dart';
+import 'package:suskii_mobile/app/providers.dart';
+import 'package:suskii_mobile/features/shared/dispute_detail_page.dart';
+import 'package:suskii_mobile/features/shared/dispute_widgets.dart';
+
+/// Answers with one prepared dispute and records what the page sends.
+class _OneDispute implements DisputeRepository {
+  _OneDispute(this.dispute);
+
+  Dispute dispute;
+  final List<String> noteKeys = <String>[];
+  final List<String> withdrawKeys = <String>[];
+  Object? failNotesWith;
+
+  @override
+  Future<Dispute> getDispute(String disputeId) async => dispute;
+
+  @override
+  Future<List<Dispute>> getMyDisputes() async => <Dispute>[dispute];
+
+  @override
+  Stream<Dispute?> watchDispute(String jobId) =>
+      Stream<Dispute?>.value(dispute);
+
+  @override
+  Future<Dispute> openDispute({
+    required String jobId,
+    required String reasonKey,
+    required String idempotencyKey,
+    String? details,
+    List<String> evidencePaths = const <String>[],
+  }) async => dispute;
+
+  @override
+  Future<void> submitEvidencePhoto({
+    required String disputeId,
+    required String clientUuid,
+    required List<int> bytes,
+    required String contentType,
+  }) async {}
+
+  @override
+  Future<void> submitEvidenceNote({
+    required String disputeId,
+    required String note,
+    required String idempotencyKey,
+  }) async {
+    noteKeys.add(idempotencyKey);
+    final failure = failNotesWith;
+    if (failure != null) {
+      failNotesWith = null;
+      throw failure;
+    }
+  }
+
+  @override
+  Future<void> withdrawDispute({
+    required String disputeId,
+    required String idempotencyKey,
+  }) async {
+    withdrawKeys.add(idempotencyKey);
+    dispute = dispute.copyWith(
+      status: DisputeStatus.withdrawn,
+      canWithdraw: false,
+      canSubmitEvidence: false,
+    );
+  }
+}
+
+final DateTime _opened = DateTime.utc(2026, 12, 19, 9);
+
+Dispute _dispute({
+  DisputeRole role = DisputeRole.customer,
+  DisputeStatus status = DisputeStatus.inReview,
+  DisputeOutcome? outcome,
+  bool canSubmitEvidence = true,
+  bool canWithdraw = false,
+  int photoSlotsLeft = 10,
+  int otherSide = 2,
+}) => Dispute(
+  id: 'disp-9',
+  jobId: 'req-9',
+  reasonKey: 'disputeReasonNotDelivered',
+  status: status,
+  createdAt: _opened,
+  slaDeadline: _opened.add(const Duration(hours: 24)),
+  myRole: role,
+  openedByMe: role == DisputeRole.customer,
+  outcome: outcome,
+  otherSideEvidenceCount: otherSide,
+  evidenceDueAt: canSubmitEvidence
+      ? _opened.add(const Duration(hours: 48))
+      : null,
+  canSubmitEvidence: canSubmitEvidence,
+  canWithdraw: canWithdraw,
+  photoSlotsLeft: photoSlotsLeft,
+);
+
+/// The 12-19 device run: ₦2,500 off the job, the ₦250 charge with it.
+const DisputeOutcome _partial = DisputeOutcome(
+  resolutionKey: 'partial_refund',
+  partyReason: 'Half the documents arrived.',
+  fault: DisputeFault.provider,
+  refundOnJob: Money(250000, 'NGN'),
+  serviceChargeReturned: Money(25000, 'NGN'),
+  customerReturned: Money(275000, 'NGN'),
+  providerReceived: Money(218750, 'NGN'),
+);
+
+void main() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
+
+  Future<_OneDispute> pump(WidgetTester tester, Dispute dispute) async {
+    final repo = _OneDispute(dispute);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          disputeRepositoryProvider.overrideWithValue(repo),
+          sessionUserIdProvider.overrideWithValue('user-1'),
+          supabaseGatewayProvider.overrideWithValue(null),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const DisputeDetailPage(disputeId: 'disp-9'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return repo;
+  }
+
+  /// The page is a lazy list: scroll until the widget is built and shown.
+  Future<void> reveal(WidgetTester tester, Key key) async {
+    await tester.scrollUntilVisible(
+      find.byKey(key),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  String naira(int minor) => Money(minor, 'NGN').format(locale: 'en');
+
+  group('outcome card', () {
+    testWidgets('the customer reads the total returned and the charge in it', (
+      tester,
+    ) async {
+      final resolved = _dispute(
+        status: DisputeStatus.resolved,
+        outcome: _partial.copyWith(providerReceived: null),
+        canSubmitEvidence: false,
+      );
+      await pump(tester, resolved);
+      expect(find.byKey(const Key('dispute-outcome')), findsOneWidget);
+      expect(find.text(l10n.disputeOutcomePartialRefund), findsOneWidget);
+      expect(find.text('Half the documents arrived.'), findsOneWidget);
+      expect(find.text(l10n.disputeFaultProvider), findsOneWidget);
+      expect(find.text(naira(275000)), findsOneWidget);
+      expect(
+        find.text(l10n.disputeServiceChargeIncluded(naira(25000))),
+        findsOneWidget,
+      );
+      // Never the job-price refund in its place.
+      expect(find.text(naira(250000)), findsNothing);
+      expect(find.text(l10n.disputeYouReceived), findsNothing);
+    });
+
+    testWidgets('the provider reads what they received, not the customer', (
+      tester,
+    ) async {
+      final resolved = _dispute(
+        role: DisputeRole.provider,
+        status: DisputeStatus.resolved,
+        outcome: _partial.copyWith(
+          serviceChargeReturned: null,
+          customerReturned: null,
+        ),
+        canSubmitEvidence: false,
+      );
+      await pump(tester, resolved);
+      expect(find.text(l10n.disputeYouReceived), findsOneWidget);
+      expect(find.text(naira(218750)), findsOneWidget);
+      expect(find.text(l10n.disputeReturnedToYou), findsNothing);
+      expect(
+        find.textContaining(l10n.disputeRefundedToCustomer),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('no reason from the officer reads as the stock sentence', (
+      tester,
+    ) async {
+      final resolved = _dispute(
+        status: DisputeStatus.resolved,
+        outcome: const DisputeOutcome(
+          resolutionKey: 'released_to_provider',
+          customerReturned: Money(0, 'NGN'),
+        ),
+        canSubmitEvidence: false,
+      );
+      await pump(tester, resolved);
+      expect(find.text(l10n.disputeStockReleased), findsOneWidget);
+      expect(find.text(l10n.disputeNothingReturned), findsOneWidget);
+    });
+
+    testWidgets('an amount the server could not state is left out', (
+      tester,
+    ) async {
+      final resolved = _dispute(
+        status: DisputeStatus.resolved,
+        outcome: const DisputeOutcome(resolutionKey: 'charged_back'),
+        canSubmitEvidence: false,
+      );
+      await pump(tester, resolved);
+      expect(find.text(l10n.disputeStockChargedBack), findsOneWidget);
+      expect(find.byKey(const Key('dispute-outcome-amount')), findsNothing);
+      expect(find.text(l10n.disputeNothingReturned), findsNothing);
+    });
+  });
+
+  group('evidence', () {
+    testWidgets('while the window is open, photos and a note can be added', (
+      tester,
+    ) async {
+      await pump(tester, _dispute(photoSlotsLeft: 3));
+      expect(find.byKey(const Key('dispute-add-photos')), findsOneWidget);
+      expect(find.text(l10n.disputePhotosLeft(3)), findsOneWidget);
+      expect(find.text(l10n.disputeOtherSideCount(2)), findsOneWidget);
+      expect(find.byKey(const Key('dispute-window-closed')), findsNothing);
+    });
+
+    testWidgets('once the window has closed, nothing can be added', (
+      tester,
+    ) async {
+      await pump(tester, _dispute(canSubmitEvidence: false));
+      expect(find.byKey(const Key('dispute-window-closed')), findsOneWidget);
+      expect(find.text(l10n.disputeWindowClosed), findsOneWidget);
+      expect(find.byKey(const Key('dispute-add-photos')), findsNothing);
+      expect(find.byKey(const Key('dispute-note')), findsNothing);
+    });
+
+    testWidgets('a full side cannot add photos but can still write', (
+      tester,
+    ) async {
+      await pump(tester, _dispute(photoSlotsLeft: 0));
+      expect(find.byKey(const Key('dispute-add-photos')), findsNothing);
+      expect(find.text(l10n.disputeNoPhotosLeft), findsOneWidget);
+      expect(find.byKey(const Key('dispute-note')), findsOneWidget);
+    });
+
+    testWidgets('a failed note is retried under the same key', (tester) async {
+      final repo = await pump(tester, _dispute());
+      repo.failNotesWith = const AppError(ErrorCodes.network);
+      await reveal(tester, const Key('dispute-note-send'));
+      await tester.enterText(find.byKey(const Key('dispute-note')), 'Gate B');
+      await tester.tap(find.byKey(const Key('dispute-note-send')));
+      await tester.pumpAndSettle();
+      // Let the error toast go, then try again.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await reveal(tester, const Key('dispute-note-send'));
+      await tester.tap(find.byKey(const Key('dispute-note-send')));
+      await tester.pumpAndSettle();
+      expect(repo.noteKeys, hasLength(2));
+      expect(repo.noteKeys.toSet(), hasLength(1));
+    });
+  });
+
+  testWidgets('the opener withdraws after confirming', (tester) async {
+    final repo = await pump(
+      tester,
+      _dispute(status: DisputeStatus.open, canWithdraw: true),
+    );
+    await reveal(tester, const Key('dispute-withdraw'));
+    await tester.tap(find.byKey(const Key('dispute-withdraw')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.disputeWithdrawConfirmTitle), findsOneWidget);
+    await tester.tap(find.text(l10n.disputeWithdrawConfirm));
+    await tester.pumpAndSettle();
+    expect(repo.withdrawKeys, hasLength(1));
+    expect(find.byKey(const Key('dispute-withdraw')), findsNothing);
+  });
+
+  test('the list shows what came back, never the job-price refund', () {
+    final customer = _dispute(
+      status: DisputeStatus.resolved,
+      outcome: _partial.copyWith(providerReceived: null),
+    );
+    expect(
+      disputeMoneyLine(l10n, customer, 'en'),
+      '${l10n.disputeReturnedToYou}: ${naira(275000)}',
+    );
+    final provider = _dispute(
+      role: DisputeRole.provider,
+      status: DisputeStatus.resolved,
+      outcome: _partial.copyWith(customerReturned: null),
+    );
+    expect(
+      disputeMoneyLine(l10n, provider, 'en'),
+      '${l10n.disputeYouReceived}: ${naira(218750)}',
+    );
+    expect(disputeMoneyLine(l10n, _dispute(), 'en'), isNull);
+  });
+
+  test('the evidence errors read as plain messages', () {
+    expect(
+      localizedError(l10n, const AppError(ErrorCodes.evidenceWindowClosed)),
+      l10n.errEvidenceWindowClosed,
+    );
+    expect(
+      localizedError(l10n, const AppError(ErrorCodes.evidenceLimitReached)),
+      l10n.errEvidenceLimitReached,
+    );
+    expect(
+      localizedError(l10n, const AppError(ErrorCodes.evidenceNotUploaded)),
+      l10n.errEvidenceNotUploaded,
+    );
+    expect(
+      localizedError(l10n, const AppError(ErrorCodes.disputeNotFound)),
+      l10n.errDisputeNotFound,
+    );
+  });
+}

@@ -290,7 +290,8 @@ class ProfilePage extends ConsumerWidget {
             leading: const Icon(Icons.gavel_outlined),
             title: Text(l10n.profileDisputes),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(AppRoutes.customerDisputes),
+            // Either side of a job, so it opens in either mode.
+            onTap: () => context.push(AppRoutes.disputes),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
