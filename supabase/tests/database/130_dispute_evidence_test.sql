@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(92);
+SELECT plan(94);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -497,6 +497,16 @@ SELECT r.id, v.opener::uuid, 'not_completed', 'withdrawn', 'in_progress',
 FROM de r, (VALUES ('d1300002-0000-4000-8000-000000000002'),
                    ('d1300003-0000-4000-8000-000000000003')) AS v(opener)
 WHERE r.name = 'r';
+
+SELECT pg_temp.as_user('d1300001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM jsonb_array_elements(public.my_disputes()) x
+           WHERE (x ->> 'opened_by_staff')::boolean), 1,
+  'the customer is told which dispute support opened');
+SELECT is((SELECT count(*)::int FROM jsonb_array_elements(public.my_disputes()) x
+           WHERE NOT (x ->> 'opened_by_staff')::boolean AND NOT (x ->> 'opened_by_me')::boolean), 1,
+  'and which one the other side opened');
+RESET ROLE;
 
 SELECT pg_temp.as_admin('d1300006-0000-4000-8000-000000000006');
 SET LOCAL ROLE authenticated;

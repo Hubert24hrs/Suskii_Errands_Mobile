@@ -24,7 +24,8 @@ ADR-0058). Additive:
 - New tables `dispute_info_requests` (read by the party asked and by officers) and
   `dispute_notes` (officers only).
 - `my_disputes(p_limit)` and `get_my_dispute(p_dispute_id)` for the parties: summaries with
-  `my_role`, `opened_by_me`, `evidence_purged_at` (when retention erased the evidence, else
+  `my_role`, `opened_by_me`, `opened_by_staff` (support opened it, not either side),
+  `evidence_purged_at` (when retention erased the evidence, else
   NULL) and `outcome`; the detail adds `evidence_due_at`,
   `can_submit_evidence`, `can_withdraw`, `photo_slots_left`, `my_evidence`,
   `other_side_evidence_count` and `info_requests`. `outcome` carries `resolution_key`,

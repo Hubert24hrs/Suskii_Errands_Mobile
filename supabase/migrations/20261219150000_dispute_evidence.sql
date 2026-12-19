@@ -634,6 +634,8 @@ AS $$
     'currency', coalesce(j.currency, r.currency),
     'my_role', p_role,
     'opened_by_me', d.opened_by = p_user,
+    -- Support opened it (a stalled-job review), not either side: neither party opened it.
+    'opened_by_staff', private.dispute_party(d.id, d.opened_by) IS NULL,
     'evidence_purged_at', d.evidence_purged_at,
     'outcome', private.dispute_outcome(d.id, p_role))
   FROM public.disputes d
