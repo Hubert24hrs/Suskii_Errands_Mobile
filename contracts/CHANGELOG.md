@@ -10,17 +10,22 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 ADR-0058). Additive:
 - Storage: private bucket `dispute-evidence`, JPEG, PNG or WebP up to 10 MiB, object name
   `<dispute_id>/<uid>/<client_uuid>.<ext>`. A party uploads only into their own folder, while the
-  dispute is open or under review and their evidence window is open, at most
-  `dispute.evidence_max_files` (10) files. A party reads only their own folder; a dispute officer
+  dispute is open or under review and their evidence window is open, while their side has filed
+  fewer than `dispute.evidence_max_files` (10) photos and they hold fewer than twice that many
+  objects there (uploads never filed count only toward the second). A party reads only their own
+  folder; a dispute officer
   in scope who was not on the job reads both. No client update or delete. Clients strip EXIF before
   upload.
 - `disputes` gains `customer_evidence_due_at`, `provider_evidence_due_at`,
   `customer_reminded_at`, `provider_reminded_at` and `evidence_purged_at`. Each side has
   `dispute.evidence_hours` (48) from the opening. `jobs` gains `dispute_adjustment_minor`.
+- Evidence rows (`dispute_evidence`) are read by the party who filed them and by dispute officers
+  in scope who were not on the job; support agents no longer read them.
 - New tables `dispute_info_requests` (read by the party asked and by officers) and
   `dispute_notes` (officers only).
 - `my_disputes(p_limit)` and `get_my_dispute(p_dispute_id)` for the parties: summaries with
-  `my_role`, `opened_by_me` and `outcome`; the detail adds `evidence_due_at`,
+  `my_role`, `opened_by_me`, `evidence_purged_at` (when retention erased the evidence, else
+  NULL) and `outcome`; the detail adds `evidence_due_at`,
   `can_submit_evidence`, `can_withdraw`, `photo_slots_left`, `my_evidence`,
   `other_side_evidence_count` and `info_requests`. `outcome` carries `resolution_key`,
   `party_reason`, `fault`, `resolved_at` and `refund_on_job_minor`, plus
@@ -28,7 +33,8 @@ ADR-0058). Additive:
   `provider_received_minor` for the provider only. The other side's evidence is never returned.
 - Officer functions (super admin or dispute officer in scope, not on the job, each read audited):
   `dispute_case_facts`, `dispute_evidence_list` (with the bucket to sign each file from),
-  `dispute_party_history` (counts only) and `request_dispute_info(p_idempotency_key,
+  `dispute_party_history` (counts only; `disputes_against` counts disputes the other side opened,
+  `disputes_opened_by_staff` those support opened) and `request_dispute_info(p_idempotency_key,
   p_dispute_id, p_party, p_message)`, which reopens that side's window for
   `dispute.info_request_hours` (24) and returns the request id.
 - `resolve_dispute` gains `p_party_reason text DEFAULT NULL`. `p_note` is still required and is

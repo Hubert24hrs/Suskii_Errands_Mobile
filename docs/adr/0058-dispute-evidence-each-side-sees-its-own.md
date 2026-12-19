@@ -43,14 +43,17 @@ around the decision:
 `<dispute_id>/<uid>/<client_uuid>.<ext>`, JPEG, PNG or WebP up to 10 MiB. HEIC is refused because
 the app's metadata stripper (`image_metadata.dart`) reads those three containers only, so a HEIC
 would arrive with the place it was taken. A party uploads into their own folder while the
-dispute is open or under review and their side's window is open, at most
-`dispute.evidence_max_files` (10) files a person; a party reads their own folder only; a dispute
+dispute is open or under review and their side's window is open, while their side has filed
+fewer than `dispute.evidence_max_files` (10) photos, the number the screens show as slots left; an
+upload that was never filed takes no slot, and a person holds at most twice the limit in objects
+so retries cannot fill the bucket. A party reads their own folder only; a dispute
 officer in scope who was not on the job, or a super admin, reads both. No client update or delete:
 evidence that can be swapped after the other side has answered it is not evidence. The apps strip
 EXIF before upload (`apps/mobile/lib/app/image_metadata.dart`).
 
-**The table follows the files.** `dispute_evidence`'s staff branch now admits only somebody who was
-not on the job. A party learns how many items the other side filed (`get_my_dispute`'s
+**The table follows the files.** `dispute_evidence`'s staff branch is now the bucket's own rule,
+`dispute_officer_may_read`: a dispute officer in scope, or a super admin, who was not on the job.
+Support agents lose the row read they had, because a support agent is not the admin who decides. A party learns how many items the other side filed (`get_my_dispute`'s
 `other_side_evidence_count`) and that something was added (a notice with no content), never what.
 
 **A window per side.** `dispute.evidence_hours` (48, bounded 1 to 168) from the opening, with a

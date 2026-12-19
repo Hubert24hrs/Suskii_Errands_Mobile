@@ -50,7 +50,10 @@ ALTER TABLE public.disputes
   ADD COLUMN customer_evidence_due_at timestamptz,
   ADD COLUMN provider_evidence_due_at timestamptz,
   ADD COLUMN customer_reminded_at     timestamptz,
-  ADD COLUMN provider_reminded_at     timestamptz;
+  ADD COLUMN provider_reminded_at     timestamptz,
+  -- When retention erased the evidence (20261219150400). Here rather than there so the parties'
+  -- summary below can return it: an empty evidence list then says why.
+  ADD COLUMN evidence_purged_at       timestamptz;
 
 -- A trigger rather than an edit to `open_dispute` and `staff_open_dispute`: every way a dispute
 -- comes into being gets a window, including any added later.
@@ -199,10 +202,18 @@ BEGIN
   IF v_due IS NULL OR v_due <= now() THEN
     RETURN false;
   END IF;
-  RETURN (SELECT count(*) FROM storage.objects o
+  -- The limit is the side's filed photos, the number `submit_dispute_evidence` enforces and
+  -- `photo_slots_left` reports, so an upload whose filing failed does not take a slot. Unfiled
+  -- objects cannot be deleted by a client, so they get a ceiling of their own: twice the limit per
+  -- person, which leaves room for retries and still bounds what one account can store.
+  RETURN (SELECT count(*) FROM public.dispute_evidence e
+          WHERE e.dispute_id = v_dispute.id AND e.storage_path IS NOT NULL
+            AND private.dispute_party(v_dispute.id, e.submitted_by) = v_party)
+           < private.dispute_evidence_max_files()
+     AND (SELECT count(*) FROM storage.objects o
           WHERE o.bucket_id = 'dispute-evidence'
             AND o.name LIKE v_dispute.id::text || '/' || v_uid::text || '/%')
-         < private.dispute_evidence_max_files();
+           < 2 * private.dispute_evidence_max_files();
 END $$;
 
 CREATE FUNCTION private.may_read_dispute_evidence(p_name text)
@@ -233,18 +244,15 @@ CREATE POLICY dispute_evidence_bucket_read ON storage.objects FOR SELECT TO auth
          AND (split_part(name, '/', 2) = (SELECT auth.uid())::text
               OR private.may_read_dispute_evidence(name)));
 
--- The rows follow the files. A party reads only what they filed, and staff read only a dispute
--- about a job they were not on: a provider who is also a dispute officer is a party first, and the
--- other side's notes are evidence too. Restated from 20260922120700, which let any officer or
--- support agent in scope read every row.
+-- The rows follow the files, by the same rule: a party reads only what they filed, and the other
+-- side's rows are read only by a dispute officer in scope (or a super admin) who was not on the
+-- job. A provider who is also a dispute officer is a party first, and the other side's notes are
+-- evidence too. Restated from 20260922120700, which let any officer or support agent in scope
+-- read every row; support no longer does (owner, 2026-12-19: only the admin sees both sides).
 DROP POLICY dispute_evidence_read ON public.dispute_evidence;
 CREATE POLICY dispute_evidence_read ON public.dispute_evidence FOR SELECT TO authenticated
   USING (submitted_by = (SELECT auth.uid())
-         OR ((SELECT private.my_dispute_party(dispute_evidence.dispute_id)) IS NULL
-             AND (SELECT private.admin_may_read_request(
-                   (SELECT d.request_id FROM public.disputes d
-                    WHERE d.id = dispute_evidence.dispute_id),
-                   ARRAY['dispute_officer', 'support_agent']::public.admin_role[]))));
+         OR (SELECT private.dispute_officer_may_read(dispute_evidence.dispute_id)));
 
 -- ---------------------------------------------------------------------------------------------
 -- submit_dispute_evidence, replaced whole. Latest before this:
@@ -626,6 +634,7 @@ AS $$
     'currency', coalesce(j.currency, r.currency),
     'my_role', p_role,
     'opened_by_me', d.opened_by = p_user,
+    'evidence_purged_at', d.evidence_purged_at,
     'outcome', private.dispute_outcome(d.id, p_role))
   FROM public.disputes d
   JOIN public.requests r ON r.id = d.request_id

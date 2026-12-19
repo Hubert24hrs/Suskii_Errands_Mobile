@@ -236,19 +236,29 @@ LANGUAGE sql STABLE
 SET search_path = ''
 AS $$
   WITH jobs AS (
-    SELECT j.request_id, j.completed_at, j.currency
+    SELECT j.request_id, j.completed_at, j.currency, r.customer_id, j.provider_id, j.worker_id
     FROM public.jobs j JOIN public.requests r ON r.id = j.request_id
     WHERE (p_side = 'customer' AND r.customer_id = p_user)
        OR (p_side = 'provider' AND (j.provider_id = p_user OR j.worker_id = p_user))
   ), cases AS (
-    SELECT d.* , jb.currency
+    SELECT d.*, jb.currency,
+           CASE WHEN d.opened_by = p_user THEN 'self'
+                -- A provider's worker opening it is the provider's side opening it.
+                WHEN p_side = 'provider' AND d.opened_by IN (jb.provider_id, jb.worker_id)
+                  THEN 'self'
+                WHEN p_side = 'customer' AND d.opened_by IN (jb.provider_id, jb.worker_id)
+                  THEN 'other'
+                WHEN p_side = 'provider' AND d.opened_by = jb.customer_id THEN 'other'
+                ELSE 'staff' END AS opener
     FROM public.disputes d JOIN jobs jb ON jb.request_id = d.request_id
     WHERE d.id <> p_exclude
   )
   SELECT CASE WHEN p_user IS NULL THEN NULL ELSE jsonb_build_object(
     'jobs_completed', (SELECT count(*) FROM jobs WHERE jobs.completed_at IS NOT NULL),
-    'disputes_opened', (SELECT count(*) FROM cases WHERE cases.opened_by = p_user),
-    'disputes_against', (SELECT count(*) FROM cases WHERE cases.opened_by <> p_user),
+    'disputes_opened', (SELECT count(*) FROM cases WHERE cases.opener = 'self'),
+    -- Opened by the other side of that job. One support opened is neither side's doing.
+    'disputes_against', (SELECT count(*) FROM cases WHERE cases.opener = 'other'),
+    'disputes_opened_by_staff', (SELECT count(*) FROM cases WHERE cases.opener = 'staff'),
     'faults_found', (SELECT count(*) FROM cases
                      WHERE cases.status = 'resolved' AND cases.fault = p_side),
     'refunds_minor_total', (SELECT coalesce(sum(cases.refund_minor), 0) FROM cases

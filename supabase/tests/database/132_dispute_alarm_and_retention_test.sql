@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(25);
+SELECT plan(27);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -170,6 +170,15 @@ SELECT is((SELECT payload FROM private.outbox WHERE event_type = 'storage.erase_
   'the storage worker is told to erase the dispute''s folder');
 SELECT ok((SELECT evidence_purged_at IS NOT NULL FROM public.disputes
            WHERE id = (SELECT id FROM da WHERE name = 'd_b0000001')), 'the dispute says when');
+SELECT pg_temp.as_user('d1320001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT ok((public.get_my_dispute((SELECT id FROM da WHERE name = 'd_b0000001'))
+             ->> 'evidence_purged_at') IS NOT NULL,
+  'and tells the customer, on the dispute''s page');
+SELECT ok((SELECT x ->> 'evidence_purged_at' FROM jsonb_array_elements(public.my_disputes()) x
+           WHERE x ->> 'id' = (SELECT id::text FROM da WHERE name = 'd_b0000001')) IS NOT NULL,
+  'and in their list');
+RESET ROLE;
 SELECT is((SELECT resolution_key || ' / ' || resolution_note FROM public.disputes
            WHERE id = (SELECT id FROM da WHERE name = 'd_b0000001')),
   'full_refund / There is nothing to show the parcel was delivered.',
