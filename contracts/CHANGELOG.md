@@ -6,6 +6,17 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: audit 2026-12-19b (`20261219200000`).
+- `approve_withdrawal` refuses with `ERR_INSUFFICIENT_BALANCE`, detail "part of this balance is
+  held while finance reviews a chargeback", while a chargeback review on one of the provider's
+  jobs is open and what it holds leaves the balance short of the withdrawal. That happens when the
+  review opened after the request. With no review open, approving is unchanged, and so is
+  rejecting. The code is not new; the catalogue now lists it for this function.
+- `jobs.settled_at` is now written when a request becomes `settled`, and backfilled for jobs
+  settled before. The column was always in the table and was always empty.
+- Signatures and return types unchanged; regenerated `errors` and `defined_in` for
+  `approve_withdrawal`.
+
 **PATCH**: owner decisions 2026-12-19 (`20261219190000`, ADR-0060, OD-77 and OD-78).
 - `resolve_dispute` refuses the staff member who opened the review with `ERR_PERMISSION_DENIED`,
   detail "you opened this review: another officer decides it". Another dispute officer or a super

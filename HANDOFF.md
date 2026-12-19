@@ -6928,3 +6928,46 @@ answers "not finished" or the lookup itself fails.
 
 **Deploying:** merging to `main` deploys `payments-worker` to staging through `pipeline-main`. The
 next poll of the two payouts then logs which case they are.
+
+## 2026-12-19 — audit 2026-12-19b and a money run on staging (Claude)
+
+The owner asked for the platform to be tested end to end, from the customer's card to the
+provider's bank, with every bug found fixed. `docs/audit/AUDIT-2026-12-19b.md` has the details.
+
+**The run** (staging; the phone was the customer, the PC the provider):
+- An errand was posted, offered at ₦6,000, countered to ₦5,000 and then ₦5,500, and accepted.
+- It was paid by card in Flutterwave's test checkout: ₦5,775.00, service charge included. It was
+  verified server-side and held.
+- The job ran: on the way, arrived, pickup PIN, proof. The customer confirmed and rated it.
+- Earnings were recognised. Shortcut: the 24-hour hold was skipped by backdating the confirmation.
+- ₦4,950 was withdrawn to Flutterwave's test bank account, and the transfer succeeded in about
+  90 seconds.
+- The hourly run then settled the job. Every figure in the ledger balanced.
+
+**Fixed** (branch `fix/audit-2026-12-19b`, migration `20261219200000`, pgTAP 138):
+- A.1: a tip's chargeback released part of a job's chargeback hold.
+- A.2: a job with nothing to pay waited for ever.
+- A.3: a review opened mid-run could still be paid out.
+- A.4: approving a withdrawal could pay out the held share.
+- A.5: `jobs.settled_at` was never written, so analytics counted no settled job.
+
+**For the apps:** nothing breaks.
+- The admin console has a message for the new refusal when approving a withdrawal
+  (`ERR_INSUFFICIENT_BALANCE`).
+- `jobs.settled_at` now has a value on settled jobs, where it was always empty.
+
+**For the owner:**
+1. **Staging's Flutterwave webhook secret no longer matches the dashboard** (S.1). Every Flutterwave
+   webhook since 2026-12-14 21:00 UTC has been refused.
+   - Charges are not affected.
+   - A payout whose first answer is lost cannot be settled until this is fixed.
+   - To fix it: read the secret hash in the Flutterwave dashboard and set the same value as
+     staging's `FLW_SECRET_HASH` (RB-02).
+2. The two payouts pending since earlier in the week are unchanged. Look them up at Flutterwave
+   before anyone fails them by hand. #237's log lines now say why the reconcile pass cannot
+   settle them.
+
+**Filed, not fixed:**
+- A.6 to A.10 (Low): see the audit. A.10 is what A.4 leaves open: after finance books a reviewed
+  chargeback, check the provider's waiting withdrawals before approving them (RB-02).
+- S.2, an alarm for a wrong webhook secret on a quiet platform, is a separate task.
