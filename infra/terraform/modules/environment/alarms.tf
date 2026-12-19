@@ -148,7 +148,9 @@ resource "google_monitoring_alert_policy" "security_alarm" {
 # The money alarm. Stalled paid jobs (ADR-0056, OD-75): fails while a paid job has made no status
 # change for 48 hours and support has neither checked it nor opened a review on it. Stuck payouts
 # (ADR-0057): fails while a payout has waited 24 hours on the gateway and finance has not checked it.
-# Level-triggered, so it stays red until each one has somebody's decision on it.
+# Overdue disputes (ADR-0058): fails while a dispute is an hour past the later of its SLA and either
+# side's evidence window. Level-triggered, so it stays red until each one has somebody's decision on
+# it.
 resource "google_monitoring_uptime_check_config" "money_alarm" {
   count            = local.uptime_checks ? 1 : 0
   project          = var.project_id
@@ -213,6 +215,6 @@ resource "google_monitoring_alert_policy" "money_alarm" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "**A paid job has made no progress for 48 hours, or a payout has waited 24 hours on the gateway.** `GET /functions/v1/health?scope=money` with the `monitoring` key says which: `checks.stalled_paid_jobs` and `checks.stuck_payouts`, each with how many, `by_status` and `oldest_hours`. A stalled job has the customer's money held and nothing moving: support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides. A stuck payout has left the provider's balance and not reached their bank: finance looks each transfer up on the gateway's dashboard and records what it said (RB-04, *Payout stuck at the gateway*). Never fail a stuck payout by hand: a transfer the gateway has accepted can still complete. The alarm clears when each one has had its decision. Counts only: nothing is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+    content   = "**A paid job has made no progress for 48 hours, a payout has waited 24 hours on the gateway, or a dispute is past its deadline.** `GET /functions/v1/health?scope=money` with the `monitoring` key says which: `checks.stalled_paid_jobs`, `checks.stuck_payouts` and `checks.overdue_disputes`, each with how many, `by_status` and `oldest_hours`. A stalled job has the customer's money held and nothing moving: support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides. A stuck payout has left the provider's balance and not reached their bank: finance looks each transfer up on the gateway's dashboard and records what it said (RB-04, *Payout stuck at the gateway*). Never fail a stuck payout by hand: a transfer the gateway has accepted can still complete. An overdue dispute has the job's money held until an officer decides: dispute officers work the queue, oldest deadline first (RB-02, *Disputes*). The alarm clears when each one has had its decision. Counts only: nothing is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
   }
 }

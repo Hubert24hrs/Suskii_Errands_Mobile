@@ -216,6 +216,12 @@ owner can answer. Each has a default in force today.
 |---|---|---|---|---|---|---|
 | OD-73 | How long payment webhook events are kept | Stored events are now minimised (ADR-0053), and a daily job can drop whole months of them once `webhook_events.retention_months` is set in remote config. **Default `[A]`: no period, so nothing is dropped.** Counsel to say whether they are payment records, kept as long as financial records must be (several years; the period for Nigeria and Rwanda is `VERIFY-IN-RESEARCH`), or only a delivery log behind the ledger (about thirteen months would cover a chargeback window and a year of reconciliation `[A]`). The ledger, the payments table and the gateway's references are kept regardless | Open | Counsel | Before the oldest stored events are a year old (December 2027) | ADR-0053; `…20261218160200_webhook_storage_minimised` (`drop_expired_webhook_partitions`) |
 
+## Raised by dispute evidence (OD-76, 2026-12-19)
+
+| ID | Topic | Default we are building | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-76 | How long dispute evidence is kept, and what the privacy notice says about it | Photos and statements the parties file in a dispute, and what an officer asked them for, are erased **180 days `[A]` after the dispute ends** (`dispute.evidence_retention_days`, bounded 30 to 3650); the decision, the reason given, the officer's note and the ledger are kept with the financial records. 180 covers the card networks' chargeback window of about 120 days `[S]`, since the evidence is what the platform answers a chargeback with. **Erasing an account does not erase this evidence sooner** (the folder is the dispute's, not the person's): the legal-claims basis the DPIA would need to name. Counsel to say (a) the period, against NDPA 2023 and Rwanda's Law 058/2021 storage limitation; (b) whether keeping a party's evidence after they erase their account is covered; (c) the privacy notice wording. Today the notice (`apps/web-marketing/src/content/privacy-policy.ts`) has **no retention row for dispute evidence** and says "Everything else is deleted when you delete your account", which this contradicts; it does not say that only Suskii's dispute staff see both sides' evidence and the other party never does; and it describes removing hidden photo data for Meet only, though dispute photos are stripped on the phone too | Open | Counsel | Before the privacy notice is next published, and before the first production evidence is 180 days past its dispute | ADR-0058; `20261219150400_dispute_evidence_retention.sql`; test 132 |
+
 ## Resolved
 
 Answered by the client in session on 2026-10-12, each by choosing between the built default and
@@ -243,5 +249,6 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 | OD-75 | **A paid job with no progress:** support is alerted after 48 hours and refunds or releases the money (owner, 2026-12-18) | 2026-12-18 | **Built** (ADR-0056, `20261219120000_stalled_paid_jobs.sql`): `health?scope=money` fails while a paid job has had no status change for 48 hours; support records a check or opens a review, which a dispute officer decides through `resolve_dispute` with ADR-0054's finding of fault. It pages nobody until the `health` function is deployed with the new scope and Terraform is applied (RB-14). The console screen is Kimi's |
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-12** (counsel on funds holding),
-the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, and the remaining proposed rows,
-where silence means the default is built.
+the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
+webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
+the default is built.

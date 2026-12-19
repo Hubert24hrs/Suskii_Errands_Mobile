@@ -152,7 +152,7 @@ SELECT throws_ok($$SELECT pg_temp.put('d1300001-0000-4000-8000-000000000001',
 SELECT throws_ok($$SELECT pg_temp.put('d1300001-0000-4000-8000-000000000001',
     'd1300001-0000-4000-8000-000000000001', 'a2.heic')$$,
   '42501', 'new row violates row-level security policy for table "objects"',
-  'and not a HEIC, which neither metadata stripper can clean');
+  'and not a HEIC, which the app''s metadata stripper cannot clean');
 RESET ROLE;
 
 SELECT pg_temp.as_user('d1300005-0000-4000-8000-000000000005');
