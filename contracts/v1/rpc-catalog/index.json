@@ -3821,6 +3821,7 @@
       },
       "errors": [
         "ERR_ILLEGAL_TRANSITION",
+        "ERR_INSUFFICIENT_BALANCE",
         "ERR_PERMISSION_DENIED",
         "ERR_REAUTH_REQUIRED",
         "ERR_WITHDRAWAL_NOT_FOUND"
@@ -3839,7 +3840,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
+      "defined_in": "20261219200000_audit_2026_12_19b_money.sql"
     },
     {
       "name": "archive_payout_account",

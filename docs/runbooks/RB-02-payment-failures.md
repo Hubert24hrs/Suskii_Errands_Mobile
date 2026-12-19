@@ -344,7 +344,14 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   than marking them paid by a withdrawal. A provider who withdrew before the chargeback arrived
   stands below zero by that share and can withdraw nothing until the row is resolved; the app
   shows nothing to withdraw. If they ask why, the answer is that a payment on one of their jobs
-  is being reviewed with the bank.
+  is being reviewed with the bank. **Since `20261219200000` (audit 2026-12-19b):**
+  - A withdrawal that was already waiting for an approver when the row opened cannot be approved
+    while the hold reaches into it. The console says the balance no longer covers it
+    (`ERR_INSUFFICIENT_BALANCE`). Reject it, or approve it once the row is resolved.
+  - A chargeback on a **tip** on the same job no longer lowers the hold: it takes back the tip,
+    not the job's earnings.
+  - The payout run leaves a job waiting only when that job has something to pay and a hold is
+    what stops it. A job with nothing to pay settles as usual.
 - **`earnings_recognise_failed`**: a confirmed job whose earnings could not be recognised, with
   the error in `detail.reason_key`; the reference is the request id. The hourly sweep skips it
   while the row is open. Fix the cause, then resolve the row: the next sweep (minute 23) tries
