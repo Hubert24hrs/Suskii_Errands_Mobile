@@ -35,6 +35,19 @@ const BODY = "You have a new update. Open the app to see it.";
 // A push that arrives an hour late is noise; the in-app inbox still has it.
 const TTL = "3600s";
 
+// A job alert (ADR-0059). Read 2026-12-19 from the v1 reference (projects.messages,
+// AndroidNotification): `sound` names a file in res/raw, `channel_id` must already have been created
+// by the app or FCM falls back to the manifest's default channel, and on Android 8+ the channel's own
+// importance, sound and vibration win over these fields, which only drive Android 7. The app creates
+// `job_alerts` with the same sound and pattern (apps/mobile/lib/app/job_alerts.dart).
+const JOB_ALERT = {
+  channel_id: "job_alerts",
+  sound: "job_alert",
+  notification_priority: "PRIORITY_MAX",
+  default_vibrate_timings: false,
+  vibrate_timings: ["0s", "0.6s", "0.2s", "0.6s", "0.2s", "0.6s"],
+};
+
 export { parseServiceAccount, type ServiceAccount } from "../google/access_token.ts";
 
 export class FcmSender implements NotificationSender {
@@ -69,7 +82,9 @@ export class FcmSender implements NotificationSender {
             token: device.pushToken,
             notification: { title: TITLE, body: BODY },
             data,
-            android: { priority: message.urgent ? "high" : "normal", ttl: TTL },
+            android: message.alert === "job"
+              ? { priority: "high", ttl: TTL, notification: JOB_ALERT }
+              : { priority: message.urgent ? "high" : "normal", ttl: TTL },
           },
         }),
         signal,

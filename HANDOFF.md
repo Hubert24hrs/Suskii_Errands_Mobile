@@ -6676,3 +6676,60 @@ dispute console. Reconcile them with this branch first.
 **Golden images:** the Linux recorder also re-drew the wallet, earnings, feed and three Meet goldens
 on screens this branch does not touch; those were left alone as recorder noise. If the golden step
 fails on them, re-record them rather than treating it as a regression here.
+
+**After review (PR #229, twelve findings, all fixed on the branch):**
+- the console e2e fills both decision texts;
+- a web photo that cannot be re-encoded is refused rather than uploaded with its metadata;
+- a bucket refusal asks `submit_dispute_evidence` once under the same key and shows the evidence
+  error it gets, never "permission";
+- a waiting photo is dropped when the window closes or the slots run out;
+- "Opened by Suskii support" (from `opened_by_staff`) and a "Job stopped progressing" label;
+- local deadlines with a time on mobile;
+- money in the console's case facts formatted in the job's currency;
+- refreshes go through the captured container, so leaving mid-upload is safe;
+- open pages re-read on `updated_at`, so an officer's question arrives;
+- web list rows keep their own dispute;
+- the mobile note key resets on edit;
+- a negative "received" shows ₦0 with the fee line;
+- web `DISPUTABLE` matches mobile, and the note is capped at 2,000 characters.
+
+**Known gap:** a photo the bucket refuses because this person already holds twice the photo limit
+in unfiled uploads gets `ERR_EVIDENCE_NOT_UPLOADED` from the replayed call, and stays on "Try
+again", which cannot succeed. It needs several abandoned uploads to reach. The fix is to read that
+answer, after a bucket refusal, as the limit and drop the photo.
+
+## 2026-12-19 — provider job alerts: what the app needs to know (Claude, for Kimi)
+
+Built on the owner's explicit request ("a beep/alarm that vibrates on service providers phone or
+gadget once theres a job alert"), under the exception in `CLAUDE.md`. ADR-0059, PR #230
+(`feat/job-alert-sound`). A provider's phone rings and vibrates when a new job reaches them, online
+or offline: the owner chose every provider the job reaches.
+
+Your files changed:
+- `apps/mobile/lib/app/job_alerts.dart` and `test/app/job_alerts_test.dart`, both new.
+- `apps/mobile/lib/app/push_notifications.dart`: the imports, `FirebasePushMessaging` (a `jobAlerts`
+  field; its launch tap and taps merge with the push's own) and `initializePush`, which starts
+  `JobAlerts` and waits at most five seconds, because the first frame waits on it.
+- `apps/mobile/android/app/build.gradle.kts`: core library desugaring, which the plugin requires.
+- `apps/mobile/pubspec.yaml` and `pubspec.lock`: `flutter_local_notifications: 22.3.3`.
+- `apps/mobile/android/app/src/main/res/raw/job_alert.wav` and `keep.xml`, and the tone's generator
+  `apps/mobile/tool/sounds/generate_job_alert_tone.py`.
+
+What to keep:
+1. **Read the mark, not the kind.** A push rings only when its data carries `alert: "job"`. The
+   server decides (`private.notification_alert`), and quiet hours and the provider's own push
+   setting still win. A push without the mark is ordinary, whatever its kind.
+2. **The channel is fixed once created.** Android keeps a channel's sound, vibration and importance
+   from its first creation, and after that they belong to the user. A new sound or pattern needs a
+   new id (`job_alerts_v2`) in `job_alerts.dart`, with `fcm.ts` changed to the same id.
+3. **The pin.** `flutter_local_notifications` stays at 22.3.3 until the app moves to compileSdk 37
+   and AGP 9.1.1: 23.x broke the release build.
+4. **The restatement.** Migration `20261219160000` restates `private.notify` in full. A later
+   restatement must keep the alert block, or `135_job_alert_push_test` fails.
+5. **Taps open the provider feed**, because there is no provider job-detail screen to open.
+6. **iOS rings nothing** (no APNs key). The `mobile-ios.yaml` run is the first iOS build with the
+   plugin.
+7. **Merging next to the dispute screens.** `push_notifications.dart` is also touched by the
+   dispute screens branch (#229), so expect a small conflict in its imports.
+
+Not yet heard on a device. The checklist is in PR #230.

@@ -224,6 +224,7 @@ function toMessage(event: ClaimedEvent): NotificationMessage | null {
       : {},
     deepLink: typeof p.deep_link === "string" ? p.deep_link : undefined,
     urgent: p.urgent === true,
+    ...(p.alert === "job" ? { alert: "job" as const } : {}),
   };
 }
 

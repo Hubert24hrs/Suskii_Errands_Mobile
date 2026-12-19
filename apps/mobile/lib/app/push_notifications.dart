@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import 'job_alerts.dart';
 import 'providers.dart';
 import 'router.dart';
 
@@ -36,6 +37,12 @@ abstract interface class PushMessaging {
 // Installation IDs; when google_sign_in moves, upgrade and switch the server
 // (supabase/functions/_shared/notifications/fcm.ts) in the same change.
 class FirebasePushMessaging implements PushMessaging {
+  FirebasePushMessaging({this.jobAlerts});
+
+  /// Job alerts shown while the app was open (job_alerts.dart, ADR-0059): a
+  /// tap on one is routed exactly like a tap on the push itself.
+  final JobAlerts? jobAlerts;
+
   FirebaseMessaging get _m => FirebaseMessaging.instance;
 
   @override
@@ -57,12 +64,15 @@ class FirebasePushMessaging implements PushMessaging {
   @override
   Future<Map<String, String>?> launchTap() async {
     final message = await _m.getInitialMessage();
-    return message == null ? null : _strings(message.data);
+    if (message != null) return _strings(message.data);
+    return jobAlerts?.launchTap();
   }
 
   @override
-  Stream<Map<String, String>> get taps =>
-      FirebaseMessaging.onMessageOpenedApp.map((m) => _strings(m.data));
+  Stream<Map<String, String>> get taps => withJobAlertTaps(
+    FirebaseMessaging.onMessageOpenedApp.map((m) => _strings(m.data)),
+    jobAlerts?.taps,
+  );
 
   static Map<String, String> _strings(Map<String, dynamic> data) =>
       data.map((k, v) => MapEntry(k, '$v'));
@@ -82,7 +92,15 @@ Future<PushMessaging?> initializePush(AppConfig config) async {
         projectId: config.firebaseProjectId,
       ),
     );
-    return FirebasePushMessaging();
+    // The app's first frame waits for this, so a plugin that never answers
+    // must not hold the splash screen: past five seconds the app starts
+    // without foreground job alerts, and pushes still ring from the channel.
+    return FirebasePushMessaging(
+      jobAlerts: await JobAlerts.start().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => null,
+      ),
+    );
   } on Object {
     return null;
   }

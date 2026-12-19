@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource shrinking (isShrinkResources in build.gradle.kts) drops resources no code names. The
+     job alert sound is named only by Dart (lib/app/job_alerts.dart) and by the server's push
+     (supabase/functions/_shared/notifications/fcm.ts), so without this line a release build ships
+     without it and the job_alerts channel rings with the default sound instead (ADR-0059). The
+     launcher icon is also the notification icon there; the manifest keeps it already, and
+     flutter_local_notifications asks for it to be listed anyway. This file is not packaged. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/job_alert,@mipmap/ic_launcher" />
