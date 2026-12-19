@@ -582,6 +582,10 @@ export interface JobEarnings {
   estimatedGatewayFee?: Money;
   actualGatewayFee?: Money;
   tip?: Money;
+  /** What a dispute took off the price (`dispute_adjustment_minor`); after a
+   * split, commission and net are on the kept part, so price − this −
+   * commission = net. Undefined when there was none. */
+  disputeAdjustment?: Money;
 }
 
 export interface PaymentSession {
@@ -710,10 +714,54 @@ export interface Promo {
 // Disputes / support
 // ---------------------------------------------------------------------------
 
+/** Which side of the disputed job the signed-in person is on. */
+export type DisputeRole = 'customer' | 'provider';
+
+/** Who the dispute officer found at fault. */
+export type DisputeFault = 'customer' | 'provider' | 'platform' | 'none';
+
+/**
+ * The decision as one side sees it. The server sends only that side's
+ * amounts; an amount it could not state is undefined, never zero.
+ */
+export interface DisputeOutcome {
+  /** full_refund | partial_refund | released_to_provider | dispute_rejected | charged_back */
+  resolutionKey: string;
+  /** The officer's words for both sides; undefined on older decisions. */
+  partyReason?: string;
+  fault?: DisputeFault;
+  resolvedAt?: Date;
+  /** The decision on the job price, before the service charge. */
+  refundOnJob?: Money;
+  /** Customer view only. */
+  serviceChargeReturned?: Money;
+  customerReturned?: Money;
+  /** Provider view only. */
+  providerReceived?: Money;
+}
+
+/** One item this person filed: a photo in `dispute-evidence`, or a note. */
+export interface DisputeEvidence {
+  id: string;
+  kind: string;
+  storagePath?: string;
+  note?: string;
+  createdAt: Date;
+}
+
+/** A dispute officer's question to this person. */
+export interface DisputeInfoRequest {
+  id: string;
+  message: string;
+  dueAt?: Date;
+  createdAt: Date;
+}
+
 export interface Dispute {
   id: string;
   jobId: string;
-  openedBy: string;
+  /** The opener's user id, where the read carries it. */
+  openedBy?: string;
   /** Localization key, never free text for the category itself. */
   reasonKey: string;
   status: DisputeStatus;
@@ -724,8 +772,22 @@ export interface Dispute {
   slaDeadline?: Date;
   /** Localizable resolution summary key, set when resolved. */
   resolutionNoteKey?: string;
-  /** Refund decided by the server (partial or full). Null = no refund. */
+  /** Refund decided on the job price (partial or full). Null = no refund. */
   refundAmount?: Money;
+  /** The party view (`get_my_dispute`, `my_disputes`). */
+  myRole?: DisputeRole;
+  openedByMe?: boolean;
+  outcome?: DisputeOutcome;
+  myEvidence?: DisputeEvidence[];
+  otherSideEvidenceCount?: number;
+  infoRequests?: DisputeInfoRequest[];
+  /** When this person's evidence window closes; undefined when it is not open. */
+  evidenceDueAt?: Date;
+  canSubmitEvidence?: boolean;
+  canWithdraw?: boolean;
+  photoSlotsLeft?: number;
+  /** Set once the evidence was erased (180 days after the end). */
+  evidencePurgedAt?: Date;
 }
 
 export interface SupportMessage {

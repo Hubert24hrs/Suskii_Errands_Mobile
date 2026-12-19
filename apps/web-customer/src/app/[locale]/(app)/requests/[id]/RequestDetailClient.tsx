@@ -85,6 +85,13 @@ const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
   'refunded',
 ]);
 
+/** Where a job can be once a dispute about it is decided: the card stays, with the outcome. */
+const AFTER_DISPUTE: ReadonlySet<JobStatus> = new Set([
+  'settlement_pending',
+  'settled',
+  'closed',
+]);
+
 const RATEABLE: ReadonlySet<JobStatus> = new Set(['confirmed', 'settled', 'closed']);
 
 const MILESTONE_LABELS = [
@@ -578,7 +585,14 @@ export function RequestDetailClient({
         </section>
       ) : null}
 
-      {DISPUTABLE.has(job.status) ? <DisputeSection jobId={job.id} dict={dict} /> : null}
+      {DISPUTABLE.has(job.status) || AFTER_DISPUTE.has(job.status) ? (
+        <DisputeSection
+          jobId={job.id}
+          locale={locale}
+          dict={dict}
+          canOpen={DISPUTABLE.has(job.status)}
+        />
+      ) : null}
 
       {CANCELLABLE.has(job.status) ? (
         <section className="mt-xxl">

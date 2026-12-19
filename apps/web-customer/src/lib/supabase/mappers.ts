@@ -17,6 +17,10 @@ import type {
   CountryStatus,
   CustomerCharge,
   Dispute,
+  DisputeEvidence,
+  DisputeFault,
+  DisputeOutcome,
+  DisputeRole,
   DisputeStatus,
   FloatReceipt,
   FloatTopUp,
@@ -63,6 +67,8 @@ import type {
   WalletTransactionStatus,
   ProviderStatus,
 } from '@/mocks/types';
+
+import { AppError, ErrorCodes } from '@/mocks/errors';
 
 import { SupabaseGateway, type Row } from './gateway';
 
@@ -470,6 +476,12 @@ export function jobEarningsFromRow(row: Row): JobEarnings | undefined {
     estimatedGatewayFee: moneyOrNull(row['estimated_gateway_fee_minor'], currency),
     actualGatewayFee: moneyOrNull(row['actual_gateway_fee_minor'], currency),
     tip: moneyOrNull(row['tip_minor'], currency),
+    // Zero is every job without a split; only a real one is a line.
+    disputeAdjustment:
+      row['dispute_adjustment_minor'] == null ||
+      SupabaseGateway.asMinorUnits(row['dispute_adjustment_minor']) === 0
+        ? undefined
+        : moneyOrNull(row['dispute_adjustment_minor'], currency),
   };
 }
 
@@ -953,6 +965,118 @@ export function disputeStatusFromWire(value: unknown): DisputeStatus {
       // dispute the user may still need to act on.
       return 'open';
   }
+}
+
+function roleFromWire(value: unknown): DisputeRole | undefined {
+  return value === 'customer' || value === 'provider' ? value : undefined;
+}
+
+function faultFromWire(value: unknown): DisputeFault | undefined {
+  return value === 'customer' || value === 'provider' || value === 'platform' || value === 'none'
+    ? value
+    : undefined;
+}
+
+function timestampOrUndefined(value: unknown): Date | undefined {
+  return value == null ? undefined : SupabaseGateway.asTimestamp(value);
+}
+
+function rowsOf(value: unknown): Row[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is Row => item !== null && typeof item === 'object')
+    : [];
+}
+
+/** A decision as one side sees it. An amount the server could not state stays
+ * undefined: no amount is better than a wrong one. */
+export function disputeOutcomeFromJson(json: Row, currency: string): DisputeOutcome {
+  const reason = typeof json['party_reason'] === 'string' ? json['party_reason'].trim() : '';
+  return {
+    resolutionKey: (json['resolution_key'] as string | null) ?? '',
+    partyReason: reason === '' ? undefined : reason,
+    fault: faultFromWire(json['fault']),
+    resolvedAt: timestampOrUndefined(json['resolved_at']),
+    refundOnJob: moneyOrNull(json['refund_on_job_minor'], currency),
+    serviceChargeReturned: moneyOrNull(json['service_charge_returned_minor'], currency),
+    customerReturned: moneyOrNull(json['customer_returned_minor'], currency),
+    providerReceived: moneyOrNull(json['provider_received_minor'], currency),
+  };
+}
+
+/** One dispute from `my_disputes` (the summary) or `get_my_dispute` (the
+ * summary plus this person's evidence, questions and what they may do).
+ * Mirrors disputeFromPartyJson in packages/suskii_data. */
+export function disputeFromPartyJson(json: Row): Dispute {
+  const currency = (json['currency'] as string | null) ?? 'NGN';
+  const outcomeJson = json['outcome'];
+  const outcome =
+    outcomeJson !== null && typeof outcomeJson === 'object' && !Array.isArray(outcomeJson)
+      ? disputeOutcomeFromJson(outcomeJson as Row, currency)
+      : undefined;
+  const myEvidence: DisputeEvidence[] = rowsOf(json['my_evidence']).map((item) => ({
+    id: SupabaseGateway.asId(item['id']),
+    kind: (item['kind'] as string | null) ?? 'note',
+    storagePath: (item['storage_path'] as string | null) ?? undefined,
+    note: (item['note'] as string | null) ?? undefined,
+    createdAt: SupabaseGateway.asTimestamp(item['created_at']),
+  }));
+  const paths = myEvidence
+    .map((e) => e.storagePath)
+    .filter((p): p is string => p !== undefined);
+  return {
+    id: SupabaseGateway.asId(json['id']),
+    jobId: SupabaseGateway.asId(json['request_id']),
+    reasonKey: (json['reason_code'] as string | null) ?? '',
+    status: disputeStatusFromWire(json['status']),
+    createdAt: SupabaseGateway.asTimestamp(json['created_at']),
+    details: (json['description'] as string | null) ?? undefined,
+    evidencePaths: paths.length === 0 ? undefined : paths,
+    slaDeadline: timestampOrUndefined(json['sla_due_at']),
+    resolutionNoteKey: outcome?.resolutionKey,
+    refundAmount: outcome?.refundOnJob,
+    myRole: roleFromWire(json['my_role']),
+    openedByMe: json['opened_by_me'] === true,
+    outcome,
+    myEvidence,
+    otherSideEvidenceCount: intOr(json['other_side_evidence_count'], 0),
+    infoRequests: rowsOf(json['info_requests']).map((item) => ({
+      id: SupabaseGateway.asId(item['id']),
+      message: (item['message'] as string | null) ?? '',
+      dueAt: timestampOrUndefined(item['due_at']),
+      createdAt: SupabaseGateway.asTimestamp(item['created_at']),
+    })),
+    evidenceDueAt: timestampOrUndefined(json['evidence_due_at']),
+    canSubmitEvidence: json['can_submit_evidence'] === true,
+    canWithdraw: json['can_withdraw'] === true,
+    photoSlotsLeft: intOr(json['photo_slots_left'], 0),
+    evidencePurgedAt: timestampOrUndefined(json['evidence_purged_at']),
+  };
+}
+
+/** The object name a dispute photo goes to: the dispute, the uploader, then a
+ * name chosen once for this photo. The bucket's policy and
+ * `submit_dispute_evidence` both require exactly this shape. */
+export function disputeEvidencePath(
+  disputeId: string,
+  userId: string,
+  clientUuid: string,
+  contentType: string,
+): string {
+  const extension =
+    contentType === 'image/jpeg'
+      ? 'jpg'
+      : contentType === 'image/png'
+        ? 'png'
+        : contentType === 'image/webp'
+          ? 'webp'
+          : undefined;
+  if (extension === undefined) throw new AppError(ErrorCodes.invalidArgument);
+  return `${disputeId}/${userId}/${clientUuid}.${extension}`;
+}
+
+/** The key for filing one photo: retried, it is the same filing. */
+export function disputeEvidenceKey(disputeId: string, clientUuid: string): string {
+  return `dispute.evidence:${disputeId}:${clientUuid}`;
 }
 
 /** A `disputes` row with the `requests(currency)` embed (the table itself

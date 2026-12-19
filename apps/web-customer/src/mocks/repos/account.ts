@@ -8,6 +8,7 @@ import type { MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
 import type {
   Dispute,
+  DisputeRole,
   JobStatus,
   Money,
   NotificationPreferences,
@@ -203,31 +204,99 @@ const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
   'confirmed',
 ]);
 
+/** Each side's window from opening, before an officer's question extends it
+ * (the server's default is configuration; this is the mock's). */
+export const MOCK_EVIDENCE_WINDOW_MS = 48 * 3_600_000;
+
+/** Photos per side per dispute, as the bucket and the RPC both enforce. */
+export const MAX_DISPUTE_PHOTOS = 10;
+
 export class MockDisputeRepository extends MockRepo {
   constructor(db: MockDatabase, behavior: MockBehavior) {
     super(db, behavior);
   }
 
+  private roleIn(dispute: Dispute, userId: string): DisputeRole | undefined {
+    const job = this.db.requests[dispute.jobId];
+    if (job?.customerId === userId) return 'customer';
+    if (job?.providerId === userId) return 'provider';
+    return undefined;
+  }
+
+  private caseById(disputeId: string): Dispute {
+    const userId = this.currentUser.id;
+    const found = Object.values(this.db.disputes).find(
+      (d) => d.id === disputeId && this.roleIn(d, userId) !== undefined,
+    );
+    // A stranger gets the same answer as a dispute that does not exist.
+    if (!found) throw new AppError(ErrorCodes.disputeNotFound);
+    return found;
+  }
+
+  /** The side's window: the later of the default and any question to it. */
+  private dueFor(dispute: Dispute, role: DisputeRole): Date {
+    let due = dispute.createdAt.getTime() + MOCK_EVIDENCE_WINDOW_MS;
+    for (const { party, item } of this.db.disputeInfoRequests[dispute.id] ?? []) {
+      if (party === role && item.dueAt && item.dueAt.getTime() > due) due = item.dueAt.getTime();
+    }
+    return new Date(due);
+  }
+
+  /** What `get_my_dispute` answers this person: their side, their own
+   * evidence, a count of the other side's, and only their own amounts. */
+  private view(dispute: Dispute): Dispute {
+    const user = this.currentUser;
+    const role = this.roleIn(dispute, user.id) ?? 'customer';
+    const filed = this.db.disputeEvidence[dispute.id] ?? [];
+    const mine = filed.filter((e) => e.by === user.id).map((e) => e.item);
+    const active = dispute.status === 'open' || dispute.status === 'in_review';
+    const due = this.dueFor(dispute, role);
+    const open = active && this.now().getTime() < due.getTime();
+    const paths = mine.map((e) => e.storagePath).filter((p): p is string => p !== undefined);
+    const outcome = dispute.outcome;
+    return {
+      ...dispute,
+      evidencePaths: paths.length === 0 ? undefined : paths,
+      myRole: role,
+      openedByMe: dispute.openedBy === user.id,
+      outcome:
+        outcome === undefined
+          ? undefined
+          : role === 'customer'
+            ? { ...outcome, providerReceived: undefined }
+            : { ...outcome, serviceChargeReturned: undefined, customerReturned: undefined },
+      myEvidence: mine,
+      otherSideEvidenceCount: filed.length - mine.length,
+      infoRequests: (this.db.disputeInfoRequests[dispute.id] ?? [])
+        .filter((r) => r.party === role)
+        .map((r) => r.item),
+      evidenceDueAt: open ? due : undefined,
+      canSubmitEvidence: open,
+      canWithdraw: dispute.openedBy === user.id && dispute.status === 'open',
+      photoSlotsLeft: Math.max(0, MAX_DISPUTE_PHOTOS - paths.length),
+    };
+  }
+
   async getMyDisputes(): Promise<Dispute[]> {
     await this.gate();
-    const user = this.currentUser;
+    const userId = this.currentUser.id;
     return Object.values(this.db.disputes)
-      .filter((d) => {
-        const job = this.db.requests[d.jobId];
-        return (
-          d.openedBy === user.id ||
-          job?.customerId === user.id ||
-          job?.providerId === user.id
-        );
-      })
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      .filter((d) => this.roleIn(d, userId) !== undefined)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((d) => this.view(d));
+  }
+
+  async getDispute(disputeId: string): Promise<Dispute> {
+    await this.gate();
+    return this.view(this.caseById(disputeId));
   }
 
   /** Emits the job's dispute (or undefined) immediately, then changes. */
   watchDispute(jobId: string, onChange: (dispute: Dispute | undefined) => void): Unsubscribe {
-    onChange(this.db.disputes[jobId]);
+    const first = this.db.disputes[jobId];
+    onChange(first === undefined ? undefined : this.view(first));
     return this.db.disputeEvents.subscribe((d) => {
-      if (d.jobId === jobId) onChange(d);
+      if (d.jobId === jobId) onChange(this.view(d));
     });
   }
 
@@ -245,7 +314,7 @@ export class MockDisputeRepository extends MockRepo {
   }): Promise<Dispute> {
     await this.gate();
     const { jobId, reasonKey, idempotencyKey, details, evidencePaths = [] } = options;
-    return this.idempotent(
+    const opened = await this.idempotent(
       `openDispute:${jobId}`,
       idempotencyKey,
       `${reasonKey}|${details ?? ''}|${evidencePaths.join(',')}`,
@@ -269,9 +338,12 @@ export class MockDisputeRepository extends MockRepo {
           status: 'open',
           createdAt: this.now(),
           details,
-          evidencePaths: evidencePaths.length > 0 ? evidencePaths : undefined,
           slaDeadline: new Date(this.now().getTime() + 24 * 3_600_000),
         };
+        this.db.disputeEvidence[dispute.id] = evidencePaths.map((path, i) => ({
+          by: user.id,
+          item: { id: `${dispute.id}-ev-${i}`, kind: 'photo', storagePath: path, createdAt: this.now() },
+        }));
         this.store(dispute);
         const disputed: typeof job = { ...job, status: 'disputed' };
         this.db.requests[jobId] = disputed;
@@ -280,38 +352,147 @@ export class MockDisputeRepository extends MockRepo {
         return dispute;
       },
     );
+    return this.view(opened);
+  }
+
+  /** Refuses what the server refuses, in its order. */
+  private openForEvidence(dispute: Dispute): DisputeRole {
+    const role = this.roleIn(dispute, this.currentUser.id) ?? 'customer';
+    if (dispute.status !== 'open' && dispute.status !== 'in_review') {
+      throw new AppError(ErrorCodes.invalidState);
+    }
+    if (this.now().getTime() >= this.dueFor(dispute, role).getTime()) {
+      throw new AppError(ErrorCodes.evidenceWindowClosed);
+    }
+    return role;
+  }
+
+  /** The mock has no storage: the bytes are dropped, the filing is kept. */
+  async submitEvidencePhoto(options: {
+    disputeId: string;
+    clientUuid: string;
+    file: Blob;
+    contentType: string;
+  }): Promise<void> {
+    await this.gate();
+    const { disputeId, clientUuid, contentType } = options;
+    const extension =
+      contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${disputeId}/${this.currentUser.id}/${clientUuid}.${extension}`;
+    await this.idempotent(
+      `submitDisputeEvidence:${disputeId}`,
+      `dispute.evidence:${disputeId}:${clientUuid}`,
+      path,
+      () => {
+        const dispute = this.caseById(disputeId);
+        this.openForEvidence(dispute);
+        const userId = this.currentUser.id;
+        const filed = this.db.disputeEvidence[disputeId] ?? [];
+        if (filed.some((e) => e.item.storagePath === path)) return;
+        const photos = filed.filter((e) => e.by === userId && e.item.storagePath !== undefined);
+        if (photos.length >= MAX_DISPUTE_PHOTOS) {
+          throw new AppError(ErrorCodes.evidenceLimitReached);
+        }
+        this.db.disputeEvidence[disputeId] = [
+          ...filed,
+          {
+            by: userId,
+            item: { id: `ev-${clientUuid}`, kind: 'photo', storagePath: path, createdAt: this.now() },
+          },
+        ];
+        this.db.disputeEvents.emit(dispute);
+      },
+    );
+  }
+
+  async submitEvidenceNote(options: {
+    disputeId: string;
+    note: string;
+    idempotencyKey: string;
+  }): Promise<void> {
+    await this.gate();
+    const { disputeId, note, idempotencyKey } = options;
+    await this.idempotent(`submitDisputeEvidence:${disputeId}`, idempotencyKey, note, () => {
+      const dispute = this.caseById(disputeId);
+      this.openForEvidence(dispute);
+      const trimmed = note.trim();
+      if (trimmed === '') throw new AppError(ErrorCodes.invalidArgument);
+      const filed = this.db.disputeEvidence[disputeId] ?? [];
+      this.db.disputeEvidence[disputeId] = [
+        ...filed,
+        {
+          by: this.currentUser.id,
+          item: { id: `ev-${idempotencyKey}`, kind: 'note', note: trimmed, createdAt: this.now() },
+        },
+      ];
+      this.db.disputeEvents.emit(dispute);
+    });
+  }
+
+  /** Only the opener, only before an officer has picked it up; the job goes
+   * back to where the dispute found it. */
+  async withdrawDispute(options: { disputeId: string; idempotencyKey: string }): Promise<void> {
+    await this.gate();
+    const { disputeId, idempotencyKey } = options;
+    await this.idempotent(`withdrawDispute:${disputeId}`, idempotencyKey, disputeId, () => {
+      const dispute = this.caseById(disputeId);
+      if (dispute.status === 'withdrawn') return;
+      if (dispute.openedBy !== this.currentUser.id || dispute.status !== 'open') {
+        throw new AppError(ErrorCodes.disputeNotFound);
+      }
+      this.store({ ...dispute, status: 'withdrawn' });
+      const job = this.db.requests[dispute.jobId];
+      if (job && job.status === 'disputed') {
+        const restored = { ...job, status: 'confirmed' as JobStatus };
+        this.db.requests[job.id] = restored;
+        this.db.jobEvents.emit(restored);
+      }
+    });
   }
 
   /**
    * The mock "ops team": after `disputeResolveDelayMs` the dispute resolves
-   * with a 50% partial refund — job → REFUNDED, payment →
-   * PARTIALLY_REFUNDED. All amounts are server-decided.
+   * with half the price back and the provider found at fault, so the whole
+   * service charge goes back with it (the 2026-12-18 rule) — job → REFUNDED,
+   * payment → PARTIALLY_REFUNDED. All amounts are server-decided.
    */
   private scheduleResolution(disputeId: string): void {
     setTimeout(() => {
       const current = Object.values(this.db.disputes).find((d) => d.id === disputeId);
-      if (!current || current.status === 'resolved') return;
+      if (!current || (current.status !== 'open' && current.status !== 'in_review')) return;
       const job = this.db.requests[current.jobId];
       const agreed = job?.agreedPrice;
+      const paymentId = this.db.paymentByJob[current.jobId];
+      const payment = paymentId ? this.db.payments[paymentId] : undefined;
+      const currency = agreed?.currency ?? 'NGN';
       const refund: Money | undefined = agreed
-        ? {
-            amountMinor: Math.floor(agreed.amountMinor / 2),
-            currency: agreed.currency,
-          }
+        ? { amountMinor: Math.floor(agreed.amountMinor / 2), currency }
         : undefined;
+      const charge = payment?.charge?.serviceCharge.amountMinor ?? 0;
+      const kept = agreed && refund ? agreed.amountMinor - refund.amountMinor : 0;
+      const commission = Math.floor((kept * 1250) / 10000);
       this.store({
         ...current,
         status: 'resolved',
         resolutionNoteKey: 'disputeResolvedPartialRefund',
         refundAmount: refund,
+        outcome: {
+          resolutionKey: 'partial_refund',
+          partyReason:
+            'The documents were delivered late and to the wrong desk, so half the price goes back.',
+          fault: 'provider',
+          resolvedAt: this.now(),
+          refundOnJob: refund,
+          serviceChargeReturned: { amountMinor: charge, currency },
+          customerReturned: { amountMinor: (refund?.amountMinor ?? 0) + charge, currency },
+          providerReceived: { amountMinor: kept - commission, currency },
+        },
       });
       if (job) {
         const refunded = { ...job, status: 'refunded' as JobStatus };
         this.db.requests[job.id] = refunded;
         this.db.jobEvents.emit(refunded);
       }
-      const paymentId = this.db.paymentByJob[current.jobId];
-      const payment = paymentId ? this.db.payments[paymentId] : undefined;
       if (payment && payment.status === 'held') {
         const refunded = { ...payment, status: 'partially_refunded' as const };
         this.db.payments[payment.id] = refunded;

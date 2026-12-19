@@ -387,13 +387,23 @@ export class SupabaseGateway {
    * Uploads into a private bucket at `path`. The bucket's policy checks the
    * path's first folder, so callers build it the way the policy reads it.
    */
-  async uploadBinary(bucket: string, path: string, body: Blob, contentType: string): Promise<void> {
+  async uploadBinary(
+    bucket: string,
+    path: string,
+    body: Blob,
+    contentType: string,
+    options: { existingIsUploaded?: boolean } = {},
+  ): Promise<void> {
     try {
       const { error } = await this.client.storage
         .from(bucket)
         .upload(path, body, { contentType, upsert: false });
       if (error) throw error;
     } catch (error) {
+      // With `existingIsUploaded`, an object already at this name is this upload from an attempt
+      // whose answer was lost: clients cannot overwrite or delete objects, so a retry must not
+      // fail on it. Only for names a caller chose once for one intent.
+      if (options.existingIsUploaded && isStorageDuplicate(error)) return;
       throw mapSupabaseError(error);
     }
   }
@@ -465,4 +475,17 @@ export class SupabaseGateway {
   static asTimestamp(value: unknown): Date {
     return new Date(String(value));
   }
+}
+
+/** Storage's answer to writing an object that already exists, in either of the forms the
+ * service has used (HTTP 409 or a `Duplicate` error), so both are read. */
+export function isStorageDuplicate(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false;
+  const e = error as { statusCode?: unknown; status?: unknown; error?: unknown; message?: unknown };
+  return (
+    String(e.statusCode) === '409' ||
+    e.status === 409 ||
+    e.error === 'Duplicate' ||
+    (typeof e.message === 'string' && e.message.toLowerCase().includes('already exists'))
+  );
 }
