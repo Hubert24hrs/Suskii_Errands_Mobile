@@ -109,7 +109,9 @@ Same shape as the other two checks, counts only.
 `dispute.evidence_retention_days` (180, bounded 30 to 3650) after the dispute ends; the dispute,
 the reason given, the officer's note and the ledger stay with the financial records. Erasing an
 account does not erase the evidence sooner, because the folder is the dispute's. Both are
-assumptions for counsel (OD-76).
+assumptions for counsel (OD-76). The bucket is **not** in the nightly Storage backup: the mirror
+keeps an object deleted at the source for 120 days, which the purge cannot reach, so backing it up
+waits on counsel too. A restore therefore brings back evidence rows without their files.
 
 ## Consequences
 
