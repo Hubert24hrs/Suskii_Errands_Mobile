@@ -6698,6 +6698,33 @@ in unfiled uploads gets `ERR_EVIDENCE_NOT_UPLOADED` from the replayed call, and 
 again", which cannot succeed. It needs several abandoned uploads to reach. The fix is to read that
 answer, after a bucket refusal, as the limit and drop the photo.
 
+## 2026-12-19 — the audit of what merged after the security pass: three items for the apps (Claude, for Kimi)
+
+From `docs/audit/AUDIT-2026-12-19.md` (branch `fix/audit-2026-12-19`, not merged yet). The backend
+fixes need nothing from the apps except item 1.
+
+1. **Console, deciding a dispute: a new refusal.** `resolve_dispute` now refuses with
+   `ERR_CHARGEBACK_NEEDS_REVIEW` while the job's payment has a chargeback finance has not settled
+   (a `chargeback_needs_review` row in payment exceptions). web-admin has no message for that code,
+   so the officer sees a generic error. Suggested text: "The customer's bank has taken this payment
+   back. Finance must settle the chargeback before this dispute can be decided." The same rule
+   makes `cancel_job` refuse either party with `ERR_JOB_NOT_CANCELLABLE`, and the apps' existing
+   message for that code is fine.
+2. **Mobile job alerts: the small icon (audit B.6).** `JobAlerts` initialises the plugin with
+   `AndroidInitializationSettings('@mipmap/ic_launcher')`, and its `AndroidNotificationDetails`
+   names no `icon`, so an alert shown while the app is open uses the launcher icon. From Android 8
+   that icon is adaptive (`mipmap-anydpi-v26/ic_launcher.xml`). A small icon should be a white
+   shape on transparency: an adaptive icon draws as a solid shape, and on Android 8.0 adaptive
+   icons in notifications are reported to crash the notification `[A]`. A monochrome drawable
+   (white on transparent) named in the settings fixes it. Naming the same drawable as FCM's
+   `com.google.firebase.messaging.default_notification_icon` in the manifest would make
+   background pushes match.
+3. **Mobile: a launch tap replayed (audit B.7).** `launchTap()` falls back to
+   `getNotificationAppLaunchDetails()`, which keeps describing the same launch for as long as the
+   process lives. So after signing out and in again without restarting the app, the old job
+   alert's tap comes back and the app opens that job again, possibly as a different account.
+   Reading the launch tap once per process (a flag in `JobAlerts`) fixes it.
+
 ## 2026-12-19 — provider job alerts: what the app needs to know (Claude, for Kimi)
 
 Built on the owner's explicit request ("a beep/alarm that vibrates on service providers phone or

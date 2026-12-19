@@ -222,6 +222,12 @@ owner can answer. Each has a default in force today.
 |---|---|---|---|---|---|---|
 | OD-76 | How long dispute evidence is kept, and what the privacy notice says about it | Photos and statements the parties file in a dispute, and what an officer asked them for, are erased **180 days `[A]` after the dispute ends** (`dispute.evidence_retention_days`, bounded 30 to 3650); the decision, the reason given, the officer's note and the ledger are kept with the financial records. 180 covers the card networks' chargeback window of about 120 days `[S]`, since the evidence is what the platform answers a chargeback with. **Erasing an account does not erase this evidence sooner** (the folder is the dispute's, not the person's): the legal-claims basis the DPIA would need to name. Counsel to say (a) the period, against NDPA 2023 and Rwanda's Law 058/2021 storage limitation; (b) whether keeping a party's evidence after they erase their account is covered; (c) the privacy notice wording; (d) whether the nightly Storage backup may hold the evidence: it keeps a deleted object for 120 days, so a mirrored photo would outlive the period by up to that much. **Until then the evidence bucket is not backed up** (Terraform `storage_sync_buckets`), so losing the Storage project loses the photos while the database backup keeps their rows. Today the notice (`apps/web-marketing/src/content/privacy-policy.ts`) has **no retention row for dispute evidence** and says "Everything else is deleted when you delete your account", which this contradicts; it does not say that only Suskii's dispute staff see both sides' evidence and the other party never does; and it describes removing hidden photo data for Meet only, though dispute photos are stripped on the phone too | Open | Counsel | Before the privacy notice is next published, and before the first production evidence is 180 days past its dispute | ADR-0058; `20261219150400_dispute_evidence_retention.sql`; test 132 |
 
+## Raised by the 2026-12-19 audit (OD-77)
+
+| ID | Topic | Default we are building | Status | Owner | Needed by | Evidence |
+|---|---|---|---|---|---|---|
+| OD-77 | Whether the staff member who opens a review of a stalled paid job may also decide it | **As built: yes.** A dispute officer or super admin can open a review with `staff_open_dispute` and then decide it with `resolve_dispute`, which refuses only somebody who was on the job. ADR-0056 does not say. A two-person rule would stop one person both raising and settling a case about money; with a small team it could leave a review nobody else can decide. **`[A]` until the owner answers.** | Proposed | Owner | Before the production launch | `docs/audit/AUDIT-2026-12-19.md` B.1; `20261219120000_stalled_paid_jobs.sql` (`staff_open_dispute`), `20261219150100_dispute_resolution.sql` (`resolve_dispute`) |
+
 ## Resolved
 
 Answered by the client in session on 2026-10-12, each by choosing between the built default and
@@ -250,5 +256,6 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-12** (counsel on funds holding),
 the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
-webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
-the default is built.
+webhook events and dispute evidence are kept), **OD-77** (whether one person may both open and
+decide a stalled-job review), and the remaining proposed rows, where silence means the default is
+built.
