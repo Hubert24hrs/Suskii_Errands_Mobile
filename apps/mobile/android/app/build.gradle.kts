@@ -54,6 +54,9 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications (job alerts, ADR-0059) requires it even though the app
+        // schedules nothing: its scheduling code uses java.time, which API 24-25 lack.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -113,4 +116,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // The version flutter_local_notifications 23.2.0 builds against (its README and build file).
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
