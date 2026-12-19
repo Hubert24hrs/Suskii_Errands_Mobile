@@ -6,6 +6,16 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: owner decisions 2026-12-19 (`20261219190000`, ADR-0060, OD-77 and OD-78).
+- `resolve_dispute` refuses the staff member who opened the review with `ERR_PERMISSION_DENIED`,
+  detail "you opened this review: another officer decides it". Another dispute officer or a super
+  admin decides it; the opener can still `withdraw_dispute`.
+- `available_balance('provider_earnings', …)` leaves out the share of a job whose chargeback
+  finance is reviewing, and never returns less than zero. `request_withdrawal` refuses an amount
+  that reaches into it with `ERR_INSUFFICIENT_BALANCE`, as for any amount above the balance.
+- Signatures, return types and error codes unchanged; regenerated `defined_in` for
+  `available_balance` and `resolve_dispute`.
+
 **PATCH**: audit 2026-12-19 (`20261219170000`). While a chargeback on a job waits for finance as a
 `chargeback_needs_review` row, `resolve_dispute` refuses with `ERR_CHARGEBACK_NEEDS_REVIEW` and
 `cancel_job` refuses either party with `ERR_JOB_NOT_CANCELLABLE` (detail: the payment is under

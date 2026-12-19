@@ -318,7 +318,10 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   refunded, a dispute decision or cancellation had released the hold, the job carried goods
   money, a tip was never captured, or the payment never funded the job: an attempt that had
   already failed when the gateway took the money). Nothing was posted. Decide which repayment to unwind with
-  finance's lead, post an `adjustment` if one is needed, then resolve the row. If the gateway
+  finance's lead, post an `adjustment` if one is needed, then resolve the row. Post an adjustment
+  that takes earnings back from the provider **against the job** (the request id), so the
+  withdrawal hold below drops by what it takes back; one posted without it is held twice
+  until the row is resolved (ADR-0060). If the gateway
   reports it again, the same row opens again. **If the job is still in a working state** (a job
   with goods money is the usual case), contact the provider first, before they buy anything: the
   customer's payment is gone, and the job has not stopped on its own. While the row is open,
@@ -331,10 +334,16 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   payout run skips it. So a row left open also holds those up: resolve it as soon as the money is
   settled. If the gateway later reports a success for a payment with a chargeback recorded, it
   arrives as a `late_capture` with `reason: charged_back`. It is neither refunded nor used to fund
-  the job, so decide it together with the chargeback. Two paths are not held. A customer who
+  the job, so decide it together with the chargeback. One path is not held: a customer who
   approves the receipt themselves still releases the goods money, so check whether a receipt is
-  waiting. And the provider can still withdraw earnings recognised before the chargeback arrived
-  (audit 2026-12-19 A.6).
+  waiting (audit 2026-12-19 A.7). **Since 2026-12-19 (`20261219190000`, OD-78) the job's share is
+  also held from withdrawal while the row is open**: the provider's available balance leaves it
+  out, a withdrawal that reaches into it is refused with `ERR_INSUFFICIENT_BALANCE`, and the
+  payout run leaves the provider's other jobs waiting when the hold is all that is left, rather
+  than marking them paid by a withdrawal. A provider who withdrew before the chargeback arrived
+  stands below zero by that share and can withdraw nothing until the row is resolved; the app
+  shows nothing to withdraw. If they ask why, the answer is that a payment on one of their jobs
+  is being reviewed with the bank.
 - **`earnings_recognise_failed`**: a confirmed job whose earnings could not be recognised, with
   the error in `detail.reason_key`; the reference is the request id. The hourly sweep skips it
   while the row is open. Fix the cause, then resolve the row: the next sweep (minute 23) tries
@@ -368,9 +377,12 @@ countries. For each job, read its history and chat, then call the provider and t
   by mistake and no officer has taken it yet, withdraw it: the job goes back to where it stopped.
 
 **Dispute officers.** A review opened by support (reason `stalled_job`) is decided like any
-dispute: the money back to the customer, in full or in part, when the work was not done, or
-released to the provider when it was and the app was simply never updated, with the finding of
-fault (ADR-0054). An open `chargeback_needs_review` on the job means the customer's bank has
+dispute, by somebody other than the person who opened it: since 2026-12-19 (OD-77, ADR-0060)
+`resolve_dispute` refuses the opener with "you opened this review: another officer decides it",
+super admins included. With one officer on shift, a review they opened waits for a second person;
+the opener can still withdraw it. The decision is the one for any dispute: the money back to the
+customer, in full or in part, when the work was not done, or released to the provider when it
+was and the app was simply never updated, with the finding of fault (ADR-0054). An open `chargeback_needs_review` on the job means the customer's bank has
 already given the money back, and a refund would pay them twice: since 2026-12-19 the decision is
 refused with `ERR_CHARGEBACK_NEEDS_REVIEW` until finance has resolved that row, so ask finance to
 settle the chargeback first.
