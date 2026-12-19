@@ -6,6 +6,57 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: dispute evidence and resolution (2026-12-19, `20261219150000`–`20261219150400`,
+ADR-0058). Additive:
+- Storage: private bucket `dispute-evidence`, JPEG, PNG or WebP up to 10 MiB, object name
+  `<dispute_id>/<uid>/<client_uuid>.<ext>`. A party uploads only into their own folder, while the
+  dispute is open or under review and their evidence window is open, at most
+  `dispute.evidence_max_files` (10) files. A party reads only their own folder; a dispute officer
+  in scope who was not on the job reads both. No client update or delete. Clients strip EXIF before
+  upload.
+- `disputes` gains `customer_evidence_due_at`, `provider_evidence_due_at`,
+  `customer_reminded_at`, `provider_reminded_at` and `evidence_purged_at`. Each side has
+  `dispute.evidence_hours` (48) from the opening. `jobs` gains `dispute_adjustment_minor`.
+- New tables `dispute_info_requests` (read by the party asked and by officers) and
+  `dispute_notes` (officers only).
+- `my_disputes(p_limit)` and `get_my_dispute(p_dispute_id)` for the parties: summaries with
+  `my_role`, `opened_by_me` and `outcome`; the detail adds `evidence_due_at`,
+  `can_submit_evidence`, `can_withdraw`, `photo_slots_left`, `my_evidence`,
+  `other_side_evidence_count` and `info_requests`. `outcome` carries `resolution_key`,
+  `party_reason`, `fault`, `resolved_at` and `refund_on_job_minor`, plus
+  `service_charge_returned_minor` and `customer_returned_minor` for the customer only and
+  `provider_received_minor` for the provider only. The other side's evidence is never returned.
+- Officer functions (super admin or dispute officer in scope, not on the job, each read audited):
+  `dispute_case_facts`, `dispute_evidence_list` (with the bucket to sign each file from),
+  `dispute_party_history` (counts only) and `request_dispute_info(p_idempotency_key,
+  p_dispute_id, p_party, p_message)`, which reopens that side's window for
+  `dispute.info_request_hours` (24) and returns the request id.
+- `resolve_dispute` gains `p_party_reason text DEFAULT NULL`. `p_note` is still required and is
+  now the officer's own note, kept in `dispute_notes`; `disputes.resolution_note` is the reason
+  the parties read, NULL when none was given (the apps then show a stock sentence for the
+  decision). Notes written before this release were moved to `dispute_notes` and NULLed, because
+  `disputes` is readable by both parties and those notes were written for staff.
+- `submit_dispute_evidence`: signature unchanged. A party's photo or receipt must be an uploaded
+  object in their own folder of `dispute-evidence`; new errors `ERR_EVIDENCE_WINDOW_CLOSED`,
+  `ERR_EVIDENCE_LIMIT_REACHED` and `ERR_EVIDENCE_NOT_UPLOADED`. Idempotency key
+  `dispute.evidence:<dispute_id>:<client_uuid>`; filing the same file twice returns the same id.
+  No shipped client files a party photo, so the narrower path rule breaks nothing in use.
+- A partial or full refund decided on a dispute now corrects the job row: `commission_minor` and
+  `net_minor` are what the ledger posted, `dispute_adjustment_minor` what came off the price.
+  `get_job_earnings` gains `dispute_adjustment_minor`. `my_pending_balance` no longer counts a
+  job whose dispute decision already posted the provider's share, which is available instead.
+- Notification keys, all deep-linking to `/disputes/<id>`: `notification.dispute.evidence_added.*`
+  (no content), `notification.dispute.info_requested.*`,
+  `notification.dispute.evidence_reminder.*`. Staff get `notification.dispute.evidence_added_staff.*`.
+- `edge-functions.openapi.yaml`: `health?scope=money` also fails while a dispute is
+  `ops.overdue_dispute_hours` (1) past the later of its SLA and either evidence window, as
+  `checks.overdue_disputes`.
+- Evidence is erased `dispute.evidence_retention_days` (180, OD-76) after the dispute ends.
+- `fixtures/disputed-job.json` (PATCH): the customer's photo lives in their own folder of
+  `dispute-evidence`, both evidence windows are shown, and the provider's note is `note`; it said
+  `body`, which no column is called.
+No existing argument was renamed or removed.
+
 **MINOR**: stuck payouts (2026-12-19, `20261219130000`, ADR-0057). Additive:
 - Two console functions for `finance_officer` and `super_admin`, each needing a step-up staff
   session and acting only inside the caller's countries (the beneficiary's):

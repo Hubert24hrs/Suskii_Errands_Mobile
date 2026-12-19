@@ -1,6 +1,6 @@
 {
   "$comment": "Generated. These are NOT callable by a client: PostgREST exposes only the public schema. They are granted to authenticated because an RLS policy calls them as the invoking role, and a grant with no explanation reads like a mistake. Listed so it does not.",
-  "count": 31,
+  "count": 35,
   "functions": [
     {
       "name": "admin_may_read_countries",
@@ -65,6 +65,14 @@
         "authenticated"
       ],
       "defined_in": "20260918120600_chat_and_realtime.sql"
+    },
+    {
+      "name": "dispute_officer_may_read",
+      "signature": "private.dispute_officer_may_read(uuid)",
+      "executable_by": [
+        "authenticated"
+      ],
+      "defined_in": "20261219150000_dispute_evidence.sql"
     },
     {
       "name": "dispute_scope",
@@ -149,12 +157,28 @@
       "defined_in": "20261126120500_meet_v5_chat.sql"
     },
     {
+      "name": "may_read_dispute_evidence",
+      "signature": "private.may_read_dispute_evidence(text)",
+      "executable_by": [
+        "authenticated"
+      ],
+      "defined_in": "20261219150000_dispute_evidence.sql"
+    },
+    {
       "name": "may_read_request_media",
       "signature": "private.may_read_request_media(text)",
       "executable_by": [
         "authenticated"
       ],
       "defined_in": "20261215120100_request_media_rows_pick.sql"
+    },
+    {
+      "name": "may_upload_dispute_evidence",
+      "signature": "private.may_upload_dispute_evidence(text)",
+      "executable_by": [
+        "authenticated"
+      ],
+      "defined_in": "20261219150000_dispute_evidence.sql"
     },
     {
       "name": "may_upload_float_receipt",
@@ -195,6 +219,14 @@
         "authenticated"
       ],
       "defined_in": "20260922121000_polymorphic_scope.sql"
+    },
+    {
+      "name": "my_dispute_party",
+      "signature": "private.my_dispute_party(uuid)",
+      "executable_by": [
+        "authenticated"
+      ],
+      "defined_in": "20261219150000_dispute_evidence.sql"
     },
     {
       "name": "org_role",
