@@ -556,9 +556,15 @@ class SupabaseMeetStatusRepository implements MeetStatusRepository {
 }
 
 class SupabaseMeetGameRepository implements MeetGameRepository {
-  SupabaseMeetGameRepository(this._gw);
+  SupabaseMeetGameRepository(
+    this._gw, {
+    this.every = const Duration(seconds: 15),
+  });
 
   final SupabaseGateway _gw;
+
+  /// How often [watchRound] re-reads when no broadcast arrives.
+  final Duration every;
 
   @override
   Future<List<MeetGame>> catalogue() async => <MeetGame>[
@@ -603,6 +609,35 @@ class SupabaseMeetGameRepository implements MeetGameRepository {
       await _gw.rpc('meet_get_round', <String, Object?>{'p_round_id': roundId}),
     ),
   );
+
+  /// `meet_answer_game` broadcasts `meet.game` on the conversation's topic
+  /// for every answer, so a broadcast there is the cue to read again. Once
+  /// the round is revealed or expired nothing more can change, and the
+  /// topic is left.
+  @override
+  Stream<GameRound> watchRound(String roundId) async* {
+    final first = await round(roundId);
+    yield first;
+    if (first.state != GameRoundState.waiting) return;
+    final seen = jsonEncode(first.toJson());
+    await for (final next
+        in _distinct(
+              _gw.refreshes(
+                topics: <String>['meet:${first.conversationId}'],
+                every: every,
+              ),
+              () => round(roundId),
+              (r) => jsonEncode(r.toJson()),
+            )
+            // `_distinct` reports a failure until its own first value, but
+            // the screen already has the round: a failed re-read keeps it
+            // as it is, and the next broadcast or tick tries again.
+            .handleError((Object _) {})
+            .skipWhile((r) => jsonEncode(r.toJson()) == seen)) {
+      yield next;
+      if (next.state != GameRoundState.waiting) return;
+    }
+  }
 
   @override
   Future<DailyQuestion?> dailyQuestion() async {

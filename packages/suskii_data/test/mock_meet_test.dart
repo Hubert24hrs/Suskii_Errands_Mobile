@@ -502,6 +502,35 @@ void main() {
       expect(ada.answers!.first.fromMe, isTrue);
       expect((await games.round('meet-r-1')).sameChoice, isTrue);
     });
+
+    test('a watched round shows the reveal when the other answers', () async {
+      final seen = <GameRound>[];
+      final sub = games.watchRound('meet-r-1').listen(seen.add);
+      await pumpEventQueue();
+      expect(seen.last.state, GameRoundState.waiting);
+      await games.answer(
+        roundId: 'meet-r-1',
+        answer: const GameAnswerInput.choice(0),
+        idempotencyKey: key(),
+      );
+      await pumpEventQueue();
+      expect(seen.last.myAnswer?.label, 'Jollof rice');
+      expect(seen.last.answers, isNull);
+      // Kofi answers on his own phone: the same data, his own session.
+      final kofi = MockMeetGameRepository(
+        db,
+        MockBehavior(latency: Duration.zero, currentUserId: 'user-kofi'),
+      );
+      await kofi.answer(
+        roundId: 'meet-r-1',
+        answer: const GameAnswerInput.choice(0),
+        idempotencyKey: key(),
+      );
+      await pumpEventQueue();
+      expect(seen.last.state, GameRoundState.revealed);
+      expect(seen.last.sameChoice, isTrue);
+      await sub.cancel();
+    });
   });
 
   group('safety', () {
