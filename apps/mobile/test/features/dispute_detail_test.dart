@@ -125,10 +125,10 @@ void main() {
           sessionUserIdProvider.overrideWithValue('user-1'),
           supabaseGatewayProvider.overrideWithValue(null),
         ],
-        child: MaterialApp(
+        child: const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const DisputeDetailPage(disputeId: 'disp-9'),
+          home: DisputeDetailPage(disputeId: 'disp-9'),
         ),
       ),
     );
@@ -146,7 +146,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  String naira(int minor) => Money(minor, 'NGN').format(locale: 'en');
+  String naira(int minor) => Money(minor, 'NGN').format();
 
   group('outcome card', () {
     testWidgets('the customer reads the total returned and the charge in it', (
