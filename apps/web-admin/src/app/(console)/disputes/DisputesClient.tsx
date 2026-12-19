@@ -14,6 +14,7 @@ import {
   adminRoles,
   can,
   errorText,
+  formatDateTime,
   isSessionError,
   useAdminSession,
 } from '../_shared';
@@ -96,6 +97,23 @@ export function DisputesClient() {
       render: (d) => disputeStatusChip(d.status),
     },
     { key: 'age', label: dict.disputes.columns.age, render: (d) => ageDays(d.openedAt) },
+    {
+      key: 'sla',
+      label: dict.disputes.columns.sla,
+      // Only while somebody still owes an answer; a decided case has no deadline left.
+      render: (d) =>
+        d.slaDueAt && (d.status === 'open' || d.status === 'in_review') ? (
+          <span
+            className={
+              d.slaDueAt.getTime() < Date.now() ? 'text-error dark:text-error-dark' : undefined
+            }
+          >
+            {formatDateTime(d.slaDueAt)}
+          </span>
+        ) : (
+          ''
+        ),
+    },
     {
       key: 'actions',
       label: dict.common.actions,

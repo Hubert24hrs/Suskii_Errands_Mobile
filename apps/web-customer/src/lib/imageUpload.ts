@@ -36,12 +36,22 @@ const JPEG_QUALITY = 0.8;
  * decode) comes back unchanged, and `isUploadableImage` then decides whether it may go.
  */
 export async function prepareImageForUpload(file: File): Promise<File> {
-  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return file;
+  return (await reencodeImage(file)) ?? file;
+}
+
+/**
+ * The photo redrawn and re-encoded as JPEG, or null when that could not be done (no canvas, a
+ * format this browser cannot decode, an encoder that gave nothing back). Use it where the
+ * original must never be sent: dispute evidence, whose location and capture details would
+ * otherwise reach the other side's dispute file.
+ */
+export async function reencodeImage(file: File): Promise<File | null> {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return null;
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    return file;
+    return null;
   }
   try {
     const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
@@ -51,7 +61,7 @@ export async function prepareImageForUpload(file: File): Promise<File> {
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d');
-    if (!context) return file;
+    if (!context) return null;
     // JPEG has no transparency: a transparent PNG would otherwise turn black.
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, width, height);
@@ -59,11 +69,11 @@ export async function prepareImageForUpload(file: File): Promise<File> {
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY),
     );
-    if (!blob) return file;
+    if (!blob) return null;
     const base = file.name.replace(/\.[^.]*$/, '') || 'photo';
     return new File([blob], `${base}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
   } catch {
-    return file;
+    return null;
   } finally {
     bitmap.close();
   }

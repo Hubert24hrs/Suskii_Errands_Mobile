@@ -32,6 +32,11 @@ export const ErrorCodes = {
   selfDealingBlocked: 'ERR_SELF_DEALING_BLOCKED',
   jobNotCancellable: 'ERR_JOB_NOT_CANCELLABLE',
   invalidState: 'ERR_INVALID_STATE',
+  // Disputes (2026-12-19): the evidence window is per side, as is the cap.
+  disputeNotFound: 'ERR_DISPUTE_NOT_FOUND',
+  evidenceWindowClosed: 'ERR_EVIDENCE_WINDOW_CLOSED',
+  evidenceLimitReached: 'ERR_EVIDENCE_LIMIT_REACHED',
+  evidenceNotUploaded: 'ERR_EVIDENCE_NOT_UPLOADED',
   callInProgress: 'ERR_CALL_IN_PROGRESS',
   chatClosed: 'ERR_CHAT_CLOSED',
 

@@ -81,8 +81,16 @@ const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
   'in_progress',
   'completed_by_provider',
   'confirmed',
+]);
+
+/** Where a dispute can have taken a job: still frozen, or decided and on to settlement or refund.
+ * The card stays, with the outcome, and no second dispute can be opened from here. */
+const AFTER_DISPUTE: ReadonlySet<JobStatus> = new Set([
   'disputed',
   'refunded',
+  'settlement_pending',
+  'settled',
+  'closed',
 ]);
 
 const RATEABLE: ReadonlySet<JobStatus> = new Set(['confirmed', 'settled', 'closed']);
@@ -578,7 +586,14 @@ export function RequestDetailClient({
         </section>
       ) : null}
 
-      {DISPUTABLE.has(job.status) ? <DisputeSection jobId={job.id} dict={dict} /> : null}
+      {DISPUTABLE.has(job.status) || AFTER_DISPUTE.has(job.status) ? (
+        <DisputeSection
+          jobId={job.id}
+          locale={locale}
+          dict={dict}
+          canOpen={DISPUTABLE.has(job.status)}
+        />
+      ) : null}
 
       {CANCELLABLE.has(job.status) ? (
         <section className="mt-xxl">

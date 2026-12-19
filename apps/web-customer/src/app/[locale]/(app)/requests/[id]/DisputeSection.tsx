@@ -1,57 +1,88 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { Dictionary } from '@/lib/i18n/en';
+import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { disputeRepository } from '@/lib/repositories';
 import type { Dispute } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
 import { StatusChip } from '@/components/StatusChip';
 import { errorText, formatDateTime } from '../_shared';
+import {
+  fill,
+  isActive,
+  moneyLine,
+  outcomeLabel,
+  reasonLabel,
+  statusLabel,
+  statusTone,
+} from '../../disputes/_view';
 
 const REASON_KEYS = ['not_delivered', 'damaged', 'late', 'other'] as const;
 
-function disputeReasonLabel(dict: Dictionary, reasonKey: string): string {
-  const table = dict.disputes.sheet.reasons as Record<string, string>;
-  return table[reasonKey] ?? reasonKey;
-}
-
-function disputeStatusLabel(dict: Dictionary, status: Dispute['status']): string {
-  const table = dict.disputes.statuses as Record<string, string>;
-  return table[status] ?? status;
-}
-
-function DisputeCard({ dispute, dict }: { dispute: Dispute; dict: Dictionary }) {
+function DisputeCard({
+  dispute,
+  locale,
+  dict,
+}: {
+  dispute: Dispute;
+  locale: Locale;
+  dict: Dictionary;
+}) {
+  const line = moneyLine(dict, dispute);
   return (
-    <div className="rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
+    <Link
+      href={`/${locale}/disputes/${dispute.id}`}
+      data-testid="request-dispute-card"
+      className="block rounded-lg border border-outline bg-surface-raised p-xl transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:bg-surface-dark-raised dark:hover:bg-surface-dark-muted"
+    >
       <div className="flex flex-wrap items-center justify-between gap-md">
         <p className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-          {disputeReasonLabel(dict, dispute.reasonKey)}
+          {reasonLabel(dict, dispute.reasonKey)}
         </p>
         <StatusChip
-          label={disputeStatusLabel(dict, dispute.status)}
-          tone={dispute.status === 'resolved' ? 'success' : 'warning'}
+          label={
+            dispute.outcome
+              ? outcomeLabel(dict, dispute.outcome.resolutionKey)
+              : statusLabel(dict, dispute.status)
+          }
+          tone={statusTone(dispute.status)}
         />
       </div>
       <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-        {formatDateTime(dispute.createdAt)}
+        {fill(dict.disputes.openedOn, { date: formatDateTime(dispute.createdAt) })}
       </p>
-      {dispute.status === 'resolved' && dispute.refundAmount ? (
+      {isActive(dispute) ? (
         <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {dict.disputes.resolvedPartialRefundNote}
+          {dict.disputes.jobCardInDispute}
         </p>
       ) : null}
-    </div>
+      {line ? (
+        <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">{line}</p>
+      ) : null}
+      <p className="mt-sm text-label-large text-brand-primary dark:text-brand-secondary">
+        {dict.disputes.viewCta}
+      </p>
+    </Link>
   );
 }
 
 export function DisputeSection({
   jobId,
+  locale,
   dict,
+  canOpen,
 }: {
   jobId: string;
+  locale: Locale;
   dict: Dictionary;
+  /** False once the job is past disputing: only an existing dispute is shown. */
+  canOpen: boolean;
 }) {
+  const router = useRouter();
   const [dispute, setDispute] = useState<Dispute | undefined>(undefined);
   useEffect(() => disputeRepository.watchDispute(jobId, setDispute), [jobId]);
 
@@ -73,7 +104,7 @@ export function DisputeSection({
     setBusy(true);
     setError(null);
     try {
-      await disputeRepository.openDispute({
+      const opened = await disputeRepository.openDispute({
         jobId,
         reasonKey,
         details: details.trim() === '' ? undefined : details.trim(),
@@ -81,6 +112,8 @@ export function DisputeSection({
       });
       setIntent(null);
       setOpen(false);
+      // Straight to the dispute, where the evidence goes.
+      router.push(`/${locale}/disputes/${opened.id}`);
     } catch (e) {
       setError(errorText(dict, e));
     } finally {
@@ -95,11 +128,13 @@ export function DisputeSection({
           {dict.disputes.title}
         </h2>
         <div className="mt-lg">
-          <DisputeCard dispute={dispute} dict={dict} />
+          <DisputeCard dispute={dispute} locale={locale} dict={dict} />
         </div>
       </section>
     );
   }
+
+  if (!canOpen) return null;
 
   return (
     <section className="mt-xxl">

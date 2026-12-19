@@ -683,7 +683,14 @@ abstract interface class ReferralRepository {
 /// request — the server freezes the payout, starts the SLA clock and moves
 /// the job to DISPUTED.
 abstract interface class DisputeRepository {
+  /// Every dispute this person is party to, on either side, newest first.
   Future<List<Dispute>> getMyDisputes();
+
+  /// One dispute as its participant sees it. Anybody else, staff included,
+  /// gets `ERR_DISPUTE_NOT_FOUND`.
+  Future<Dispute> getDispute(String disputeId);
+
+  /// The latest dispute on a job, as this person sees it, then on change.
   Stream<Dispute?> watchDispute(String jobId);
   Future<Dispute> openDispute({
     required String jobId,
@@ -691,6 +698,31 @@ abstract interface class DisputeRepository {
     required String idempotencyKey,
     String? details,
     List<String> evidencePaths = const <String>[],
+  });
+
+  /// Uploads one photo into this person's own folder of the dispute and
+  /// files it. [clientUuid] names both the object and the filing, so a retry
+  /// with the same uuid neither uploads twice nor files twice: keep it for
+  /// as long as the same bytes are being retried, and mint a new one for a
+  /// different photo. [bytes] must already be stripped of metadata.
+  Future<void> submitEvidencePhoto({
+    required String disputeId,
+    required String clientUuid,
+    required List<int> bytes,
+    required String contentType,
+  });
+
+  /// Files a written note as evidence.
+  Future<void> submitEvidenceNote({
+    required String disputeId,
+    required String note,
+    required String idempotencyKey,
+  });
+
+  /// The opener takes the dispute back while nobody has picked it up yet.
+  Future<void> withdrawDispute({
+    required String disputeId,
+    required String idempotencyKey,
   });
 }
 

@@ -164,7 +164,11 @@ test('a dispute officer takes the case and resolves a 40% refund at the quoted a
   await expect(page.getByText(/40\.00/).first()).toBeVisible();
   await expect(page.getByText(/54\.00/).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resolve dispute' })).toBeDisabled();
-  await page.getByLabel(/Reason for the decision/).fill('Parcel never arrived; partial refund agreed.');
+  // Two fields since 2026-12-19: the reason both sides read, and the note only staff see. The
+  // note is the required one.
+  await page.getByLabel('Reason both sides will read').fill('Part of the parcel never arrived, so part of the price goes back.');
+  await expect(page.getByRole('button', { name: 'Resolve dispute' })).toBeDisabled();
+  await page.getByLabel('Internal note, staff only').fill('Parcel never arrived; partial refund agreed.');
   await page.getByRole('button', { name: 'Resolve dispute' }).click();
   await stepUpIfAsked(page, 'disputer');
   await expect(page.getByText(/This dispute is resolved/)).toBeVisible();

@@ -33,6 +33,16 @@ function isStorageRefusal(e: SupabaseErrorLike): boolean {
   );
 }
 
+/**
+ * What a bucket policy's refusal maps to: ERR_PERMISSION_DENIED to a caller that only needs that.
+ * Storage never says which rule refused, so a caller that knows the bucket's rules asks the server.
+ */
+export class StorageRefusedError extends AppError {
+  constructor() {
+    super(ErrorCodes.permissionDenied);
+  }
+}
+
 export function mapSupabaseError(error: unknown): AppError {
   if (error instanceof AppError) return error;
   const e = (error ?? {}) as SupabaseErrorLike;
@@ -75,7 +85,7 @@ export function mapSupabaseError(error: unknown): AppError {
     case 'captcha_failed':
       return new AppError(ErrorCodes.captchaFailed);
   }
-  if (isStorageRefusal(e)) return new AppError(ErrorCodes.permissionDenied);
+  if (isStorageRefusal(e)) return new StorageRefusedError();
   // Failed fetches surface as TypeError in browsers.
   if (error instanceof TypeError) return new AppError(ErrorCodes.network);
   return new AppError(ErrorCodes.unknown);

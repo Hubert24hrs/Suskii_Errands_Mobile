@@ -73,8 +73,18 @@ class MockDatabase {
   /// Latest SOS alert per job.
   late final Map<String, SosAlert> sosAlerts;
 
-  /// Disputes by job id (at most one per job).
+  /// Disputes by job id (at most one per job). Stored as the case itself;
+  /// the repository derives each side's view (role, own evidence, the
+  /// amounts that side may see) on every read, as `get_my_dispute` does.
   late final Map<String, Dispute> disputes;
+
+  /// Evidence by dispute id: who filed it, and the item.
+  final Map<String, List<(String, DisputeEvidence)>> disputeEvidence =
+      <String, List<(String, DisputeEvidence)>>{};
+
+  /// A dispute officer's questions by dispute id, each to one side.
+  final Map<String, List<(DisputeRole, DisputeInfoRequest)>>
+  disputeInfoRequests = <String, List<(DisputeRole, DisputeInfoRequest)>>{};
 
   /// Positions a provider published per job (MockTrackingRepository), newest
   /// last, so tests can see what a real device would have broadcast.
@@ -256,9 +266,58 @@ class MockDatabase {
         reasonKey: 'disputeReasonNotDelivered',
         status: DisputeStatus.inReview,
         createdAt: now.subtract(const Duration(hours: 2)),
+        details: 'The documents never reached the law office.',
         slaDeadline: now.add(const Duration(hours: 22)),
       ),
+      // Support put req-p5 under review when it stopped moving after payment,
+      // then withdrew the review once it moved again; the job went on to
+      // close. Neither side opened it.
+      'req-p5': Dispute(
+        id: 'disp-2',
+        jobId: 'req-p5',
+        openedBy: 'staff-support-1',
+        reasonKey: 'disputeReasonStalledJob',
+        status: DisputeStatus.withdrawn,
+        createdAt: now.subtract(const Duration(days: 6)),
+        details: 'No progress on this paid job for two days.',
+        slaDeadline: now.subtract(const Duration(days: 3)),
+      ),
     };
+    // The customer has written a note; the provider has sent a photo, which
+    // the customer sees only as a count. An officer has asked for more.
+    disputeEvidence['disp-1'] = <(String, DisputeEvidence)>[
+      (
+        'user-ada',
+        DisputeEvidence(
+          id: 'dev-1',
+          kind: 'note',
+          note: 'The receptionist says nothing was dropped off.',
+          createdAt: now.subtract(const Duration(hours: 1, minutes: 50)),
+        ),
+      ),
+      (
+        'provider-swift',
+        DisputeEvidence(
+          id: 'dev-2',
+          kind: 'photo',
+          storagePath: 'disp-1/provider-swift/dev-2.jpg',
+          createdAt: now.subtract(const Duration(hours: 1)),
+        ),
+      ),
+    ];
+    disputeInfoRequests['disp-1'] = <(DisputeRole, DisputeInfoRequest)>[
+      (
+        DisputeRole.customer,
+        DisputeInfoRequest(
+          id: 'dir-1',
+          message:
+              'Please add a photo of the reception desk or the gate you '
+              'were told the documents were left at.',
+          dueAt: now.add(const Duration(hours: 20)),
+          createdAt: now.subtract(const Duration(minutes: 30)),
+        ),
+      ),
+    ];
     tickets = <String, SupportTicket>{
       'ticket-1': SupportTicket(
         id: 'ticket-1',

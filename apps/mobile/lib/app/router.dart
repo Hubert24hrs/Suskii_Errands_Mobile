@@ -73,6 +73,7 @@ import '../features/provider/provider_kyc_page.dart';
 import '../features/provider/provider_onboarding_page.dart';
 import '../features/provider/provider_shell.dart';
 import '../features/provider/provider_tools_page.dart';
+import '../features/shared/dispute_detail_page.dart';
 import '../features/shared/payout_accounts_page.dart';
 import '../features/splash/splash_page.dart';
 import '../features/startup/route_not_found_page.dart';
@@ -135,6 +136,9 @@ abstract final class AppRoutes {
   static const String customerWallet = '/customer/wallet';
   static const String customerReferrals = '/customer/referrals';
   static const String customerPromos = '/customer/promos';
+
+  /// Kept for links made before disputes had a page of their own; it
+  /// redirects to [disputes].
   static const String customerDisputes = '/customer/disputes';
   static const String customerSupport = '/customer/support';
   static const String customerSupportTicket = '/customer/support/:id';
@@ -218,6 +222,13 @@ abstract final class AppRoutes {
   /// referral money. Also the server's notification link for the account
   /// checks, so a push lands here as is.
   static const String payoutAccounts = '/earnings/payout-accounts';
+
+  // Disputes, from either side of a job, so not under /customer or /provider:
+  // the customer opens one, the provider answers it, and the same
+  // notification link (`/disputes/<id>`) reaches both.
+  static const String disputes = '/disputes';
+  static const String disputeDetail = '/disputes/:id';
+  static String disputeDetailPath(String id) => '/disputes/$id';
 
   static const String providerTools = '/provider/tools';
   static const String providerOrg = '/provider/org';
@@ -398,6 +409,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             ? AppRoutes.providerFeed
             : AppRoutes.customerHome;
       }
+
+      // The old disputes list, from links made before it belonged to both
+      // modes; ahead of the guard, which would send a provider to the feed.
+      if (loc == AppRoutes.customerDisputes) return AppRoutes.disputes;
 
       // 5. Mode guard: each mode owns its shell. KYC/onboarding routes stay
       // reachable from customer mode — that is where provider verification
@@ -738,7 +753,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.customerDisputes,
+        redirect: (context, state) => AppRoutes.disputes,
+      ),
+      GoRoute(
+        path: AppRoutes.disputes,
         builder: (context, state) => const DisputesPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.disputeDetail,
+        builder: (context, state) =>
+            DisputeDetailPage(disputeId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: AppRoutes.customerSupport,

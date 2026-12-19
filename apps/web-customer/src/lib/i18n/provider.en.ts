@@ -111,6 +111,7 @@ const providerEn = {
     agreedPrice: 'Agreed price',
     earningsPrice: 'Price',
     commission: 'Suskii commission ({percent})',
+    disputeRefund: 'Dispute refund',
     youReceive: 'You receive',
     startJourney: 'Start the trip',
     arrived: "I've arrived",

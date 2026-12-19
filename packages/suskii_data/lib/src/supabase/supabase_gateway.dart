@@ -199,11 +199,17 @@ class SupabaseGateway {
 
   /// Uploads bytes to a private bucket. `upsert` is off: an object path is
   /// written once, so a retried upload cannot overwrite evidence.
+  ///
+  /// With [existingIsUploaded], an object already at [path] counts as this
+  /// upload: a retry whose first attempt reached storage but whose answer was
+  /// lost must not fail, and clients may not overwrite or delete objects.
+  /// Only for paths named by the caller's own intent, never a shared name.
   Future<void> uploadBinary(
     String bucket,
     String path,
     List<int> bytes, {
     required String contentType,
+    bool existingIsUploaded = false,
   }) async {
     try {
       await _client.storage
@@ -213,6 +219,10 @@ class SupabaseGateway {
             Uint8List.fromList(bytes),
             fileOptions: FileOptions(contentType: contentType),
           );
+    } on StorageException catch (error) {
+      if (existingIsUploaded && isStorageDuplicate(error)) return;
+      if (isStorageRefusal(error)) throw const StorageRefusedError();
+      throw mapSupabaseError(error);
     } on Object catch (error) {
       throw mapSupabaseError(error);
     }
@@ -467,3 +477,24 @@ class _Topic {
   final Set<void Function()> joined = <void Function()>{};
   int refs = 0;
 }
+
+/// What [SupabaseGateway.uploadBinary] throws when a bucket policy refused the
+/// write. Storage says only that a policy said no, never which, so to most
+/// callers it is an unknown failure; a caller that knows the bucket's rules can
+/// ask the server which one it was.
+class StorageRefusedError extends AppError {
+  const StorageRefusedError() : super(ErrorCodes.unknown);
+}
+
+/// A bucket policy said no. Storage answers 400 or 403 for it, with
+/// `statusCode` "403" in the body either way.
+bool isStorageRefusal(StorageException error) =>
+    error.statusCode == '403' ||
+    error.message.toLowerCase().contains('row-level security');
+
+/// Storage's answer to writing an object that already exists. The service has
+/// said it both in the HTTP status and in the body, so both are read.
+bool isStorageDuplicate(StorageException error) =>
+    error.statusCode == '409' ||
+    error.error == 'Duplicate' ||
+    error.message.toLowerCase().contains('already exists');

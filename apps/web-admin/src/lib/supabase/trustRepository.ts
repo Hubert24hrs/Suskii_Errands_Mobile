@@ -6,8 +6,12 @@ import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { Unsubscribe } from '@/mocks/repositories';
 import type {
   DisputeCase,
+  DisputeCaseFacts,
   DisputeCaseStatus,
-  DisputeEvidenceRef,
+  DisputeEvidenceItem,
+  DisputeFault,
+  DisputePartyHistory,
+  DisputeProofPhoto,
   DisputeResolutionAction,
   DisputeResolutionQuote,
   RiskCase,
@@ -18,7 +22,7 @@ import type {
 } from '@/mocks/types';
 
 import { SupabaseAdminRepo, money } from './base';
-import { mapDisputeResolutionQuote, pickResolutionRefund } from './financeMappers';
+import { mapDisputeResolutionQuote, mapPartyHistory, pickResolutionRefund } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
 
 // ---------------------------------------------------------------------------
@@ -36,16 +40,6 @@ const DISPUTE_STATUS: Record<string, DisputeCaseStatus> = {
   under_review: 'in_review',
   resolved: 'resolved',
   withdrawn: 'withdrawn',
-};
-
-const EVIDENCE_KIND: Record<string, DisputeEvidenceRef['kind']> = {
-  photo: 'photo',
-  message_range: 'chat_excerpt',
-  location_range: 'location_log',
-  receipt: 'payment_record',
-  call_record: 'payment_record',
-  pin_log: 'location_log',
-  note: 'note',
 };
 
 /** What each console action asks the server to refund, in basis points of the job. */
@@ -74,11 +68,37 @@ const RESOLUTION_KEY: Record<DisputeResolutionAction, string> = {
   reject: 'dispute_rejected',
 };
 
+const DISPUTE_COLUMNS =
+  'id, request_id, opened_by, reason_code, description, status, assigned_officer_id, sla_due_at, customer_evidence_due_at, provider_evidence_due_at, resolution_key, resolution_note, fault, refund_minor, resolved_at, created_at';
+
+/** Long enough to look through a case, short enough that a copied link soon stops working. */
+const SIGNED_URL_TTL_SECONDS = 600;
+
+const FAULTS: readonly DisputeFault[] = ['customer', 'provider', 'platform', 'none'];
+
+function faultOf(value: unknown): DisputeFault | undefined {
+  return FAULTS.find((f) => f === value);
+}
+
+function timestampOrUndefined(value: unknown): Date | undefined {
+  return value == null ? undefined : SupabaseGateway.asTimestamp(value);
+}
+
+function objectOf(value: unknown): Row {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
+}
+
+function rowsOf(value: unknown): Row[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is Row => v !== null && typeof v === 'object')
+    : [];
+}
+
 export class SupabaseDisputeRepository extends SupabaseAdminRepo {
   async listDisputes(status?: DisputeCaseStatus): Promise<DisputeCase[]> {
     const rows = await this.gw.selectList(
       'disputes',
-      'id, request_id, opened_by, reason_code, status, assigned_officer_id, resolution_key, resolution_note, refund_minor, resolved_at, created_at',
+      DISPUTE_COLUMNS,
       { orderBy: 'created_at', ascending: false, limit: 200 },
     );
     const cases = await this.cases(rows, false);
@@ -88,7 +108,7 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
   async getDispute(disputeId: string): Promise<DisputeCase> {
     const row = await this.gw.selectSingle(
       'disputes',
-      'id, request_id, opened_by, reason_code, status, assigned_officer_id, resolution_key, resolution_note, refund_minor, resolved_at, created_at',
+      DISPUTE_COLUMNS,
       'id',
       disputeId,
     );
@@ -106,15 +126,19 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
     return this.getDispute(disputeId);
   }
 
+  /** The fault goes to the quote as to the decision: it sets how much service charge goes
+   * back (provider or platform at fault, all of it; customer or nobody, none). */
   async getResolutionQuote(
     disputeId: string,
     action: DisputeResolutionAction,
     partialPercent?: number,
+    fault?: DisputeFault,
   ): Promise<DisputeResolutionQuote> {
     const row = SupabaseAdminRepo.first(
       await this.gw.rpcRows('dispute_resolution_quote', {
         p_dispute_id: disputeId,
         p_refund_bps: refundBps(action, partialPercent),
+        p_fault: fault,
       }),
     );
     return mapDisputeResolutionQuote(row, action);
@@ -127,13 +151,19 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
   async resolveDispute(
     disputeId: string,
     action: DisputeResolutionAction,
-    options: { partialPercent?: number; note?: string },
+    options: { partialPercent?: number; note?: string; partyReason?: string; fault?: DisputeFault },
     idempotencyKey: string,
   ): Promise<DisputeCase> {
     await this.requireRecentMfa('disputes.resolve');
     const note = options.note?.trim() ?? '';
     if (note === '') throw new AppError('ERR_INVALID_ARGUMENT');
-    const quote = await this.getResolutionQuote(disputeId, action, options.partialPercent);
+    const partyReason = options.partyReason?.trim() ?? '';
+    const quote = await this.getResolutionQuote(
+      disputeId,
+      action,
+      options.partialPercent,
+      options.fault,
+    );
     await this.gw.rpc('resolve_dispute', {
       p_idempotency_key: idempotencyKey,
       p_dispute_id: disputeId,
@@ -141,9 +171,116 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
       // The job's terms, never the customer's refund: the server adds the service charge's
       // share itself, so passing customerRefund would return that share twice.
       p_refund_minor: quote.jobRefund.amountMinor,
+      // Staff only.
       p_note: note,
+      p_fault: options.fault,
+      // What both sides read; without it they see a stock sentence for the outcome.
+      p_party_reason: partyReason === '' ? undefined : partyReason,
     });
     return this.getDispute(disputeId);
+  }
+
+  /** Both sides' evidence and staff's, each file signed from the bucket it lives in. */
+  async getEvidence(disputeId: string): Promise<DisputeEvidenceItem[]> {
+    const rows = await this.gw.rpcRows('dispute_evidence_list', { p_dispute_id: disputeId });
+    const byBucket = new Map<string, string[]>();
+    for (const row of rows) {
+      const bucket = row['bucket'];
+      const path = row['storage_path'];
+      if (typeof bucket === 'string' && typeof path === 'string') {
+        byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), path]);
+      }
+    }
+    const signed = new Map<string, string | null>();
+    for (const [bucket, paths] of byBucket) {
+      const urls = await this.gw.signedUrls(bucket, paths, SIGNED_URL_TTL_SECONDS);
+      for (const [path, url] of urls) signed.set(`${bucket}/${path}`, url);
+    }
+    return rows.map((row) => {
+      const party = String(row['party']);
+      const bucket = row['bucket'];
+      const path = row['storage_path'];
+      return {
+        id: String(row['id']),
+        party: party === 'customer' || party === 'provider' ? party : 'staff',
+        kind: String(row['kind']),
+        note: row['note'] == null ? undefined : String(row['note']),
+        createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+        url:
+          typeof bucket === 'string' && typeof path === 'string'
+            ? (signed.get(`${bucket}/${path}`) ?? undefined)
+            : undefined,
+      };
+    });
+  }
+
+  /** The provider's own photos from the job, signed for a short while. */
+  async getProofPhotos(jobId: string): Promise<DisputeProofPhoto[]> {
+    const rows = await this.gw.selectList(
+      'proofs',
+      'id, kind, storage_path, device_captured_at',
+      { column: 'request_id', value: jobId, orderBy: 'device_captured_at' },
+    );
+    const paths = rows
+      .map((r) => r['storage_path'])
+      .filter((p): p is string => typeof p === 'string');
+    const signed = await this.gw.signedUrls('job-proofs', paths, SIGNED_URL_TTL_SECONDS);
+    return rows.map((r) => ({
+      id: String(r['id']),
+      kind: String(r['kind']),
+      capturedAt: timestampOrUndefined(r['device_captured_at']),
+      url:
+        typeof r['storage_path'] === 'string'
+          ? (signed.get(r['storage_path']) ?? undefined)
+          : undefined,
+    }));
+  }
+
+  async getCaseFacts(disputeId: string): Promise<DisputeCaseFacts> {
+    const facts = objectOf(await this.gw.rpc('dispute_case_facts', { p_dispute_id: disputeId }));
+    const sections: DisputeCaseFacts['sections'] = {};
+    for (const [key, value] of Object.entries(facts)) {
+      if (key === 'info_requests' || key === 'staff_notes') continue;
+      if (Array.isArray(value)) sections[key] = value;
+      else if (value !== null && typeof value === 'object') sections[key] = value as Row;
+    }
+    return {
+      sections,
+      infoRequests: rowsOf(facts['info_requests']).map((r) => ({
+        id: String(r['id']),
+        party: r['party'] === 'provider' ? 'provider' : 'customer',
+        message: String(r['message'] ?? ''),
+        dueAt: timestampOrUndefined(r['due_at']),
+        createdAt: SupabaseGateway.asTimestamp(r['created_at']),
+      })),
+      staffNotes: rowsOf(facts['staff_notes']).map((r) => ({
+        kind: String(r['kind'] ?? 'note'),
+        note: String(r['note'] ?? ''),
+        authorId: r['author_id'] == null ? undefined : String(r['author_id']),
+        createdAt: SupabaseGateway.asTimestamp(r['created_at']),
+      })),
+    };
+  }
+
+  async getPartyHistory(disputeId: string): Promise<DisputePartyHistory> {
+    return mapPartyHistory(await this.gw.rpc('dispute_party_history', { p_dispute_id: disputeId }));
+  }
+
+  /** Asks one side for more; the server reopens that side's evidence window. */
+  async requestInfo(
+    disputeId: string,
+    party: 'customer' | 'provider',
+    message: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const text = message.trim();
+    if (text === '') throw new AppError('ERR_INVALID_ARGUMENT');
+    await this.gw.rpc('request_dispute_info', {
+      p_idempotency_key: idempotencyKey,
+      p_dispute_id: disputeId,
+      p_party: party,
+      p_message: text,
+    });
   }
 
   private async cases(rows: Row[], detail: boolean): Promise<DisputeCase[]> {
@@ -170,20 +307,13 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
       ...requests.map((r) => r['customer_id']),
       ...jobs.map((j) => j['provider_id']),
     ]);
-    const [evidence, refunds] = detail
-      ? await Promise.all([
-          this.gw.selectList(
-            'dispute_evidence',
-            'id, dispute_id, kind, note, submitted_by, created_at',
-            { inColumn: 'dispute_id', inValues: rows.map((r) => r['id']), orderBy: 'created_at' },
-          ),
-          this.gw.selectList(
-            'refunds',
-            'request_id, amount_minor, currency, reason_code, status, created_at',
-            { inColumn: 'request_id', inValues: requestIds },
-          ),
-        ])
-      : [[], []];
+    const refunds = detail
+      ? await this.gw.selectList(
+          'refunds',
+          'request_id, amount_minor, currency, reason_code, status, created_at',
+          { inColumn: 'request_id', inValues: requestIds },
+        )
+      : [];
 
     return rows.map((row): DisputeCase => {
       const requestId = String(row['request_id']);
@@ -210,20 +340,12 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
         status: action === 'reject' ? 'rejected' : (DISPUTE_STATUS[String(row['status'])] ?? 'open'),
         openedAt: SupabaseGateway.asTimestamp(row['created_at']),
         assignedToAdminId: row['assigned_officer_id'] ? String(row['assigned_officer_id']) : undefined,
-        evidence: evidence
-          .filter((e) => String(e['dispute_id']) === String(row['id']))
-          .map((e) => ({
-            id: String(e['id']),
-            kind: EVIDENCE_KIND[String(e['kind'])] ?? 'note',
-            label: String(e['note'] ?? e['kind']),
-            uploadedBy:
-              String(e['submitted_by']) === customerId
-                ? 'customer'
-                : String(e['submitted_by']) === providerId
-                  ? 'provider'
-                  : 'system',
-            uploadedAt: SupabaseGateway.asTimestamp(e['created_at']),
-          })),
+        // The gallery reads dispute_evidence_list, which signs each file (getEvidence).
+        evidence: [],
+        description: row['description'] == null ? undefined : String(row['description']),
+        slaDueAt: timestampOrUndefined(row['sla_due_at']),
+        customerEvidenceDueAt: timestampOrUndefined(row['customer_evidence_due_at']),
+        providerEvidenceDueAt: timestampOrUndefined(row['provider_evidence_due_at']),
         heldAmount: money(payment?.['job_amount_minor'] ?? job?.['agreed_amount_minor'] ?? 0, currency),
         // What was released and kept is the ledger's to say; the case records the decision.
         resolution:
@@ -232,6 +354,9 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
                 action,
                 jobRefund: money(row['refund_minor'] ?? 0, currency),
                 customerRefund: pickResolutionRefund(refunds, requestId, resolutionKey),
+                fault: faultOf(row['fault']),
+                partyReason:
+                  row['resolution_note'] == null ? undefined : String(row['resolution_note']),
                 byAdminId: String(row['assigned_officer_id'] ?? ''),
                 at: SupabaseGateway.asTimestamp(row['resolved_at']),
               }

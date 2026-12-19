@@ -299,6 +299,28 @@ enum DisputeStatus {
   withdrawn,
 }
 
+/// Which side of a disputed job the signed-in person is on (wire: `my_role`).
+/// A worker sent by a business counts as the provider.
+enum DisputeRole {
+  @JsonValue('customer')
+  customer,
+  @JsonValue('provider')
+  provider,
+}
+
+/// Who the dispute officer found at fault (wire: `fault`). It decides
+/// whether the customer's service charge goes back with a refund.
+enum DisputeFault {
+  @JsonValue('customer')
+  customer,
+  @JsonValue('provider')
+  provider,
+  @JsonValue('platform')
+  platform,
+  @JsonValue('none')
+  none,
+}
+
 /// Help-center ticket lifecycle (M5). `awaitingUser` is set when support (or
 /// the AI triage) has replied and the ball is with the user.
 enum SupportTicketStatus {

@@ -34,7 +34,8 @@ const List<String> customerRoutes = <String>[
   AppRoutes.customerWallet,
   AppRoutes.customerReferrals,
   AppRoutes.customerPromos,
-  AppRoutes.customerDisputes,
+  AppRoutes.disputes,
+  '/disputes/disp-1',
   AppRoutes.customerSupport,
   '/customer/support/ticket-1',
   AppRoutes.customerSettings,
@@ -179,6 +180,34 @@ void main() {
         await tester.tap(find.byKey(const Key('role-provider')));
         await settle(tester);
         expect(tester.takeException(), isNull);
+        await app.dispose(tester);
+      });
+      // Disputes belong to neither mode: the provider reaches the same list
+      // and page, and an old /customer/disputes link lands on the list.
+      testWidgets('disputes render in provider mode ($label)', (tester) async {
+        final app = await _signedIn(
+          tester,
+          mode: mode,
+          textScale: scale,
+          provider: true,
+        );
+        await _visit(tester, app, AppRoutes.disputes);
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.disputes,
+        );
+        // The page itself is the provider's side of disp-1's job when the
+        // signed-in person is its provider; here it only has to render.
+        await _visit(tester, app, AppRoutes.disputeDetailPath('disp-1'));
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.disputeDetailPath('disp-1'),
+        );
+        await _visit(tester, app, AppRoutes.customerDisputes);
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.disputes,
+        );
         await app.dispose(tester);
       });
       // Not in the golden lists: a new route, rendered and exercised here.

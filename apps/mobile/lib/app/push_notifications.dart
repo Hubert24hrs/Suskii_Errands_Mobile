@@ -188,8 +188,10 @@ String routeForPushLink(String? link, UserMode mode, {String? requestId}) {
       return _meetRoute(parts);
     case 'support':
       return validId ? '/customer/support/$id' : AppRoutes.customerSupport;
+    // Either side, in either mode: the page itself works out which side
+    // the person is on.
     case 'disputes':
-      return AppRoutes.customerDisputes;
+      return validId ? AppRoutes.disputeDetailPath(id) : AppRoutes.disputes;
     case 'earnings':
       if (id == 'payout-accounts') return AppRoutes.payoutAccounts;
       return AppRoutes.providerEarnings;

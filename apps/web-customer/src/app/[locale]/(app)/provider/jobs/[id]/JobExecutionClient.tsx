@@ -143,7 +143,13 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   const earned = earnings.data;
   const take =
     earned?.commission && earned.net && earned.commissionRateBps !== undefined
-      ? { price: earned.price, commission: earned.commission, net: earned.net, rateBps: earned.commissionRateBps }
+      ? {
+          price: earned.price,
+          commission: earned.commission,
+          net: earned.net,
+          rateBps: earned.commissionRateBps,
+          disputeAdjustment: earned.disputeAdjustment,
+        }
       : undefined;
 
   // The goods money, while the job runs and afterwards until the receipt is settled.
@@ -209,6 +215,19 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
               <dd data-testid="job-earnings-price">
                 <MoneyText amountMinor={take.price.amountMinor} currency={take.price.currency} />
               </dd>
+              {take.disputeAdjustment ? (
+                <>
+                  {/* After a split the commission is on the part kept, so this line is what
+                      makes price, commission and net add up. */}
+                  <dt className={mutedText}>{t.disputeRefund}</dt>
+                  <dd data-testid="job-earnings-dispute-refund">
+                    <MoneyText
+                      amountMinor={-take.disputeAdjustment.amountMinor}
+                      currency={take.disputeAdjustment.currency}
+                    />
+                  </dd>
+                </>
+              ) : null}
               <dt className={mutedText}>{fill(t.commission, { percent: formatBpsPercent(take.rateBps) })}</dt>
               <dd data-testid="job-earnings-commission">
                 <MoneyText amountMinor={-take.commission.amountMinor} currency={take.commission.currency} />

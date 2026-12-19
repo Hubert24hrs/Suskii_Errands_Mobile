@@ -17,6 +17,7 @@ import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../customer/rating_sheet.dart';
+import '../shared/dispute_widgets.dart';
 import '../shared/goods_money.dart';
 import 'goods_receipt_card.dart';
 
@@ -65,6 +66,15 @@ class _ProviderJobExecutionPageState
   };
 
   // The server takes a rating in all four (`submit_rating`).
+  /// Where a dispute can be: frozen on one, or decided and moving on.
+  static const Set<JobStatus> _disputeStates = <JobStatus>{
+    JobStatus.disputed,
+    JobStatus.refunded,
+    JobStatus.settlementPending,
+    JobStatus.settled,
+    JobStatus.closed,
+  };
+
   static const Set<JobStatus> _rateableStates = <JobStatus>{
     JobStatus.confirmed,
     JobStatus.settlementPending,
@@ -466,6 +476,13 @@ class _ProviderJobExecutionPageState
             const SizedBox(height: SSpacing.sm),
             Text(l10n.jobEarningsTitle, style: theme.textTheme.titleSmall),
             _row(l10n.jobEarningsPrice, earnings.gross.format(locale: locale)),
+            // After a split decision the commission and what they receive
+            // are on the kept part: price − refund − commission = receive.
+            if (earnings.disputeAdjustment != null)
+              _row(
+                l10n.jobEarningsDisputeRefund,
+                '-${earnings.disputeAdjustment!.format(locale: locale)}',
+              ),
             _row(
               l10n.jobEarningsCommission(
                 formatBpsPercent(earnings.commissionRateBps),
@@ -476,6 +493,33 @@ class _ProviderJobExecutionPageState
           ],
           _ => const <Widget>[],
         },
+        // Either side can be in a dispute; the provider answers it here.
+        if (_disputeStates.contains(request.status))
+          ...switch (ref.watch(disputeForJobProvider(request.id)).value) {
+            final Dispute dispute => <Widget>[
+              const SizedBox(height: SSpacing.md),
+              DisputeSummaryCard(
+                key: const Key('provider-dispute-card'),
+                dispute: dispute,
+                title: dispute.outcome != null
+                    ? l10n.disputeJobCardDecided
+                    : disputeIsActive(dispute)
+                    ? l10n.disputeJobCardTitle
+                    : null,
+                onOpen: () =>
+                    context.push(AppRoutes.disputeDetailPath(dispute.id)),
+              ),
+              if (disputeIsActive(dispute))
+                Padding(
+                  padding: const EdgeInsets.only(top: SSpacing.xs),
+                  child: Text(
+                    l10n.disputeJobCardBody,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+            ],
+            _ => const <Widget>[],
+          },
         if (request.itemFloat != null &&
             goodsMoneyStates.contains(request.status)) ...<Widget>[
           const SizedBox(height: SSpacing.sm),

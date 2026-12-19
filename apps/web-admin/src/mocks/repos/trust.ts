@@ -6,7 +6,12 @@ import { roundHalfEven } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
   DisputeCase,
+  DisputeCaseFacts,
   DisputeCaseStatus,
+  DisputeEvidenceItem,
+  DisputeFault,
+  DisputePartyHistory,
+  DisputeProofPhoto,
   DisputeResolutionAction,
   DisputeResolutionQuote,
   Money,
@@ -80,12 +85,100 @@ export class MockDisputeRepository extends MockRepo {
     disputeId: string,
     action: DisputeResolutionAction,
     partialPercent?: number,
+    fault?: DisputeFault,
   ): Promise<DisputeResolutionQuote> {
     await this.gate();
     this.requirePermission('disputes.read');
     const dispute = this.db.disputes[disputeId];
     if (!dispute) throw new AppError(ErrorCodes.unknown);
-    return this.computeResolutionQuote(dispute, action, partialPercent);
+    return this.computeResolutionQuote(dispute, action, partialPercent, fault);
+  }
+
+  /** The mock has no storage: files come back without a link, and the screen says so. */
+  async getEvidence(disputeId: string): Promise<DisputeEvidenceItem[]> {
+    await this.gate();
+    this.requirePermission('disputes.resolve');
+    const dispute = this.db.disputes[disputeId];
+    if (!dispute) throw new AppError(ErrorCodes.unknown);
+    return dispute.evidence.map((e) => ({
+      id: e.id,
+      party: e.uploadedBy === 'system' ? 'staff' : e.uploadedBy,
+      kind: e.kind === 'chat_excerpt' ? 'message_range' : e.kind === 'location_log' ? 'location_range' : e.kind === 'payment_record' ? 'receipt' : e.kind,
+      note: e.label,
+      createdAt: e.uploadedAt,
+    }));
+  }
+
+  async getProofPhotos(jobId: string): Promise<DisputeProofPhoto[]> {
+    await this.gate();
+    this.requirePermission('disputes.read');
+    return this.db.jobs[jobId] ? [{ id: `proof-${jobId}`, kind: 'delivery', capturedAt: this.now() }] : [];
+  }
+
+  async getCaseFacts(disputeId: string): Promise<DisputeCaseFacts> {
+    await this.gate();
+    this.requirePermission('disputes.resolve');
+    const dispute = this.db.disputes[disputeId];
+    if (!dispute) throw new AppError(ErrorCodes.unknown);
+    const terms = this.db.disputeMoneyTerms[disputeId];
+    return {
+      sections: {
+        job: {
+          status: 'disputed',
+          frozen_from: 'completed_by_provider',
+          agreed_amount_minor: dispute.heldAmount.amountMinor,
+          service_charge_minor: terms?.serviceChargeMinor ?? 0,
+          currency: dispute.heldAmount.currency,
+          delivery_pin_required: true,
+          delivery_pin_verified_at: null,
+        },
+        chat: { customer_messages: 6, provider_messages: 4 },
+        calls: { count: 1, answered: 1, total_seconds: 74 },
+        trail: { samples: 212, mock_location_samples: 0, closest_m_to_dropoff: 18 },
+      },
+      infoRequests: (this.db.disputeInfoRequests[disputeId] ?? []).slice(),
+      staffNotes: (this.db.disputeStaffNotes[disputeId] ?? []).slice(),
+    };
+  }
+
+  async getPartyHistory(disputeId: string): Promise<DisputePartyHistory> {
+    await this.gate();
+    this.requirePermission('disputes.resolve');
+    const dispute = this.db.disputes[disputeId];
+    if (!dispute) throw new AppError(ErrorCodes.unknown);
+    const currency = dispute.heldAmount.currency;
+    return {
+      customer: { jobsCompleted: 14, disputesOpened: 1, disputesAgainst: 0, disputesOpenedByStaff: 0, faultsFound: 0, refundsTotal: { amountMinor: 0, currency }, outcomes: { released_to_provider: 1 } },
+      provider: { jobsCompleted: 87, disputesOpened: 0, disputesAgainst: 2, disputesOpenedByStaff: 0, faultsFound: 1, refundsTotal: { amountMinor: 250_000, currency }, outcomes: { partial_refund: 1, dispute_rejected: 1 } },
+    };
+  }
+
+  async requestInfo(
+    disputeId: string,
+    party: 'customer' | 'provider',
+    message: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.gate();
+    this.requirePermission('disputes.resolve');
+    const text = message.trim();
+    if (text === '') throw new AppError('ERR_INVALID_ARGUMENT');
+    await this.idempotent(`disputes.request_info:${disputeId}`, idempotencyKey, `${party}:${text}`, () => {
+      const dispute = this.db.disputes[disputeId];
+      if (!dispute) throw new AppError(ErrorCodes.unknown);
+      if (dispute.status !== 'open' && dispute.status !== 'in_review') {
+        throw new AppError(ErrorCodes.invalidState);
+      }
+      const due = new Date(this.now().getTime() + 24 * 3_600_000);
+      // Asking reopens that side for a day, as the server does.
+      if (party === 'customer') dispute.customerEvidenceDueAt = due;
+      else dispute.providerEvidenceDueAt = due;
+      this.db.disputeInfoRequests[disputeId] = [
+        ...(this.db.disputeInfoRequests[disputeId] ?? []),
+        { id: `dir-${idempotencyKey}`, party, message: text, dueAt: due, createdAt: this.now() },
+      ];
+      this.audit('disputes.request_info', `dispute/${disputeId}`, party);
+    });
   }
 
   /**
@@ -96,22 +189,34 @@ export class MockDisputeRepository extends MockRepo {
   async resolveDispute(
     disputeId: string,
     action: DisputeResolutionAction,
-    options: { partialPercent?: number; note?: string },
+    options: { partialPercent?: number; note?: string; partyReason?: string; fault?: DisputeFault },
     idempotencyKey: string,
   ): Promise<DisputeCase> {
     await this.gate();
     const admin = this.requireSensitive('disputes.resolve');
+    const note = options.note?.trim() ?? '';
+    // The staff note is required, as resolve_dispute requires it.
+    if (note === '') throw new AppError('ERR_INVALID_ARGUMENT');
     return this.idempotent(
       `disputes.resolve:${disputeId}`,
       idempotencyKey,
-      `${action}:${options.partialPercent ?? ''}`,
+      `${action}:${options.partialPercent ?? ''}:${options.fault ?? ''}`,
       () => {
         const dispute = this.db.disputes[disputeId];
         if (!dispute) throw new AppError(ErrorCodes.unknown);
         if (dispute.status !== 'open' && dispute.status !== 'in_review') {
           throw new AppError(ErrorCodes.alreadyReviewed);
         }
-        const quote = this.computeResolutionQuote(dispute, action, options.partialPercent);
+        const quote = this.computeResolutionQuote(
+          dispute,
+          action,
+          options.partialPercent,
+          options.fault,
+        );
+        this.db.disputeStaffNotes[disputeId] = [
+          ...(this.db.disputeStaffNotes[disputeId] ?? []),
+          { kind: 'resolution', note, authorId: admin.id, createdAt: this.now() },
+        ];
         dispute.status = action === 'reject' ? 'rejected' : 'resolved';
         // The case records the decision in the job's terms; the refund it creates is what the
         // customer gets back, service charge share included.
@@ -122,6 +227,8 @@ export class MockDisputeRepository extends MockRepo {
             quote.customerRefund.amountMinor > 0
               ? { amount: quote.customerRefund, status: 'pending' }
               : undefined,
+          fault: options.fault,
+          partyReason: options.partyReason?.trim() || undefined,
           byAdminId: admin.id,
           at: this.now(),
         };
@@ -145,13 +252,16 @@ export class MockDisputeRepository extends MockRepo {
 
   /**
    * dispute_resolution_quote's arithmetic. The decision is a share of the job's part (the price
-   * less any promo); the same share of the customer's service charge goes back with it; the
-   * platform funds the promo on what is kept, and takes its commission from what is kept.
+   * less any promo). The service charge follows fault (the 2026-12-18 rule): provider or
+   * platform at fault, all of it goes back; customer or nobody, none; no fault given, all of it
+   * when anything is refunded. The platform funds the promo on what is kept, and takes its
+   * commission from what is kept.
    */
   private computeResolutionQuote(
     dispute: DisputeCase,
     action: DisputeResolutionAction,
     partialPercent?: number,
+    fault?: DisputeFault,
   ): DisputeResolutionQuote {
     const terms = this.db.disputeMoneyTerms[dispute.id];
     if (!terms) throw new AppError(ErrorCodes.unknown);
@@ -159,7 +269,12 @@ export class MockDisputeRepository extends MockRepo {
     const m = (amountMinor: number): Money => ({ amountMinor, currency });
     const held = dispute.heldAmount.amountMinor;
     const refund = roundHalfEven(held * refundBps(action, partialPercent), 10_000);
-    const serviceChargeRefund = proportionalShare(terms.serviceChargeMinor, refund, held);
+    const serviceChargeRefund =
+      fault === 'customer' || fault === 'none'
+        ? 0
+        : fault === 'provider' || fault === 'platform' || refund > 0
+          ? terms.serviceChargeMinor
+          : 0;
     const promo =
       refund === 0 ? terms.discountMinor : proportionalShare(terms.discountMinor, held - refund, held);
     const kept = held - refund + promo;

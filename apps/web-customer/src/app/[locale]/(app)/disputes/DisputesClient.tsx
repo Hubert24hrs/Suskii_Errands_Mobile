@@ -7,76 +7,26 @@ import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { disputeRepository, isAppError } from '@/lib/repositories';
-import type { Dispute, DisputeStatus } from '@/mocks/types';
+import { disputeRepository } from '@/lib/repositories';
+import type { Dispute } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
-import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
+import {
+  errorText,
+  fill,
+  formatDate,
+  formatDateTime,
+  isActive,
+  moneyLine,
+  openedByLabel,
+  outcomeLabel,
+  reasonLabel,
+  statusLabel,
+  statusTone,
+} from './_view';
 
 const REASON_KEYS = ['not_delivered', 'damaged', 'late', 'other'] as const;
-
-type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
-
-function reasonLabel(dict: Dictionary, reasonKey: string): string {
-  const table = dict.disputes.sheet.reasons as Record<string, string>;
-  return table[reasonKey] ?? reasonKey;
-}
-
-function statusLabel(dict: Dictionary, status: DisputeStatus): string {
-  const table = dict.disputes.statuses as Record<string, string>;
-  return table[status] ?? status;
-}
-
-function statusTone(status: DisputeStatus): ChipTone {
-  switch (status) {
-    case 'open':
-      return 'warning';
-    case 'in_review':
-      return 'info';
-    case 'resolved':
-      return 'success';
-    case 'rejected':
-      return 'error';
-    case 'withdrawn':
-      return 'neutral';
-  }
-}
-
-/** Dates in en-NG, the same format on every screen. */
-function formatDateTime(date: Date): string {
-  return new Intl.DateTimeFormat('en-NG', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
-
-function ResolvedNote({ dispute, dict }: { dispute: Dispute; dict: Dictionary }) {
-  if (dispute.status !== 'resolved') return null;
-  return (
-    <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-      {dict.disputes.resolvedPartialRefundNote}
-      {dispute.refundAmount ? (
-        <>
-          {' '}
-          <MoneyText
-            amountMinor={dispute.refundAmount.amountMinor}
-            currency={dispute.refundAmount.currency}
-          />
-        </>
-      ) : null}
-    </p>
-  );
-}
 
 /** One dispute row; watchDispute keeps the status live (mock ops resolves it). */
 function DisputeRow({
@@ -92,37 +42,50 @@ function DisputeRow({
   useEffect(
     () =>
       disputeRepository.watchDispute(initial.jobId, (d) => {
-        if (d) setDispute(d);
+        // The watch follows the job's latest dispute; an older one on the same job keeps its own row.
+        if (d && d.id === initial.id) setDispute(d);
       }),
-    [initial.jobId],
+    [initial.jobId, initial.id],
   );
 
+  const line = moneyLine(dict, dispute);
+  const openedBy = openedByLabel(dict, dispute);
   return (
-    <div className="rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
+    <Link
+      href={`/${locale}/disputes/${dispute.id}`}
+      data-testid={`dispute-row-${dispute.id}`}
+      className="block rounded-lg border border-outline bg-surface-raised p-xl transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:bg-surface-dark-raised dark:hover:bg-surface-dark-muted"
+    >
       <div className="flex flex-wrap items-center justify-between gap-md">
         <p className="text-title-large text-ink-primary dark:text-ink-dark-primary">
           {reasonLabel(dict, dispute.reasonKey)}
         </p>
-        <StatusChip label={statusLabel(dict, dispute.status)} tone={statusTone(dispute.status)} />
+        <StatusChip
+          label={dispute.outcome ? outcomeLabel(dict, dispute.outcome.resolutionKey) : statusLabel(dict, dispute.status)}
+          tone={statusTone(dispute.status)}
+        />
       </div>
-      <div className="mt-sm flex flex-wrap items-center justify-between gap-md">
-        <Link
-          href={`/${locale}/requests/${dispute.jobId}`}
-          className="text-body-small text-brand-primary underline-offset-2 transition-colors duration-normal ease-standard hover:underline dark:text-brand-secondary"
-        >
-          {dispute.jobId}
-        </Link>
-        <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {formatDateTime(dispute.createdAt)}
-        </span>
-      </div>
-      {dispute.details ? (
-        <p className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-          {dispute.details}
+      <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+        {fill(dict.disputes.openedOn, { date: formatDateTime(dispute.createdAt) })}
+        {openedBy === null ? null : ` · ${openedBy}`}
+      </p>
+      {isActive(dispute) && dispute.slaDeadline ? (
+        <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {fill(dict.disputes.respondBy, { date: formatDate(dispute.slaDeadline) })}
         </p>
       ) : null}
-      <ResolvedNote dispute={dispute} dict={dict} />
-    </div>
+      {line ? (
+        <p
+          data-testid="dispute-money-line"
+          className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary"
+        >
+          {line}
+        </p>
+      ) : null}
+      <p className="mt-sm text-label-large text-brand-primary dark:text-brand-secondary">
+        {dict.disputes.viewCta}
+      </p>
+    </Link>
   );
 }
 
@@ -132,14 +95,16 @@ function DisputeRow({
  */
 function OpenDisputeModal({
   jobId,
+  locale,
   dict,
   onClose,
   onOpened,
 }: {
   jobId: string;
+  locale: Locale;
   dict: Dictionary;
   onClose: () => void;
-  onOpened: () => void;
+  onOpened: (dispute: Dispute) => void;
 }) {
   const [existing, setExisting] = useState<Dispute | undefined>(undefined);
   useEffect(() => disputeRepository.watchDispute(jobId, setExisting), [jobId]);
@@ -161,14 +126,14 @@ function OpenDisputeModal({
     setBusy(true);
     setError(null);
     try {
-      await disputeRepository.openDispute({
+      const opened = await disputeRepository.openDispute({
         jobId,
         reasonKey,
         details: details.trim() === '' ? undefined : details.trim(),
         idempotencyKey: current.key,
       });
       setIntent(null);
-      onOpened();
+      onOpened(opened);
     } catch (e) {
       setError(errorText(dict, e));
     } finally {
@@ -194,7 +159,12 @@ function OpenDisputeModal({
               tone={statusTone(existing.status)}
             />
           </div>
-          <ResolvedNote dispute={existing} dict={dict} />
+          <Link
+            href={`/${locale}/disputes/${existing.id}`}
+            className="text-label-large text-brand-primary dark:text-brand-secondary"
+          >
+            {dict.disputes.viewCta}
+          </Link>
         </div>
       ) : (
         <div className="flex flex-col gap-lg">
@@ -305,11 +275,13 @@ export function DisputesClient({
         <OpenDisputeModal
           key={openJobId}
           jobId={openJobId}
+          locale={locale}
           dict={dict}
           onClose={closeModal}
-          onOpened={() => {
+          onOpened={(opened) => {
             void query.refetch();
-            closeModal();
+            // Straight to the dispute, where the evidence goes.
+            router.replace(`/${locale}/disputes/${opened.id}`);
           }}
         />
       ) : null}

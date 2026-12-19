@@ -9,6 +9,8 @@
 
 import type { FinanceSummaryRow, PaymentException } from '@/mocks/repos/finance';
 import type {
+  DisputePartyHistory,
+  DisputePartyRecord,
   DisputeResolutionAction,
   DisputeResolutionQuote,
   DisputeResolutionRecord,
@@ -226,4 +228,33 @@ export function pickResolutionRefund(
     amount: money(row['amount_minor'], currencyOf(row)),
     status: status === 'succeeded' || status === 'failed' ? status : 'pending',
   };
+}
+
+function objectOf(value: unknown): Row {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
+}
+
+/** One side of `dispute_party_history`, counted over that person's OTHER disputes. A count the
+ * backend does not send yet stays undefined rather than reading as zero. */
+export function mapPartyRecord(value: unknown): DisputePartyRecord {
+  const row = objectOf(value);
+  const outcomes: Record<string, number> = {};
+  for (const [key, count] of Object.entries(objectOf(row['outcomes']))) {
+    outcomes[key] = asInteger(count);
+  }
+  return {
+    jobsCompleted: asInteger(row['jobs_completed']),
+    disputesOpened: asInteger(row['disputes_opened']),
+    disputesAgainst: asInteger(row['disputes_against']),
+    disputesOpenedByStaff:
+      row['disputes_opened_by_staff'] == null ? undefined : asInteger(row['disputes_opened_by_staff']),
+    faultsFound: asInteger(row['faults_found']),
+    refundsTotal: money(row['refunds_minor_total'] ?? 0, currencyOf(row)),
+    outcomes,
+  };
+}
+
+export function mapPartyHistory(value: unknown): DisputePartyHistory {
+  const row = objectOf(value);
+  return { customer: mapPartyRecord(row['customer']), provider: mapPartyRecord(row['provider']) };
 }

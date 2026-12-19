@@ -3652,6 +3652,13 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
     JobStatus.confirmed,
   };
 
+  /// Each side's window from opening, before an officer's question extends
+  /// it (the server's default is configuration; this is the mock's).
+  static const Duration evidenceWindow = Duration(hours: 48);
+
+  /// Photos per side per dispute, as the bucket and the RPC both enforce.
+  static const int maxPhotos = 10;
+
   JobRequest _participantJob(String jobId) {
     final user = currentUser;
     final job = db.requests[jobId];
@@ -3662,31 +3669,117 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
     return job;
   }
 
+  DisputeRole? _roleIn(Dispute dispute, String userId) {
+    final job = db.requests[dispute.jobId];
+    if (job?.customerId == userId) return DisputeRole.customer;
+    if (job?.providerId == userId) return DisputeRole.provider;
+    return null;
+  }
+
+  Dispute _caseById(String disputeId) {
+    for (final Dispute d in db.disputes.values) {
+      if (d.id == disputeId && _roleIn(d, currentUser.id) != null) return d;
+    }
+    // A stranger gets the same answer as a dispute that does not exist.
+    throw const AppError(ErrorCodes.disputeNotFound);
+  }
+
+  /// The side's window: the later of the default and any question to it.
+  DateTime _dueFor(Dispute dispute, DisputeRole role) {
+    var due = dispute.createdAt.add(evidenceWindow);
+    for (final (DisputeRole to, DisputeInfoRequest r)
+        in db.disputeInfoRequests[dispute.id] ??
+            const <(DisputeRole, DisputeInfoRequest)>[]) {
+      final asked = r.dueAt;
+      if (to == role && asked != null && asked.isAfter(due)) due = asked;
+    }
+    return due;
+  }
+
+  /// What `get_my_dispute` answers this person: their side, their own
+  /// evidence, a count of the other side's, and only their own amounts.
+  Dispute _view(Dispute dispute) {
+    final user = currentUser;
+    final role = _roleIn(dispute, user.id) ?? DisputeRole.customer;
+    final filed =
+        db.disputeEvidence[dispute.id] ?? const <(String, DisputeEvidence)>[];
+    final mine = <DisputeEvidence>[
+      for (final (String by, DisputeEvidence item) in filed)
+        if (by == user.id) item,
+    ];
+    final active =
+        dispute.status == DisputeStatus.open ||
+        dispute.status == DisputeStatus.inReview;
+    final due = _dueFor(dispute, role);
+    final open = active && serverNow().isBefore(due);
+    final photos = mine.where((DisputeEvidence e) => e.storagePath != null);
+    final outcome = dispute.outcome;
+    final paths = <String>[
+      for (final DisputeEvidence e in mine)
+        if (e.storagePath != null) e.storagePath!,
+    ];
+    return dispute.copyWith(
+      evidencePaths: paths.isEmpty ? null : paths,
+      myRole: role,
+      openedByMe: dispute.openedBy == user.id,
+      // As the server decides it: neither side of the job opened it.
+      openedByStaff:
+          dispute.openedBy != null &&
+          _roleIn(dispute, dispute.openedBy!) == null,
+      outcome: outcome == null
+          ? null
+          : role == DisputeRole.customer
+          ? outcome.copyWith(providerReceived: null)
+          : outcome.copyWith(
+              serviceChargeReturned: null,
+              customerReturned: null,
+            ),
+      myEvidence: mine,
+      otherSideEvidenceCount: filed.length - mine.length,
+      infoRequests: <DisputeInfoRequest>[
+        for (final (DisputeRole to, DisputeInfoRequest r)
+            in db.disputeInfoRequests[dispute.id] ??
+                const <(DisputeRole, DisputeInfoRequest)>[])
+          if (to == role) r,
+      ],
+      evidenceDueAt: open ? due : null,
+      canSubmitEvidence: open,
+      canWithdraw:
+          dispute.openedBy == user.id && dispute.status == DisputeStatus.open,
+      photoSlotsLeft: math.max(0, maxPhotos - photos.length),
+    );
+  }
+
   @override
   Future<List<Dispute>> getMyDisputes() async {
     await gate();
     final user = currentUser;
     final mine =
-        db.disputes.values.where((Dispute d) {
-            final job = db.requests[d.jobId];
-            return d.openedBy == user.id ||
-                job?.customerId == user.id ||
-                job?.providerId == user.id;
-          }).toList()
+        db.disputes.values
+            .where((Dispute d) => _roleIn(d, user.id) != null)
+            .toList()
           ..sort((Dispute a, Dispute b) => b.createdAt.compareTo(a.createdAt));
-    return mine;
+    return mine.map(_view).toList(growable: false);
+  }
+
+  @override
+  Future<Dispute> getDispute(String disputeId) async {
+    await gate();
+    return _view(_caseById(disputeId));
   }
 
   @override
   Stream<Dispute?> watchDispute(String jobId) {
     late StreamController<Dispute?> controller;
     StreamSubscription<Dispute>? sub;
+    Dispute? viewOf(Dispute? d) =>
+        d == null || _roleIn(d, currentUser.id) == null ? null : _view(d);
     controller = StreamController<Dispute?>(
       onListen: () {
-        controller.add(db.disputes[jobId]);
+        controller.add(viewOf(db.disputes[jobId]));
         sub = db.disputeEvents.stream
             .where((Dispute d) => d.jobId == jobId)
-            .listen(controller.add);
+            .listen((Dispute d) => controller.add(viewOf(d)));
       },
       onCancel: () {
         unawaited(sub?.cancel());
@@ -3705,37 +3798,163 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
     List<String> evidencePaths = const <String>[],
   }) async {
     await gate();
-    return idempotent('openDispute:$jobId', idempotencyKey, () async {
-      final user = currentUser;
-      final job = _participantJob(jobId);
-      // One dispute per job: re-opening returns the existing one.
-      final existing = db.disputes[jobId];
-      if (existing != null) return existing;
-      if (!_disputable.contains(job.status)) {
+    final opened = await idempotent(
+      'openDispute:$jobId',
+      idempotencyKey,
+      () async {
+        final user = currentUser;
+        final job = _participantJob(jobId);
+        // One dispute per job: re-opening returns the existing one.
+        final existing = db.disputes[jobId];
+        if (existing != null) return existing;
+        if (!_disputable.contains(job.status)) {
+          throw const AppError(ErrorCodes.invalidState);
+        }
+        final dispute = Dispute(
+          id: _mockId('disp'),
+          jobId: jobId,
+          openedBy: user.id,
+          reasonKey: reasonKey,
+          status: DisputeStatus.open,
+          createdAt: serverNow(),
+          details: details,
+          slaDeadline: serverNow().add(const Duration(hours: 24)),
+        );
+        for (final path in evidencePaths) {
+          _file(dispute.id, user.id, 'photo', storagePath: path);
+        }
+        _store(dispute);
+        final disputed = job.copyWith(status: JobStatus.disputed);
+        db.requests[jobId] = disputed;
+        db.jobEvents.add(disputed);
+        _scheduleResolution(dispute.id);
+        return dispute;
+      },
+      argsHash: '$reasonKey|${details ?? ''}|${evidencePaths.join(',')}',
+    );
+    return _view(db.disputes[jobId] ?? opened);
+  }
+
+  /// Checks a filing as `submit_dispute_evidence` does, in its order.
+  Dispute _openForEvidence(String disputeId, {required bool photo}) {
+    final dispute = _caseById(disputeId);
+    if (dispute.status != DisputeStatus.open &&
+        dispute.status != DisputeStatus.inReview) {
+      throw const AppError(ErrorCodes.invalidState);
+    }
+    final view = _view(dispute);
+    if (!view.canSubmitEvidence) {
+      throw const AppError(ErrorCodes.evidenceWindowClosed);
+    }
+    if (photo && view.photoSlotsLeft <= 0) {
+      throw const AppError(ErrorCodes.evidenceLimitReached);
+    }
+    return dispute;
+  }
+
+  void _file(
+    String disputeId,
+    String userId,
+    String kind, {
+    String? storagePath,
+    String? note,
+  }) {
+    final items = db.disputeEvidence.putIfAbsent(
+      disputeId,
+      () => <(String, DisputeEvidence)>[],
+    );
+    items.add((
+      userId,
+      DisputeEvidence(
+        id: _mockId('dev'),
+        kind: kind,
+        storagePath: storagePath,
+        note: note,
+        createdAt: serverNow(),
+      ),
+    ));
+  }
+
+  @override
+  Future<void> submitEvidencePhoto({
+    required String disputeId,
+    required String clientUuid,
+    required List<int> bytes,
+    required String contentType,
+  }) async {
+    await gate();
+    final user = currentUser;
+    final extension = switch (contentType) {
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      'image/webp' => 'webp',
+      _ => throw const AppError(ErrorCodes.invalidArgument),
+    };
+    final path = '$disputeId/${user.id}/$clientUuid.$extension';
+    await idempotent(
+      'submitDisputeEvidence',
+      'dispute.evidence:$disputeId:$clientUuid',
+      () async {
+        final dispute = _openForEvidence(disputeId, photo: true);
+        // The same file filed twice is one piece of evidence.
+        final filed = db.disputeEvidence[disputeId] ?? const [];
+        if (!filed.any((e) => e.$2.storagePath == path)) {
+          _file(dispute.id, user.id, 'photo', storagePath: path);
+        }
+        db.disputeEvents.add(dispute);
+        return path;
+      },
+      argsHash: '$disputeId|photo',
+    );
+  }
+
+  @override
+  Future<void> submitEvidenceNote({
+    required String disputeId,
+    required String note,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    final text = note.trim();
+    if (text.isEmpty) throw const AppError(ErrorCodes.invalidArgument);
+    await idempotent('submitDisputeEvidence', idempotencyKey, () async {
+      final dispute = _openForEvidence(disputeId, photo: false);
+      _file(dispute.id, currentUser.id, 'note', note: text);
+      db.disputeEvents.add(dispute);
+      return disputeId;
+    }, argsHash: '$disputeId|note');
+  }
+
+  @override
+  Future<void> withdrawDispute({
+    required String disputeId,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    await idempotent('withdrawDispute', idempotencyKey, () async {
+      final dispute = _caseById(disputeId);
+      if (dispute.openedBy != currentUser.id) {
+        throw const AppError(ErrorCodes.disputeNotFound);
+      }
+      if (dispute.status != DisputeStatus.open) {
         throw const AppError(ErrorCodes.invalidState);
       }
-      final dispute = Dispute(
-        id: _mockId('disp'),
-        jobId: jobId,
-        openedBy: user.id,
-        reasonKey: reasonKey,
-        status: DisputeStatus.open,
-        createdAt: serverNow(),
-        details: details,
-        evidencePaths: evidencePaths.isEmpty ? null : evidencePaths,
-        slaDeadline: serverNow().add(const Duration(hours: 24)),
-      );
-      _store(dispute);
-      final disputed = job.copyWith(status: JobStatus.disputed);
-      db.requests[jobId] = disputed;
-      db.jobEvents.add(disputed);
-      _scheduleResolution(dispute.id);
-      return dispute;
-    }, argsHash: '$reasonKey|${details ?? ''}|${evidencePaths.join(',')}');
+      _store(dispute.copyWith(status: DisputeStatus.withdrawn));
+      // The job goes back to where it was frozen from; the mock's disputes
+      // are opened on finished work, so that is `confirmed`.
+      final job = db.requests[dispute.jobId];
+      if (job != null && job.status == JobStatus.disputed) {
+        final restored = job.copyWith(status: JobStatus.confirmed);
+        db.requests[job.id] = restored;
+        db.jobEvents.add(restored);
+      }
+      return disputeId;
+    }, argsHash: disputeId);
   }
 
   /// The mock "ops team": after `behavior.disputeResolveDelay` the dispute
-  /// resolves with a 50% partial refund — job → REFUNDED, payment →
+  /// resolves with a 50% partial refund, the provider found at fault, so the
+  /// whole service charge goes back too — job → REFUNDED, payment →
   /// PARTIALLY_REFUNDED. All amounts are server-decided.
   void _scheduleResolution(String disputeId) {
     Timer(behavior.disputeResolveDelay, () {
@@ -3744,16 +3963,39 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
       );
       if (entry.isEmpty) return;
       final current = entry.first.value;
-      if (current.status == DisputeStatus.resolved) return;
+      if (current.status != DisputeStatus.open &&
+          current.status != DisputeStatus.inReview) {
+        return;
+      }
       final job = db.requests[current.jobId];
       final agreed = job?.agreedPrice;
+      final paymentId = db.paymentByJob[current.jobId];
+      final payment = paymentId == null ? null : db.payments[paymentId];
+      final currency = agreed?.currencyCode ?? 'NGN';
       final refund = agreed == null
           ? null
-          : Money(agreed.minorUnits ~/ 2, agreed.currencyCode);
+          : Money(agreed.minorUnits ~/ 2, currency);
+      final charge = payment?.serviceCharge?.minorUnits ?? 0;
+      final kept = agreed == null || refund == null
+          ? 0
+          : agreed.minorUnits - refund.minorUnits;
+      final commission = (kept * 1250) ~/ 10000;
       final resolved = current.copyWith(
         status: DisputeStatus.resolved,
         resolutionNoteKey: 'disputeResolvedPartialRefund',
         refundAmount: refund,
+        outcome: DisputeOutcome(
+          resolutionKey: 'partial_refund',
+          partyReason:
+              'The documents were delivered late and to the wrong desk, '
+              'so half the price goes back.',
+          fault: DisputeFault.provider,
+          resolvedAt: serverNow(),
+          refundOnJob: refund,
+          serviceChargeReturned: Money(charge, currency),
+          customerReturned: Money((refund?.minorUnits ?? 0) + charge, currency),
+          providerReceived: Money(kept - commission, currency),
+        ),
       );
       _store(resolved);
       if (job != null) {
@@ -3761,8 +4003,6 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
         db.requests[job.id] = refunded;
         db.jobEvents.add(refunded);
       }
-      final paymentId = db.paymentByJob[current.jobId];
-      final payment = paymentId == null ? null : db.payments[paymentId];
       if (payment != null && payment.status == PaymentStatus.held) {
         final refunded = payment.copyWith(
           status: PaymentStatus.partiallyRefunded,

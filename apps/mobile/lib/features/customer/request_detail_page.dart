@@ -14,6 +14,7 @@ import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
+import '../shared/dispute_widgets.dart';
 import '../shared/goods_money.dart';
 import 'goods_money_section.dart';
 import 'offers_board.dart';
@@ -110,6 +111,16 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
 
   /// States in which a dispute can be opened (mirrors the mock's set — the
   /// server owns the real rule).
+  /// Where a dispute can have taken a job: still frozen, or decided and on
+  /// to settlement or refund. A decision must stay on the page afterwards.
+  static const Set<JobStatus> _afterDisputeStates = <JobStatus>{
+    JobStatus.disputed,
+    JobStatus.refunded,
+    JobStatus.settlementPending,
+    JobStatus.settled,
+    JobStatus.closed,
+  };
+
   static const Set<JobStatus> _disputableStates = <JobStatus>{
     JobStatus.paidHeld,
     JobStatus.assigned,
@@ -262,7 +273,17 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           children: <Widget>[
             SStatusChip(
               status: request.status,
-              label: customerJobStatusLabel(l10n, request.status),
+              // A decided dispute says what was decided, not just "Completed".
+              label: switch (ref
+                  .watch(disputeForJobProvider(widget.jobId))
+                  .value
+                  ?.outcome) {
+                final DisputeOutcome outcome => disputeOutcomeLabel(
+                  l10n,
+                  outcome.resolutionKey,
+                ),
+                _ => customerJobStatusLabel(l10n, request.status),
+              },
             ),
             const Spacer(),
             Text(
@@ -430,8 +451,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         if (_rateableStates.contains(request.status))
           _RatingSection(jobId: widget.jobId),
         if (_disputableStates.contains(request.status) ||
-            request.status == JobStatus.disputed ||
-            request.status == JobStatus.refunded)
+            _afterDisputeStates.contains(request.status))
           _DisputeSection(jobId: widget.jobId, status: request.status),
         if (_showsOffers.contains(request.status)) ...<Widget>[
           Text(l10n.offersTitle, style: theme.textTheme.titleMedium),
@@ -536,8 +556,8 @@ class _RatingSection extends ConsumerWidget {
 }
 
 /// Dispute section (M5): an open-dispute button while the job is disputable;
-/// once a dispute exists, its live status, SLA, resolution and refund render
-/// here instead.
+/// once a dispute exists, a card with its live status, the response date and,
+/// once decided, what came back, which opens the dispute page.
 class _DisputeSection extends ConsumerWidget {
   const _DisputeSection({required this.jobId, required this.status});
 
@@ -557,8 +577,6 @@ class _DisputeSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final locale = Localizations.localeOf(context).languageCode;
     final dispute = ref.watch(disputeForJobProvider(jobId));
     return dispute.when(
       loading: () => const SizedBox.shrink(),
@@ -578,63 +596,10 @@ class _DisputeSection extends ConsumerWidget {
         }
         return Padding(
           padding: const EdgeInsets.only(top: SSpacing.md),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(SSpacing.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          disputeReasonLabel(l10n, existing.reasonKey),
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ),
-                      Chip(
-                        label: Text(disputeStatusLabel(l10n, existing.status)),
-                      ),
-                    ],
-                  ),
-                  if ((existing.status == DisputeStatus.open ||
-                          existing.status == DisputeStatus.inReview) &&
-                      existing.slaDeadline != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: SSpacing.xs),
-                      child: Text(
-                        l10n.disputeSlaLabel(
-                          MaterialLocalizations.of(context)
-                              .formatShortDate(existing.slaDeadline!),
-                        ),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  if (existing.resolutionNoteKey != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: SSpacing.xs),
-                      child: Text(
-                        disputeResolutionLabel(
-                          l10n,
-                          existing.resolutionNoteKey!,
-                        ),
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ),
-                  if (existing.refundAmount != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: SSpacing.xs),
-                      child: Text(
-                        '${l10n.disputeRefundLabel}: '
-                        '${existing.refundAmount!.format(locale: locale)}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          child: DisputeSummaryCard(
+            dispute: existing,
+            onOpen: () =>
+                context.push(AppRoutes.disputeDetailPath(existing.id)),
           ),
         );
       },

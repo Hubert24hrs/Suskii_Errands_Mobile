@@ -9,6 +9,7 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { disputeRepository, isAppError, sessionRepository } from '@/lib/repositories';
 import type {
   DisputeCase,
+  DisputeFault,
   DisputeResolutionAction,
   DisputeResolutionQuote,
   Money,
@@ -30,6 +31,9 @@ import {
   quoteLineLabel,
   resolutionActionLabel,
 } from '../_shared';
+import { CaseFacts, EvidenceGallery, PartyHistory, ProofPhotos, RequestInfoForm } from './CasePanels';
+
+const FAULTS: DisputeFault[] = ['provider', 'platform', 'customer', 'none'];
 
 const ACTIONS: DisputeResolutionAction[] = [
   'refund_full',
@@ -53,10 +57,6 @@ function DetailRow({ label, value }: { label: string; value: ReactNode }) {
       <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{value}</span>
     </div>
   );
-}
-
-function uploadedByLabel(uploadedBy: 'customer' | 'provider' | 'system'): string {
-  return dict.disputes.detail.evidence.uploadedBy[uploadedBy];
 }
 
 function MoneyLine({
@@ -168,12 +168,16 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
   const [action, setAction] = useState<DisputeResolutionAction>('refund_full');
   const [percent, setPercent] = useState('50');
   const [note, setNote] = useState('');
+  const [partyReason, setPartyReason] = useState('');
+  const [fault, setFault] = useState<DisputeFault | ''>('');
   const pct = action === 'refund_partial' ? Number(percent) : undefined;
+  const chosenFault = fault === '' ? undefined : fault;
 
-  // Server-computed quote for the currently chosen action — display only.
+  // Server-computed quote for the chosen action and fault — display only. The same fault goes
+  // to resolve_dispute, so what is shown is what is decided.
   const quoteQuery = useQuery({
-    queryKey: ['disputes', 'quote', dispute.id, action, pct],
-    queryFn: () => disputeRepository.getResolutionQuote(dispute.id, action, pct),
+    queryKey: ['disputes', 'quote', dispute.id, action, pct, chosenFault],
+    queryFn: () => disputeRepository.getResolutionQuote(dispute.id, action, pct, chosenFault),
     enabled: mayResolve,
   });
 
@@ -263,6 +267,18 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
               }
             />
           ) : null}
+          {resolution.fault ? (
+            <DetailRow
+              label={dict.disputes.detail.resolvedFault}
+              value={dict.disputes.detail.faults[resolution.fault]}
+            />
+          ) : null}
+          {resolution.partyReason ? (
+            <DetailRow
+              label={dict.disputes.detail.resolvedPartyReason}
+              value={resolution.partyReason}
+            />
+          ) : null}
           <DetailRow label={dict.payments.approval.approvedBy} value={resolution.byAdminId} />
           <DetailRow label={dict.audit.columns.time} value={formatDateTime(resolution.at)} />
         </div>
@@ -272,7 +288,7 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
 
   if (!mayResolve) return null;
 
-  const intentName = `resolve:${dispute.id}:${action}:${pct ?? ''}`;
+  const intentName = `resolve:${dispute.id}:${action}:${pct ?? ''}:${chosenFault ?? ''}`;
 
   const resolve = () =>
     runAction(
@@ -280,13 +296,19 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
         disputeRepository.resolveDispute(
           dispute.id,
           action,
-          { partialPercent: pct, note: note.trim() },
+          {
+            partialPercent: pct,
+            note: note.trim(),
+            partyReason: partyReason.trim(),
+            fault: chosenFault,
+          },
           keyFor(intentName),
         ),
       {
         onSuccess: () => {
           delete intentKeys.current[intentName];
           setNote('');
+          setPartyReason('');
         },
       },
     );
@@ -338,6 +360,31 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
         </div>
       ) : null}
 
+      <div className="flex flex-col gap-xs">
+        <label
+          htmlFor="resolution-fault"
+          className="text-label-large text-ink-primary dark:text-ink-dark-primary"
+        >
+          {dict.disputes.detail.faultLabel}
+        </label>
+        <select
+          id="resolution-fault"
+          value={fault}
+          onChange={(e) => setFault(e.target.value as DisputeFault | '')}
+          className={inputClass}
+        >
+          <option value="">{dict.disputes.detail.faultUnset}</option>
+          {FAULTS.map((f) => (
+            <option key={f} value={f}>
+              {dict.disputes.detail.faults[f]}
+            </option>
+          ))}
+        </select>
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.disputes.detail.faultHint}
+        </p>
+      </div>
+
       {quoteQuery.isPending ? (
         <StateBlock variant="loading" />
       ) : quoteQuery.isError ? (
@@ -347,6 +394,25 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
       ) : (
         <QuoteCard quote={quoteQuery.data} />
       )}
+
+      <div className="flex flex-col gap-xs">
+        <label
+          htmlFor="resolution-party-reason"
+          className="text-label-large text-ink-primary dark:text-ink-dark-primary"
+        >
+          {dict.disputes.detail.partyReasonLabel}
+        </label>
+        <textarea
+          id="resolution-party-reason"
+          rows={3}
+          value={partyReason}
+          onChange={(e) => setPartyReason(e.target.value)}
+          className={inputClass}
+        />
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.disputes.detail.partyReasonHint}
+        </p>
+      </div>
 
       <div className="flex flex-col gap-xs">
         <label
@@ -360,7 +426,7 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
           rows={3}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder={dict.common.reasonPlaceholder}
+          placeholder={dict.disputes.detail.noteHint}
           className={inputClass}
         />
       </div>
@@ -374,7 +440,7 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
       <div>
         <button
           type="button"
-          // Both parties are owed a reason; the backend refuses a resolution without one.
+          // resolve_dispute requires the staff note; the reason for both sides is optional.
           disabled={busy || quoteQuery.isError || note.trim() === ''}
           title={note.trim() === '' ? dict.disputes.detail.noteRequired : undefined}
           onClick={() => void resolve()}
@@ -486,6 +552,24 @@ export function DisputeDetailClient({ disputeId }: { disputeId: string }) {
                 label={dict.audit.columns.time}
                 value={formatDateTime(dispute.openedAt)}
               />
+              {dispute.description ? (
+                <DetailRow label={dict.disputes.detail.descriptionLabel} value={dispute.description} />
+              ) : null}
+              {dispute.slaDueAt ? (
+                <DetailRow label={dict.disputes.detail.slaLabel} value={formatDateTime(dispute.slaDueAt)} />
+              ) : null}
+              {dispute.customerEvidenceDueAt ? (
+                <DetailRow
+                  label={dict.disputes.detail.customerWindowLabel}
+                  value={formatDateTime(dispute.customerEvidenceDueAt)}
+                />
+              ) : null}
+              {dispute.providerEvidenceDueAt ? (
+                <DetailRow
+                  label={dict.disputes.detail.providerWindowLabel}
+                  value={formatDateTime(dispute.providerEvidenceDueAt)}
+                />
+              ) : null}
               {dispute.assignedToAdminId ? (
                 <DetailRow
                   label={dict.support.columns.assigned}
@@ -495,36 +579,13 @@ export function DisputeDetailClient({ disputeId }: { disputeId: string }) {
             </div>
           </section>
 
-          <section className={cardClass}>
-            <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-              {dict.disputes.detail.evidenceTitle}
-            </h2>
-            <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.disputes.detail.evidenceMockNote}
-            </p>
-            {dispute.evidence.length === 0 ? (
-              <p className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-                {dict.common.emptyGeneric}
-              </p>
-            ) : (
-              <ul className="mt-md grid gap-md sm:grid-cols-2">
-                {dispute.evidence.map((ev) => (
-                  <li
-                    key={ev.id}
-                    className="flex flex-col gap-xs rounded-md border border-outline bg-surface-muted p-md dark:border-outline-dark dark:bg-surface-dark-muted"
-                  >
-                    <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">
-                      {ev.label}
-                    </span>
-                    <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                      {ev.kind} · {uploadedByLabel(ev.uploadedBy)} ·{' '}
-                      {formatDateTime(ev.uploadedAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <EvidenceGallery dispute={dispute} />
+          <ProofPhotos dispute={dispute} />
+          <CaseFacts dispute={dispute} />
+          <PartyHistory dispute={dispute} />
+          {dispute.status === 'open' || dispute.status === 'in_review' ? (
+            <RequestInfoForm dispute={dispute} />
+          ) : null}
 
           <ResolutionSection dispute={dispute} />
         </>

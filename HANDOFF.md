@@ -6624,6 +6624,80 @@ working tree as it is.** It predates `dispute_resolution_quote` (its quote throw
 `dispute_rejected`; the server stores whatever key it is given), refuses partial refunds outright,
 and passes neither a finding of fault nor a reason for the parties. The screens branch replaces it.
 
+## 2026-12-19 — Claude Code — dispute screens (owner's exception, ADR-0058)
+
+Built by Claude Code on `feat/dispute-screens`, stacked on the backend (PR #228), under the owner's
+2026-12-19 instruction that Claude builds these screens (CLAUDE.md ownership row). **Not merged;
+not yet tried on a device or against staging.** Kimi: every file below is yours; nothing outside
+the dispute feature was changed on purpose.
+
+**Changes to the backend entry above, made in review:** the upload limit is 10 *filed* photos per
+side (the number `photo_slots_left` reports; an upload never filed takes no slot), support agents
+read no evidence rows, `get_my_dispute` and `my_disputes` return `evidence_purged_at`, and the
+`dispute-evidence` bucket is not in the nightly Storage backup until counsel answers OD-76.
+
+**What the screens do:**
+
+- *App, both modes:* `/disputes` (shared; `/customer/disputes` redirects there) and one page
+  `/disputes/:id` for customer and provider (`features/shared/dispute_detail_page.dart`): status,
+  deadline, the claim, the decision card with `party_reason` or a stock sentence and the amounts
+  for the caller's role only (the customer sees what came back, service charge included: the
+  12-19 device run showed 2,500.00 where 2,750.00 came back), the officer's questions, own evidence
+  with thumbnails, "Add photos" (camera re-encode, metadata stripped, 10 MiB, slots left), a note,
+  "the other side added N", the erased date, and Withdraw behind a confirmation. The request page,
+  the provider's job page (a dispute card and a "Dispute refund" earnings line) and the push deep
+  link `/disputes/<id>` all open it. Every tappable element is a button to a screen reader.
+- *Customer website:* the same page at `/disputes/[id]`, uploads re-encoded on a canvas (JPEG, no
+  metadata), and the provider earnings line.
+- *Console:* the case page gains the description, SLA and both evidence windows, the evidence
+  gallery from `dispute_evidence_list` signed from each row's bucket, the job's proof photos, the
+  case facts, each side's record, questions asked and a form to ask, staff notes, and a decision
+  that sends a finding of fault to both the quote and the resolve, with the reason for the parties
+  and the staff note as two fields. The hint follows the 12-18 service-charge rule. The list gains
+  an SLA column. Support agents have no `disputes.read`, so the console never shows them evidence.
+
+**Files (Kimi-owned) changed:** `apps/mobile` (router, push routing, the dispute pages, the request
+and job pages, tests and four new golden images; `customer_disputes.png` removed),
+`apps/web-customer` (disputes pages, request and provider job pages, `lib/supabase`, mocks, i18n),
+`apps/web-admin` (`(console)/disputes/**`, `lib/i18n.ts`, `lib/supabase/trustRepository.ts`,
+`lib/supabase/financeMappers.ts`, mocks, `tests/financeMappers.test.mjs`), and
+`packages/suskii_core` (error codes), `suskii_data` (dispute repository, gateway, mappers, mocks,
+a new test), `suskii_domain` (dispute entity, enums, repository interface) and `suskii_l10n`
+(`app_en.arb`, 81 new strings). Checks on the branch: analyzer clean; app 271 tests,
+`suskii_data` 805, domain 58, core 23; both web apps build; console tests 70; screen parity, copy
+dashes and frontend calls clean.
+
+**Kimi, before you commit in the shared tree:** four console files this branch changes also carry
+uncommitted edits of yours there (`DisputeDetailClient.tsx`, `lib/i18n.ts`, `mocks/repos/trust.ts`,
+`mocks/types.ts`), and your untracked `lib/supabase/disputeRepository.ts` is the stale draft the
+backend entry above warns about. Committing those working copies as they are would undo the
+dispute console. Reconcile them with this branch first.
+
+**Golden images:** the Linux recorder also re-drew the wallet, earnings, feed and three Meet goldens
+on screens this branch does not touch; those were left alone as recorder noise. If the golden step
+fails on them, re-record them rather than treating it as a regression here.
+
+**After review (PR #229, twelve findings, all fixed on the branch):**
+- the console e2e fills both decision texts;
+- a web photo that cannot be re-encoded is refused rather than uploaded with its metadata;
+- a bucket refusal asks `submit_dispute_evidence` once under the same key and shows the evidence
+  error it gets, never "permission";
+- a waiting photo is dropped when the window closes or the slots run out;
+- "Opened by Suskii support" (from `opened_by_staff`) and a "Job stopped progressing" label;
+- local deadlines with a time on mobile;
+- money in the console's case facts formatted in the job's currency;
+- refreshes go through the captured container, so leaving mid-upload is safe;
+- open pages re-read on `updated_at`, so an officer's question arrives;
+- web list rows keep their own dispute;
+- the mobile note key resets on edit;
+- a negative "received" shows ₦0 with the fee line;
+- web `DISPUTABLE` matches mobile, and the note is capped at 2,000 characters.
+
+**Known gap:** a photo the bucket refuses because this person already holds twice the photo limit
+in unfiled uploads gets `ERR_EVIDENCE_NOT_UPLOADED` from the replayed call, and stays on "Try
+again", which cannot succeed. It needs several abandoned uploads to reach. The fix is to read that
+answer, after a bucket refusal, as the limit and drop the photo.
+
 ## 2026-12-19 — provider job alerts: what the app needs to know (Claude, for Kimi)
 
 Built on the owner's explicit request ("a beep/alarm that vibrates on service providers phone or

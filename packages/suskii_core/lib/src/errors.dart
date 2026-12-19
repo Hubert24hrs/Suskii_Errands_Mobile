@@ -36,6 +36,13 @@ abstract final class ErrorCodes {
   /// Wire value is `ERR_ILLEGAL_TRANSITION`: the server raises that for every
   /// "not in a state where this is allowed" case, and two names for one rule is drift.
   static const String invalidState = 'ERR_ILLEGAL_TRANSITION';
+
+  // Dispute evidence (2026-12-19). The window is per side and can be
+  // reopened by an officer's question; the limit is per side per dispute.
+  static const String disputeNotFound = 'ERR_DISPUTE_NOT_FOUND';
+  static const String evidenceWindowClosed = 'ERR_EVIDENCE_WINDOW_CLOSED';
+  static const String evidenceLimitReached = 'ERR_EVIDENCE_LIMIT_REACHED';
+  static const String evidenceNotUploaded = 'ERR_EVIDENCE_NOT_UPLOADED';
   static const String callInProgress = 'ERR_CALL_IN_PROGRESS';
 
   /// Completion was attempted without the required proof-of-execution

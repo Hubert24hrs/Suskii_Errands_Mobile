@@ -10,6 +10,9 @@ import type {
   ChatMessage,
   CountryPack,
   Dispute,
+  DisputeEvidence,
+  DisputeInfoRequest,
+  DisputeRole,
   JobEarnings,
   JobRequest,
   JobStatus,
@@ -108,6 +111,12 @@ export class MockDatabase {
 
   /** Disputes by job id (at most one per job). */
   disputes: Record<string, Dispute> = {};
+
+  /** What each side filed, by dispute id; `by` is the filer's user id. */
+  disputeEvidence: Record<string, { by: string; item: DisputeEvidence }[]> = {};
+
+  /** A dispute officer's questions, by dispute id, each to one side. */
+  disputeInfoRequests: Record<string, { party: DisputeRole; item: DisputeInfoRequest }[]> = {};
 
   /** Support tickets by id. */
   tickets: Record<string, SupportTicket> = {};
@@ -928,7 +937,55 @@ export class MockDatabase {
         status: 'in_review',
         createdAt: hoursFrom(now, -2),
         slaDeadline: hoursFrom(now, 22),
+        details: 'The documents never reached the law office.',
       },
+      // Support put job-p3 under review when it stopped moving after payment, then withdrew the
+      // review once it moved again; the job went on to close. Neither side opened it.
+      'job-p3': {
+        id: 'disp-2',
+        jobId: 'job-p3',
+        openedBy: 'staff-support-1',
+        reasonKey: 'stalled_job',
+        status: 'withdrawn',
+        createdAt: hoursFrom(now, -20),
+        slaDeadline: hoursFrom(now, 52),
+        details: 'No progress on this paid job for two days.',
+      },
+    };
+    this.disputeEvidence = {
+      'disp-1': [
+        {
+          by: 'user-ada',
+          item: {
+            id: 'dev-1',
+            kind: 'note',
+            note: 'The receptionist says nothing arrived.',
+            createdAt: hoursFrom(now, -2),
+          },
+        },
+        {
+          by: 'provider-swift',
+          item: {
+            id: 'dev-2',
+            kind: 'photo',
+            storagePath: 'disp-1/provider-swift/dev-2.jpg',
+            createdAt: hoursFrom(now, -1),
+          },
+        },
+      ],
+    };
+    this.disputeInfoRequests = {
+      'disp-1': [
+        {
+          party: 'customer',
+          item: {
+            id: 'dir-1',
+            message: 'Who did you speak to at the law office, and when?',
+            dueAt: hoursFrom(now, 20),
+            createdAt: hoursFrom(now, -1),
+          },
+        },
+      ],
     };
 
     this.tickets = {
