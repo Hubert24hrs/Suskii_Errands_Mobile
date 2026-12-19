@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -21,6 +23,8 @@ const _jobPush = <String, String>{
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('isJobAlert', () {
     test("only the server's mark makes a job alert", () {
       expect(isJobAlert(_jobPush), isTrue);
@@ -187,5 +191,53 @@ void main() {
       final pushTaps = StreamController<Map<String, String>>().stream;
       expect(withJobAlertTaps(pushTaps, null), same(pushTaps));
     });
+  });
+
+  group('starting up on Android', () {
+    const platform = MethodChannel('dexterous.com/flutter/local_notifications');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late List<MethodCall> calls;
+
+    setUp(() {
+      calls = [];
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+    });
+
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(platform, null);
+    });
+
+    test(
+      'creates the channel first, even if the plugin will not start',
+      () async {
+        // A failed initialise must not cost the background alarm: Android
+        // rings a backgrounded push through the channel, not through this code.
+        messenger.setMockMethodCallHandler(platform, (call) async {
+          calls.add(call);
+          if (call.method == 'initialize') {
+            throw PlatformException(code: 'invalid_icon');
+          }
+          return null;
+        });
+        expect(await JobAlerts.start(), isNull);
+        expect(calls.first.method, 'createNotificationChannel');
+        final channel = Map<String, Object?>.from(calls.first.arguments as Map);
+        expect(channel['id'], 'job_alerts');
+        expect(channel['name'], 'Job alerts');
+        expect(channel['description'], 'New jobs near you');
+        expect(channel['importance'], Importance.max.value);
+        expect(channel['playSound'], isTrue);
+        expect(channel['sound'], 'job_alert');
+        // 0 is the plugin's `rawResource`: a file in res/raw, not a URI.
+        expect(channel['soundSource'], 0);
+        expect(channel['enableVibration'], isTrue);
+        expect(channel['vibrationPattern'], [0, 600, 200, 600, 200, 600]);
+        expect(channel['enableLights'], isTrue);
+        expect(calls.map((c) => c.method), contains('initialize'));
+      },
+    );
   });
 }

@@ -134,13 +134,24 @@ class JobAlerts {
   final FlutterLocalNotificationsPlugin _plugin;
   final _taps = StreamController<Map<String, String>>.broadcast();
 
-  /// Null off Android, or when the plugin will not start. The app works
-  /// without it, and a push to a backgrounded app still rings through the
-  /// channel if it was created on an earlier launch.
+  /// Null off Android, or when the plugin will not start: the app works
+  /// without it.
   static Future<JobAlerts?> start() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    final plugin = FlutterLocalNotificationsPlugin();
+    // The channel first, and on its own: a push to a backgrounded app rings
+    // through it whether or not the rest of this starts. Creating it needs
+    // only the plugin's attachment to the engine, not `initialize`.
     try {
-      final plugin = FlutterLocalNotificationsPlugin();
+      await plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.createNotificationChannel(jobAlertChannel());
+    } on Object {
+      // Without it a job alert still arrives, with the default sound.
+    }
+    try {
       final alerts = JobAlerts._(plugin);
       await plugin.initialize(
         settings: const InitializationSettings(
@@ -148,11 +159,6 @@ class JobAlerts {
         ),
         onDidReceiveNotificationResponse: alerts._tapped,
       );
-      await plugin
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.createNotificationChannel(jobAlertChannel());
       FirebaseMessaging.onMessage.listen(
         (message) => unawaited(
           alerts._present(message.data).catchError((Object _) => false),
