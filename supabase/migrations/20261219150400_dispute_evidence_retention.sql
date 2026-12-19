@@ -20,9 +20,8 @@ INSERT INTO public.remote_config (key, country_code, value, client_visible) VALU
   ('dispute.evidence_retention_days', NULL, '180', false)
 ON CONFLICT DO NOTHING;
 
--- When the evidence was erased. Parties can read it like the rest of the row (its grant is
--- table-level), which is the point: an empty evidence list then says why.
-ALTER TABLE public.disputes ADD COLUMN evidence_purged_at timestamptz;
+-- `disputes.evidence_purged_at`, when the evidence was erased, is added in 20261219150000 so the
+-- parties' summary can return it.
 
 -- Bounded: never under 30 days, so a typo cannot erase the evidence for a chargeback still open,
 -- and never over ten years.

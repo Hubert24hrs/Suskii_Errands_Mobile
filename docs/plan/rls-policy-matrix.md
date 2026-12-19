@@ -209,7 +209,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 | `trip_share_links` | R:own, F (`create_trip_share`, `revoke`) | — | — | — | R |
 | `get_shared_trip(token)` | **anon** with valid, unexpired, unrevoked token — the one intentional anon read | — | — | — | — |
 | `disputes` | R:own, F (`open_dispute`) | R:part | R:scope | R + F (`assign`, `resolve`) | R |
-| `dispute_evidence` | F (`submit_evidence`) | R:part (own submissions) | R:scope, never a job they were on | R:scope, never a job they were on | R |
+| `dispute_evidence` | F (`submit_evidence`) | R:part (own submissions) | — | R:scope, never a job they were on | R |
 | `dispute_info_requests` (rev. 2026-12-19, ADR-0058) | — | R:own, the side that was asked | — | R:scope + F (`request_dispute_info`), never a job they were on | R |
 | `dispute_notes` (rev. 2026-12-19, ADR-0058) | — | — | — | R:scope + F (`resolve_dispute`), never a job they were on | R |
 | `support_tickets`, `ticket_messages` | R:own, F (`open_ticket`, `reply`) | — | R:scope + F | R:scope | R |
@@ -332,9 +332,10 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 
 **2026-12-19** (ADR-0058, `20261219150000`–`20261219150400`). Dispute evidence. §9 gains
 `dispute_info_requests` and `dispute_notes`, and the storage table gains `dispute-evidence`. One row
-changes: `dispute_evidence` read by staff now excludes anybody who was on the job (a provider who
-is also a dispute officer is a party first), and its Dispute cell says `R:scope`, which is what the
-policy has done since 20260922120700. The other side's evidence is never shown to a party, whether
+changes: `dispute_evidence` is read by staff only through `dispute_officer_may_read`, the rule the
+bucket uses: a dispute officer in scope who was not on the job (a provider who is also a dispute
+officer is a party first). Support loses the row read it had since 20260922120700, so the rows and
+the files now answer the same people. The other side's evidence is never shown to a party, whether
 as a file or as a row (owner, 2026-12-19: only the admin sees both); a party learns only how many
 items the other side filed (`get_my_dispute`). `disputes` stays readable by both parties
 column-for-column, which is why the officer's own note moved to `dispute_notes`.

@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(88);
+SELECT plan(92);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -23,7 +23,8 @@ INSERT INTO auth.users (id, phone) VALUES
   ('d1300002-0000-4000-8000-000000000002', '2348000130002'),   -- provider, also an officer
   ('d1300003-0000-4000-8000-000000000003', '2348000130003'),   -- dispute officer, Nigeria
   ('d1300004-0000-4000-8000-000000000004', '2348000130004'),   -- dispute officer, Rwanda
-  ('d1300005-0000-4000-8000-000000000005', '2348000130005');   -- a stranger
+  ('d1300005-0000-4000-8000-000000000005', '2348000130005'),   -- a stranger
+  ('d1300006-0000-4000-8000-000000000006', '2348000130006');   -- support agent, Nigeria
 UPDATE public.profiles SET country_code = 'NG'
 WHERE user_id::text LIKE 'd13000%';
 UPDATE public.profiles SET customer_verification = 'verified'
@@ -36,7 +37,9 @@ INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   ('d1300003-0000-4000-8000-000000000003', ARRAY['dispute_officer']::public.admin_role[],
    ARRAY['NG']::char(2)[]),
   ('d1300004-0000-4000-8000-000000000004', ARRAY['dispute_officer']::public.admin_role[],
-   ARRAY['RW']::char(2)[]);
+   ARRAY['RW']::char(2)[]),
+  ('d1300006-0000-4000-8000-000000000006', ARRAY['support_agent']::public.admin_role[],
+   ARRAY['NG']::char(2)[]);
 
 CREATE TEMP TABLE de (name text PRIMARY KEY, id uuid);
 GRANT ALL ON de TO authenticated, service_role;
@@ -409,14 +412,14 @@ SELECT pg_temp.as_user('d1300001-0000-4000-8000-000000000001');
 SET LOCAL ROLE authenticated;
 SELECT lives_ok($$SELECT pg_temp.put('d1300001-0000-4000-8000-000000000001',
     'd1300001-0000-4000-8000-000000000001', 'a3.webp')$$, 'a second file uploads');
-SELECT throws_ok($$SELECT pg_temp.put('d1300001-0000-4000-8000-000000000001',
-    'd1300001-0000-4000-8000-000000000001', 'a4.jpg')$$,
-  '42501', 'new row violates row-level security policy for table "objects"',
-  'a third does not: a person''s folder is capped');
 SELECT ok(public.submit_dispute_evidence('dispute.evidence:c-a3-0000001',
             (SELECT id FROM de WHERE name = 'd'), 'photo',
             (SELECT id::text || '/d1300001-0000-4000-8000-000000000001/a3.webp'
              FROM de WHERE name = 'd')) IS NOT NULL, 'the second is filed');
+SELECT throws_ok($$SELECT pg_temp.put('d1300001-0000-4000-8000-000000000001',
+    'd1300001-0000-4000-8000-000000000001', 'a4.jpg')$$,
+  '42501', 'new row violates row-level security policy for table "objects"',
+  'a third does not upload: the side has filed its limit');
 RESET ROLE;
 -- A file that reached the folder some other way still counts against the side.
 INSERT INTO storage.objects (bucket_id, name, owner)
@@ -431,6 +434,15 @@ SELECT throws_ok(
     (SELECT id::text || '/d1300001-0000-4000-8000-000000000001/a5.jpg' FROM de
      WHERE name = 'd')),
   'P0001', 'ERR_EVIDENCE_LIMIT_REACHED', 'and a side files at most the cap');
+RESET ROLE;
+-- An upload that was never filed does not take a slot: a5 above sits in the folder unfiled.
+UPDATE public.remote_config SET value = '3'
+WHERE key = 'dispute.evidence_max_files' AND country_code IS NULL;
+SELECT pg_temp.as_user('d1300001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT pg_temp.put('d1300001-0000-4000-8000-000000000001',
+    'd1300001-0000-4000-8000-000000000001', 'a6.jpg')$$,
+  'an unfiled upload does not use up a slot');
 RESET ROLE;
 UPDATE public.remote_config SET value = '10'
 WHERE key = 'dispute.evidence_max_files' AND country_code IS NULL;
@@ -476,6 +488,22 @@ SELECT is((SELECT count(*)::int FROM public.dispute_evidence), 0,
   'an officer who was on the job reads none of the other side''s evidence rows either');
 RESET ROLE;
 
+-- Two earlier disputes on the same job, both closed: one the provider opened, one an officer
+-- opened. They make each party's record, and a staff-opened case is neither side's doing.
+INSERT INTO public.disputes (request_id, opened_by, reason_code, status, frozen_from,
+                             sla_due_at, resolved_at, created_at)
+SELECT r.id, v.opener::uuid, 'not_completed', 'withdrawn', 'in_progress',
+       now() - interval '20 days', now() - interval '25 days', now() - interval '30 days'
+FROM de r, (VALUES ('d1300002-0000-4000-8000-000000000002'),
+                   ('d1300003-0000-4000-8000-000000000003')) AS v(opener)
+WHERE r.name = 'r';
+
+SELECT pg_temp.as_admin('d1300006-0000-4000-8000-000000000006');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.dispute_evidence), 0,
+  'a support agent in scope reads none of the evidence rows: only an officer sees both sides');
+RESET ROLE;
+
 SELECT pg_temp.as_admin('d1300003-0000-4000-8000-000000000003');
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*)::int FROM public.dispute_evidence), 4,
@@ -507,9 +535,19 @@ SELECT ok((SELECT (f -> 'trail' ->> 'closest_m_to_dropoff')::int BETWEEN 10 AND 
 SELECT is((SELECT f -> 'goods' ->> 'receipts' FROM facts), '0', 'no goods money, no receipts');
 SELECT ok((SELECT f -> 'windows' ? 'sla_due_at' AND f -> 'job' -> 'timeline' ? 'confirmed_at'
            FROM facts), 'and the windows and the timeline are there');
-SELECT is((SELECT jsonb_typeof(public.dispute_party_history(
-             (SELECT id FROM de WHERE name = 'd')) -> 'customer' -> 'jobs_completed')),
+CREATE TEMP TABLE hist AS
+SELECT public.dispute_party_history((SELECT id FROM de WHERE name = 'd')) AS h;
+SELECT is((SELECT jsonb_typeof(h -> 'customer' -> 'jobs_completed') FROM hist),
   'number', 'the record is counts');
+-- opened / against / opened by staff, this dispute left out.
+SELECT is((SELECT concat_ws('/', h -> 'customer' ->> 'disputes_opened',
+                            h -> 'customer' ->> 'disputes_against',
+                            h -> 'customer' ->> 'disputes_opened_by_staff') FROM hist),
+  '0/1/1', 'against the customer: the one the provider opened, not the one an officer opened');
+SELECT is((SELECT concat_ws('/', h -> 'provider' ->> 'disputes_opened',
+                            h -> 'provider' ->> 'disputes_against',
+                            h -> 'provider' ->> 'disputes_opened_by_staff') FROM hist),
+  '1/0/1', 'and the provider opened one and had none opened against them');
 RESET ROLE;
 
 SELECT is((SELECT count(*)::int FROM audit.log
