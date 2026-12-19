@@ -368,7 +368,20 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
               ),
             ),
             const SizedBox(height: SSpacing.md),
-            if (d.myEvidence.isEmpty && pending == null)
+            if (d.evidencePurgedAt != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: SSpacing.sm),
+                child: Text(
+                  l10n.disputeEvidencePurged(
+                    dates.formatMediumDate(d.evidencePurgedAt!.toLocal()),
+                  ),
+                  key: const Key('dispute-evidence-purged'),
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            if (d.myEvidence.isEmpty &&
+                pending == null &&
+                d.evidencePurgedAt == null)
               Text(
                 l10n.disputeNoEvidenceYet,
                 style: theme.textTheme.bodyMedium,

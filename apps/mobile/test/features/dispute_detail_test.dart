@@ -246,6 +246,18 @@ void main() {
       expect(find.byKey(const Key('dispute-note')), findsNothing);
     });
 
+    testWidgets('erased evidence says when it went', (tester) async {
+      await pump(
+        tester,
+        _dispute(
+          status: DisputeStatus.resolved,
+          canSubmitEvidence: false,
+        ).copyWith(evidencePurgedAt: DateTime.utc(2027, 6, 17, 12)),
+      );
+      expect(find.byKey(const Key('dispute-evidence-purged')), findsOneWidget);
+      expect(find.text(l10n.disputeNoEvidenceYet), findsNothing);
+    });
+
     testWidgets('a full side cannot add photos but can still write', (
       tester,
     ) async {

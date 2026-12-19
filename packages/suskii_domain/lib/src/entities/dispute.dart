@@ -62,6 +62,9 @@ abstract class Dispute with _$Dispute {
 
     /// How many more photos this side may add (`photo_slots_left`).
     @Default(0) int photoSlotsLeft,
+
+    /// Set once the evidence was erased (180 days after the end).
+    DateTime? evidencePurgedAt,
   }) = _Dispute;
 
   factory Dispute.fromJson(Map<String, dynamic> json) =>

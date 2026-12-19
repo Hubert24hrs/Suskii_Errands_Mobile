@@ -677,6 +677,11 @@
   "disputeEvidenceDue": "You can add evidence until {date}",
   "@disputeEvidenceDue": {"placeholders": {"date": {"type": "String"}}},
   "disputeWindowClosed": "The time to add evidence has passed. The dispute officer decides on what both sides have sent.",
+  "disputeEvidencePurged": "Evidence was removed on {date}.",
+  "@disputeEvidencePurged": {
+    "description": "Dispute evidence is erased a while after the case ends.",
+    "placeholders": { "date": { "type": "String" } }
+  },
   "disputeNoteHint": "Add a note for the dispute officer",
   "disputeNoteSend": "Send note",
   "disputeNoteSent": "Note added to your evidence.",

@@ -936,6 +936,7 @@ Dispute disputeFromPartyJson(Map<String, dynamic> json) {
     canSubmitEvidence: json['can_submit_evidence'] == true,
     canWithdraw: json['can_withdraw'] == true,
     photoSlotsLeft: (json['photo_slots_left'] as num?)?.toInt() ?? 0,
+    evidencePurgedAt: _timestampOrNull(json['evidence_purged_at']),
   );
 }
 
