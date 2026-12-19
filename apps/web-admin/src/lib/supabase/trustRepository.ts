@@ -301,7 +301,8 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
     ]);
     const requestOf = new Map(requests.map((r) => [String(r['id']), r]));
     const jobOf = new Map(jobs.map((j) => [String(j['request_id']), j]));
-    // The opener is the customer whether or not the request itself is in the caller's scope.
+    // The opener (customer, provider or support) is named whether or not the request itself is in
+    // the caller's scope.
     const names = await this.names([
       ...rows.map((r) => r['opened_by']),
       ...requests.map((r) => r['customer_id']),

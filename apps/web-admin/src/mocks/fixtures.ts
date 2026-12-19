@@ -467,6 +467,21 @@ export function createMockDatabase(): MockDatabase {
         { latitude: 6.4550, longitude: 3.3841 }, { latitude: 6.4698, longitude: 3.3581 },
       ],
     },
+    {
+      // Paid, and no progress since the provider arrived 50 hours ago: the Jobs page lists it as
+      // stalled (ADR-0056).
+      id: 'job-9', title: 'Laundry pickup — Surulere', categoryId: 'errands', country: 'NG',
+      customerId: 'mu-2', customerName: 'Chidi Eze', providerId: 'mp-1', providerName: 'Emeka Obi',
+      status: 'arrived', agreedPrice: money(650_000, 'NGN'), offersCount: 2, createdAt: hoursAgo(72),
+      timeline: timeline(hoursAgo(72), [
+        ['created', 'customer', 0], ['negotiating', 'system', 3], ['agreed', 'customer', 40],
+        ['paid_held', 'system', 45], ['assigned', 'system', 46], ['en_route', 'provider', 60],
+        ['arrived', 'provider', 1320],
+      ]),
+      routePoints: [
+        { latitude: 6.5000, longitude: 3.3580 }, { latitude: 6.4950, longitude: 3.3550 },
+      ],
+    },
   ];
   for (const j of jobs) db.jobs[j.id] = j;
 

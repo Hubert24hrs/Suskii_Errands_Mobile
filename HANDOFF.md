@@ -6936,7 +6936,8 @@ They answer the items above for the apps:
 - "two small app findings from the device run";
 - "the audit of what merged after the security pass";
 - "the owner's answers to OD-77 and OD-78";
-- "stuck payouts: what the console needs".
+- "stuck payouts: what the console needs";
+- "stalled paid jobs: what the frontends need to know", items 1 and 2.
 
 **Mobile**
 1. **B.6, the notification small icon.** `ic_stat_suskii` is a white shopping cart on
@@ -6976,10 +6977,40 @@ They answer the items above for the apps:
    (`ERR_PAYOUT_NOT_FOUND`), the list refreshes and says why. There is deliberately no "mark
    paid" or "mark failed". The mock build has one sample payout, so the panel can be seen without
    a backend.
+8. **Stalled paid jobs, on the Jobs page.** Built because staging's money alarm reads `fail` on
+   `stalled_paid_jobs` (5 jobs on 2026-12-19, the oldest 334 hours) and support had no screen to
+   act on it.
+   - **Who sees it:** support agents, dispute officers, country admins (who pass as support
+     agents in `private.has_admin_role`) and super admins, from `staff_stalled_jobs`. It uses a
+     new `jobs.stalled` permission, because no existing permission covers exactly those roles.
+   - **What each card shows:** the job (linked), its status, how long it has not moved, and the
+     last support check.
+   - **Two actions, each with its own note and its own idempotency key:**
+     - "Still moving" calls `staff_check_stalled_job`. Its note, up to 500 characters, is for
+       staff only.
+     - "Open a review" calls `staff_open_dispute`. Its note, up to 2,000 characters, is labelled
+       as read by both sides, because it becomes the dispute's description. A dispute officer or
+       super admin goes straight to the new review. A support agent cannot read disputes, so they
+       get a confirmation instead.
+   - **Refusals:** if the job moved, left the caller's countries or is already under review
+     (`ERR_ILLEGAL_TRANSITION`, `ERR_JOB_NOT_FOUND`, `ERR_DISPUTE_ALREADY_OPEN`), the list
+     refreshes and says why. A refusal for a party to the job or a lapsed staff session
+     (`ERR_PERMISSION_DENIED`) says which two things it can mean.
+   - **Mock build:** a sample job, `job-9`, has been stalled for 50 hours.
+9. **Who opened a review.** The disputes list's "Opened by" column showed the customer for every
+   dispute. It now shows the customer, the provider, or "Suskii support" for a review support
+   opened. The dispute page shows the same line.
+10. **The contract check missed every list call in the consoles.** `check_frontend_calls` matched
+    `.rpc('fn'` and not the web gateway's `.rpcRows('fn'`. The argument names of the 22 calls
+    that return rows had never been checked. They all pass now that they are; a new unit test
+    fails on the old pattern.
 
 **Still open for the apps**
-- The "Stalled jobs" console list (item 1 of "stalled paid jobs"). Until it exists,
-  `staff_check_stalled_job` is reachable only through the RPC.
+- The apps' text for a review support opened (item 3 of "stalled paid jobs"). The push carries
+  only `title_key`, and the notification list still shows keys as they arrive (see
+  `appNotificationFromRow`). The text needs the notification-centre work that renders keys and
+  `params` from the app's strings, which is not built. The dispute page in the app already says
+  "opened by Suskii support" (`disputeOpenedByStaff`).
 - Optimised images and the logo size on the web apps (see "the web smoke run's admin timeouts").
 - A staff "Withdraw review" button on the dispute page.
 - A field saying why a provider's available balance is below their earnings (OD-78, item 2).

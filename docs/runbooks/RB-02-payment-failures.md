@@ -366,16 +366,21 @@ progress. A job whose chargeback is under review (`chargeback_needs_review`, abo
 The alert is a count and names no job; it stays open until every stalled job has had one of the two
 decisions below.
 
-**The list.** Console → stalled jobs (`staff_stalled_jobs`), longest-stalled first, inside your
-countries. For each job, read its history and chat, then call the provider and then the customer.
+**The list.** Console → Jobs, "Paid jobs that have stopped moving" (`staff_stalled_jobs`),
+longest-stalled first, inside your countries: support agents, dispute officers, country admins and
+super admins. For each job, read its history and chat, then call the provider and then the
+customer. Each card has two notes, for two different readers: the first is for staff only, the
+second becomes the dispute's description, which both sides read.
 
 - **It is moving after all** (rebooked, waiting for a part, the provider forgot to update the
   app): record a check with a note of what you were told (`staff_check_stalled_job`). The clock
   restarts, and the job comes back in 48 hours if its status still has not changed. A job you
   already know will be long can be checked before it alarms.
 - **It is not moving**: open a review (`staff_open_dispute`) with a note of what you found. The
-  job moves to `disputed`, both sides are told, and it joins the dispute queue. If you opened it
-  by mistake and no officer has taken it yet, withdraw it: the job goes back to where it stopped.
+  job moves to `disputed`, both sides are told, and it joins the dispute queue. A dispute officer
+  or super admin is taken to the new review; a support agent stays on the list, because they
+  cannot read disputes. If you opened it by mistake and no officer has taken it yet, withdraw it:
+  the job goes back to where it stopped.
 
 **Dispute officers.** A review opened by support (reason `stalled_job`) is decided like any
 dispute, by somebody other than the person who opened it: since 2026-12-19 (OD-77, ADR-0060)
@@ -388,8 +393,8 @@ already given the money back, and a refund would pay them twice: since 2026-12-1
 refused with `ERR_CHARGEBACK_NEEDS_REVIEW` until finance has resolved that row, so ask finance to
 settle the chargeback first.
 
-**Until the console has the screen** (Kimi), read the list as the database owner in the SQL
-editor:
+**Until the console with the screen is deployed** (built on branch `fix/app-findings-2026-12-19`),
+read the list as the database owner in the SQL editor:
 
 ```sql
 select * from private.stalled_paid_jobs(private.stalled_job_hours());
@@ -403,8 +408,8 @@ off also stops staff opening reviews, because `staff_open_dispute` accepts only 
 lists (audit 2026-12-19 B.3): raise the hours rather than setting 0 while a review may be needed.
 
 **Switching it on** (RB-14), in this order: deploy the `health` function with the `money` scope;
-wait until the console has the stalled-jobs screen, and the stuck-payouts screen that shares the
-alert (RB-04, ADR-0057); then apply the infrastructure. Applied before the function, the new uptime
+wait until the console with the stalled-jobs screen, and the stuck-payouts screen that shares the
+alert (RB-04, ADR-0057), is deployed; then apply the infrastructure. Applied before the function, the new uptime
 check gets a 400 and alerts at once. Applied before the screen, nobody can record a check or open a
 review, so the alert stays open (only `ops.stalled_job_hours` = 0 closes it) and a new stall cannot
 page. On staging, the jobs left over from end-to-end runs will trip it the day it goes live;

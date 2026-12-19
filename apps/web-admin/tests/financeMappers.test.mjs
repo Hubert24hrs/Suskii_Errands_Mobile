@@ -15,6 +15,7 @@ import {
   mapFinanceSummaryRow,
   mapPaymentException,
   mapPayoutAmounts,
+  mapStalledJob,
   mapStuckPayout,
   mapWithdrawalAmounts,
   pickResolutionRefund,
@@ -408,4 +409,32 @@ test('a stuck payout keeps its own currency, the ids finance searches by, and no
   assert.equal(view.hoursStuck, 61);
   assert.equal(view.lastCheckedAt, undefined);
   assert.equal(view.stuckSince.toISOString(), '2026-12-17T06:32:00.000Z');
+});
+
+// staff_stalled_jobs as PostgREST returns it: integer hours as a number, the job's status as its
+// enum text, and a job support has checked before (it came back after another two days).
+test('a stalled job keeps its status, its country and when support last checked it', () => {
+  const view = mapStalledJob({
+    request_id: '0f6b2a52-3c1d-4c8e-9a57-6c2d9e1b7a10',
+    status: 'arrived',
+    country_code: 'rw',
+    stalled_since: '2026-12-05T08:15:00Z',
+    hours_stalled: 334,
+    last_checked_at: '2026-12-17T08:15:00Z',
+  });
+  assert.equal(view.requestId, '0f6b2a52-3c1d-4c8e-9a57-6c2d9e1b7a10');
+  assert.equal(view.status, 'arrived');
+  assert.equal(view.country, 'RW');
+  assert.equal(view.hoursStalled, 334);
+  assert.equal(view.stalledSince.toISOString(), '2026-12-05T08:15:00.000Z');
+  assert.equal(view.lastCheckedAt?.toISOString(), '2026-12-17T08:15:00.000Z');
+  const unchecked = mapStalledJob({
+    request_id: '0f6b2a52-3c1d-4c8e-9a57-6c2d9e1b7a11',
+    status: 'paid_held',
+    country_code: 'NG',
+    stalled_since: '2026-12-17T08:15:00Z',
+    hours_stalled: 50,
+    last_checked_at: null,
+  });
+  assert.equal(unchecked.lastCheckedAt, undefined);
 });

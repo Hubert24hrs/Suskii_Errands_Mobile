@@ -26,6 +26,7 @@ import {
   useAdminSession,
 } from '../../_shared';
 import {
+  disputeOpenerLabel,
   disputeReasonLabel,
   disputeStatusChip,
   quoteLineLabel,
@@ -550,6 +551,10 @@ export function DisputeDetailClient({ disputeId }: { disputeId: string }) {
                     {dispute.jobId}
                   </Link>
                 }
+              />
+              <DetailRow
+                label={dict.disputes.columns.openedBy}
+                value={disputeOpenerLabel(dispute)}
               />
               <DetailRow
                 label={dict.disputes.columns.reason}

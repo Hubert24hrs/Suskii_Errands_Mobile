@@ -64,6 +64,20 @@ export interface StuckPayout {
   lastCheckedAt?: Date;
 }
 
+/**
+ * A paid job with no progress for two days (`staff_stalled_jobs`, ADR-0056). Support asks both
+ * sides, then either records that it is moving or puts it under review.
+ */
+export interface StalledJob {
+  requestId: string;
+  /** One of `paid_held`, `assigned`, `en_route`, `arrived`, `in_progress`. */
+  status: JobStatus;
+  country: string;
+  stalledSince: Date;
+  hoursStalled: number;
+  lastCheckedAt?: Date;
+}
+
 export interface AdminSession {
   adminId: string;
   /** 30-minute sliding expiry, checked on every call (ERR_SESSION_EXPIRED). */

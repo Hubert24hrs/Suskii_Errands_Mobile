@@ -1,6 +1,6 @@
 // Row → view mapping for the money the console shows: the finance summary and payment
-// exceptions, the amounts recorded on a payment, payout or withdrawal, and the dispute
-// resolution quote. Pure and import-free at runtime (type imports only), so `node --test` can
+// exceptions, the amounts recorded on a payment, payout or withdrawal, the dispute resolution
+// quote, and the two lists behind the money alarm (stuck payouts, stalled paid jobs). Pure and import-free at runtime (type imports only), so `node --test` can
 // load it without the Next.js toolchain.
 //
 // bigint columns arrive from PostgREST as JSON numbers, `numeric` as strings; both are
@@ -15,7 +15,9 @@ import type {
   DisputeResolutionQuote,
   DisputeResolutionRecord,
   Money,
+  JobStatus,
   PaymentAmounts,
+  StalledJob,
   StuckPayout,
 } from '@/mocks/types';
 
@@ -103,6 +105,17 @@ export function mapStuckPayout(row: Row): StuckPayout {
     reference: optionalString(row['gateway_reference']),
     stuckSince: new Date(String(row['stuck_since'])),
     hoursStuck: asInteger(row['hours_stuck']),
+    lastCheckedAt: optionalDate(row['last_checked_at']),
+  };
+}
+
+export function mapStalledJob(row: Row): StalledJob {
+  return {
+    requestId: String(row['request_id']),
+    status: String(row['status'] ?? '') as JobStatus,
+    country: trimmed(row['country_code']).toUpperCase(),
+    stalledSince: new Date(String(row['stalled_since'])),
+    hoursStalled: asInteger(row['hours_stalled']),
     lastCheckedAt: optionalDate(row['last_checked_at']),
   };
 }
