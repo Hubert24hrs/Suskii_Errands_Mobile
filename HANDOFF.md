@@ -6827,3 +6827,43 @@ today's question and an event. All of it behaved as designed except one screen.
    - **Seen on 2026-12-19 at 15:58 UTC:** the other member's answer, sent from the PC, revealed
      the round on the server. The open screen still said "Answered" 8 seconds later. Reopening it
      showed both answers and "Same pick".
+
+## 2026-12-19 — the icebreaker reveal, fixed (Claude; supersedes "Meet on the phone: one item for the app")
+
+The entry above filed this for Kimi. That evening the owner retired Kimi ("am no longer using kimi
+code") and asked for it fixed, so `apps/` and `packages/` are now Claude's to change (CLAUDE.md,
+the ownership row). Nothing in that entry is left for anyone else.
+
+**What was wrong.** The round screen read the round once. After you answered, it said "Answered"
+until you left and came back, even though the other member's answer had already revealed the
+round on the server.
+
+**What changed.**
+- `MeetGameRepository.watchRound(roundId)` (`suskii_domain`) is the round, then the round again
+  each time it may have changed while it is still `waiting`.
+- `SupabaseMeetGameRepository.watchRound` reads the round first.
+  - If it is revealed or expired, it stops there and joins nothing.
+  - If it is waiting, it re-reads on `meet:<conversation_id>`, where `meet_answer_game` already
+    broadcasts `meet.game` for every answer. It does this through the gateway's `refreshes`,
+    which also re-reads every 15 s and on a rejoin, so a missed broadcast costs at most that.
+  - It ends as soon as the round is no longer waiting, which leaves the topic.
+  - No server change was needed.
+- The mock's version follows the mock's change stream. Its `_watch` helper moved from the chat
+  repository to the shared base class so both can use it.
+- `meetRoundProvider` is a `StreamProvider` over `watchRound`. Answering still invalidates it, so
+  your own answer shows at once.
+
+**Correction to the entry above.** It said the chat's icebreaker chip doesn't show the reveal
+either. The chip is a fixed "tap to play" button and never shows how a round stands, so nothing on
+it can go stale. It is unchanged.
+
+**Tests.**
+- `apps/mobile/test/meet/meet_game_round_test.dart`: a round held open shows the other answer and
+  "Same pick!" when it arrives. With the old one-shot provider put back, it fails (`Expected:
+  'Jollof rice'`, `Actual: <null>`).
+- `packages/suskii_data/test/supabase_meet_game_watch_test.dart`: it joins `meet:<conversation>`,
+  re-reads on a broadcast, and ends and leaves at the reveal. A round that is not waiting is read
+  once and joins nothing.
+- `packages/suskii_data/test/mock_meet_test.dart`: the mock's watched round reveals when the other
+  member answers from their own session.
+- Analyzer clean on all three packages.
