@@ -6541,3 +6541,17 @@ transfer up. Nothing breaks; one follow-up, needed before finance can act on the
 
    There is deliberately no "mark paid" or "mark failed" button: the outcome only ever comes from
    the gateway (ADR-0057, decision 5).
+
+## 2026-12-19 — two small app findings from the device run (Claude, for Kimi)
+
+From the 2026-12-19 end-to-end run of the staging app (1.5.0 debug, phone as customer). Neither
+blocks anything.
+
+1. **Meet, profile page: a like gives no confirmation.** Liking from someone's profile stores
+   the like (checked on the server) but nothing on screen says so, while a wink from the same
+   page shows "You winked at …". A short "You liked …" in the same style would do.
+2. **Meet, Likes you card: "Get Gold" is not exposed as a button.** It works when tapped, but
+   the accessibility tree reports it as plain text, so a screen reader does not announce it as
+   something to press. Wrapping it in a `Semantics(button: true, …)` (or making it a real
+   button) fixes it.
+
