@@ -9,8 +9,8 @@
 -- out. The rest of the balance can still be withdrawn, and the hold ends when finance resolves the
 -- review. The amount is the share the payout run would have paid for the job.
 --   * `private.chargeback_reserve_minor` is the held amount, found with the payout run's own test,
---     less anything already taken back from the provider against the job, so that finance's
---     adjustment after a lost review is not subtracted a second time.
+--     less anything already taken back from the provider against the job (debits only), so that
+--     finance's adjustment after a lost review is not subtracted a second time.
 --   * `private.available_minor` (20261205120000) subtracts it, so withdrawals, the balance guard
 --     on `withdrawals` and the payout run all see it.
 --   * `pay_out_settled_jobs` (20261219170000) leaves a job waiting, rather than marking it paid by
@@ -29,20 +29,22 @@ AS $$
   -- Each job the payout run would pay but for the review, with the run's own test and amount
   -- (`pay_out_settled_jobs`), less whatever has already been taken back from the provider against
   -- the job: finance's adjustment after a lost review (RB-02), or a chargeback posted later.
-  -- Earnings taken back have left the balance once and are not held a second time. Tips and
-  -- goods money credited on the job are not its earnings and are never held.
+  -- Earnings taken back have left the balance once and are not held a second time. Only debits
+  -- count as taken back: a split dispute decision (`refund`) and a cancellation fee
+  -- (`cancellation`) credit the provider's share under the same kinds, and netting that credit
+  -- would cancel finance's take-back and hold the share twice. Tips and goods money credited on
+  -- the job are not its earnings and are never held.
   SELECT coalesce(sum(greatest(
            greatest(j.net_minor - coalesce(j.actual_gateway_fee_minor, 0), 0)
-           - greatest(coalesce((SELECT sum(e.amount_minor)
-                                FROM ledger.transactions t
-                                JOIN ledger.entries e ON e.transaction_id = t.id
-                                JOIN ledger.accounts a ON a.id = e.account_id
-                                WHERE t.request_id = j.request_id
-                                  AND t.kind IN ('chargeback', 'adjustment', 'refund',
-                                                 'cancellation')
-                                  AND a.owner_kind = 'user' AND a.owner_id = p_user
-                                  AND a.account_type = 'provider_earnings'
-                                  AND a.currency = p_currency), 0), 0),
+           - coalesce((SELECT sum(greatest(e.amount_minor, 0))
+                       FROM ledger.transactions t
+                       JOIN ledger.entries e ON e.transaction_id = t.id
+                       JOIN ledger.accounts a ON a.id = e.account_id
+                       WHERE t.request_id = j.request_id
+                         AND t.kind IN ('chargeback', 'adjustment', 'refund', 'cancellation')
+                         AND a.owner_kind = 'user' AND a.owner_id = p_user
+                         AND a.account_type = 'provider_earnings'
+                         AND a.currency = p_currency), 0),
            0)), 0)::bigint
   FROM public.jobs j
   JOIN public.requests r ON r.id = j.request_id

@@ -1,10 +1,11 @@
 -- The owner's two answers of 2026-12-19 (ADR-0060). OD-77: a review staff open on a stalled job is
 -- decided by somebody else. OD-78: while finance reviews a chargeback on a job, that job's
--- earnings cannot be withdrawn, and are not counted twice once finance takes them back.
+-- earnings cannot be withdrawn, and are not counted twice once finance takes them back, even when
+-- a split dispute decision credited them under a kind a take-back also uses.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(30);
+SELECT plan(38);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -34,6 +35,7 @@ INSERT INTO auth.users (id, phone) VALUES
   ('d7a00001-0000-4000-8000-000000000001', '2348000137001'),   -- customer
   ('d7a00002-0000-4000-8000-000000000002', '2348000137002'),   -- provider, first
   ('d7a00003-0000-4000-8000-000000000003', '2348000137003'),   -- provider, second
+  ('d7a00008-0000-4000-8000-000000000008', '2348000137008'),   -- provider, third
   ('d7a00004-0000-4000-8000-000000000004', '2348000137004'),   -- super admin
   ('d7a00005-0000-4000-8000-000000000005', '2348000137005'),   -- super admin, another
   ('d7a00006-0000-4000-8000-000000000006', '2348000137006'),   -- dispute officer, Nigeria
@@ -42,9 +44,11 @@ UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'd7a0000
 UPDATE public.profiles SET customer_verification = 'verified'
 WHERE user_id = 'd7a00001-0000-4000-8000-000000000001';
 UPDATE public.profiles SET provider_verification = 'verified'
-WHERE user_id IN ('d7a00002-0000-4000-8000-000000000002', 'd7a00003-0000-4000-8000-000000000003');
+WHERE user_id IN ('d7a00002-0000-4000-8000-000000000002', 'd7a00003-0000-4000-8000-000000000003',
+                  'd7a00008-0000-4000-8000-000000000008');
 INSERT INTO public.provider_profiles (user_id) VALUES
-  ('d7a00002-0000-4000-8000-000000000002'), ('d7a00003-0000-4000-8000-000000000003');
+  ('d7a00002-0000-4000-8000-000000000002'), ('d7a00003-0000-4000-8000-000000000003'),
+  ('d7a00008-0000-4000-8000-000000000008');
 INSERT INTO public.admin_users (user_id, roles) VALUES
   ('d7a00004-0000-4000-8000-000000000004', ARRAY['super_admin']::public.admin_role[]),
   ('d7a00005-0000-4000-8000-000000000005', ARRAY['super_admin']::public.admin_role[]),
@@ -296,6 +300,51 @@ SELECT is(private.chargeback_reserve_minor('d7a00003-0000-4000-8000-000000000003
   'nothing is held for that job any more');
 SELECT is(private.available_minor('d7a00003-0000-4000-8000-000000000003', 'provider_earnings', 'NGN'),
   -pg_temp.share('g2'), 'and the provider owes the share once, not twice');
+
+-- ---------------------------------------------------------------------------------------------
+-- 4. A dispute decision that splits the price credits the provider's share under `refund`, a kind
+--    a take-back can also use. The bank's chargeback arrives before the payout run, so finance
+--    reviews it and the share is held. When finance takes the share back, the credit from the
+--    split does not cancel the take-back: the hold ends, and the provider loses the share once.
+-- ---------------------------------------------------------------------------------------------
+SELECT pg_temp.paid_job('d3', 'd7a00008-0000-4000-8000-000000000008');
+UPDATE public.requests SET status = 'assigned' WHERE id = pg_temp.id('d3') AND status <> 'assigned';
+ALTER TABLE public.job_events DISABLE TRIGGER job_events_no_update_delete;
+UPDATE public.job_events SET created_at = now() - interval '50 hours'
+WHERE request_id = pg_temp.id('d3');
+ALTER TABLE public.job_events ENABLE TRIGGER job_events_no_update_delete;
+
+SELECT pg_temp.as_admin('d7a00004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+INSERT INTO od VALUES ('d3_dispute', public.staff_open_dispute('key-od137-open-d3',
+  (SELECT id FROM od WHERE name = 'd3'), 'Half of it was done, then nothing for two days'));
+RESET ROLE;
+SELECT pg_temp.as_admin('d7a00005-0000-4000-8000-000000000005');
+SET LOCAL ROLE authenticated;
+SELECT is(public.resolve_dispute('key-od137-res-d3', (SELECT id FROM od WHERE name = 'd3_dispute'),
+    'partial_refund', 500000, 'Half of the work was done.', 'none', 'Half the price comes back.'),
+  'resolved'::public.dispute_status, 'another super admin splits the price');
+RESET ROLE;
+SELECT is((SELECT r.status::text FROM public.requests r WHERE r.id = pg_temp.id('d3')),
+  'settlement_pending', 'the job waits for the payout run to pay the provider''s half');
+SELECT is(pg_temp.earnings('d7a00008-0000-4000-8000-000000000008'), pg_temp.share('d3'),
+  'the split credits the provider the share the payout run would pay');
+
+SELECT is(public.gateway_record_chargeback(pg_temp.id('d3_pay'), 2500, 'gateway_chargeback'),
+  NULL::bigint, 'the bank''s chargeback arrives before the payout run and goes to finance');
+SELECT is(private.chargeback_reserve_minor('d7a00008-0000-4000-8000-000000000008', 'NGN'),
+  pg_temp.share('d3'), 'the provider''s half is held');
+
+SELECT ok(ledger.post('adjustment', 'NGN', 'key-od137-takeback-d3', jsonb_build_array(
+    jsonb_build_object('owner_kind', 'user', 'owner_id', 'd7a00008-0000-4000-8000-000000000008',
+                       'account_type', 'provider_earnings', 'amount_minor', pg_temp.share('d3')),
+    jsonb_build_object('owner_kind', 'platform', 'account_type', 'chargeback_losses',
+                       'amount_minor', -pg_temp.share('d3'))),
+  pg_temp.id('d3')) > 0, 'finance loses the chargeback and takes the half back');
+SELECT is(private.chargeback_reserve_minor('d7a00008-0000-4000-8000-000000000008', 'NGN'), 0::bigint,
+  'the credit from the split does not cancel the take-back: nothing is held');
+SELECT is(private.available_minor('d7a00008-0000-4000-8000-000000000008', 'provider_earnings', 'NGN'),
+  0::bigint, 'and the provider loses the half once, not twice');
 
 SELECT * FROM finish();
 ROLLBACK;

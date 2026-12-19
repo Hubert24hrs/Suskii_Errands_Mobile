@@ -46,10 +46,16 @@ The owner answered both on 2026-12-19 with "use your recommendation". The recomm
      `net_minor - actual_gateway_fee_minor`. The run's own test decides which jobs qualify: the
      job is `settlement_pending`, has no live payout, and has a review open.
    - **Nothing is held twice.** The held amount is reduced by whatever has already been taken back
-     from the provider against the job: `chargeback`, `adjustment`, `refund` or `cancellation`
-     postings on `provider_earnings` carrying the job's request id. RB-02 tells finance to take the
-     earnings back with an adjustment against the job when the chargeback is lost and to leave the
-     review open, and that money is then out of the balance once, not twice.
+     from the provider against the job: debits to their `provider_earnings` under `chargeback`,
+     `adjustment`, `refund` or `cancellation` carrying the job's request id. RB-02 tells finance to
+     take the earnings back with an adjustment against the job when the chargeback is lost and to
+     leave the review open, and that money is then out of the balance once, not twice.
+   - **Only debits count.** A split dispute decision (`refund`) and a cancellation fee
+     (`cancellation`) credit the provider's share under the same kinds. Netting that credit
+     against finance's take-back would cancel it and hold the share twice. A dispute split and
+     then charged back before the hourly payout run is exactly that case. So a credit against the
+     job never raises the hold. If finance gives back what it took, it resolves the review at the
+     same time.
    - **Not held:** a tip or goods money credited on the same job. They are not the job's earnings.
    - **Where it applies.** `private.available_minor` subtracts the hold for `provider_earnings`.
      That one function is the gate for `request_withdrawal`, the balance guard on `withdrawals` and

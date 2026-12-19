@@ -321,7 +321,8 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   finance's lead, post an `adjustment` if one is needed, then resolve the row. Post an adjustment
   that takes earnings back from the provider **against the job** (the request id), so the
   withdrawal hold below drops by what it takes back; one posted without it is held twice
-  until the row is resolved (ADR-0060). If the gateway
+  until the row is resolved (ADR-0060). Only a take-back lowers the hold: if you give money
+  back to the provider against the job, resolve the row at the same time. If the gateway
   reports it again, the same row opens again. **If the job is still in a working state** (a job
   with goods money is the usual case), contact the provider first, before they buy anything: the
   customer's payment is gone, and the job has not stopped on its own. While the row is open,
