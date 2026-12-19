@@ -859,6 +859,7 @@ const en = {
       'The time to add evidence has passed. Our dispute team is deciding with what was filed.',
     evidencePurged: 'Evidence was removed on {date}.',
     photoTooLarge: 'Choose a JPEG, PNG or WebP photo under 10 MB.',
+    photoNotPrepared: "This photo couldn't be prepared. Try another photo.",
     photoAdded: 'Photo added.',
     photoUploadFailed: 'We could not upload that photo. Try again.',
     photoUploading: 'Adding your photo…',

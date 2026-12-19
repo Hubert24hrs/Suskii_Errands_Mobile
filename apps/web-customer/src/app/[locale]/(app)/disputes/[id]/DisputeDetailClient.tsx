@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { isUploadableImage, prepareImageForUpload } from '@/lib/imageUpload';
+import { isUploadableImage, reencodeImage } from '@/lib/imageUpload';
 import { disputeRepository, isAppError } from '@/lib/repositories';
 import { ErrorCodes } from '@/mocks/errors';
 import type { Dispute } from '@/mocks/types';
@@ -135,8 +135,14 @@ export function DisputeDetailClient({
 
   const choose = async (picked: File | undefined) => {
     if (!picked) return;
-    // Drawn onto a canvas and re-encoded, so the photo's location and other metadata stay behind.
-    const prepared = await prepareImageForUpload(picked);
+    setNotice(null);
+    // Drawn onto a canvas and re-encoded, so the photo's location and other metadata stay
+    // behind. A photo that cannot be redrawn is refused rather than sent as it is.
+    const prepared = await reencodeImage(picked);
+    if (!prepared) {
+      setError(d.photoNotPrepared);
+      return;
+    }
     if (!isUploadableImage(prepared)) {
       setError(d.photoTooLarge);
       return;
