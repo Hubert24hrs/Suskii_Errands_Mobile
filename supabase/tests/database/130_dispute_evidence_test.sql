@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(86);
+SELECT plan(88);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -123,20 +123,27 @@ LANGUAGE sql AS $fn$
 $fn$;
 GRANT EXECUTE ON FUNCTION pg_temp.put(text, text, text) TO authenticated;
 
--- What a client deleting or overwriting its own upload would touch.
+-- What a client deleting or overwriting its own upload would touch. Hosted Storage may refuse a
+-- direct DELETE outright, before any policy is asked; a refusal touches nothing either, so it
+-- counts as 0 here, and the rows are checked afterwards as the database owner.
 CREATE FUNCTION pg_temp.try_delete() RETURNS integer LANGUAGE plpgsql AS $fn$
 DECLARE n integer;
 BEGIN
   DELETE FROM storage.objects WHERE bucket_id = 'dispute-evidence';
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
+EXCEPTION WHEN OTHERS THEN
+  RETURN 0;
 END $fn$;
 CREATE FUNCTION pg_temp.try_update() RETURNS integer LANGUAGE plpgsql AS $fn$
 DECLARE n integer;
 BEGIN
-  UPDATE storage.objects SET metadata = '{}'::jsonb WHERE bucket_id = 'dispute-evidence';
+  UPDATE storage.objects SET metadata = '{"replaced": true}'::jsonb
+  WHERE bucket_id = 'dispute-evidence';
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
+EXCEPTION WHEN OTHERS THEN
+  RETURN 0;
 END $fn$;
 GRANT EXECUTE ON FUNCTION pg_temp.try_delete(), pg_temp.try_update() TO authenticated;
 
@@ -173,6 +180,11 @@ SELECT is((SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'dispute-
 SELECT is(pg_temp.try_delete(), 0, 'nor can they delete what they filed');
 SELECT is(pg_temp.try_update(), 0, 'or replace it');
 RESET ROLE;
+SELECT is((SELECT count(*)::int FROM storage.objects
+           WHERE bucket_id = 'dispute-evidence' AND coalesce(metadata, '{}'::jsonb) ? 'replaced'),
+  0, 'and both files are still there, unchanged');
+SELECT is((SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'dispute-evidence'), 2,
+  'both of them');
 
 -- The provider is an officer as well, and that does not open the other side's folder.
 SELECT pg_temp.as_admin('d1300002-0000-4000-8000-000000000002');
