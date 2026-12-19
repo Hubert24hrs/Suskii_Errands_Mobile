@@ -266,23 +266,26 @@ SELECT is((public.my_ai_usage() ->> 'available')::boolean, false, 'and the scree
 RESET ROLE;
 
 -- Staff: who may read what.
+-- "Today" is the UTC day, which is how these functions count (20261103120200) and what the console
+-- sends. The session's own date differs from it for part of every day wherever the server's clock
+-- is not on UTC, and the reads below then find nothing.
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000001');
 SET LOCAL ROLE authenticated;
-SELECT throws_ok($$SELECT public.admin_ai_usage_summary(current_date, current_date)$$,
+SELECT throws_ok($$SELECT public.admin_ai_usage_summary((now() AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date)$$,
   '42501', 'ERR_PERMISSION_DENIED', 'a customer cannot read the spend');
 SELECT throws_ok($$SELECT * FROM public.ai_usage$$, '42501', NULL, 'or the ledger');
 SELECT throws_ok($$SELECT public.admin_grant_ai_credits('key-ai-credit-00000000009',
                    'a1000000-0000-4000-8000-000000000001', 5, 'For me')$$,
   '42501', 'ERR_PERMISSION_DENIED', 'or grant themselves credits');
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000005', 'aal2');
-SELECT throws_ok($$SELECT public.admin_ai_usage_summary(current_date, current_date)$$,
+SELECT throws_ok($$SELECT public.admin_ai_usage_summary((now() AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date)$$,
   '42501', 'ERR_PERMISSION_DENIED', 'a support agent sees people, not the spend');
-SELECT ok((SELECT count(*) FROM public.admin_ai_users(current_date, current_date, 'near_limit')) >= 2,
+SELECT ok((SELECT count(*) FROM public.admin_ai_users((now() AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date, 'near_limit')) >= 2,
   'but can list who is close to a limit');
 SELECT pg_temp.act('a1000000-0000-4000-8000-000000000004', 'aal2');
-SELECT ok((SELECT (public.admin_ai_usage_summary(current_date, current_date)
+SELECT ok((SELECT (public.admin_ai_usage_summary((now() AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date)
            -> 'totals' ->> 'cost_micros')::bigint >= 2000000), 'a finance officer reads the spend');
-SELECT is((public.admin_ai_usage_summary(current_date, current_date) -> 'budget' ->> 'day_exceeded'),
+SELECT is((public.admin_ai_usage_summary((now() AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date) -> 'budget' ->> 'day_exceeded'),
   'true', 'with the budget status');
 SELECT throws_ok($$SELECT public.admin_set_ai_budget(3000000, 30000000, 'More room')$$,
   '42501', 'ERR_PERMISSION_DENIED', 'but cannot move the budget');
