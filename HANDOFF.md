@@ -6893,13 +6893,17 @@ answers "not finished" or the lookup itself fails.
 **What changed** (`supabase/functions/payments-worker/handler.ts`, `reconcile`):
 - When a candidate stays unchanged, the pass logs why. Every line carries `kind`, `id` and
   `gateway`.
-  - `payments.worker.reconcile_lookup_failed` (warn) adds `reason`, a code such as
-    `gateway_http_404`; payouts also get `transfer_id`.
+  - `payments.worker.reconcile_lookup_failed` (warn), payouts only, adds `transfer_id` and
+    `reason`, a code such as `gateway_http_404`.
+  - `payments.worker.reconcile_payment_unanswered` (info), payments only, adds `reason`. Info and
+    a name of its own (review, the same evening): whether Flutterwave answers a checkout nobody
+    has paid with an error is not documented, and if it does, this fires for every abandoned
+    checkout every five minutes and would bury the payout lines.
   - `payments.worker.reconcile_not_final` (info), payouts only, adds `transfer_id` and
     `gateway_status`, the gateway's own word (Flutterwave: `NEW`, `PENDING`).
   - `payments.worker.reconcile_no_transfer_id` (warn).
   - `payments.worker.reconcile_no_provider` (warn).
-- An unpaid checkout is the normal case and is not logged.
+- A checkout the gateway reports as unpaid is the normal case and is not logged.
 - `TransferVerification` has an optional `gatewayStatus`, which the Flutterwave adapter fills, cut
   to 32 characters. It is for logs only; `status` is still what the code acts on.
 - **No decision changed.**
@@ -6909,14 +6913,16 @@ answers "not finished" or the lookup itself fails.
     twice (ADR-0057).
 - Nothing personal or secret is logged. Reasons are the adapter's fixed codes, never the gateway's
   message text.
-- RB-04 has a table of the four events and what to do about each.
+- RB-04 has a table of the payout events and what to do about each; RB-02 has the payment one.
 
 **Tests.**
-- `payments-worker/worker_test.ts`: six candidates leave four log lines and no decision, each still
+- `payments-worker/worker_test.ts`: six candidates leave five log lines and no decision, each still
   marked asked. An unpaid checkout leaves no line.
 - `_shared/payments/flutterwave_test.ts`: `gatewayStatus` carries each status. A transfer with no
   status, and a failed lookup, carry none.
-- Both new tests fail with the old handler and adapter put back.
+- The worker test fails with the old handler put back. Of the adapter changes, only the
+  `gatewayStatus` assertion in the status-mapping test fails on the old adapter; the new adapter
+  test passes on it too, since the old adapter already left the field empty.
 - Locally: `deno fmt --check` on the changed files, `deno lint`, and `deno check */index.ts` are
   clean; `deno test --allow-env` gives 460 pass, 0 fail.
 

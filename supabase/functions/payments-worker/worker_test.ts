@@ -547,7 +547,7 @@ Deno.test("reconcile: a candidate left unchanged is logged with why, and still m
   ]);
   // An unpaid checkout (p2) is the normal case and is not logged.
   assertEquals(logs, [
-    'warn payments.worker.reconcile_lookup_failed {"kind":"payment","id":"p1","gateway":"console","reason":"gateway_http_401"}',
+    'info payments.worker.reconcile_payment_unanswered {"kind":"payment","id":"p1","gateway":"console","reason":"gateway_http_401"}',
     'warn payments.worker.reconcile_lookup_failed {"kind":"payout","id":"o1","gateway":"console","transfer_id":"t-lost","reason":"gateway_http_404"}',
     'info payments.worker.reconcile_not_final {"kind":"payout","id":"o2","gateway":"console","transfer_id":"t-new","gateway_status":"NEW"}',
     'warn payments.worker.reconcile_no_transfer_id {"kind":"payout","id":"o3","gateway":"console"}',

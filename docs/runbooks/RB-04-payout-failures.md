@@ -325,8 +325,9 @@ lines in the Supabase dashboard (Edge Functions, `payments-worker`, Logs), searc
 | `payments.worker.reconcile_no_transfer_id` | warn | The transfer's id never came back, so there is nothing to look up. | Start from the gateway's record, by our reference. |
 | `payments.worker.reconcile_no_provider` | warn | This environment has no provider for the payout's gateway. | Configuration: the function's secrets or the country's routes. |
 
-A payment is logged the same way when its lookup fails, but not while its checkout simply waits to
-be paid, which is the normal case.
+A payment's failed lookup is logged under its own name, `payments.worker.reconcile_payment_unanswered`,
+at info: Flutterwave may answer a checkout nobody has paid with an error (not documented), so the line
+alone is not a fault. A checkout the gateway reports as unpaid is not logged.
 
 **The list.** Console → stuck payouts (`staff_stuck_payouts`), longest-stuck first, inside your
 countries, with the gateway, our reference and the gateway's transfer id. Finance officers and

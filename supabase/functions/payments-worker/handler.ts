@@ -209,7 +209,10 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
       if (c.kind === "payment" && deps.capturePayment && deps.failPayment) {
         const checked = await provider.verifyCharge(c.reference, AbortSignal.timeout(TIMEOUT_MS));
         if (!checked.ok) {
-          deps.log("warn", "payments.worker.reconcile_lookup_failed", {
+          // Info, and not the payout line: whether Flutterwave answers a checkout nobody has
+          // paid with an error is not documented, and if it does, this fires for every abandoned
+          // checkout every five minutes. A transfer we created always exists at the gateway.
+          deps.log("info", "payments.worker.reconcile_payment_unanswered", {
             ...subject,
             reason: checked.reason ?? "unknown",
           });
