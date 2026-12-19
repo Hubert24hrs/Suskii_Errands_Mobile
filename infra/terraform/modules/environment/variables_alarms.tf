@@ -15,7 +15,7 @@ variable "cost_alarm_period" {
 }
 
 variable "security_alarm_period" {
-  description = "How often the security alarm (health?scope=security: refused webhook signatures, new fraud flags, failed device integrity) is probed. Its counts cover the last hour by default, so 900 s loses little."
+  description = "How often the security alarm (health?scope=security: refused webhook signatures, new fraud flags, failed device integrity, and webhooks refused with none accepted since over the last day) is probed. Its hourly counts cover the last hour by default, so 900 s loses little."
   type        = string
   default     = "900s"
 

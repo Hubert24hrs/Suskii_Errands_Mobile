@@ -6,6 +6,14 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: audit 2026-12-19b, S.2 (`20261219210000`). Stacked on the entry below, so it merges after
+it. No client-facing change.
+- `get_security_alarm()` (service_role only, read by `health?scope=security`) gains a
+  `webhook_secret` check: `{status, refused_since_accepted, window_hours, fail_at}`. For each
+  gateway it counts the webhooks refused since that gateway last accepted one, over the last 24
+  hours. It fails at `ops.security_webhook_secret_refusals` (server-only remote config, default 3)
+  and warns at half; 0 switches it off. The alarm's top-level shape is unchanged.
+
 **PATCH**: audit 2026-12-19b (`20261219200000`).
 - `approve_withdrawal` refuses with `ERR_INSUFFICIENT_BALANCE`, detail "part of this balance is
   held while finance reviews a chargeback", while a chargeback review on one of the provider's

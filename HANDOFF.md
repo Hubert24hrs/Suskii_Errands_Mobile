@@ -6971,3 +6971,23 @@ provider's bank, with every bug found fixed. `docs/audit/AUDIT-2026-12-19b.md` h
 - A.6 to A.10 (Low): see the audit. A.10 is what A.4 leaves open: after finance books a reviewed
   chargeback, check the provider's waiting withdrawals before approving them (RB-02).
 - S.2, an alarm for a wrong webhook secret on a quiet platform, is a separate task.
+
+## 2026-12-19 — an alarm for a gateway whose webhooks are all refused (Claude)
+
+Audit 2026-12-19b finding S.2, built the same day at the owner's request. Branch
+`feat/webhook-secret-alarm`, stacked on `fix/audit-2026-12-19b`, so it merges after that one.
+
+- **What it fixes.** Staging has refused every Flutterwave webhook since 2026-12-14, and no alarm
+  fired. `health?scope=security` fails at 10 refusals an hour, and a quiet platform refuses one or
+  two a payment.
+- **What changed** (migration `20261219210000`, pgTAP `139`). The security alarm gains a
+  `webhook_secret` check. For each gateway, it counts the webhooks refused since that gateway last
+  accepted one, over the last 24 hours. It warns at 2 and fails at 3
+  (`ops.security_webhook_secret_refusals`; 0 switches it off). An index on
+  `webhook_events (gateway, received_at)` keeps the probe off a scan.
+- **For the apps:** nothing changes.
+- **For the owner:** once staging's `FLW_SECRET_HASH` is fixed (S.1), the check reads `ok` at the
+  next accepted webhook. Until then, staging's security alarm fails on it as soon as the
+  migration is deployed. That is the alarm working, not a new problem.
+- **Docs:** RB-02 has a new Resolution E, which explains how to tell a wrong secret from somebody
+  posting to the route. RB-01 has a new table row, and the Terraform alert text names the check.

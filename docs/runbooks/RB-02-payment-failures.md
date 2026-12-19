@@ -117,6 +117,38 @@ SELECT * FROM private.partition_health();
 If a partition is genuinely absent, create the next months and then re-drive the stuck webhooks
 from the gateway console.
 
+**E. Every webhook from a gateway is refused (`health?scope=security`, check `webhook_secret`).**
+
+The check (`20261219210000`, audit 2026-12-19b S.2) counts, for each gateway, the webhooks
+refused since that gateway last had one accepted, over the last 24 hours. It warns at half of
+`ops.security_webhook_secret_refusals` and fails at it (default 3; 0 switches it off). The body
+names the gateway: `refused_since_accepted`, for example `{"flutterwave": 4}`. One accepted webhook
+starts the count again. That is why this check sees a wrong secret on a quiet platform, where
+`webhook_signatures` (10 an hour) never would: staging refused every Flutterwave webhook from
+2026-12-14, 9 in the whole of 2026-12-19, and nothing alarmed.
+
+1. **Read the gateway's own delivery log first.** In the Flutterwave dashboard, open the webhook
+   deliveries for the same hours:
+   - our endpoint answered **401** → the secret is wrong. Go to step 2;
+   - no failed deliveries → the refusals came from somebody else posting to the route. Anything
+     sent to `payments-webhook/<gateway>` that fails verification counts, a probe as much as a
+     real webhook, and the function logs `signature_mismatch` for a missing header and a wrong one
+     alike. Note it in the incident log. The count clears itself 24 hours after the last refusal,
+     or at the next accepted webhook.
+2. **Make the secrets match.** Read the secret hash in the dashboard's webhook settings and set the
+   same value as the environment's `FLW_SECRET_HASH` (Supabase secrets; never in a file, a chat or
+   a ticket). Then redeploy `payments-webhook`: it reads the secret when an instance starts, so a
+   warm instance would keep the old value. Change our side rather than the dashboard's, because
+   another environment on the same Flutterwave account may depend on the dashboard's value.
+3. **Re-drive what was refused.** Charges were not lost, because every charge is verified with the
+   gateway directly. A payout whose first answer was lost can only be settled by its webhook.
+   Flutterwave retries anything that is not 2xx, so most events come back on their own once the
+   secret matches; replay from the gateway's console any that ran out of retries, as in A. The
+   endpoint de-duplicates, so a replay is safe. Then check the payouts RB-04 lists as waiting.
+   The mechanics of a refusal are under *Every webhook failing the signature*, below.
+4. The check reads `ok` at the next accepted webhook. On a quiet environment a test-mode payment
+   produces one: confirm a row in `public.webhook_events` for that gateway with `signature_valid`.
+
 ## Backout
 
 Nothing here changes schema or code, so there is little to back out. If a feature flag was flipped
@@ -190,7 +222,8 @@ ten payments individually before declaring it over.
   logs `payments.webhook.signature_invalid` with only the gateway, the body's length and its
   SHA-256, and counts it per gateway per quarter hour (`gateway_note_invalid_webhook`). Flutterwave
   retries anything that is not 2xx, so fix the secret and the events come back on their own; replay
-  from the dashboard any that ran out of retries.
+  from the dashboard any that ran out of retries. Since 2026-12-19 `health?scope=security` fails on
+  this within a day, at three refusals with none accepted since (`webhook_secret`, Resolution E).
 - **What a stored event holds (ADR-0053).** The event type, the transaction's id and references,
   status, amount, currency, fees and `_raw_sha256`, the hash of the exact body received. No customer
   or card details. To see the rest, ask Flutterwave for the transaction (`verifyCharge` /
