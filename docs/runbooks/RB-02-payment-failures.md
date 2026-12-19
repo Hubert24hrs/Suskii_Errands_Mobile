@@ -379,8 +379,11 @@ second becomes the dispute's description, which both sides read.
 - **It is not moving**: open a review (`staff_open_dispute`) with a note of what you found. The
   job moves to `disputed`, both sides are told, and it joins the dispute queue. A dispute officer
   or super admin is taken to the new review; a support agent stays on the list, because they
-  cannot read disputes. If you opened it by mistake and no officer has taken it yet, withdraw it:
-  the job goes back to where it stopped.
+  cannot read disputes. **Opening one cannot be undone today.** `withdraw_dispute` would put the
+  job back where it stopped, but for staff it needs a live staff session. The console has no
+  button for it yet (HANDOFF lists one), and the SQL editor has no staff session. A review opened
+  by mistake is therefore decided by an officer like any other, so open one only after speaking
+  to both sides.
 
 **Dispute officers.** A review opened by support (reason `stalled_job`) is decided like any
 dispute, by somebody other than the person who opened it: since 2026-12-19 (OD-77, ADR-0060)
