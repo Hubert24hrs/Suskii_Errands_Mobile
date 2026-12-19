@@ -321,6 +321,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     return {
       ok: true,
       status: status === "SUCCESSFUL" ? "succeeded" : status === "FAILED" ? "failed" : "pending",
+      gatewayStatus: status ? status.slice(0, 32) : undefined,
       feeMinor: currency ? safeFromMajor(result.data.fee, currency) : undefined,
       transferId: result.data.id === undefined || result.data.id === null ? undefined : String(result.data.id),
       // The transfer object from POST /v3/transfers carries `reference` [V, SDK sample]; that

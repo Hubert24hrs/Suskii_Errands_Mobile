@@ -314,6 +314,21 @@ every five minutes, for ever, and a non-final answer is not an error. `outbox_st
 instruction the gateway refused. `payouts.last_reconciled_at` moves on every attempt to ask, an
 error included, so it says when we last asked and not that anything happened.
 
+**What the worker's logs say** (since 2026-12-19). Each time the five-minute reconcile asks about a
+payout and nothing changes, the `payments-worker` function logs why, with the payout's id. Find the
+lines in the Supabase dashboard (Edge Functions, `payments-worker`, Logs), searching for the id.
+
+| Event | Level | Means | Do |
+|---|---|---|---|
+| `payments.worker.reconcile_not_final` | info | The gateway answered and the transfer isn't final. `gateway_status` is the gateway's own word for it (Flutterwave: `NEW`, `PENDING`). | Still processing: step 3 below. |
+| `payments.worker.reconcile_lookup_failed` | warn | The lookup itself failed. `reason` is a code: `gateway_http_404` (no such transfer), `gateway_ip_not_allowed`, `gateway_unreachable`, `gateway_timeout`, … | Ours or the relay's to fix, not the gateway's. |
+| `payments.worker.reconcile_no_transfer_id` | warn | The transfer's id never came back, so there is nothing to look up. | Start from the gateway's record, by our reference. |
+| `payments.worker.reconcile_no_provider` | warn | This environment has no provider for the payout's gateway. | Configuration: the function's secrets or the country's routes. |
+
+A payment's failed lookup is logged under its own name, `payments.worker.reconcile_payment_unanswered`,
+at info: Flutterwave may answer a checkout nobody has paid with an error (not documented), so the line
+alone is not a fault. A checkout the gateway reports as unpaid is not logged.
+
 **The list.** Console → stuck payouts (`staff_stuck_payouts`), longest-stuck first, inside your
 countries, with the gateway, our reference and the gateway's transfer id. Finance officers and
 super admins, in a step-up session. For each payout:
