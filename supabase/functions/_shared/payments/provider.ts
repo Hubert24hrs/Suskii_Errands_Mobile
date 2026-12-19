@@ -161,6 +161,11 @@ export interface ChargeVerification {
 export interface TransferVerification {
   ok: boolean;
   status?: "pending" | "succeeded" | "failed";
+  /**
+   * The gateway's own word for the transfer's state (Flutterwave: NEW, PENDING, SUCCESSFUL,
+   * FAILED). For logs only: `status` is what the code acts on.
+   */
+  gatewayStatus?: string;
   feeMinor?: number;
   /** The transfer's id and our reference for it, as the gateway's own record states them. */
   transferId?: string;

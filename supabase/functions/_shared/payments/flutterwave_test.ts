@@ -352,8 +352,23 @@ Deno.test("verifyTransfer maps the gateway's status", async () => {
     const r = await p.verifyTransfer("1933", signal());
     assertEquals(seen[0].url, "https://api.flutterwave.com/v3/transfers/1933");
     assertEquals(r.status, expected);
+    // The gateway's own word travels too, for the reconcile log.
+    assertEquals(r.gatewayStatus, status);
     assertEquals(r.feeMinor, 2688);
   }
+});
+
+Deno.test("verifyTransfer: a transfer with no status says so, and a failed lookup keeps its reason", async () => {
+  const blank = provider(() => ({ body: { status: "success", data: { fee: 0, currency: "NGN" } } }));
+  const r = await blank.p.verifyTransfer("1933", signal());
+  assertEquals(r.status, "pending");
+  assertEquals(r.gatewayStatus, undefined);
+
+  const missing = provider(() => ({ status: 404, body: { status: "error", message: "Transfer not found" } }));
+  const lost = await missing.p.verifyTransfer("1933", signal());
+  assertEquals(lost.ok, false);
+  assertEquals(lost.reason, "gateway_http_404");
+  assertEquals(lost.gatewayStatus, undefined);
 });
 
 Deno.test("resolveAccount: Nigerian banks are checked; Rwanda and mobile money are not checkable", async () => {

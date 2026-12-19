@@ -189,6 +189,10 @@ export function createPaymentsWorker(deps: WorkerDeps) {
  * Asks the gateway about what a webhook should have told us. Each candidate is marked asked
  * whatever the answer, so a gateway that keeps saying "pending" is asked every five minutes and
  * not every minute. A failure on one never stops the rest.
+ *
+ * Whatever leaves a candidate unchanged is logged, except a checkout nobody has paid yet, which is
+ * the normal case. Otherwise a payout the gateway never finishes looks, from the database, the
+ * same as one whose lookup keeps failing (audit 2026-12-19, the two payouts still pending).
  */
 async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
   if (!deps.reconcileCandidates || !deps.markReconciled) return 0;
@@ -196,11 +200,20 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
   let changed = 0;
   for (const c of candidates) {
     const provider = deps.providers.get(c.gateway);
+    const subject = { kind: c.kind, id: c.id, gateway: c.gateway };
     try {
-      if (!provider) continue;
+      if (!provider) {
+        deps.log("warn", "payments.worker.reconcile_no_provider", subject);
+        continue;
+      }
       if (c.kind === "payment" && deps.capturePayment && deps.failPayment) {
         const checked = await provider.verifyCharge(c.reference, AbortSignal.timeout(TIMEOUT_MS));
-        if (checked.ok && checked.settled && checked.amountMinor !== undefined && checked.currency) {
+        if (!checked.ok) {
+          deps.log("warn", "payments.worker.reconcile_lookup_failed", {
+            ...subject,
+            reason: checked.reason ?? "unknown",
+          });
+        } else if (checked.settled && checked.amountMinor !== undefined && checked.currency) {
           await deps.capturePayment(
             c.gateway,
             c.reference,
@@ -222,13 +235,25 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
             );
           }
           changed++;
-        } else if (checked.ok && checked.failed) {
+        } else if (checked.failed) {
           await deps.failPayment(c.gateway, c.reference, "gateway_declined");
           changed++;
         }
-      } else if (c.kind === "payout" && c.external_id && deps.recordPayoutFinal) {
+      } else if (c.kind === "payout" && deps.recordPayoutFinal) {
+        if (!c.external_id) {
+          // The transfer's id never came back (a request that timed out, say), so there is
+          // nothing to look up: only the stuck-payout alarm can surface it (ADR-0057).
+          deps.log("warn", "payments.worker.reconcile_no_transfer_id", subject);
+          continue;
+        }
         const checked = await provider.verifyTransfer(c.external_id, AbortSignal.timeout(TIMEOUT_MS));
-        if (checked.ok && (checked.status === "succeeded" || checked.status === "failed")) {
+        if (!checked.ok) {
+          deps.log("warn", "payments.worker.reconcile_lookup_failed", {
+            ...subject,
+            transfer_id: c.external_id,
+            reason: checked.reason ?? "unknown",
+          });
+        } else if (checked.status === "succeeded" || checked.status === "failed") {
           await deps.recordPayoutFinal(
             c.id,
             checked.status,
@@ -237,12 +262,17 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
             checked.status === "failed" ? "transfer_failed" : undefined,
           );
           changed++;
+        } else {
+          deps.log("info", "payments.worker.reconcile_not_final", {
+            ...subject,
+            transfer_id: c.external_id,
+            gateway_status: checked.gatewayStatus ?? "unknown",
+          });
         }
       }
     } catch (error) {
       deps.log("warn", "payments.worker.reconcile_failed", {
-        kind: c.kind,
-        id: c.id,
+        ...subject,
         reason: error instanceof Error ? error.message : "unknown",
       });
     } finally {

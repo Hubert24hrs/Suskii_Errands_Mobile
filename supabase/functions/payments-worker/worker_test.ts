@@ -489,6 +489,72 @@ Deno.test("reconcile: one candidate failing does not stop the rest", async () =>
   assertEquals(captured, ["ok"]);
 });
 
+Deno.test("reconcile: a candidate left unchanged is logged with why, and still marked asked", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.verifyCharge = (ref) =>
+    Promise.resolve(
+      ref === "refused" ? { ok: false, settled: false, reason: "gateway_http_401" } : { ok: true, settled: false },
+    );
+  provider.verifyTransfer = (id) =>
+    Promise.resolve(
+      id === "t-lost"
+        ? { ok: false, reason: "gateway_http_404" }
+        : { ok: true, status: "pending", gatewayStatus: "NEW" },
+    );
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const { deps: d } = deps([], {
+    providers: new Map([["console", provider]]),
+    reconcileCandidates: () =>
+      Promise.resolve([
+        { kind: "payment", id: "p1", gateway: "console", reference: "refused", external_id: null, country_code: "NG" },
+        { kind: "payment", id: "p2", gateway: "console", reference: "unpaid", external_id: null, country_code: "NG" },
+        { kind: "payout", id: "o1", gateway: "console", reference: "r1", external_id: "t-lost", country_code: "NG" },
+        { kind: "payout", id: "o2", gateway: "console", reference: "r2", external_id: "t-new", country_code: "NG" },
+        { kind: "payout", id: "o3", gateway: "console", reference: "r3", external_id: null, country_code: "NG" },
+        { kind: "payout", id: "o4", gateway: "paystack", reference: "r4", external_id: "t-4", country_code: "NG" },
+      ]),
+    markReconciled: (kind, id) => {
+      calls.push(`asked:${kind}:${id}`);
+      return Promise.resolve();
+    },
+    capturePayment: () => {
+      calls.push("capture");
+      return Promise.resolve("held");
+    },
+    failPayment: () => {
+      calls.push("fail");
+      return Promise.resolve();
+    },
+    recordPayoutFinal: () => {
+      calls.push("final");
+      return Promise.resolve();
+    },
+    log: (level, event, fields) => {
+      if (event.startsWith("payments.worker.reconcile")) logs.push(`${level} ${event} ${JSON.stringify(fields)}`);
+    },
+  });
+  const result = await createPaymentsWorker(d)();
+  // Nothing is decided on any of them, and each is still asked again only in five minutes.
+  assertEquals(result.reconciled, 0);
+  assertEquals(calls, [
+    "asked:payment:p1",
+    "asked:payment:p2",
+    "asked:payout:o1",
+    "asked:payout:o2",
+    "asked:payout:o3",
+    "asked:payout:o4",
+  ]);
+  // An unpaid checkout (p2) is the normal case and is not logged.
+  assertEquals(logs, [
+    'warn payments.worker.reconcile_lookup_failed {"kind":"payment","id":"p1","gateway":"console","reason":"gateway_http_401"}',
+    'warn payments.worker.reconcile_lookup_failed {"kind":"payout","id":"o1","gateway":"console","transfer_id":"t-lost","reason":"gateway_http_404"}',
+    'info payments.worker.reconcile_not_final {"kind":"payout","id":"o2","gateway":"console","transfer_id":"t-new","gateway_status":"NEW"}',
+    'warn payments.worker.reconcile_no_transfer_id {"kind":"payout","id":"o3","gateway":"console"}',
+    'warn payments.worker.reconcile_no_provider {"kind":"payout","id":"o4","gateway":"paystack"}',
+  ]);
+});
+
 Deno.test("reconcile (A.4): a failed attempt found paid is handed to capture, which funds or refunds it", async () => {
   const provider = new ConsolePaymentProvider("development");
   provider.verifyCharge = (ref) =>
