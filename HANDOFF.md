@@ -6453,3 +6453,34 @@ The owner answered the open terms-of-service questions on 2026-12-18. The backen
 - Show the finding on the dispute: `disputes.fault`, readable by both parties like `resolution_key`. The apps can show it in the dispute detail too ("Found: provider at fault").
 - In the **customer's** dispute view, show what actually came back, not `disputes.refund_minor`. Both apps read that column today (`supabase_dispute_repository.dart:18`, `web-customer/src/lib/supabase/disputeRepository.ts:16`), and it is in the job's terms: it leaves out the charge that goes back with it, and reads 0 when the charge alone came back (finding `platform`, nothing of the price). The customer's `refunds` rows for the job, or the `refund_minor` in their `dispute.resolved` notification, carry the real amount. The provider's view keeps `disputes.refund_minor`.
 - While a paid job can't be cancelled in the app (item 1), customers who just want to cancel will open a dispute. Give the officer a way to decide one as the cancellation would be decided: the whole price back before the provider set off, the price less the 10% cancellation fee after, and the finding `customer`. The charge is then kept.
+
+## 2026-12-18 — chargebacks and the money sweeps: what the frontends need to know (Claude, for Kimi)
+
+Backend change `20261218200000_chargebacks_and_sweep_backoff` (ADR-0055, contracts MINOR). No
+signature changed and nothing breaks; four small follow-ups.
+
+1. **Console, payment exceptions (web-admin, `src/lib/i18n.ts` `kinds` and `explanations`).** Four
+   new kinds show as "Unrecognised kind" until labelled, and two older ones never were
+   (`customer_overcharged`, `refund_outcome_unknown`). Suggested wording:
+   - `chargeback_contest`: "Chargeback to contest". The customer's bank took the payment back.
+     Contest it at the gateway with the job record; resolve with what the gateway decided.
+   - `chargeback_needs_review`: "Chargeback needs review". The bank took back a payment the books
+     could not simply reverse (already refunded or released, or a job with goods money). Nothing
+     was booked, and nothing is paid out on the job until this is resolved: decide what to unwind,
+     then resolve.
+   - `earnings_recognise_failed`: "Earnings stuck". The job's earnings could not be recognised.
+     The reference is the request id: link it to the job. Fix the cause, then resolve, and the
+     next hourly run tries again.
+   - `float_release_failed`: "Goods money stuck". The same for the goods-money release.
+2. **Apps: a paid job can now become `refunded` from any working state** (`paid_held` through
+   `confirmed`, and `disputed`) when the customer's bank charges the payment back (not a job with
+   goods money: finance decides those by hand). Both apps
+   already render `refunded`; please check the provider's job execution screen leaves its working
+   controls when the status flips mid-job (the change arrives through the usual status broadcast).
+3. **The provider's notice** is the cancellation one (`notification.job.cancelled.title` / `.body`)
+   with `params.reason = 'payment_reversed'` and no amount. When notification keys are rendered,
+   that reason should read along the lines of "The customer's payment was reversed by their bank,
+   so this job has stopped."
+4. **Disputes can now close as `resolved` with `resolution_key = 'charged_back'`** and no
+   `refund_minor`. The dispute views (customer, provider and console) should say "Closed: the
+   payment was charged back" rather than show it as an officer's decision.

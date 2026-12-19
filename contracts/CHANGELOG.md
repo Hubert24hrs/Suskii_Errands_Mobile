@@ -6,6 +6,22 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: chargebacks and the money sweeps (2026-12-18, `20261218200000`, ADR-0055). Additive:
+- `state-machines/job.json` transition 34: a chargeback while the money is held moves a job from
+  any working state, `disputed` included, to `refunded` (system, reason `charged_back`); a job
+  with goods money is not moved, because its chargeback is recorded for a person. An open
+  dispute on it becomes `resolved` with `resolution_key = 'charged_back'` and no `refund_minor`.
+  The provider (and a business's worker) gets `notification.job.cancelled.title` /
+  `.body` with `params.reason = 'payment_reversed'`, `by_provider = false` and no amount.
+- `payment_exceptions.kind` gains `chargeback_contest`, `chargeback_needs_review`,
+  `earnings_recognise_failed` and `float_release_failed`. For the last two, `reference` is the
+  request id.
+- `gateway_record_chargeback` (service role only) returns NULL instead of raising when the
+  chargeback needs a person. While that `chargeback_needs_review` row is open on a job's payment
+  (not a tip), the job's goods money is not released and its earnings are not recognised by the
+  hourly runs.
+No signature changes. Clients that show a job's status already handle `refunded`.
+
 **MINOR**: the owner's rules of 2026-12-18 (`20261218190000`, ADR-0054). Additive only: no return
 shape or error code changes, and every existing call still works. `resolve_dispute` and
 `dispute_resolution_quote` take an optional `p_fault` (`customer`, `provider`, `platform` or
