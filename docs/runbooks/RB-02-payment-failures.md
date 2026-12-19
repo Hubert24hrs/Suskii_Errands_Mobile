@@ -390,6 +390,31 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
     not the job's earnings.
   - The payout run leaves a job waiting only when that job has something to pay and a hold is
     what stops it. A job with nothing to pay settles as usual.
+
+  **Since `20261219220000` (audit 2026-12-19b, A.6 to A.9):**
+  - **No refund on the job is sent while the row is open**, and none on a payment whose
+    chargeback is booked, ever. The worker logs `payments.worker.refund_held_for_chargeback` and
+    stops the event (its `last_error` is `ERR_CHARGEBACK_NEEDS_REVIEW`); it does not retry. The
+    refund stays `pending`. Until the worker carrying this change is deployed, the old one retries
+    such an event eight times and leaves it stuck (`outbox_stuck`); it does not send it either.
+  - **Before resolving the row, list the job's pending refunds:**
+    `SELECT id, payment_id, amount_minor, reason_code FROM public.refunds WHERE request_id = '<request id>' AND status = 'pending';`
+    For each one, decide:
+    - **The customer's bank has repaid them:** the refund must not go. Fail it with
+      `gateway_fail_refund('<refund id>', 'charged_back')` as the service role, then settle the
+      books as above.
+    - **The refund is still owed** (the bank reversed its chargeback, say): resolve the row, then
+      emit `refund.requested` with the payload `private.refunds_request_execution` builds, as in
+      step 3 of "A refund whose outcome is unknown" below. Skip `gateway_refund_unsent`: a
+      refund held this way wrote down no attempt.
+  - A refund on a payment whose chargeback is **booked** never goes. Finance sees the booking as
+    its `chargeback_contest` row. Fail any pending refund on that payment as above.
+  - `gateway_confirm_payment` now refuses a payment with a chargeback recorded, as
+    `capture_payment` already did. Nothing calls it today.
+  - The same exception reported again with a **different `reason`** now replaces the detail,
+    keeping the old one as `previous_reason`. If the row was resolved, it opens again, with
+    `reopened_at` and `previous_resolution`. A report that repeats, names no reason, or only
+    changes the payment's `status` leaves the row alone.
 - **`earnings_recognise_failed`**: a confirmed job whose earnings could not be recognised, with
   the error in `detail.reason_key`; the reference is the request id. The hourly sweep skips it
   while the row is open. Fix the cause, then resolve the row: the next sweep (minute 23) tries
@@ -553,6 +578,9 @@ To clear one:
    service role, so the worker may send it again; then emit `refund.requested` with the payload
    `private.refunds_request_execution` builds. The row is already `pending`, so set nothing back.
 4. Resolve the exception with `resolve_payment_exception`, writing down which of the two it was.
+   If a refund you re-issued times out again, the same row opens again (since `20261219220000`,
+   with `previous_resolution` saying what you decided last time). Treat it as a new incident and
+   start again at step 1.
 
 **The send is written down before it goes out** (`private.refund_attempts`, through
 `gateway_refund_begin`). An attempt that died before recording its answer, because the run hit

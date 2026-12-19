@@ -6,6 +6,23 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH**: audit 2026-12-19b, A.6 to A.9 (`20261219220000`). Stacked on the two entries below. No
+client-facing change, and no generated file changes: every function here is `service_role` only.
+- `gateway_refund_begin` raises `ERR_CHARGEBACK_NEEDS_REVIEW` while a chargeback on the refund's
+  payment (or, a tip aside, on its job) waits for finance as an open `chargeback_needs_review`,
+  and once a chargeback is booked on the payment. Nothing is recorded, so the refund can still go
+  once finance resolves the review. `payments-worker` then stops the event instead of retrying it.
+- `gateway_confirm_payment` raises `ERR_CHARGEBACK_NEEDS_REVIEW` for a payment with a chargeback
+  recorded, as `capture_payment` already declined to fund one. It is `plpgsql` now, not `sql`.
+- `payment_exceptions`: a later report with a different `reason` replaces `detail`, keeps the
+  old one as `previous_reason` (and a changed amount as `previous_amount_minor`), and reopens a
+  resolved row with `reopened_at` and `previous_resolution`. A report that only repeats, names no
+  reason, or changes only the payment's `status` leaves the row alone. A `refund_outcome_unknown`
+  reported again after it was resolved reopens whatever it says.
+- The `why` finance reads on a `chargeback_needs_review` for a payment that is not `held` says
+  whether it funded the job: "this payment funded the job and is now <status>", or, as before,
+  "this payment did not fund the job".
+
 **MINOR**: audit 2026-12-19b, S.2 (`20261219210000`). Stacked on the entry below, so it merges after
 it. No client-facing change.
 - `get_security_alarm()` (service_role only, read by `health?scope=security`) gains a

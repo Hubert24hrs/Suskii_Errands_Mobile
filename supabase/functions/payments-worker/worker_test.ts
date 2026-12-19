@@ -691,6 +691,40 @@ Deno.test("audit P.1: a refund sent before whose answer was lost is held, not se
   assertEquals(calls.at(-1), "fail:20:refund_outcome_unknown:false");
 });
 
+Deno.test("audit A.8: a refund on a payment the bank took back waits for finance, unsent", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  let sent = 0;
+  provider.createRefund = () => {
+    sent++;
+    return Promise.resolve({ ok: true, gatewayReference: "rf-x" });
+  };
+  const { deps: d, calls } = deps([refundEvent], {
+    providers: new Map([["console", provider]]),
+    beginRefund: () => Promise.reject(new Error("ERR_CHARGEBACK_NEEDS_REVIEW")),
+  });
+  await createPaymentsWorker(d)();
+  // Never sent, nothing recorded, and not retried: only finance can release it.
+  assertEquals(sent, 0);
+  assertEquals(calls.filter((c) => c.startsWith("refund:")), []);
+  assertEquals(calls.at(-1), "fail:20:ERR_CHARGEBACK_NEEDS_REVIEW:false");
+});
+
+Deno.test("audit A.8: any other failure to begin a refund is retried, unsent", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  let sent = 0;
+  provider.createRefund = () => {
+    sent++;
+    return Promise.resolve({ ok: true, gatewayReference: "rf-x" });
+  };
+  const { deps: d, calls } = deps([refundEvent], {
+    providers: new Map([["console", provider]]),
+    beginRefund: () => Promise.reject(new Error("db down")),
+  });
+  await createPaymentsWorker(d)();
+  assertEquals(sent, 0);
+  assertEquals(calls.at(-1), "fail:20:ERR_INTERNAL:true");
+});
+
 Deno.test("audit P.1: a refund our relay refused forgets its attempt so the retry may send", async () => {
   const provider = new ConsolePaymentProvider("development");
   provider.createRefund = () => Promise.resolve({ ok: false, reason: "gateway_relay_path_not_allowed" });
