@@ -157,13 +157,29 @@ function factValue(key: string, value: unknown): string {
   return String(value);
 }
 
+/** An amount in minor units of the job's currency, as every `*_minor` key the backend sends is. */
+const MINOR_KEY = /_minor$/;
+
+function minorUnits(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) return Number(value);
+  return null;
+}
+
 function humanKey(key: string): string {
-  const words = key.replace(/_/g, ' ');
+  const words = key.replace(MINOR_KEY, '').replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A money key reads as money in the job's currency, which knows its own exponent (RWF has none). */
+function FactValue({ name, value, currency }: { name: string; value: unknown; currency?: string }) {
+  const minor = MINOR_KEY.test(name) ? minorUnits(value) : null;
+  if (minor !== null && currency) return <MoneyText amountMinor={minor} currency={currency} />;
+  return <>{factValue(name, value)}</>;
+}
+
 /** One section's known values; a key the backend did not send, or sent empty, is skipped. */
-function FactRows({ values }: { values: Record<string, unknown> }) {
+function FactRows({ values, currency }: { values: Record<string, unknown>; currency?: string }) {
   const rows = Object.entries(values).filter(
     ([, v]) => v !== null && v !== undefined && typeof v !== 'object',
   );
@@ -178,7 +194,7 @@ function FactRows({ values }: { values: Record<string, unknown> }) {
             <div key={key} className="flex flex-wrap justify-between gap-sm">
               <dt className={muted}>{humanKey(key)}</dt>
               <dd className="text-body-small text-ink-primary dark:text-ink-dark-primary">
-                {factValue(key, value)}
+                <FactValue name={key} value={value} currency={currency} />
               </dd>
             </div>
           ))}
@@ -189,7 +205,7 @@ function FactRows({ values }: { values: Record<string, unknown> }) {
           <p className="text-label-medium text-ink-primary dark:text-ink-dark-primary">
             {humanKey(key)}
           </p>
-          <FactRows values={value as Record<string, unknown>} />
+          <FactRows values={value as Record<string, unknown>} currency={currency} />
         </div>
       ))}
     </>
@@ -204,6 +220,12 @@ export function CaseFacts({ dispute }: { dispute: DisputeCase }) {
   });
   const labels = d.factSections as Record<string, string>;
   const sections = query.data ? Object.entries(query.data.sections) : [];
+  // Every amount in the facts is in the job's currency.
+  const job = query.data?.sections['job'];
+  const jobCurrency =
+    job !== null && typeof job === 'object' && !Array.isArray(job) && typeof job['currency'] === 'string'
+      ? job['currency']
+      : dispute.heldAmount.currency;
   return (
     <>
       <Panel title={d.factsTitle} testId="dispute-case-facts">
@@ -223,7 +245,10 @@ export function CaseFacts({ dispute }: { dispute: DisputeCase }) {
                     {value.map((entry, i) => (
                       <li key={i} className="rounded-md bg-surface-muted p-sm dark:bg-surface-dark-muted">
                         {entry !== null && typeof entry === 'object' ? (
-                          <FactRows values={entry as Record<string, unknown>} />
+                          <FactRows
+                            values={entry as Record<string, unknown>}
+                            currency={jobCurrency}
+                          />
                         ) : (
                           <span className={muted}>{String(entry)}</span>
                         )}
@@ -233,7 +258,7 @@ export function CaseFacts({ dispute }: { dispute: DisputeCase }) {
                 )
               ) : (
                 <div className="mt-xs">
-                  <FactRows values={value} />
+                  <FactRows values={value} currency={jobCurrency} />
                 </div>
               )}
             </div>
