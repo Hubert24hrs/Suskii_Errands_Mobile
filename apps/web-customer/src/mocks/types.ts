@@ -777,6 +777,8 @@ export interface Dispute {
   /** The party view (`get_my_dispute`, `my_disputes`). */
   myRole?: DisputeRole;
   openedByMe?: boolean;
+  /** Suskii support opened it (a review of a paid job that stopped moving), not either side. */
+  openedByStaff?: boolean;
   outcome?: DisputeOutcome;
   myEvidence?: DisputeEvidence[];
   otherSideEvidenceCount?: number;

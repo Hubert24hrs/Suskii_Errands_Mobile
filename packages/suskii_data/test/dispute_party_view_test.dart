@@ -19,6 +19,7 @@ void main() {
         'currency': 'NGN',
         'my_role': 'customer',
         'opened_by_me': true,
+        'opened_by_staff': false,
         'outcome': outcome,
       };
 
@@ -59,6 +60,7 @@ void main() {
       });
       expect(dispute.myRole, DisputeRole.customer);
       expect(dispute.openedByMe, isTrue);
+      expect(dispute.openedByStaff, isFalse);
       expect(dispute.reasonKey, 'disputeReasonNotDelivered');
       expect(dispute.status, DisputeStatus.inReview);
       expect(dispute.details, 'Never arrived.');
@@ -129,6 +131,25 @@ void main() {
       expect(dispute.outcome!.fault, isNull);
       expect(dispute.outcome!.providerReceived, const Money(437500, 'NGN'));
       expect(dispute.outcome!.customerReturned, isNull);
+    });
+
+    test('a review support opened belongs to neither side', () {
+      final dispute = disputeFromPartyJson(<String, dynamic>{
+        ...summary(),
+        'reason_code': 'stalled_job',
+        'my_role': 'provider',
+        'opened_by_me': false,
+        'opened_by_staff': true,
+      });
+      expect(dispute.openedByStaff, isTrue);
+      expect(dispute.openedByMe, isFalse);
+      expect(dispute.reasonKey, 'disputeReasonStalledJob');
+      expect(disputeReasonToWire(dispute.reasonKey), 'stalled_job');
+    });
+
+    test('an older server that does not say who opened it reads as a side', () {
+      final json = <String, dynamic>{...summary()}..remove('opened_by_staff');
+      expect(disputeFromPartyJson(json).openedByStaff, isFalse);
     });
 
     test('an amount the server could not state stays null, never zero', () {

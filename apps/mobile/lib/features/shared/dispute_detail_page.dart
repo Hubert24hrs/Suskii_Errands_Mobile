@@ -280,7 +280,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
             Text(
               '${l10n.disputeOpenedOn(dates.formatMediumDate(d.createdAt))}'
               ' · '
-              '${d.openedByMe ? l10n.disputeOpenedByYou : l10n.disputeOpenedByOther}',
+              '${disputeOpenedByLabel(l10n, d)}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

@@ -369,6 +369,7 @@ String disputeReasonLabel(AppLocalizations l10n, String key) => switch (key) {
   'disputeReasonNotDelivered' => l10n.disputeReasonNotDelivered,
   'disputeReasonDamaged' => l10n.disputeReasonDamaged,
   'disputeReasonLate' => l10n.disputeReasonLate,
+  'disputeReasonStalledJob' => l10n.disputeReasonStalledJob,
   _ => l10n.disputeReasonOther,
 };
 

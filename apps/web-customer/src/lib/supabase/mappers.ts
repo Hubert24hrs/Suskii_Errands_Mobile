@@ -1036,6 +1036,7 @@ export function disputeFromPartyJson(json: Row): Dispute {
     refundAmount: outcome?.refundOnJob,
     myRole: roleFromWire(json['my_role']),
     openedByMe: json['opened_by_me'] === true,
+    openedByStaff: json['opened_by_staff'] === true,
     outcome,
     myEvidence,
     otherSideEvidenceCount: intOr(json['other_side_evidence_count'], 0),

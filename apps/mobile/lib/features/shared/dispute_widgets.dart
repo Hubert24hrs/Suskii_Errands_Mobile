@@ -9,6 +9,15 @@ bool disputeIsActive(Dispute dispute) =>
     dispute.status == DisputeStatus.open ||
     dispute.status == DisputeStatus.inReview;
 
+/// Who opened [dispute], as the person reading it would say it. Support opens
+/// a review of a paid job that stopped moving, and neither side did that.
+String disputeOpenedByLabel(AppLocalizations l10n, Dispute dispute) =>
+    dispute.openedByStaff
+    ? l10n.disputeOpenedByStaff
+    : dispute.openedByMe
+    ? l10n.disputeOpenedByYou
+    : l10n.disputeOpenedByOther;
+
 /// The one money line a side reads for a decided dispute: what came back to
 /// the customer, service charge included, or what the provider received.
 /// Null when the server could not state it (a bank chargeback, or a decision
@@ -95,7 +104,7 @@ class DisputeSummaryCard extends StatelessWidget {
                   Text(
                     '${l10n.disputeOpenedOn(dates.formatShortDate(dispute.createdAt))}'
                     ' · '
-                    '${dispute.openedByMe ? l10n.disputeOpenedByYou : l10n.disputeOpenedByOther}',
+                    '${disputeOpenedByLabel(l10n, dispute)}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

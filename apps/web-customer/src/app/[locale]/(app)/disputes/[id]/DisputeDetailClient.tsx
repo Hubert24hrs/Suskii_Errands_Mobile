@@ -24,6 +24,7 @@ import {
   formatDate,
   formatDateTime,
   isActive,
+  openedByLabel,
   OutcomeCard,
   outcomeLabel,
   reasonLabel,
@@ -213,6 +214,7 @@ export function DisputeDetailClient({
 
   const dispute: Dispute = query.data;
   const active = isActive(dispute);
+  const openedBy = openedByLabel(dict, dispute);
   const photos = (dispute.myEvidence ?? []).filter((e) => e.storagePath !== undefined);
   const notes = (dispute.myEvidence ?? []).filter((e) => e.storagePath === undefined && e.note);
   const slotsLeft = dispute.photoSlotsLeft ?? 0;
@@ -243,9 +245,7 @@ export function DisputeDetailClient({
         </div>
         <p className={`mt-sm ${muted}`}>
           {fill(d.openedOn, { date: formatDateTime(dispute.createdAt) })}
-          {dispute.openedByMe === undefined
-            ? null
-            : ` · ${dispute.openedByMe ? d.openedByYou : d.openedByOther}`}
+          {openedBy === null ? null : ` · ${openedBy}`}
         </p>
         {active && dispute.slaDeadline ? (
           <p className={`mt-xs ${muted}`}>

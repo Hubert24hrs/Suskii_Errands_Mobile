@@ -3722,6 +3722,10 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
       evidencePaths: paths.isEmpty ? null : paths,
       myRole: role,
       openedByMe: dispute.openedBy == user.id,
+      // As the server decides it: neither side of the job opened it.
+      openedByStaff:
+          dispute.openedBy != null &&
+          _roleIn(dispute, dispute.openedBy!) == null,
       outcome: outcome == null
           ? null
           : role == DisputeRole.customer

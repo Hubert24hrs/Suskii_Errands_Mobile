@@ -269,6 +269,19 @@ class MockDatabase {
         details: 'The documents never reached the law office.',
         slaDeadline: now.add(const Duration(hours: 22)),
       ),
+      // Support put req-p5 under review when it stopped moving after payment,
+      // then withdrew the review once it moved again; the job went on to
+      // close. Neither side opened it.
+      'req-p5': Dispute(
+        id: 'disp-2',
+        jobId: 'req-p5',
+        openedBy: 'staff-support-1',
+        reasonKey: 'disputeReasonStalledJob',
+        status: DisputeStatus.withdrawn,
+        createdAt: now.subtract(const Duration(days: 6)),
+        details: 'No progress on this paid job for two days.',
+        slaDeadline: now.subtract(const Duration(days: 3)),
+      ),
     };
     // The customer has written a note; the provider has sent a photo, which
     // the customer sees only as a count. An officer has asked for more.

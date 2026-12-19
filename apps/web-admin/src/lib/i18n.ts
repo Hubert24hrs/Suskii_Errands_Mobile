@@ -841,6 +841,7 @@ const en = {
       late: 'Badly delayed',
       not_as_described: 'Not as described',
       other: 'Something else',
+      stalled_job: 'Job stopped progressing',
     },
     detail: {
       partiesTitle: 'Parties',

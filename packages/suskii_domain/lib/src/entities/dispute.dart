@@ -45,6 +45,10 @@ abstract class Dispute with _$Dispute {
     DisputeRole? myRole,
     @Default(false) bool openedByMe,
 
+    /// Suskii support opened it (a review of a paid job that stopped moving),
+    /// not either side.
+    @Default(false) bool openedByStaff,
+
     /// The decision, once a dispute officer has made it.
     DisputeOutcome? outcome,
 

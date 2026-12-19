@@ -27,9 +27,18 @@ void main() {
     test('seeded dispute on req-3 is listed and watchable', () async {
       final repo = MockDisputeRepository(db, behavior);
       final mine = await repo.getMyDisputes();
-      expect(mine, hasLength(1));
-      expect(mine.single.id, 'disp-1');
-      expect(mine.single.status, DisputeStatus.inReview);
+      // Newest first: the customer's own on req-3, then support's withdrawn
+      // review of req-p5, where the same person was the provider.
+      expect(mine.map((Dispute d) => d.id), <String>['disp-1', 'disp-2']);
+      expect(mine.first.status, DisputeStatus.inReview);
+      expect(mine.first.openedByMe, isTrue);
+      expect(mine.first.openedByStaff, isFalse);
+      final review = mine.last;
+      expect(review.myRole, DisputeRole.provider);
+      expect(review.reasonKey, 'disputeReasonStalledJob');
+      expect(review.openedByStaff, isTrue);
+      expect(review.openedByMe, isFalse);
+      expect(review.canWithdraw, isFalse);
       expect(
         repo.watchDispute('req-3'),
         emits(isA<Dispute>().having((Dispute d) => d.id, 'id', 'disp-1')),
@@ -68,7 +77,7 @@ void main() {
         idempotencyKey: newIdempotencyKey(),
       );
       expect(again.id, 'disp-1');
-      expect(db.disputes.length, 1);
+      expect(db.disputes.length, 2);
     });
 
     test(

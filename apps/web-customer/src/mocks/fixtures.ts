@@ -939,6 +939,18 @@ export class MockDatabase {
         slaDeadline: hoursFrom(now, 22),
         details: 'The documents never reached the law office.',
       },
+      // Support put job-p3 under review when it stopped moving after payment, then withdrew the
+      // review once it moved again; the job went on to close. Neither side opened it.
+      'job-p3': {
+        id: 'disp-2',
+        jobId: 'job-p3',
+        openedBy: 'staff-support-1',
+        reasonKey: 'stalled_job',
+        status: 'withdrawn',
+        createdAt: hoursFrom(now, -20),
+        slaDeadline: hoursFrom(now, 52),
+        details: 'No progress on this paid job for two days.',
+      },
     };
     this.disputeEvidence = {
       'disp-1': [

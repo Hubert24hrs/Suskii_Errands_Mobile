@@ -19,6 +19,7 @@ import {
   formatDateTime,
   isActive,
   moneyLine,
+  openedByLabel,
   outcomeLabel,
   reasonLabel,
   statusLabel,
@@ -41,12 +42,14 @@ function DisputeRow({
   useEffect(
     () =>
       disputeRepository.watchDispute(initial.jobId, (d) => {
-        if (d) setDispute(d);
+        // The watch follows the job's latest dispute; an older one on the same job keeps its own row.
+        if (d && d.id === initial.id) setDispute(d);
       }),
-    [initial.jobId],
+    [initial.jobId, initial.id],
   );
 
   const line = moneyLine(dict, dispute);
+  const openedBy = openedByLabel(dict, dispute);
   return (
     <Link
       href={`/${locale}/disputes/${dispute.id}`}
@@ -64,9 +67,7 @@ function DisputeRow({
       </div>
       <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
         {fill(dict.disputes.openedOn, { date: formatDateTime(dispute.createdAt) })}
-        {dispute.openedByMe === undefined
-          ? null
-          : ` · ${dispute.openedByMe ? dict.disputes.openedByYou : dict.disputes.openedByOther}`}
+        {openedBy === null ? null : ` · ${openedBy}`}
       </p>
       {isActive(dispute) && dispute.slaDeadline ? (
         <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">

@@ -259,6 +259,9 @@ export class MockDisputeRepository extends MockRepo {
       evidencePaths: paths.length === 0 ? undefined : paths,
       myRole: role,
       openedByMe: dispute.openedBy === user.id,
+      // As the server decides it: neither side of the job opened it.
+      openedByStaff:
+        dispute.openedBy !== undefined && this.roleIn(dispute, dispute.openedBy) === undefined,
       outcome:
         outcome === undefined
           ? undefined

@@ -777,6 +777,8 @@ const Map<String, String> _disputeReasonWire = <String, String>{
   'disputeReasonDamaged': 'damaged',
   'disputeReasonLate': 'late',
   'disputeReasonOther': 'other',
+  // Support's review of a paid job that stopped moving; no party can pick it.
+  'disputeReasonStalledJob': 'stalled_job',
 };
 
 /// The wire code for an app reason key; a key that is already a code passes through.
@@ -918,6 +920,7 @@ Dispute disputeFromPartyJson(Map<String, dynamic> json) {
     refundAmount: outcome?.refundOnJob,
     myRole: disputeRoleFromWire(json['my_role']),
     openedByMe: json['opened_by_me'] == true,
+    openedByStaff: json['opened_by_staff'] == true,
     outcome: outcome,
     myEvidence: evidence,
     otherSideEvidenceCount:

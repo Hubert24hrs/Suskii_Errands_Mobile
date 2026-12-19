@@ -824,6 +824,8 @@ const en = {
         damaged: 'Item was damaged',
         late: 'Job was badly delayed',
         other: 'Something else',
+        // Support's review of a paid job that stopped moving; never offered as a choice.
+        stalled_job: 'Job stopped progressing',
       },
       detailsLabel: 'Describe what happened (optional)',
       evidenceHint: 'You can attach photos as evidence after opening.',
@@ -844,6 +846,7 @@ const en = {
     openedOn: 'Opened {date}',
     openedByYou: 'Opened by you',
     openedByOther: 'Opened by the other side',
+    openedByStaff: 'Opened by Suskii support',
     respondBy: 'We respond by {date}',
     detailsLabel: 'What was said',
     openJob: 'View the job',

@@ -19,9 +19,17 @@ export function errorText(dict: Dictionary, error: unknown): string {
   return dict.errors.ERR_INTERNAL;
 }
 
+/** A reason this build has no words for reads as "Something else", never as its code. */
 export function reasonLabel(dict: Dictionary, reasonKey: string): string {
   const table = dict.disputes.sheet.reasons as Record<string, string>;
-  return table[reasonKey] ?? reasonKey;
+  return table[reasonKey] ?? dict.disputes.sheet.reasons.other;
+}
+
+/** Who opened the dispute, as its reader would say it; null when the server did not say. */
+export function openedByLabel(dict: Dictionary, dispute: Dispute): string | null {
+  if (dispute.openedByStaff) return dict.disputes.openedByStaff;
+  if (dispute.openedByMe === undefined) return null;
+  return dispute.openedByMe ? dict.disputes.openedByYou : dict.disputes.openedByOther;
 }
 
 export function statusLabel(dict: Dictionary, status: DisputeStatus): string {
