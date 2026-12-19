@@ -68,6 +68,8 @@ SCOPE_HELPERS = (
     "admin_scope_allows_any",
     "support_ticket_scope",
     "dispute_scope",
+    # dispute_scope, and not on the job (ADR-0058): dispute_info_requests, dispute_notes.
+    "dispute_officer_may_read",
     "fraud_subject_countries",
     "moderation_subject_countries",
 )
@@ -115,6 +117,7 @@ ROLE_COLUMNS = {
 # Helpers that admit a role without naming it in the policy text.
 IMPLIED_ROLES = {
     "dispute_scope": {"dispute_officer"},
+    "dispute_officer_may_read": {"dispute_officer"},
     "support_ticket_scope": {"support_agent"},
     "is_any_admin": set(ROLE_COLUMNS.values()),
 }

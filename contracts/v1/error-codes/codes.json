@@ -1163,7 +1163,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No dispute with that id, or not one you are party to. Somebody else's dispute is not admitted to exist.",
+      "description": "No dispute with that id, or not one you are party to. Somebody else's dispute is not admitted to exist. For a dispute officer (request_dispute_info, dispute_case_facts, dispute_evidence_list, dispute_party_history): a dispute outside the officer's countries. get_my_dispute answers this to an officer too: that page is the parties'.",
       "client_action": "Return to the job and refresh."
     },
     {
@@ -1187,6 +1187,39 @@
       "retryable": false,
       "description": "A dispute needs money still held against the job. Once it has settled or been paid out the remedy is a chargeback or a clawback, not a dispute.",
       "client_action": "Hide the dispute button once the job has settled; route the user to support instead."
+    },
+    {
+      "code": "ERR_EVIDENCE_WINDOW_CLOSED",
+      "status": "implemented",
+      "category": "safety",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "submit_dispute_evidence: this side's evidence window has closed (dispute.evidence_hours, 48, from the opening; a dispute officer can reopen one side for dispute.info_request_hours, 24, with request_dispute_info). The bucket refuses the upload itself for the same reason, as a 403 from Storage.",
+      "client_action": "Say the time to add evidence has ended and hide the add button; get_my_dispute's can_submit_evidence and evidence_due_at say when it is open again."
+    },
+    {
+      "code": "ERR_EVIDENCE_LIMIT_REACHED",
+      "status": "implemented",
+      "category": "safety",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "submit_dispute_evidence: this side has filed as many files as one side may (dispute.evidence_max_files, 10; DETAIL 'files'), or as many items of any kind (five times that; DETAIL 'items'). The bucket refuses an eleventh upload to the person's own folder as a 403 from Storage.",
+      "client_action": "Say the limit is reached; get_my_dispute's photo_slots_left is how many photos remain, so disable the picker at 0."
+    },
+    {
+      "code": "ERR_EVIDENCE_NOT_UPLOADED",
+      "status": "implemented",
+      "category": "safety",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": true,
+      "description": "submit_dispute_evidence: no object at that path in the dispute-evidence bucket, uploaded by the caller. The file is uploaded first, to <dispute_id>/<uid>/<client_uuid>.<ext>, and filed second.",
+      "client_action": "Upload the file, then file it again with the same idempotency key. A Storage 'already exists' on the upload means an earlier attempt got through: treat it as uploaded."
     },
     {
       "code": "ERR_PAYOUT_ACCOUNT_NOT_FOUND",

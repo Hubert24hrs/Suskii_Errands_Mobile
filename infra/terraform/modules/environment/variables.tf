@@ -161,7 +161,9 @@ variable "storage_sync_buckets" {
   description = "Supabase Storage bucket ids to mirror. kyc-docs goes to its own bucket."
   type        = list(string)
   # Every bucket the migrations create, except meet-inbox and meet-verify (biometric selfies that
-  # meet-verify-purge deletes): whether they are backed up waits on the DPIA decision.
+  # meet-verify-purge deletes): whether they are backed up waits on the DPIA decision. Also except
+  # dispute-evidence (ADR-0058): the mirror keeps deleted objects for 120 days, past the evidence
+  # retention purge, so whether it is backed up waits on counsel (OD-76).
   # services/workers/tests/test_storage_sync.py fails when this list and the migrations disagree.
   default = ["avatars", "request-media", "chat-media", "job-proofs", "receipts", "kyc-docs", "meet-media"]
 }

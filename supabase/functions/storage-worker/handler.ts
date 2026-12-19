@@ -54,9 +54,16 @@ export type WorkerResult = { claimed: number; completed: number; failed: number;
 /**
  * Buckets erasure may delete from. kyc-docs is kept for its legal retention period and is never
  * here. The Meet buckets (Meet v5 design §2.7): `meet-inbox` and `meet-verify` are foldered by the
- * uploader's auth uid, `meet-media` by the opaque Meet profile id.
+ * uploader's auth uid, `meet-media` by the opaque Meet profile id. `dispute-evidence` (ADR-0058) is
+ * foldered by dispute id, and only the database's retention purge erases it, once per dispute.
  */
-export const ERASABLE_BUCKETS: ReadonlySet<string> = new Set(["avatars", "meet-inbox", "meet-media", "meet-verify"]);
+export const ERASABLE_BUCKETS: ReadonlySet<string> = new Set([
+  "avatars",
+  "dispute-evidence",
+  "meet-inbox",
+  "meet-media",
+  "meet-verify",
+]);
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const USER_FOLDER = new RegExp(`^${UUID}/$`);
@@ -89,7 +96,7 @@ export function erasureTarget(
   const prefix = event.payload?.["prefix"];
   if (typeof bucket !== "string" || !ERASABLE_BUCKETS.has(bucket)) return null;
   if (typeof prefix !== "string" || !USER_FOLDER.test(prefix)) return null;
-  // The folder must be the user the event is about, not merely any user.
+  // The folder must be the one the event is about (a user, or a dispute), not merely any folder.
   if (prefix !== `${event.aggregate_id}/`) return null;
   return { bucket, prefix };
 }
