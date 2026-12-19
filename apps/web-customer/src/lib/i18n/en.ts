@@ -860,6 +860,7 @@ const en = {
     evidencePurged: 'Evidence was removed on {date}.',
     photoTooLarge: 'Choose a JPEG, PNG or WebP photo under 10 MB.',
     photoAdded: 'Photo added.',
+    photoUploadFailed: 'We could not upload that photo. Try again.',
     photoUploading: 'Adding your photo…',
     photoRetry: 'Try again',
     photoDiscard: 'Discard',

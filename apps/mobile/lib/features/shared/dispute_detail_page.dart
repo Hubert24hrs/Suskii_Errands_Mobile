@@ -109,7 +109,14 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
           _photoUuid = null;
         });
       }
-      showSToast(context, localizedError(l10n, error), isError: true);
+      // Storage's own refusals (a 403 from the bucket policy) carry no code
+      // the app knows, so they read as a failed upload, not as a crash.
+      final named = error is AppError && error.code != ErrorCodes.unknown;
+      showSToast(
+        context,
+        named ? localizedError(l10n, error) : l10n.disputePhotoUploadFailed,
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _uploading = false);
       // A refusal from storage most often means the window just closed; the

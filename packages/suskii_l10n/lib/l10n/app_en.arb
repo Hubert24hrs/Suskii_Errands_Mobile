@@ -686,6 +686,10 @@
   "disputeNoteSend": "Send note",
   "disputeNoteSent": "Note added to your evidence.",
   "disputePhotoAdded": "Photo added to your evidence.",
+  "disputePhotoUploadFailed": "We could not upload that photo. Try again.",
+  "@disputePhotoUploadFailed": {
+    "description": "A dispute photo upload refused or failed for a reason the app cannot name."
+  },
   "disputePhotoTooLarge": "This photo is over 10 MB. Choose a smaller one.",
   "disputeEvidencePhotoLabel": "Evidence photo {index}",
   "@disputeEvidencePhotoLabel": {"placeholders": {"index": {"type": "int"}}},

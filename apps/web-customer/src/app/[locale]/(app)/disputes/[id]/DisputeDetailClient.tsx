@@ -119,7 +119,14 @@ export function DisputeDetailClient({
       ) {
         setPending(null);
       }
-      setError(errorText(dict, e));
+      // Storage's own refusals (a 403 from the bucket policy) carry no code we know.
+      const table = dict.errors as Record<string, string>;
+      const named =
+        isAppError(e) &&
+        table[e.code] !== undefined &&
+        e.code !== ErrorCodes.unknown &&
+        e.code !== ErrorCodes.internal;
+      setError(named ? errorText(dict, e) : d.photoUploadFailed);
     } finally {
       setUploading(false);
       await refresh();
