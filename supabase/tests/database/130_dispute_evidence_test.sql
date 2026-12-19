@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(84);
+SELECT plan(86);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -458,8 +458,16 @@ SELECT throws_ok(
   '42501', 'ERR_PERMISSION_DENIED', 'nor an officer who was on the job');
 RESET ROLE;
 
+SELECT pg_temp.as_admin('d1300002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.dispute_evidence), 0,
+  'an officer who was on the job reads none of the other side''s evidence rows either');
+RESET ROLE;
+
 SELECT pg_temp.as_admin('d1300003-0000-4000-8000-000000000003');
 SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.dispute_evidence), 4,
+  'the officer in scope reads all four rows');
 SELECT results_eq(
   format($$SELECT party, kind::text, bucket FROM public.dispute_evidence_list(%L)
            WHERE storage_path IS NOT NULL ORDER BY created_at, id$$,

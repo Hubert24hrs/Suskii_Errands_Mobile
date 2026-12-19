@@ -233,6 +233,19 @@ CREATE POLICY dispute_evidence_bucket_read ON storage.objects FOR SELECT TO auth
          AND (split_part(name, '/', 2) = (SELECT auth.uid())::text
               OR private.may_read_dispute_evidence(name)));
 
+-- The rows follow the files. A party reads only what they filed, and staff read only a dispute
+-- about a job they were not on: a provider who is also a dispute officer is a party first, and the
+-- other side's notes are evidence too. Restated from 20260922120700, which let any officer or
+-- support agent in scope read every row.
+DROP POLICY dispute_evidence_read ON public.dispute_evidence;
+CREATE POLICY dispute_evidence_read ON public.dispute_evidence FOR SELECT TO authenticated
+  USING (submitted_by = (SELECT auth.uid())
+         OR ((SELECT private.my_dispute_party(dispute_evidence.dispute_id)) IS NULL
+             AND (SELECT private.admin_may_read_request(
+                   (SELECT d.request_id FROM public.disputes d
+                    WHERE d.id = dispute_evidence.dispute_id),
+                   ARRAY['dispute_officer', 'support_agent']::public.admin_role[]))));
+
 -- ---------------------------------------------------------------------------------------------
 -- submit_dispute_evidence, replaced whole. Latest before this:
 -- 20261218160000_staff_scope_and_admin_sessions.sql. The signature is unchanged.

@@ -209,7 +209,9 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 | `trip_share_links` | R:own, F (`create_trip_share`, `revoke`) | — | — | — | R |
 | `get_shared_trip(token)` | **anon** with valid, unexpired, unrevoked token — the one intentional anon read | — | — | — | — |
 | `disputes` | R:own, F (`open_dispute`) | R:part | R:scope | R + F (`assign`, `resolve`) | R |
-| `dispute_evidence` | F (`submit_evidence`) | R:part (own submissions) | R:scope | R | R |
+| `dispute_evidence` | F (`submit_evidence`) | R:part (own submissions) | R:scope, never a job they were on | R:scope, never a job they were on | R |
+| `dispute_info_requests` (rev. 2026-12-19, ADR-0058) | — | R:own, the side that was asked | — | R:scope + F (`request_dispute_info`), never a job they were on | R |
+| `dispute_notes` (rev. 2026-12-19, ADR-0058) | — | — | — | R:scope + F (`resolve_dispute`), never a job they were on | R |
 | `support_tickets`, `ticket_messages` | R:own, F (`open_ticket`, `reply`) | — | R:scope + F | R:scope | R |
 
 ## 10. Platform internals
@@ -276,6 +278,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `chat-media` | participants, via `send_message` path | participants | support/dispute scope |
 | `proofs` | assigned provider, active job | participants (EXIF-stripped rendition only) | dispute scope |
 | `receipts` | assigned provider, item-float jobs | participants | finance, dispute scope |
+| `dispute-evidence` (rev. 2026-12-19, ADR-0058) | own `<dispute_id>/<uid>/<uuid>.(jpg\|png\|webp)`, a party to a dispute that is open or under review, inside their side's evidence window, 10 MiB, at most `dispute.evidence_max_files` (10) files a person | **own folder only**: the other side's files never (owner, 2026-12-19), however the reader is otherwise entitled | dispute officer in scope who was not on the job, super admin; erased `dispute.evidence_retention_days` after the dispute ends |
 | `kyc-docs` | **own path via signed upload URL** | **none — no client read policy exists** (spec) | Verification Officer via `request_document_access` and the `kyc-document-url` Edge Function, audited, TOTP code within 5 min |
 | `meet-inbox` (rev. 2026-11-27, Meet v5) | own `<uid>/<uuid>.(jpg\|png\|webp)`, Meet-eligible callers only, 8 MB, at most `2 × (meet.photos.max + 1)` files at a time; unsubmitted files erased after a day | **none**, the uploader included; read and deleted by `meet-media-worker` | none |
 | `meet-media` (rev. 2026-11-26, Meet v5) | **none**: written by `meet-media-worker` only, under `<profile_id>/` (no auth uid in any path) | `private.meet_media_visible_to`: the owner (pending and rejected too), and approved photos for a viewer `meet_may_view` admits who passes the Meet access check, per request through the authenticated endpoint; **never a signed URL** (Storage's sign operations are refused to both, rev. 2026-11-27) | `meet_moderator` and super admin in country scope, signed URLs of at most 300 s; report evidence under `<profile_id>/e/<report_id>/` (rev. 2026-11-27) to them alone, and only while a report's evidence names it. (rev. 2026-11-30, M1-PR9) A verification officer in scope reads a profile's photos while an attempt of that profile waits for review, never their own. Photo statuses under `<profile_id>/s/`: the poster and staff in scope while it waits or is live, its audience (`meet_status_audience`) only while it is live and unexpired, never signed but by staff |
@@ -326,6 +329,15 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-12-19** (ADR-0058, `20261219150000`–`20261219150400`). Dispute evidence. §9 gains
+`dispute_info_requests` and `dispute_notes`, and the storage table gains `dispute-evidence`. One row
+changes: `dispute_evidence` read by staff now excludes anybody who was on the job (a provider who
+is also a dispute officer is a party first), and its Dispute cell says `R:scope`, which is what the
+policy has done since 20260922120700. The other side's evidence is never shown to a party, whether
+as a file or as a row (owner, 2026-12-19: only the admin sees both); a party learns only how many
+items the other side filed (`get_my_dispute`). `disputes` stays readable by both parties
+column-for-column, which is why the officer's own note moved to `dispute_notes`.
 
 **2026-11-30** (Meet v5 M1-PR8, `20261126120700_meet_v5_lifecycle`). §11 gains a row for the three private lifecycle helpers. No table, policy or grant changes and nobody gains or loses access: the export is the owner's own data, the erasure pseudonymises `meet_reports` (an open report keeps the subject's uid, which is what places it in a meet moderator's country scope; an open report with no subject keeps the reporter's for the same reason), and evidence past `retain_until` is purged with its `e/<report_id>/` copies.
 
