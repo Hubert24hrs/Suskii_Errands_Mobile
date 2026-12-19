@@ -6804,3 +6804,26 @@ item 1 is about the message an officer sees.
    the earnings and the available balance, a gap between them is now expected. There is no field
    yet that says why. If providers ask, support's answer (RB-02) is that a payment on one of their
    jobs is being reviewed with the bank.
+
+## 2026-12-19 — Meet on the phone: one item for the app (Claude, for Kimi)
+
+The owner asked for Meet to be run on a phone. It ran on staging with a debug build of `7e9bd5e`,
+first as a free member, then on Gold bought through the RevenueCat Test Store. The run covered
+paywalls, Rewind, "Likes you" and "Viewed you", the people map, a match, chat, an icebreaker,
+today's question and an event. All of it behaved as designed except one screen.
+
+1. **Icebreaker, waiting for the other answer: the reveal never arrives.** After you answer, the
+   round screen (`features/meet/games/game_round_page.dart`) says "Answered" and stays that way
+   when the other member answers, until you leave and reopen the round. It loads
+   `meetRoundProvider` once, and invalidates it only after your own answer (line 48) or a retry.
+   The server already announces the answer: `meet_answer_game` broadcasts `meet.game` on
+   `meet:<conversation_id>` for every answer (the `private.broadcast` call in
+   `20261126120600_meet_v5_statuses_games.sql`). `supabase_meet_repositories.dart` already
+   listens on that topic, but only for `meet.typing`.
+   - **Suggested:** while a round is `waiting`, listen for `meet.game` on its conversation and
+     invalidate `meetRoundProvider(roundId)` when it arrives.
+   - The chat bubble ("Icebreaker: tap to play") doesn't show the reveal either, and the same
+     event could refresh it.
+   - **Seen on 2026-12-19 at 15:58 UTC:** the other member's answer, sent from the PC, revealed
+     the round on the server. The open screen still said "Answered" 8 seconds later. Reopening it
+     showed both answers and "Same pick".
