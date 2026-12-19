@@ -5,15 +5,23 @@
 // server-side. Mirrors
 // packages/suskii_data/lib/src/supabase/supabase_dispute_repository.dart.
 
-import { AppError, ErrorCodes } from '@/mocks/errors';
+import { AppError, ErrorCodes, isAppError } from '@/mocks/errors';
 import type { Dispute } from '@/mocks/types';
 import type { Unsubscribe } from '@/mocks/repos/base';
 
+import { StorageRefusedError } from './errors';
 import { SupabaseGateway, type Row } from './gateway';
 import { disputeEvidenceKey, disputeEvidencePath, disputeFromPartyJson } from './mappers';
 
 /** Private: each side uploads into its own folder and reads only that. */
 export const DISPUTE_EVIDENCE_BUCKET = 'dispute-evidence';
+
+/** What `submit_dispute_evidence` answers about a photo that a person can act on. */
+const EVIDENCE_REFUSALS: ReadonlySet<string> = new Set<string>([
+  ErrorCodes.evidenceWindowClosed,
+  ErrorCodes.evidenceLimitReached,
+  ErrorCodes.evidenceNotUploaded,
+]);
 
 export class SupabaseDisputeRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
@@ -56,7 +64,8 @@ export class SupabaseDisputeRepository {
     };
     const unsubscribe = this.gateway.watchRows(
       'disputes',
-      'id, created_at, status',
+      // updated_at moves when an officer asks this side a question, which changes nothing else.
+      'id, created_at, status, updated_at',
       (rows) => void emit(rows),
       {
         column: 'request_id',
@@ -116,15 +125,33 @@ export class SupabaseDisputeRepository {
       options.clientUuid,
       options.contentType,
     );
-    await this.gateway.uploadBinary(DISPUTE_EVIDENCE_BUCKET, path, options.file, options.contentType, {
-      existingIsUploaded: true,
-    });
-    await this.gateway.rpc('submit_dispute_evidence', {
-      p_idempotency_key: disputeEvidenceKey(options.disputeId, options.clientUuid),
-      p_dispute_id: options.disputeId,
-      p_kind: 'photo',
-      p_storage_path: path,
-    });
+    const file = async () => {
+      await this.gateway.rpc('submit_dispute_evidence', {
+        p_idempotency_key: disputeEvidenceKey(options.disputeId, options.clientUuid),
+        p_dispute_id: options.disputeId,
+        p_kind: 'photo',
+        p_storage_path: path,
+      });
+    };
+    try {
+      await this.gateway.uploadBinary(DISPUTE_EVIDENCE_BUCKET, path, options.file, options.contentType, {
+        existingIsUploaded: true,
+      });
+    } catch (error) {
+      if (!(error instanceof StorageRefusedError)) throw error;
+      // The bucket refuses once this side's window has closed, its photos are all filed or this
+      // person has stored too many files, and it refuses before it looks for a duplicate: a retry of
+      // a photo filed on the last free slot, whose answer was lost, ends here too. The function
+      // knows which it is, so it is asked once, under the same key and name.
+      try {
+        await file();
+      } catch (fileError) {
+        if (isAppError(fileError) && EVIDENCE_REFUSALS.has(fileError.code)) throw fileError;
+        throw new AppError(ErrorCodes.unknown);
+      }
+      return;
+    }
+    await file();
   }
 
   async submitEvidenceNote(options: {

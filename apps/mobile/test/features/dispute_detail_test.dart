@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -16,7 +19,12 @@ class _OneDispute implements DisputeRepository {
   Dispute dispute;
   final List<String> noteKeys = <String>[];
   final List<String> withdrawKeys = <String>[];
+  final List<String> photoUuids = <String>[];
   Object? failNotesWith;
+  Object? failPhotosWith;
+
+  /// What the server says once a photo has been tried, when that changed.
+  Dispute Function(Dispute)? afterPhoto;
 
   @override
   Future<Dispute> getDispute(String disputeId) async => dispute;
@@ -43,7 +51,13 @@ class _OneDispute implements DisputeRepository {
     required String clientUuid,
     required List<int> bytes,
     required String contentType,
-  }) async {}
+  }) async {
+    photoUuids.add(clientUuid);
+    final after = afterPhoto;
+    if (after != null) dispute = after(dispute);
+    final failure = failPhotosWith;
+    if (failure != null) throw failure;
+  }
 
   @override
   Future<void> submitEvidenceNote({
@@ -71,6 +85,26 @@ class _OneDispute implements DisputeRepository {
       canSubmitEvidence: false,
     );
   }
+}
+
+/// Hands back a one-pixel JPEG instead of opening the camera or the library.
+class _Picker extends ImagePickerPlatform {
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => XFile.fromData(
+    Uint8List.fromList(const <int>[
+      0xFF, 0xD8, // SOI
+      0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11,
+      0x00, // SOF0, 1x1
+      0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS
+      0x00, // the scan
+      0xFF, 0xD9, // EOI
+    ]),
+    name: 'photo.jpg',
+    mimeType: 'image/jpeg',
+  );
 }
 
 final DateTime _opened = DateTime.utc(2026, 12, 19, 9);
@@ -266,6 +300,73 @@ void main() {
       expect(find.text(l10n.disputeNoPhotosLeft), findsOneWidget);
       expect(find.byKey(const Key('dispute-note')), findsOneWidget);
     });
+
+    Future<void> addPhoto(WidgetTester tester) async {
+      final previous = ImagePickerPlatform.instance;
+      ImagePickerPlatform.instance = _Picker();
+      addTearDown(() => ImagePickerPlatform.instance = previous);
+      await reveal(tester, const Key('dispute-add-photos'));
+      await tester.tap(find.byKey(const Key('dispute-add-photos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.captureFromLibrary));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'a failed photo waits for a retry, and nothing else is picked',
+      (tester) async {
+        final repo = await pump(tester, _dispute(photoSlotsLeft: 3));
+        // Storage refused and the server could not say why.
+        repo.failPhotosWith = const AppError(ErrorCodes.unknown);
+        await addPhoto(tester);
+        expect(repo.photoUuids, hasLength(1));
+        expect(find.text(l10n.disputePhotoUploadFailed), findsOneWidget);
+        expect(find.byTooltip(l10n.actionRetry), findsOneWidget);
+        // Add photos does nothing until that one is retried or discarded.
+        await tester.tap(find.byKey(const Key('dispute-add-photos')));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.captureFromLibrary), findsNothing);
+        // The retry is the same photo under the same name.
+        repo.failPhotosWith = null;
+        await tester.tap(find.byTooltip(l10n.actionRetry));
+        await tester.pumpAndSettle();
+        expect(repo.photoUuids, hasLength(2));
+        expect(repo.photoUuids.toSet(), hasLength(1));
+        expect(find.byTooltip(l10n.actionRetry), findsNothing);
+      },
+    );
+
+    for (final (
+          String why,
+          Dispute Function(Dispute) after,
+          String Function() says,
+        )
+        in <(String, Dispute Function(Dispute), String Function())>[
+          (
+            'the window closed',
+            (Dispute d) =>
+                d.copyWith(canSubmitEvidence: false, evidenceDueAt: null),
+            () => l10n.errEvidenceWindowClosed,
+          ),
+          (
+            'the side is full',
+            (Dispute d) => d.copyWith(photoSlotsLeft: 0),
+            () => l10n.errEvidenceLimitReached,
+          ),
+        ]) {
+      testWidgets('a waiting photo is dropped once the page learns $why', (
+        tester,
+      ) async {
+        final repo = await pump(tester, _dispute(photoSlotsLeft: 3));
+        repo
+          ..failPhotosWith = const AppError(ErrorCodes.network)
+          ..afterPhoto = after;
+        await addPhoto(tester);
+        expect(repo.photoUuids, hasLength(1));
+        expect(find.byTooltip(l10n.actionRetry), findsNothing);
+        expect(find.text(says()), findsOneWidget);
+      });
+    }
 
     testWidgets('a failed note is retried under the same key', (tester) async {
       final repo = await pump(tester, _dispute());

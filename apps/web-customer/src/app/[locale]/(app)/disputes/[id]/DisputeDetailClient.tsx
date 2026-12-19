@@ -99,6 +99,20 @@ export function DisputeDetailClient({
     await queryClient.invalidateQueries({ queryKey: ['disputes'] });
   };
 
+  // A photo waiting for a retry is dropped as soon as the server says nothing more can be filed,
+  // whatever asked it again: a retry would only be refused.
+  const current = query.data;
+  useEffect(() => {
+    if (!current || !pending || uploading) return;
+    if (current.canSubmitEvidence && (current.photoSlotsLeft ?? 0) > 0) return;
+    setPending(null);
+    setError(
+      current.canSubmitEvidence
+        ? dict.errors.ERR_EVIDENCE_LIMIT_REACHED
+        : dict.errors.ERR_EVIDENCE_WINDOW_CLOSED,
+    );
+  }, [current, pending, uploading, dict]);
+
   const upload = async (photo: PendingPhoto) => {
     setUploading(true);
     setError(null);
@@ -120,13 +134,15 @@ export function DisputeDetailClient({
       ) {
         setPending(null);
       }
-      // Storage's own refusals (a 403 from the bucket policy) carry no code we know.
+      // A refusal the server could not explain, or anything without a code we know, reads as a
+      // failed upload and never as a permission.
       const table = dict.errors as Record<string, string>;
       const named =
         isAppError(e) &&
         table[e.code] !== undefined &&
         e.code !== ErrorCodes.unknown &&
-        e.code !== ErrorCodes.internal;
+        e.code !== ErrorCodes.internal &&
+        e.code !== ErrorCodes.permissionDenied;
       setError(named ? errorText(dict, e) : d.photoUploadFailed);
     } finally {
       setUploading(false);

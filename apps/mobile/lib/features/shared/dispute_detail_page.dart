@@ -109,9 +109,12 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
           _photoUuid = null;
         });
       }
-      // Storage's own refusals (a 403 from the bucket policy) carry no code
-      // the app knows, so they read as a failed upload, not as a crash.
-      final named = error is AppError && error.code != ErrorCodes.unknown;
+      // A refusal the server could not explain, or anything without a code
+      // the app knows, reads as a failed upload and never as a permission.
+      final named =
+          error is AppError &&
+          error.code != ErrorCodes.unknown &&
+          error.code != ErrorCodes.permissionDenied;
       showSToast(
         context,
         named ? localizedError(l10n, error) : l10n.disputePhotoUploadFailed,
@@ -119,8 +122,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
       );
     } finally {
       if (mounted) setState(() => _uploading = false);
-      // A refusal from storage most often means the window just closed; the
-      // page asks again rather than guess.
+      // The answer says whether the photo can still be filed; see build.
       _refresh(dispute);
     }
   }
@@ -186,7 +188,44 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // A photo waiting for a retry is dropped as soon as the server says
+    // nothing more can be filed, whatever asked it again: a retry would only
+    // be refused.
+    ref.listen<AsyncValue<Dispute>>(disputeDetailProvider(widget.disputeId), (
+      _,
+      next,
+    ) {
+      // A reload carries the old answer until the new one lands.
+      final d = next.value;
+      if (next.isLoading || next.hasError || d == null) return;
+      if (_pendingPhoto == null || _uploading) return;
+      if (d.canSubmitEvidence && d.photoSlotsLeft > 0) return;
+      setState(() {
+        _pendingPhoto = null;
+        _photoUuid = null;
+      });
+      showSToast(
+        context,
+        d.canSubmitEvidence
+            ? l10n.errEvidenceLimitReached
+            : l10n.errEvidenceWindowClosed,
+        isError: true,
+      );
+    });
     final dispute = ref.watch(disputeDetailProvider(widget.disputeId));
+    final jobId = dispute.value?.jobId;
+    if (jobId != null) {
+      // The job's dispute stream sees what changes on the server (a decision,
+      // an officer's question); each change it reports re-reads this page.
+      ref.listen<AsyncValue<Dispute?>>(disputeForJobProvider(jobId), (
+        previous,
+        next,
+      ) {
+        if (previous == null || previous.isLoading || next.isLoading) return;
+        if (!next.hasValue) return;
+        ref.invalidate(disputeDetailProvider(widget.disputeId));
+      });
+    }
     return Scaffold(
       appBar: AppBar(title: Text(l10n.disputeDetailTitle)),
       body: dispute.when(
@@ -449,7 +488,10 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
                   icon: Icons.add_a_photo_outlined,
                   variant: SButtonVariant.secondary,
                   loading: _uploading,
-                  onPressed: _uploading ? null : () => _pickPhoto(d),
+                  // A photo that failed is retried or discarded first.
+                  onPressed: _uploading || pending != null
+                      ? null
+                      : () => _pickPhoto(d),
                 ),
                 const SizedBox(height: SSpacing.xs),
                 Text(
@@ -572,8 +614,9 @@ class _PendingThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Wide enough for the two 48-point buttons under the picture.
     return SizedBox(
-      width: 88,
+      width: 96,
       child: Column(
         children: <Widget>[
           Semantics(

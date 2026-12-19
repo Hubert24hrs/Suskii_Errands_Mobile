@@ -17,6 +17,14 @@ class SupabaseDisputeRepository implements DisputeRepository {
   /// Private: each side uploads into its own folder and reads only that.
   static const String evidenceBucket = 'dispute-evidence';
 
+  /// What `submit_dispute_evidence` answers about a photo that a person can
+  /// act on.
+  static const Set<String> _evidenceRefusals = <String>{
+    ErrorCodes.evidenceWindowClosed,
+    ErrorCodes.evidenceLimitReached,
+    ErrorCodes.evidenceNotUploaded,
+  };
+
   @override
   Future<List<Dispute>> getMyDisputes() async {
     final result = await _gateway.rpc('my_disputes', <String, Object?>{
@@ -43,7 +51,9 @@ class SupabaseDisputeRepository implements DisputeRepository {
   Stream<Dispute?> watchDispute(String jobId) => _gateway
       .streamRows(
         'disputes',
-        columns: 'id, created_at, status',
+        // updated_at moves when an officer asks this side a question, which
+        // changes nothing else on the row.
+        columns: 'id, created_at, status, updated_at',
         filterColumn: 'request_id',
         filterValue: jobId,
         topics: <String>['job:$jobId'],
@@ -100,22 +110,41 @@ class SupabaseDisputeRepository implements DisputeRepository {
       clientUuid,
       contentType,
     );
-    // Objects cannot be overwritten or deleted by a client, so an object
-    // already at this name is this photo from an attempt whose answer was
-    // lost: file it under the same key rather than fail.
-    await _gateway.uploadBinary(
-      evidenceBucket,
-      path,
-      bytes,
-      contentType: contentType,
-      existingIsUploaded: true,
-    );
-    await _gateway.rpc('submit_dispute_evidence', <String, Object?>{
-      'p_idempotency_key': disputeEvidenceKey(disputeId, clientUuid),
-      'p_dispute_id': disputeId,
-      'p_kind': 'photo',
-      'p_storage_path': path,
-    });
+    Future<void> file() async {
+      await _gateway.rpc('submit_dispute_evidence', <String, Object?>{
+        'p_idempotency_key': disputeEvidenceKey(disputeId, clientUuid),
+        'p_dispute_id': disputeId,
+        'p_kind': 'photo',
+        'p_storage_path': path,
+      });
+    }
+
+    try {
+      // Objects cannot be overwritten or deleted by a client, so an object
+      // already at this name is this photo from an attempt whose answer was
+      // lost: file it under the same key rather than fail.
+      await _gateway.uploadBinary(
+        evidenceBucket,
+        path,
+        bytes,
+        contentType: contentType,
+        existingIsUploaded: true,
+      );
+    } on StorageRefusedError {
+      // The bucket refuses once this side's window has closed, its photos are
+      // all filed or this person has stored too many files, and it refuses
+      // before it looks for a duplicate: a retry of a photo filed on the last
+      // free slot, whose answer was lost, ends here too. The function knows
+      // which it is, so it is asked once, under the same key and name.
+      try {
+        await file();
+      } on AppError catch (error) {
+        if (_evidenceRefusals.contains(error.code)) rethrow;
+        throw const AppError(ErrorCodes.unknown);
+      }
+      return;
+    }
+    await file();
   }
 
   @override
