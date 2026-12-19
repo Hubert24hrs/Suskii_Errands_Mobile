@@ -119,6 +119,6 @@ flutter {
 }
 
 dependencies {
-    // The version flutter_local_notifications 23.2.0 builds against (its README and build file).
+    // The version flutter_local_notifications 22.3.3 builds against (its README and build file).
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

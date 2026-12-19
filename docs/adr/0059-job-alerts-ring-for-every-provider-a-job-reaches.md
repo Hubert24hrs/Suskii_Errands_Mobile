@@ -75,7 +75,7 @@ who notices late loses the job to one who noticed first.
      alerts", "New jobs near you"): maximum importance, the `job_alert` sound, the same vibration
      pattern, lights.
    - **With the app open.** FCM shows nothing then, so the app shows the alert itself, on the same
-     channel and with the same generic text (`flutter_local_notifications` 23.2.0, pinned). A tap
+     channel and with the same generic text (`flutter_local_notifications` 22.3.3, pinned). A tap
      returns the push's own ids and link, and goes through `routeForPushLink` like a tapped push:
      today that opens the provider feed, where the provider bids.
    - **Permission.** Android 13's notification permission is unchanged. `firebase_messaging` asks
@@ -111,6 +111,11 @@ who notices late loses the job to one who noticed first.
 - **The Android build changes.** It gains core-library desugaring (the plugin requires it) and the
   normal permission `VIBRATE`, merged from the plugin. That is not a runtime permission, and it is
   not on `mobile-native.yaml`'s deny-list. RB-15's permission table lists it.
+- **The plugin stays on 22.x until the app's Android toolchain moves.** 23.0.0 raised the plugin's
+  `compileSdk` to 37 (and AGP to 9.1.1), and its `androidx.core` 1.19.0 needs 37 as well. The app
+  compiles against 36 on AGP 9.1.0, whose recommended maximum is 36, so a release build with 23.x
+  fails Gradle's AAR metadata check. 22.3.3 is the last release on `compileSdk` 36. Upgrading is a
+  change to AGP and `compileSdk` first, then the plugin.
 
 ## Not built
 
