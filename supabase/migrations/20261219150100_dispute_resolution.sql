@@ -26,17 +26,33 @@ GRANT ALL ON public.dispute_notes TO service_role;
 CREATE POLICY dispute_notes_read ON public.dispute_notes FOR SELECT TO authenticated
   USING ((SELECT private.dispute_officer_may_read(dispute_notes.dispute_id)));
 
--- Every note written before today was typed into `p_note`, which from here is the officer's own.
--- They move here, and the parties see the stock sentence for the decision instead. The author is
--- whoever posted the decision, where the ledger recorded it.
-INSERT INTO public.dispute_notes (dispute_id, kind, note, author_id, created_at)
-SELECT d.id, 'resolution', d.resolution_note,
-       (SELECT t.created_by FROM ledger.transactions t
-        WHERE t.kind = 'refund' AND t.idempotency_key = 'dispute:' || d.id::text),
-       coalesce(d.resolved_at, d.updated_at)
-FROM public.disputes d
-WHERE d.resolution_note IS NOT NULL;
-UPDATE public.disputes d SET resolution_note = NULL WHERE d.resolution_note IS NOT NULL;
+-- Every note written before this migration was typed into `p_note`, which from here is the
+-- officer's own. They move here, and the parties see the stock sentence for the decision instead.
+-- The author is whoever posted the decision, where the ledger recorded it. A one-off repair,
+-- kept as a function so a test can run it; `p_before` stops it touching a reason written since.
+CREATE FUNCTION private.move_dispute_notes_to_staff(p_before timestamptz)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  INSERT INTO public.dispute_notes (dispute_id, kind, note, author_id, created_at)
+  SELECT d.id, 'resolution', d.resolution_note,
+         (SELECT t.created_by FROM ledger.transactions t
+          WHERE t.kind = 'refund' AND t.idempotency_key = 'dispute:' || d.id::text),
+         coalesce(d.resolved_at, d.updated_at)
+  FROM public.disputes d
+  WHERE d.resolution_note IS NOT NULL AND coalesce(d.resolved_at, d.updated_at) <= p_before;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  UPDATE public.disputes d SET resolution_note = NULL
+  WHERE d.resolution_note IS NOT NULL AND coalesce(d.resolved_at, d.updated_at) <= p_before;
+  RETURN v_count;
+END $$;
+REVOKE ALL ON FUNCTION private.move_dispute_notes_to_staff(timestamptz)
+  FROM PUBLIC, anon, authenticated;
+SELECT private.move_dispute_notes_to_staff(now());
 
 -- ---------------------------------------------------------------------------------------------
 -- The job row after a partial decision. `commission_minor` and `net_minor` were written once at
@@ -60,8 +76,13 @@ ALTER TABLE public.jobs
 
 -- Decisions already made: the arithmetic `resolve_dispute` uses, applied only where it agrees with
 -- what the ledger actually posted for the provider and the platform. A row that disagrees is left
--- as it was and named in a warning, for a person to look at (RB-02).
-DO $$
+-- as it was and named in a warning, for a person to look at (RB-02). Safe to run again: a row it
+-- has corrected, or that a decision since has written, carries its adjustment and is skipped.
+CREATE FUNCTION private.backfill_dispute_adjustments()
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
 DECLARE
   v_row      record;
   v_promo    bigint;
@@ -90,9 +111,8 @@ BEGIN
       v_skipped := v_skipped || v_row.dispute_id::text;
       CONTINUE;
     END IF;
-    SELECT CASE WHEN v_row.refund_minor = 0 THEN p.discount_minor
-                ELSE private.proportional_share(p.discount_minor,
-                       p.job_amount_minor - v_row.refund_minor, p.job_amount_minor) END,
+    SELECT private.proportional_share(p.discount_minor,
+             p.job_amount_minor - v_row.refund_minor, p.job_amount_minor),
            p.job_amount_minor - v_row.refund_minor
     INTO v_promo, v_kept
     FROM public.payments p
@@ -124,12 +144,14 @@ BEGIN
     WHERE j.request_id = v_row.request_id;
     v_fixed := v_fixed + 1;
   END LOOP;
-  RAISE NOTICE 'dispute adjustment backfill: % job rows corrected', v_fixed;
   IF cardinality(v_skipped) > 0 THEN
     RAISE WARNING 'dispute adjustment backfill left % job rows as they were; disputes: %',
       cardinality(v_skipped), array_to_string(v_skipped, ', ');
   END IF;
+  RETURN v_fixed;
 END $$;
+REVOKE ALL ON FUNCTION private.backfill_dispute_adjustments() FROM PUBLIC, anon, authenticated;
+SELECT private.backfill_dispute_adjustments();
 
 -- ---------------------------------------------------------------------------------------------
 -- resolve_dispute. Latest before this: 20261218190000_owner_decisions_2026_12_18.sql. It gains

@@ -385,6 +385,63 @@ review, so the alert stays open (only `ops.stalled_job_hours` = 0 closes it) and
 page. On staging, the jobs left over from end-to-end runs will trip it the day it goes live;
 working through them is a fair rehearsal of this section.
 
+## Disputes: evidence, the decision and the overdue alarm (2026-12-19, ADR-0058)
+
+**What each side can do.** From the moment a dispute opens, the customer and the provider each have
+48 hours (`dispute.evidence_hours`) to add photos and statements from the dispute screen. Each side
+sees only what it filed; the other side is told that something was added and how many items there
+are, never what. A side that has filed nothing is reminded when a day is left. After the window
+nothing more can be added unless an officer asks.
+
+**Deciding.** Console → disputes, oldest deadline first, inside your countries. You cannot open the
+case file of, or decide, a dispute about a job you were on. Open the case and read, in this order:
+
+1. **The facts the platform recorded** (`dispute_case_facts`): when the job was booked, started,
+   marked done and confirmed, and how late the provider arrived; each proof photo and how far from
+   the address it was taken; the closest the location trail came to the drop-off (samples the phone
+   flagged as mocked are counted and never used); how much each side wrote in the chat; calls; the
+   goods money and its receipts.
+2. **The evidence** (`dispute_evidence_list`): both sides' photos and statements, opened from the
+   bucket each row names. A photo's date is not proof of when it was taken: the apps strip the
+   metadata, so weigh it against the record above.
+3. **The record** (`dispute_party_history`): how many jobs each side has completed and how many
+   disputes they opened, faced and were found at fault in. A pattern is a reason to look harder,
+   never a finding on its own.
+
+If something is missing, **ask for it** (`request_dispute_info`): name the side and what you need.
+That side alone gets a day (`dispute.info_request_hours`) and a notification; the other side's
+window is untouched.
+
+Then decide with `resolve_dispute`: the money back to the customer in full, part of it when the
+work was half done, or released to the provider, with the finding of fault (ADR-0054), which decides
+the service charge. Write **two texts**: your own note (required), which only dispute staff ever
+read, and the reason the parties read (optional; without one they see a stock sentence for the
+decision). Never put in the parties' reason anything one side filed that the other did not see.
+Before refunding, check the job's payment exceptions as in *Stalled paid jobs* above.
+
+**After a part refund** the job's own figures change to what was paid: the provider's earnings,
+home screen and payout show their share of the half kept, and the payout is that share. A provider
+who asks why their job shows less than the offer they made is looking at the decision; the
+dispute screen shows what they received.
+
+**The overdue alarm.** *suskii-prod: money alarm* with `checks.overdue_disputes` failing means a
+dispute is still open or under review more than an hour (`ops.overdue_dispute_hours`) past its
+deadline: the 72-hour SLA, or the end of a side's evidence window if that is later, because an
+officer who asked for more is waiting for an answer, not late. The money on the job stays held
+until somebody decides, which is why it is a money alarm. It names no dispute: open the queue,
+which lists them oldest deadline first, and decide them. A decision or a withdrawal clears it. If
+nobody can decide in time (no officer for that country), raise `ops.overdue_dispute_hours` and write
+down why in the incident log, because an open alert cannot page again; 0 turns the check off.
+
+```sql
+select * from private.overdue_disputes(private.overdue_dispute_hours());
+```
+
+**Retention.** Evidence and information requests are erased 180 days after the dispute ends
+(`dispute.evidence_retention_days`, OD-76), by a nightly job and the storage worker. The decision,
+both texts and the money postings stay. A court order or a regulator's request to keep a case's
+evidence longer: raise the setting before the date, and write down which case and why.
+
 ## A refund our relay refused (2026-12-17)
 
 Found in the staging end-to-end run: the relay image still running predated the refund path
