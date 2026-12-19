@@ -1,11 +1,34 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 import { apps } from './playwright.config';
+
+/**
+ * Answers every `next/image` request with its source file, which is what the deployed sites do:
+ * on Cloudflare the OpenNext adapter has no IMAGES binding and returns the original file
+ * (infra/web/README.md). `next start` runs its own optimiser instead, and during this suite it
+ * sometimes stopped answering for one image size for the rest of the run (frontend-ci,
+ * 2026-12-18 and 19). The admin routes draw their logo late, after the client sends them to
+ * sign-in, so on the desktop viewport a route then waited out the timeout for a logo that never
+ * came. The page still asks for `/_next/image`; only the answer comes from the file.
+ */
+async function serveImagesAsDeployed(context: BrowserContext) {
+  await context.route(
+    (url) => url.pathname === '/_next/image',
+    (route) => {
+      const requested = new URL(route.request().url());
+      const source = new URL(requested.searchParams.get('url') ?? '', requested);
+      return source.origin === requested.origin
+        ? route.continue({ url: source.href })
+        : route.continue();
+    },
+  );
+}
 
 // Signing in goes on to the home address step once per browser (2026-12-01). Every journey but
 // the one that tests that step starts past it.
 test.beforeEach(async ({ context }) => {
   await context.addInitScript(() => window.localStorage.setItem('suskii.addressPromptSeen', '1'));
+  await serveImagesAsDeployed(context);
 });
 
 const routes: Record<keyof typeof apps, string[]> = {
@@ -127,6 +150,8 @@ for (const [app, { port }] of Object.entries(apps)) {
     for (const scheme of ['dark', 'light'] as const) {
       test(`paints the ${scheme} token background`, async ({ browser }) => {
         const context = await browser.newContext({ colorScheme: scheme });
+        // Its own context, which the beforeEach above does not reach.
+        await serveImagesAsDeployed(context);
         const page = await context.newPage();
         await page.goto(`http://127.0.0.1:${port}${routes[app as keyof typeof apps][1]}`);
         // The page background is the body's, or the root's when the body is

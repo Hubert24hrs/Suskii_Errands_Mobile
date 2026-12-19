@@ -6733,3 +6733,25 @@ What to keep:
    dispute screens branch (#229), so expect a small conflict in its imports.
 
 Not yet heard on a device. The checklist is in PR #230.
+
+## 2026-12-19 — the web smoke run's admin timeouts (Claude, for Kimi)
+
+The intermittent `page.goto: Test timeout of 30000ms exceeded` on admin routes in `web-smoke`
+(seen since October; `aecacfc` added the traces) was not the console. `next start` runs Next's
+own image optimiser, and during the suite it sometimes stopped answering for one image size
+until the server restarted. The console draws its logo late, after the client sends a
+signed-out visitor to `/sign-in`, so on the desktop viewport (32 px; the phone asks for 64) a
+route then waited out its timeout for a logo that never came. The deployed sites never run that
+optimiser: on Cloudflare the OpenNext adapter has no IMAGES binding and returns the original
+file (`infra/web/README.md`).
+
+Fixed in the test (PR #231): the smoke run answers `/_next/image` with the source file, as the
+Workers do. Nothing under `apps/` changed. Two things for you when convenient; nothing is broken
+in production:
+
+1. **`images: { unoptimized: true }` in the three `next.config.ts`** would make `next start` and
+   `next dev` serve images the way the Workers already do, and the test could drop its
+   workaround. The rendered `src` becomes the file's own path instead of `/_next/image?…`, which
+   also saves a Worker call per image.
+2. **The logo is a 256 KB PNG (451×512) for a 28 px mark**, and production serves it whole. A
+   small export or an SVG would bring it down to a few KB.
