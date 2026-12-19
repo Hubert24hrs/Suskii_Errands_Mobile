@@ -54,9 +54,12 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
     super.dispose();
   }
 
-  void _refresh(Dispute dispute) {
-    ref
-      ..invalidate(disputeDetailProvider(widget.disputeId))
+  /// Re-reads this dispute and the lists that show it. It runs from `finally`
+  /// blocks that may end after the page has closed, so it goes through the
+  /// container, which outlives the page, and never through `ref`.
+  void _refresh(ProviderContainer container, Dispute dispute) {
+    container
+      ..invalidate(disputeDetailProvider(dispute.id))
       ..invalidate(myDisputesProvider)
       ..invalidate(disputeForJobProvider(dispute.jobId));
   }
@@ -81,6 +84,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
     final uuid = _photoUuid;
     if (media == null || uuid == null || _uploading) return;
     final l10n = AppLocalizations.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _uploading = true);
     try {
       await ref
@@ -123,7 +127,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
     } finally {
       if (mounted) setState(() => _uploading = false);
       // The answer says whether the photo can still be filed; see build.
-      _refresh(dispute);
+      _refresh(container, dispute);
     }
   }
 
@@ -131,6 +135,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
     final text = _note.text.trim();
     if (text.isEmpty || _sendingNote) return;
     final l10n = AppLocalizations.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _sendingNote = true);
     _noteKey ??= newIdempotencyKey();
     try {
@@ -150,12 +155,13 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
       showSToast(context, localizedError(l10n, error), isError: true);
     } finally {
       if (mounted) setState(() => _sendingNote = false);
-      _refresh(dispute);
+      _refresh(container, dispute);
     }
   }
 
   Future<void> _withdraw(Dispute dispute) async {
     final l10n = AppLocalizations.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     final confirmed = await showSConfirmDialog(
       context: context,
       title: l10n.disputeWithdrawConfirmTitle,
@@ -181,7 +187,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
       showSToast(context, localizedError(l10n, error), isError: true);
     } finally {
       if (mounted) setState(() => _withdrawing = false);
-      _refresh(dispute);
+      _refresh(container, dispute);
     }
   }
 
@@ -317,7 +323,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
               ],
             ),
             Text(
-              '${l10n.disputeOpenedOn(dates.formatMediumDate(d.createdAt))}'
+              '${l10n.disputeOpenedOn(dates.formatMediumDate(d.createdAt.toLocal()))}'
               ' · '
               '${disputeOpenedByLabel(l10n, d)}',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -327,7 +333,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
             if (disputeIsActive(d) && d.slaDeadline != null) ...<Widget>[
               const SizedBox(height: SSpacing.xs),
               Text(
-                l10n.disputeSlaLabel(dates.formatMediumDate(d.slaDeadline!)),
+                l10n.disputeSlaLabel(disputeDeadline(context, d.slaDeadline!)),
                 style: theme.textTheme.bodyMedium,
               ),
             ],
@@ -356,7 +362,6 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
 
   Widget _infoRequests(AppLocalizations l10n, Dispute d) {
     final theme = Theme.of(context);
-    final dates = MaterialLocalizations.of(context);
     return Card(
       key: const Key('dispute-info-requests'),
       child: Padding(
@@ -375,7 +380,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
               if (request.dueAt != null)
                 Text(
                   l10n.disputeInfoRequestDue(
-                    dates.formatMediumDate(request.dueAt!),
+                    disputeDeadline(context, request.dueAt!),
                   ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -475,7 +480,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
                 const SizedBox(height: SSpacing.sm),
                 Text(
                   l10n.disputeEvidenceDue(
-                    dates.formatMediumDate(d.evidenceDueAt!),
+                    disputeDeadline(context, d.evidenceDueAt!),
                   ),
                   style: theme.textTheme.bodySmall,
                 ),
@@ -507,6 +512,9 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
               TextField(
                 key: const Key('dispute-note'),
                 controller: _note,
+                // An edited note is a different note: a retry after a lost
+                // answer must not replay the first one under its key.
+                onChanged: (_) => _noteKey = null,
                 minLines: 2,
                 maxLines: 5,
                 maxLength: 2000,

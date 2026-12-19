@@ -910,6 +910,7 @@ const en = {
     nothingReturned: 'Nothing was returned to you.',
     youReceived: 'You received',
     youReceivedNothing: 'You received nothing for this job.',
+    paymentFeeFromEarnings: 'The {amount} payment fee comes out of your earnings.',
     refundedToCustomer: 'Refunded to the customer from the job price',
     withdrawCta: 'Withdraw dispute',
     withdrawConfirmTitle: 'Withdraw this dispute?',

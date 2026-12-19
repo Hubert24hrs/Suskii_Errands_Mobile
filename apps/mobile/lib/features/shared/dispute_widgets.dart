@@ -9,6 +9,15 @@ bool disputeIsActive(Dispute dispute) =>
     dispute.status == DisputeStatus.open ||
     dispute.status == DisputeStatus.inReview;
 
+/// A deadline in the reader's own time, with the hour: a question can leave a
+/// side 24 hours, and the server's timestamps are UTC.
+String disputeDeadline(BuildContext context, DateTime at) {
+  final dates = MaterialLocalizations.of(context);
+  final local = at.toLocal();
+  return '${dates.formatMediumDate(local)}, '
+      '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+}
+
 /// Who opened [dispute], as the person reading it would say it. Support opens
 /// a review of a paid job that stopped moving, and neither side did that.
 String disputeOpenedByLabel(AppLocalizations l10n, Dispute dispute) =>
@@ -34,6 +43,12 @@ String? disputeMoneyLine(
   if (dispute.myRole == DisputeRole.provider) {
     final received = outcome.providerReceived;
     if (received == null) return null;
+    if (received.minorUnits < 0) {
+      // A full refund where this side bears the payment fee; the page says
+      // what the fee is.
+      return '${l10n.disputeYouReceived}: '
+          '${Money(0, received.currencyCode).format(locale: locale)}';
+    }
     return received.minorUnits == 0
         ? l10n.disputeYouReceivedNothing
         : '${l10n.disputeYouReceived}: ${received.format(locale: locale)}';
@@ -102,7 +117,7 @@ class DisputeSummaryCard extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    '${l10n.disputeOpenedOn(dates.formatShortDate(dispute.createdAt))}'
+                    '${l10n.disputeOpenedOn(dates.formatShortDate(dispute.createdAt.toLocal()))}'
                     ' · '
                     '${disputeOpenedByLabel(l10n, dispute)}',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -114,7 +129,7 @@ class DisputeSummaryCard extends StatelessWidget {
                     const SizedBox(height: SSpacing.xs),
                     Text(
                       l10n.disputeSlaLabel(
-                        dates.formatShortDate(dispute.slaDeadline!),
+                        dates.formatShortDate(dispute.slaDeadline!.toLocal()),
                       ),
                       style: theme.textTheme.bodySmall,
                     ),
@@ -201,7 +216,7 @@ class DisputeOutcomeCard extends StatelessWidget {
             if (outcome.resolvedAt != null)
               Text(
                 MaterialLocalizations.of(context)
-                    .formatMediumDate(outcome.resolvedAt!),
+                    .formatMediumDate(outcome.resolvedAt!.toLocal()),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -279,7 +294,29 @@ class DisputeOutcomeCard extends StatelessWidget {
             l10n.disputeYouReceivedNothing,
             style: theme.textTheme.bodyMedium,
           )
-        else
+        else if (received.minorUnits < 0) ...<Widget>[
+          // A full refund where this side bears the payment fee: nothing came
+          // in, and the fee still comes out of earnings.
+          _amountRow(
+            theme,
+            l10n.disputeYouReceived,
+            Money(0, received.currencyCode),
+            locale,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: SSpacing.xs),
+            child: Text(
+              l10n.disputePaymentFeeFromEarnings(
+                Money(
+                  -received.minorUnits,
+                  received.currencyCode,
+                ).format(locale: locale),
+              ),
+              key: const Key('dispute-outcome-fee'),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ] else
           _amountRow(theme, l10n.disputeYouReceived, received, locale),
       ],
       if (refund != null && refund.minorUnits > 0)

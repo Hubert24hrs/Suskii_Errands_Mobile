@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,8 @@ class _OneDispute implements DisputeRepository {
   final List<String> photoUuids = <String>[];
   Object? failNotesWith;
   Object? failPhotosWith;
+  Completer<void>? holdNotes;
+  int listReads = 0;
 
   /// What the server says once a photo has been tried, when that changed.
   Dispute Function(Dispute)? afterPhoto;
@@ -30,7 +33,10 @@ class _OneDispute implements DisputeRepository {
   Future<Dispute> getDispute(String disputeId) async => dispute;
 
   @override
-  Future<List<Dispute>> getMyDisputes() async => <Dispute>[dispute];
+  Future<List<Dispute>> getMyDisputes() async {
+    listReads++;
+    return <Dispute>[dispute];
+  }
 
   @override
   Stream<Dispute?> watchDispute(String jobId) =>
@@ -66,6 +72,7 @@ class _OneDispute implements DisputeRepository {
     required String idempotencyKey,
   }) async {
     noteKeys.add(idempotencyKey);
+    await holdNotes?.future;
     final failure = failNotesWith;
     if (failure != null) {
       failNotesWith = null;
@@ -228,6 +235,35 @@ void main() {
       );
     });
 
+    testWidgets('a provider who bears the fee on a full refund reads nought', (
+      tester,
+    ) async {
+      final resolved = _dispute(
+        role: DisputeRole.provider,
+        status: DisputeStatus.resolved,
+        outcome: const DisputeOutcome(
+          resolutionKey: 'full_refund',
+          fault: DisputeFault.provider,
+          refundOnJob: Money(500000, 'NGN'),
+          providerReceived: Money(-7500, 'NGN'),
+        ),
+        canSubmitEvidence: false,
+      );
+      await pump(tester, resolved);
+      expect(find.text(l10n.disputeYouReceived), findsOneWidget);
+      expect(find.text(naira(0)), findsOneWidget);
+      expect(
+        find.text(l10n.disputePaymentFeeFromEarnings(naira(7500))),
+        findsOneWidget,
+      );
+      // Never a minus sign on what somebody "received".
+      expect(find.text(naira(-7500)), findsNothing);
+      expect(
+        disputeMoneyLine(l10n, resolved, 'en'),
+        '${l10n.disputeYouReceived}: ${naira(0)}',
+      );
+    });
+
     testWidgets('no reason from the officer reads as the stock sentence', (
       tester,
     ) async {
@@ -384,6 +420,101 @@ void main() {
       expect(repo.noteKeys, hasLength(2));
       expect(repo.noteKeys.toSet(), hasLength(1));
     });
+
+    testWidgets('a note edited after a failure is sent as a new note', (
+      tester,
+    ) async {
+      final repo = await pump(tester, _dispute());
+      repo.failNotesWith = const AppError(ErrorCodes.network);
+      await reveal(tester, const Key('dispute-note-send'));
+      await tester.enterText(find.byKey(const Key('dispute-note')), 'Gate B');
+      await tester.tap(find.byKey(const Key('dispute-note-send')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await reveal(tester, const Key('dispute-note-send'));
+      await tester.enterText(find.byKey(const Key('dispute-note')), 'Gate C');
+      await tester.tap(find.byKey(const Key('dispute-note-send')));
+      await tester.pumpAndSettle();
+      expect(repo.noteKeys, hasLength(2));
+      expect(repo.noteKeys.toSet(), hasLength(2));
+    });
+
+    testWidgets('deadlines are in local time and carry the hour', (
+      tester,
+    ) async {
+      await pump(tester, _dispute());
+      final context = tester.element(find.byType(DisputeDetailPage));
+      final due = _opened.add(const Duration(hours: 48));
+      final hour = MaterialLocalizations.of(context)
+          .formatTimeOfDay(TimeOfDay.fromDateTime(due.toLocal()));
+      expect(disputeDeadline(context, due), endsWith(hour));
+      expect(
+        find.text(
+          l10n.disputeSlaLabel(
+            disputeDeadline(context, _opened.add(const Duration(hours: 24))),
+          ),
+        ),
+        findsOneWidget,
+      );
+      await reveal(tester, const Key('dispute-add-photos'));
+      expect(
+        find.text(l10n.disputeEvidenceDue(disputeDeadline(context, due))),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('an answer that lands after the page closed still refreshes', (
+    tester,
+  ) async {
+    final repo = _OneDispute(_dispute())..holdNotes = Completer<void>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          disputeRepositoryProvider.overrideWithValue(repo),
+          sessionUserIdProvider.overrideWithValue('user-1'),
+          supabaseGatewayProvider.overrideWithValue(null),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          // The list the page was opened from, still on screen underneath.
+          home: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(myDisputesProvider);
+              return Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          const DisputeDetailPage(disputeId: 'disp-9'),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.listReads, 1);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await reveal(tester, const Key('dispute-note-send'));
+    await tester.enterText(find.byKey(const Key('dispute-note')), 'Gate B');
+    await tester.tap(find.byKey(const Key('dispute-note-send')));
+    await tester.pump();
+    // Back to the list before the server answers.
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(DisputeDetailPage), findsNothing);
+    repo.holdNotes!.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(repo.listReads, 2);
   });
 
   testWidgets('the opener withdraws after confirming', (tester) async {

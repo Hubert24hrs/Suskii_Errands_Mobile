@@ -725,6 +725,8 @@
   "disputeNothingReturned": "Nothing was returned to you.",
   "disputeYouReceived": "You received",
   "disputeYouReceivedNothing": "You received nothing for this job.",
+  "disputePaymentFeeFromEarnings": "The {amount} payment fee comes out of your earnings.",
+  "@disputePaymentFeeFromEarnings": {"placeholders": {"amount": {"type": "String"}}},
   "disputeRefundedToCustomer": "Refunded to the customer from the job price",
   "disputeWithdrawCta": "Withdraw dispute",
   "disputeWithdrawConfirmTitle": "Withdraw this dispute?",

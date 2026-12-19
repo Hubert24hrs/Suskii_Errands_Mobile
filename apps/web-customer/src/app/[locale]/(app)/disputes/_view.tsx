@@ -94,6 +94,10 @@ export function moneyLine(dict: Dictionary, dispute: Dispute): string | undefine
   if (dispute.myRole === 'provider') {
     const received = outcome.providerReceived;
     if (!received) return undefined;
+    // A full refund where this side bears the payment fee; the page says what the fee is.
+    if (received.amountMinor < 0) {
+      return `${dict.disputes.youReceived}: ${formatMoney(0, received.currency)}`;
+    }
     return received.amountMinor === 0
       ? dict.disputes.youReceivedNothing
       : `${dict.disputes.youReceived}: ${formatMoney(received.amountMinor, received.currency)}`;
@@ -155,6 +159,27 @@ export function OutcomeCard({ dispute, dict }: { dispute: Dispute; dict: Diction
               <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
                 {d.youReceivedNothing}
               </p>
+            ) : outcome.providerReceived.amountMinor < 0 ? (
+              // A full refund where this side bears the payment fee: nothing came in, and the fee
+              // still comes out of earnings.
+              <>
+                <Row
+                  testId="dispute-outcome-amount"
+                  label={d.youReceived}
+                  value={formatMoney(0, outcome.providerReceived.currency)}
+                />
+                <p
+                  data-testid="dispute-outcome-fee"
+                  className="text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+                >
+                  {fill(d.paymentFeeFromEarnings, {
+                    amount: formatMoney(
+                      -outcome.providerReceived.amountMinor,
+                      outcome.providerReceived.currency,
+                    ),
+                  })}
+                </p>
+              </>
             ) : (
               <Row
                 testId="dispute-outcome-amount"
