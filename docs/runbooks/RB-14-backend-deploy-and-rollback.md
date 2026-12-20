@@ -5,7 +5,7 @@
 | Owner | Claude Code / ops |
 | Severity | SEV2 (production functions unhealthy after deploy); SEV3 (dev or staging) |
 | Last rehearsed | **2026-10-25, staging**: the first `pipeline-main` deploy watched end to end, and a functions rollback round trip (see the record below). Production: not yet; must be within 6 months of launch |
-| Related | [infra-cicd.md](../plan/infra-cicd.md) §6; ADR-0013; RB-01 (incidents), RB-09 (PITR restore), RB-10 (key rotation); workflows `pipeline-main`, `deploy-production`, `rollback-functions`, `infra-deploy` |
+| Related | [infra-cicd.md](../plan/infra-cicd.md) §6; ADR-0013; RB-01 (incidents), RB-09 (restore from backup), RB-10 (key rotation); workflows `pipeline-main`, `deploy-production`, `rollback-functions`, `infra-deploy` |
 
 ## How deploys work (read once, before you need it)
 
@@ -14,7 +14,7 @@
 | Checks | Every push to `main` touching `supabase/**` | `pipeline-main` → `backend-db`, `backend-functions` | Migrations from zero, pgTAP, lint, advisors, Deno fmt/lint/check/test |
 | Dev | After checks pass | `pipeline-main` → `_deploy-supabase` (`dev`) | Repository variable `DEPLOY_DEV_ENABLED=true` |
 | Staging | After dev succeeds (or dev disabled) | `pipeline-main` → `_deploy-supabase` (`staging`) | `DEPLOY_STAGING_ENABLED=true` |
-| Production | Manual: Actions → **deploy-production** → SHA + PITR confirmation | `deploy-production` → `_deploy-supabase` (`production`) | SHA on `main` **and** a successful staging deployment of that SHA; `production` environment reviewers |
+| Production | Manual: Actions → **deploy-production** → SHA + backup confirmation: a daily backup from the last 24 hours, or no data yet (ADR-0061). Before migrations that rewrite or delete data, take a fresh logical backup first (`supabase db dump`, RB-09) | `deploy-production` → `_deploy-supabase` (`production`) | SHA on `main` **and** a successful staging deployment of that SHA; `production` environment reviewers |
 | Infrastructure | Manual: Actions → **infra-deploy** → env + plan/apply | `infra-deploy` | `infra-<env>` environment reviewers |
 
 > **Staging is paused (2026-10-27)** to free a Supabase Free slot, and `DEPLOY_STAGING_ENABLED=false`: `pipeline-main`

@@ -22,7 +22,7 @@ Four tiers. Each cloud tier is a **separate** Supabase project, GCP project and 
 | Payments, KYC, SMS | Fakes | Vendor **sandboxes** | Vendor sandboxes | Live keys |
 | LiveKit | Local server or dev project | Dev project | Staging project | Production project |
 | Deploys | — | Every merge to `main` | Every merge to `main`, after dev succeeds | Manual approval of an artifact already on staging |
-| PITR | — | No | No | **Yes** |
+| PITR | — | No | No | ~~Yes~~ **No: Supabase daily backups instead** (ADR-0061) |
 
 **Local constraint found in Phase 0:** this development machine has no working Docker, so the Supabase local stack cannot run here; spikes used portable PostgreSQL + PostGIS instead (`spikes/postgres/setup-local-windows.sh`). CI runners (`ubuntu-latest`) have Docker, so CI runs the real local stack. For backend work on this machine, the dev Supabase project stands in for the local stack.
 
@@ -149,7 +149,7 @@ Spec rules this implements: migrations applied to staging automatically after me
 
 | Component | Deploy | Canary | Rollback |
 |---|---|---|---|
-| Postgres schema | `supabase db push` to staging on merge; to prod on approval, after confirming a fresh PITR point | — | Forward-fix migration; PITR restore per RB-09 for data damage |
+| Postgres schema | `supabase db push` to staging on merge; to prod on approval, after confirming a recent backup (~~a fresh PITR point~~, ADR-0061) | — | Forward-fix migration; restore from a daily or logical backup per RB-09 for data damage |
 | Edge Functions | `supabase functions deploy` per function, bundle tagged with git SHA | Feature flag inside the function where the change is risky | Redeploy the previous SHA (one command, scripted) |
 | AI service, workers | Cloud Run new revision by digest, `--no-traffic` | 10% for 30 min watching error rate, p95 latency and AI cost, then 100% | Shift traffic to the previous revision |
 | Voice agent | Where it runs is decided by S-08: Cloud Run (long-lived WebSocket workers need CPU always allocated and min instances) or LiveKit's agent hosting [S — VERIFY-IN-RESEARCH] | Drain: new sessions to the new version, existing sessions finish | Redeploy previous version |
@@ -186,7 +186,7 @@ Alert routing, severity ladder and on-call follow RB-01.
 
 | Control | Setting | Target |
 |---|---|---|
-| Point-in-time recovery | Enabled on production | **RPO ≤ 5 min** [A — confirm PITR granularity on the chosen plan] |
+| Point-in-time recovery | ~~Enabled on production~~ **Not used** (ADR-0061): Supabase daily backups, the last 7 days kept [V: supabase.com/docs/guides/platform/backups] | ~~RPO ≤ 5 min~~ **RPO ≤ 24 h** |
 | Daily logical backup | Worker runs `pg_dump` of the production database to an EU GCS bucket with object versioning, CMEK and a retention lock; excludes nothing that PITR covers — **built 2026-09-16** in `services/workers` (Google-managed encryption for now; CMEK and a locked retention policy decided with the client) | Survives loss of the Supabase project or account |
 | Storage buckets | Nightly sync of private buckets to EU GCS; `kyc-docs` synced to a separate bucket with narrower access | Same |
 | Restore drill | Nightly automated restore of the logical backup into a scratch database with row-count and ledger-balance checks; quarterly full drill per RB-09 | **RTO ≤ 4 h** [A] |
