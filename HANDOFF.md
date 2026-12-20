@@ -7271,3 +7271,9 @@ Test Store Gold purchase (RevenueCat's test dialog, then `gold` active on stagin
 the map, Viewed you, Rewind and a message before a match all open where the free member saw a
 paywall, and the rolled-back probe agrees on the server. The suggested hardening is PR #247: a
 `prod` build now refuses a RevenueCat Test Store key.
+
+Later the same morning the full money run passed again, phone as the customer and the PC as the
+provider: a three-round negotiation, ₦5,775 paid by test card and held, PIN, proof, confirmation,
+10% commission, and ₦4,950 withdrawn through Flutterwave's test transfer. Details are in the audit's
+last section. PR #248 changes `deploy-production` to ask for a recent daily backup instead of a PITR
+point, because production is on Pro's daily backups without PITR (ADR-0061).
