@@ -7265,6 +7265,9 @@ advisories, and staging runs exactly the current code (189 of 189 migrations, 16
 
 Later on 12-20 the phone showed Meet's paywalls to a free member (section "Meet paywalls on the
 phone"). Rewind and the people map open Gold; profile visitors and messaging before a match open
-Premium. A wink is sent, and a message from the PC arrives. Still waiting on the phone: a reply
-from it, joining an event, and a Test Store Gold purchase. The suggested hardening is PR #247: a
-`prod` build now refuses a RevenueCat Test Store key.
+Premium. A wink is sent, and a message from the PC arrives. Once the phone was reconnected, the
+three remaining checks passed: a reply from it, joining and leaving an event the PC hosted, and a
+Test Store Gold purchase (RevenueCat's test dialog, then `gold` active on staging). The phone
+dropped again before Gold's screens; the rolled-back probe confirmed the real grant unlocks every
+Gold perk. The suggested hardening is PR #247: a `prod` build now refuses a RevenueCat Test Store
+key.
