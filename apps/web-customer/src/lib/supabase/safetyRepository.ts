@@ -1,7 +1,7 @@
 // SafetyRepository over Supabase: `raise_sos` creates the incident
-// server-side (ops, security partner and trusted contacts are notified
-// there); the client renders the alert state from the RLS-scoped
-// `sos_incidents` table. Mirrors
+// server-side and tells the safety console; nothing messages a partner or
+// the trusted contacts yet. The client renders the alert state from the
+// RLS-scoped `sos_incidents` table. Mirrors
 // packages/suskii_data/lib/src/supabase/supabase_safety_repository.dart.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';

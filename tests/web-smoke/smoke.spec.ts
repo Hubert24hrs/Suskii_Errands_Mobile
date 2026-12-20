@@ -708,7 +708,7 @@ test.describe('customer: SOS, name and theme', () => {
     await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/requests/req-8'));
     await page.getByTestId('sos-button').click();
     await page.getByTestId('sos-send').click();
-    await expect(page.getByTestId('sos-sheet')).toContainText('Help has been notified.');
+    await expect(page.getByTestId('sos-sheet')).toContainText("Suskii's safety team has been alerted.");
     await page.keyboard.press('Escape');
     await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/settings'));
     await page.getByTestId('settings-name').fill('Adaeze O.');

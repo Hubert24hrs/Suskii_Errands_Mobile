@@ -50,15 +50,15 @@ const en = {
       },
       {
         title: 'Suskii Meet',
-        body: 'Meet people near you: hangouts, events and groups.',
+        body: 'Meet-ups and events near you.',
       },
       {
         title: 'Wallet',
-        body: 'Balance, funding and transactions.',
+        body: 'Your balance and transactions.',
       },
       {
         title: 'Referrals',
-        body: 'Invite friends and earn credit together.',
+        body: 'Your referral code, to copy and share.',
       },
       {
         title: 'My requests',
@@ -339,7 +339,7 @@ const en = {
     cancel: {
       cta: 'Cancel request',
       title: 'Cancel this request?',
-      body: 'This cannot be undone. Any held payment is refunded.',
+      body: 'This cannot be undone. Cancelling before you pay is free.',
       confirmCta: 'Yes, cancel it',
       reasonLabel: 'Why are you cancelling?',
       reasons: {
@@ -611,7 +611,7 @@ const en = {
     },
     voice: {
       label: 'Ask Suskii by voice',
-      comingSoon: 'Ask Suskii by voice is coming soon.',
+      comingSoon: 'Ask Suskii by voice is not available yet.',
     },
   },
   payment: {
@@ -689,10 +689,11 @@ const en = {
     cta: 'SOS',
     title: 'Emergency SOS',
     confirmBody:
-      'We alert Suskii operations, the local security partner and your trusted contacts, with your live location and job details.',
+      "This alerts Suskii's safety team, with your job details and your location if your browser shares it. Suskii is not an emergency service and cannot send help itself. If you are in danger, call the emergency services first.",
     send: 'Send SOS alert',
     activeTitle: 'SOS active',
-    activeBody: 'Help has been notified. Stay where it is safe if you can.',
+    activeBody:
+      "Suskii's safety team has been alerted. If you are in danger, call the emergency services now. Stay where it is safe if you can.",
     emergencyNumbers: 'Local emergency numbers',
   },
   tracking: {
@@ -706,7 +707,8 @@ const en = {
     shareTrip: 'Share live trip',
     copyLink: 'Copy link',
     linkCopied: 'Link copied. It expires in 1 hour.',
-    noMapNote: 'The web map is a preview for now, and the live points are simulated.',
+    noMapNote:
+      "This is a plot, not a street map. It shows the provider's position with your pickup point and, if there is one, your destination.",
     notLiveTitle: 'Tracking is not live yet',
     notLiveBody: 'Live tracking starts once your provider is on the way.',
   },
@@ -780,6 +782,8 @@ const en = {
   },
   referrals: {
     title: 'Referrals',
+    rewardsNote:
+      'Referral rewards are not paid at the moment, so sharing your code earns nothing for now.',
     codeLabel: 'Your referral code',
     copy: 'Copy',
     copied: 'Code copied',
@@ -790,7 +794,7 @@ const en = {
       earned: 'Total earned',
     },
     withdrawCta: 'Withdraw referral earnings',
-    empty: 'No referrals yet. Share your code to start earning.',
+    empty: 'No referrals yet.',
   },
   promos: {
     title: 'Promos',
@@ -965,7 +969,8 @@ const en = {
     quietTo: 'To',
     quietOff: 'Off',
     trustedContactsTitle: 'Trusted contacts',
-    trustedContactsEmpty: 'Add up to 5 people we alert on SOS and trip shares.',
+    trustedContactsEmpty:
+      'Add up to 5 trusted contacts. Suskii does not message them at the moment, so contact them yourself in an emergency.',
     addContact: 'Add contact',
     contactName: 'Name',
     contactPhone: 'Phone number',
@@ -1009,8 +1014,8 @@ const en = {
     },
   },
   comingSoon: {
-    title: 'Coming in M7',
-    body: 'This part of the web app is on the way. It already works in the mobile app.',
+    title: 'Not available yet',
+    body: 'This part of the website is not available yet.',
     cta: 'Back to dashboard',
   },
   meet: {
