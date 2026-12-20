@@ -154,7 +154,7 @@
       "executable_by": [
         "authenticated"
       ],
-      "defined_in": "20261126120500_meet_v5_chat.sql"
+      "defined_in": "20261220170000_safety_screens_say_what_works.sql"
     },
     {
       "name": "may_read_dispute_evidence",

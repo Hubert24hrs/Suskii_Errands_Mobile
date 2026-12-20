@@ -7,8 +7,7 @@
       "call.incoming",
       "call.pstn_ready",
       "chat.message",
-      "job.status",
-      "sos.raised"
+      "job.status"
     ],
     "meet:{id}": [
       "meet.closed",
@@ -35,7 +34,8 @@
     ],
     "user:{id}": [
       "concierge.turn",
-      "notification"
+      "sos.raised",
+      "sos.updated"
     ]
   }
 }

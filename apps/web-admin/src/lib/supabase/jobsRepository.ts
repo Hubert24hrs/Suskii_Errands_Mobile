@@ -1,7 +1,9 @@
 // Jobs as the console sees them: requests and jobs through their tables (RLS
-// decides which a role may read — everything for a super admin, a ticketed or
-// disputed job for support and dispute officers), the timeline from job_events,
-// and the route from the trip trail (super admin only, job_trail).
+// decides which a role may read: every job for a super admin, and the jobs in
+// their countries for support agents, dispute officers and country admins), the
+// timeline from job_events (a super admin's, or support's and dispute officers'
+// only on a job a ticket or a dispute names), and the route from the trip trail
+// (job_trail: a super admin, or a dispute officer on a disputed job).
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { JobSearchFilter, Unsubscribe } from '@/mocks/repositories';

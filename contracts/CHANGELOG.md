@@ -6,6 +6,60 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR, breaking narrowly**: audit 2026-12-20, R.10 to R.12 and the review of the same day, with
+the owner's decisions D1 to D3 (`20261220170000`). One function added, one read narrowed, and the
+SOS realtime events moved; the catalogue goes from 297 functions to 298. Migration note in
+`HANDOFF.md`, 2026-12-20, *the SOS screens and the safety desk say what works*. Not MAJOR because
+no shipped client stops working: no signature changes, the read that narrows was used by no
+shipped screen (the screens that watch an alert are the customer's own), and an SOS sheet that
+listened on `job:{id}` still refreshes on its 15-second read. Whether to call it MAJOR instead is
+the owner's decision.
+- **`sos_contact_phone(p_incident_id uuid)` returns `text`**, new, for staff (D2): the phone
+  number on the account of the person who raised the alert, in E.164, or NULL when the account
+  has none, as an account its owner made with email or Google does not. Super admins, and support
+  agents and country admins whose countries include that person's, signed in with a second factor;
+  anyone else gets `ERR_PERMISSION_DENIED`, and so does a member of staff who raised the alert or
+  is on its errand (D1, the rule disputes keep). `ERR_INVALID_ARGUMENT` for a NULL id,
+  `ERR_SOS_NOT_FOUND`, and `ERR_ILLEGAL_TRANSITION` once the alert is closed. Every call that
+  passes those checks writes `sos.contact_phone_read` to the audit log before the number is read;
+  a refused call writes nothing. No idempotency key: it writes nothing but the log. On the AI
+  tools' deny list.
+- **`sos_incidents`**, read (D1): the person who raised the alert, and staff (super admins in
+  every country, support agents and country admins in theirs) who are not on its errand. The
+  participant clause is gone, so the other person on the errand reads no row and cannot learn that
+  one exists. That holds for the row when they also work for Suskii; the desk's `ops:sos` still
+  delivers the alert's id to them (audit 2026-12-20, S2.1, open). Columns unchanged.
+- **Realtime** (D1, D3): `job:{id}` no longer carries `sos.raised`. `user:{id}` carries
+  `sos.raised` `{incident_id, request_id, status}` and `sos.updated`
+  `{incident_id, request_id, status}` for an alert that user raised. `ops:sos` admits support
+  agents and country admins as well as super admins, and its `sos.raised` and `sos.updated` are
+  `{incident_id}` alone, like `sos.escalated`: `sos.raised` no longer names the errand, the city or
+  the country, and `sos.updated` no longer carries the status, because a topic cannot be limited to
+  a country or kept from a desk member on the errand. Re-read the alert through `sos_incidents`. No client may send on an `ops:` topic any more (`realtime_send_own_topics`);
+  none did. `channels.json` is now generated from each function's live definition, so it lists
+  `sos.raised` and `sos.updated` under `user:{id}` and nothing about SOS under `job:{id}`. It also
+  drops `notification` from `user:{id}`: nothing has sent it since `20260921120600` replaced
+  `private.notify`, and no client listened for it.
+- **`update_sos_incident`** refuses (`ERR_PERMISSION_DENIED`) a member of staff who raised the
+  alert or is on its errand.
+- **`raise_sos`** no longer writes `sos_incidents.trusted_contacts_notified` or
+  `partner_notified_at`. Nothing sends to a trusted contact or to a partner, so both keep their
+  defaults, 0 and NULL, until something that does send writes them. A client must not show either
+  as proof that somebody was told. `partner_id` is unchanged. Breaking only for a client that
+  showed the count, which is the fix. Rows written before this change keep their old values.
+- **`update_sos_incident`**, same signature: no longer writes `partner_ack_at`; a note is added
+  after the earlier notes instead of replacing them, and the person who raised the alert can read
+  them all; each call writes `sos.update_incident` to the audit log (the statuses, and whether a
+  note came) and sends `sos.updated` to the raiser's `user:` topic.
+- **`ERR_ILLEGAL_TRANSITION`** now describes records other than jobs and offers too: a closed SOS
+  alert takes no further change, and `sos_contact_phone` gives no number for it.
+- **`get_bootstrap`**: Nigeria's `country_pack.client.emergency_numbers` lists 112, and
+  `feature_flags` carries `trip_share`, `false`. A client offers "Share live trip" only when it is
+  `true`: `create_trip_share` returns no `url` until a public page exists for the link to open, and
+  it does not read the switch, so an older client can still create a row. The app follows from the
+  first build made after this change merges (build 36, 1.6.0, was made before it and still shows
+  the button); the customer website follows with its own change, `fix/web-copy-matches-product`.
+
 **MINOR, breaking narrowly**: audit 2026-12-20, R.15 (`20261220160000`, ADR-0062). The catalogue
 changes `defined_in` for two functions and lists one more error code for one of them.
 - **`submit_identity_document`**: `p_id_type` must be a kind the caller's country accepts

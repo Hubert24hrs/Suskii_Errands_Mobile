@@ -11,6 +11,8 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import type { FeedState } from '@/mocks/types';
+
 import { prefixPattern } from '../prefixSearch';
 import { mapSupabaseError } from './errors';
 
@@ -200,17 +202,27 @@ export class SupabaseGateway {
 
   /**
    * Calls onMessage with every broadcast on a private Realtime topic (ADR-0009). The tables
-   * stay the truth; a listener refetches rather than trusting the payload.
+   * stay the truth; a listener refetches rather than trusting the payload. onFeed hears whether
+   * the topic is joined: a refused join (the topic's may_join_topic said no) reads as offline.
    */
-  watchBroadcast(topic: string, onMessage: (payload: Row) => void): Unsubscribe {
+  watchBroadcast(
+    topic: string,
+    onMessage: (payload: Row) => void,
+    onFeed?: (state: FeedState) => void,
+  ): Unsubscribe {
+    // removeChannel reports CLOSED on the way out, which is not a dropped feed.
+    let watching = true;
     const channel = this.client
       .channel(topic, { config: { private: true } })
       .on('broadcast', { event: '*' }, (message: { payload?: unknown }) => {
         const payload = message.payload;
         onMessage(payload !== null && typeof payload === 'object' ? (payload as Row) : {});
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (watching) onFeed?.(status === 'SUBSCRIBED' ? 'live' : 'offline');
+      });
     return () => {
+      watching = false;
       void this.client.removeChannel(channel);
     };
   }

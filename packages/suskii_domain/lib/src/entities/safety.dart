@@ -7,9 +7,10 @@ part 'safety.freezed.dart';
 part 'safety.g.dart';
 
 /// An SOS alert raised during an active job. Triggering is an action request:
-/// the server notifies Suskii operations, the contracted city security
-/// partner and the user's trusted contacts — the client only renders the
-/// resulting alert state.
+/// the server records the incident and puts it on Suskii's safety console.
+/// Nothing is sent to a partner (none is contracted) or to trusted contacts.
+/// Only the person who raised it and Suskii staff can read it; the other
+/// person on the errand learns nothing about it.
 @freezed
 abstract class SosAlert with _$SosAlert {
   const factory SosAlert({
@@ -18,9 +19,12 @@ abstract class SosAlert with _$SosAlert {
     required String triggeredBy,
     required SosStatus status,
     required DateTime createdAt,
+
+    /// The one point sent with the alert, if any. It is never updated.
     GeoPoint? location,
 
-    /// How many trusted contacts the server notified.
+    /// The count the incident records. Nothing sends to trusted contacts, so
+    /// it is 0, and a count on an older incident was never a message sent.
     @Default(0) int trustedContactsNotified,
   }) = _SosAlert;
 

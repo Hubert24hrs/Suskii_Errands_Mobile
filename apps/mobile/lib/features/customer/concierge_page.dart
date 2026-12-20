@@ -8,6 +8,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/dialler.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/maps.dart';
@@ -296,7 +297,7 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     final home = ref.watch(homePlaceProvider);
     return switch (message.proposedAction) {
       ConciergeProposedAction.showSosCard => <Widget>[
-        _SosCard(numbers: emergencyNumbers),
+        ConciergeSosCard(numbers: emergencyNumbers),
       ],
       ConciergeProposedAction.showPublishCard
           when draft != null &&
@@ -783,13 +784,14 @@ class _ActionCard extends StatelessWidget {
 }
 
 /// SOS card (A.4): emergency numbers on screen first, errand flow paused.
-class _SosCard extends StatelessWidget {
-  const _SosCard({required this.numbers});
+/// Each row opens the dialler with its number, as its "Call" label says.
+class ConciergeSosCard extends ConsumerWidget {
+  const ConciergeSosCard({required this.numbers, super.key});
 
   final List<EmergencyNumber> numbers;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Card(
@@ -815,6 +817,7 @@ class _SosCard extends StatelessWidget {
                 title: Text(emergencyNumberLabel(l10n, n.labelKey)),
                 subtitle: Text(n.number),
                 trailing: Text(l10n.conciergeSosCall(n.number)),
+                onTap: () => unawaited(dialWithToast(context, ref, n.number)),
               ),
           ],
         ),

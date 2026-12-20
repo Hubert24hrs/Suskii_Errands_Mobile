@@ -1,6 +1,7 @@
 // Trust and safety over the backend's queues: disputes (resolved by
 // resolve_dispute with a refund the server quotes), support tickets, the SOS
-// operations feed (the ops:sos broadcast topic) and the fraud-flag review queue.
+// queue (sos_incidents, with the ops:sos broadcast topic as its live feed) and
+// the fraud-flag review queue.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { Unsubscribe } from '@/mocks/repositories';
@@ -14,10 +15,11 @@ import type {
   DisputeProofPhoto,
   DisputeResolutionAction,
   DisputeResolutionQuote,
+  FeedState,
   RiskCase,
   RiskCaseKind,
   SosAlertAdmin,
-  SosStatus,
+  SosEmergencyNumber,
   SupportTicketAdmin,
 } from '@/mocks/types';
 
@@ -25,6 +27,8 @@ import { SupabaseAdminRepo, money } from './base';
 import { mapDisputeResolutionQuote, mapPartyHistory, pickResolutionRefund } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
 import { geoPointFromWire } from './geo';
+import { emergencyNumbersFromConfig, sosStatusFromWire } from './sosMappers';
+import { isOpenSos, sosActions } from '../sos';
 
 // ---------------------------------------------------------------------------
 // Disputes
@@ -475,16 +479,8 @@ export class SupabaseSupportRepository extends SupabaseAdminRepo {
 // SOS
 // ---------------------------------------------------------------------------
 
-const SOS_STATUS: Record<string, SosStatus> = {
-  open: 'active',
-  acknowledged: 'acknowledged',
-  dispatched: 'acknowledged',
-  resolved: 'resolved',
-  false_alarm: 'resolved',
-};
-
 const SOS_COLUMNS =
-  'id, request_id, raised_by, point, status, ops_assignee_id, ops_ack_at, resolution_note, resolved_at, created_at';
+  'id, request_id, raised_by, point, status, ops_assignee_id, ops_ack_at, escalated_at, resolution_note, resolved_at, created_at';
 
 export class SupabaseSosRepository extends SupabaseAdminRepo {
   async listAlerts(status?: SosAlertAdmin['status']): Promise<SosAlertAdmin[]> {
@@ -503,15 +499,26 @@ export class SupabaseSosRepository extends SupabaseAdminRepo {
     return (await this.alerts([row]))[0]!;
   }
 
-  /** Re-reads an incident whenever the ops:sos topic says it changed (ADR-0009). */
-  watchAlerts(listener: (alert: SosAlertAdmin) => void): Unsubscribe {
-    return this.gw.watchBroadcast('ops:sos', (payload) => {
-      const id = payload['incident_id'];
-      if (typeof id !== 'string') return;
-      this.getAlert(id)
-        .then(listener)
-        .catch(() => {});
-    });
+  /**
+   * Re-reads an incident whenever the ops:sos topic says it changed (ADR-0009). The topic is
+   * shared by every country and carries only the id, so an alert outside the caller's countries,
+   * or on an errand they are on, reads as no row and is dropped here.
+   */
+  watchAlerts(
+    listener: (alert: SosAlertAdmin) => void,
+    onFeed?: (state: FeedState) => void,
+  ): Unsubscribe {
+    return this.gw.watchBroadcast(
+      'ops:sos',
+      (payload) => {
+        const id = payload['incident_id'];
+        if (typeof id !== 'string') return;
+        this.getAlert(id)
+          .then(listener)
+          .catch(() => {});
+      },
+      onFeed,
+    );
   }
 
   async acknowledge(alertId: string, idempotencyKey: string): Promise<SosAlertAdmin> {
@@ -523,11 +530,85 @@ export class SupabaseSosRepository extends SupabaseAdminRepo {
     return this.getAlert(alertId);
   }
 
-  async resolve(alertId: string, note: string, idempotencyKey: string): Promise<SosAlertAdmin> {
+  /** Help is on its way to the person. The alert stays open. */
+  async markDispatched(
+    alertId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<SosAlertAdmin> {
     await this.gw.rpc('update_sos_incident', {
       p_idempotency_key: idempotencyKey,
       p_incident_id: alertId,
-      p_status: 'resolved',
+      p_status: 'dispatched',
+      p_note: note,
+    });
+    return this.getAlert(alertId);
+  }
+
+  /**
+   * Adds a note and leaves the status alone. `update_sos_incident` always sets a status, so this
+   * sends the one the alert has when read just before: the one on screen could be stale, and
+   * sending it would move an alert a colleague has just marked dispatched back to acknowledged.
+   */
+  async addNote(alertId: string, note: string, idempotencyKey: string): Promise<SosAlertAdmin> {
+    const current = await this.getAlert(alertId);
+    if (!sosActions(current.status).addNote) {
+      throw new AppError(isOpenSos(current.status) ? ErrorCodes.invalidState : 'ERR_ILLEGAL_TRANSITION');
+    }
+    await this.gw.rpc('update_sos_incident', {
+      p_idempotency_key: idempotencyKey,
+      p_incident_id: alertId,
+      p_status: current.status,
+      p_note: note,
+    });
+    return this.getAlert(alertId);
+  }
+
+  async resolve(alertId: string, note: string, idempotencyKey: string): Promise<SosAlertAdmin> {
+    return this.close(alertId, 'resolved', note, idempotencyKey);
+  }
+
+  async markFalseAlarm(
+    alertId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<SosAlertAdmin> {
+    return this.close(alertId, 'false_alarm', note, idempotencyKey);
+  }
+
+  /**
+   * The raiser's phone number while the alert is open, or null when none is on file. The server
+   * writes an audit row before it answers, so every call is a recorded look: call it only on an
+   * explicit request, and never keep the answer.
+   */
+  async contactPhone(alertId: string): Promise<string | null> {
+    const phone = await this.gw.rpc('sos_contact_phone', { p_incident_id: alertId });
+    return typeof phone === 'string' && phone.trim() !== '' ? phone : null;
+  }
+
+  /** Each country's emergency numbers from its pack, by country code. */
+  async emergencyNumbers(
+    countries: readonly string[],
+  ): Promise<Record<string, SosEmergencyNumber[]>> {
+    const rows = await this.gw.selectList('countries', 'code, config', {
+      inColumn: 'code',
+      inValues: [...countries],
+    });
+    return Object.fromEntries(
+      rows.map((r) => [String(r['code']), emergencyNumbersFromConfig(r['config'])]),
+    );
+  }
+
+  private async close(
+    alertId: string,
+    status: 'resolved' | 'false_alarm',
+    note: string,
+    idempotencyKey: string,
+  ): Promise<SosAlertAdmin> {
+    await this.gw.rpc('update_sos_incident', {
+      p_idempotency_key: idempotencyKey,
+      p_incident_id: alertId,
+      p_status: status,
       p_note: note,
     });
     return this.getAlert(alertId);
@@ -555,16 +636,20 @@ export class SupabaseSosRepository extends SupabaseAdminRepo {
         id: String(row['id']),
         jobId: row['request_id'] ? String(row['request_id']) : '',
         country: String(request?.['country_code'] ?? countryOf.get(raisedBy) ?? ''),
-        triggeredBy:
-          request && String(request['customer_id']) !== raisedBy ? 'provider' : 'customer',
+        triggeredBy: request
+          ? String(request['customer_id']) === raisedBy
+            ? 'customer'
+            : 'provider'
+          : undefined,
         userName: SupabaseAdminRepo.nameOf(names, raisedBy),
-        status: SOS_STATUS[String(row['status'])] ?? 'active',
+        status: sosStatusFromWire(row['status']),
         triggeredAt: at,
         acknowledgedByAdminId: row['ops_assignee_id'] ? String(row['ops_assignee_id']) : undefined,
         acknowledgedAt: SupabaseGateway.asOptionalTimestamp(row['ops_ack_at']),
+        escalatedAt: SupabaseGateway.asOptionalTimestamp(row['escalated_at']),
         resolvedAt: SupabaseGateway.asOptionalTimestamp(row['resolved_at']),
         resolutionNote: row['resolution_note'] ? String(row['resolution_note']) : undefined,
-        trail: located ? [{ at, point: located }] : [],
+        location: located ? { point: located } : undefined,
       };
     });
   }

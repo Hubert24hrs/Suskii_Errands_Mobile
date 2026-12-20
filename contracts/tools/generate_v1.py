@@ -324,26 +324,29 @@ EVENT_ASSIGNMENT = re.compile(r"\bv_event\s*:=\s*(.*?);", re.DOTALL)
 def realtime_topics(root: Path) -> dict:
     """Topic patterns and the events sent to them, read out of the broadcast calls themselves.
 
-    Two wrinkles. The declaration of `private.broadcast` itself looks like a call, so it is
-    skipped by requiring a literal in the topic. And one caller passes the event in a variable,
-    so the literals assigned to that variable in the same file are collected instead -- a topic
-    documented as "(varies)" tells a client nothing it can subscribe to.
+    Read from the live definition of every function, replayed as the RPC catalogue is, so a
+    broadcast that a later migration took out of its function is gone from the contract too.
+    Reading every migration's text kept `sos.raised` under `job:{id}` after 20261220170000 had
+    stopped sending it there.
+
+    One wrinkle: one caller passes the event in a variable, so the literals assigned to that
+    variable in the same function are collected instead -- a topic documented as "(varies)"
+    tells a client nothing it can subscribe to.
     """
     found: dict[str, set[str]] = {}
-    for path in sorted((root / "supabase" / "migrations").glob("*.sql")):
-        text = pgparse.strip_line_comments(path.read_text(encoding="utf-8"))
+    for fn in pgparse.load(root / "supabase" / "migrations").values():
+        body = fn.body
         variable_events: set[str] = set()
-        for expr in EVENT_ASSIGNMENT.findall(text):
+        for expr in EVENT_ASSIGNMENT.findall(body):
             # `'offer.' || NEW.status::text` is a family of events, not an event; record it as a
             # pattern so a client knows to match on the prefix.
             for prefix in re.findall(r"'([a-z_]+\.)'\s*\|\|", expr):
                 variable_events.add(prefix + "{status}")
             for lit in re.findall(r"'([a-z_]+\.[a-z_]+)'", expr):
                 variable_events.add(lit)
-        for topic_expr, event in BROADCAST_CALL.findall(text):
-            # A call always names its topic with a literal first segment. The declaration of
-            # `broadcast` itself begins with the parameter, and its body contains quotes, so a
-            # "does it contain a quote" test lets the declaration through.
+        for topic_expr, event in BROADCAST_CALL.findall(body):
+            # A call always names its topic with a literal first segment; anything else is not a
+            # call to describe.
             if not topic_expr.lstrip().startswith("'"):
                 continue
             parts = [p.strip() for p in topic_expr.split("||")]

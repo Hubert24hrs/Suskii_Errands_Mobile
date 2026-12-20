@@ -7546,3 +7546,142 @@ of them.
   creates a user through the Auth admin API with a phone and `phoneConfirm`, the endpoint
   `admin-onboard` calls, and passes. That is the local Auth, not a hosted project, so look once on
   staging; it is not a blocker.
+
+## 2026-12-20 — the SOS screens and the safety desk say what works (Claude)
+
+Branch `fix/safety-screens-say-what-works`. Audit: `docs/audit/AUDIT-2026-12-20.md`, R.10 to R.13
+and *Review 2026-12-20: the SOS screens and the safety desk*, which lists all 57 findings of the
+review with a status each. RB-06 is rewritten so every step uses only what exists, and says what
+nobody can do yet.
+
+**The owner's decisions, 2026-12-20.**
+
+- **D1.** An SOS is readable by the person who raised it and by Suskii's staff, nobody else. The
+  other person on the errand learns nothing: not the alert, its status, its location or the
+  desk's note, and not that one exists.
+- **D2.** Staff handling an open alert may see the raiser's phone number, only for alerts inside
+  their own countries, and every look is recorded before the number is returned.
+- **D3.** Everybody who works the SOS queue gets it live. `ops:sos` carries no personal data,
+  because a topic cannot be limited to a country; the console reads each alert again through the
+  country-scoped read.
+- Also settled: Nigeria shows 112 (D4), and *Share live trip* sits behind the `trip_share` switch,
+  which ships off (D5).
+
+**Backend** (`20261220170000_safety_screens_say_what_works.sql`; pgTAP `142`, 53 assertions, and
+`21_safety_test`, 57):
+
+- `raise_sos` records no notification it did not send (`trusted_contacts_notified` stays 0,
+  `partner_notified_at` NULL), and broadcasts to `ops:sos` and the raiser's `user:` topic, never
+  to `job:`.
+- `sos_incidents_read` loses its participant clause (D1). `ops:sos` admits super admins, support
+  agents and country admins (D3), carries the alert's id and nothing else, and takes nothing from
+  a client: `realtime_send_own_topics` refuses every `ops:` topic.
+- Staff on the errand, super admins included, neither read its alert nor work it, and nobody works
+  an alert they raised: the read policy leaves such alerts out, and `update_sos_incident` and
+  `sos_contact_phone` refuse them before they write anything (the rule disputes keep).
+- `sos_contact_phone(uuid)`, new (D2): the audit row first, then the number; refused out of scope
+  and once the alert is closed; on the AI tools' deny list.
+- `update_sos_incident`: no `partner_ack_at`, notes added after earlier ones, an audit row for
+  each change, `sos.updated` to the raiser.
+- Nigeria's pack lists 112, with the source's caveats; `trip_share`, off; the production reference
+  check covers both. The RLS matrix's `sos_incidents` row and three topics are revised.
+
+**App** (`apps/mobile`, `packages/*`), from the first build made after this branch merges. Build
+36 (1.6.0) was made from `main` without it and keeps the old SOS text, sends no location and shows
+*Share live trip*.
+
+- The SOS sheet says what happens and to call the emergency services first, shows the numbers
+  before and after sending and while it loads or cannot read the alert, and says on the sheet when
+  a send failed.
+- Emergency numbers dial (`lib/app/dialler.dart`): the SOS sheet, Ask Suskii's safety card and
+  Meet's safety centre.
+- One location goes with the alert, if the phone already lets the app use it; nothing asks. With
+  no fresh fix within four seconds it is the phone's last known position, up to five minutes old.
+- The sheet listens on `user:` and shows only the person's own alert. *Share live trip* sits
+  behind the switch. The trusted-contacts note shows whatever the list holds.
+- The store listing text is corrected in `fastlane/metadata`.
+
+**Console** (`apps/web-admin`): the SOS alerts page is read again every 10 seconds and says whether
+live updates are on; each alert shows its country, the side that raised it, the country's
+emergency numbers, the escalation time and the location sent once; *Show number* with a call
+link; *False alarm* beside *Resolve*, both needing a note; *Mark dispatched* and *Save note* once
+an alert is acknowledged; the location shown with no time, as it records none; no screen claims
+anybody was notified.
+
+**Ask Suskii:** the safety reply and the instruction say to call the emergency services now; 516
+facts, 18 statements changed against `0ef805ef` (16 reworded, 2 removed and 2 added, as counted by
+the agent that changed them); tests guard the wording. Merged with `main`, which had removed one
+fact meanwhile, there are 515, and the fact on the team calling back was reworded once more: with
+phone sign-in removed no account has a number, so it says not to wait for a call.
+
+**Migration note for clients** (contracts: MINOR, breaking narrowly; MAJOR is the owner's call):
+
+- Listen for `sos.raised` and `sos.updated` on the user's own `user:{id}`, not on `job:{id}`, and
+  keep a re-read, because a broadcast is never guaranteed. `channels.json` says so; it is now
+  generated from each function's live definition, which also drops `notification` from
+  `user:{id}` (nothing has sent it since `20260921120600`).
+- On `ops:sos`, `sos.raised` and `sos.updated` are `{incident_id}` alone, like `sos.escalated`:
+  re-read the alert. No client may send on an `ops:` topic.
+- `sos_contact_phone` returns NULL when the account has no number: an answer, not an error.
+- A participant no longer reads the other person's alert. Filter by `raised_by` anyway.
+- Never show `trusted_contacts_notified` or `partner_notified_at` as proof that anybody was told.
+- Offer *Share live trip* only while `trip_share` is on.
+- Build 36 listens on `job:`, so after the deploy its SOS screen refreshes on the 15-second read:
+  *SOS active* can take up to 15 seconds, and pressing again joins the same alert. The website
+  moves to `user:` in this branch (`apps/web-customer/src/lib/supabase/safetyRepository.ts`), from
+  its next deploy.
+
+**Order.** The migration first, then the concierge function and the console. The website branch
+(`fix/web-copy-matches-product`) ships with this one or before it; it is merged into `main` (#255).
+**The migration was renamed before merging**, from `20261220150000` to `20261220170000`: `main`
+had gained `20261220160000_provider_verification_by_officer.sql` and staging had applied it, so
+the old name would have failed `check_migration_order.py` and `db push` would have refused it.
+Neither redefines a function or policy the other defines, and they write different rows
+(`remote_config`'s `kyc_steps_provider` there; Nigeria's `countries` row and the `trip_share` flag
+here), so the later timestamp and the references to it were the whole change. This branch merges after the Ask Suskii facts
+branch (`fix/concierge-knowledge-2026-12-20`); rebased on it, the prompt this branch changes takes
+a new version and RB-11's evals run (ask-2). After the migration runs on a
+hosted database, check that the send policy took: it is replaced inside a guarded block, as in
+`20260918120600`, which turns a refusal into a NOTICE, so `select with_check from pg_policies where
+policyname = 'realtime_send_own_topics'` must show the `ops:` refusal.
+
+**Open.**
+
+- **Owner:** whether a member of staff may work the SOS desk while they are on an errand. The
+  console shows them nothing about an alert on it, but `ops:sos` still delivers its id to their
+  browser, and a super admin, or anybody who covers every country, can tell from an id they cannot
+  read that the alert is theirs, and when it changes (D1 against D3; a topic is authorised when it
+  is joined, not per message). How a person gets a contact number on file: an account made with
+  email or Google has none, and with phone sign-in removed the same day nothing else adds one, so
+  on production *Show number* finds nothing for anybody. Or whether
+  staff may see an email instead; a sender for trusted contacts, or staff access to them (a privacy decision);
+  whether support may read the location trail during an open SOS; SOS for providers (decided
+  2026-12-15, not built); the guard for `trip_share` (db-5); MAJOR or MINOR for this contract
+  change; uploading the store text; whether a last known position up to five minutes old may go
+  with an alert (`positionForAlert` in `lib/app/device_location.dart`).
+- **Counsel:** the terms of service's sentence on SOS and live trip links (web-4); the privacy
+  policy's trusted-contacts and emergency-partner rows (web-5).
+- **Claude:** the console's job link and addresses (rb06-5), a sound on a new alert (AD-21),
+  the 15-second trail reads (rb06-16), a reminder for
+  acknowledged alerts and a handover (rb06-13); the alert's text in `main.tf` and a Meet alert of
+  its own (rb06-9); a go-live gap and a guard for emergency numbers (db-4); old rows on staging and
+  the sandbox (db-6); statuses in any order until closed (rb06-12); the goldens (app-5);
+  trip-share behaviours before the switch goes on (app-13); an ADR for D1 to D3; `raise_sos` does not range-check its coordinates; recording when and how
+  precisely an alert's position was taken (`sos_incidents` has no column for either, so the
+  console shows the point with neither).
+- **Ops:** which Nigerian states have no working 112 centre, and a number the desk can dial from
+  where it sits (db-8, RB-08); the dialler and the location sent with an alert tried on a phone
+  (app-10); RB-06 as rewritten rehearsed, which it never has been.
+
+**Second review, same day** (audit, *Second review 2026-12-20: the fix, read again*, S2.1 to
+S2.11). Two readers checked the fix. Everything they found is fixed on this branch, with one
+remainder: staff on the errand (above; what a shared topic cannot hide is under Open, for the
+owner); forged sends on `ops:sos`; the generator; three Ask Suskii facts that were true of
+build 36 only, now worded for every version; a distress flag on a model answer refused for its
+length or language, which was sent back for another try and now gets the safety card at once; the
+location presented as exact and current, in the app's words and in the console; "Tap a number to
+call it", which opens the dialler; an SOS sheet that kept its key and its failure message after a
+send that reached the server late, so that once staff closed that alert the next press opened
+nothing; RB-06's backout and wording; and *Mark dispatched* and *Save note* in the console
+(rb06-7). The mock safety repository now answers a replayed key with the alert as it is now, as
+the Supabase one does.

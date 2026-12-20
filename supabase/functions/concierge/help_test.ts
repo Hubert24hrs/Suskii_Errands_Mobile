@@ -167,6 +167,55 @@ Deno.test("no fact offers phone sign-in or the recovery of an account from befor
   expect("where is my old account after the update", /from before app version 1\.6\.0 do not carry over/);
 });
 
+// The same day, the safety facts (audit 2026-12-20, R.10 to R.13, and the owner's decisions on who
+// learns of an SOS). App 1.6.0 still shows the old SOS text, so what corrects it holds for any build.
+Deno.test("the safety facts say what an SOS and trip sharing do, and nothing more", () => {
+  const stale = new RegExp(
+    [
+      "does not list any local emergency numbers",
+      "lists no numbers because none are configured",
+      "Nigeria has none in the app",
+      "Emergency numbers are not shown before",
+      "Once your SOS is sent, the SOS screen lists",
+      "copies a link for you to send yourself",
+      // 1.6.0 shows the button; only the build after it hides it.
+      "shows no 'Share live trip' button",
+      // The other person on the errand is never told of an SOS: a decision, not a feature to come.
+      "^Not available yet: The other person on the errand",
+      "SOS button[^.]*until the work is marked done",
+      // The app build after 1.6.0 sends one location with an alert and dials a tapped number, so
+      // what was true of 1.6.0 alone is said version by version.
+      "SOS sent from the Suskii app does not include your location",
+      "SOS does not send the phone's location",
+      "tapping them does not dial",
+    ].join("|"),
+    "i",
+  );
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  // Words from inside the project that a member could be shown, and a string's raw placeholder.
+  const internal = /the server function exists|not in the repository|\bPRD\b|\{\w+\}/;
+  for (const f of FACTS.filter((f) => f.a === "safety")) assert(!internal.test(f.s), f.s);
+});
+
+Deno.test("safety questions find the facts that answer them", () => {
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("will my trusted contacts be told if I press SOS", /pressing SOS sends them nothing/);
+  expect("what number do I call in an emergency in Nigeria", /^In Nigeria the SOS screen and Ask Suskii's .* list 112/);
+  expect("will the provider know I pressed SOS", /^When you press SOS, only you and Suskii's safety team can see/);
+  expect("can the provider see my SOS", /The provider on your errand is not told about it/);
+  expect(
+    "will the safety team call me after I send an SOS",
+    /can call you after an SOS only if your account has a phone number/,
+  );
+  expect("does the SOS send my location", /^An SOS never shares your live location/);
+  expect("does the SOS send my location", /can be a few minutes old or only approximate/);
+  expect("does tapping the emergency number call it", /opens your phone's dialler with the number filled in/);
+  expect("how do I share my live trip", /^Trip sharing is not switched on yet, so no link can be made/);
+});
+
 // Neither app has a screen for tips.
 Deno.test("no fact tells people to tip in the app", () => {
   for (const f of FACTS) {

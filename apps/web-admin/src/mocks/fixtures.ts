@@ -3,7 +3,7 @@
 // directory entities, verification queues in every kind/status, jobs with
 // timelines + route points, payments across kinds (incl. a withdrawal
 // awaiting second approval), flagged referrals, promos, disputes with
-// evidence, support tickets, live + acknowledged SOS alerts, risk cases,
+// evidence, support tickets, active, acknowledged and closed SOS alerts, risk cases,
 // config with a pending approval, 30-day analytics, and audit entries.
 
 import { Emitter, roundHalfEven } from './behavior';
@@ -44,6 +44,7 @@ import type {
   ReferralFlaggedCase,
   RiskCase,
   SosAlertAdmin,
+  SosEmergencyNumber,
   SupportTicketAdmin,
   VerificationQueueItem,
 } from './types';
@@ -188,6 +189,10 @@ export class MockDatabase {
   disputeStaffNotes: Record<string, DisputeStaffNote[]> = {};
   tickets: Record<string, SupportTicketAdmin> = {};
   sosAlerts: Record<string, SosAlertAdmin> = {};
+  /** The raiser's number by alert id, read only through contactPhone. */
+  sosContactPhones: Record<string, string> = {};
+  /** Each country pack's emergency numbers. */
+  emergencyNumbers: Record<string, SosEmergencyNumber[]> = {};
   riskCases: Record<string, RiskCase> = {};
 
   // Config
@@ -621,27 +626,31 @@ export function createMockDatabase(): MockDatabase {
   for (const t of tickets) db.tickets[t.id] = t;
 
   // ------------------------------------------------------------------ sos
+  // As the backend has them: one point at most, sent with the alert and never updated, and no
+  // phone number on the alert itself.
   const sos: SosAlertAdmin[] = [
     {
       id: 'sos-1', jobId: 'job-1', country: 'NG', triggeredBy: 'customer', userName: 'Ada Okafor',
-      userPhone: '+2348010000001', status: 'active', triggeredAt: minutesAgo(12),
-      trail: [
-        { at: minutesAgo(12), point: { latitude: 6.4474, longitude: 3.4723 } },
-        { at: minutesAgo(8), point: { latitude: 6.4489, longitude: 3.4650 } },
-        { at: minutesAgo(4), point: { latitude: 6.4501, longitude: 3.4512 } },
-      ],
+      status: 'active', triggeredAt: minutesAgo(12),
+      location: { point: { latitude: 6.4474, longitude: 3.4723 } },
     },
     {
       id: 'sos-2', jobId: 'job-4', country: 'NG', triggeredBy: 'provider', userName: 'Chiamaka Ude',
-      userPhone: '+2348020000006', status: 'acknowledged', triggeredAt: daysAgo(1),
+      status: 'acknowledged', triggeredAt: daysAgo(1),
       acknowledgedByAdminId: 'admin-amina', acknowledgedAt: daysAgo(1),
-      trail: [
-        { at: daysAgo(1), point: { latitude: 6.5244, longitude: 3.3792 } },
-        { at: daysAgo(1), point: { latitude: 6.5301, longitude: 3.3740 } },
-      ],
+    },
+    {
+      id: 'sos-3', jobId: 'job-8', country: 'NG', triggeredBy: 'customer', userName: 'Chidi Eze',
+      status: 'false_alarm', triggeredAt: daysAgo(3),
+      acknowledgedByAdminId: 'admin-kojo', acknowledgedAt: daysAgo(3), resolvedAt: daysAgo(3),
+      resolutionNote: 'Called the customer: safe, the button was pressed by mistake.',
+      location: { point: { latitude: 6.4613, longitude: 3.3836 } },
     },
   ];
   for (const s of sos) db.sosAlerts[s.id] = s;
+  // What sos_contact_phone would find; sos-2's raiser has no number on file.
+  db.sosContactPhones = { 'sos-1': '+2348010000001', 'sos-3': '+2348010000002' };
+  db.emergencyNumbers = { NG: [{ labelKey: 'emergencyGeneral', number: '112' }] };
 
   // ----------------------------------------------------------------- risk
   const risk: RiskCase[] = [

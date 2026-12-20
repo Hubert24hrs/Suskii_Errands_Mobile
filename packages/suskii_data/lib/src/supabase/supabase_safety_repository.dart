@@ -4,10 +4,11 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'supabase_gateway.dart';
 import 'supabase_mappers.dart';
 
-/// SafetyRepository over Supabase: `raise_sos` creates the incident
-/// server-side (ops, security partner and trusted contacts are notified
-/// there); the client renders the alert state from the RLS-scoped
-/// `sos_incidents` stream.
+/// SafetyRepository over Supabase. `raise_sos` records the incident and puts
+/// it on the safety console (`ops:sos`); nothing is sent to a partner or to
+/// trusted contacts (20261220170000). The client renders the alert from the
+/// RLS-scoped `sos_incidents` rows, which show an alert only to the person
+/// who raised it and to staff, refreshed on that person's own `user:` topic.
 class SupabaseSafetyRepository implements SafetyRepository {
   SupabaseSafetyRepository(this._gateway);
 
@@ -23,11 +24,19 @@ class SupabaseSafetyRepository implements SafetyRepository {
     required String idempotencyKey,
     GeoPoint? location,
   }) async {
+    // PostGIS wraps an out-of-range pair into a real but wrong place rather
+    // than refusing it, and a wrong place is worse than none.
+    final point =
+        location != null &&
+            location.latitude.abs() <= 90 &&
+            location.longitude.abs() <= 180
+        ? location
+        : null;
     final id = await _gateway.rpc('raise_sos', <String, Object?>{
       'p_idempotency_key': idempotencyKey,
       'p_request_id': jobId,
-      'p_lat': location?.latitude,
-      'p_lng': location?.longitude,
+      'p_lat': point?.latitude,
+      'p_lng': point?.longitude,
     });
     final row = await _gateway.selectSingle(
       'sos_incidents',
@@ -40,22 +49,32 @@ class SupabaseSafetyRepository implements SafetyRepository {
   }
 
   @override
-  Stream<SosAlert?> watchActiveSos(String jobId) => _gateway
-      .streamRows(
-        'sos_incidents',
-        filterColumn: 'request_id',
-        filterValue: jobId,
-        topics: <String>['job:$jobId'],
-      )
-      .map((rows) {
-        if (rows.isEmpty) return null;
-        rows.sort(
-          (a, b) =>
-              (a['created_at'] as String).compareTo(b['created_at'] as String),
-        );
-        final latest = sosAlertFromRow(rows.last);
-        return latest.status == SosStatus.active ? latest : null;
-      });
+  Stream<SosAlert?> watchActiveSos(String jobId) {
+    final uid = _gateway.currentAuthUserId;
+    return _gateway
+        .streamRows(
+          'sos_incidents',
+          columns: _columns,
+          filterColumn: 'request_id',
+          filterValue: jobId,
+          // The server sends `sos.raised` and `sos.updated` to the raiser's
+          // own topic, and nothing about an SOS on `job:`.
+          topics: <String>[if (uid != null) 'user:$uid'],
+        )
+        .map((rows) {
+          // RLS returns nobody else's alert, except to a participant who is
+          // also staff; this sheet is about the person's own.
+          final own = rows.where((r) => r['raised_by'] == uid).toList();
+          if (own.isEmpty) return null;
+          own.sort(
+            (a, b) => (a['created_at'] as String).compareTo(
+              b['created_at'] as String,
+            ),
+          );
+          final latest = sosAlertFromRow(own.last);
+          return latest.status == SosStatus.active ? latest : null;
+        });
+  }
 
   @override
   Future<TripShare> createTripShareLink(

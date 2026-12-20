@@ -147,8 +147,8 @@ export class MockJobsRepository extends MockRepo {
   }
 
   /**
-   * Live-map subscription: emits the job whenever an in-progress job's
-   * position updates (driven by the SOS ticker in this mock layer).
+   * Live-map subscription: emits the job at once, then again whenever an SOS
+   * alert changes. Positions do not move in this mock layer.
    */
   watchJob(jobId: string, listener: (job: JobAdminView) => void): Unsubscribe {
     this.requirePermission('jobs.read');

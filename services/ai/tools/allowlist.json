@@ -67,6 +67,7 @@
     "decide_kyc_step",
     "decide_business_verification",
     "raise_sos",
+    "sos_contact_phone",
     "create_trip_share",
     "add_trusted_contact",
     "send_message",
@@ -167,6 +168,7 @@
   ],
   "deny_rationale": {
     "raise_sos": "An emergency must never depend on a model understanding somebody. The concierge shows the SOS card and the country's emergency numbers; the person presses the button (ai-design 4.2).",
+    "sos_contact_phone": "The phone number of somebody who has just pressed SOS, for the staff member who is going to ring them back. It reaches a person with the alert open in front of them, after an audit row is written, and no model is that person.",
     "job_trail": "A route is the most sensitive thing the platform holds. It has a reason test of its own and no reason involves a chat assistant.",
     "analytics_report": "The admin assistant has eight predefined functions. A generic view reader would be the ninth door the design exists to avoid.",
     "reveal_access_note": "An access note is a gate code or where the key is. It leaves the database for two people: the customer who wrote it and the provider working the job, and only while they are working it (ADR-0018). A model is neither, and a transcript that contains it is a copy nobody can delete.",

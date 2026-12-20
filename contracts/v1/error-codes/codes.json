@@ -313,8 +313,8 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "The job or offer is not in a state that allows this action.",
-      "client_action": "Reload the job; its state changed."
+      "description": "The job, offer or other record is not in a state that allows this action. An SOS alert that is closed takes no further change, and sos_contact_phone gives no number for it.",
+      "client_action": "Reload the job or record; its state changed."
     },
     {
       "code": "ERR_INSUFFICIENT_BALANCE",

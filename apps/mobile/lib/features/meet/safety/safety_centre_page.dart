@@ -5,6 +5,7 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../../app/dialler.dart';
 import '../../../app/external_links.dart';
 import '../../../app/labels.dart';
 import '../../../app/meet_providers.dart';
@@ -108,6 +109,7 @@ class MeetSafetyCentrePage extends ConsumerWidget {
                   number.number,
                   style: theme.textTheme.titleMedium,
                 ),
+                onTap: () => dialWithToast(context, ref, number.number),
               ),
           ],
           if (guidelines != null)

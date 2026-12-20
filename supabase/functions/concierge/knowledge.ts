@@ -33,6 +33,13 @@
 // fails if the old wording returns. A Meet appeal names the email address on the account, not the
 // phone number, which a new account may not have; and an email code works for 10 minutes on a
 // deployed project (otp_expiry = 600 in supabase/deploy/write-remote-config.sh), not 1 hour.
+// The same day, the safety facts (audit 2026-12-20, R.10 to R.13): Nigeria lists 112, trip
+// sharing is off, an SOS reaches Suskii's own team and nobody else, the other person on the errand
+// is not told about it and the team can see the sender's phone number while it is open (owner,
+// 2026-12-20), and the SOS button stays until the customer confirms the job. App 1.6.0 still shows
+// the old SOS text and a Share live trip button, so these hold for it and for the build after it.
+// Sixteen facts reworded, two removed and two added, so the count is unchanged. Fold these into the source
+// too; help_test.ts fails if the old wording returns.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -386,7 +393,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "You can add up to 5 trusted contacts (a name and a phone number) in Settings; their numbers are stored encrypted and shown masked, and only you can see the list. Suskii does not contact them for you today: an SOS goes to Suskii's safety team, and Share live trip link copies a link for you to send yourself.",
+      "You can add up to 5 trusted contacts (a name and a phone number) in Settings; their numbers are stored encrypted and shown masked, and only you can see the list. Suskii does not contact them for you today: an SOS goes to Suskii's safety team, and trip sharing is not switched on yet.",
     "w": "everyone",
     "l": false,
   },
@@ -922,7 +929,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "From when a provider is assigned until they mark the work done, the Track button on the job screen shows the provider's live position against your pickup point. The SOS button is on the job screen from when you accept an offer until the work is marked done, and also on the Track screen.",
+      "From when a provider is assigned until they mark the work done, the Track button on the job screen shows the provider's live position against your pickup point. The SOS button is on the job screen from when you accept an offer until you confirm the job is done, and also on the Track screen.",
     "w": "customer",
     "l": true,
   },
@@ -3414,6 +3421,22 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
+      "When you press SOS, only you and Suskii's safety team can see the alert. The provider on your errand is not told about it, so they will not know from Suskii that you sent one.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "safety",
+    "t": "safety",
+    "s":
+      "Suskii's safety team can call you after an SOS only if your account has a phone number, and an account made with an email address or Google has none, so do not wait for a call: call the emergency services yourself. Where an account does have a number, the team can see it while the SOS is open, and each look is recorded.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "safety",
+    "t": "safety",
+    "s":
       "Suskii is not an emergency service and cannot guarantee a response time. If you are in danger, call the emergency services on 112 first.",
     "w": "everyone",
     "l": false,
@@ -3430,7 +3453,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Once your SOS is sent, the SOS screen lists your country's local emergency numbers, if Suskii has set them up for your country.",
+      "The SOS screen lists your country's local emergency numbers: depending on your app version, before you send the alert or once it is sent.",
     "w": "customer",
     "l": true,
   },
@@ -3454,7 +3477,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Ask Suskii cannot raise an SOS for you. If your message sounds like you are in danger, it stops working on your errand request and shows an 'Are you safe?' card telling you to call the emergency services, with local emergency numbers listed where Suskii has set them up (Rwanda has them; Nigeria has none in the app, so call 112). The card has no SOS button: to raise an SOS, press the red SOS button on your errand's screen yourself.",
+      "Ask Suskii cannot raise an SOS for you. If your message sounds like you are in danger, it leaves your errand request as it is and shows an 'Are you safe?' card telling you to call the emergency services, with your country's local emergency numbers listed (112 in Nigeria; 112, 912, 111, 3512 and 116 in Rwanda). The card has no SOS button: to raise an SOS, press the red SOS button on your errand's screen yourself.",
     "w": "customer",
     "l": false,
   },
@@ -3493,7 +3516,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "The tracking screen, and the SOS screen after you send an alert, have a 'Share live trip link' button, but trip sharing is not switched on yet: until Suskii sets it up, tapping it shows 'This feature is not available yet.' and no link is copied.",
+      "Trip sharing is not switched on yet, so no link can be made. If your app still shows a 'Share live trip' button, tapping it only shows 'This feature is not available yet.'",
     "w": "customer",
     "l": false,
   },
@@ -3826,7 +3849,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Saving trusted contacts does not, at the moment, make Suskii message them: pressing SOS sends them nothing. The 'trusted contacts were alerted' line on the SOS screen only counts the contacts you have saved, so call or message them yourself if you want them to know.",
+      "Saving trusted contacts does not, at the moment, make Suskii message them: pressing SOS sends them nothing, even if your app's SOS screen says they are alerted, so call or message them yourself if you want them to know.",
     "w": "customer",
     "l": false,
   },
@@ -3834,7 +3857,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Suskii does not currently work with an outside security or response partner: an SOS goes only to Suskii's own team, who cannot send help themselves, even though the SOS screen mentions a local security partner. If you are in danger, call the emergency services first.",
+      "Suskii does not currently work with an outside security or response partner: an SOS goes only to Suskii's own team, who cannot send help themselves, even if your app's SOS screen mentions a local security partner. If you are in danger, call the emergency services first.",
     "w": "customer",
     "l": true,
   },
@@ -3842,7 +3865,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "An SOS sent from the Suskii app does not include your location, even though the SOS confirmation text says it does, so tell the emergency services where you are. Only an SOS sent from the Suskii website can include your location, and only if you let your browser share it.",
+      "An SOS never shares your live location, even if your app's SOS screen says it does. Depending on your app version, an SOS from the Suskii app includes no location, or one location from your phone, sent once with the alert if the app already has permission to use your location; that one can be a few minutes old or only approximate. An SOS from the Suskii website can include your location only if you let your browser share it. Either way, tell the emergency services where you are.",
     "w": "customer",
     "l": false,
   },
@@ -3858,7 +3881,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "In Nigeria the app does not list any local emergency numbers, either on the SOS screen or in Ask Suskii's safety card. Suskii's terms say to call the emergency services on 112.",
+      "In Nigeria the SOS screen and Ask Suskii's safety card list 112, the national emergency number, which is free to call.",
     "w": "customer",
     "l": true,
   },
@@ -3945,14 +3968,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s":
-      "Not available yet: The mobile app's SOS does not send the phone's location, although the confirm text says 'with your live location'.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s": "Not available yet: The other person on the errand is not shown an SOS.",
+      "Not available yet: An SOS that keeps sharing your location. An alert carries at most one location, sent once with it and never updated, and some versions of the mobile app send none.",
     "w": "everyone",
     "l": false,
   },
@@ -3960,31 +3976,22 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s":
-      "Not available yet: Providers have no SOS button in the app or on the website, although the PRD and the terms promise SOS on every active job.",
+      "Not available yet: Providers have no SOS button in the app or on the website, although the terms promise SOS on every active job.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "safety",
+    "t": "safety",
+    "s":
+      "Depending on your app version, tapping an emergency number on the SOS screen or on Ask Suskii's safety card opens your phone's dialler with the number filled in, for you to press call, or does nothing. If nothing happens, dial the number yourself. On the Suskii website, dial the numbers on the SOS screen yourself.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "not_available",
-    "s":
-      "Not available yet: Emergency numbers are not shown before an SOS is sent, or when sending fails (a failure shows only an error toast).",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s":
-      "Not available yet: Emergency numbers on the SOS screen and in Ask Suskii's safety card are plain text: tapping them does not dial, despite the 'Call {number}' label.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s":
-      "Not available yet: Ask Suskii's safety card has no SOS button, and in Nigeria it lists no numbers because none are configured.",
+    "s": "Not available yet: Ask Suskii's safety card has no SOS button.",
     "w": "everyone",
     "l": false,
   },
@@ -3999,14 +4006,15 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s":
-      "Not available yet: You cannot revoke a trip link before it expires: the server function exists, but no app calls it.",
+      "Not available yet: Ending a trip link before it expires. No app can do it, and trip sharing itself is not switched on yet.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "not_available",
-    "s": "Not available yet: The page a trip-link recipient opens is not in the repository.",
+    "s":
+      "Not available yet: The page a shared trip link would open has not been built, and trip sharing is not switched on yet.",
     "w": "everyone",
     "l": false,
   },
@@ -4050,7 +4058,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s":
-      "Not available yet: You cannot pick trusted contacts from the phone's contact list (the PRD planned it); they are typed in by hand.",
+      "Not available yet: You cannot pick trusted contacts from your phone's contact list; you type them in by hand.",
     "w": "everyone",
     "l": false,
   },

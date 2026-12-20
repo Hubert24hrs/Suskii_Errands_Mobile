@@ -10,7 +10,8 @@ VALUES
   -- 20261215130000).
   ('NG', 'Nigeria',      'live', 'NGN', '234', 'en', ARRAY['en'],
    '{"client": {"accepted_id_types": ["nin", "bvn", "voters_card", "drivers_licence", "passport"],
-                "payment_mode": "in_app", "payment_methods": ["card", "bank_transfer", "ussd"]},
+                "payment_mode": "in_app", "payment_methods": ["card", "bank_transfer", "ussd"],
+                "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"}]},
      "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
                 "payout_providers": ["flutterwave"], "payment_options": "card,banktransfer,ussd"}}'),
   -- Ghana, Kenya, South Africa, Uganda and Côte d'Ivoire carry their production packs

@@ -85,7 +85,11 @@ fails on any difference, which is rule 3.
 }
 ```
 
-`returns.kind` is `scalar`, `rows` or `none`. `errors` is every `ERR_` code reachable in that
+`returns.kind` is `scalar`, `rows` or `none`. A `scalar` can be NULL, and the catalogue does not
+say which ones are: where NULL is an answer rather than an error, the function's changelog entry
+says what it means. `sos_contact_phone` returns NULL when the account has no usable phone number,
+as accounts made with email or Google often do; `request_pstn_fallback` returns NULL while no
+telephony provider is contracted. `errors` is every `ERR_` code reachable in that
 function's body — treat it as the set your UI must have a message for, not as a ranking.
 `requires` is what the **caller** must be; a guard the function applies to somebody else (that the
 provider being accepted is still active, say) is not listed, because it is not a precondition the

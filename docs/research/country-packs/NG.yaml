@@ -111,7 +111,12 @@ data_protection:
     call_metadata: 365
     proof_photos: 730
 safety:
-  emergency_numbers: { general: "112", police: "199", lagos_emergency: "767" }
+  emergency_numbers:        # 112 only is built, as config.client.emergency_numbers (20261220170000)
+    general: "112"          # [V] Nigerian Communications Commission, ncc.gov.ng, read 2026-12-20: the press release on the National Emergency Number 112 (toll-free) and the Special Duties service charter (calls taken at all hours, nationwide)
+                            # Caveats from the same two pages. The charter has no date (a 2025 footer): 31 emergency communication centres are working, one is planned per state and five are still to be activated, with no state named; it also lists that response agencies have not all adopted 112 as their only line
+                            # The press release has no date of its own and describes the launch of 19 March 2020: 112 in 17 states and the FCT, a list without Lagos. Whether a call to 112 is answered in every state is not established; find out which states have no working centre before Nigeria goes beta or live (RB-08)
+    police: "199"           # [A] no official source read; not shown in the app
+    lagos_emergency: "767"  # [A] no official source read; not shown in the app
   sos_partners:
     - { city: LOS, partner: halogen_or_era_rfp, integration: dispatch_console_plus_phone_bridge }   # [P28]
     - { city: ABV, partner: halogen_or_era_rfp, integration: dispatch_console_plus_phone_bridge }
@@ -147,7 +152,7 @@ _status:
   phone.otp_routing: assumption          # S-09
   data_protection: secondary
   data_protection.retention_days: assumption
-  safety.emergency_numbers: assumption
+  safety.emergency_numbers: assumption   # 112 alone is verified (see the field); 199 and 767 keep the field at assumption
   safety.sos_partners: assumption
   restricted: assumption                 # counsel
   pricing: placeholder

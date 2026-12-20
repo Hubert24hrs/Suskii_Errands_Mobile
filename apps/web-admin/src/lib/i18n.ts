@@ -1083,10 +1083,18 @@ const en = {
   sos: {
     title: 'SOS alerts',
     activeBannerTitle: 'Active SOS alerts need immediate attention',
-    activeBannerBody: 'Acknowledge each alert, review the live location trail and follow the escalation runbook.',
+    activeBannerBody: 'Acknowledge each alert and follow the escalation runbook.',
+    feed: {
+      connecting:
+        'Connecting to live updates. This list is also read again every {seconds} seconds while the page is showing.',
+      live: 'Live updates are on.',
+      offline:
+        'Live updates are not connected. This list is read again every {seconds} seconds while the page is showing, so a new alert can take that long to appear.',
+    },
     columns: {
       id: 'Alert',
       user: 'User',
+      country: 'Country',
       job: 'Job',
       triggered: 'Triggered',
       status: 'Status',
@@ -1094,13 +1102,68 @@ const en = {
     statuses: {
       active: 'Active',
       acknowledged: 'Acknowledged',
+      dispatched: 'Dispatched',
       resolved: 'Resolved',
+      false_alarm: 'False alarm',
     },
+    sides: {
+      customer: 'Customer',
+      provider: 'Provider',
+    },
+    noJob: 'No job',
     acknowledgeCta: 'Acknowledge',
+    acknowledgedLabel: 'Acknowledged',
+    escalatedLabel: 'Escalated',
     resolveCta: 'Resolve',
-    locationTrailNote: 'Location trail updates while the alert is active.',
+    falseAlarmCta: 'False alarm',
+    dispatchCta: 'Mark dispatched',
+    dispatchHint:
+      'Mark it dispatched once the emergency services, or somebody else, are on their way to the person, and say in a note who was sent and when. The alert stays open.',
+    addNoteCta: 'Save note',
+    contact: {
+      label: 'Phone number',
+      showCta: 'Show number',
+      hideCta: 'Hide number',
+      callLabel: 'Call {number}',
+      hint: 'Shown only while the alert is open. Each time you show it, that is recorded in the audit log.',
+      none: 'No phone number is on file for this person.',
+      refused: "You cannot see this number. It is shown only to staff who cover this person's country.",
+      closed: 'This alert is closed, so its number is no longer shown.',
+    },
     emergencyGuidance: 'If the user may be in danger, contact local emergency services before anything else.',
-    resolvedNote: 'This alert is resolved. The user and trusted contacts were notified.',
+    emergency: {
+      title: 'Emergency numbers in {country}',
+      none: 'No emergency number is set up for {country}.',
+      unavailable: 'The emergency numbers could not be loaded.',
+      shortCodeNote:
+        'A short code such as 112 reaches the emergency services of the country the phone is in, so dial it from a phone in {country}.',
+      labels: {
+        emergencyGeneral: 'Emergency',
+        emergencyPolice: 'Police',
+        emergencyAmbulance: 'Ambulance',
+        emergencyFire: 'Fire',
+        emergencyGbv: 'Gender-based violence helpline',
+        emergencyChildHelpline: 'Child helpline',
+      },
+    },
+    location: {
+      title: 'Location sent with the alert',
+      note: "Sent once with the alert, if the person's device shared it, and never updated. It can be older than the alert, by up to five minutes from the app and 30 seconds from the website, and it can be only approximate: the console does not know by how much.",
+      none: 'No location was sent with this alert.',
+    },
+    notes: {
+      title: 'Notes',
+      label: 'Note',
+      placeholder: 'What happened, and what you did',
+      hint: 'Added after any earlier notes. The person who raised the alert can read every note.',
+      acknowledgeFirst: 'To save a note without closing the alert, acknowledge it first.',
+    },
+    closeHint:
+      'Resolve and False alarm both close the alert, and a closed alert cannot be reopened. Closing sends no push notification, text message or email to the person or to their trusted contacts.',
+    resolvedNote: 'This alert is resolved.',
+    falseAlarmNote: 'This alert was closed as a false alarm.',
+    closedNotice:
+      'Closing it sent no push notification, text message or email to the person or to their trusted contacts.',
   },
   risk: {
     title: 'Risk queue',

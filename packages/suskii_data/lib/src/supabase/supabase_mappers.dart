@@ -97,10 +97,6 @@ AiUsage aiUsageFromJson(Map<String, dynamic> json) => AiUsage(
   available: json['available'] != false,
 );
 
-/// The `country_pack` object inside `get_bootstrap`'s payload. Fields the
-/// server pack does not carry yet (emergency numbers, launch cities beyond
-/// the cities table, per-country TTL overrides) fall back to the spec
-/// defaults — tracked in HANDOFF (M9.1 follow-ups).
 /// `cities` rows (`code, name`), sorted by name for a dropdown.
 List<ServiceArea> serviceAreasFromRows(List<Map<String, dynamic>> rows) =>
     rows
@@ -113,6 +109,10 @@ List<ServiceArea> serviceAreasFromRows(List<Map<String, dynamic>> rows) =>
         .toList(growable: false)
       ..sort((a, b) => a.name.compareTo(b.name));
 
+/// The `country_pack` object inside `get_bootstrap`'s payload. The emergency
+/// numbers come from `client.emergency_numbers`, an empty list where the
+/// pack lists none. Other fields the pack leaves out fall back to the spec
+/// defaults.
 CountryPack countryPackFromBootstrap(
   Map<String, dynamic> pack, {
   List<String> launchCities = const <String>[],

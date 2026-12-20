@@ -205,7 +205,9 @@ test('support answers and closes a ticket, handles the SOS, and clears a risk fl
   await sos.getByRole('button', { name: 'Acknowledge' }).click();
   await expect.poll(async () => (await service.from('sos_incidents')
     .select('status').eq('id', s.sosId).single()).data?.status).toBe('acknowledged');
-  await sos.locator('#sos-resolve-note').fill('Called the customer; they are safe.');
+  // One note field serves Save note, Resolve and False alarm; Resolve stays disabled while it is
+  // empty (the console's SOS page, 2026-12-20).
+  await sos.locator('#sos-note').fill('Called the customer; they are safe.');
   await sos.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect.poll(async () => (await service.from('sos_incidents')
     .select('status').eq('id', s.sosId).single()).data?.status).toBe('resolved');

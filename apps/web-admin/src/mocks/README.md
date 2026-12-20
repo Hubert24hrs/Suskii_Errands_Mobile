@@ -81,8 +81,11 @@ src/lib/
   RIDEGH15 draft.
 - Disputes `disp-1` (in_review, 3 evidence refs, held ₦25,000), `disp-2`
   (open). Resolution quotes are server-computed in the repo.
-- Tickets `st-1..3`. SOS: `sos-1` active with a ticking location trail
-  (watch via `sosRepository.watchAlerts`), `sos-2` acknowledged.
+- Tickets `st-1..3`. SOS: `sos-1` active with the one location sent with it,
+  `sos-2` acknowledged with none and no phone number on file, `sos-3` closed as a
+  false alarm with a note. Changes arrive through `sosRepository.watchAlerts`;
+  `contactPhone` gives the raiser's number for an open alert and writes an audit
+  entry each time.
 - Risk cases `rk-1..3`. Feature flags ×5, country packs NG/KE/GH,
   commissions NG 1250 / KE 1200 / GH 1300 bps; `cc-1` is a pending GH
   commission change (1100 bps) for the approval flow.

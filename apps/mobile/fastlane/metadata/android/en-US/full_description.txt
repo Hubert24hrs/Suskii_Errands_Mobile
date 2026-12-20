@@ -7,10 +7,10 @@ COMPARE OFFERS, NOT GUESSES
 Verified providers nearby send you offers. See each provider's rating, completed jobs and price side by side, counter if you want to, and accept the one that suits you.
 
 TRACK AND TALK
-Follow your provider on the map, chat in the app, and share your trip with someone you trust.
+Follow your provider on the map and chat in the app.
 
 SAFETY BUILT IN
-Providers pass ID checks before their first job. A handover PIN confirms the right person collected and delivered. SOS is one tap away on every active job, and your trusted contacts can be told where you are.
+Providers pass ID checks before their first job. A handover PIN confirms the right person collected and delivered. From when you accept an offer until the job is done, an SOS button on your errand's screen alerts Suskii's safety team and lists your local emergency numbers. Suskii is not an emergency service and cannot send help itself.
 
 EARN AS A PROVIDER
 Switch to provider mode to see requests near you, send offers and run errands. Your jobs and ratings are in one place.

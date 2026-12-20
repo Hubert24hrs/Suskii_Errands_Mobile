@@ -249,7 +249,7 @@ export class MockAiAdminRepository extends MockRepo {
     const lines = [
       `NG snapshot: ${ng.dau.toLocaleString('en-NG')} DAU, ${ng.activeJobs} active jobs, ${ng.openDisputes} open disputes.`,
       activeSos > 0
-        ? `⚠ ${activeSos} SOS alert is ACTIVE right now — the operations console has the live trail.`
+        ? `⚠ ${activeSos} SOS alert is ACTIVE right now and nobody has acknowledged it.`
         : 'No active SOS alerts.',
       awaiting.length > 0
         ? `${awaiting.length} withdrawal is awaiting a second approval (e.g. ${awaiting[0].id}, ${awaiting[0].counterpartyName}).`
@@ -263,7 +263,7 @@ export class MockAiAdminRepository extends MockRepo {
       at: this.now(),
       proposedActions: [
         ...(activeSos > 0
-          ? [{ module: '/sos', targetId: 'sos-1', label: 'Open SOS console', rationale: 'Active alert with a live location trail' }]
+          ? [{ module: '/sos', targetId: 'sos-1', label: 'Open SOS console', rationale: 'Active alert nobody has acknowledged' }]
           : []),
         ...(awaiting.length > 0
           ? [{ module: '/payments', targetId: awaiting[0].id, label: 'Review withdrawal', rationale: 'Two-person approval pending' }]

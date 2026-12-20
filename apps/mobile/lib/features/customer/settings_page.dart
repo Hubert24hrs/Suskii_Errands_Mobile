@@ -275,6 +275,16 @@ class SettingsPage extends ConsumerWidget {
             l10n.settingsTrustedContacts,
             style: theme.textTheme.titleMedium,
           ),
+          const SizedBox(height: SSpacing.xs),
+          // Whatever the list holds: contacts saved under the old promise
+          // that they would be alerted need it most.
+          Text(
+            l10n.settingsTrustedNote,
+            key: const ValueKey<String>('settings.trustedNote'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: SSpacing.sm),
           contacts.when(
             loading: () => const SSkeletonListTile(),
@@ -479,6 +489,13 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(l10n.settingsAddContact, style: theme.textTheme.titleLarge),
+            const SizedBox(height: SSpacing.sm),
+            Text(
+              l10n.settingsTrustedNote,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: SSpacing.md),
             STextField(label: l10n.settingsContactName, controller: _name),
             const SizedBox(height: SSpacing.md),
