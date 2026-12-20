@@ -4571,7 +4571,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261214120100_audit_small_fixes.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "claim_job",
@@ -14465,7 +14465,7 @@
         "authenticated": true,
         "active_provider": true
       },
-      "defined_in": "20261218150000_feed_distance_snapped.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "provider_home_summary",

@@ -122,6 +122,24 @@ Deno.test("the page list leaves out the hidden Promos page and the customer iden
   for (const f of FACTS) assert(!/\bPromos\b/.test(f.s), f.s);
 });
 
+// 2026-12-20, for the 1.6.0 release: the promo code box and the Referrals page are behind switches
+// that are off, Meet's Passport tile and Premium's "No ads" line are out of the app, and nobody
+// changes country from inside a business (20261220140000).
+Deno.test("the facts match the app after the pre-release clean-up", () => {
+  assert(!PAGE_KEYS.has("referrals"));
+  const stale =
+    /(?:shown|shows|marked) as 'Soon'|is marked 'Soon'|Premium's '?no ads|'No ads' \(Premium\)|sharing your referral code|You enter a promo code on the payment screen/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("where do I enter a promo code", /not running promo codes at the moment/);
+  expect("where is my referral code", /no Referrals page for now/);
+  expect("can I switch country if I belong to a business", /stays in that business's country/);
+  expect("does Premium remove ads in Meet", /no plan lists removing ads/);
+});
+
 // Neither app has a screen for tips.
 Deno.test("no fact tells people to tip in the app", () => {
   for (const f of FACTS) {

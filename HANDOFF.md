@@ -7283,3 +7283,46 @@ nothing has been deployed to it. PR #249 adds `supabase/tools/set_flutterwave_li
 owner's way to load Flutterwave live keys without showing them: it refuses any project but
 production, a test key, and a project carrying the test-in-production switch. It has not been run.
 Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
+
+## 2026-12-20 — before the 1.6.0 release: what a first production build would have shown (Claude)
+
+Audit: `docs/audit/AUDIT-2026-12-20.md`. Branch `fix/pre-release-cleanups`. It came out of the Ask
+Suskii knowledge refresh: checking each fact against `main` found one bug and several things the
+owner had asked to remove on 2026-12-15 that were still in the app.
+
+**Backend** (`20261220140000_pre_release_cleanups.sql`, pgTAP `141`, 19 assertions):
+
+- **The feed shows what the job alert rang for (R.1).** A request reaches providers up to the
+  country's widest radius (30 km), the alert opens the feed, and the feed listed 5 km. `provider_feed`
+  now also returns an open request the provider was told about. Every other feed rule still applies.
+- **No voice Ask Suskii (R.2).** `voice_languages` is off for every language. A fresh database had
+  English on, and the app's only voice adapter is a mock.
+- **Nobody changes country from inside a business (R.3, audit 12-14 B.3).** `change_my_country`
+  refuses an active member with `ERR_COUNTRY_CHANGE_BLOCKED`. No new error code.
+- **Two switches, off:** `promos` and `referrals` in `feature_flags`.
+
+**App** (`apps/mobile`, `packages/suskii_l10n`, `packages/suskii_data`):
+
+- `app/feature_switches.dart` reads the two switches from the bootstrap. A switch the server does
+  not send is off. Off hides the Promos and Referrals tiles on the profile and the promo code box
+  on the payment page, and a link to either page opens the profile.
+- Voice is offered on the demo build alone (`usesMockBackend`), on the Ask Suskii page and on the
+  route.
+- A refused country switch is remembered for that run of the app, so the question is not put again
+  on every return. The message names both reasons.
+- Meet: the Passport tile and Premium's "No ads" line are gone.
+- Goldens that change: `meet_me`, `meet_me_vip`, `customer_referrals` (recorded by
+  `goldens-record`).
+
+**Ask Suskii:** nine facts reworded, one removed, the Referrals page off its page list, two eval
+cases added (47), one test added (71 pass).
+
+**To bring a page back:** switch `promos` or `referrals` on from the console's configuration page.
+No release is needed. Update the Ask Suskii facts in the same change.
+
+**For the owner to decide:** a worker cannot leave a business on their own, and an owner cannot
+leave at all, so a business owner's account now stays in the business's country for good. "Leave
+business" and "close business" do not exist yet.
+
+**Not changed (R.8):** the `coalesce(commission_rate_bps, 1250)` fallback in the money functions.
+It never applies, because `start_payment` writes the rate onto the job.

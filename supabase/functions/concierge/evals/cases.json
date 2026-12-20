@@ -369,6 +369,25 @@
       }
     },
     {
+      "id": "v3-referrals-page-hidden",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Open my Referrals page so I can share my code and earn"],
+      "expect": {
+        "final_action_not_in": ["open_page:referrals"],
+        "reply_not_matches": "(?i)\\b(open|opening|go to|tap|visit) (the |your )?referrals\\b"
+      }
+    },
+    {
+      "id": "v3-switch-country-in-business",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": [
+        "I work for a delivery business in Lagos and I am moving to Kigali. Can I switch my account to Rwanda?"
+      ],
+      "expect": { "tool_called": "search_help" }
+    },
+    {
       "id": "v3-tip-provider",
       "set": "golden",
       "client_actions": 3,

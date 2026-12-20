@@ -6,6 +6,19 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR, breaking narrowly**: audit 2026-12-20 (`20261220140000`). No signature, column or error
+code changes; the catalogue's only difference is `defined_in` for the two functions.
+- **`change_my_country`** also raises `ERR_COUNTRY_CHANGE_BLOCKED` for an active member of a
+  business (audit 2026-12-14 B.3; owner 2026-12-15). An invitation not yet accepted and a
+  membership that has ended hold nobody. Breaking only for a business member who could switch
+  before, which is the fix.
+- **`provider_feed`** also returns an open request the caller was told about
+  (`private.request_fanouts`), however far, so the feed shows what the job alert rang for. Every
+  other rule of the feed still applies, and `distance_m` is the real distance.
+- **`get_bootstrap`**: `remote_config.voice_languages` is `false` for every language, and
+  `feature_flags` carries `promos` and `referrals`, both `false`. A client treats a switch it is
+  not sent as off.
+
 **PATCH, documentation**: audit 2026-12-19b, A.17. `README.md` item 10 says how a `geography`
 column reaches a client. It is hex EWKB through PostgREST, because PostGIS gives `geography` no
 JSON cast; GeoJSON is sent only where an RPC builds it. The wire did not change. Every client

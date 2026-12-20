@@ -1592,8 +1592,8 @@
       "sqlstate": "P0001",
       "http_status": 409,
       "retryable": false,
-      "description": "`change_my_country` refused because the person still has a request with a provider, a job, or an open offer in their current country. Drafts do not block.",
-      "client_action": "Say the country can change once the errand in progress is finished, and keep the current country."
+      "description": "`change_my_country` refused because the person still has a request with a provider, a job, or an open offer in their current country, or because they are an active member of a business (20261220140000; the error's DETAIL then reads `belongs to a business`). Drafts, an invitation not yet accepted and a membership that has ended do not block.",
+      "client_action": "Say the country can change once the errand in progress is finished, and that an account in a business stays in the business's country. Keep the current country."
     },
     {
       "code": "ERR_COUNTRY_NOT_SET",

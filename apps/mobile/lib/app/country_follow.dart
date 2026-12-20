@@ -67,12 +67,16 @@ Future<bool> offerCountrySwitch(
         .read(userRepositoryProvider)
         .changeCountry(detected, idempotencyKey: newIdempotencyKey());
   } on Object catch (error) {
+    final blocked =
+        error is AppError && error.code == ErrorCodes.countryChangeBlocked;
+    // The refusal stands until an errand ends or the person is out of their
+    // business, so the question is not put again on every return to the app
+    // in this run.
+    if (blocked) ref.read(_declinedCountriesProvider).add(detected);
     if (context.mounted) {
       showSToast(
         context,
-        error is AppError && error.code == ErrorCodes.countryChangeBlocked
-            ? l10n.errCountryChangeBlocked
-            : localizedError(l10n, error),
+        blocked ? l10n.errCountryChangeBlocked : localizedError(l10n, error),
         isError: true,
       );
     }

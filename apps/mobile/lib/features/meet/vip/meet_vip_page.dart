@@ -180,7 +180,6 @@ class _MeetVipPageState extends ConsumerState<MeetVipPage> {
       l10n.meetPerkMoreChats,
       l10n.meetPerkVisitors,
       l10n.meetPerkRequests,
-      l10n.meetPerkNoAds,
     ],
     MeetTier.gold => <String>[
       l10n.meetPerkIncludesPremium,
