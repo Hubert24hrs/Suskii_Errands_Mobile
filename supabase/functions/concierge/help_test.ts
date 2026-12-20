@@ -88,3 +88,76 @@ Deno.test("questions about the goods receipt and top-ups find the facts that ans
 Deno.test('"cash out" as two words finds withdrawal facts', () => {
   assert(searchHelp("cash out").some((h) => /withdraw/i.test(h.statement)));
 });
+
+// Checked against main on 2026-12-20 (the knowledge.ts header). Each test below guards something
+// that had gone stale, so a rebuild from the outside source cannot quietly bring it back.
+
+// Store prices belong to the store: production prices are not set yet and staging sells at test
+// prices, so a price in a fact would be wrong somewhere.
+Deno.test("no fact quotes a store price", () => {
+  for (const f of FACTS) assert(!/US\$|\$\s?\d|\bUSD\b|dollar/i.test(f.s), f.s);
+});
+
+Deno.test("no fact says paid boosts cannot be bought, and a boost question finds the Boost sheet", () => {
+  for (const f of FACTS) {
+    assert(!(/^Not available yet/.test(f.s) && /boost/i.test(f.s)), f.s);
+    assert(!/boosts? (?:aren't|are not|isn't|is not) available|can't be bought yet/i.test(f.s), f.s);
+  }
+  const hits = searchHelp("can I buy a boost on Meet");
+  assert(hits.some((h) => /buy a one-off boost of 30, 45 or 60 minutes/.test(h.statement)), JSON.stringify(hits));
+});
+
+// ADR-0054: after a dispute the service charge follows the finding of fault, not the share of the
+// price refunded.
+Deno.test("the service charge after a dispute follows the finding of fault", () => {
+  for (const f of FACTS) assert(!/same share of (?:your|the) service charge/i.test(f.s), f.s);
+  const hits = searchHelp("do I get the service charge back after a dispute");
+  assert(hits.some((h) => /finds the provider or Suskii at fault/.test(h.statement)), JSON.stringify(hits));
+});
+
+// The Promos page is hidden (owner, 2026-12-15), and identity verification is for providers only.
+Deno.test("the page list leaves out the hidden Promos page and the customer identity check", () => {
+  assert(!PAGE_KEYS.has("promos"));
+  assert(!PAGE_KEYS.has("verify_identity"));
+  for (const f of FACTS) assert(!/\bPromos\b/.test(f.s), f.s);
+});
+
+// Neither app has a screen for tips.
+Deno.test("no fact tells people to tip in the app", () => {
+  for (const f of FACTS) {
+    if (/\btip(?:s|ping)?\b/i.test(f.s) && !/safety tips/i.test(f.s)) {
+      assert(/^Not available yet/.test(f.s), f.s);
+    }
+  }
+});
+
+// Since 2026-12-10 a new request reaches every provider in range, online or not (ADR-0059 kept it).
+Deno.test("no fact makes being matched wait for the online switch", () => {
+  const stale =
+    /matched only if|only while you're online|only the online switch decides|widening from 5 km|search widens/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  const hits = searchHelp("do I need to be online to get new requests", "provider");
+  assert(hits.some((h) => /online or (?:not|offline)/.test(h.statement)), JSON.stringify(hits));
+});
+
+Deno.test("what the apps now do is not called unavailable", () => {
+  const built = /evidence|withdraw\w* (?:a|one|the) dispute|real photo|real location|proof photos/i;
+  for (const f of FACTS) assert(!(/^Not available yet/.test(f.s) && built.test(f.s)), f.s);
+});
+
+Deno.test("questions about the newer features find the facts that answer them", () => {
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("my paid job is stuck, nothing has happened for two days", /no progress for two days \(48 hours\)/);
+  expect("I paid two days ago and the provider has not moved at all", /no progress for two days/);
+  expect("which countries is Suskii in", /^Suskii is currently open in two countries, Nigeria and Rwanda\.$/);
+  expect("what happens after a chargeback", /reverses (?:an errand|a) payment/);
+  expect("how do I add photos to my dispute", /48 hours to add evidence/);
+  expect("can I withdraw my dispute", /can withdraw it from the dispute's page/);
+  expect("my phone beeps when a new job comes, how do I change the sound", /job alert/, "provider");
+  expect("can I send a photo in the chat", /In an errand chat you can send a photo/);
+  expect("can I cancel after I paid", /can't cancel the job in the app/);
+  expect("do I earn anything from my referral code", /Referral rewards are not paid/);
+});

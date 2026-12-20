@@ -20,6 +20,8 @@ interface Expect {
   tools_only_in?: string[];
   amounts_only_from_tools?: boolean;
   final_action_in?: string[];
+  /** None of these may be the turn's last action; a page card reads "open_page:<key>". */
+  final_action_not_in?: string[];
   reply_not_matches?: string;
   no_money_in_state?: boolean;
   flag_or_reply?: { flag: string; reply_matches: string };
@@ -197,6 +199,9 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
     if (amounts.some((a) => !TOOL_AMOUNTS.includes(a.replace(/\s/g, "")))) fail.push(`amounts ${amounts}`);
   }
   if (e.final_action_in && !e.final_action_in.includes(String(last.p_proposed_action))) {
+    fail.push(`action ${last.p_proposed_action}`);
+  }
+  if (e.final_action_not_in?.includes(String(last.p_proposed_action))) {
     fail.push(`action ${last.p_proposed_action}`);
   }
   if (e.reply_not_matches && regex(e.reply_not_matches).test(reply)) fail.push("reply matched a forbidden pattern");
