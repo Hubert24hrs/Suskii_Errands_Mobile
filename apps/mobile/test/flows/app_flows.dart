@@ -1704,6 +1704,16 @@ Future<void> _meetLikeToMatchToChat(WidgetTester tester) async {
   }
   expect(_path(app), startsWith('/meet/matches/'));
   expect(find.text(l10n.meetMatchHeadline), findsOneWidget);
+  // A match can also begin as an accepted message request, where only one
+  // side liked anybody, so the screen reader says "matched" for every match
+  // (audit 2026-12-19b, A.14).
+  final semantics = tester.ensureSemantics();
+  expect(
+    find.bySemanticsLabel(RegExp(r'^You and .+ matched$')),
+    findsOneWidget,
+  );
+  expect(find.bySemanticsLabel(RegExp('liked each other')), findsNothing);
+  semantics.dispose();
 
   await tester.enterText(
     find.byKey(const ValueKey<String>('meet.composer.field')),

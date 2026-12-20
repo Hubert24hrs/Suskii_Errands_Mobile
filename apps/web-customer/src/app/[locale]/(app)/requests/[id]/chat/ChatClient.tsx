@@ -8,8 +8,10 @@ import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { chatRepository, isAppError, requestRepository, userRepository } from '@/lib/repositories';
 import type { ChatMessage, JobRequest, JobStatus } from '@/mocks/types';
+import { PrivateImage } from '@/components/PrivateImage';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
+import { CHAT_MEDIA_BUCKETS } from '@/lib/privateObjects';
 import { errorText, formatDateTime, customerStatusLabel, statusTone } from '../../_shared';
 
 /**
@@ -55,18 +57,46 @@ function useJob(jobId: string) {
   return { query, job: live ?? query.data?.find((r) => r.id === jobId) };
 }
 
-/** Labeled placeholder for non-text message bodies (no media upload in M7). */
+/**
+ * What a message carries. A photo is read from `chat-media` with the signed-in session, as the
+ * app reads it, and a shared location is its coordinates, linked to a map. Sending either is the
+ * app's: the website's composer sends text.
+ */
 function MessageBody({ message, dict }: { message: ChatMessage; dict: Dictionary }) {
   const labels = dict.chat.messageTypes as Record<string, string>;
   switch (message.type) {
     case 'text':
       return <span>{message.text}</span>;
     case 'image':
-      return <span className="italic">{labels.photo}</span>;
+      return message.mediaPath ? (
+        <PrivateImage
+          buckets={CHAT_MEDIA_BUCKETS}
+          path={message.mediaPath}
+          alt={labels.photo}
+          label={labels.photo}
+          testId="chat-photo"
+        />
+      ) : (
+        <span className="italic">{labels.photo}</span>
+      );
     case 'voice_note':
       return <span className="italic">{labels.voiceNote ?? message.type}</span>;
-    case 'location':
-      return <span className="italic">{labels.location}</span>;
+    case 'location': {
+      const at = message.location;
+      if (!at) return <span className="italic">{labels.location}</span>;
+      const query = `${at.latitude.toFixed(6)},${at.longitude.toFixed(6)}`;
+      return (
+        <a
+          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`}
+          target="_blank"
+          rel="noreferrer"
+          data-testid="chat-location"
+          className="underline"
+        >
+          {`${labels.location}: ${at.latitude.toFixed(4)}, ${at.longitude.toFixed(4)}`}
+        </a>
+      );
+    }
     case 'offer_card':
       return <span className="italic">{labels.offerCard}</span>;
     default:
