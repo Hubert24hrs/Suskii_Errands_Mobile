@@ -1,0 +1,6 @@
+What's new
+- Pay for errands in the app. Suskii holds your payment and releases it to the provider when you confirm the job is done
+- Providers: withdraw your earnings to your bank account or mobile money
+- A problem with a job? Open a dispute from the job and add your evidence
+- Suskii Meet is open to everyone aged 18 and over, with optional Premium, Gold and VIP plans
+- Suskii has moved to a new home: please create your account again after updating. Earlier activity does not carry over
