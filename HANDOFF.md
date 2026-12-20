@@ -7283,3 +7283,60 @@ nothing has been deployed to it. PR #249 adds `supabase/tools/set_flutterwave_li
 owner's way to load Flutterwave live keys without showing them: it refuses any project but
 production, a test key, and a project carrying the test-in-production switch. It has not been run.
 Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
+
+## 2026-12-20 — the two websites say what the product does (Claude)
+
+Branch `fix/web-copy-matches-product`. The marketing site still carried a September draft, and the
+customer website promised things no backend does. A review on 2026-12-20 checked every sentence
+against the code. Each fix below was then checked by a second agent against the code it cites.
+
+**Marketing site** (`apps/web-marketing`):
+- The real origin (`https://suskiierrand.com`) and support address. The placeholders are gone, and
+  so is a canonical link that told search engines every page was a copy of the home page.
+- The copy is rewritten against the code:
+  - offers and negotiation, and payment in the app;
+  - Nigeria and Rwanda;
+  - a Meet page: adults only, opening in stages, paid plans through Google Play, no price;
+  - no trip sharing;
+  - an SOS reaches Suskii's team only, and Suskii is not an emergency service.
+- Payment timing as it works:
+  - A job the customer does not confirm is confirmed automatically 24 hours after the provider
+    marks it done.
+  - The provider's share is released about 24 hours after confirmation.
+  - A dispute must be opened before that release.
+- Live tracking with its limits: only after the provider sets off, and only while they keep the job
+  open on their screen.
+- Payout accounts: Nigeria checks the name with the bank and Rwanda does not, so "verified payout
+  account" is gone.
+- The delete-account page:
+  - what is deleted and what is kept, as `erase_account` does it;
+  - no promise that the app says what blocks a deletion;
+  - no phone sign-in.
+- The invitation page gives the email and 6-digit code sign-up.
+- The city pages stay, carrying only the one statement the data supports.
+
+**Customer website** (`apps/web-customer`):
+- The referral link is the app's link, character for character.
+- Promos, the promo code box and Referrals follow the server's switches.
+  - The Promos page is drawn on the mock alone, because no real backend can list an account's promos.
+  - A code applied before the switch went off is neither quoted nor paid with.
+- "Share live trip" sits behind the `trip_share` switch. The server never sends it, so it is off.
+- The SOS and trusted-contacts wording says what happens. The trusted-contacts note shows whatever
+  the list holds.
+- Cancel is offered only where `cancel_request` accepts it, so not while a checkout is open.
+- The held-payment note matches the marketing site. The voice button is on the mock only.
+
+**Open, owner and counsel:** the published terms of service and privacy policy (`src/content/`)
+still describe direct payment, trip sharing, alerted trusted contacts and emergency partners. They
+contradict the site around them, and the in-app-payment versions must replace them in the same
+release.
+
+**Open, code:**
+- The Promos page needs a real backend before its switch can open it.
+- "Only verified providers can send you offers" is fully true once the counter-offer check on
+  `fix/pre-release-review-fixes` merges.
+
+**Checks:**
+- Both sites build (Next 15.5.29), the type checks are clean, the copy-dash check is clean, and
+  `check_frontend_calls` reports no findings.
+- The changed smoke tests were type-checked but not run here; Playwright runs in CI.
