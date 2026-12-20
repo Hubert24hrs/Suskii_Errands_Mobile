@@ -1034,7 +1034,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "If a paid job gets stuck, with no progress for two days (48 hours), for example because the provider hasn't started or isn't responding, Suskii's support team checks with both of you. If it isn't going ahead, support can open a review of the job: it appears as a dispute 'Opened by Suskii support' with the reason 'Job stopped progressing', the payment stays on hold, and both of you are told. A dispute officer other than the person who opened it decides it.",
+      "If a paid job gets stuck, with no progress for two days (48 hours), for example because the provider hasn't started, Suskii's support team checks with both of you. If it isn't going ahead, support can open a review of the job: it appears as a dispute 'Opened by Suskii support' with the reason 'Job stopped progressing', the payment stays on hold, and both of you are told. A dispute officer other than the person who opened it decides it.",
     "w": "everyone",
     "l": true,
   },
@@ -1902,7 +1902,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "A job alert follows your phone's settings: in silent mode it only vibrates, Do Not Disturb holds it like any notification, and you can change or silence the 'Job alerts' channel in your phone's notification settings for Suskii. Like every Suskii notification, it shows no details of the job on the lock screen.",
+      "A job alert follows your phone's settings: in silent mode it only vibrates, Do Not Disturb holds it like any notification, and you can change or silence the 'Job alerts' channel in your phone's notification settings for Suskii. On the lock screen a job alert never shows what the job is or where: you see that in the app.",
     "w": "provider",
     "l": false,
   },

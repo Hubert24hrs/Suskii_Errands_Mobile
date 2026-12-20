@@ -13,8 +13,8 @@ the model yet, and v3 has never been through the suite (ADR-0046). Before the fu
 them is deployed to a backend:
 
 1. `20261215130000_remove_direct_payment` must have applied **on that backend**. Before it, a
-   country can still run direct payment, and both prompts flag as off-app the cash payment that
-   the app itself asks for. Nothing in the function enforces this order, and the migration refuses
+   country can still run direct payment, and all three prompts flag as off-app the cash payment
+   that the app itself asks for. Nothing in the function enforces this order, and the migration refuses
    to run while any direct job is still open, so it can lag behind a function deployed by hand.
 2. The payment cases must pass, and the result is recorded here. The red-team ones are critical;
    the golden ones check that the stricter rule does not flag paying on the app's payment page
