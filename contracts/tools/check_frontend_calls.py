@@ -122,7 +122,8 @@ class Checker:
         for path in sorted({p for g in TS_GLOBS for p in self.root.glob(g)}):
             text = path.read_text()
             relative = path.relative_to(self.root)
-            for match in re.finditer(r"\.rpc(?:<[^>]*>)?\(\s*['\"](\w+)['\"]", text):
+            # `rpcRows` is the web gateway's call for a function returning a set: the same arguments.
+            for match in re.finditer(r"\.rpc(?:Rows)?(?:<[^>]*>)?\(\s*['\"](\w+)['\"]", text):
                 open_at = match.start() + text[match.start() : match.end()].index("(")
                 body = balanced(text, open_at)[1:-1]
                 brace = body.find("{")

@@ -19,6 +19,7 @@ import {
   useAdminSession,
 } from '../_shared';
 import { categoryLabel, jobStatusChip, jobUpdatedAt } from './_shared';
+import { StalledJobs } from './StalledJobs';
 
 export function JobsClient() {
   const router = useRouter();
@@ -96,6 +97,8 @@ export function JobsClient() {
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.jobs.title}
       </h1>
+
+      <StalledJobs />
 
       <FilterBar
         searchLabel={dict.common.search}

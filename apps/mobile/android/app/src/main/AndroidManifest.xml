@@ -50,6 +50,12 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${googleMapsApiKey}" />
+        <!-- The status-bar icon for pushes Android shows itself, with the app closed or in the
+             background. lib/app/job_alerts.dart names the same icon for the ones the app shows
+             (audit 2026-12-19, B.6). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_suskii" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

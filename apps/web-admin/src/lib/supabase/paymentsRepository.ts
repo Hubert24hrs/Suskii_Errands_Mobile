@@ -13,12 +13,14 @@ import type {
   ApprovalRecord,
   PaymentAdminStatus,
   PaymentAdminView,
+  StuckPayout,
 } from '@/mocks/types';
 
 import { SupabaseAdminRepo } from './base';
 import {
   mapCustomerPaymentAmounts,
   mapPayoutAmounts,
+  mapStuckPayout,
   mapWithdrawalAmounts,
 } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
@@ -150,6 +152,26 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
   ): Promise<PaymentAdminView> {
     await this.requireRecentMfa('payments.approve');
     return this.sign(paymentId, idempotencyKey, false, reason);
+  }
+
+  /**
+   * Payouts the gateway has not answered for a day, longest first, already scoped to the
+   * caller's countries (ADR-0057). They are what turns the money alarm red.
+   */
+  async listStuckPayouts(): Promise<StuckPayout[]> {
+    return (await this.gw.rpcRows('staff_stuck_payouts', { p_limit: 100 })).map(mapStuckPayout);
+  }
+
+  /**
+   * Finance has looked the transfer up at the gateway; the note says what it showed. The payout
+   * leaves the list and comes back in a day if the gateway still has not answered.
+   */
+  async checkStuckPayout(payoutId: string, note: string, idempotencyKey: string): Promise<void> {
+    await this.gw.rpc('staff_check_stuck_payout', {
+      p_idempotency_key: idempotencyKey,
+      p_payout_id: payoutId,
+      p_note: note,
+    });
   }
 
   private async sign(

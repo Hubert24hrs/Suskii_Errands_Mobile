@@ -236,6 +236,22 @@ void main() {
       await r.dispose();
     });
 
+    test(
+      'a launch is followed once, not again after signing out and in',
+      () async {
+        // As the job alert's launch details do: the same answer every call.
+        messaging.launch = {'deep_link': '/jobs/$id'};
+        final r = make();
+        await r.signedIn();
+        await r.signedOut();
+        await r.signedIn();
+        expect(navigated, [
+          {'deep_link': '/jobs/$id'},
+        ]);
+        await r.dispose();
+      },
+    );
+
     test('a tap while running is followed', () async {
       final r = make();
       await r.signedIn();

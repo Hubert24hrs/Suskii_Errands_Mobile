@@ -4,7 +4,7 @@
 
 import { dict } from '@/lib/i18n';
 import { serverNow } from '@/lib/serverClock';
-import type { DisputeCaseStatus, DisputeResolutionAction } from '@/mocks/types';
+import type { DisputeCase, DisputeCaseStatus, DisputeResolutionAction } from '@/mocks/types';
 import { StatusChip } from '@/components/StatusChip';
 
 export function disputeStatusChip(status: DisputeCaseStatus) {
@@ -23,6 +23,17 @@ export function disputeStatusChip(status: DisputeCaseStatus) {
 /** Reason keys are literal fixture values (e.g. 'dispute.item_damaged'). */
 export function disputeReasonLabel(reasonKey: string): string {
   return (dict.disputes.reasons as Record<string, string>)[reasonKey] ?? reasonKey;
+}
+
+/**
+ * Who opened the review: the customer, the provider, or support for a stalled job (ADR-0056).
+ * Without an opener on the row, the customer, as the console showed before it was read.
+ */
+export function disputeOpenerLabel(dispute: DisputeCase): string {
+  const opener = dispute.openedById;
+  if (opener === undefined || opener === dispute.customerId) return dispute.customerName;
+  if (opener === dispute.providerId) return dispute.providerName;
+  return dict.disputes.openedBySupport;
 }
 
 export function resolutionActionLabel(action: DisputeResolutionAction): string {

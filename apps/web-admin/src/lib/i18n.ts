@@ -96,6 +96,11 @@ const en = {
     ERR_UPSTREAM_UNAVAILABLE: 'The sign-in service did not answer. Nothing was created; try again.',
     ERR_METHOD_NOT_ALLOWED: 'Something went wrong. Please try again.',
     ERR_CAPTCHA_FAILED: 'The security check did not pass. Try again.',
+    ERR_PAYOUT_NOT_FOUND: 'This payout does not exist or is outside your countries.',
+    ERR_JOB_NOT_FOUND: 'This job does not exist or is outside your countries.',
+    ERR_DISPUTE_ALREADY_OPEN: 'A review is already open on this job.',
+    ERR_CHARGEBACK_NEEDS_REVIEW:
+      "The customer's bank has taken this payment back. Finance must settle the chargeback before this can be decided.",
   },
   auth: {
     title: 'Sign in to Suskii Admin',
@@ -547,9 +552,49 @@ const en = {
       amountsTitle: 'Amounts (server breakdown)',
       mapPlaceholderNote: 'This build has no live map, so coordinates are shown as text.',
     },
+    stalled: {
+      title: 'Paid jobs that have stopped moving',
+      intro:
+        'Each is paid and has not changed status for two days, and any one of them turns the money alarm red. Ask both sides what is happening, then record that the job is moving, or put it under review so a dispute officer decides who is paid.',
+      empty: 'No paid job has stopped moving.',
+      status: 'Status',
+      stalledSince: 'No change since',
+      hours: 'hours',
+      lastChecked: 'Last checked by support',
+      neverChecked: 'Not checked yet',
+      checkNoteLabel: 'What both sides told you (staff only)',
+      checkNoteHint:
+        'For example: the provider is waiting for the shop to open. Up to 500 characters. The job comes back here in two days if it still has not moved.',
+      checkCta: 'Still moving',
+      checked: 'Recorded. The job comes back here in two days if it still has not moved.',
+      reviewNoteLabel: 'Why the job is going to review (the customer and the provider both read this)',
+      reviewNoteHint:
+        'Write it for them: what support found and that a dispute officer will decide. Up to 2,000 characters.',
+      reviewCta: 'Open a review',
+      reviewOpened:
+        'Review opened. Both sides have been told, and a dispute officer will decide it.',
+      denied:
+        'You cannot act on this job. Either you are its customer or provider, or your staff session has ended; sign in again if it has.',
+    },
   },
   payments: {
     title: 'Payments',
+    stuck: {
+      title: 'Payouts the gateway has not answered',
+      intro:
+        "Each has waited more than a day for the gateway, and together they turn the money alarm red. Look the transfer up in the gateway's dashboard and record what it showed. Never mark one paid or failed by hand: only the gateway decides that (RB-04).",
+      empty: 'No payout is waiting on a gateway.',
+      transferId: 'Gateway transfer id',
+      reference: 'Our reference',
+      status: 'Status',
+      waitingSince: 'Waiting since',
+      hours: 'hours',
+      lastChecked: 'Last checked',
+      neverChecked: 'Not checked yet',
+      noteLabel: "What the gateway's dashboard showed",
+      noteHint: 'For example: status NEW, nothing taken from our balance. Up to 500 characters.',
+      checkCta: 'Checked at the gateway',
+    },
     tabs: {
       holds: 'Holds',
       settlements: 'Settlements',
@@ -828,6 +873,8 @@ const en = {
       age: 'Age',
       sla: 'Answer due',
     },
+    /** A review support opened on a stalled job, rather than either side. */
+    openedBySupport: 'Suskii support',
     statuses: {
       open: 'Open',
       in_review: 'In review',
@@ -902,6 +949,7 @@ const en = {
       noteLabel: 'Internal note, staff only',
       noteHint: 'Why you decided this way. Neither side ever sees it.',
       noteRequired: 'Write an internal note before resolving.',
+      openedByYou: 'You opened this review, so another officer decides it.',
       partyReasonLabel: 'Reason both sides will read',
       partyReasonHint:
         'Plain words for the customer and the provider. Left empty, they see a standard sentence for the outcome.',

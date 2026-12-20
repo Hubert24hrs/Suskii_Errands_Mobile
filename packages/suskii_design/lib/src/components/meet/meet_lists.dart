@@ -36,6 +36,9 @@ class SStoryRing extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label: semanticLabel ?? label,
+      // The child's tap is excluded with its semantics, so the node carries it:
+      // without this a screen reader finds nothing to press (audit 2026-12-19).
+      onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -173,6 +176,9 @@ class SVisibleToggle extends StatelessWidget {
     return Semantics(
       toggled: visible,
       label: visible ? visibleLabel : hiddenLabel,
+      // The child's tap is excluded with its semantics, so the node carries it:
+      // without this a screen reader finds nothing to press (audit 2026-12-19).
+      onTap: onChanged == null ? null : () => onChanged!(!visible),
       excludeSemantics: true,
       child: InkWell(
         borderRadius: SRadius.borderPill,
@@ -298,6 +304,9 @@ class STicketCard extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label: '$title, $when, $where, $goingLabel',
+      // The child's tap is excluded with its semantics, so the node carries it:
+      // without this a screen reader finds nothing to press (audit 2026-12-19).
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
@@ -486,6 +495,9 @@ class SNearbyTile extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label: subtitle == null ? title : '$title, $subtitle',
+      // The child's tap is excluded with its semantics, so the node carries it:
+      // without this a screen reader finds nothing to press (audit 2026-12-19).
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,

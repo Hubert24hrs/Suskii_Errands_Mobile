@@ -44,6 +44,40 @@ export interface AdminUser {
   lastSignInAt?: Date;
 }
 
+/**
+ * A payout the gateway has not answered for a day (`staff_stuck_payouts`, ADR-0057). Finance looks
+ * the transfer up in the gateway's dashboard and records what it showed; nobody marks it paid or
+ * failed by hand, because only the gateway decides that.
+ */
+export interface StuckPayout {
+  payoutId: string;
+  /** `requested`, `submitted` or `pending`: the gateway has not given a final answer. */
+  status: string;
+  amount: Money;
+  country: string;
+  gateway: string;
+  /** What finance searches the gateway's dashboard by. */
+  transferId?: string;
+  reference?: string;
+  stuckSince: Date;
+  hoursStuck: number;
+  lastCheckedAt?: Date;
+}
+
+/**
+ * A paid job with no progress for two days (`staff_stalled_jobs`, ADR-0056). Support asks both
+ * sides, then either records that it is moving or puts it under review.
+ */
+export interface StalledJob {
+  requestId: string;
+  /** One of `paid_held`, `assigned`, `en_route`, `arrived`, `in_progress`. */
+  status: JobStatus;
+  country: string;
+  stalledSince: Date;
+  hoursStalled: number;
+  lastCheckedAt?: Date;
+}
+
 export interface AdminSession {
   adminId: string;
   /** 30-minute sliding expiry, checked on every call (ERR_SESSION_EXPIRED). */
@@ -522,6 +556,8 @@ export interface DisputeCase {
   reasonKey: string;
   status: DisputeCaseStatus;
   openedAt: Date;
+  /** Who opened it: a stalled job's review is opened by staff, who may not decide it (OD-77). */
+  openedById?: string;
   assignedToAdminId?: string;
   evidence: DisputeEvidenceRef[];
   /**

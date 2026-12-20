@@ -7023,6 +7023,92 @@ Checks run locally:
 - `generate_v1`: 0 out of date.
 - `check_frontend_calls`, `check_allowlist` and `check_rls_matrix`: clean.
 
+## 2026-12-19 — the app findings, fixed (Claude)
+
+Kimi is retired, so these were fixed rather than filed. Branch `fix/app-findings-2026-12-19`.
+They answer the items above for the apps:
+- "two small app findings from the device run";
+- "the audit of what merged after the security pass";
+- "the owner's answers to OD-77 and OD-78";
+- "stuck payouts: what the console needs";
+- "stalled paid jobs: what the frontends need to know", items 1 and 2.
+
+**Mobile**
+1. **B.6, the notification small icon.** `ic_stat_suskii` is a white shopping cart on
+   transparent (a Material icon, Apache 2.0). It is the small icon for the alert the app shows
+   while open (`jobAlertSmallIcon` in `job_alerts.dart`). The manifest also names it for the
+   pushes Android shows itself (`default_notification_icon`). `raw/keep.xml` keeps it through
+   resource shrinking, because only Dart names it.
+2. **B.7, a launch tap replayed.** `launchTap()` answers once. `PushRegistration` follows a
+   launch only on the process's first sign-in, so signing out and in again no longer reopens the
+   job, possibly under another account. A new test signs in, out and in, and expects one
+   navigation. It fails against the old code.
+3. **Screen readers could not press eight components.** Every one put
+   `excludeSemantics: true` on a Semantics node without giving that node the tap. TalkBack
+   announced a button and had nothing to press. The affected components:
+   - `SButton`, which covers "Get Gold" on the Likes card and "Reveal PIN";
+   - the Meet action rail (like, pass);
+   - the match sheet's send button;
+   - four list tiles and toggles in `meet_lists.dart`.
+   Each node now carries `onTap`. `semantics_tap_test.dart` presses them through the semantics
+   tree, and also scans `lib/` so no new component can hide a tap that way.
+4. **Already fixed, no change:** "You liked …" on the profile page is on `main`
+   (`meetLikeSent`). The morning's dispute findings were fixed by #229.
+
+**Console**
+5. **`ERR_CHARGEBACK_NEEDS_REVIEW` has its own message.** It no longer shows the generic error.
+6. **OD-77.** When the signed-in admin opened a review (`opened_by`), "Resolve dispute" stays
+   disabled. A note says another officer decides it. The server refuses the opener anyway; the
+   console now says why before anyone tries.
+7. **Stuck payouts, on the Payments page.** Finance officers and super admins get a list of
+   payouts the gateway has not answered for a day, from `staff_stuck_payouts`. Each card shows:
+   - the amount in its own currency;
+   - the gateway's transfer id and our reference, each with a copy button;
+   - how long it has waited, and the last check.
+
+   A required note and "Checked at the gateway" call `staff_check_stuck_payout`, with one key
+   per payout. If the payout was answered meanwhile (`ERR_ILLEGAL_TRANSITION`) or is gone
+   (`ERR_PAYOUT_NOT_FOUND`), the list refreshes and says why. There is deliberately no "mark
+   paid" or "mark failed". The mock build has one sample payout, so the panel can be seen without
+   a backend.
+8. **Stalled paid jobs, on the Jobs page.** Built because staging's money alarm reads `fail` on
+   `stalled_paid_jobs` (5 jobs on 2026-12-19, the oldest 334 hours) and support had no screen to
+   act on it.
+   - **Who sees it:** support agents, dispute officers, country admins (who pass as support
+     agents in `private.has_admin_role`) and super admins, from `staff_stalled_jobs`. It uses a
+     new `jobs.stalled` permission, because no existing permission covers exactly those roles.
+   - **What each card shows:** the job (linked), its status, how long it has not moved, and the
+     last support check.
+   - **Two actions, each with its own note and its own idempotency key:**
+     - "Still moving" calls `staff_check_stalled_job`. Its note, up to 500 characters, is for
+       staff only.
+     - "Open a review" calls `staff_open_dispute`. Its note, up to 2,000 characters, is labelled
+       as read by both sides, because it becomes the dispute's description. A dispute officer or
+       super admin goes straight to the new review. A support agent cannot read disputes, so they
+       get a confirmation instead.
+   - **Refusals:** if the job moved, left the caller's countries or is already under review
+     (`ERR_ILLEGAL_TRANSITION`, `ERR_JOB_NOT_FOUND`, `ERR_DISPUTE_ALREADY_OPEN`), the list
+     refreshes and says why. A refusal for a party to the job or a lapsed staff session
+     (`ERR_PERMISSION_DENIED`) says which two things it can mean.
+   - **Mock build:** a sample job, `job-9`, has been stalled for 50 hours.
+9. **Who opened a review.** The disputes list's "Opened by" column showed the customer for every
+   dispute. It now shows the customer, the provider, or "Suskii support" for a review support
+   opened. The dispute page shows the same line.
+10. **The contract check missed every list call in the consoles.** `check_frontend_calls` matched
+    `.rpc('fn'` and not the web gateway's `.rpcRows('fn'`. The argument names of the 22 calls
+    that return rows had never been checked. They all pass now that they are; a new unit test
+    fails on the old pattern.
+
+**Still open for the apps**
+- The apps' text for a review support opened (item 3 of "stalled paid jobs"). The push carries
+  only `title_key`, and the notification list still shows keys as they arrive (see
+  `appNotificationFromRow`). The text needs the notification-centre work that renders keys and
+  `params` from the app's strings, which is not built. The dispute page in the app already says
+  "opened by Suskii support" (`disputeOpenedByStaff`).
+- Optimised images and the logo size on the web apps (see "the web smoke run's admin timeouts").
+- A staff "Withdraw review" button on the dispute page.
+- A field saying why a provider's available balance is below their earnings (OD-78, item 2).
+
 ## 2026-12-20 — a job's chat stayed empty until the app restarted (Claude)
 
 Branch `fix/job-chat-first-message`. Found on the phone during the 12-19 rerun (AUDIT-2026-12-19b,

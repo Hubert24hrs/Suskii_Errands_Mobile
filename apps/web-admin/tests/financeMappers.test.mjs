@@ -15,6 +15,8 @@ import {
   mapFinanceSummaryRow,
   mapPaymentException,
   mapPayoutAmounts,
+  mapStalledJob,
+  mapStuckPayout,
   mapWithdrawalAmounts,
   pickResolutionRefund,
   sortPaymentExceptions,
@@ -382,4 +384,57 @@ test('an absent side reads as an empty record, not an error', () => {
   const history = mapPartyHistory(null);
   assert.equal(history.provider.jobsCompleted, 0);
   assert.deepEqual(history.provider.outcomes, {});
+});
+
+// staff_stuck_payouts as PostgREST returns it: bigint as a number, char(n) space-padded, a payout
+// nobody has checked yet with a null last check. The figures are the 2026-12-17 staging payout.
+test('a stuck payout keeps its own currency, the ids finance searches by, and no check yet', () => {
+  const view = mapStuckPayout({
+    payout_id: '4233e454-f251-463c-8889-477eba772d01',
+    status: 'pending',
+    currency: 'ngn',
+    amount_minor: 225000,
+    country_code: 'NG ',
+    gateway: 'flutterwave',
+    gateway_reference: null,
+    gateway_transfer_id: '2265063',
+    stuck_since: '2026-12-17T06:32:00Z',
+    hours_stuck: '61',
+    last_checked_at: null,
+  });
+  assert.deepEqual(view.amount, { amountMinor: 225000, currency: 'NGN' });
+  assert.equal(view.country, 'NG');
+  assert.equal(view.transferId, '2265063');
+  assert.equal(view.reference, undefined);
+  assert.equal(view.hoursStuck, 61);
+  assert.equal(view.lastCheckedAt, undefined);
+  assert.equal(view.stuckSince.toISOString(), '2026-12-17T06:32:00.000Z');
+});
+
+// staff_stalled_jobs as PostgREST returns it: integer hours as a number, the job's status as its
+// enum text, and a job support has checked before (it came back after another two days).
+test('a stalled job keeps its status, its country and when support last checked it', () => {
+  const view = mapStalledJob({
+    request_id: '0f6b2a52-3c1d-4c8e-9a57-6c2d9e1b7a10',
+    status: 'arrived',
+    country_code: 'rw',
+    stalled_since: '2026-12-05T08:15:00Z',
+    hours_stalled: 334,
+    last_checked_at: '2026-12-17T08:15:00Z',
+  });
+  assert.equal(view.requestId, '0f6b2a52-3c1d-4c8e-9a57-6c2d9e1b7a10');
+  assert.equal(view.status, 'arrived');
+  assert.equal(view.country, 'RW');
+  assert.equal(view.hoursStalled, 334);
+  assert.equal(view.stalledSince.toISOString(), '2026-12-05T08:15:00.000Z');
+  assert.equal(view.lastCheckedAt?.toISOString(), '2026-12-17T08:15:00.000Z');
+  const unchecked = mapStalledJob({
+    request_id: '0f6b2a52-3c1d-4c8e-9a57-6c2d9e1b7a11',
+    status: 'paid_held',
+    country_code: 'NG',
+    stalled_since: '2026-12-17T08:15:00Z',
+    hours_stalled: 50,
+    last_checked_at: null,
+  });
+  assert.equal(unchecked.lastCheckedAt, undefined);
 });

@@ -1,6 +1,6 @@
 // Row → view mapping for the money the console shows: the finance summary and payment
-// exceptions, the amounts recorded on a payment, payout or withdrawal, and the dispute
-// resolution quote. Pure and import-free at runtime (type imports only), so `node --test` can
+// exceptions, the amounts recorded on a payment, payout or withdrawal, the dispute resolution
+// quote, and the two lists behind the money alarm (stuck payouts, stalled paid jobs). Pure and import-free at runtime (type imports only), so `node --test` can
 // load it without the Next.js toolchain.
 //
 // bigint columns arrive from PostgREST as JSON numbers, `numeric` as strings; both are
@@ -15,7 +15,10 @@ import type {
   DisputeResolutionQuote,
   DisputeResolutionRecord,
   Money,
+  JobStatus,
   PaymentAmounts,
+  StalledJob,
+  StuckPayout,
 } from '@/mocks/types';
 
 type Row = Record<string, unknown>;
@@ -90,6 +93,33 @@ function optionalString(value: unknown): string | undefined {
 }
 
 /** One payment_exceptions row. Amount is absent when the gateway did not say. */
+/** A `staff_stuck_payouts` row. */
+export function mapStuckPayout(row: Row): StuckPayout {
+  return {
+    payoutId: String(row['payout_id']),
+    status: String(row['status'] ?? ''),
+    amount: money(row['amount_minor'], currencyOf(row)),
+    country: trimmed(row['country_code']).toUpperCase(),
+    gateway: String(row['gateway'] ?? ''),
+    transferId: optionalString(row['gateway_transfer_id']),
+    reference: optionalString(row['gateway_reference']),
+    stuckSince: new Date(String(row['stuck_since'])),
+    hoursStuck: asInteger(row['hours_stuck']),
+    lastCheckedAt: optionalDate(row['last_checked_at']),
+  };
+}
+
+export function mapStalledJob(row: Row): StalledJob {
+  return {
+    requestId: String(row['request_id']),
+    status: String(row['status'] ?? '') as JobStatus,
+    country: trimmed(row['country_code']).toUpperCase(),
+    stalledSince: new Date(String(row['stalled_since'])),
+    hoursStalled: asInteger(row['hours_stalled']),
+    lastCheckedAt: optionalDate(row['last_checked_at']),
+  };
+}
+
 export function mapPaymentException(row: Row): PaymentException {
   const currency = currencyOf(row);
   const amount =

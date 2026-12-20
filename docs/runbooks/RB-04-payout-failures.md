@@ -329,9 +329,9 @@ A payment's failed lookup is logged under its own name, `payments.worker.reconci
 at info: Flutterwave may answer a checkout nobody has paid with an error (not documented), so the line
 alone is not a fault. A checkout the gateway reports as unpaid is not logged.
 
-**The list.** Console → stuck payouts (`staff_stuck_payouts`), longest-stuck first, inside your
-countries, with the gateway, our reference and the gateway's transfer id. Finance officers and
-super admins, in a step-up session. For each payout:
+**The list.** Console → Payments, "Payouts the gateway has not answered" (`staff_stuck_payouts`),
+longest-stuck first, inside your countries, with the gateway, our reference and the gateway's
+transfer id. Finance officers and super admins, in a step-up session. For each payout:
 
 1. Look the transfer up on the gateway's dashboard: on Flutterwave, Transfers, by the transfer id,
    or by our reference (`suskii-payout-<payout id>`) when there is no transfer id.
@@ -354,7 +354,8 @@ can still complete, and failing the payout releases the amount: the provider can
 and be paid twice. Nothing in the console marks a payout succeeded or failed, deliberately, and a
 check changes nothing but the clock: no status, no ledger posting, no notification.
 
-**Until the console has the screen** (Kimi), read the list as the database owner in the SQL editor:
+**Until the console with the screen is deployed** (built on branch `fix/app-findings-2026-12-19`),
+read the list as the database owner in the SQL editor:
 
 ```sql
 select s.*, p.gateway, p.gateway_reference, p.gateway_transfer_id
@@ -362,7 +363,7 @@ from private.stuck_payouts(private.stuck_payout_hours()) s
 join public.payouts p on p.id = s.payout_id;
 ```
 
-A check needs a staff session, so the SQL editor cannot record one. Until the screen exists, a
+A check needs a staff session, so the SQL editor cannot record one. Until the screen is deployed, a
 payout you have looked up and are waiting on can be kept off the alarm only by raising
 `ops.stuck_payout_hours` (0 turns the check off): write down why in the incident log, because an
 open alert cannot page again. Stopping dispatch for longer than a day (*D. Systemic failure on one
@@ -370,7 +371,7 @@ rail*) trips it too, since the payouts waiting behind the stop are stuck by this
 each one with the reason.
 
 **Switching it on** (RB-14). It shares the uptime check and the alert with stalled paid jobs, so
-the order is RB-02's: deploy; wait until the console has both screens; then apply the
+the order is RB-02's: deploy; wait until the console with both screens is deployed; then apply the
 infrastructure. **On staging, two payouts will trip it the moment this deploys**: `4233e454…`
 (₦2,250, Flutterwave transfer 2265063) and `8cf4cd39…` (₦1,800, transfer 2265073), both `pending`
 since 2026-12-17 with no webhook ever received. Look both up on Flutterwave's dashboard (test mode)

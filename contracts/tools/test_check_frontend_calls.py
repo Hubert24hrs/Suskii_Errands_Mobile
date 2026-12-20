@@ -102,6 +102,13 @@ const r = await supabase.from('payments').select('id, checkout_url');
         self.assertTrue(any("required argument 'p_offer_id'" in f for f in found), found)
         self.assertTrue(any("payments.checkout_url not granted" in f for f in found), found)
 
+    def test_the_web_gateway_set_returning_call_is_checked(self):
+        self.write("apps/web-admin/src/lib/supabase/c.ts", """
+const rows = await this.gw.rpcRows('accept_offer', { p_idempotency_key: k });
+""")
+        found = self.findings()
+        self.assertTrue(any("required argument 'p_offer_id'" in f for f in found), found)
+
     def test_the_web_gateway_column_constant_is_resolved(self):
         self.write("apps/web-customer/src/lib/supabase/b.ts", """
 const columns = 'id, checkout_url';

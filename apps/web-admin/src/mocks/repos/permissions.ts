@@ -37,6 +37,7 @@ export type AdminAction =
   | 'verification.review'
   | 'verification.view_document'
   | 'payments.approve'
+  | 'jobs.stalled'
   | 'referrals.manage'
   | 'promos.manage'
   | 'disputes.resolve'
@@ -110,6 +111,9 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'verification.review': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'verification.view_document': ['super_admin', COUNTRY_ADMIN, 'verification_officer'],
   'payments.approve': ['super_admin', 'finance_officer'],
+  // staff_stalled_jobs, staff_check_stalled_job and staff_open_dispute (ADR-0056). A country
+  // admin passes as a support agent there (private.has_admin_role), inside its countries.
+  'jobs.stalled': ['super_admin', COUNTRY_ADMIN, 'support_agent', 'dispute_officer'],
   // A referral campaign is a config change finance may propose.
   'referrals.manage': ['super_admin', 'finance_officer'],
   // A promo is a config change only a super admin proposes (RLS matrix §6, four eyes).

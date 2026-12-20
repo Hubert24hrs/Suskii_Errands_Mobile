@@ -4,7 +4,12 @@
 // Approval actions are sensitive (reauth within 5 min) and finance-gated.
 
 import { AppError, ErrorCodes } from '../errors';
-import type { PaymentAdminKind, PaymentAdminStatus, PaymentAdminView } from '../types';
+import type {
+  PaymentAdminKind,
+  PaymentAdminStatus,
+  PaymentAdminView,
+  StuckPayout,
+} from '../types';
 import { MockRepo } from './base';
 
 export interface PaymentFilter {
@@ -23,6 +28,40 @@ export class MockPaymentsRepository extends MockRepo {
       if (filter?.country && p.country !== filter.country) return false;
       return true;
     });
+  }
+
+  // One payout the gateway has not answered, so the panel can be seen without a backend. A
+  // check takes it off the list, as staff_check_stuck_payout does for a day.
+  private stuck: StuckPayout[] = [
+    {
+      payoutId: 'payout-stuck-1',
+      status: 'pending',
+      amount: { amountMinor: 225000, currency: 'NGN' },
+      country: 'NG',
+      gateway: 'flutterwave',
+      transferId: '1000001',
+      reference: 'po_mock_stuck_1',
+      stuckSince: new Date(Date.now() - 61 * 3_600_000),
+      hoursStuck: 61,
+    },
+  ];
+
+  async listStuckPayouts(): Promise<StuckPayout[]> {
+    await this.gate();
+    this.requirePermission('payments.approve');
+    return [...this.stuck];
+  }
+
+  async checkStuckPayout(payoutId: string, note: string, _idempotencyKey: string): Promise<void> {
+    await this.gate();
+    this.requirePermission('payments.approve');
+    if (note.trim() === '' || note.length > 500) {
+      throw new AppError(ErrorCodes.invalidArgument);
+    }
+    const before = this.stuck.length;
+    this.stuck = this.stuck.filter((p) => p.payoutId !== payoutId);
+    if (this.stuck.length === before) throw new AppError(ErrorCodes.notFound);
+    this.audit('stuck_payout.checked', `payout/${payoutId}`);
   }
 
   async getPayment(paymentId: string): Promise<PaymentAdminView> {
