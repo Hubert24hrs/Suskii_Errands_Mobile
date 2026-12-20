@@ -3,6 +3,7 @@
 // the spec's required edge cases: expired offer, disputed job, draft,
 // payment-pending TTL, unverified persona, empty lists.
 
+import { referralShareLink } from '../lib/referralLink';
 import { Emitter, simulateCustomerCharge, simulateJobEarnings } from './behavior';
 import type {
   AppNotification,
@@ -898,7 +899,7 @@ export class MockDatabase {
     this.referrals = {
       'user-ada': {
         code: 'ADA-7K2',
-        shareLink: 'https://suskii.app/r/ADA-7K2',
+        shareLink: referralShareLink('ADA-7K2'),
         invitedCount: 14,
         activeReferrals: 5,
         earnedTotal: { amountMinor: 1245000, currency: 'NGN' },

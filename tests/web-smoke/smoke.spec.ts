@@ -274,6 +274,25 @@ test.describe('customer: sign-in, home and Suskii Meet', () => {
   });
 });
 
+// 2026-12-20: the invitation link is the one the app shares, the public site's referrals page
+// with the code in the query (referralShareLink in packages/suskii_core). It used to name a
+// domain that is not Suskii's.
+test.describe('customer: referral link', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('the share link opens the public referrals page with the code', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+    await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/referrals'));
+    await expect(
+      page.getByText('https://suskiierrand.com/en/referrals?code=ADA-7K2', { exact: true }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
 // 2026-10-24: the map pickup, providers near you and closest-first offers (ADR-0022). The smoke
 // build has no Maps key, so the location fallback stands in for the map.
 test.describe('customer: nearest providers', () => {
