@@ -24,6 +24,7 @@ import type {
 import { SupabaseAdminRepo, money } from './base';
 import { mapDisputeResolutionQuote, mapPartyHistory, pickResolutionRefund } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
+import { geoPointFromWire } from './geo';
 
 // ---------------------------------------------------------------------------
 // Disputes
@@ -547,7 +548,8 @@ export class SupabaseSosRepository extends SupabaseAdminRepo {
     return rows.map((row) => {
       const raisedBy = String(row['raised_by']);
       const request = requestOf.get(String(row['request_id']));
-      const coords = (row['point'] as Row | null)?.['coordinates'];
+      // The alert's own point, which arrives as hex EWKB (audit 2026-12-19b, A.17).
+      const located = geoPointFromWire(row['point']);
       const at = SupabaseGateway.asTimestamp(row['created_at']);
       return {
         id: String(row['id']),
@@ -562,9 +564,7 @@ export class SupabaseSosRepository extends SupabaseAdminRepo {
         acknowledgedAt: SupabaseGateway.asOptionalTimestamp(row['ops_ack_at']),
         resolvedAt: SupabaseGateway.asOptionalTimestamp(row['resolved_at']),
         resolutionNote: row['resolution_note'] ? String(row['resolution_note']) : undefined,
-        trail: Array.isArray(coords)
-          ? [{ at, point: { longitude: Number(coords[0]), latitude: Number(coords[1]) } }]
-          : [],
+        trail: located ? [{ at, point: located }] : [],
       };
     });
   }

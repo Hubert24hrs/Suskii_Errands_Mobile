@@ -207,6 +207,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           message: data[index],
                           isMine: data[index].senderId == myId,
                           readLabel: l10n.chatRead,
+                          locationLabel: l10n.chatLocationShared,
                         ),
                   );
                 },
@@ -258,11 +259,16 @@ class _MessageTile extends StatelessWidget {
     required this.message,
     required this.isMine,
     required this.readLabel,
+    required this.locationLabel,
   });
 
   final ChatMessage message;
   final bool isMine;
   final String readLabel;
+
+  /// A location message whose point did not survive the wire, which once
+  /// read "null, null" (audit 2026-12-19b, A.17).
+  final String locationLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -336,11 +342,12 @@ class _MessageTile extends StatelessWidget {
       children: <Widget>[
         const Icon(Icons.place_outlined, size: 18),
         const SizedBox(width: SSpacing.xs),
-        Text(
-          '${message.location?.latitude.toStringAsFixed(4)}, '
-          '${message.location?.longitude.toStringAsFixed(4)}',
-          style: theme.textTheme.bodyMedium,
-        ),
+        Text(switch (message.location) {
+          final GeoPoint at =>
+            '${at.latitude.toStringAsFixed(4)}, '
+                '${at.longitude.toStringAsFixed(4)}',
+          null => locationLabel,
+        }, style: theme.textTheme.bodyMedium),
       ],
     ),
     ChatMessageType.offerCard => Row(

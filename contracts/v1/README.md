@@ -27,7 +27,7 @@ This is the agreement between the backend and every frontend. [`../README.md`](.
 Regenerate: `python contracts/tools/generate_v1.py . --write`. CI runs it without `--write` and
 fails on any difference, which is rule 3.
 
-## The nine things most likely to bite
+## The ten things most likely to bite
 
 1. **Money is never a float and never computed on a client.** Integer minor units plus an ISO 4217
    code, and the exponent varies — UGX is 0, so `12500` is ₦125.00 and USh 12,500. Every price,
@@ -57,6 +57,14 @@ fails on any difference, which is rule 3.
 9. **Realtime is a courtesy, not a guarantee.** Tables are the truth. Refetch on reconnect.
    Offers broadcast to `request:{id}:customer` and to `request:{id}:provider:{provider_id}` and
    never to a shared topic, because a provider must never learn a rival's price.
+10. **A map point read from a table is hex EWKB, not GeoJSON.** Every spatial column is a PostGIS
+    `geography` (`requests.pickup_point`, `messages.location`, `sos_incidents.point` and the
+    rest), and PostGIS gives `geography` no JSON cast. So PostgREST sends
+    `"0101000020E6100000…"`: a byte-order byte, a type whose `0x20000000` bit says an SRID
+    follows, then longitude and latitude as float64s. An RPC that builds its own JSON with
+    `ST_AsGeoJSON` sends `{"type": "Point", "coordinates": [lng, lat]}`. Read both, as
+    `geoPointFromWire` does in each client; a reader that expects only GeoJSON sees no point at
+    all (audit 2026-12-19b, A.17).
 
 ## Reading an entry
 

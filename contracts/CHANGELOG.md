@@ -6,6 +6,11 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**PATCH, documentation**: audit 2026-12-19b, A.17. `README.md` item 10 says how a `geography`
+column reaches a client. It is hex EWKB through PostgREST, because PostGIS gives `geography` no
+JSON cast; GeoJSON is sent only where an RPC builds it. The wire did not change. Every client
+decoder had assumed GeoJSON, and now reads both.
+
 **MINOR, breaking narrowly**: audit 2026-12-19b, A.13 (`20261220120000`). Inputs checked more
 strictly, as in the 2026-12-18 pass; the catalogue lists one more code for one function.
 - **`send_message`**: an `image` or a `voice_note` must name a file in `chat-media` whose first

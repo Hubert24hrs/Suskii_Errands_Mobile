@@ -219,6 +219,7 @@ void main() {
   walletDisputeMapperTests();
   providerFeedMapperTests();
   chatMapperTests();
+  geoPointMapperTests();
 }
 
 // ---------------------------------------------------------------------------
@@ -960,10 +961,8 @@ void chatMapperTests() {
         'body': null,
         'media_path': null,
         'offer_id': null,
-        'location': <String, dynamic>{
-          'type': 'Point',
-          'coordinates': <dynamic>[3.4219, 6.4281],
-        },
+        // As PostgREST sends a geography column: hex EWKB, not GeoJSON.
+        'location': '0101000020E61000008E75711B0D600B409FABADD85FB61940',
         'created_at': '2026-09-23T10:00:00.000Z',
         'conversations': <String, dynamic>{'request_id': 'req-uuid-1'},
       }, readAt: DateTime.utc(2026, 9, 23, 10, 5));
@@ -1673,6 +1672,71 @@ void chatMapperTests() {
       })!;
       expect(draft.isCustomCategory, isTrue);
       expect(draft.customCategoryLabel, 'Queue at the embassy');
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Audit 2026-12-19b, A.17: a point as the server sends it.
+// ---------------------------------------------------------------------------
+
+void geoPointMapperTests() {
+  group('geoPointFromWire', () {
+    test('reads hex EWKB, as PostgREST sends any geography column', () {
+      // Read from staging's requests.pickup_point shape: SRID 4326, little-endian.
+      expect(
+        geoPointFromWire('0101000020E61000003333333333330B409A99999999991940'),
+        const GeoPoint(latitude: 6.4, longitude: 3.4),
+      );
+      expect(
+        geoPointFromWire('0101000020e61000003333333333330b409a99999999991940'),
+        const GeoPoint(latitude: 6.4, longitude: 3.4),
+      );
+    });
+
+    test('reads big-endian WKB without an SRID, and ISO WKB with a Z', () {
+      expect(
+        geoPointFromWire('0000000001400B333333333333401999999999999A'),
+        const GeoPoint(latitude: 6.4, longitude: 3.4),
+      );
+      expect(
+        geoPointFromWire(
+          '01E90300003333333333330B409A999999999919400000000000002840',
+        ),
+        const GeoPoint(latitude: 6.4, longitude: 3.4),
+      );
+    });
+
+    test('still reads GeoJSON, which RPCs build with ST_AsGeoJSON', () {
+      expect(
+        geoPointFromWire(<String, dynamic>{
+          'type': 'Point',
+          'coordinates': <dynamic>[3.4, 6.4],
+        }),
+        const GeoPoint(latitude: 6.4, longitude: 3.4),
+      );
+    });
+
+    test('anything that is not one point is no point', () {
+      for (final Object? value in <Object?>[
+        null,
+        '',
+        'POINT(3.4 6.4)',
+        '0101000020E6100000',
+        '0101000020E61000003333333333330B409A9999999999194',
+        // A linestring, an empty point and a latitude of 96.4.
+        '0102000000020000003333333333330B409A999999999919400000000000000C400000000000001A40',
+        '0101000020E6100000000000000000F87F000000000000F87F',
+        '0101000020E61000003333333333330B409A99999999195840',
+        // Not a byte-order byte.
+        '0201000020E61000003333333333330B409A99999999991940',
+        <String, dynamic>{
+          'type': 'Point',
+          'coordinates': <dynamic>[3.4],
+        },
+      ]) {
+        expect(geoPointFromWire(value), isNull, reason: '$value');
+      }
     });
   });
 }

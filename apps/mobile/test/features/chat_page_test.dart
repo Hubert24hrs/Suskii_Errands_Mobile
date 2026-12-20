@@ -243,4 +243,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });
+
+  testWidgets('a shared location reads as coordinates, never "null, null"', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      messages: <ChatMessage>[
+        ChatMessage(
+          id: 'msg-1',
+          jobId: 'job-1',
+          senderId: 'provider-1',
+          type: ChatMessageType.location,
+          location: const GeoPoint(latitude: 6.5244, longitude: 3.3792),
+          createdAt: DateTime.utc(2026, 12, 20),
+        ),
+        // A point the mappers could not read (audit 2026-12-19b, A.17).
+        ChatMessage(
+          id: 'msg-2',
+          jobId: 'job-1',
+          senderId: 'provider-1',
+          type: ChatMessageType.location,
+          createdAt: DateTime.utc(2026, 12, 20, 0, 1),
+        ),
+      ],
+    );
+    expect(find.text('6.5244, 3.3792'), findsOneWidget);
+    expect(find.text(l10n.chatLocationShared), findsOneWidget);
+    expect(find.textContaining('null'), findsNothing);
+  });
 }

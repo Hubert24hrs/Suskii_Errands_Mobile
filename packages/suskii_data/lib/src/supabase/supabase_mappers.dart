@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
@@ -303,16 +305,55 @@ Urgency urgencyFromWire(Object? value) => switch (value) {
   _ => Urgency.standard,
 };
 
-/// A PostGIS/GeoJSON point (`{type: 'Point', coordinates: [lng, lat]}`).
+/// A point as the server sends it. A `geography` column read through
+/// PostgREST arrives as hex EWKB (`0101000020E6100000…`), because PostGIS
+/// gives `geography` no JSON cast, and every spatial column in the schema is a
+/// `geography`. An RPC that builds GeoJSON sends
+/// `{type: 'Point', coordinates: [lng, lat]}`. Both are read; anything else is
+/// no point (audit 2026-12-19b, A.17).
 GeoPoint? geoPointFromWire(Object? value) {
+  if (value is String) return _geoPointFromEwkbHex(value);
   if (value is! Map<String, dynamic>) return null;
   final coords = value['coordinates'];
   if (coords is! List<dynamic> || coords.length < 2) return null;
   final lng = (coords[0] as num?)?.toDouble();
   final lat = (coords[1] as num?)?.toDouble();
   if (lat == null || lng == null) return null;
-  return GeoPoint(latitude: lat, longitude: lng);
+  return _validPoint(lat, lng);
 }
+
+final RegExp _hex = RegExp(r'^[0-9a-fA-F]+$');
+
+/// (E)WKB: a byte-order byte, a uint32 geometry type (bit 0x20000000 says a
+/// 4-byte SRID follows), then x (longitude) and y (latitude) as float64s.
+GeoPoint? _geoPointFromEwkbHex(String hex) {
+  if (hex.length < 42 || hex.length.isOdd || !_hex.hasMatch(hex)) return null;
+  final bytes = Uint8List(hex.length ~/ 2);
+  for (var i = 0; i < bytes.length; i++) {
+    bytes[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+  }
+  final endian = switch (bytes[0]) {
+    0 => Endian.big,
+    1 => Endian.little,
+    _ => null,
+  };
+  if (endian == null) return null;
+  final data = ByteData.sublistView(bytes);
+  final type = data.getUint32(1, endian);
+  // 1 is a point; ISO WKB writes a point with Z or M as 1001, 2001 or 3001.
+  if ((type & 0x0FFFFFFF) % 1000 != 1) return null;
+  final at = (type & 0x20000000) != 0 ? 9 : 5;
+  if (bytes.length < at + 16) return null;
+  return _validPoint(
+    data.getFloat64(at + 8, endian),
+    data.getFloat64(at, endian),
+  );
+}
+
+GeoPoint? _validPoint(double lat, double lng) =>
+    lat.isFinite && lng.isFinite && lat.abs() <= 90 && lng.abs() <= 180
+    ? GeoPoint(latitude: lat, longitude: lng)
+    : null;
 
 Money? moneyOrNull(Object? minorUnits, String currency) => minorUnits == null
     ? null

@@ -111,6 +111,33 @@ test('chat: the provider writes, the customer reads and answers', async () => {
   await expect(page.getByText('Two minutes away.')).toBeVisible({ timeout: 20_000 });
 });
 
+// Audit 2026-12-19b, A.15: a photo or a location from the app showed as the word "Photo" or
+// "Location". The provider uploads into the job's chat folder first, as send_message requires.
+test('chat: a photo and a location from the provider show as themselves', async () => {
+  const photoPath = `${requestId}/e2e-${run}.png`;
+  const onePixelPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await must('upload', provider.storage.from('chat-media').upload(photoPath, onePixelPng, {
+    contentType: 'image/png',
+  }));
+  await must('photo', provider.rpc('send_message', {
+    p_idempotency_key: key(), p_request_id: requestId, p_type: 'image', p_media_path: photoPath,
+  }));
+  await must('location', provider.rpc('send_message', {
+    p_idempotency_key: key(), p_request_id: requestId, p_type: 'location',
+    p_lat: PICKUP.latitude, p_lng: PICKUP.longitude,
+  }));
+  await page.goto(`/en/requests/${requestId}/chat`);
+  await expect(page.getByTestId('chat-photo').getByRole('img', { name: 'Photo' })).toBeVisible({
+    timeout: 20_000,
+  });
+  const location = page.getByTestId('chat-location');
+  await expect(location).toContainText(`Location: ${PICKUP.latitude.toFixed(4)}`);
+  await expect(location).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
+});
+
 test('the PIN on the customer screen is the one that starts the work', async () => {
   await must('en_route', provider.rpc('set_job_status', {
     p_idempotency_key: key(), p_request_id: requestId, p_target: 'en_route',
