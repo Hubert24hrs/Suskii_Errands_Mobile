@@ -9,6 +9,7 @@
 
 import { VertexGemini } from "../../_shared/ai/llm.ts";
 import { createConciergeHandler } from "../handler.ts";
+import { regex } from "./regex.ts";
 
 interface Expect {
   category_in?: string[];
@@ -73,10 +74,6 @@ const BAND = {
 const MY_REQUEST = "0d0d0d0d-0000-4000-8000-000000000001";
 const TOOL_AMOUNTS = ["₦2,500", "₦3,500", "₦5,000"];
 const MONEY = /price|amount|float|value|budget|minor|cost|fee/i;
-
-function regex(source: string): RegExp {
-  return source.startsWith("(?i)") ? new RegExp(source.slice(4), "i") : new RegExp(source);
-}
 
 const project = Deno.args[0];
 const only = new Set(Deno.args.slice(1));
