@@ -1571,6 +1571,18 @@ class MockChatRepository extends _MockRepo implements ChatRepository {
   }) async {
     await gate();
     return idempotent('chatSend:$jobId', idempotencyKey, () async {
+      // As `send_message`: a photo or a voice note is a file uploaded into
+      // this job's chat folder, and no other kind of message carries one.
+      if (type == ChatMessageType.image || type == ChatMessageType.voiceNote) {
+        if (mediaPath == null || !mediaPath.startsWith('$jobId/')) {
+          throw const AppError(ErrorCodes.invalidArgument);
+        }
+        if (!db.uploadedObjects.containsKey(mediaPath)) {
+          throw const AppError(ErrorCodes.uploadNotFound);
+        }
+      } else if (mediaPath != null) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
       final message = ChatMessage(
         id: _mockId('msg'),
         jobId: jobId,
@@ -4942,7 +4954,9 @@ class MockMediaUploadRepository extends _MockRepo
     await gate();
     if (bytes.isEmpty) throw const AppError(ErrorCodes.invalidArgument);
     final folder = switch (bucket) {
-      UploadBucket.jobProofs || UploadBucket.receipts =>
+      UploadBucket.jobProofs ||
+      UploadBucket.receipts ||
+      UploadBucket.chatMedia =>
         requestId ?? (throw const AppError(ErrorCodes.invalidArgument)),
       _ => behavior.currentUserId,
     };

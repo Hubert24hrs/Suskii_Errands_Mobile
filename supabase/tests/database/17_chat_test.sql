@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(38);
+SELECT plan(43);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('f1111111-1111-4111-8111-111111111111', '2348000000101'),   -- customer
@@ -210,6 +210,39 @@ RESET ROLE;
 UPDATE public.requests SET status = 'disputed' WHERE id = (SELECT id FROM ch WHERE name = 'r');
 SELECT ok((SELECT private.chat_is_open((SELECT id FROM ch WHERE name = 'r'))),
   'an open dispute keeps the conversation open, whatever the window says');
+
+-- ---------------------------------------------------------------------------
+-- A picture is a file in this job's folder of `chat-media` that exists (audit 2026-12-19b, A.13):
+-- the app's photo button sent `mock://media/photo.jpg`, and it was accepted.
+-- ---------------------------------------------------------------------------
+INSERT INTO storage.objects (bucket_id, name)
+VALUES ('chat-media', (SELECT id FROM ch WHERE name = 'r') || '/0a1b2c3d.jpg');
+
+SELECT set_config('request.jwt.claims',
+  '{"sub": "f1111111-1111-4111-8111-111111111111", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  format($$SELECT public.send_message('key-ch-msg-mock-0000001', %L, NULL, 'image',
+                                      'mock://media/photo.jpg')$$,
+    (SELECT id FROM ch WHERE name = 'r')),
+  '22023', 'ERR_INVALID_ARGUMENT', 'a picture that is not in the job''s folder is refused');
+SELECT throws_ok(
+  format($$SELECT public.send_message('key-ch-msg-other-000001', %L, NULL, 'image',
+                                      'f9999999-9999-4999-8999-999999999999/0a1b2c3d.jpg')$$,
+    (SELECT id FROM ch WHERE name = 'r')),
+  '22023', 'ERR_INVALID_ARGUMENT', 'as is one in another job''s folder');
+SELECT throws_ok(
+  format($$SELECT public.send_message('key-ch-msg-gone-0000001', %L, NULL, 'image', %L)$$,
+    (SELECT id FROM ch WHERE name = 'r'), (SELECT id FROM ch WHERE name = 'r') || '/nothing.jpg'),
+  'P0001', 'ERR_UPLOAD_NOT_FOUND', 'and one in the right folder that was never uploaded');
+SELECT throws_ok(
+  format($$SELECT public.send_message('key-ch-msg-text-file-01', %L, 'Look', 'text', %L)$$,
+    (SELECT id FROM ch WHERE name = 'r'), (SELECT id FROM ch WHERE name = 'r') || '/0a1b2c3d.jpg'),
+  '22023', 'ERR_INVALID_ARGUMENT', 'a text message carries no file');
+SELECT ok(public.send_message('key-ch-msg-photo-000001', (SELECT id FROM ch WHERE name = 'r'),
+            NULL, 'image', (SELECT id FROM ch WHERE name = 'r') || '/0a1b2c3d.jpg') > 0,
+  'a picture the sender uploaded into this job''s folder is sent');
+RESET ROLE;
 
 -- Whether the channel policies actually bound to `realtime.messages` is a fact about the stack,
 -- not an assumption: where the table exists, the policies must be on it. If Realtime is ever

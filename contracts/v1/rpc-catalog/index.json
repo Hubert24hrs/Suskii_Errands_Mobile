@@ -16820,7 +16820,8 @@
       "errors": [
         "ERR_CHAT_CLOSED",
         "ERR_INVALID_ARGUMENT",
-        "ERR_JOB_NOT_FOUND"
+        "ERR_JOB_NOT_FOUND",
+        "ERR_UPLOAD_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
       "security_definer": true,
@@ -16830,7 +16831,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261218150400_inputs_checked.sql"
+      "defined_in": "20261220120000_chat_media_checked.sql"
     },
     {
       "name": "set_active_mode",

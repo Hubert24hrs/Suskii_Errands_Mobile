@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +15,7 @@ import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../shared/dispute_widgets.dart';
 import '../shared/goods_money.dart';
+import '../shared/photo_viewer.dart';
 import 'goods_money_section.dart';
 import 'offers_board.dart';
 import 'open_dispute_sheet.dart';
@@ -857,7 +857,11 @@ class _ProofTile extends ConsumerWidget {
               borderRadius: BorderRadius.circular(SRadius.sm),
               onTap: loaded == null
                   ? null
-                  : () => _showProofViewer(context, loaded, kind, received),
+                  : () => showPhotoViewer(
+                      context,
+                      loaded,
+                      caption: '$kind · ${l10n.detailProofReceived(received)}',
+                    ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(SRadius.sm),
                 child: SizedBox.square(dimension: _size, child: picture),
@@ -880,72 +884,4 @@ class _ProofTile extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// One proof full screen, pinch to zoom, with what it is and when the server
-/// received it.
-Future<void> _showProofViewer(
-  BuildContext context,
-  Uint8List bytes,
-  String kind,
-  String received,
-) {
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext context) {
-      final l10n = AppLocalizations.of(context);
-      final theme = Theme.of(context);
-      return Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: SafeArea(
-          child: Stack(
-            children: <Widget>[
-              Positioned.fill(
-                child: InteractiveViewer(
-                  maxScale: 5,
-                  child: Center(
-                    child: Image.memory(
-                      bytes,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => Text(
-                        l10n.detailProofPhotoUnavailable,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: SSpacing.sm,
-                left: SSpacing.sm,
-                child: IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                    foregroundColor: Colors.white,
-                  ),
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Positioned(
-                left: SSpacing.md,
-                right: SSpacing.md,
-                bottom: SSpacing.md,
-                child: Text(
-                  '$kind · ${l10n.detailProofReceived(received)}',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }

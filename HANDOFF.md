@@ -7130,3 +7130,45 @@ even after reopening it.
   as #236 did. A quiet stream is a waiting chat, an idle conversation, or a round waiting for an
   answer.
 
+
+## 2026-12-20 — the job chat's photo and location buttons sent made-up data (Claude)
+
+Branch `fix/job-chat-media`, stacked on `fix/job-chat-first-message`. AUDIT-2026-12-19b, A.13.
+Found on the phone when a tap meant for Send landed on Send photo.
+
+- **What was wrong** (`chat_page.dart`, which serves the customer and the provider alike):
+  - Share location always sent 6.4311, 3.4359, a point in Lekki, wherever the sender was.
+  - Send photo opened no picker and sent the fixed path `mock://media/photo.jpg`.
+  - An image message showed as its file name, so even a real photo would have shown nobody a
+    picture.
+  - `send_message` accepted any `media_path`, where `submit_proof`, `submit_kyc_step` and
+    `create_request` each require their upload to exist.
+- **Fix, app:**
+  - Location takes a fresh fix through `deviceLocationProvider`, and sends nothing without one,
+    saying why: permission refused, or no location.
+  - Photo uses `captureImage`, uploads to the new `UploadBucket.chatMedia` in the job's folder,
+    then sends that path.
+  - Each photo and each location has its own key. Only the typed message keeps a key across a
+    retry, so a failed photo cannot make the next message replay as it.
+  - A photo shows as a picture through `chatPhotoProvider` and opens full screen.
+    `showPhotoViewer` (`features/shared/photo_viewer.dart`) is the proof screen's viewer, moved so
+    both use it.
+  - The mock chat refuses what the server refuses, so mock-backed tests cannot pass on a path
+    the server would turn down.
+- **Fix, server** (`20261220120000_chat_media_checked.sql`): an image or voice note must name a
+  file in `chat-media` under `p_request_id`'s folder (`ERR_INVALID_ARGUMENT`) that exists
+  (`ERR_UPLOAD_NOT_FOUND`); any other kind carrying a path is refused. Contracts regenerated, with
+  a CHANGELOG entry.
+- **Tests:** `apps/mobile/test/features/chat_page_test.dart` (7), all seven failing on the old
+  page; `packages/suskii_data/test/chat_media_test.dart` (6); 5 more pgTAP assertions in
+  `17_chat_test.sql` (plan 38 to 43).
+- **Released app:** merging deploys to staging only. The public app runs on the sandbox backend,
+  which this does not touch.
+  - Installed builds keep sending the fixed point and the placeholder path until a new build
+    ships.
+  - Once the migration reaches their backend, their photo button is refused with an error.
+  - Nothing on the server stops the fixed point.
+  - Options for the owner: refuse that exact point in `send_message`, and raise
+    `minSupportedAppVersion` after the next build.
+- **Found alongside, not fixed (A.15):** the web customer chat shows a photo as the word "Photo"
+  and a location as "Location", and the admin console has no job chat view.
