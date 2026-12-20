@@ -7023,3 +7023,24 @@ Checks run locally:
 - `generate_v1`: 0 out of date.
 - `check_frontend_calls`, `check_allowlist` and `check_rls_matrix`: clean.
 
+## 2026-12-20 — a job's chat stayed empty until the app restarted (Claude)
+
+Branch `fix/job-chat-first-message`. Found on the phone during the 12-19 rerun (AUDIT-2026-12-19b,
+A.11): the customer's message was stored, and the chat kept saying "No messages yet. Say hello",
+even after reopening it.
+
+- **Why:** the first `send_message` creates a job's conversation.
+  `SupabaseChatRepository.watchMessages` looked it up once. With none, it yielded an empty list
+  and ended, and `chatMessagesProvider` kept the finished stream for the rest of the session.
+- **Fix:**
+  - The stream waits for the conversation on the job's topic and its 10-second poll.
+  - A send nudges its own chat, so the sender sees their message at once.
+  - The subscriptions are held explicitly, so closing a chat cancels them at once.
+  - The provider is `autoDispose`.
+- **Tests:** `packages/suskii_data/test/supabase_chat_watch_test.dart`, three tests. All three fail
+  on the old code.
+- **For whoever writes the next stream:** an `async*` body sees a cancel only at its next `yield`.
+  A stream that can sit quiet should hold its subscriptions explicitly, or hand over with `yield*`
+  as #236 did. A quiet stream is a waiting chat, an idle conversation, or a round waiting for an
+  answer.
+
