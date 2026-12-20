@@ -7253,3 +7253,9 @@ and every result matched `meet.tiers`: who liked you, the people map and rewind 
 visitors and messaging before a match are Premium, and Gold includes them. As a free member, a like,
 a chat message, and creating, joining and leaving an event all work. The paywall screens and a Test
 Store purchase were not re-run on the phone; 12-19 was the last time.
+
+Also on 12-20, a go-live sweep for test values (section "Go-live sweep for test values"). Nothing
+unsafe in code: release builds refuse a missing backend, a non-https address and a secret key; a
+Flutterwave test key is refused in production; a fresh database refuses store test purchases. To set
+at go-live: the new project's secrets, GitHub's `prod` environment (backend and RevenueCat keys), and
+Meet's rollout. Suggested hardening: refuse a RevenueCat `test_` key in a `prod` build.
