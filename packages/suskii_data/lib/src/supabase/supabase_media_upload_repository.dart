@@ -33,7 +33,9 @@ class SupabaseMediaUploadRepository implements MediaUploadRepository {
     final uid = _gateway.currentAuthUserId;
     if (uid == null) throw const AppError(ErrorCodes.unauthenticated);
     final folder = switch (bucket) {
-      UploadBucket.jobProofs || UploadBucket.receipts =>
+      UploadBucket.jobProofs ||
+      UploadBucket.receipts ||
+      UploadBucket.chatMedia =>
         requestId ?? (throw const AppError(ErrorCodes.invalidArgument)),
       _ => uid,
     };
@@ -58,6 +60,7 @@ class SupabaseMediaUploadRepository implements MediaUploadRepository {
   static String bucketIdFor(UploadBucket bucket) => switch (bucket) {
     UploadBucket.jobProofs => 'job-proofs',
     UploadBucket.receipts => 'receipts',
+    UploadBucket.chatMedia => 'chat-media',
     UploadBucket.kycDocuments => 'kyc-docs',
     UploadBucket.requestMedia => 'request-media',
     UploadBucket.avatars => 'avatars',

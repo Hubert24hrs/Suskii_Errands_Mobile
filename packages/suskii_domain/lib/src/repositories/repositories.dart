@@ -1099,6 +1099,11 @@ enum UploadBucket {
   /// `receipts/<request id>/…` — item-float receipts, assigned provider only.
   receipts,
 
+  /// `chat-media/<request id>/…` — photos and voice notes in a job's chat.
+  /// Either participant uploads while the chat is open; `send_message`
+  /// refuses a file that is not in that job's folder.
+  chatMedia,
+
   /// `kyc-docs/<user id>/…` — write-only for clients.
   kycDocuments,
 
@@ -1128,8 +1133,9 @@ enum UploadBucket {
 /// `submit_kyc_step`, …). Upload first, file second: the server refuses a
 /// path with nothing behind it (ERR_UPLOAD_NOT_FOUND).
 abstract interface class MediaUploadRepository {
-  /// [requestId] is required for [UploadBucket.jobProofs] and
-  /// [UploadBucket.receipts]. [contentType] must be one the bucket allows.
+  /// [requestId] is required for [UploadBucket.jobProofs],
+  /// [UploadBucket.receipts] and [UploadBucket.chatMedia]. [contentType] must
+  /// be one the bucket allows.
   /// [objectName] fixes the file name (without extension) where the policy
   /// requires one: a Meet verification selfie must be named after its
   /// verification id. Otherwise the name is random — a dashed UUID in the

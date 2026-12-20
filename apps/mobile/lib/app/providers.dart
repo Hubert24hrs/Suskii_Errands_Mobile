@@ -536,6 +536,18 @@ final floatReceiptPhotoProvider = FutureProvider.autoDispose
       return gateway.authenticatedObject('receipts', path);
     });
 
+/// A photo sent in a job's chat, read as proof photos are: through the
+/// authenticated object endpoint, where the `chat-media` policy lets the
+/// job's two participants in. Null on the mock backend, which has no storage.
+final chatPhotoProvider = FutureProvider.autoDispose.family<Uint8List?, String>(
+  (ref, path) async {
+    ref.watch(sessionUserIdProvider);
+    final gateway = ref.watch(supabaseGatewayProvider);
+    if (gateway == null) return null;
+    return gateway.authenticatedObject('chat-media', path);
+  },
+);
+
 final walletSummaryProvider = FutureProvider<WalletSummary>(
   (ref) => ref.watch(walletRepositoryProvider).getSummary(),
 );

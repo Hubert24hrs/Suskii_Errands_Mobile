@@ -7,8 +7,11 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/device_location.dart';
 import '../../app/error_l10n.dart';
+import '../../app/media_capture.dart';
 import '../../app/providers.dart';
+import '../shared/photo_viewer.dart';
 
 /// Job-scoped chat (M4). Text, photo, location and system messages with read
 /// receipts; typing indicators and AI moderation are server-side and arrive
@@ -26,43 +29,115 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   final TextEditingController _controller = TextEditingController();
   bool _busy = false;
 
-  /// One key per message intent (M3.14): kept on failure so a retried send
-  /// replays instead of duplicating the message.
+  /// The typed message's key (M3.14): kept on failure so a retried send
+  /// replays instead of duplicating the message. A photo or a location is
+  /// its own intent with its own key, so it never touches this one.
   String? _sendKey;
 
-  Future<void> _send({
-    ChatMessageType type = ChatMessageType.text,
+  /// Sends one message under [key]. False when it failed, after saying why.
+  Future<bool> _deliver({
+    required String key,
+    required ChatMessageType type,
+    String? text,
     String? mediaPath,
     GeoPoint? location,
   }) async {
-    final text = _controller.text.trim();
-    if (type == ChatMessageType.text && text.isEmpty) return;
     setState(() => _busy = true);
     try {
-      _sendKey ??= newIdempotencyKey();
       await ref
           .read(chatRepositoryProvider)
           .sendMessage(
             jobId: widget.jobId,
             type: type,
-            idempotencyKey: _sendKey!,
-            text: type == ChatMessageType.text ? text : null,
+            idempotencyKey: key,
+            text: text,
             mediaPath: mediaPath,
             location: location,
           );
-      _sendKey = null;
-      if (type == ChatMessageType.text) _controller.clear();
+      return true;
     } on Object catch (error) {
-      if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
+      _showError(error);
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _showError(Object error) {
+    if (!mounted) return;
+    showSToast(
+      context,
+      localizedError(AppLocalizations.of(context), error),
+      isError: true,
+    );
+  }
+
+  Future<void> _sendText() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    final key = _sendKey ??= newIdempotencyKey();
+    if (await _deliver(key: key, type: ChatMessageType.text, text: text)) {
+      _sendKey = null;
+      _controller.clear();
+    }
+  }
+
+  /// Picks a photo, uploads it into this job's `chat-media` folder, then
+  /// sends that file. Upload first, send second: the server refuses a path
+  /// with nothing behind it.
+  Future<void> _sendPhoto() async {
+    final media = await captureImage(context);
+    if (media == null || !mounted) return;
+    setState(() => _busy = true);
+    String? path;
+    try {
+      path = await ref
+          .read(mediaUploadRepositoryProvider)
+          .upload(
+            bucket: UploadBucket.chatMedia,
+            requestId: widget.jobId,
+            bytes: media.bytes,
+            contentType: media.contentType,
+          );
+    } on Object catch (error) {
+      _showError(error);
+    }
+    if (!mounted) return;
+    if (path == null) {
+      setState(() => _busy = false);
+      return;
+    }
+    await _deliver(
+      key: newIdempotencyKey(),
+      type: ChatMessageType.image,
+      mediaPath: path,
+    );
+  }
+
+  /// Shares where the phone is now. Nothing is sent without a fresh fix: a
+  /// place somebody may go to is never a guess or an old reading.
+  Future<void> _shareLocation() async {
+    setState(() => _busy = true);
+    final reading = await ref.read(deviceLocationProvider).current();
+    if (!mounted) return;
+    final point = reading.point;
+    if (point == null) {
+      setState(() => _busy = false);
+      final l10n = AppLocalizations.of(context);
+      showSToast(
+        context,
+        reading.missingReason == 'location_denied'
+            ? l10n.chatLocationDenied
+            : l10n.errLocationUnavailable,
+        isError: true,
+      );
+      return;
+    }
+    await _deliver(
+      key: newIdempotencyKey(),
+      type: ChatMessageType.location,
+      location: point,
+    );
   }
 
   @override
@@ -145,31 +220,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   IconButton(
                     icon: const Icon(Icons.photo_outlined),
                     tooltip: l10n.chatSendPhoto,
-                    onPressed: _busy
-                        ? null
-                        : () => _send(
-                            type: ChatMessageType.image,
-                            mediaPath: 'mock://media/photo.jpg',
-                          ),
+                    onPressed: _busy ? null : _sendPhoto,
                   ),
                   IconButton(
                     icon: const Icon(Icons.place_outlined),
                     tooltip: l10n.chatSendLocation,
-                    onPressed: _busy
-                        ? null
-                        : () => _send(
-                            type: ChatMessageType.location,
-                            location: const GeoPoint(
-                              latitude: 6.4311,
-                              longitude: 3.4359,
-                            ),
-                          ),
+                    onPressed: _busy ? null : _shareLocation,
                   ),
                   Expanded(
                     child: TextField(
                       controller: _controller,
                       textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
+                      onSubmitted: (_) => _sendText(),
                       decoration: InputDecoration(
                         hintText: l10n.chatInputHint,
                         border: InputBorder.none,
@@ -179,7 +241,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   IconButton(
                     icon: const Icon(Icons.send_rounded),
                     tooltip: l10n.chatSend,
-                    onPressed: _busy ? null : () => _send(),
+                    onPressed: _busy ? null : _sendText,
                   ),
                 ],
               ),
@@ -257,20 +319,7 @@ class _MessageTile extends StatelessWidget {
       message.text ?? '',
       style: theme.textTheme.bodyMedium,
     ),
-    ChatMessageType.image => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        const Icon(Icons.photo_outlined, size: 18),
-        const SizedBox(width: SSpacing.xs),
-        Flexible(
-          child: Text(
-            (message.mediaPath ?? '').split('/').last,
-            style: theme.textTheme.bodyMedium,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    ),
+    ChatMessageType.image => _ChatPhoto(path: message.mediaPath),
     ChatMessageType.voiceNote => Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -303,4 +352,70 @@ class _MessageTile extends StatelessWidget {
       ],
     ),
   };
+}
+
+/// A photo in the chat, read through the `chat-media` policy. Tapping it
+/// opens it full screen.
+class _ChatPhoto extends ConsumerWidget {
+  const _ChatPhoto({required this.path});
+
+  final String? path;
+
+  static const double _size = 200;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final path = this.path;
+    final bytes = path == null ? null : ref.watch(chatPhotoProvider(path));
+    final loaded = bytes?.value;
+    Widget placeholder({required bool broken}) => ColoredBox(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Icon(
+        broken ? Icons.broken_image_outlined : Icons.image_outlined,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final Widget picture;
+    if (loaded != null) {
+      picture = Image.memory(
+        loaded,
+        // Decoded at bubble size: a camera photo at full size is tens of MB.
+        cacheWidth: (_size * MediaQuery.devicePixelRatioOf(context)).round(),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => placeholder(broken: true),
+      );
+    } else if (bytes != null && bytes.isLoading) {
+      picture = Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          placeholder(broken: false),
+          const Center(
+            child: SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ],
+      );
+    } else {
+      picture = placeholder(broken: bytes == null || bytes.hasError);
+    }
+    return Semantics(
+      button: loaded != null,
+      label: l10n.chatPhotoOpen,
+      excludeSemantics: true,
+      child: InkWell(
+        key: const ValueKey<String>('chat.photo'),
+        borderRadius: BorderRadius.circular(SRadius.sm),
+        onTap: loaded == null ? null : () => showPhotoViewer(context, loaded),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(SRadius.sm),
+          child: SizedBox.square(dimension: _size, child: picture),
+        ),
+      ),
+    );
+  }
 }

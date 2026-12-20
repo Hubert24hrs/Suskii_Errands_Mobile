@@ -531,6 +531,8 @@
   "chatSendPhoto": "Send photo",
   "chatSendLocation": "Share location",
   "chatRead": "Read",
+  "chatPhotoOpen": "Photo. Opens full screen.",
+  "chatLocationDenied": "Location is off for Suskii. Allow it in your phone settings to share where you are.",
 
   "callStart": "Call",
   "callConnecting": "Connecting…",
