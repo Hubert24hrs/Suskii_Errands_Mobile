@@ -12,7 +12,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
   const dict = await getDictionary(locale);
-  return { title: dict.meta.title, description: dict.meta.description };
+  return {
+    title: dict.meta.title,
+    description: dict.meta.description,
+    // Declared here and not in the layout: metadata is inherited, so from the layout every
+    // page named the home page as its canonical address.
+    alternates: { canonical: `/${locale}` },
+  };
 }
 
 function Strip({

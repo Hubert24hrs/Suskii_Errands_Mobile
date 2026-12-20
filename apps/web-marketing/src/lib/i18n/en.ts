@@ -257,23 +257,18 @@ const en = {
     title: 'Contact us',
     subtitle: 'Questions, partnerships or press: we are happy to help.',
     emailLabel: 'Email support',
-    emailAddress: 'support@suskii.example',
+    emailAddress: 'support@suskiierrand.com',
     inAppTitle: 'In-app support',
     inAppBody:
       'The fastest help is inside the app. Go to Profile, then Support, and chat with the team.',
   },
   legal: {
-    placeholderNote: 'Placeholder text pending legal review.',
     privacyTitle: 'Privacy policy',
     termsTitle: 'Terms of service',
     meetGuidelinesTitle: 'Suskii Meet guidelines',
     childSafetyTitle: 'Child safety standards',
     childSafetyDescription:
       'Suskii : Errands & Meet has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
-    termsBody: [
-      'This placeholder summarises the intended terms: Suskii : Errands & Meet is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
-      'The binding terms, including liability, cancellations and refunds, will be published here before launch.',
-    ],
   },
   cities: {
     title: 'Cities',
