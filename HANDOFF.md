@@ -7262,3 +7262,9 @@ Meet's rollout. Suggested hardening: refuse a RevenueCat `test_` key in a `prod`
 
 Platform health check, 12-20: the latest `main` run of every workflow passed, `npm audit` reports 0
 advisories, and staging runs exactly the current code (189 of 189 migrations, 16 of 16 functions).
+
+Later on 12-20 the phone showed Meet's paywalls to a free member (section "Meet paywalls on the
+phone"). Rewind and the people map open Gold; profile visitors and messaging before a match open
+Premium. A wink is sent, and a message from the PC arrives. Still waiting on the phone: a reply
+from it, joining an event, and a Test Store Gold purchase. The suggested hardening is PR #247: a
+`prod` build now refuses a RevenueCat Test Store key.
