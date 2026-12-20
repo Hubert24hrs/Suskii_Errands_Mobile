@@ -5,8 +5,9 @@
 # is RB-01, "Cost and security alarms". Apply this only after migration 20261218180000 and the
 # health function that answers these scopes have reached the project it probes, or both alerts
 # open on their first probe. Where an environment has to be applied before that, `scoped_alarms`
-# is false: production while it still probes the testers' backend, which is never migrated and
-# answers 400 to these scopes (RB-08, Cut-over, Phase B).
+# must be false there (`SCOPED_ALARMS` on `infra-<env>`; unset, it is true): production while it
+# still probes the testers' backend, which is never migrated and answers 400 to these scopes
+# (RB-08, Cut-over, Phase B).
 #
 # Each probe is an Edge Function call: at the default 900 s from three regions, about 8,640 a month
 # per alarm.
@@ -44,6 +45,10 @@ resource "google_monitoring_uptime_check_config" "cost_alarm" {
       project_id = var.project_id
       host       = "${var.supabase_project_ref}.supabase.co"
     }
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 
   depends_on = [google_project_service.apis]
@@ -112,6 +117,10 @@ resource "google_monitoring_uptime_check_config" "security_alarm" {
       project_id = var.project_id
       host       = "${var.supabase_project_ref}.supabase.co"
     }
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 
   depends_on = [google_project_service.apis]
@@ -186,6 +195,10 @@ resource "google_monitoring_uptime_check_config" "money_alarm" {
       project_id = var.project_id
       host       = "${var.supabase_project_ref}.supabase.co"
     }
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 
   depends_on = [google_project_service.apis]

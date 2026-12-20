@@ -4,7 +4,7 @@ Owner: Claude Code. Design: [infra-cicd.md](../../docs/plan/infra-cicd.md) §1, 
 
 **Applied on 2026-10-24** by the owner's account, no GCP organisation:
 
-- One billing account ("Suskii Errands"), linked to all four projects. Its id is a secret of each `infra-<env>` environment.
+- One billing account ("Suskii Errands"), linked to all four projects. Its id is not written here: it is `BILLING_ACCOUNT_ID` on each `infra-<env>` environment (below).
 - `bootstrap`: state bucket `suskii-ops-tfstate` (London) in `suskii-ops`. `state_admins` are the owner and the three `terraform-runner` accounts.
 - `envs/dev`, `envs/staging`, `envs/prod`: 54 resources each.
   - Budgets: $20, $20 and $50 a month. These are alerts at 50, 80 and 100% to the owner's Gmail, not caps.
@@ -14,14 +14,18 @@ Owner: Claude Code. Design: [infra-cicd.md](../../docs/plan/infra-cicd.md) §1, 
     probe and emails on-call about nothing. Create the secret API key `monitoring` in the sandbox, run
     `python supabase/tools/set_health_key.py slfbtdwzoijgzqszfufp infra-prod`, then apply.
   - **Prod still probes the testers' backend (2026-12-20)**, because that is where the public app's users are.
-    The cost, security and money alarms are held back there with `SCOPED_ALARMS=false` on `infra-prod`: that
-    backend answers 400 to their scopes. RB-08 (*Cut-over*, Phase B) moves all five alarms to the production
-    project on release day.
+    That backend answers 400 to the cost, security and money alarms' scopes, so set `SCOPED_ALARMS=false` on
+    `infra-prod` before any prod apply until release day. It was set on 2026-12-20; unset means `true`, and
+    then the next apply creates the three and each opens on its first probe. RB-08 (*Cut-over*, Phase B)
+    moves all five alarms to the production project on release day.
   - No backup jobs or AI service yet (no images).
 - GitHub variables set from the outputs:
   - `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOYER_SA` on `dev`, `staging` and `production`;
-  - `GCP_TERRAFORM_SA`, `ALERT_EMAILS`, `BILLING_ACCOUNT_ID` and `MONTHLY_BUDGET_USD` on `infra-*`;
+  - `GCP_TERRAFORM_SA` and `MONTHLY_BUDGET_USD` on `infra-*`;
   - `TF_STATE_BUCKET` on the repository.
+- `ALERT_EMAILS` and `BILLING_ACCOUNT_ID` on `infra-*` (set as variables on 2026-10-24). `infra-deploy` reads
+  each from an environment secret of that name first and falls back to a variable of that name. Keep both as
+  secrets: a variable is printed once in the run log, in the first step's header, before it can be masked.
 - Secret Manager holds the secret **names** only; the values are still to be added (RB-14 checklist, RB-16).
 
 ## Layout
