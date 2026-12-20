@@ -7259,3 +7259,6 @@ unsafe in code: release builds refuse a missing backend, a non-https address and
 Flutterwave test key is refused in production; a fresh database refuses store test purchases. To set
 at go-live: the new project's secrets, GitHub's `prod` environment (backend and RevenueCat keys), and
 Meet's rollout. Suggested hardening: refuse a RevenueCat `test_` key in a `prod` build.
+
+Platform health check, 12-20: the latest `main` run of every workflow passed, `npm audit` reports 0
+advisories, and staging runs exactly the current code (189 of 189 migrations, 16 of 16 functions).
