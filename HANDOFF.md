@@ -7172,3 +7172,32 @@ Found on the phone when a tap meant for Send landed on Send photo.
     `minSupportedAppVersion` after the next build.
 - **Found alongside, not fixed (A.15):** the web customer chat shows a photo as the word "Photo"
   and a location as "Location", and the admin console has no job chat view.
+
+## 2026-12-20 — the match label and the website's chat (Claude)
+
+Branch `fix/chat-web-media-and-match-copy`, stacked on `fix/job-chat-media`. AUDIT-2026-12-19b,
+A.14 and A.15.
+
+- **A.14:** the match screen's screen-reader label said "You and <name> liked each other", which
+  is false for a match that began as an accepted message request. It now says "You and <name>
+  matched". The like-to-match journey in `test/flows/app_flows.dart` asserts it.
+- **A.15:** the website's job chat showed a photo as the word "Photo" and a location as
+  "Location". `MessageBody` in `ChatClient.tsx` now shows the photo through `PrivateImage` (new
+  `CHAT_MEDIA_BUCKETS`) and the coordinates linked to Google Maps. The web customer e2e has a
+  step for both.
+- **A.16, left to the owner:** the admin console has no job chat view, although dispute officers
+  and support agents may read a scoped job's chat.
+- **A.17 (High):** every map point the server sends arrived as hex EWKB, because a PostGIS
+  `geography` has no JSON cast, and every decoder read only GeoJSON.
+  - Effects:
+    - The admin console's SOS screen never showed where an alert was raised.
+    - Tracking maps had no pickup or drop-off.
+    - A shared location read "null, null" in the app.
+  - Fixed in the four decoders:
+    - `geoPointFromWire` in `suskii_data` and in web-customer `mappers.ts`;
+    - the new `apps/web-admin/src/lib/supabase/geo.ts`, used by `jobsRepository.ts` and
+      `trustRepository.ts`.
+  - Each reads hex EWKB and GeoJSON. Anything that decodes a point must go through one of them.
+  - The app's location bubble falls back to the new `chatLocationShared` string.
+  - If the held web-admin W10.x edits on the dev machine still carry the old inline SOS
+    decoder, take this one when they are reconciled.

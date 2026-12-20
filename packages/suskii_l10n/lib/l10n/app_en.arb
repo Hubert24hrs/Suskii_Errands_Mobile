@@ -533,6 +533,7 @@
   "chatRead": "Read",
   "chatPhotoOpen": "Photo. Opens full screen.",
   "chatLocationDenied": "Location is off for Suskii. Allow it in your phone settings to share where you are.",
+  "chatLocationShared": "Shared location",
 
   "callStart": "Call",
   "callConnecting": "Connecting…",
@@ -1237,7 +1238,7 @@
   "meetMatchHeadline": "Match!",
   "meetMatchedWith": "You matched with {name}",
   "@meetMatchedWith": {"placeholders": {"name": {"type": "String"}}},
-  "meetMatchSemantics": "You and {name} liked each other",
+  "meetMatchSemantics": "You and {name} matched",
   "@meetMatchSemantics": {"placeholders": {"name": {"type": "String"}}},
   "meetSayHiWithin": "24h to say hi",
   "meetSayHiHint": "Say hi to {name}",

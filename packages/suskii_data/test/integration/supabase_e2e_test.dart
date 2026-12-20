@@ -162,6 +162,12 @@ void main() {
         idempotencyKey: newIdempotencyKey(),
       );
       expect(draft.status, JobStatus.draft);
+      // Read back from the table: PostgREST sends a geography column as hex
+      // EWKB, which the mappers once read as no point (audit 12-19b, A.17).
+      _expectPoint(
+        draft.pickup.point,
+        const GeoPoint(latitude: 6.5095, longitude: 3.3711),
+      );
       final published = await requests.publishRequest(
         draft.id,
         idempotencyKey: newIdempotencyKey(),
@@ -354,12 +360,32 @@ void main() {
             .first;
         expect(seen.singleWhere((m) => m.id == chat.id).readAt, isNotNull);
 
+        // A shared location reaches the other side as the point that was sent.
+        const spot = GeoPoint(latitude: 6.5101, longitude: 3.3702);
+        final shared = await SupabaseChatRepository(customer).sendMessage(
+          jobId: requestId,
+          type: ChatMessageType.location,
+          location: spot,
+          idempotencyKey: newIdempotencyKey(),
+        );
+        final thread = await SupabaseChatRepository(provider)
+            .watchMessages(requestId)
+            .first;
+        _expectPoint(
+          thread.singleWhere((m) => m.id == shared.id).location,
+          spot,
+        );
+
         final sos = await SupabaseSafetyRepository(customer).triggerSos(
           jobId: requestId,
           idempotencyKey: newIdempotencyKey(),
           location: const GeoPoint(latitude: 6.51, longitude: 3.37),
         );
         expect(sos.id, isNotEmpty);
+        _expectPoint(
+          sos.location,
+          const GeoPoint(latitude: 6.51, longitude: 3.37),
+        );
       },
     );
 
@@ -1071,3 +1097,9 @@ final List<int> _jpeg = <int>[
   0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, //
   0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9,
 ];
+
+void _expectPoint(GeoPoint? actual, GeoPoint expected) {
+  expect(actual, isNotNull, reason: 'the point did not survive the wire');
+  expect(actual!.latitude, closeTo(expected.latitude, 1e-9));
+  expect(actual.longitude, closeTo(expected.longitude, 1e-9));
+}

@@ -11,6 +11,9 @@ export const RECEIPT_BUCKETS = ['receipts'] as const;
 /** A request's photos: `request-media/<customer id>/<file>`. */
 export const REQUEST_MEDIA_BUCKETS = ['request-media'] as const;
 
+/** A photo in a job's chat: `chat-media/<request id>/<file>`, the folder send_message checks. */
+export const CHAT_MEDIA_BUCKETS = ['chat-media'] as const;
+
 /**
  * The object's bytes from the first bucket that has it, or undefined on the mock backend,
  * which has no storage. Throws the last bucket's error when none of them answers.

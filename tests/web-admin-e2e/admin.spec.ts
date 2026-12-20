@@ -199,6 +199,9 @@ test('support answers and closes a ticket, handles the SOS, and clears a risk fl
   await page.goto('/sos');
   await page.getByRole('row', { name: new RegExp(s.customer.name) }).first().click();
   const sos = page.getByRole('dialog');
+  // Where the alert was raised (seed.ts), which the console never showed: PostgREST sends the
+  // point as hex EWKB (audit 2026-12-19b, A.17).
+  await expect(sos).toContainText('6.50950, 3.37110');
   await sos.getByRole('button', { name: 'Acknowledge' }).click();
   await expect.poll(async () => (await service.from('sos_incidents')
     .select('status').eq('id', s.sosId).single()).data?.status).toBe('acknowledged');

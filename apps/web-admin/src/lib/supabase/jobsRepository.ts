@@ -16,18 +16,12 @@ import type {
 import { SupabaseAdminRepo, money } from './base';
 import { mapStalledJob } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
+import { geoPointFromWire } from './geo';
 
 const REQUEST_COLUMNS =
   'id, customer_id, country_code, category_id, description, status, created_at, pickup_point, destination_point';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const POLL_MS = 15_000;
-
-function point(value: unknown): GeoPoint | undefined {
-  if (value === null || typeof value !== 'object') return undefined;
-  const coords = (value as Row)['coordinates'];
-  if (!Array.isArray(coords) || coords.length < 2) return undefined;
-  return { longitude: Number(coords[0]), latitude: Number(coords[1]) };
-}
 
 function actorOf(kind: unknown): JobTimelineEvent['actor'] {
   switch (kind) {
@@ -164,7 +158,10 @@ export class SupabaseJobsRepository extends SupabaseAdminRepo {
           offersCount: offers.filter((o) => String(o['request_id']) === id).length,
           createdAt: SupabaseGateway.asTimestamp(request['created_at']),
           timeline: [],
-          routePoints: [point(request['pickup_point']), point(request['destination_point'])].filter(
+          routePoints: [
+            geoPointFromWire(request['pickup_point']),
+            geoPointFromWire(request['destination_point']),
+          ].filter(
             (p): p is GeoPoint => p !== undefined,
           ),
         };
