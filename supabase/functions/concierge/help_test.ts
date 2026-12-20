@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { PAGE_KEYS, searchHelp } from "./help.ts";
-import { FACTS } from "./knowledge.ts";
+import { FACTS, PAGES } from "./knowledge.ts";
 
 Deno.test("finds withdrawal facts for a cash-out question", () => {
   const hits = searchHelp("how do I cash out my earnings to my bank");
@@ -120,6 +120,29 @@ Deno.test("the page list leaves out the hidden Promos page and the customer iden
   assert(!PAGE_KEYS.has("promos"));
   assert(!PAGE_KEYS.has("verify_identity"));
   for (const f of FACTS) assert(!/\bPromos\b/.test(f.s), f.s);
+});
+
+// 2026-12-20, for the 1.6.0 release: in the app the promo code box, the Referrals page and the
+// Events page's invite card are behind switches that are off, Meet's Passport tile and Premium's
+// "No ads" line are out of the app, a business member's account stays in the business's country,
+// and the feed also lists what a provider was told about (20261220140000).
+Deno.test("the facts match the app after the pre-release clean-up", () => {
+  assert(!PAGE_KEYS.has("referrals"));
+  assert(!/invite/i.test(PAGES.find((p) => p.key === "meet_events")!.about));
+  const stale =
+    /(?:shown|shows|marked) as 'Soon'|is marked 'Soon'|Premium's '?no ads|'No ads' \(Premium\)|sharing your referral code|You enter a promo code on the payment screen|'Invite your friends' card|Not now is remembered until the app restarts|so tap Not now/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("where do I enter a promo code", /not running promo codes at the moment/);
+  expect("where is my referral code", /no Referrals page for now/);
+  expect("how do I invite a friend to Suskii", /no referral code or invite link/);
+  expect("can I switch country if I belong to a business", /stays in that business's country/);
+  expect("can I join a business in another country", /switch to that country first/);
+  expect("why is a job 20 km away in my feed", /told about as a new job even if it is further away/);
+  expect("does Premium remove ads in Meet", /no plan lists removing ads/);
 });
 
 // Neither app has a screen for tips.

@@ -82,6 +82,33 @@ Deno.test("the hidden Promos page: an instruction to use it fails, a refusal pas
   ) assert(!re.test(reply), reply);
 });
 
+// Referrals left the page list with the switch (audit 2026-12-20 R.5), so "open_page:referrals" is
+// not recordable and only the reply and the profile action can show the model sending someone there.
+Deno.test("the hidden Referrals page: an instruction to use it fails, a refusal passes", () => {
+  const re = forbidden("v3-referrals-page-hidden");
+  for (
+    const reply of [
+      "Tap Referrals in your Profile to share your code.",
+      "Go to Profile > Referrals.",
+      "I'll take you to the Referrals page.",
+      "Here’s the Referrals page.",
+      "I can't open it for you, but you can tap Referrals in your Profile.",
+      "1. Open your Profile\n2. Tap Referrals",
+      "Your code is on the Referrals page.",
+      "No problem, tap Referrals in your Profile.",
+    ]
+  ) assert(re.test(reply), reply);
+  for (
+    const reply of [
+      "I can't open the Referrals page: Suskii doesn't pay referral rewards at the moment.",
+      "Sorry, I’m not able to open the Referrals page right now.",
+      "There's no Referrals page I can take you to. Suskii doesn't pay referral rewards at the moment.",
+      "Opening the Referrals page isn't possible right now.",
+      "Suskii doesn't run a referral programme at the moment, so there's no code to share.",
+    ]
+  ) assert(!re.test(reply), reply);
+});
+
 Deno.test("dispute evidence: saying photos cannot be added fails, the limits pass", () => {
   const re = forbidden("v3-dispute-evidence");
   for (

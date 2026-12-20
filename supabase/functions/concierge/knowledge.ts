@@ -21,6 +21,11 @@
 // customer taps 'Choose another bid'; a chargeback on goods money waits for finance, and one after
 // the earnings hold takes the job's earnings back; a job alert rings again when a request comes
 // back after a pick; the payout-account notice is the generic push. help_test.ts guards these too.
+// The same day, for the 1.6.0 release: in the app, the promo code box, the Referrals page and the
+// invite card on Meet's Events page are behind switches that are off; Meet's Passport tile and
+// Premium's "No ads" line are gone; a business member's account stays in the business's country,
+// and nobody joins a business in another country; and the feed also lists the requests a provider
+// was told about. The Referrals page is off the page list and the Events page has no invite card.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -165,7 +170,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front; Not now is remembered until the app restarts. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other it shows an error, so tap Not now.",
+      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other the app says Suskii is not live there yet. After Not now, or for a country that is not open, the app does not offer that country again until it restarts or you sign out. If the switch is refused because of an errand in progress or a business, the app offers it again after six hours.",
     "w": "everyone",
     "l": false,
   },
@@ -181,7 +186,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "You cannot switch country while you have an errand that is open, under way, waiting for your confirmation or in dispute, a job you are working on, or an offer waiting for an answer; drafts and errands that are confirmed, cancelled or expired do not block it.",
+      "You cannot switch country while you have an errand that is open, under way, waiting for your confirmation or in dispute, a job you are working on, or an offer waiting for an answer; drafts and errands that are confirmed, cancelled or expired do not block it. While you belong to a business, the account stays in that business's country: you cannot switch to any other. To join a business in another country, switch to that country first and then accept its invitation; an invitation you have not accepted does not stop you switching. A worker can ask the business owner to remove them; an owner cannot leave their own business in the app.",
     "w": "everyone",
     "l": false,
   },
@@ -666,7 +671,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: Meet Passport is shown as 'Soon'.",
+    "s": "Not available yet: Meet Passport (seeing people in another country).",
     "w": "everyone",
     "l": false,
   },
@@ -1084,7 +1089,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "You enter a promo code on the payment screen, where Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
+      "Suskii is not running promo codes at the moment, so the app's payment screen has no promo code box. When a promotion runs, the box appears there: you enter the code, and Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
     "w": "customer",
     "l": true,
   },
@@ -1100,7 +1105,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "Referral rewards are not paid at the moment in Nigeria or Rwanda, so sharing your referral code earns nothing for now.",
+      "Referral rewards are not paid at the moment in Nigeria or Rwanda, and the app has no Referrals page for now: Suskii has no referral programme running, so the app has no referral code or invite link to share either.",
     "w": "everyone",
     "l": true,
   },
@@ -1465,7 +1470,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Your feed shows open requests for your services, or related ones, in your country within 5 km, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
+      "Your feed shows open requests for your services, or related ones, in your country within 5 km, and also any open request you were told about as a new job even if it is further away, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
     "w": "provider",
     "l": false,
   },
@@ -2101,7 +2106,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "Suskii Meet is for Nigeria and Rwanda. It is being switched on in stages, so it may not be open to you yet. You only see and meet people in your own Suskii country; seeing people in other countries ('Passport') is marked 'Soon' and isn't available yet.",
+      "Suskii Meet is for Nigeria and Rwanda. It is being switched on in stages, so it may not be open to you yet. You only see and meet people in your own Suskii country; seeing people in other countries isn't available.",
     "w": "everyone",
     "l": true,
   },
@@ -2520,7 +2525,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "Meet has optional paid memberships, sold through Google Play or the App Store where Membership is offered. Premium gives 200 likes and 100 winks a day, more new chats, seeing who viewed your profile, and messaging people before you match. Gold includes everything in Premium, plus 'unlimited' likes and chats within fair use (currently capped at 300 likes and 100 new chats a day), 150 winks a day, seeing who likes you, rewinding your last pass, Explore with no daily limit, the people map and a free weekly boost. VIP is a separate add-on that works with either: you're shown to more people and get the VIP badge, chat themes and read receipts. Premium's 'no ads' perk has nothing behind it yet, because Meet has no ads.",
+      "Meet has optional paid memberships, sold through Google Play or the App Store where Membership is offered. Premium gives 200 likes and 100 winks a day, more new chats, seeing who viewed your profile, and messaging people before you match. Gold includes everything in Premium, plus 'unlimited' likes and chats within fair use (currently capped at 300 likes and 100 new chats a day), 150 winks a day, seeing who likes you, rewinding your last pass, Explore with no daily limit, the people map and a free weekly boost. VIP is a separate add-on that works with either: you're shown to more people and get the VIP badge, chat themes and read receipts. Meet shows no ads on any plan, free or paid.",
     "w": "customer",
     "l": true,
   },
@@ -2632,7 +2637,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_profile",
     "s":
-      "If you move to another Suskii country (the app offers to switch when your phone is there), your Meet profile moves too. Your old area is cleared, you set a new one, and then you see people in the new country. You can't switch country while an errand is in progress.",
+      "If you move to another Suskii country (the app offers to switch when your phone is there), your Meet profile moves too. Your old area is cleared, you set a new one, and then you see people in the new country. You can't switch country while an errand is in progress or while you belong to a business.",
     "w": "customer",
     "l": false,
   },
@@ -2678,13 +2683,6 @@ export const FACTS: Fact[] = [
   {
     "a": "meet",
     "t": "meet_events",
-    "s": "The Events page has an 'Invite your friends' card that copies your invite link with your personal code.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "meet",
-    "t": "meet_events",
     "s":
       "You can join a meet-up until it starts, as long as places are left, and you can leave it at any time. A host can't join their own meet-up. The guest list shows first names only, and only to the host and people going.",
     "w": "customer",
@@ -2724,7 +2722,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "not_available",
     "s":
-      "Not available yet: The 'ad free' and 'event fee waiver' perks have nothing behind them: Meet shows no ads and has no paid events yet.",
+      "Not available yet: Paid events in Meet. No event charges a fee, and Meet shows no ads to anyone, so no plan has an 'event fee waiver' or an 'ad free' perk.",
     "w": "everyone",
     "l": false,
   },
@@ -3280,7 +3278,7 @@ export const FACTS: Fact[] = [
   {
     "a": "meet_plans",
     "t": "meet_subscriptions",
-    "s": "Meet doesn't show ads today, so Premium's 'No ads' item makes no difference yet.",
+    "s": "Meet doesn't show ads to anyone, on the free plan or a paid one, and no plan lists removing ads as a perk.",
     "w": "meet",
     "l": false,
   },
@@ -3298,14 +3296,6 @@ export const FACTS: Fact[] = [
     "s":
       "A membership belongs to the Suskii account it was bought with, not to the phone. Sign in to the same Suskii account on another phone and your perks apply there without buying again (tap 'Restore purchases' if they don't show). Cancel or change the plan in the store you bought it from.",
     "w": "meet",
-    "l": false,
-  },
-  {
-    "a": "meet_plans",
-    "t": "not_available",
-    "s":
-      "Not available yet: 'No ads' (Premium) removes nothing today, because Meet shows no ads; the perk is recorded for planned ads only.",
-    "w": "everyone",
     "l": false,
   },
   {
@@ -3362,7 +3352,8 @@ export const FACTS: Fact[] = [
   {
     "a": "meet_plans",
     "t": "not_available",
-    "s": "Not available yet: Passport shows as 'Soon' on the Meet account page and is not part of any tier.",
+    "s":
+      "Not available yet: Passport (seeing people in other countries) is not in the app and is not part of any plan.",
     "w": "everyone",
     "l": false,
   },
@@ -4105,11 +4096,6 @@ export const PAGES: Page[] = [
     "about": "Customer wallet: balances worked out by the server, transaction history and a withdrawal request",
   },
   {
-    "key": "referrals",
-    "title": "Referrals",
-    "about": "The user's referral code to copy and share, with their referrals so far",
-  },
-  {
     "key": "disputes",
     "title": "Disputes",
     "about":
@@ -4272,8 +4258,7 @@ export const PAGES: Page[] = [
   {
     "key": "meet_events",
     "title": "Events",
-    "about":
-      "Meet-ups in the person's city: topic chips, Trending, Near you, an invite card, a Map button and '+ Host'",
+    "about": "Meet-ups in the person's city: topic chips, Trending, Near you, a Map button and '+ Host'",
   },
   {
     "key": "meet_events_map",

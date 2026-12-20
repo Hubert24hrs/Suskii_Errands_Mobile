@@ -112,6 +112,7 @@
         }
       },
       "errors": [
+        "ERR_ORGANIZATION_COUNTRY_MISMATCH",
         "ERR_ORG_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
@@ -122,7 +123,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260922120800_provider_card_and_keys.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "add_payout_account",
@@ -4571,7 +4572,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261214120100_audit_small_fixes.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "claim_job",
@@ -14465,7 +14466,7 @@
         "authenticated": true,
         "active_provider": true
       },
-      "defined_in": "20261218150000_feed_distance_snapped.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "provider_home_summary",

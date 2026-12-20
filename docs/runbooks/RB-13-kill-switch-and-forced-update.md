@@ -14,6 +14,11 @@ and a forced update shows no update screen (HANDOFF part 19, X.1 and X.2). The s
 rehearsed and works. Until the app half lands, a bad release is stopped by halting its rollout in
 the store (RB-15), and a misbehaving feature by turning off what it calls on the server.
 
+**2026-12-20 (`20261220140000`): two flags now act on a phone.** From app 1.6.0 the mobile app
+reads `promos` and `referrals` (Known switches below). The other flags still hide nothing on a
+device, and the website reads no flag at all. `voice_languages` is remote config, not a flag, and
+every build and the website read it.
+
 **2026-12-15: the direct-to-in-app cut-over needs a forced update, and there is none yet** (ADR-0051).
 Re-checked on the `feat/remove-direct-payment` branch: both clients parse `min_supported_app_version`
 out of bootstrap, but no screen in `apps/mobile` or `apps/web-customer` acts on it. Build 35, the one
@@ -45,13 +50,15 @@ A country row overrides the global row for the same key. Every change to these t
 |---|---|---|---|
 | `concierge.text` | flag | **Enforced on the server** (2026-10-26): `concierge_start` refuses a new conversation with `ERR_FEATURE_UNAVAILABLE`, and a conversation already open answers every turn by handing off to the form. Works on every app build, flag reader or not | AI outage, cost runaway, harmful output |
 | `concierge.voice` | flag | Voice entry hidden; text concierge remains | Voice vendor outage, cost |
-| `voice_languages` | remote config `{"en": true}` | Per-language voice availability; English only since ADR-0032 (2026-12-01) | Turning English voice off |
+| `voice_languages` | remote config; every language `false` since `20261220140000` (`{"en": false}`) | No app offers voice Ask Suskii in that language. Builds before 1.6.0 and the website go by this value alone; 1.6.0 and later offer voice only on the mock backend, whatever it says | Keep every language off until a real voice service exists (owner 2026-12-15: no voice demo). Turning one on today brings back the pretend voice session on builds before 1.6.0, whose only voice adapter is a mock, and a disabled "coming soon" voice button on the website. On 1.6.0 and later it does nothing until an app ships a real voice adapter |
+| `promos` | flag, off since `20261220140000` | App 1.6.0 and later hide the Promos page on the profile, its route and the promo code box on the payment page. **Client-side only**: the server still takes a promo code (`preview_promo`, `start_payment`), and builds before 1.6.0 and the website show the page and the box whatever the flag says | On when a promotion runs (owner 2026-12-15: hidden until then) |
+| `referrals` | flag, off since `20261220140000` | App 1.6.0 and later hide the Referrals page on the profile, its route and the invite card on Meet's Events page, which shows the same code. **Client-side only**: the server refuses nothing, and builds before 1.6.0 and the website show the page whatever the flag says | On once a referral reward is paid and an app can take a friend's code (ADR-0054 decision 6) |
 | `calls.pstn_fallback` | flag | No masked phone-call fallback | Telephony vendor problems or cost |
 | `min_supported_app_version` | remote config | Blocks versions below it | Broken or insecure app release |
 | `ops.outbox_max_age_seconds` | remote config (server only) | Health outbox check skipped when absent | Health tuning |
 | `kyc.verification_entry` | flag | Verification entry hidden; "temporarily unavailable" shown instead | Identity vendor outage (RB-05) |
 
-Add a row here whenever a feature ships with a new switch. Features in Phases 3–7 (payments per method, payouts, referrals, promos, SOS partner dispatch) each get one before launch.
+Add a row here whenever a feature ships with a new switch. Features in Phases 3–7 (payments per method, payouts, SOS partner dispatch) each get one before launch.
 
 ## Symptoms
 

@@ -80,6 +80,7 @@ import '../features/startup/route_not_found_page.dart';
 import '../features/startup/startup_error_page.dart';
 import '../features/verification/customer_verification_page.dart';
 import '../features/welcome/welcome_page.dart';
+import 'feature_switches.dart';
 import 'in_app_launch.dart';
 import 'meet_providers.dart';
 import 'providers.dart';
@@ -525,6 +526,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.customerConciergeVoice,
+        // The voice session is the mock adapter's demo. On a real backend
+        // nothing offers it, and a link straight here goes to the text
+        // concierge instead of a pretend call.
+        redirect: (context, state) =>
+            ref.read(appConfigProvider).usesMockBackend
+            ? null
+            : AppRoutes.customerConcierge,
         builder: (context, state) => VoiceConciergePage(
           conversationId: state.uri.queryParameters['conversationId'] ?? '',
         ),
@@ -743,12 +751,24 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.customerWallet,
         builder: (context, state) => const SecureScreen(child: WalletPage()),
       ),
+      // Both pages are behind a switch the server turns on
+      // (feature_switches.dart). While it is off the profile does not list
+      // them, and a link or a notification that points here opens the
+      // profile instead.
       GoRoute(
         path: AppRoutes.customerReferrals,
+        redirect: (context, state) =>
+            (ref.read(bootstrapProvider).value?.referralsOn ?? false)
+            ? null
+            : AppRoutes.customerProfile,
         builder: (context, state) => const ReferralsPage(),
       ),
       GoRoute(
         path: AppRoutes.customerPromos,
+        redirect: (context, state) =>
+            (ref.read(bootstrapProvider).value?.promosOn ?? false)
+            ? null
+            : AppRoutes.customerProfile,
         builder: (context, state) => const PromosPage(),
       ),
       GoRoute(

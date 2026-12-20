@@ -6,6 +6,26 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR, breaking narrowly**: audit 2026-12-20 (`20261220140000`). No signature or column
+changes. One new error code, `ERR_ORGANIZATION_COUNTRY_MISMATCH`; otherwise the catalogue's only
+difference is `defined_in` for the three functions.
+- **`change_my_country`** also raises `ERR_COUNTRY_CHANGE_BLOCKED` for an active member of a
+  business moving anywhere but the business's own country (audit 2026-12-14 B.3; owner
+  2026-12-15). A move into the business's country is allowed, which also brings back a member
+  already elsewhere. An invitation not yet accepted and a membership that has ended hold nobody.
+  Breaking only for a business member who could switch before, which is the fix.
+- **`accept_organization_invite`** raises `ERR_ORGANIZATION_COUNTRY_MISMATCH` when the business
+  is in another country than the caller's profile: nobody joins a business from elsewhere, or
+  switches country between the invitation and accepting it. They switch to the business's country
+  first, and the invitation stays. A business that has not invited the caller still answers
+  `ERR_ORG_NOT_FOUND`. A client without a message for the new code shows its generic error.
+- **`provider_feed`** also returns an open request the caller was told about
+  (`private.request_fanouts`), however far, so the feed shows what the job alert rang for. Every
+  other rule of the feed still applies, and `distance_m` is the real distance.
+- **`get_bootstrap`**: `remote_config.voice_languages` is `false` for every language, and
+  `feature_flags` carries `promos` and `referrals`, both `false`. A client treats a switch it is
+  not sent as off.
+
 **PATCH, documentation**: audit 2026-12-19b, A.17. `README.md` item 10 says how a `geography`
 column reaches a client. It is hex EWKB through PostgREST, because PostGIS gives `geography` no
 JSON cast; GeoJSON is sent only where an RPC builds it. The wire did not change. Every client

@@ -11,6 +11,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
 import '../../app/external_links.dart';
+import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
@@ -402,6 +403,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     final networks =
         ref.watch(bootstrapProvider).value?.countryPack.mobileMoneyNetworks ??
         const <String>[];
+    // The promo code box follows the server's switch (feature_switches.dart).
+    final promosOn = ref.watch(bootstrapProvider).value?.promosOn ?? false;
 
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
@@ -471,8 +474,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
             payment.status == PaymentStatus.pending) ...<Widget>[
           _pendingCard(l10n, theme, payment),
         ] else ...<Widget>[
-          _promoSection(l10n, theme),
-          const SizedBox(height: SSpacing.lg),
+          if (promosOn) ...<Widget>[
+            _promoSection(l10n, theme),
+            const SizedBox(height: SSpacing.lg),
+          ],
           Text(l10n.payMethodTitle, style: theme.textTheme.titleMedium),
           const SizedBox(height: SSpacing.sm),
           RadioGroup<PaymentMethod>(

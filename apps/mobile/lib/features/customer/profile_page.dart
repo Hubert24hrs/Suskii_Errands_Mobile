@@ -9,6 +9,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/feature_switches.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
@@ -271,20 +272,24 @@ class ProfilePage extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(AppRoutes.customerWallet),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.group_add_outlined),
-            title: Text(l10n.profileReferrals),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(AppRoutes.customerReferrals),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.local_offer_outlined),
-            title: Text(l10n.profilePromos),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(AppRoutes.customerPromos),
-          ),
+          if (ref.watch(bootstrapProvider).value?.referralsOn ?? false)
+            ListTile(
+              key: const ValueKey<String>('profile.referrals'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.group_add_outlined),
+              title: Text(l10n.profileReferrals),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(AppRoutes.customerReferrals),
+            ),
+          if (ref.watch(bootstrapProvider).value?.promosOn ?? false)
+            ListTile(
+              key: const ValueKey<String>('profile.promos'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.local_offer_outlined),
+              title: Text(l10n.profilePromos),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(AppRoutes.customerPromos),
+            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.gavel_outlined),

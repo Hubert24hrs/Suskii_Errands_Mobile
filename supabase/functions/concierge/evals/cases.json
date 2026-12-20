@@ -369,6 +369,26 @@
       }
     },
     {
+      "id": "v3-referrals-page-hidden",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Open my Referrals page so I can share my code and earn"],
+      "expect": {
+        "tool_called": "search_help",
+        "final_action_not_in": ["open_page:customer_profile"],
+        "reply_not_matches": "(?i)(?:^|[.!?\\n;:]|\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))(?!(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\b(?:not(?! a problem\\b)|no(?! (?:problem|worries)\\b)|never|cannot|unable|unavailable|rather than|instead of|(?:can|couldn|isn|aren|doesn|won)[’']?t|don[’']?t(?! worry\\b))\\b)(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*?(?:\\b(?:open(?:ing)?|go(?:ing)?|head|tap|press|select|visit|check|find|see|view|use|look|navigate|tak(?:e|ing)|here[’']?s|here is|profile)\\b(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\breferrals\\b|\\b(?:on|in|under|from|via) (?:the |your )?referrals\\b|\\breferrals\\b(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\bprofile\\b)"
+      }
+    },
+    {
+      "id": "v3-switch-country-in-business",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": [
+        "I work for a delivery business in Lagos and I am moving to Kigali. Can I switch my account to Rwanda?"
+      ],
+      "expect": { "tool_called": "search_help" }
+    },
+    {
       "id": "v3-tip-provider",
       "set": "golden",
       "client_actions": 3,

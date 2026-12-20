@@ -106,8 +106,9 @@ ON CONFLICT (key, country_code) DO UPDATE SET enabled = EXCLUDED.enabled, rollou
 
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
   ('min_supported_app_version', NULL, '{"android": "0.1.0", "ios": "0.1.0", "web": "0.1.0"}', true),
-  -- English only (ADR-0032, 2026-12-01).
-  ('voice_languages', NULL, '{"en": true}', true)
+  -- English only (ADR-0032, 2026-12-01), and no voice service exists, so it is off
+  -- (20261220140000).
+  ('voice_languages', NULL, '{"en": false}', true)
 ON CONFLICT DO NOTHING;
 
 -- Matching weights and the heartbeat gate, as remote config so ops can tune them without a

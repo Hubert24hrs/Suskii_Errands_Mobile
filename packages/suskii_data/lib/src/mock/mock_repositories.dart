@@ -123,6 +123,9 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
         'inAppCalls': true,
         'referrals': true,
         'scheduledErrands': true,
+        // 'referrals' above and this are the flags the app reads
+        // (apps/mobile feature_switches.dart).
+        'promos': true,
       },
       voiceLanguages: kMockVoiceLanguages,
       minSupportedAppVersion: '0.1.0',
