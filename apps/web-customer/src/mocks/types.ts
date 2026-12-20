@@ -949,12 +949,32 @@ export interface CountryPack {
   paymentMethods?: PaymentMethod[];
   /** The networks shown under mobile money (Rwanda: MTN MoMo, Airtel Money). */
   mobileMoneyNetworks?: string[];
+  /** The kinds of ID a person here may give, under the pack's own names and in its order
+   * (`countries.config.client.accepted_id_types`): Rwanda `national_id`, `passport`.
+   * `submit_identity_document` refuses any other kind. See `idTypesFor`. */
+  acceptedIdTypes?: string[];
 }
 
 /** The methods a pay screen offers: the pack's list, else card alone. */
 export function paymentMethodsFor(pack: CountryPack | undefined | null): PaymentMethod[] {
   const methods = pack?.paymentMethods ?? [];
   return methods.length > 0 ? methods : ['card'];
+}
+
+/** The ID kinds offered when the pack names none (an older server): Nigeria's, the list
+ * every form offered before packs carried their own. */
+export const FALLBACK_ID_TYPES: readonly string[] = [
+  'nin',
+  'bvn',
+  'voters_card',
+  'drivers_licence',
+  'passport',
+];
+
+/** The ID kinds a verification form offers: the pack's list, else `FALLBACK_ID_TYPES`. */
+export function idTypesFor(pack: CountryPack | undefined | null): readonly string[] {
+  const kinds = pack?.acceptedIdTypes ?? [];
+  return kinds.length > 0 ? kinds : FALLBACK_ID_TYPES;
 }
 
 export function offersSignIn(pack: CountryPack | undefined | null, method: string): boolean {

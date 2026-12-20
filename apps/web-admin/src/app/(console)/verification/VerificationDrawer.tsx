@@ -5,13 +5,15 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { idTypeLabel } from '@/lib/idTypes';
 import { serverClockOffsetMs } from '@/lib/serverClock';
 import {
   isAppError,
   sessionRepository,
   verificationRepository,
 } from '@/lib/repositories';
-import type { BusinessProfile, DocumentViewGrant } from '@/mocks/types';
+import { stepHasTypedDetails } from '@/lib/supabase/verificationMappers';
+import type { BusinessProfile, DocumentViewGrant, StepDetailField } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
@@ -138,6 +140,16 @@ export function VerificationDrawer({
   // One key per document-view intent; kept across the reauth retry, reset
   // after success so a later "view again" is a fresh intent.
   const [viewKey, setViewKey] = useState(() => newIdempotencyKey());
+  // What the person typed, with the item it was read for: the drawer stays mounted while the
+  // officer moves between items, and one person's ID number must never show under another's name.
+  const [details, setDetails] = useState<{
+    itemId: string;
+    fields: StepDetailField[] | null;
+  } | null>(null);
+  const [detailsBusy, setDetailsBusy] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  // What the reauth modal retries once the code is accepted.
+  const [reauthFor, setReauthFor] = useState<'document' | 'details'>('document');
 
   const requestView = async (targetItemId: string) => {
     setViewBusy(true);
@@ -149,6 +161,7 @@ export function VerificationDrawer({
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // Sensitive action: re-authenticate, then retry with the SAME key.
+        setReauthFor('document');
         setReauthError(null);
         setReauthOpen(true);
       } else if (isSessionError(e)) {
@@ -161,13 +174,38 @@ export function VerificationDrawer({
     }
   };
 
+  // The ID type and number, an address, a guarantor: read behind the same second factor as a
+  // document, and logged by the server before it answers.
+  const requestDetails = async (targetItemId: string) => {
+    setDetailsBusy(true);
+    setDetailsError(null);
+    try {
+      const fields = await verificationRepository.getStepDetails(targetItemId);
+      setDetails({ itemId: targetItemId, fields });
+    } catch (e) {
+      if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
+        setReauthFor('details');
+        setReauthError(null);
+        setReauthOpen(true);
+      } else if (isSessionError(e)) {
+        router.replace('/sign-in');
+      } else {
+        setDetailsError(errorText(e));
+      }
+    } finally {
+      setDetailsBusy(false);
+    }
+  };
+
   const confirmReauth = async (code: string) => {
     // The real backend verifies the authenticator code (a fresh TOTP
     // challenge); the mock accepts any code and records the purpose.
     try {
       await sessionRepository.reauth('verification.view_document', code);
       setReauthOpen(false);
-      if (itemId) await requestView(itemId);
+      if (itemId) {
+        await (reauthFor === 'details' ? requestDetails(itemId) : requestView(itemId));
+      }
     } catch (e) {
       if (isSessionError(e)) {
         router.replace('/sign-in');
@@ -178,6 +216,11 @@ export function VerificationDrawer({
   };
 
   const item = itemQuery.data;
+  const shownDetails = item && details && details.itemId === item.id ? details : null;
+  const shownGrant = item && grant && grant.itemId === item.id ? grant : null;
+  // A real queue item says which documents it has; none means there is nothing to open.
+  const hasDocuments =
+    item !== undefined && (item.uploadRefs === undefined || item.uploadRefs.length > 0);
   const reasonLabel = item?.decisionReasonKey
     ? ((dict.verification.rejectionReasons as Record<string, string>)[
         item.decisionReasonKey
@@ -221,7 +264,10 @@ export function VerificationDrawer({
           <div className="divide-y divide-outline dark:divide-outline-dark">
             <DetailRow
               label={dict.nav.verification}
-              value={dict.verification.tabs[item.kind]}
+              value={
+                (dict.verification.stepKinds as Record<string, string>)[item.stepKind ?? ''] ??
+                dict.verification.tabs[item.kind]
+              }
             />
             <DetailRow
               label={dict.verification.columns.subject}
@@ -260,23 +306,80 @@ export function VerificationDrawer({
           ) : null}
           {actions}
 
+          {item.subjectType !== 'business' &&
+          stepHasTypedDetails(item.stepKind) &&
+          mayViewDocument ? (
+            <section
+              data-testid="verification-typed-details"
+              className="rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised"
+            >
+              <h3 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
+                {dict.verification.details.title}
+              </h3>
+              <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                {dict.verification.details.notice}
+              </p>
+              {shownDetails ? (
+                shownDetails.fields ? (
+                  <div className="mt-sm divide-y divide-outline dark:divide-outline-dark">
+                    {shownDetails.fields.map((field) => (
+                      <DetailRow
+                        key={field.key}
+                        label={
+                          (dict.verification.details.fields as Record<string, string>)[
+                            field.key
+                          ] ?? field.key
+                        }
+                        value={
+                          field.key === 'id_type'
+                            ? idTypeLabel(dict.verification.details.idTypes, field.value)
+                            : field.key === 'issuing_country'
+                              ? countryName(field.value)
+                              : field.value
+                        }
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                    {dict.verification.details.none}
+                  </p>
+                )
+              ) : null}
+              <button
+                type="button"
+                disabled={detailsBusy}
+                onClick={() => void requestDetails(item.id)}
+                className="mt-md rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+              >
+                {dict.verification.details.showCta}
+              </button>
+              {detailsError ? (
+                <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
+                  {detailsError}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+
+          {hasDocuments ? (
           <section className="rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised">
             <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
               {dict.verification.viewer.shortLivedNotice}
             </p>
-            {grant ? (
+            {shownGrant ? (
               <div className="mt-md flex flex-col gap-sm">
                 <p className="break-all text-body-small text-ink-primary dark:text-ink-dark-primary">
-                  {grant.url}
+                  {shownGrant.url}
                 </p>
                 <div className="flex items-center gap-md">
                   <CopyButton
-                    text={grant.url}
+                    text={shownGrant.url}
                     label={dict.common.copy}
                     copiedLabel={dict.common.copied}
                   />
                   <CountdownTimer
-                    deadline={grant.expiresAt.toISOString()}
+                    deadline={shownGrant.expiresAt.toISOString()}
                     clockOffsetMs={clockOffsetMs}
                     expiredLabel={dict.verification.viewer.tokenExpired}
                     className="text-body-small text-ink-secondary dark:text-ink-dark-secondary"
@@ -300,6 +403,7 @@ export function VerificationDrawer({
               </p>
             ) : null}
           </section>
+          ) : null}
         </div>
       ) : null}
 

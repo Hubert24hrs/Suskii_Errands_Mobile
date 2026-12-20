@@ -7274,7 +7274,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
+      "defined_in": "20261220160000_provider_verification_by_officer.sql"
     },
     {
       "name": "get_meetup",
@@ -18434,6 +18434,7 @@
       "errors": [
         "ERR_IDENTITY_ALREADY_REGISTERED",
         "ERR_INVALID_ARGUMENT",
+        "ERR_KYC_STEP_INVALID",
         "ERR_PROFILE_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
@@ -18444,7 +18445,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261012130000_sealed_pii.sql"
+      "defined_in": "20261220160000_provider_verification_by_officer.sql"
     },
     {
       "name": "submit_kyc_for_review",

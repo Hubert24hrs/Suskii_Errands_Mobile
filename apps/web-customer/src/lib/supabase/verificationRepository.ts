@@ -3,11 +3,13 @@
 //
 // Supported: biometric consent via `record_consent`, session start via
 // `start_verification_session`, state via `get_my_kyc_profile` (the
-// `customer_facial` row), and the ID number via `submit_identity_document`,
-// which seals it server-side (CR-20260923-08). No RPC accepts a liveness
-// result until the identity vendor is contracted (CR-20260923-09), so after
-// the number goes in the session reads back as the vendor check leaves it;
-// the client never decides the verdict.
+// `customer_facial` row). No RPC accepts a liveness result until the identity
+// vendor is contracted (CR-20260923-09); the client never decides the verdict.
+//
+// The ID number is not sent. Nothing checks a customer's number until that
+// vendor exists, and `submit_identity_document` now puts a typed number in
+// front of a verification officer as a provider step (ADR-0062), which a
+// customer never asked for.
 //
 // Wire gaps mapped defensively: the profile row has no session id (the
 // step kind wire value stands in) and no `updated_at` (`expires_at` stands
@@ -103,16 +105,12 @@ export class SupabaseVerificationRepository {
 
   async submitIdLookup(
     _sessionId: string,
-    idType: string,
-    idNumber: string,
-    idempotencyKey: string,
+    _idType: string,
+    _idNumber: string,
+    _idempotencyKey: string,
   ): Promise<VerificationSession> {
-    await this.gateway.rpc('submit_identity_document', {
-      p_idempotency_key: idempotencyKey,
-      p_id_type: idType,
-      p_id_number: idNumber,
-    });
-    return (await this.getCustomerVerification()) ?? this.fallback('in_progress');
+    // Collecting a number nothing can check is collecting it for nothing.
+    throw new AppError(ErrorCodes.featureUnavailable);
   }
 
   private async profileRows(): Promise<Row[]> {
