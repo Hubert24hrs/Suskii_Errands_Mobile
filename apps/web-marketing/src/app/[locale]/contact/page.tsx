@@ -29,7 +29,6 @@ export default async function ContactPage({ params }: Props) {
           <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
             {dict.contact.emailLabel}
           </h2>
-          {/* TODO: replace placeholder support address with the real mailbox */}
           <a
             href={`mailto:${dict.contact.emailAddress}`}
             className="mt-sm inline-block text-body-large font-semibold text-brand-primary hover:text-brand-primary-strong dark:text-brand-secondary"

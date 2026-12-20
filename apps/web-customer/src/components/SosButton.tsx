@@ -1,8 +1,10 @@
 'use client';
 
 // Emergency SOS during a job, as the mobile app offers it on the request and
-// tracking screens: confirm, then `raise_sos` with the current location; the
-// server alerts operations, the security partner and trusted contacts.
+// tracking screens: confirm, then `raise_sos` with the current location when
+// the browser shares it. The alert reaches Suskii's safety console only: no
+// worker reads the `sos` outbox events, so no partner and no trusted contact
+// is messaged, and the copy must not say they are.
 
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getDictionary, isLocale, type Locale } from '@/lib/i18n';
+import { GOOGLE_PLAY_LISTING } from '@/lib/site';
 import { Container } from '@/components/Container';
 
 type Props = { params: Promise<{ locale: string }> };
@@ -40,9 +41,8 @@ export default async function BecomeAProviderPage({ params }: Props) {
         {dict.providers.earningsBody}
       </p>
 
-      {/* TODO(M7/M9): link to provider onboarding once the app store listings exist */}
       <a
-        href="#"
+        href={GOOGLE_PLAY_LISTING}
         className="mt-xxxl inline-block rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
       >
         {dict.providers.cta}

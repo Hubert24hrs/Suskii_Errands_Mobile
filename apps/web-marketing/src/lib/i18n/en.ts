@@ -2,9 +2,9 @@ import errorPageEn from './errorPage.en';
 
 const en = {
   meta: {
-    title: 'Suskii : Errands & Meet | errands, shopping and deliveries in Nigeria',
+    title: 'Suskii : Errands & Meet | errands and services in Nigeria and Rwanda',
     description:
-      'Suskii : Errands & Meet connects you with verified providers for errands, shopping, deliveries, queueing and custom requests in cities across Nigeria.',
+      'Post an errand, get price offers from verified providers near you, agree a price and pay in the app. Suskii : Errands & Meet is open in Nigeria and Rwanda.',
   },
   nav: {
     home: 'Home',
@@ -13,13 +13,13 @@ const en = {
     becomeProvider: 'Become a provider',
     businesses: 'For businesses',
     safety: 'Safety',
-    referrals: 'Referrals',
+    meet: 'Suskii Meet',
     faq: 'FAQ',
     contact: 'Contact',
     getTheApp: 'Get the app',
   },
   footer: {
-    tagline: 'Send anything, anywhere.',
+    tagline: 'Tell us what you need. Set your price. Negotiate. Get it done.',
     exploreTitle: 'Explore',
     companyTitle: 'Company',
     legalTitle: 'Legal',
@@ -32,190 +32,295 @@ const en = {
     rights: 'Suskii : Errands & Meet. All rights reserved.',
   },
   common: {
-    learnMore: 'Learn more',
-    getStarted: 'Get started',
-    comingSoon: 'Coming soon',
-    downloadApp: 'Download the app',
-    appStore: 'App Store',
-    googlePlay: 'Google Play',
+    downloadApp: 'Get the app',
+    googlePlay: 'Get the app on Google Play',
   },
   home: {
-    heroTitle: 'Send anything, anywhere.',
+    heroTitle: 'Post an errand. Agree a price. Get it done.',
     heroSubtitle:
-      'Errands, shopping and deliveries handled by verified providers in your city, with live tracking and prices agreed upfront.',
+      'Tell verified providers near you what you need. They send price offers, you pick one, and you pay in the app. Open in Nigeria and Rwanda.',
     heroPrimaryCta: 'Get the app',
     heroSecondaryCta: 'How it works',
     howTitle: 'How it works',
     howTeaser: [
       {
-        title: 'Tell us what you need',
-        body: 'Describe the errand, the addresses and your budget in a few taps.',
+        title: 'Say what you need',
+        body: 'Pick a service, describe the job and give a pickup address.',
       },
       {
-        title: 'Get matched',
-        body: 'A verified provider accepts your request and the price is agreed upfront.',
+        title: 'Agree a price',
+        body: 'Verified providers near you send price offers. Accept one, or counter with your own price.',
       },
       {
-        title: 'Track it to done',
-        body: 'Follow every step live until the handover PIN confirms completion.',
+        title: 'Pay and track',
+        body: "Pay in the app. Suskii holds the payment while the job is done. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
       },
     ],
-    servicesTitle: 'One app, many hands',
+    servicesTitle: 'Errands, deliveries and skilled work',
     servicesBody:
-      'From market runs to document delivery, providers on Suskii handle the tasks you cannot get to.',
-    servicesCta: 'Browse services',
-    safetyTitle: 'Safety on every errand',
+      'Shopping, deliveries, cleaning, repairs, tutoring and more. If what you need is not listed, choose Something else and describe it.',
+    servicesCta: 'See the services',
+    safetyTitle: 'Safety on your errand',
     safetyBody:
-      'Verified providers, SOS, trip sharing and a handover PIN come standard on every request.',
-    safetyCta: 'How we keep you safe',
-    referralTitle: 'Give a little, get a little',
-    referralBody:
-      'Invite friends to Suskii and you both earn wallet credit when they complete their first errand.',
-    referralCta: 'About referrals',
-    providerTitle: 'Earn on your own schedule',
+      "Only verified providers can send you offers. Each job has a handover PIN and an SOS button for the customer. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
+    safetyCta: 'How safety works',
+    meetTitle: 'Suskii Meet',
+    meetBody:
+      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups. Meet is opening in stages, so profiles, matching and chat may not be open to you yet.',
+    meetCta: 'About Suskii Meet',
+    providerTitle: 'Earn as a provider',
     providerBody:
-      'Join as a provider and get paid for errands in your area, with payouts straight to your Suskii wallet.',
+      'Get verified and send your own price on requests near you. Your earnings are paid to your payout account.',
     providerCta: 'Become a provider',
   },
   howItWorks: {
     title: 'How Suskii works',
-    subtitle: 'A few taps for customers, a clear job for providers.',
+    subtitle:
+      'You post a request and providers send offers. You agree a price, pay in the app and confirm when the job is done. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done.',
     forCustomersTitle: 'For customers',
     customerSteps: [
       {
-        title: 'Describe the task',
-        body: 'Pick a service, add pickup and drop-off details, and set your budget.',
+        title: 'Post your request',
+        body: 'Pick a service, describe the job and give a pickup address. You can add a destination and the price you would like to pay.',
       },
       {
-        title: 'Review the quote',
-        body: 'You see the full price and a breakdown before anything moves.',
+        title: 'Compare offers',
+        body: 'Verified providers near you send price offers. Accept one, decline it, or counter with your own price.',
       },
       {
-        title: 'Match with a provider',
-        body: 'A verified provider nearby accepts and heads out. Chat or call in-app.',
+        title: 'Pay in the app',
+        body: 'You pay the agreed price plus a service charge. The payment screen shows every line and the total before you pay. Suskii holds the payment while the job is done.',
       },
       {
-        title: 'Confirm handover',
-        body: 'Track progress live and release completion with your one-time PIN.',
+        title: 'Track and confirm',
+        body: "You can see the provider's position only after they set off, and only while they keep the job open on their screen. Chat or call in the app, and hand over with a PIN. When the job is done you confirm it. If you do not, it is confirmed automatically 24 hours after the provider marks it done. The payment is released to the provider about 24 hours after the job is confirmed, so if something is wrong, open a dispute before then. A dispute cannot be opened after the payment is released.",
       },
     ],
     forProvidersTitle: 'For providers',
     providerSteps: [
       {
-        title: 'Sign up and verify',
-        body: 'Create an account, upload your ID and pass a background check.',
+        title: 'Sign up and get verified',
+        body: 'Choose Service Provider in the app, pick your services and the area you serve, and send your verification documents. Provider mode opens once Suskii approves them.',
       },
       {
-        title: 'Pick jobs near you',
-        body: 'See requests in your area with the full price shown before you accept.',
+        title: 'Send your price',
+        body: 'Open requests for your services near you appear in your feed. Open one and send an offer with your price.',
       },
       {
         title: 'Do the job',
-        body: 'Clear instructions, in-app navigation and customer chat keep things smooth.',
+        body: "Enter the customer's pickup PIN to start. Some services ask for a photo or a receipt as proof before you mark the job done.",
       },
       {
         title: 'Get paid',
-        body: 'Earnings land in your Suskii wallet on completion. Withdraw anytime.',
+        body: 'Your earnings are held until the job is confirmed, and for about 24 hours after that so a dispute can still be opened. The customer confirms the job, or it is confirmed automatically 24 hours after you mark it done. On a job with goods money, your earnings also wait until the receipt is approved. They are then sent to your payout account.',
       },
     ],
   },
   services: {
     title: 'Services',
-    subtitle: 'Whatever the task, there is a provider for it.',
+    subtitle:
+      'The service list in the app starts with these. Suskii can add services or switch them off, so the app has the current list.',
+    // Names and descriptions as the catalogue stores them
+    // (supabase/migrations/20261103120100_service_catalogue.sql).
     categories: [
       {
-        name: 'Errands',
-        blurb: 'Pickups, drop-offs, bank runs and the small tasks that eat your day.',
+        name: 'Errands & delivery',
+        blurb: 'Pick up, drop off or run an errand across town.',
       },
       {
         name: 'Shopping',
-        blurb: 'Market and supermarket runs with photo confirmation before purchase.',
+        blurb: 'Groceries, market runs and store purchases, bought and brought to you.',
       },
       {
-        name: 'Deliveries',
-        blurb: 'Documents, parcels and food moved across town, tracked live.',
+        name: 'Cleaning & laundry',
+        blurb: 'Home cleaning, washing and ironing.',
       },
       {
-        name: 'Queueing',
-        blurb: 'A provider holds your place at banks, offices and embassies.',
+        name: 'Moving',
+        blurb: 'Help moving house, furniture or heavy loads.',
       },
       {
-        name: 'Custom requests',
-        blurb: 'Something unusual? Describe it and Ask Suskii will shape it into a request.',
+        name: 'Plumbing, electrical & repairs',
+        blurb: 'General fixes around the home or office.',
+      },
+      {
+        name: 'Personal assistance',
+        blurb: 'An extra pair of hands for queues, appointments and everyday tasks.',
+      },
+      {
+        name: 'Document delivery',
+        blurb: 'Documents picked up and delivered, signed for on arrival.',
+      },
+      {
+        name: 'Food pickup',
+        blurb: 'Collect a food order from a restaurant or vendor.',
+      },
+      {
+        name: 'Transportation assistance',
+        blurb: 'Getting people or things from one place to another.',
+      },
+      {
+        name: 'Technical & business services',
+        blurb: 'Device setup, printing, registrations and office support.',
+      },
+      {
+        name: 'Event assistance',
+        blurb: 'Setup, serving and running around on the day of an event.',
+      },
+      {
+        name: 'Mechanics',
+        blurb: 'Vehicle checks and repairs.',
+      },
+      {
+        name: 'Fashion design',
+        blurb: 'Tailoring, alterations and made-to-measure clothing.',
+      },
+      {
+        name: 'Beauty & hair',
+        blurb: 'Hair, makeup, nails and grooming.',
+      },
+      {
+        name: 'Plumbing',
+        blurb: 'Leaks, pipes, taps and water systems.',
+      },
+      {
+        name: 'Electrical',
+        blurb: 'Wiring, sockets, lighting and electrical faults.',
+      },
+      {
+        name: 'Carpentry',
+        blurb: 'Furniture, doors and woodwork.',
+      },
+      {
+        name: 'Catering & cooking',
+        blurb: 'Meals cooked for your home or event.',
+      },
+      {
+        name: 'Photography',
+        blurb: 'Photos for events, portraits and products.',
+      },
+      {
+        name: 'Tutoring & lessons',
+        blurb: 'Lessons at home or online.',
+      },
+      {
+        name: 'Something else',
+        blurb: 'Describe what you need if it is not listed.',
       },
     ],
   },
   providers: {
     title: 'Become a provider',
-    subtitle: 'Turn your time and knowledge of the city into steady income.',
+    subtitle: 'Offer your services on Suskii in Nigeria or Rwanda, and send your own price on each job.',
     requirementsTitle: 'What you need',
     requirements: [
-      'A smartphone with the Suskii app installed',
-      'A valid government-issued ID for verification',
-      'A bank account for payouts',
-      'Reliable transport for delivery jobs',
+      'The Suskii app, which is on Google Play for Android phones',
+      'To be 18 or older',
+      'Documents for verification, such as a government ID and a police clearance certificate. The checks are set per country, and a Suskii Verification Officer reviews your documents by hand',
+      'A payout account to be paid into. In Nigeria the bank confirms the account and the name on it before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
     ],
-    earningsTitle: 'What you earn',
+    earningsTitle: 'How you are paid',
     earningsBody:
-      'You see the full price before you accept, and your share lands in your Suskii wallet as soon as the job completes. Withdraw to your bank whenever you like.',
-    cta: 'Apply in the app',
+      'Suskii keeps a commission on the agreed price, and each job shows you the agreed price, the commission and the amount you receive. Your earnings are held until the job is confirmed, and for about 24 hours after that so a dispute can still be opened. The customer confirms the job, or it is confirmed automatically 24 hours after you mark it done. On a job with goods money, your earnings also wait until the receipt is approved. They are then sent to your payout account. You can also withdraw your available balance yourself. Larger withdrawals need staff approval.',
+    cta: 'Get the app on Google Play',
   },
   businesses: {
     title: 'Suskii for businesses',
-    subtitle: 'One console for all the errands, deliveries and runs your team needs.',
+    subtitle: 'Order services for your company, or offer its services to customers.',
     points: [
       {
-        title: 'Central billing',
-        body: 'One monthly invoice for every request your team makes.',
+        title: 'Request for your business',
+        body: 'Choose Business when you post a request. You can add a purchase order reference, a cost centre and an on-site contact.',
       },
       {
-        title: 'Team roles',
-        body: 'Invite staff, set spend limits and approve requests before they go out.',
+        title: 'Provide as a business',
+        body: 'Register your business, and Suskii verifies it before it can make offers. Every worker passes provider verification before they can be given a job.',
       },
       {
-        title: 'Priority support',
-        body: 'A dedicated line for time-critical business errands.',
+        title: 'Assign the work',
+        body: 'A job can be passed to a different worker until someone sets off. You can keep a list of your vehicles and assign each one to a worker.',
       },
     ],
-    cta: 'Talk to us',
+    cta: 'Contact us',
   },
   safety: {
-    title: 'Safety on every errand',
-    subtitle: 'Built-in protections for customers and providers.',
+    title: 'Safety on your errand',
+    subtitle: 'What Suskii does on each job, and where its limits are.',
     features: [
       {
         title: 'Verified providers',
-        body: 'Every provider passes ID and background checks before their first job.',
-      },
-      {
-        title: 'SOS',
-        body: 'A one-tap emergency alert is available on every active job.',
-      },
-      {
-        title: 'Trip sharing',
-        body: 'Share live job progress with someone you trust.',
+        body: 'Only verified providers can send offers. A Suskii Verification Officer reviews their documents by hand first.',
       },
       {
         title: 'Handover PIN',
-        body: 'Jobs only complete when your one-time PIN is entered.',
+        body: 'The provider starts the job by entering your pickup PIN. A job with a drop-off also needs your delivery PIN before it can be marked done.',
+      },
+      {
+        title: 'Live tracking, chat and calls',
+        body: "Once a provider is assigned you can chat with them and call them in the app. Calls are not recorded and share no phone numbers. You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating. The tracking screen is a simple drawing, not a street map.",
+      },
+      {
+        title: 'Held payment and disputes',
+        body: 'Suskii holds your payment while the job is done. If something goes wrong after you pay, open a dispute. A dispute officer who was not involved in the job decides it. Open the dispute before the payment is released to the provider, which happens about 24 hours after the job is confirmed. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done.',
+      },
+      {
+        title: 'SOS',
+        body: "Customers have an SOS button on the job screen and the tracking screen. It alerts Suskii's safety team. Suskii is not an emergency service, so if you are in danger, call the emergency services first.",
+      },
+      {
+        title: 'Ratings',
+        body: "After a job, the customer and the provider can rate each other. Each offer shows the provider's rating. In the Android app, each offer also shows the share of jobs the provider completes.",
       },
     ],
   },
+  meet: {
+    title: 'Suskii Meet',
+    subtitle:
+      'The social side of Suskii. Adults can see people near them, match, chat privately and find local events and meet-ups.',
+    features: [
+      {
+        title: 'Adults only',
+        body: 'Meet is for people aged 18 and over. Before you can make a Meet profile, match or chat, you enter your date of birth, confirm you are 18 or older and accept the community guidelines. Meet-ups do not have this step.',
+      },
+      {
+        title: 'In the Android app',
+        body: 'Profiles, matching and chat are in the Suskii app for Android. The Suskii website has meet-ups and your Meet account controls.',
+      },
+      {
+        title: 'Opening in stages',
+        body: 'Meet is for Nigeria and Rwanda. It is being switched on in stages, so it may not be open to you yet.',
+      },
+      {
+        title: 'Free, with optional plans',
+        body: 'You can use Meet on the free plan. Premium, Gold and VIP are optional paid memberships, bought through Google Play where they are offered. The price is the one Google Play shows you.',
+      },
+    ],
+    guidelinesCta: 'Read the Suskii Meet guidelines',
+    cta: 'Get the app',
+  },
   referrals: {
-    title: 'Referrals',
-    subtitle: 'Share Suskii, earn together.',
+    metaTitle: 'Invitation',
+    title: 'Join Suskii',
+    subtitle:
+      'Post an errand, get price offers from verified providers near you and agree a price. Suskii is open in Nigeria and Rwanda.',
+    rewardsNote:
+      'Referral rewards are not paid at the moment in Nigeria or Rwanda, so an invitation code earns nothing for now.',
+    invitedTitle: 'You were invited to Suskii',
+    codeLabel: 'Referral code',
+    invitedBody:
+      'You do not need this code to join. The app does not ask for a referral code, and referral rewards are not paid at the moment.',
     steps: [
       {
-        title: 'Share your code',
-        body: 'Find your referral code in the app and send it to friends.',
+        title: 'Get the app',
+        body: 'Suskii is on Google Play for Android phones. You can also use it in a web browser at app.suskiierrand.com.',
       },
       {
-        title: 'They run an errand',
-        body: 'Your friend signs up and completes their first request.',
+        title: 'Create an account',
+        body: 'Sign up with an email address and a password. We email you a 6-digit code to confirm the address. You can also sign up with Google.',
       },
       {
-        title: 'You both earn',
-        body: 'You both get wallet credit, and there is no cap on invites.',
+        title: 'Choose how you use Suskii',
+        body: 'Post errands as a customer, or offer your services as a provider once Suskii has verified you.',
       },
     ],
     cta: 'Get the app',
@@ -225,70 +330,75 @@ const en = {
     items: [
       {
         q: 'Where is Suskii available?',
-        a: 'We are live in Lagos and Abuja, with Port Harcourt, Ibadan and Kano launching soon.',
+        a: 'Suskii is open in Nigeria and Rwanda. The app is on Google Play for Android phones, and there is no iPhone app. You can also use Suskii in a web browser at app.suskiierrand.com.',
       },
       {
-        q: 'How much does an errand cost?',
-        a: 'You see the full price before you confirm. The quote reflects distance, task type and current market prices.',
+        q: 'How is the price set?',
+        a: 'You post a request and verified providers near you send price offers. You can accept an offer, decline it or counter with your own price. The price you agree is the price of the job.',
       },
       {
-        q: 'Who are the providers?',
-        a: 'Providers are vetted members of your community who pass ID and background checks before taking jobs.',
+        q: 'What do I pay?',
+        a: 'The agreed price plus a service charge. The payment screen shows every line and the total before you pay. If the provider has to buy goods for you, you can prepay goods money. It goes to the provider only against a receipt, and any unspent part is refunded to you.',
       },
       {
         q: 'How do I pay?',
-        a: 'Fund your Suskii wallet by card, bank transfer or USSD, and pay from your balance.',
+        a: "You pay in the app once a price is agreed. The payment methods on offer depend on your country. Suskii holds the payment while the job is done. You confirm the job when it is done. If you do not, it is confirmed automatically 24 hours after the provider marks it done. The provider's share is released about 24 hours after the job is confirmed, so if something is wrong, open a dispute before then.",
+      },
+      {
+        q: 'Who are the providers?',
+        a: 'Individuals and businesses who offer their services on Suskii. A provider can send offers only after a Suskii Verification Officer has reviewed their documents and approved them.',
       },
       {
         q: 'What if something goes wrong?',
-        a: 'Every job has SOS, trip sharing and in-app support. Disputes are reviewed by our team.',
+        a: 'Before you pay, you can cancel a request for free, except while a checkout is open. A checkout you start and do not finish closes by itself after about 30 minutes, and then you can cancel again. After you pay, open a dispute from the job screen, and a dispute officer who was not involved in the job decides what is refunded. Open the dispute before the payment is released to the provider, which happens about 24 hours after the job is confirmed. It cannot be opened after that. You can also reach support from Help & support in the app, or by email.',
       },
       {
         q: 'How do providers get paid?',
-        a: 'Earnings land in the provider wallet when a job completes and can be withdrawn to a bank account.',
+        a: "Earnings are held until the job is confirmed, and for about 24 hours after that so a dispute can still be opened. The customer confirms the job, or it is confirmed automatically 24 hours after the provider marks it done. On a job with goods money, earnings also wait until the receipt is approved. They are then sent to the provider's payout account.",
       },
       {
         q: 'Can I use Suskii for my business?',
-        a: 'Yes. The business console offers central billing, team roles and priority support.',
+        a: 'Yes. You can post requests for your business, and a verified business can offer services and give jobs to its workers.',
+      },
+      {
+        q: 'What is Suskii Meet?',
+        a: 'The social side of Suskii, for adults aged 18 and over. It is in the Android app and is being switched on in stages, so it may not be open to you yet.',
+      },
+      {
+        q: 'Do referral codes earn rewards?',
+        a: 'Not at the moment. Referral rewards are not paid in Nigeria or Rwanda for now.',
       },
     ],
   },
   contact: {
     title: 'Contact us',
-    subtitle: 'Questions, partnerships or press: we are happy to help.',
+    subtitle: 'Questions about Suskii, partnerships or press: write to us.',
     emailLabel: 'Email support',
-    emailAddress: 'support@suskii.example',
-    inAppTitle: 'In-app support',
+    emailAddress: 'support@suskiierrand.com',
+    inAppTitle: 'Help & support in the app',
     inAppBody:
-      'The fastest help is inside the app. Go to Profile, then Support, and chat with the team.',
+      'If you have an account, open Profile, then Help & support, and create a ticket. Support works through tickets and email. There is no phone line or live chat.',
   },
   legal: {
-    placeholderNote: 'Placeholder text pending legal review.',
     privacyTitle: 'Privacy policy',
     termsTitle: 'Terms of service',
     meetGuidelinesTitle: 'Suskii Meet guidelines',
     childSafetyTitle: 'Child safety standards',
     childSafetyDescription:
       'Suskii : Errands & Meet has zero tolerance for child sexual abuse and exploitation. How to report a concern, and what we do about it.',
-    termsBody: [
-      'This placeholder summarises the intended terms: Suskii : Errands & Meet is a marketplace connecting customers with independent providers; prices are shown upfront; disputes are handled through the in-app process.',
-      'The binding terms, including liability, cancellations and refunds, will be published here before launch.',
-    ],
   },
   cities: {
-    title: 'Cities',
-    subtitle: 'Where Suskii works today, and where we are heading next.',
     cta: 'Get the app',
   },
   city: {
-    lagos: { name: 'Lagos', tagline: 'From Lekki to Ikeja, errands at Lagos speed.' },
-    abuja: { name: 'Abuja', tagline: 'Reliable errands across the capital.' },
+    lagos: { name: 'Lagos', tagline: 'Suskii is open across Nigeria, Lagos included.' },
+    abuja: { name: 'Abuja', tagline: 'Suskii is open across Nigeria, Abuja included.' },
     'port-harcourt': {
       name: 'Port Harcourt',
-      tagline: 'The Garden City, served street by street.',
+      tagline: 'Suskii is open across Nigeria, Port Harcourt included.',
     },
-    ibadan: { name: 'Ibadan', tagline: 'Errands across the length of the city of brown roofs.' },
-    kano: { name: 'Kano', tagline: 'Commerce moves faster with Suskii.' },
+    ibadan: { name: 'Ibadan', tagline: 'Suskii is open across Nigeria, Ibadan included.' },
+    kano: { name: 'Kano', tagline: 'Suskii is open across Nigeria, Kano included.' },
   },
   notFound: {
     title: 'Page not found',
@@ -299,7 +409,7 @@ const en = {
   payReturn: {
     metaTitle: 'Payment',
     title: "We're confirming your payment",
-    body: 'Go back to the Suskii app. Your request updates on its own once the payment is confirmed, usually within a minute, and Suskii holds the money until the job is done.',
+    body: 'Go back to the Suskii app. Your request updates on its own once the payment is confirmed, and Suskii holds the money until the job is done.',
     notCompletedTitle: 'Payment not completed',
     notCompletedBody: "If you didn't finish paying, go back to the Suskii app and try again.",
     webPrompt: 'Paid on the Suskii website instead?',
@@ -316,7 +426,7 @@ const en = {
       },
       {
         title: 'On the web',
-        body: 'Sign in to Suskii on the web with the same phone number or email, open Settings, and choose Delete account.',
+        body: 'Sign in at app.suskiierrand.com the same way you sign in to the app, open Settings, and choose Delete account.',
       },
       {
         title: 'Changed your mind?',
@@ -325,13 +435,16 @@ const en = {
     ],
     whatHappensTitle: 'What is deleted, and what is kept',
     whatHappens: [
-      'After a 30-day grace period your name, phone number, email address, trusted contacts and favourites are erased, and the account can no longer be signed in to.',
-      'Records of jobs you took part in (payments, refunds, payouts, messages and proofs) stay with those jobs for as long as the law and dispute rules require, without your contact details.',
-      'Open jobs, open disputes or money left in your wallet must be settled first; the app tells you if one is in the way.',
+      'After a 30-day grace period the name, phone number and email address on your account, your trusted contacts and your favourites are erased, and the account can no longer be signed in to.',
+      'Records of jobs you took part in stay with those jobs for as long as the law and dispute rules require. That covers each request and its addresses, and the payments, refunds, payouts, messages, proofs and disputes. It also covers the ratings you gave and received, with any comments. A business request also keeps the on-site contact name and phone number given for it.',
+      'Support tickets you created are kept, with their messages. So are the SOS alerts you raised, with any location sent with them.',
+      'If you ever added a payout account, its details (the name on the account and the account or mobile money number) are kept, even for an account you removed.',
+      'If you were a provider, your ID number, the documents you uploaded for verification (such as the photo of your ID and your police clearance certificate) and your verification results are kept. So are the bio and business name on your provider profile. The privacy policy lists how long identity documents and payment records are kept.',
+      'Deletion waits while you have an open request or job, an open dispute, or a balance left in your wallet or earnings. If one is still open when the 30 days end, your account is deleted once it is settled. The app does not tell you that the deletion is waiting, so email support@suskiierrand.com if you are not sure your account was deleted.',
       'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
-    contact: 'No longer have access to your phone number or email? Contact support and we will verify it is you.',
+    contact: 'Cannot sign in any more? Email support@suskiierrand.com and we will verify it is you.',
   },
 };
 

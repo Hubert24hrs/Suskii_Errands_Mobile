@@ -73,6 +73,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/en/become-a-provider',
     '/en/businesses',
     '/en/safety',
+    '/en/meet',
     '/en/referrals',
     '/en/faq',
     '/en/contact',
@@ -219,6 +220,34 @@ test.describe('marketing app-link files', () => {
   });
 });
 
+// 2026-12-20: the app's invitation link lands on the public referrals page with the code in the
+// query. A real code is shown; anything else in the link is ignored and never displayed. The
+// store link is the Google Play listing, no longer a placeholder.
+test.describe('marketing: referral invitation and the store link', () => {
+  const base = `http://127.0.0.1:${apps.marketing.port}`;
+
+  test('the page shows the code the link carries, and only a real one', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/referrals?code=k7mnp2qr`);
+    await expect(page.getByTestId('referral-invite-code')).toHaveText('K7MNP2QR');
+    await expect(page.getByTestId('referral-rewards-note')).toContainText('Referral rewards are not paid');
+    // Network idle, so the page has hydrated and had its chance to show the text.
+    await page.goto(`${base}/en/referrals?code=Send+money+here`, { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('referral-invite')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Get the app opens the Google Play listing', async ({ page }) => {
+    await page.goto(`${base}/en`);
+    await expect(page.locator('#download a')).toHaveAttribute(
+      'href',
+      'https://play.google.com/store/apps/details?id=com.suskiierrands.app',
+    );
+    await expect(page.locator('a[href="#"]')).toHaveCount(0);
+  });
+});
+
 // 2026-10-24: Google/Apple sign-in, the renamed concierge card and Suskii Meet, on the mock
 // backend (the build the smoke run serves has no Supabase env).
 test.describe('customer: sign-in, home and Suskii Meet', () => {
@@ -270,6 +299,146 @@ test.describe('customer: sign-in, home and Suskii Meet', () => {
     await expect(page.getByTestId('meet-join')).toBeVisible();
     await page.goto(`${base}/en/meet/account`);
     await expect(page.getByTestId('meet-account-off')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// 2026-12-20: the invitation link is the one the app shares, the public site's referrals page
+// with the code in the query (referralShareLink in packages/suskii_core). It used to name a
+// domain that is not Suskii's.
+test.describe('customer: referral link', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('the share link opens the public referrals page with the code', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+    await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/referrals'));
+    await expect(
+      page.getByText('https://suskiierrand.com/en/referrals?code=ADA-7K2', { exact: true }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// 2026-12-20: the Promos page, the promo code box on the pay page and the Referrals page are
+// behind switches the server turns on (`feature_flags` in the bootstrap), and both are off at
+// launch. The mock sends both on, so every other journey here still sees those pages. The
+// second test leaves them out of the bootstrap, as a backend that has not turned them on does.
+// The Promos page and its home card are drawn on the mock backend only (a real backend has no
+// promo list for an account yet), which is the backend this suite runs on.
+test.describe('customer: promos and referrals behind their switches', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const push = (page: Page, path: string) =>
+    page.evaluate(
+      (to) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(to),
+      path,
+    );
+  const card = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
+  // What only each page has. The route crawl above cannot tell a page that rendered from one
+  // that sent the visitor home, so a page is checked by its own content.
+  const own = {
+    '/en/promos': (page: Page) => page.getByLabel('Have a code?', { exact: true }),
+    '/en/referrals': (page: Page) => page.getByTestId('referrals-rewards-note'),
+  } as const;
+
+  test('on: both home cards, both pages and the code box on the pay page', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en`);
+    await expect(card(page, 'Promos')).toBeVisible();
+    await expect(card(page, 'Referrals')).toBeVisible();
+    await push(page, '/en/promos');
+    await expect(own['/en/promos'](page)).toBeVisible();
+    // Referrals comes between the Promos page and the pay page: the Promos page has a field
+    // with the same placeholder as the code box, and must be gone before the box is looked for.
+    await push(page, '/en/referrals');
+    await expect(own['/en/referrals'](page)).toBeVisible();
+    await push(page, '/en/requests/req-7/pay');
+    await expect(page.getByPlaceholder('Enter promo code')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('off: no pages, no home cards and no code box', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.switchesOff', 'promos,referrals'),
+    );
+    // An address typed or bookmarked goes to the home page once the bootstrap has answered.
+    for (const path of ['/en/promos', '/en/referrals']) {
+      await page.goto(`${base}${path}`);
+      await page.waitForURL(`${base}/en`);
+    }
+    // The bootstrap is in by now, so a card that is missing is missing because of its switch.
+    await expect(card(page, 'My requests')).toBeVisible();
+    await expect(card(page, 'Promos')).toHaveCount(0);
+    await expect(card(page, 'Referrals')).toHaveCount(0);
+    await push(page, '/en/requests/req-7/pay');
+    // The ways to pay are drawn from the same bootstrap, so the box had its chance to show.
+    await expect(page.locator('[data-testid^="pay-method-"]').first()).toBeVisible();
+    await expect(page.getByPlaceholder('Enter promo code')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // One switch off at a time. The two tests above turn both on or both off, so neither would
+  // notice a page or a card that answers to the other one's switch.
+  for (const [off, gone, kept] of [
+    ['promos', { path: '/en/promos', card: 'Promos' }, { path: '/en/referrals', card: 'Referrals' }],
+    ['referrals', { path: '/en/referrals', card: 'Referrals' }, { path: '/en/promos', card: 'Promos' }],
+  ] as const) {
+    test(`${off} off alone: its page and card go, the other page and card stay`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.addInitScript(
+        (name) => window.localStorage.setItem('suskii.mock.switchesOff', name),
+        off,
+      );
+      await page.goto(`${base}${gone.path}`);
+      await page.waitForURL(`${base}/en`);
+      // The other card is drawn from the same bootstrap, so the missing one had its chance.
+      await expect(card(page, kept.card)).toBeVisible();
+      await expect(card(page, gone.card)).toHaveCount(0);
+      await push(page, kept.path);
+      await expect(own[kept.path](page)).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+// 2026-12-20: Share live trip on the tracking page is behind the `trip_share` switch, which a
+// real server does not send, so it is off there: it returns no link while it has no address for
+// a public page to show one, so there the button could only fail. The mock sends the switch on
+// and makes a link.
+// req-8 is paid and held, a state in which the tracking page draws its plot and this button.
+test.describe('customer: Share live trip behind its switch', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const shareButton = (page: Page) => page.getByRole('button', { name: 'Share live trip' });
+
+  test('on: the button makes a link to copy', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-8/track`);
+    await shareButton(page).click();
+    await expect(page.getByText('https://track.suskii.invalid/t/req-8', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('off: the tracking page has no share button', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.switchesOff', 'trip_share'),
+    );
+    await page.goto(`${base}/en`);
+    // The Referrals card is drawn from the bootstrap, so once it shows the switches are in, and
+    // the page opened next reads them from the same answer.
+    await expect(page.getByRole('heading', { name: 'Referrals', exact: true })).toBeVisible();
+    await page.evaluate(() =>
+      (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(
+        '/en/requests/req-8/track',
+      ),
+    );
+    // The plot is drawn in the same block as the button, so the button had its chance to show.
+    await expect(page.getByRole('img', { name: 'Live tracking' })).toBeVisible();
+    await expect(shareButton(page)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });
@@ -660,9 +829,16 @@ test.describe('customer: SOS, name and theme', () => {
     await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/requests/req-8'));
     await page.getByTestId('sos-button').click();
     await page.getByTestId('sos-send').click();
-    await expect(page.getByTestId('sos-sheet')).toContainText('Help has been notified.');
+    await expect(page.getByTestId('sos-sheet')).toContainText("Suskii's safety team has been alerted.");
     await page.keyboard.press('Escape');
     await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/settings'));
+    // The mock account has a saved trusted contact. The sentence that Suskii does not message
+    // them stands above the list, and is not only the hint of an empty list.
+    const contacts = page.locator('section', { has: page.getByTestId('trusted-contacts-note') });
+    await expect(contacts.getByRole('listitem').first()).toBeVisible();
+    await expect(page.getByTestId('trusted-contacts-note')).toContainText(
+      'Suskii does not message your trusted contacts',
+    );
     await page.getByTestId('settings-name').fill('Adaeze O.');
     await page.getByTestId('settings-name-save').click();
     await expect(page.getByText('Name saved.')).toBeVisible();

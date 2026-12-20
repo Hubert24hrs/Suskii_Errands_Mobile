@@ -3,6 +3,7 @@
 // server-decided; the client only requests and renders.
 
 import { isUsablePayoutAccount } from '../../lib/payoutAccounts';
+import { referralShareLink } from '../../lib/referralLink';
 import { AppError, ErrorCodes } from '../errors';
 import type { MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
@@ -127,7 +128,7 @@ export class MockReferralRepository extends MockRepo {
     return (
       this.db.referrals[this.currentUser.id] ?? {
         code: 'NEW-USER',
-        shareLink: 'https://suskii.app/r/NEW-USER',
+        shareLink: referralShareLink('NEW-USER'),
         invitedCount: 0,
         activeReferrals: 0,
         earnedTotal: { amountMinor: 0, currency },

@@ -29,13 +29,13 @@ import type { RequestBusinessDetails, RequestBusinessDetailsInput } from '../typ
 
 const businessDetails: Record<string, RequestBusinessDetailsInput> = {};
 
+/** As `cancel_request` on the server: an open checkout (`payment_pending`) cannot be cancelled. */
 const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
   'draft',
   'published',
   'offers_received',
   'negotiating',
   'agreed',
-  'payment_pending',
 ]);
 
 /** A small stable hash for deterministic mock values. */

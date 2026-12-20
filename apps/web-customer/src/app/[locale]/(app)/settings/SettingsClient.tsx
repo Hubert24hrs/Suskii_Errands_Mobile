@@ -342,6 +342,14 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
       <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
         {dict.settings.trustedContactsTitle}
       </h2>
+      {/* Above the list and outside its states: a customer who already saved contacts must
+          read this too, not only one whose list is empty. */}
+      <p
+        data-testid="trusted-contacts-note"
+        className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary"
+      >
+        {dict.settings.trustedContactsNote}
+      </p>
       {query.isPending ? (
         <div className="mt-lg">
           <StateBlock variant="loading" />

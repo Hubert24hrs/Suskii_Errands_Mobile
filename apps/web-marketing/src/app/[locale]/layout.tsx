@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
 import { getDictionary, isLocale, locales, type Locale } from '@/lib/i18n';
+import { SITE_ORIGIN } from '@/lib/site';
 import { SiteHeader } from '@/components/SiteHeader';
 import { SiteFooter } from '@/components/SiteFooter';
 import '../globals.css';
@@ -20,13 +21,9 @@ export async function generateMetadata({
   if (!isLocale(locale)) return {};
   const dict = await getDictionary(locale);
   return {
-    metadataBase: new URL('https://suskii.example'),
+    metadataBase: new URL(SITE_ORIGIN),
     title: { default: dict.meta.title, template: '%s · Suskii' },
     description: dict.meta.description,
-    alternates: {
-      canonical: `/${locale}`,
-      languages: { en: '/en', 'x-default': '/en' },
-    },
   };
 }
 
