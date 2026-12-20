@@ -33,6 +33,7 @@ module "environment" {
   alert_emails            = var.alert_emails
   supabase_project_ref    = var.supabase_project_ref
   health_check_api_key    = var.health_check_api_key
+  scoped_alarms           = var.scoped_alarms
   # Supabase Free (the testers' sandbox): a 60 s health check from six regions is about 260k of
   # the 500k monthly Edge Function calls, and the SOS alarm (60 s, three regions) another 130k.
   # The SOS alarm keeps the minute; an outage can wait five. Back to 60 s on a paid plan. The cost

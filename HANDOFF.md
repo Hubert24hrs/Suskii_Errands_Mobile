@@ -7284,6 +7284,17 @@ owner's way to load Flutterwave live keys without showing them: it refuses any p
 production, a test key, and a project carrying the test-in-production switch. It has not been run.
 Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
 
+Later the same day. #246 to #249 are merged. GitHub's `production` environment now names the new
+project (`SUPABASE_PROJECT_REF`, `SITE_URL`); `infra-prod`, `prod` and `web-production` keep naming
+the testers' backend until release day. `send-sms-hook-secrets` has its first value in `suskii-prod`.
+A Terraform `plan` for `prod` showed 9 to add, 3 to change and nothing destroyed, and was not
+applied: three of the additions are the cost, security and money alarms, and the testers' backend
+answers 400 to their scopes, so each would open on its first probe. `SCOPED_ALARMS` (new, on
+`infra-<env>`) holds them back until the monitoring moves on release day (RB-08, Phase B). The
+Flutterwave dashboard opens in Live mode for the business; no key was read or loaded. Waiting on
+the owner before the first `deploy-production`: a secret key named `monitoring` in the new project,
+and `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` on `production`.
+
 ## 2026-12-20 — before the 1.6.0 release: what a first production build would have shown (Claude)
 
 Audit: `docs/audit/AUDIT-2026-12-20.md`. Branch `fix/pre-release-cleanups`. It came out of the Ask
