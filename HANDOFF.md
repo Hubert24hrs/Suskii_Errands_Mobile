@@ -7231,3 +7231,18 @@ What was added:
   - `likesPerDay` and `winksPerDay` are fields, so a flow can reach a limit without spending it.
 - **For whoever touches Meet next:** a flow that expects the paywall must turn plans on with
   `meet.features.add(MeetFeature.vip)`. Without it, the router sends the paywall away.
+
+## 2026-12-20 — device checks on staging: chat, Meet limits, a money run (Claude)
+
+AUDIT-2026-12-19b, section "Device checks on the phone (12-20)". The phone was the customer and the
+PC played the provider. Everything passed, and nothing needed fixing:
+
+- **Job chat (A.11, A.13):** an old message with a made-up attachment shows a placeholder; photos
+  open full screen; a location shows as text with a pin; new messages appear at once.
+- **Meet's daily limits, free member:** a second super interest is refused with the reset message
+  and no paywall; a like or wink over the allowance opens the Gold paywall and the card stays;
+  Explore at its cap says when new people come and offers Gold.
+- **Tracking map (A.17):** the pickup point the server sends is drawn.
+- **Money run:** order, three rounds of offers, ₦5,775 paid by card and held, trip, PIN, proof,
+  confirmation, ₦4,950 earned after commission, withdrawn and paid in about two minutes. The
+  hourly payout sweep then settled the job as paid by that withdrawal, without paying again.
