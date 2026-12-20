@@ -11,6 +11,10 @@
 # anon): anything else is refused, and the key is never printed. A staging or prod build
 # without SENTRY_DSN is allowed but warned about, because its crashes would go unseen.
 #
+# A prod build is also refused when either RevenueCat key is a Test Store key (test_...). The
+# Test Store is for debug builds (RB-20); a store build carrying one would not sell through
+# Google Play or the App Store. As with the Supabase key, the value is never printed.
+#
 #   SUPABASE_URL=... SUPABASE_ANON_KEY=... tool/write_release_env.sh prod
 set -euo pipefail
 
@@ -30,9 +34,9 @@ if [ "$env" != dev ]; then
 fi
 
 mkdir -p "$(dirname "$out")"
-python3 - "$src" "$out" <<'PY'
+python3 - "$src" "$out" "$env" <<'PY'
 import base64, json, os, sys
-src, out = sys.argv[1], sys.argv[2]
+src, out, env = sys.argv[1], sys.argv[2], sys.argv[3]
 
 
 def jwt_role(key):
@@ -60,6 +64,13 @@ for key in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SENTRY_DSN", "GOOGLE_MAPS_API_
     value = os.environ.get(key, "")
     if value:
         defines[key] = value
+
+# Checked after the merge, so a key committed to config/env/prod.json is caught as well.
+if env == "prod":
+    for key in ("REVENUECAT_ANDROID_KEY", "REVENUECAT_IOS_KEY"):
+        if str(defines.get(key) or "").strip().startswith("test_"):
+            sys.exit(f"{key} is a RevenueCat Test Store key (test_...); a prod build must carry "
+                     "the store's public SDK key. Refusing to write the define file.")
 json.dump(defines, open(out, "w"), indent=2)
 PY
 echo "wrote $out"
