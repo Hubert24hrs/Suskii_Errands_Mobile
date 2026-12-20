@@ -10,7 +10,7 @@ const staticRoutes = [
   '/become-a-provider',
   '/businesses',
   '/safety',
-  '/referrals',
+  '/meet',
   '/faq',
   '/contact',
   '/legal/privacy',

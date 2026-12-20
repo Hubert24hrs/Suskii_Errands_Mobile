@@ -73,6 +73,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/en/become-a-provider',
     '/en/businesses',
     '/en/safety',
+    '/en/meet',
     '/en/referrals',
     '/en/faq',
     '/en/contact',
@@ -216,6 +217,34 @@ test.describe('marketing app-link files', () => {
       maxRedirects: 0,
     });
     expect([200, 404]).toContain(response.status());
+  });
+});
+
+// 2026-12-20: the app's invitation link lands on the public referrals page with the code in the
+// query. A real code is shown; anything else in the link is ignored and never displayed. The
+// store link is the Google Play listing, no longer a placeholder.
+test.describe('marketing: referral invitation and the store link', () => {
+  const base = `http://127.0.0.1:${apps.marketing.port}`;
+
+  test('the page shows the code the link carries, and only a real one', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/referrals?code=k7mnp2qr`);
+    await expect(page.getByTestId('referral-invite-code')).toHaveText('K7MNP2QR');
+    await expect(page.getByTestId('referral-rewards-note')).toContainText('Referral rewards are not paid');
+    // Network idle, so the page has hydrated and had its chance to show the text.
+    await page.goto(`${base}/en/referrals?code=Send+money+here`, { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('referral-invite')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Get the app opens the Google Play listing', async ({ page }) => {
+    await page.goto(`${base}/en`);
+    await expect(page.locator('#download a')).toHaveAttribute(
+      'href',
+      'https://play.google.com/store/apps/details?id=com.suskiierrands.app',
+    );
+    await expect(page.locator('a[href="#"]')).toHaveCount(0);
   });
 });
 

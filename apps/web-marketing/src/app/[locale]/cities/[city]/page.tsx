@@ -33,7 +33,6 @@ export default async function CityPage({ params }: Props) {
       </p>
       <div className="mt-xxxl">
         <StoreBadges
-          appStoreLabel={dict.common.appStore}
           googlePlayLabel={dict.common.googlePlay}
           downloadLabel={dict.cities.cta}
         />

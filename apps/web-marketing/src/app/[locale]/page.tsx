@@ -79,10 +79,10 @@ export default async function HomePage({ params }: Props) {
         href={`${base}/safety`}
       />
       <Strip
-        title={dict.home.referralTitle}
-        body={dict.home.referralBody}
-        cta={dict.home.referralCta}
-        href={`${base}/referrals`}
+        title={dict.home.meetTitle}
+        body={dict.home.meetBody}
+        cta={dict.home.meetCta}
+        href={`${base}/meet`}
       />
       <Strip
         title={dict.home.providerTitle}
@@ -97,7 +97,6 @@ export default async function HomePage({ params }: Props) {
           </h2>
           <div className="mt-xxl">
             <StoreBadges
-              appStoreLabel={dict.common.appStore}
               googlePlayLabel={dict.common.googlePlay}
               downloadLabel={dict.common.downloadApp}
             />
