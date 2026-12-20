@@ -131,6 +131,13 @@ manager: with Play App Signing a lost upload key can be reset through Play suppo
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, optionally `SENTRY_DSN`, and the signing and store secrets
 above. Give `prod` required reviewers, so a production upload needs a second person.
 
+Set the two backend values with `python supabase/tools/set_app_backend.py <project-ref> prod`
+(or `staging`, `dev`, and `web-production` for the websites) rather than by copy and paste. It reads
+the project's publishable key, proves it against that project's Auth API, and never prints it. It
+refuses a project that the matching deploy environment does not deploy to (`production` for `prod`
+and `web-production`), because an app built with another project's key signs nobody in. A build
+made earlier keeps the backend it was built with.
+
 ### 3.3 First upload to Play
 
 Play expects the first bundle of a new app through the Console. `VERIFY-IN-RESEARCH` whether the
