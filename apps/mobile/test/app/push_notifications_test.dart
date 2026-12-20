@@ -163,6 +163,15 @@ void main() {
       }
     });
 
+    test('a verification decision opens the provider checklist', () {
+      // decide_kyc_step links to /verify, and the only steps a person can
+      // send are a provider's. It used to open the customer identity page,
+      // where nothing on a real backend can be finished.
+      for (final mode in UserMode.values) {
+        expect(routeForPushLink('/verify', mode), AppRoutes.providerKyc);
+      }
+    });
+
     test('anything unknown or malformed opens home, never a dead end', () {
       expect(routeForPushLink(null, UserMode.customer), AppRoutes.customerHome);
       expect(

@@ -120,11 +120,28 @@ abstract class CountryPack with _$CountryPack {
 
     /// The mobile money networks to name under mobile money, e.g. MTN MoMo.
     @Default(<String>[]) List<String> mobileMoneyNetworks,
+
+    /// The kinds of ID a person here may give, under the pack's own names
+    /// and in its order (`countries.config.client.accepted_id_types`):
+    /// Nigeria `nin`, `bvn`, `voters_card`, `drivers_licence`, `passport`;
+    /// Rwanda `national_id`, `passport`. `submit_identity_document` refuses
+    /// any other kind. Empty means the pack names none.
+    @Default(<String>[]) List<String> acceptedIdTypes,
   }) = _CountryPack;
 
   factory CountryPack.fromJson(Map<String, dynamic> json) =>
       _$CountryPackFromJson(json);
 }
+
+/// The ID kinds offered when the pack names none (an older server):
+/// Nigeria's, the list every form offered before packs carried their own.
+const List<String> fallbackIdTypes = <String>[
+  'nin',
+  'bvn',
+  'voters_card',
+  'drivers_licence',
+  'passport',
+];
 
 extension CountryPackSignIn on CountryPack {
   /// Whether [method] (`phone`, `email`, `google`, `apple`) is offered here.
@@ -137,6 +154,11 @@ extension CountryPackSignIn on CountryPack {
   List<PaymentMethod> get offeredPaymentMethods => paymentMethods.isEmpty
       ? const <PaymentMethod>[PaymentMethod.card]
       : paymentMethods;
+
+  /// The ID kinds the verification forms offer: the pack's own, or
+  /// [fallbackIdTypes] when it names none. A Rwandan is never offered a BVN.
+  List<String> get offeredIdTypes =>
+      acceptedIdTypes.isEmpty ? fallbackIdTypes : acceptedIdTypes;
 }
 
 /// One blurred area on the "providers near you" map: the centre of a grid

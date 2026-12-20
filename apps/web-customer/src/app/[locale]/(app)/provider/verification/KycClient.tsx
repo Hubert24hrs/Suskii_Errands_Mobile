@@ -7,7 +7,9 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { bootstrapRepository, mediaUploadRepository, providerKycRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { idTypeLabel } from '@/lib/idTypes';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
+import { idTypesFor } from '@/mocks/types';
 import type { KycStep, KycStepInput, KycStepKind, KycStepStatus, PayoutAccountResult } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -191,6 +193,10 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
   const key = useRef<{ forInput: string; key: string }>(undefined);
   const v = (name: string) => values[name] ?? '';
   const set = (name: string) => (value: string) => setValues((current) => ({ ...current, [name]: value }));
+  // The kinds the person's country accepts, in its pack's order. The one picked counts while it
+  // is on offer, else the first: nothing picked yet, or a pack that arrived after the pick.
+  const idTypes = idTypesFor(bootstrap.data?.countryPack);
+  const idType = idTypes.includes(v('idType')) ? v('idType') : idTypes[0];
   // A photo of a document is re-encoded first, so the camera's location and the rest of its
   // metadata never reach storage; a PDF goes as it is.
   const upload = async (original: File) => {
@@ -202,7 +208,7 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
   async function build(): Promise<KycStepInput | undefined> {
     switch (step.kind) {
       case 'government_id':
-        return v('idNumber').trim() ? { kind: 'government_id', idType: v('idType') || 'nin', idNumber: v('idNumber').trim() } : undefined;
+        return v('idNumber').trim() ? { kind: 'government_id', idType, idNumber: v('idNumber').trim() } : undefined;
       case 'id_document_capture':
         return files.document ? { kind: 'id_document_capture', uploadRef: await upload(files.document) } : undefined;
       case 'police_clearance':
@@ -291,10 +297,10 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
         <>
           <label className="flex flex-col gap-xs">
             <span className={labelClass}>{t.idType}</span>
-            <select value={v('idType') || 'nin'} onChange={(e) => set('idType')(e.target.value)} className={inputClass}>
-              {Object.entries(t.idTypes).map(([code, label]) => (
+            <select data-testid="kyc-id-type" value={idType} onChange={(e) => set('idType')(e.target.value)} className={inputClass}>
+              {idTypes.map((code) => (
                 <option key={code} value={code}>
-                  {label}
+                  {idTypeLabel(t.idTypes, code)}
                 </option>
               ))}
             </select>

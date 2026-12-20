@@ -81,6 +81,58 @@ void main() {
       expect(pack.supportedLanguages, <String>['en', 'pcm']);
       expect(pack.launchCities, <String>['Lagos', 'Abuja']);
       expect(pack.emergencyNumbers.single.number, '199');
+      expect(pack.acceptedIdTypes, <String>['nin']);
+    });
+
+    test('ID kinds come from the pack, in its order (2026-12-20)', () {
+      final rwanda = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'RW',
+        'status': 'beta',
+        'currency': <String, dynamic>{'code': 'RWF', 'exponent': 0},
+        'client': <String, dynamic>{
+          'accepted_id_types': <dynamic>['national_id', 'passport'],
+        },
+      });
+      expect(rwanda.acceptedIdTypes, <String>['national_id', 'passport']);
+      // Exactly the pack's kinds: none of Nigeria's are offered in Rwanda.
+      expect(rwanda.offeredIdTypes, <String>['national_id', 'passport']);
+    });
+
+    test('a pack without ID kinds offers the fallback list', () {
+      final old = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'NG',
+        'status': 'live',
+        'currency': <String, dynamic>{'code': 'NGN', 'exponent': 2},
+        'client': <String, dynamic>{},
+      });
+      expect(old.acceptedIdTypes, isEmpty);
+      expect(old.offeredIdTypes, fallbackIdTypes);
+      expect(old.offeredIdTypes, <String>[
+        'nin',
+        'bvn',
+        'voters_card',
+        'drivers_licence',
+        'passport',
+      ]);
+
+      // A malformed list is read as no list, never as a crash; blanks and
+      // anything but text drop out of a list that is there.
+      final malformed = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'KE',
+        'status': 'beta',
+        'currency': <String, dynamic>{'code': 'KES', 'exponent': 2},
+        'client': <String, dynamic>{'accepted_id_types': 'national_id'},
+      });
+      expect(malformed.offeredIdTypes, fallbackIdTypes);
+      final untidy = countryPackFromBootstrap(<String, dynamic>{
+        'code': 'KE',
+        'status': 'beta',
+        'currency': <String, dynamic>{'code': 'KES', 'exponent': 2},
+        'client': <String, dynamic>{
+          'accepted_id_types': <dynamic>[' national_id ', '', 7, 'passport'],
+        },
+      });
+      expect(untidy.offeredIdTypes, <String>['national_id', 'passport']);
     });
 
     test('a client subset without extras falls back to spec defaults', () {

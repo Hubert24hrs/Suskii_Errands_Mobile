@@ -306,6 +306,11 @@ export function countryPackFromBootstrap(
           (n): n is string => typeof n === 'string' && n.trim() !== '',
         )
       : [],
+    acceptedIdTypes: Array.isArray(client['accepted_id_types'])
+      ? (client['accepted_id_types'] as unknown[])
+          .filter((k): k is string => typeof k === 'string' && k.trim() !== '')
+          .map((k) => k.trim())
+      : [],
   };
 }
 

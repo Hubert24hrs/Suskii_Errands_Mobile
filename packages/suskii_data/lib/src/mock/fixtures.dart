@@ -910,6 +910,14 @@ class MockDatabase {
           PaymentMethod.bankTransfer,
           PaymentMethod.ussd,
         ],
+        // The ID kinds as supabase/seed/01_reference.sql names them.
+        acceptedIdTypes: <String>[
+          'nin',
+          'bvn',
+          'voters_card',
+          'drivers_licence',
+          'passport',
+        ],
         // The 36 states and the FCT, as `cities` rows carry them.
         serviceAreas: <ServiceArea>[
           ServiceArea(code: 'abia', name: 'Abia'),
@@ -965,6 +973,7 @@ class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         minWithdrawal: Money(20000, 'KES'),
+        acceptedIdTypes: <String>['national_id', 'passport'],
       ),
       'GH': const CountryPack(
         countryCode: 'GH',
@@ -981,6 +990,7 @@ class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         minWithdrawal: Money(5000, 'GHS'),
+        acceptedIdTypes: <String>['ghana_card', 'passport'],
       ),
       'ZA': const CountryPack(
         countryCode: 'ZA',
@@ -996,6 +1006,7 @@ class MockDatabase {
         ],
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
+        acceptedIdTypes: <String>['sa_id', 'passport'],
       ),
       // Wave-1 set (ADR-0001/OD-14, supabase/seed/01_reference.sql):
       // NG live, KE/GH/ZA/UG beta. US stays as the disabled-country fixture.
@@ -1012,6 +1023,7 @@ class MockDatabase {
         ],
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
+        acceptedIdTypes: <String>['national_id', 'passport'],
       ),
       'US': const CountryPack(
         countryCode: 'US',

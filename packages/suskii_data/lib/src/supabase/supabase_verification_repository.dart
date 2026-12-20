@@ -1,3 +1,4 @@
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'supabase_gateway.dart';
@@ -6,12 +7,15 @@ import 'supabase_mappers.dart';
 /// VerificationRepository (customer facial verification) over Supabase.
 ///
 /// Supported: biometric consent via `record_consent`, session start via
-/// `start_verification_session`, state via `get_my_kyc_profile` (the
-/// `customer_facial` row), and the ID number via `submit_identity_document`,
-/// which seals it server-side (CR-20260923-08). The verdict is not the
-/// client's to give: no RPC accepts a liveness result until the identity
-/// vendor is contracted (CR-20260923-09), so after the number goes in the
-/// session reads back as the vendor check leaves it.
+/// `start_verification_session`, and state via `get_my_kyc_profile` (the
+/// `customer_facial` row). The verdict is not the client's to give: no RPC
+/// accepts a liveness result until the identity vendor is contracted
+/// (CR-20260923-09).
+///
+/// The ID number is **not** sent. Nothing checks a customer's number until
+/// that vendor exists, and `submit_identity_document` now puts a typed number
+/// in front of a verification officer as a provider step (ADR-0062), which a
+/// customer never asked for.
 ///
 /// The profile row carries no session id (the step kind wire value stands in);
 /// `updatedAt` is the step's review time, else its submission time. Watching
@@ -67,15 +71,9 @@ class SupabaseVerificationRepository implements VerificationRepository {
     String idType,
     String idNumber, {
     required String idempotencyKey,
-  }) async {
-    await _gateway.rpc('submit_identity_document', <String, Object?>{
-      'p_idempotency_key': idempotencyKey,
-      'p_id_type': idType,
-      'p_id_number': idNumber,
-    });
-    return await getCustomerVerification() ??
-        _fallback(KycStepStatus.inProgress);
-  }
+  }) async =>
+      // Collecting a number nothing can check is collecting it for nothing.
+      throw const AppError(ErrorCodes.featureUnavailable);
 
   // The customer list whatever mode the person is in: a provider has a
   // customer identity too.

@@ -125,6 +125,14 @@ export function VerificationClient() {
       render: (item) => item.subjectName,
     },
     {
+      // One tab holds more than one step (the ID number and the ID photo), so the row says which.
+      key: 'kind',
+      label: dict.verification.columns.kind,
+      render: (item) =>
+        (dict.verification.stepKinds as Record<string, string>)[item.stepKind ?? ''] ??
+        dict.verification.tabs[item.kind],
+    },
+    {
       key: 'country',
       label: dict.verification.columns.country,
       render: (item) =>
