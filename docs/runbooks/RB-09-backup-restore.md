@@ -13,13 +13,14 @@ Be honest about this during an incident: plan with what is actually there.
 
 | Layer | Target (§8) | Status on 2026-09-16 |
 |---|---|---|
-| Supabase **point-in-time recovery (PITR)** on production | RPO ≤ 5 min [A — confirm granularity on the chosen plan] | Planned: enabled when the production project is created (client action). PITR is a paid add-on [S] |
+| Supabase **point-in-time recovery (PITR)** on production | RPO ≤ 5 min [A — confirm granularity on the chosen plan] | **Not used.** The owner chose Pro's daily backups without the PITR add-on (2026-12-15, ADR-0061). PITR costs from about $100 a month for 7 days, and enabling it stops the daily backups [V: supabase.com/docs/guides/platform/backups] |
+| Supabase **daily backups** (Pro plan) on production | RPO ≤ 24 h | **On** since the production project was created in a Pro organisation (2026-12-20): Pro projects are backed up daily and the last 7 days are kept. They hold the database only, not Storage objects [V: supabase.com/docs/guides/platform/backups]. Not yet rehearsed |
 | Daily **logical backup** (`pg_dump`) to the EU backup bucket | Survives loss of the Supabase project or account | **Built** (`services/workers`, `suskii-backup dump`): snapshot-consistent dump plus manifest with exact row counts, the dumped schemas and, from 2026-12-18, the source's newest applied migration (`migration_head`), which a restore deploys up to; Cloud Run Job at 02:15 UTC in Terraform. Not yet running anywhere: needs the GCP project and the `supabase-db-backup-url` secret |
 | Nightly **automated restore test** of the logical backup | Row counts and ledger balance check | **Built** (`suskii-backup verify`): checksum, full restore into a throwaway **plain PostgreSQL** database, exact row counts, audit chain, ledger zero-sum; Cloud Run Job at 04:15 UTC; results in the `health` endpoint (`backup_dump`, `backup_verify`) once `ops.backup_max_age_hours` is set. It proves the dump is intact and complete, **not** that it restores into a Supabase project: see below |
 | Storage bucket sync (private buckets, `kyc-docs` separately) | Nightly | **Built** (`suskii-backup storage-sync`): incremental, immutable copies with a per-run index; `kyc-docs` into its own bucket; Cloud Run Job at 03:15 UTC; tested against the real Storage API in CI. Buckets: every one the migrations create except `meet-inbox` and `meet-verify`, which wait on the DPIA decision, and `dispute-evidence`, which waits on OD-76 (a restore brings back dispute evidence rows whose files were never mirrored; the console then shows the row without its photo) (Terraform `storage_sync_buckets`, kept equal to the migrations by a unit test). A missing bucket or a failed listing fails that bucket alone, and the run exits non-zero |
 | Schema and configuration as code | Rebuild a project from git | **Exists**: migrations, `config.toml`, Terraform, deploy pipelines (RB-14) |
 
-**RTO target: ≤ 4 h [A].** The logical backup, its restore test and the storage sync are built, but only protect production once they run there (GCP project, secrets, `backup_worker_image`) and have passed for several nights. Until then production relies on PITR alone, which does not cover Storage objects. Running them in production remains a launch blocker (Phase 10 "backups, PITR").
+**RTO target: ≤ 4 h [A].** The logical backup, its restore test and the storage sync are built, but only protect production once they run there (GCP project, secrets, `backup_worker_image`) and have passed for several nights. Until then production relies on Supabase's daily backups alone, which can be up to a day old and do not cover Storage objects. Running them in production remains a launch blocker (Phase 10 "backups, PITR").
 
 ## Symptoms
 
@@ -43,7 +44,7 @@ Restoring the whole database **rewinds everyone's data** to the chosen point: pa
 |---|---|
 | A few rows wrong, cause understood | Forward-fix migration or a reviewed one-off function through the pipeline; audit-logged |
 | A table's data damaged, rest fine | Restore to a **separate project** at the pinned time and copy back only the affected rows |
-| Widespread corruption, or the cause is unknown and ongoing | Full PITR restore of production to the pinned time |
+| Widespread corruption, or the cause is unknown and ongoing | Full restore of production from the newest daily backup taken before the pinned time (no PITR, ADR-0061) |
 | Supabase project lost | Rebuild from code (RB-14 pipeline), then restore the latest **verified** logical backup (below) |
 
 **Stop conditions:**
@@ -54,10 +55,10 @@ Restoring the whole database **rewinds everyone's data** to the chosen point: pa
 
 ## Resolution
 
-### Full PITR restore (production)
+### Full restore from a daily backup (production)
 
 1. Announce a maintenance window to users (RB-01 comms). Switch on the kill switches for publishing, payments and payouts (RB-13) so no new writes arrive mid-restore.
-2. Supabase dashboard → project → Database → Backups → Point in time: choose the pinned time. The exact console path and whether restore is in-place or to a new project are **confirmed in the first drill** [S].
+2. Supabase dashboard → project → Database → Backups: choose the newest daily backup taken before the pinned time [V: supabase.com/docs/guides/platform/backups]. The project is unavailable while it restores, for longer the bigger the database; logical-replication subscriptions or slots added by hand must be dropped first and re-created after, while Realtime's own slot is handled [V, same page]. Everything written after that backup is rewound, up to a day of it, which is what step 4 reconciles. Whether the restore is in place is **confirmed in the first drill** [S].
 3. After the restore completes:
    - `supabase migration list --linked` — local and remote match.
    - `GET /functions/v1/health` — 200.
@@ -66,7 +67,7 @@ Restoring the whole database **rewinds everyone's data** to the chosen point: pa
 4. **Reconcile what was rewound**: payments confirmed by gateways after the pinned time (gateway dashboards and stored webhooks), verifications completed at the KYC vendor, payouts sent. Replay them through the normal functions; never re-insert rows by hand.
 5. Switch features back on one at a time; watch health and Sentry for 30 minutes.
 
-### Restore from a logical backup into a Supabase project (project lost, or PITR unavailable)
+### Restore from a logical backup into a Supabase project (project lost, or the daily backups unusable)
 
 **Not yet rehearsed on a Supabase target.** The 2026-10-13 rehearsal restored into a plain PostgreSQL database. The path below follows from how `pg_dump`, `pg_restore` and Supabase projects behave [A]. Prove it in the first staging drill before anyone relies on it, and write down every step that differs.
 
@@ -137,8 +138,8 @@ Restoring the whole database **rewinds everyone's data** to the chosen point: pa
 
 ### Partial restore via a separate project
 
-1. Create a restore project in the client's Supabase organisation (or use PITR restore-to-new-project where the plan supports it [S]).
-2. Restore it to the pinned time; never point apps or deploy pipelines at it.
+1. Create a restore project in the client's Supabase organisation and load the newest verified logical backup from before the pinned time into it (section above). A daily backup is not the tool here: restoring one rewinds the project it belongs to [V: supabase.com/docs/guides/platform/backups]; restoring to a new project is a PITR feature, and production has no PITR (ADR-0061).
+2. Check that the rows you need are in that backup, since it is from its nightly run rather than the pinned time. Never point apps or deploy pipelines at the restore project.
 3. Export only the affected rows by id; review the diff with a second person.
 4. Apply them to production through a reviewed migration or function (audit-logged). Delete the restore project afterwards; it contains production personal data.
 
@@ -153,7 +154,8 @@ Restoring the whole database **rewinds everyone's data** to the chosen point: pa
 | Date | Environment | Method | Time to restore | RTO met? | Findings |
 |---|---|---|---|---|---|
 | 2026-10-13 | Local (CLI stack, PostgreSQL 17.6; restore server PostGIS 17.5 in a container) | Logical: `suskii-backup dump` → `verify` → sentinel deleted from the source → manual restore by the steps above | Dump 2 s, verify 2 s (119 tables, exact row counts, audit chain, ledger zero-sum), manual restore 2 s for a 1.4 MB dump | Not measured against a target: a local database is not a production-sized one | Step 4 failed as written (`CREATE SCHEMA public` on a fresh database); fixed above. The sentinel came back; sha256 matched the manifest |
-| — | Staging | PITR and logical | — | — | First staging drill before launch (needs client actions 1 and 8) |
+| — | Staging | Logical | — | — | First staging drill before launch (needs client actions 1 and 8) |
+| — | Production, before launch, while it holds no customer data | Daily backup | — | — | Staging is on the Free plan, and only Pro, Team and Enterprise projects are backed up daily [V: supabase.com/docs/guides/platform/backups], so this is the one place to rehearse it (ADR-0061) |
 
 ## Backout
 

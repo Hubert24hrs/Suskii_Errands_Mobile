@@ -239,6 +239,18 @@ ten payments individually before declaring it over.
   Settings → Webhooks: URL `https://<ref>.supabase.co/functions/v1/payments-webhook/flutterwave` and
   the hash. A country only routes to Flutterwave once its pack's `payment_providers` and
   `payout_providers` name `flutterwave`.
+- **Putting production in live mode.** Only the owner does this, after Flutterwave has approved the
+  business for live payments. `python supabase/tools/set_flutterwave_live_keys.py <project-ref>`
+  sets `FLW_SECRET_KEY`, `FLW_SECRET_HASH` and `FLW_ALLOW_LIVE=true` together, through a private
+  temporary file; nothing is printed. It stops before asking for a key unless the project is the one
+  GitHub's `production` environment deploys to, production has been deployed there (the project has
+  `SUSKII_ENV`), and it carries no `FLW_ALLOW_TEST_IN_PRODUCTION`. Then the owner types the project
+  ref again and `GO LIVE`, and pastes the LIVE secret key with hidden input. A test key is refused,
+  and so is a key Flutterwave refuses; a key that could not be checked needs a typed `CONTINUE`.
+  Afterwards, on the dashboard in live mode, Settings → Webhooks: the same URL and the hash. Removing
+  `FLW_ALLOW_LIVE` later does not go back to test mode: `registry.ts` then refuses the live key
+  when a function starts, so `payments-client`, `payments-webhook` and `payments-worker` all fail
+  until a key they accept is set.
 
 ## Staging end to end (2026-12-06)
 

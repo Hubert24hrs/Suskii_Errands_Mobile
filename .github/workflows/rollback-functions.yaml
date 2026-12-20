@@ -1,7 +1,7 @@
 name: rollback-functions
 
 # Redeploys Edge Functions (and their secrets) from an earlier commit on main. Database
-# migrations are never rolled back: fix forward, or restore from PITR per RB-09 (RB-14).
+# migrations are never rolled back: fix forward, or restore from a backup per RB-09 (RB-14).
 on:
   workflow_dispatch:
     inputs:
