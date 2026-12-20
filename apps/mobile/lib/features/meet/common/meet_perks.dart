@@ -37,6 +37,11 @@ MeetTier? meetGoldForLimit(WidgetRef ref, Object error) {
   if (error is! AppError || error.code != ErrorCodes.meetDailyLimit) {
     return null;
   }
+  // With no plans on sale (`meet.vip` off) the router sends the paywall back
+  // to Discover, so the refusal would vanish unsaid: say it instead.
+  final plans =
+      ref.read(meetAccessProvider).value?.has(MeetFeature.vip) ?? false;
+  if (!plans) return null;
   final gold = ref.read(meetEntitlementsProvider).value?.holds(MeetTier.gold);
   return gold ?? false ? null : MeetTier.gold;
 }

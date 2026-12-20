@@ -131,7 +131,22 @@ class MockMeetExploreRepository extends _MockMeetRepo
           if (a.vip != b.vip) return a.vip ? -1 : 1;
           return a.km.compareTo(b.km);
         });
-    final page = rest.skip(offset).take(limit).toList();
+    // `meet.nearby.max_per_day`: without Gold's extra tabs, people not yet
+    // shown today take room, and with none left the page stops at those
+    // already seen and the feed says when it refreshes.
+    final capped = !_perks().contains(MeetPerks.extraTabs);
+    final seen = meet.nearbySeen.putIfAbsent(me.profileId, () => <String>{});
+    final room = capped ? math.max(0, meet.nearbyMaxPerDay - seen.length) : 500;
+    final page = <MockMeetPerson>[];
+    var fresh = 0;
+    for (final p in rest.skip(offset).take(limit)) {
+      final isNew = !seen.contains(p.profileId);
+      if (isNew && fresh >= room) continue;
+      if (isNew) fresh++;
+      page.add(p);
+    }
+    if (capped) seen.addAll(<String>[for (final p in page) p.profileId]);
+    final today = _now.toLocal();
     final areas = <String, int>{};
     for (final p in pool) {
       final label = p.areaLabel;
@@ -143,6 +158,9 @@ class MockMeetExploreRepository extends _MockMeetRepo
       spotlight: <ExploreCard>[for (final p in spotlight) _explore(p)],
       items: <ExploreCard>[for (final p in page) _explore(p)],
       nextOffset: page.length == limit ? offset + limit : null,
+      refreshesAt: capped && room - fresh <= 0
+          ? DateTime(today.year, today.month, today.day + 1).toUtc()
+          : null,
       areas: <ExploreArea>[
         for (final a in sortedAreas)
           ExploreArea(

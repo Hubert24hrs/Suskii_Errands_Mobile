@@ -120,8 +120,19 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _meetOffKeepsMeetups,
   'Meet: Discover, like to a match, say hi, a phone number is refused':
       _meetLikeToMatchToChat,
-  'Meet: a refused super interest leaves the card in the deck':
+  'Meet: a refused super interest says so, keeps the card, asks for no plan':
       _meetRefusedSwipeKeepsCard,
+  "Meet: a like or wink over the day's allowance asks a member for Gold":
+      _meetOverLimitAsksForGold,
+  'Meet: with Gold, a wink over the allowance says so instead of asking':
+      _meetGoldOverLimitSaysSo,
+  "Meet: Explore at the day's limit says when people come and offers Gold":
+      _meetExploreDailyLimit,
+  'Meet: Explore with nobody left today says when, not that nobody is here':
+      _meetExploreLimitNobodyLeft,
+  'Meet: with Gold, Explore has no daily limit': _meetExploreGoldNoLimit,
+  'Meet: with no plans on sale, a limit is said and nothing is offered':
+      _meetLimitsWithoutPlans,
   'Meet: swipe right likes, left passes, a mutual like is a match':
       _meetSwipeDeck,
   'Meet: report a profile, blocking it too': _meetReportAndBlock,
@@ -1867,6 +1878,8 @@ Future<void> _meetSwipeDeck(WidgetTester tester) async {
 /// nothing, so the person stays in the deck to like or pass.
 Future<void> _meetRefusedSwipeKeepsCard(WidgetTester tester) async {
   final app = await _meetApp(tester);
+  // Plans are on sale, so asking for none is a decision and not a gap.
+  app.database.meet.features.add(MeetFeature.vip);
   await _go(tester, app, AppRoutes.meetDiscover);
   // The first from the rail's star, the second by a swipe up: both are the
   // same super interest.
@@ -1881,6 +1894,170 @@ Future<void> _meetRefusedSwipeKeepsCard(WidgetTester tester) async {
   expect(_path(app), AppRoutes.meetDiscover);
   expect(_topCard(tester), refused);
   expect(find.byKey(ValueKey<String>('meet.card.$refused')), findsOneWidget);
+  // Every plan gets one a day, so the refusal is said and no plan is offered.
+  _expectToast(l10n.errMeetDailyLimit);
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsNothing);
+  await app.dispose(tester);
+}
+
+/// Gold for a member: its likes are unlimited and its winks the most, so a
+/// like or a wink over today's allowance opens the paywall on Gold. The
+/// allowances are lowered to none to reach the limit without spending it.
+Future<void> _meetOverLimitAsksForGold(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  // Plans are on sale (`meet.vip`) and this member holds none.
+  app.database.meet
+    ..features.add(MeetFeature.vip)
+    ..likesPerDay = 0
+    ..winksPerDay = 0;
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  expect(_path(app), AppRoutes.meetDiscover);
+  final card = _topCard(tester);
+  await tester.tap(find.byKey(const ValueKey<String>('meet.like')));
+  await settle(tester);
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsOneWidget);
+
+  await _go(tester, app, AppRoutes.meetDiscover);
+  expect(_topCard(tester), card, reason: 'the refused like recorded nothing');
+
+  await _go(
+    tester,
+    app,
+    AppRoutes.meetProfilePath('meet-p-tobi'),
+    extra: const InAppLaunch(),
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.profile.wink')));
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsOneWidget);
+  await app.dispose(tester);
+}
+
+/// With Gold already held there is no plan to offer: a wink over Gold's own
+/// allowance says so and stays on the profile.
+Future<void> _meetGoldOverLimitSaysSo(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  final meet = app.database.meet..winksPerDay = 0;
+  meet.features.add(MeetFeature.vip);
+  meet.heldTiers[app.behavior.currentUserId] = <String, DateTime>{
+    'gold': DateTime.now().toUtc().add(const Duration(days: 30)),
+  };
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  final profile = AppRoutes.meetProfilePath('meet-p-tobi');
+  await _go(tester, app, profile, extra: const InAppLaunch());
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.profile.wink')));
+  _expectToast(l10n.errMeetDailyLimit);
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsNothing);
+  expect(_path(app), profile);
+  await app.dispose(tester);
+}
+
+/// Tiles in Explore's lists, built or not.
+Finder get _exploreTiles => find.byWidgetPredicate(
+  (w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('meet.tile.'),
+  skipOffstage: false,
+);
+
+/// Without Gold, Explore shows a day's allowance of new people: the list
+/// stops there, says when new people come, and offers Gold for more now.
+Future<void> _meetExploreDailyLimit(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  app.database.meet
+    ..features.add(MeetFeature.vip)
+    ..nearbyMaxPerDay = 2;
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  await _go(tester, app, AppRoutes.meetExplore);
+  expect(_exploreTiles, findsNWidgets(2));
+  await _reveal(
+    tester,
+    find.byKey(const ValueKey<String>('meet.explore.refreshes')),
+  );
+  expect(find.text(l10n.meetExploreMoreTitle), findsOneWidget);
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.upsell.open')));
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsOneWidget);
+  await app.dispose(tester);
+}
+
+/// At the limit with nobody already shown left to show (all liked or
+/// passed), the server sends no one and a refresh time. That is not an empty
+/// Explore: it says when new people come and offers Gold, as above.
+Future<void> _meetExploreLimitNobodyLeft(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  app.database.meet
+    ..features.add(MeetFeature.vip)
+    ..nearbyMaxPerDay = 0
+    ..boosts.clear();
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  await _go(tester, app, AppRoutes.meetExplore);
+  expect(_exploreTiles, findsNothing);
+  expect(
+    find.byKey(const ValueKey<String>('meet.explore.empty')),
+    findsNothing,
+  );
+  expect(
+    find.byKey(const ValueKey<String>('meet.explore.refreshes')),
+    findsOneWidget,
+  );
+  await _tap(tester, find.byKey(const ValueKey<String>('meet.upsell.open')));
+  expect(find.text(l10n.meetPaywallGoldHeadline), findsOneWidget);
+  await app.dispose(tester);
+}
+
+/// With no plans on sale (`meet.vip` off) the paywall would not open, so a
+/// like over the allowance is said rather than lost, and Explore's limit
+/// says when new people come without a Gold offer that leads nowhere.
+Future<void> _meetLimitsWithoutPlans(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  app.database.meet
+    ..likesPerDay = 0
+    ..nearbyMaxPerDay = 2;
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  final card = _topCard(tester);
+  await tester.tap(find.byKey(const ValueKey<String>('meet.like')));
+  await settle(tester);
+  _expectToast(l10n.errMeetDailyLimit);
+  expect(_path(app), AppRoutes.meetDiscover);
+  expect(_topCard(tester), card);
+
+  await _go(tester, app, AppRoutes.meetExplore);
+  await _reveal(
+    tester,
+    find.byKey(const ValueKey<String>('meet.explore.refreshes')),
+  );
+  expect(find.text(l10n.meetExploreMoreTitle), findsNothing);
+  expect(find.byKey(const ValueKey<String>('meet.upsell.open')), findsNothing);
+  await app.dispose(tester);
+}
+
+/// Gold's extra tabs lift the limit: the same allowance of none still lists
+/// people, with no refresh time and nothing to buy.
+Future<void> _meetExploreGoldNoLimit(WidgetTester tester) async {
+  final app = await _meetApp(tester);
+  final meet = app.database.meet..nearbyMaxPerDay = 0;
+  meet.features.add(MeetFeature.vip);
+  meet.heldTiers[app.behavior.currentUserId] = <String, DateTime>{
+    'gold': DateTime.now().toUtc().add(const Duration(days: 30)),
+  };
+  await _tap(tester, find.byKey(const ValueKey<String>('home.suskiiMeet')));
+  await settle(tester);
+  await _go(tester, app, AppRoutes.meetExplore);
+  expect(_exploreTiles, findsWidgets);
+  expect(
+    find.byKey(
+      const ValueKey<String>('meet.explore.refreshes'),
+      skipOffstage: false,
+    ),
+    findsNothing,
+  );
+  expect(
+    find.text(l10n.meetExploreMoreTitle, skipOffstage: false),
+    findsNothing,
+  );
   await app.dispose(tester);
 }
 

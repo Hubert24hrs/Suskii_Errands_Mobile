@@ -408,6 +408,13 @@ class _FeedState extends ConsumerState<_Feed> {
       if (_loading || _next == 0) {
         return const Center(child: CircularProgressIndicator());
       }
+      // At the day's limit with nobody already shown left to show (all of
+      // them liked or passed), the server sends no one and a refresh time:
+      // people are there, so say when they are back, not that nobody is.
+      final refreshes = _refreshesAt;
+      if (refreshes != null) {
+        return ListView(children: <Widget>[_RefreshNotice(at: refreshes)]);
+      }
       return ListView(
         padding: const EdgeInsets.all(SSpacing.gutter),
         children: <Widget>[
@@ -1030,6 +1037,9 @@ class _RefreshNotice extends ConsumerWidget {
     final gold =
         ref.watch(meetEntitlementsProvider).value?.holds(MeetTier.gold) ??
         false;
+    // No plans on sale: the paywall would not open, so nothing is offered.
+    final plans =
+        ref.watch(meetAccessProvider).value?.has(MeetFeature.vip) ?? false;
     final local = at.toLocal();
     final now = clock.now();
     final time = TimeOfDay.fromDateTime(local).format(context);
@@ -1050,7 +1060,7 @@ class _RefreshNotice extends ConsumerWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
-        if (!gold)
+        if (!gold && plans)
           MeetPerkUpsell(
             tier: MeetTier.gold,
             title: l10n.meetExploreMoreTitle,

@@ -8,9 +8,7 @@ part of 'mock_repositories.dart';
 /// ---------------------------------------------------------------------------
 
 /// Daily allowances as the server's defaults (`meet.limits.*`).
-const int _meetLikesPerDay = 50;
 const int _meetSuperInterestsPerDay = 1;
-const int _meetWinksPerDay = 10;
 const int _meetPokesPerDay = 20;
 const int _meetPhotosMax = 6;
 const int _meetStatusesPerDay = 3;
@@ -879,7 +877,7 @@ class MockMeetDiscoveryRepository extends _MockMeetRepo
         '$me|${likeKind.wire}',
         likeKind == LikeKind.superInterest
             ? _meetSuperInterestsPerDay
-            : _meetLikesPerDay,
+            : meet.likesPerDay,
       );
     }
     meet.swipes['$me|$profileId'] = MockMeetSwipe(
@@ -944,7 +942,7 @@ class MockMeetDiscoveryRepository extends _MockMeetRepo
     }
     final remaining = _bump(
       '$me|${kind.wire}',
-      kind == SignalKind.wink ? _meetWinksPerDay : _meetPokesPerDay,
+      kind == SignalKind.wink ? meet.winksPerDay : _meetPokesPerDay,
     );
     meet.signals.add((me, profileId, kind));
     return SignalResult(remaining: remaining);
