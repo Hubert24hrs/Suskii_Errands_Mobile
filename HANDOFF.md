@@ -7267,7 +7267,7 @@ Later on 12-20 the phone showed Meet's paywalls to a free member (section "Meet 
 phone"). Rewind and the people map open Gold; profile visitors and messaging before a match open
 Premium. A wink is sent, and a message from the PC arrives. Once the phone was reconnected, the
 three remaining checks passed: a reply from it, joining and leaving an event the PC hosted, and a
-Test Store Gold purchase (RevenueCat's test dialog, then `gold` active on staging). The phone
-dropped again before Gold's screens; the rolled-back probe confirmed the real grant unlocks every
-Gold perk. The suggested hardening is PR #247: a `prod` build now refuses a RevenueCat Test Store
-key.
+Test Store Gold purchase (RevenueCat's test dialog, then `gold` active on staging). With Gold,
+the map, Viewed you, Rewind and a message before a match all open where the free member saw a
+paywall, and the rolled-back probe agrees on the server. The suggested hardening is PR #247: a
+`prod` build now refuses a RevenueCat Test Store key.
