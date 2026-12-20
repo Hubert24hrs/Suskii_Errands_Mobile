@@ -25,6 +25,12 @@ export function ReferralsClient({ dict }: { dict: Dictionary }) {
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.referrals.title}
       </h1>
+      <p
+        data-testid="referrals-rewards-note"
+        className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary"
+      >
+        {dict.referrals.rewardsNote}
+      </p>
 
       <div className="mt-xxl">
         {summaryQuery.isPending ? (

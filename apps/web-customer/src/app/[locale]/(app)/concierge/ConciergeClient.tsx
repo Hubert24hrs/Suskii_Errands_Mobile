@@ -17,6 +17,7 @@ import {
   bootstrapRepository,
   catalogRepository,
   conciergeRepository,
+  supabaseGateway,
 } from '@/lib/repositories';
 import type { AiUsage, ConciergeDraft, ConciergeMessage, ServiceCategory } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
@@ -310,7 +311,10 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
   // Only the latest reply's card is live: an older proposal has been answered.
   const lastMessage = messages[messages.length - 1];
   const lastAssistantId = lastMessage?.role === 'assistant' ? lastMessage.id : undefined;
-  const voiceAvailable = bootstrapQuery.data?.voiceLanguages[locale] === true;
+  // Voice is the mock's demo and has no route on the website. A real backend's
+  // `voice_languages` says `en: true`, which used to put a dead button on this page.
+  const voiceAvailable =
+    supabaseGateway === null && bootstrapQuery.data?.voiceLanguages[locale] === true;
   const emergencyNumbers = bootstrapQuery.data?.countryPack.emergencyNumbers ?? [];
 
   return (

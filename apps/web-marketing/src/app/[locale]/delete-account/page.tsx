@@ -14,8 +14,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /**
  * The account-deletion page Google Play's Data safety form links to (RB-15): how to delete
- * from the app and from the web, and what deletion does. The copy follows
- * private.erase_account in supabase/migrations/20260927120000_account_lifecycle.sql.
+ * from the app and from the web, and what deletion does. The copy follows private.erase_account
+ * (latest definition: supabase/migrations/20261126120700_meet_v5_lifecycle.sql): what it clears
+ * is erased, and what it leaves alone is kept. When deletion waits is
+ * private.process_account_deletions in supabase/migrations/20260927120000_account_lifecycle.sql.
  */
 export default async function DeleteAccountPage({ params }: Props) {
   const { locale } = await params;

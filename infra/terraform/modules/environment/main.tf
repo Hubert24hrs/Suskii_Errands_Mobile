@@ -501,6 +501,12 @@ resource "google_billing_budget" "monthly" {
 # A check without the `monitoring` key gets a 401 from the health function on every probe and pages
 # on-call about nothing, so both checks wait for the key as well as the project
 # (`supabase/tools/set_health_key.py <ref> infra-<env>` sets it).
+#
+# Every uptime check, here and in alarms.tf, is create_before_destroy. The host is part of
+# monitored_resource, which cannot be changed in place, so a new `supabase_project_ref` replaces the
+# check, and Monitoring can refuse to delete a check that an alert policy still uses. This way the
+# new check is created, its policy is updated in place to watch it, and only then is the old check
+# deleted (RB-08, Cut-over, Phase B).
 locals {
   uptime_checks = var.supabase_project_ref != null && var.health_check_api_key != null
 }
@@ -533,6 +539,10 @@ resource "google_monitoring_uptime_check_config" "supabase_health" {
       project_id = var.project_id
       host       = "${var.supabase_project_ref}.supabase.co"
     }
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 
   depends_on = [google_project_service.apis]
@@ -601,6 +611,10 @@ resource "google_monitoring_uptime_check_config" "sos_alarm" {
       project_id = var.project_id
       host       = "${var.supabase_project_ref}.supabase.co"
     }
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 
   depends_on = [google_project_service.apis]

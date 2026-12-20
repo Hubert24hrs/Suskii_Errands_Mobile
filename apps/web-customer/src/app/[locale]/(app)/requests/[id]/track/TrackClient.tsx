@@ -9,10 +9,11 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { requestRepository, safetyRepository, trackingRepository } from '@/lib/repositories';
 import type { GeoPoint, JobRequest, JobStatus, TripShare } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
+import { WhenSwitchedOn } from '@/components/FeatureSwitch';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { SosButton } from '@/components/SosButton';
-import { errorText, customerStatusLabel, statusTone } from '../../_shared';
+import { errorText, customerStatusLabel, formatDateTime, statusTone } from '../../_shared';
 
 /** States in which a job is in contact and live tracking makes sense. */
 const TRACKABLE: ReadonlySet<JobStatus> = new Set([
@@ -168,6 +169,74 @@ function TrackPlot({
   );
 }
 
+/**
+ * Share live trip. Drawn only behind the `trip_share` switch (lib/featureSwitches.ts). The server
+ * does not send that switch, so it is off: `create_trip_share` returns no link while
+ * `trip_share_base_url` is unset, so until then this button could only answer that the feature
+ * is not available.
+ */
+function TripShareSection({ jobId, dict }: { jobId: string; dict: Dictionary }) {
+  // One idempotency key per trip-share intent; regenerated after success.
+  const [shareKey, setShareKey] = useState(() => newIdempotencyKey());
+  const [share, setShare] = useState<TripShare | undefined>(undefined);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  const createShare = async () => {
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      const result = await safetyRepository.createTripShareLink(jobId, shareKey);
+      setShare(result);
+      setShareKey(newIdempotencyKey());
+    } catch (e) {
+      setShareError(errorText(dict, e));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  return (
+    <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
+      {share ? (
+        <>
+          <div className="flex flex-wrap items-center gap-md">
+            <span className="min-w-0 flex-1 truncate text-body-medium text-ink-primary dark:text-ink-dark-primary">
+              {share.url}
+            </span>
+            <CopyButton
+              text={share.url}
+              label={dict.tracking.copyLink}
+              copiedLabel={dict.tracking.linkCopied}
+            />
+          </div>
+          {/* The lifetime is the server's (remote config, 5 to 240 minutes), so it is read from
+              the link rather than written into the text. */}
+          {Number.isNaN(share.expiresAt.getTime()) ? null : (
+            <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.tracking.linkExpires.replace('{time}', formatDateTime(share.expiresAt))}
+            </p>
+          )}
+        </>
+      ) : (
+        <button
+          type="button"
+          disabled={shareBusy}
+          onClick={() => void createShare()}
+          className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+        >
+          {dict.tracking.shareTrip}
+        </button>
+      )}
+      {shareError ? (
+        <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
+          {shareError}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function TrackClient({
   locale,
   jobId,
@@ -189,26 +258,6 @@ export function TrackClient({
       setTrail((prev) => [...prev.slice(-99), point]),
     );
   }, [active, jobId]);
-
-  // One idempotency key per trip-share intent; regenerated after success.
-  const [shareKey, setShareKey] = useState(() => newIdempotencyKey());
-  const [share, setShare] = useState<TripShare | undefined>(undefined);
-  const [shareBusy, setShareBusy] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
-
-  const createShare = async () => {
-    setShareBusy(true);
-    setShareError(null);
-    try {
-      const result = await safetyRepository.createTripShareLink(jobId, shareKey);
-      setShare(result);
-      setShareKey(newIdempotencyKey());
-    } catch (e) {
-      setShareError(errorText(dict, e));
-    } finally {
-      setShareBusy(false);
-    }
-  };
 
   if (query.isPending && job === undefined) {
     return (
@@ -269,34 +318,9 @@ export function TrackClient({
           <div className="mt-xxl">
             <TrackPlot job={job} trail={trail} dict={dict} />
           </div>
-          <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">
-            {share ? (
-              <div className="flex flex-wrap items-center gap-md">
-                <span className="min-w-0 flex-1 truncate text-body-medium text-ink-primary dark:text-ink-dark-primary">
-                  {share.url}
-                </span>
-                <CopyButton
-                  text={share.url}
-                  label={dict.tracking.copyLink}
-                  copiedLabel={dict.tracking.linkCopied}
-                />
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={shareBusy}
-                onClick={() => void createShare()}
-                className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-              >
-                {dict.tracking.shareTrip}
-              </button>
-            )}
-            {shareError ? (
-              <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">
-                {shareError}
-              </p>
-            ) : null}
-          </section>
+          <WhenSwitchedOn feature="trip_share">
+            <TripShareSection jobId={jobId} dict={dict} />
+          </WhenSwitchedOn>
           <p className="mt-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
             {dict.tracking.noMapNote}
           </p>
@@ -306,7 +330,7 @@ export function TrackClient({
           <StateBlock
             variant="empty"
             emptyTitle={dict.tracking.title}
-            emptyBody={dict.tracking.liveHint}
+            emptyBody={dict.tracking.notLiveBody}
           />
           <div className="flex justify-center">
             <Link

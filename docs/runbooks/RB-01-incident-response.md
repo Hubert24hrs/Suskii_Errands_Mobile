@@ -113,6 +113,11 @@ the database is down, and the health check is usually failing too. An HTTP 400 w
 `ERR_INVALID_ARGUMENT` means the `health` function deployed there predates the scope: the alarm was
 applied before the backend reached that project. Deploy the database and functions first (RB-14),
 then apply the infrastructure.
+Where the infrastructure has to be applied first, set the variable `SCOPED_ALARMS` to `false` on
+that `infra-<env>` environment: the cost, security and money alarms stay uncreated until it is
+removed. Unset, it is `true` and the three are created. Production needs it while `infra-prod`
+still probes the testers' backend: set it there before any prod apply until release day, and
+record it in HANDOVER §8 item 5 (RB-08, *Cut-over*, Phase B).
 
 **Budget alerts beside these.** A Vertex AI budget alert with no `ai_spend` alarm is spend the
 database never metered: a Vertex key used outside the concierge (rotate it, RB-10) or a price change
