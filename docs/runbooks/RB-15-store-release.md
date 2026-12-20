@@ -131,6 +131,13 @@ manager: with Play App Signing a lost upload key can be reset through Play suppo
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, optionally `SENTRY_DSN`, and the signing and store secrets
 above. Give `prod` required reviewers, so a production upload needs a second person.
 
+Set the two backend values with `python supabase/tools/set_app_backend.py <project-ref> prod`
+(or `staging`, `dev`, and `web-production` for the websites) rather than by copy and paste. It reads
+the project's publishable key, proves it against that project's Auth API, and never prints it. It
+refuses a project that the matching deploy environment does not deploy to (`production` for `prod`
+and `web-production`), because an app built with another project's key signs nobody in. A build
+made earlier keeps the backend it was built with.
+
 ### 3.3 First upload to Play
 
 Play expects the first bundle of a new app through the Console. `VERIFY-IN-RESEARCH` whether the
@@ -215,6 +222,11 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
 1. **Version.** Bump `version:` in `apps/mobile/pubspec.yaml` (semver name; leave `+1`, the
    workflow sets the build number). Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`
    if the Play release notes should change, and `metadata/ios/en-US/release_notes.txt`.
+   **Then force that number**: run `mobile-release` with the `build_number` input set to the
+   `<versionCode>` the notes are named for. Left empty, the workflow picks
+   `BUILD_NUMBER_FLOOR + run_number × 10`, which is almost never the file's number, and the upload
+   step refuses a build with no notes rather than ship one silently without them. **1.6.0 is 36**:
+   the first number above 35, the build live in production since 2026-12-04.
 2. **Green main.** `frontend-ci`, `mobile-native`, `mobile-ios` and `backend-db` green on the commit.
 3. **Staging first.** Actions → `mobile-release` → environment `staging`, platforms `both`,
    track `internal`. Install from the internal track and TestFlight; run the smoke list in §5.
