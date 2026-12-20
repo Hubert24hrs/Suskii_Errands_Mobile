@@ -29,7 +29,7 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 /// Every flow, by name.
 final Map<String, Flow> appFlows = <String, Flow>{
   'email and password sign in lands on home': _signIn,
-  'sign in has no phone, says why, and a wrong password names nobody':
+  'sign in says nothing about phones, and a wrong password names nobody':
       _passwordSignInRules,
   'create an account with a password and confirm the emailed code':
       _createAccount,
@@ -2431,11 +2431,13 @@ Future<void> _type(WidgetTester tester, String key, String value) async {
 
 Future<void> _passwordSignInRules(WidgetTester tester) async {
   final app = await _atSignIn(tester);
-  expect(find.text(l10n.authMethodPhone), findsNothing);
-  expect(find.text(l10n.authPhoneLabel), findsNothing);
   expect(find.byKey(const ValueKey<String>('auth.google')), findsOneWidget);
   expect(find.byKey(const ValueKey<String>('auth.forgot')), findsOneWidget);
-  expect(find.text(l10n.authPhoneEnded), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('auth.phoneEnded')), findsNothing);
+  expect(
+    find.textContaining(RegExp('phone', caseSensitive: false)),
+    findsNothing,
+  );
 
   // An email that is not one: said before any round trip.
   await _type(tester, 'auth.email', 'not-an-email');

@@ -115,7 +115,6 @@
   "onboardingSkip": "Skip",
 
   "authTitle": "Sign in to Suskii",
-  "authPhoneLabel": "Phone number",
   "authSendCode": "Send code",
   "authOtpLabel": "6-digit code",
   "authVerify": "Verify and continue",
@@ -214,7 +213,6 @@
   "errCountryChangeBlocked": "To switch country, first finish or cancel any errand in progress. While you belong to a business, you can only switch to that business's country.",
   "meetAreaOtherCountry": "Your area has to be in the country Suskii is set to. Switch country to set it here.",
 
-  "authMethodPhone": "Phone",
   "authMethodEmail": "Email",
   "authEmailLabel": "Email address",
 
@@ -947,8 +945,6 @@
   "profileNameTitle": "Your name",
   "profileNameLabel": "Name shown to customers and providers",
   "profileAddName": "Add your name",
-  "authSubtitle": "We'll text you a 6-digit code. No password needed.",
-  "authPhoneInvalid": "Enter a valid phone number.",
   "authEmailInvalid": "Enter a valid email address.",
   "authChangeIdentity": "Change",
   "authCodeSentTo": "Code sent to {target}",
@@ -1689,7 +1685,7 @@
   "authHidePassword": "Hide password",
   "authForgotPassword": "Forgot password?",
   "authResetTitle": "Set a new password",
-  "authResetSubtitle": "Enter your email and we will send you a code. If you used to sign in with an email code, this is how you set your first password.",
+  "authResetSubtitle": "Enter your email and we will send you a code.",
   "authResetSendCode": "Email me a code",
   "authResetSentNote": "If {email} has a Suskii account, a code is on its way. Check your inbox and your spam folder.",
   "@authResetSentNote": {"placeholders": {"email": {"type": "String"}}},
@@ -1701,7 +1697,6 @@
   "authSavePassword": "Save password",
   "authPasswordSaved": "Password saved. You are signed in.",
   "authBackToSignIn": "Back to sign in",
-  "authPhoneEnded": "Phone sign in has ended. If you joined with your phone, tap Forgot password and use the email on your account, or continue with Google.",
   "errInvalidCredentials": "That email or password is not right. Try again or tap Forgot password.",
   "errEmailNotConfirmed": "Confirm your email first. We have sent the code again.",
   "errWeakPassword": "Use at least 8 characters, with letters and numbers.",

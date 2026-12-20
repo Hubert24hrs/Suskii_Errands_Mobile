@@ -880,7 +880,9 @@ test.describe('customer: email and password, role and address', () => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/auth`);
     await expect(page.getByText('Phone number')).toHaveCount(0);
-    await expect(page.getByTestId('auth-phone-ended')).toBeVisible();
+    // 2026-12-20: the note about phone sign in ending is gone too; the page mentions no phone.
+    await expect(page.getByTestId('auth-phone-ended')).toHaveCount(0);
+    await expect(page.getByText(/phone/i)).toHaveCount(0);
     await expect(page.getByTestId('auth-google')).toBeVisible();
     await page.getByTestId('auth-email').fill('ada@example.com');
     await page.getByTestId('auth-password').fill('short');

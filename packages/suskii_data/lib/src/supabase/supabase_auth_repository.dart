@@ -27,8 +27,9 @@ Map<String, dynamic>? signUpMetadata({String? countryCode, String? language}) {
 }
 
 /// AuthRepository over Supabase Auth (GoTrue) + the `profiles` row (own row
-/// only — RLS). Phone/email OTP are GoTrue's, and Google/Apple sign-in is
-/// GoTrue's `signInWithIdToken` with a token the device's native SDK issued.
+/// only — RLS). Email and password and email codes are GoTrue's, and
+/// Google/Apple sign-in is GoTrue's `signInWithIdToken` with a token the
+/// device's native SDK issued. There is no sign-in with a phone number.
 class SupabaseAuthRepository implements AuthRepository {
   SupabaseAuthRepository(this._gateway);
 
@@ -52,36 +53,6 @@ class SupabaseAuthRepository implements AuthRepository {
           return const AuthState(status: AuthStatus.signedIn);
         }
       });
-
-  @override
-  Future<void> requestPhoneOtp(
-    String phoneE164, {
-    String? countryCode,
-    String? language,
-  }) async {
-    try {
-      await _gateway.auth.signInWithOtp(
-        phone: phoneE164,
-        data: signUpMetadata(countryCode: countryCode, language: language),
-      );
-    } on Object catch (error) {
-      throw mapSupabaseError(error);
-    }
-  }
-
-  @override
-  Future<AppUser> verifyPhoneOtp(String phoneE164, String code) async {
-    try {
-      await _gateway.auth.verifyOTP(
-        type: OtpType.sms,
-        phone: phoneE164,
-        token: code,
-      );
-    } on Object catch (error) {
-      throw mapSupabaseError(error);
-    }
-    return _fetchProfile();
-  }
 
   @override
   Future<void> requestEmailOtp(

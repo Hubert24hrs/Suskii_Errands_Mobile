@@ -175,7 +175,7 @@ Future<void> settle(
 }
 
 /// Signs in through the real auth screen, as a person would: email and
-/// password (phone sign in has ended in the app).
+/// password (the app has no sign in with a phone number).
 Future<void> signInThroughUi(WidgetTester tester) async {
   await tester.enterText(
     find.byKey(const ValueKey<String>('auth.email')),

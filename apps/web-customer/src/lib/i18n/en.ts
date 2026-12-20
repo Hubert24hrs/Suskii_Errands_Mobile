@@ -238,16 +238,13 @@ const en = {
     verifying: 'Verifying…',
     resend: 'Resend code',
     resetTitle: 'Set a new password',
-    resetSubtitle:
-      'Enter your email and we will send you a code. If you used to sign in with an email code, this is how you set your first password.',
+    resetSubtitle: 'Enter your email and we will send you a code.',
     resetSend: 'Email me a code',
     resetSent: 'If {email} has a Suskii account, a code is on its way. Check your inbox and your spam folder.',
     newPasswordLabel: 'New password',
     savePassword: 'Save password',
     passwordSaved: 'Password saved. You are signed in.',
     backToSignIn: 'Back to sign in',
-    phoneEnded:
-      'Phone sign in has ended. If you joined with your phone, use Forgot password with the email on your account, or continue with Google.',
     demoHint: 'Demo build: any password of 8 or more characters and any six digit code work.',
     signedInAs: 'Signed in as',
     continue: 'Continue',
