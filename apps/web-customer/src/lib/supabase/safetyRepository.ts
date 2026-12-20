@@ -41,37 +41,52 @@ export class SupabaseSafetyRepository {
     return sosAlertFromRow(row);
   }
 
-  /** Emits the latest alert for the job when it is active (else undefined)
-   * immediately, then on every change. */
+  /** Emits the person's own latest alert for the job when it is active (else undefined)
+   * immediately, then on every change. The server sends `sos.raised` and `sos.updated` to the
+   * raiser's own `user:` topic and nothing about an SOS on `job:` (20261220170000); RLS returns
+   * nobody else's alert except to staff, so the rows are filtered by `raised_by` too. */
   watchActiveSos(
     jobId: string,
     onChange: (alert: SosAlert | undefined) => void,
   ): Unsubscribe {
-    return this.gateway.watchRows(
-      'sos_incidents',
-      sosColumns,
-      (rows) => {
-        const latestRow = rows
-          .slice()
-          .sort((a, b) =>
-            String(a['created_at']).localeCompare(String(b['created_at'])),
-          )
-          .at(-1);
-        if (latestRow === undefined) {
-          onChange(undefined);
-          return;
-        }
-        const alert = sosAlertFromRow(latestRow);
-        onChange(alert.status === 'active' ? alert : undefined);
-      },
-      {
-        column: 'request_id',
-        value: jobId,
-        filterColumn: 'request_id',
-        filterValue: jobId,
-        topics: [`job:${jobId}`],
-      },
-    );
+    let active = true;
+    let unsubscribe: Unsubscribe = () => {};
+    void this.gateway.currentAuthUserId().then((me) => {
+      if (!active) return;
+      if (!me) {
+        onChange(undefined);
+        return;
+      }
+      unsubscribe = this.gateway.watchRows(
+        'sos_incidents',
+        sosColumns,
+        (rows) => {
+          const latestRow = rows
+            .filter((row) => row['raised_by'] === me)
+            .sort((a, b) =>
+              String(a['created_at']).localeCompare(String(b['created_at'])),
+            )
+            .at(-1);
+          if (latestRow === undefined) {
+            onChange(undefined);
+            return;
+          }
+          const alert = sosAlertFromRow(latestRow);
+          onChange(alert.status === 'active' ? alert : undefined);
+        },
+        {
+          column: 'request_id',
+          value: jobId,
+          filterColumn: 'request_id',
+          filterValue: jobId,
+          topics: [`user:${me}`],
+        },
+      );
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }
 
   async createTripShareLink(jobId: string, idempotencyKey: string): Promise<TripShare> {

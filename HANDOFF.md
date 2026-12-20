@@ -7626,9 +7626,10 @@ phone sign-in removed no account has a number, so it says not to wait for a call
 - A participant no longer reads the other person's alert. Filter by `raised_by` anyway.
 - Never show `trusted_contacts_notified` or `partner_notified_at` as proof that anybody was told.
 - Offer *Share live trip* only while `trip_share` is on.
-- Build 36 and the website on `main` (including #255) listen on `job:`, so after the deploy their
-  SOS screens refresh on the 15-second read: *SOS active* can take up to 15 seconds, and pressing
-  again joins the same alert.
+- Build 36 listens on `job:`, so after the deploy its SOS screen refreshes on the 15-second read:
+  *SOS active* can take up to 15 seconds, and pressing again joins the same alert. The website
+  moves to `user:` in this branch (`apps/web-customer/src/lib/supabase/safetyRepository.ts`), from
+  its next deploy.
 
 **Order.** The migration first, then the concierge function and the console. The website branch
 (`fix/web-copy-matches-product`) ships with this one or before it; it is merged into `main` (#255).
@@ -7665,8 +7666,7 @@ policyname = 'realtime_send_own_topics'` must show the `ops:` refusal.
   acknowledged alerts and a handover (rb06-13); the alert's text in `main.tf` and a Meet alert of
   its own (rb06-9); a go-live gap and a guard for emergency numbers (db-4); old rows on staging and
   the sandbox (db-6); statuses in any order until closed (rb06-12); the goldens (app-5);
-  trip-share behaviours before the switch goes on (app-13); the website's `user:` subscription;
-  an ADR for D1 to D3; `raise_sos` does not range-check its coordinates; recording when and how
+  trip-share behaviours before the switch goes on (app-13); an ADR for D1 to D3; `raise_sos` does not range-check its coordinates; recording when and how
   precisely an alert's position was taken (`sos_incidents` has no column for either, so the
   console shows the point with neither).
 - **Ops:** which Nigerian states have no working 112 centre, and a number the desk can dial from

@@ -82,6 +82,12 @@ class _NoLocation implements DeviceLocation {
   Future<GeoPoint?> lastKnownIfGranted() async => null;
 
   @override
+  Future<GeoPoint?> positionForAlert({
+    Duration wait = const Duration(seconds: 4),
+    Duration maxAge = const Duration(minutes: 5),
+  }) async => null;
+
+  @override
   Future<bool> openSettings() async => false;
 
   @override

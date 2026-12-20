@@ -206,7 +206,10 @@ Deno.test("safety questions find the facts that answer them", () => {
   expect("what number do I call in an emergency in Nigeria", /^In Nigeria the SOS screen and Ask Suskii's .* list 112/);
   expect("will the provider know I pressed SOS", /^When you press SOS, only you and Suskii's safety team can see/);
   expect("can the provider see my SOS", /The provider on your errand is not told about it/);
-  expect("will the safety team call me after I send an SOS", /can call you after an SOS only if your account has a phone number/);
+  expect(
+    "will the safety team call me after I send an SOS",
+    /can call you after an SOS only if your account has a phone number/,
+  );
   expect("does the SOS send my location", /^An SOS never shares your live location/);
   expect("does the SOS send my location", /can be a few minutes old or only approximate/);
   expect("does tapping the emergency number call it", /opens your phone's dialler with the number filled in/);

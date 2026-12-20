@@ -411,7 +411,10 @@ void main() {
       expect(replay.status, SosStatus.resolved);
       expect(await repo.watchActiveSos('req-2').first, isNull);
       // Still closed once a later alert has taken its place.
-      await repo.triggerSos(jobId: 'req-2', idempotencyKey: newIdempotencyKey());
+      await repo.triggerSos(
+        jobId: 'req-2',
+        idempotencyKey: newIdempotencyKey(),
+      );
       final later = await repo.triggerSos(jobId: 'req-2', idempotencyKey: key);
       expect(later.id, first.id);
       expect(later.status, SosStatus.resolved);

@@ -2294,30 +2294,34 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
     await gate();
     // The server's claim hashes only the errand, so a retry under the same
     // key that sends another position replays the first answer.
-    final alert = await idempotent('triggerSos:$jobId', idempotencyKey, () async {
-      final user = currentUser;
-      _participantJob(jobId);
-      // A second press while this person's alert is open joins it, as
-      // raise_sos does. The other participant's alert is not theirs.
-      final key = MockDatabase.sosAlertKey(jobId, user.id);
-      final existing = db.sosAlerts[key];
-      if (existing != null && existing.status == SosStatus.active) {
-        return existing;
-      }
-      final alert = SosAlert(
-        id: _mockId('sos'),
-        jobId: jobId,
-        triggeredBy: user.id,
-        status: SosStatus.active,
-        createdAt: serverNow(),
-        location: location,
-        // No `trustedContactsNotified`: as the server (20261220170000),
-        // nothing sends to a trusted contact, so none is recorded.
-      );
-      db.sosAlerts[key] = alert;
-      db.sosEvents.add(alert);
-      return alert;
-    });
+    final alert = await idempotent(
+      'triggerSos:$jobId',
+      idempotencyKey,
+      () async {
+        final user = currentUser;
+        _participantJob(jobId);
+        // A second press while this person's alert is open joins it, as
+        // raise_sos does. The other participant's alert is not theirs.
+        final key = MockDatabase.sosAlertKey(jobId, user.id);
+        final existing = db.sosAlerts[key];
+        if (existing != null && existing.status == SosStatus.active) {
+          return existing;
+        }
+        final alert = SosAlert(
+          id: _mockId('sos'),
+          jobId: jobId,
+          triggeredBy: user.id,
+          status: SosStatus.active,
+          createdAt: serverNow(),
+          location: location,
+          // No `trustedContactsNotified`: as the server (20261220170000),
+          // nothing sends to a trusted contact, so none is recorded.
+        );
+        db.sosAlerts[key] = alert;
+        db.sosEvents.add(alert);
+        return alert;
+      },
+    );
     // A replay answers with the alert as it is now, as the Supabase
     // repository does by reading the row raise_sos names: closed, if staff
     // have closed it since. A later alert replaces it only once it is closed.
