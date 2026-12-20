@@ -3,8 +3,13 @@
 // console observes jobs, it does not move them through the state machine.
 
 import { AppError, ErrorCodes } from '../errors';
-import type { JobAdminView, JobStatus } from '../types';
+import type { AdminUser, JobAdminView, JobStatus, StalledJob } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
+
+// What private.stalled_paid_jobs looks for (ADR-0056): a paid job that is not done, with neither
+// a status change nor a support check for two days.
+const STALLED_STATUSES: JobStatus[] = ['paid_held', 'assigned', 'en_route', 'arrived', 'in_progress'];
+const STALLED_AFTER_MS = 48 * 3_600_000;
 
 export interface JobSearchFilter {
   text?: string;
@@ -15,6 +20,106 @@ export interface JobSearchFilter {
 }
 
 export class MockJobsRepository extends MockRepo {
+  /** When support last said a job was moving; the check restarts its clock. */
+  private readonly checked = new Map<string, Date>();
+
+  private stalledFor(admin: AdminUser): StalledJob[] {
+    const now = this.now().getTime();
+    return Object.values(this.db.jobs)
+      .filter((job) => STALLED_STATUSES.includes(job.status) && this.inScope(admin, job.country))
+      .map((job) => {
+        const changed = Math.max(job.createdAt.getTime(), ...job.timeline.map((e) => e.at.getTime()));
+        const checkedAt = this.checked.get(job.id);
+        return { job, since: Math.max(changed, checkedAt?.getTime() ?? 0), checkedAt };
+      })
+      .filter(({ since }) => now - since >= STALLED_AFTER_MS)
+      .sort((a, b) => a.since - b.since)
+      .map(({ job, since, checkedAt }) => ({
+        requestId: job.id,
+        status: job.status,
+        country: job.country,
+        stalledSince: new Date(since),
+        hoursStalled: Math.floor((now - since) / 3_600_000),
+        lastCheckedAt: checkedAt,
+      }));
+  }
+
+  /** The job, if the admin may act on it: in their countries, and not one of its parties. */
+  private jobToAct(admin: AdminUser, requestId: string): JobAdminView {
+    const job = this.db.jobs[requestId];
+    if (!job || !this.inScope(admin, job.country)) throw new AppError('ERR_JOB_NOT_FOUND');
+    if (admin.id === job.customerId || admin.id === job.providerId) {
+      throw new AppError(ErrorCodes.permissionDenied);
+    }
+    return job;
+  }
+
+  async listStalledJobs(): Promise<StalledJob[]> {
+    await this.gate();
+    return this.stalledFor(this.requirePermission('jobs.stalled'));
+  }
+
+  async checkStalledJob(requestId: string, note: string, idempotencyKey: string): Promise<void> {
+    await this.gate();
+    const admin = this.requirePermission('jobs.stalled');
+    const text = note.trim();
+    if (text === '' || text.length > 500) throw new AppError(ErrorCodes.invalidArgument);
+    return this.idempotent('staff_check_stalled_job', idempotencyKey, requestId, () => {
+      const job = this.jobToAct(admin, requestId);
+      if (!STALLED_STATUSES.includes(job.status)) throw new AppError('ERR_ILLEGAL_TRANSITION');
+      this.checked.set(job.id, this.now());
+      this.audit('stalled_job.checked', `job/${job.id}`);
+    });
+  }
+
+  async openStalledJobReview(
+    requestId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<string> {
+    await this.gate();
+    const admin = this.requirePermission('jobs.stalled');
+    const text = note.trim();
+    if (text === '' || text.length > 2000) throw new AppError(ErrorCodes.invalidArgument);
+    return this.idempotent('staff_open_dispute', idempotencyKey, requestId, () => {
+      const job = this.jobToAct(admin, requestId);
+      if (!this.stalledFor(admin).some((s) => s.requestId === requestId)) {
+        throw new AppError('ERR_ILLEGAL_TRANSITION');
+      }
+      const open = Object.values(this.db.disputes).some(
+        (d) => d.jobId === requestId && (d.status === 'open' || d.status === 'in_review'),
+      );
+      if (open) throw new AppError('ERR_DISPUTE_ALREADY_OPEN');
+      const now = this.now();
+      const id = `disp-${globalThis.crypto.randomUUID().slice(0, 8)}`;
+      this.db.disputes[id] = {
+        id,
+        jobId: job.id,
+        country: job.country,
+        customerId: job.customerId,
+        customerName: job.customerName,
+        providerId: job.providerId ?? '',
+        providerName: job.providerName ?? '',
+        reasonKey: 'stalled_job',
+        status: 'open',
+        openedAt: now,
+        openedById: admin.id,
+        evidence: [],
+        heldAmount: job.agreedPrice ?? { amountMinor: 0, currency: 'NGN' },
+        description: text,
+        slaDueAt: new Date(now.getTime() + 72 * 3_600_000),
+      };
+      // A new object rather than an edit in place, so the jobs table on the same page re-renders.
+      this.db.jobs[job.id] = {
+        ...job,
+        status: 'disputed',
+        timeline: [...job.timeline, { status: 'disputed', actor: 'admin', at: now }],
+      };
+      this.audit('dispute.opened_by_staff', `dispute/${id}`);
+      return id;
+    });
+  }
+
   async searchJobs(filter?: JobSearchFilter): Promise<JobAdminView[]> {
     await this.gate();
     this.requirePermission('jobs.read');

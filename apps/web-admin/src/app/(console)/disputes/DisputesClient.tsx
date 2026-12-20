@@ -18,7 +18,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
-import { ageDays, disputeReasonLabel, disputeStatusChip } from './_shared';
+import { ageDays, disputeOpenerLabel, disputeReasonLabel, disputeStatusChip } from './_shared';
 
 const STATUS_FILTERS: (DisputeCaseStatus | 'all')[] = [
   'all',
@@ -84,7 +84,7 @@ export function DisputesClient() {
     {
       key: 'openedBy',
       label: dict.disputes.columns.openedBy,
-      render: (d) => d.customerName,
+      render: (d) => disputeOpenerLabel(d),
     },
     {
       key: 'reason',

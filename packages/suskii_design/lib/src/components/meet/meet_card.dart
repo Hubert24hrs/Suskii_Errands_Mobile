@@ -417,6 +417,9 @@ class SActionRail extends StatelessWidget {
       child: Semantics(
         button: true,
         label: label,
+        // The child's tap is excluded with its semantics, so the node carries it:
+        // without this a screen reader finds nothing to press (audit 2026-12-19).
+        onTap: onTap,
         excludeSemantics: true,
         child: DecoratedBox(
           decoration: BoxDecoration(

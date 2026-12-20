@@ -5,9 +5,16 @@
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { JobSearchFilter, Unsubscribe } from '@/mocks/repositories';
-import type { GeoPoint, JobAdminView, JobStatus, JobTimelineEvent } from '@/mocks/types';
+import type {
+  GeoPoint,
+  JobAdminView,
+  JobStatus,
+  JobTimelineEvent,
+  StalledJob,
+} from '@/mocks/types';
 
 import { SupabaseAdminRepo, money } from './base';
+import { mapStalledJob } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
 
 const REQUEST_COLUMNS =
@@ -58,6 +65,40 @@ export class SupabaseJobsRepository extends SupabaseAdminRepo {
       }
       return true;
     });
+  }
+
+  /** Paid jobs with no progress for two days, longest first, in the caller's countries. */
+  async listStalledJobs(): Promise<StalledJob[]> {
+    return (await this.gw.rpcRows('staff_stalled_jobs', { p_limit: 100 })).map(mapStalledJob);
+  }
+
+  /**
+   * Support asked both sides and the job is moving. It leaves the list, and comes back in two
+   * days if its status still has not changed. The note is for staff only.
+   */
+  async checkStalledJob(requestId: string, note: string, idempotencyKey: string): Promise<void> {
+    await this.gw.rpc('staff_check_stalled_job', {
+      p_idempotency_key: idempotencyKey,
+      p_request_id: requestId,
+      p_note: note,
+    });
+  }
+
+  /**
+   * Puts a stalled job under review: a dispute that support opened, which another officer
+   * decides. Both sides read the note as its description. Returns the dispute id.
+   */
+  async openStalledJobReview(
+    requestId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<string> {
+    const id = await this.gw.rpc('staff_open_dispute', {
+      p_idempotency_key: idempotencyKey,
+      p_request_id: requestId,
+      p_note: note,
+    });
+    return String(id);
   }
 
   async getJob(jobId: string): Promise<JobAdminView> {

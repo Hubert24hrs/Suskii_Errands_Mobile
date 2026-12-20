@@ -18,6 +18,7 @@ import {
 } from '../_shared';
 import { ageDays, kindLabel, paymentStatusChip, TAB_KIND, type PaymentTab } from './_shared';
 import { PaymentDrawer } from './PaymentDrawer';
+import { StuckPayouts } from './StuckPayouts';
 
 const TABS = Object.keys(TAB_KIND) as PaymentTab[];
 
@@ -94,6 +95,8 @@ export function PaymentsClient() {
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.payments.title}
       </h1>
+
+      <StuckPayouts />
 
       <div className="flex flex-wrap gap-sm" role="tablist" aria-label={dict.payments.title}>
         {TABS.map((t) => (

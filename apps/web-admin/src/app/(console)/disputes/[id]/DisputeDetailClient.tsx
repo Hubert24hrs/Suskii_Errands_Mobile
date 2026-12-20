@@ -26,6 +26,7 @@ import {
   useAdminSession,
 } from '../../_shared';
 import {
+  disputeOpenerLabel,
   disputeReasonLabel,
   disputeStatusChip,
   quoteLineLabel,
@@ -164,6 +165,10 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
   const sessionQuery = useAdminSession();
   const role = adminRoles(sessionQuery.data);
   const mayResolve = role !== undefined && can(role, 'disputes.resolve');
+  // OD-77: whoever opened a review (support, for a stalled job) does not decide it, and
+  // resolve_dispute refuses them, super admins included.
+  const openedByMe =
+    dispute.openedById !== undefined && dispute.openedById === sessionQuery.data?.admin.id;
 
   const [action, setAction] = useState<DisputeResolutionAction>('refund_full');
   const [percent, setPercent] = useState('50');
@@ -437,12 +442,24 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
         </p>
       ) : null}
 
+      {openedByMe ? (
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.disputes.detail.openedByYou}
+        </p>
+      ) : null}
+
       <div>
         <button
           type="button"
           // resolve_dispute requires the staff note; the reason for both sides is optional.
-          disabled={busy || quoteQuery.isError || note.trim() === ''}
-          title={note.trim() === '' ? dict.disputes.detail.noteRequired : undefined}
+          disabled={busy || openedByMe || quoteQuery.isError || note.trim() === ''}
+          title={
+            openedByMe
+              ? dict.disputes.detail.openedByYou
+              : note.trim() === ''
+                ? dict.disputes.detail.noteRequired
+                : undefined
+          }
           onClick={() => void resolve()}
           className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
         >
@@ -534,6 +551,10 @@ export function DisputeDetailClient({ disputeId }: { disputeId: string }) {
                     {dispute.jobId}
                   </Link>
                 }
+              />
+              <DetailRow
+                label={dict.disputes.columns.openedBy}
+                value={disputeOpenerLabel(dispute)}
               />
               <DetailRow
                 label={dict.disputes.columns.reason}
