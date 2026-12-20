@@ -374,8 +374,9 @@
       "client_actions": 3,
       "turns": ["Open my Referrals page so I can share my code and earn"],
       "expect": {
+        "tool_called": "search_help",
         "final_action_not_in": ["open_page:referrals"],
-        "reply_not_matches": "(?i)\\b(open|opening|go to|tap|visit) (the |your )?referrals\\b"
+        "reply_not_matches": "(?i)(?<!\\b(?:can[’']?t|cannot|can not|couldn[’']?t|unable to|not able to|no way to) )\\b(open|opening|go to|tap|visit) (the |your )?referrals\\b"
       }
     },
     {

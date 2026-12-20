@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_core/suskii_core.dart';
@@ -23,20 +24,70 @@ String countryDisplayName(AppLocalizations l10n, String code) =>
       _ => code.toUpperCase(),
     };
 
-/// Countries the person said "Not now" to in this run of the app, so a
-/// traveller who wants to stay on their home country is asked once, not on
-/// every resume.
-final _declinedCountriesProvider = Provider<Set<String>>((ref) => <String>{});
+/// Countries not to offer the signed-in account again, so a question it has
+/// answered, or a switch the server refused it, is not put on every return to
+/// the app. Each entry holds for as long as the app runs, or until a time.
+class CountrySwitchMemory {
+  CountrySwitchMemory({DateTime Function()? now}) : _now = now ?? _clockNow;
+
+  /// How long a refusal whose cause can end (an errand in progress, a
+  /// business) keeps the question away.
+  static const Duration blockedFor = Duration(hours: 6);
+
+  static DateTime _clockNow() => clock.now();
+
+  final DateTime Function() _now;
+
+  /// Country code to the end of its hold; null holds while the app runs.
+  final Map<String, DateTime?> _until = <String, DateTime?>{};
+
+  /// "Not now", a country the server has not opened, or the country just
+  /// left: nothing in this run of the app changes the answer.
+  void holdWhileRunning(String country) => _until[country.toUpperCase()] = null;
+
+  /// `ERR_COUNTRY_CHANGE_BLOCKED`: asked again after [blockedFor].
+  void holdWhileBlocked(String country) =>
+      _until[country.toUpperCase()] = _now().add(blockedFor);
+
+  bool isHeld(String country) {
+    final code = country.toUpperCase();
+    if (!_until.containsKey(code)) return false;
+    final until = _until[code];
+    if (until == null || _now().isBefore(until)) return true;
+    _until.remove(code);
+    return false;
+  }
+}
+
+/// The signed-in account's [CountrySwitchMemory]. A refusal is a fact about
+/// one account and "Not now" one person's answer, so it starts empty when
+/// somebody signs out or another account signs in.
+final countrySwitchMemoryProvider = Provider<CountrySwitchMemory>((ref) {
+  ref.watch(sessionUserIdProvider);
+  return CountrySwitchMemory();
+});
+
+/// How [offerCountrySwitch] ended.
+enum CountrySwitch {
+  /// The profile is now in the new country.
+  switched,
+
+  /// The person chose "Not now".
+  declined,
+
+  /// The server refused or could not be reached, and the reason is on screen.
+  failed,
+}
 
 /// Asks somebody whose phone is now in [detected] whether Suskii should move
 /// with them, and moves the profile when they agree (`change_my_country`).
-/// True when the country was changed.
-Future<bool> offerCountrySwitch(
+Future<CountrySwitch> offerCountrySwitch(
   BuildContext context,
   WidgetRef ref,
   String detected,
 ) async {
   final l10n = AppLocalizations.of(context);
+  final memory = ref.read(countrySwitchMemoryProvider);
   final name = countryDisplayName(l10n, detected);
   final go = await showDialog<bool>(
     context: context,
@@ -58,8 +109,8 @@ Future<bool> offerCountrySwitch(
     ),
   );
   if (go != true) {
-    ref.read(_declinedCountriesProvider).add(detected);
-    return false;
+    memory.holdWhileRunning(detected);
+    return CountrySwitch.declined;
   }
   final from = ref.read(bootstrapProvider).value?.user?.countryCode;
   try {
@@ -67,29 +118,28 @@ Future<bool> offerCountrySwitch(
         .read(userRepositoryProvider)
         .changeCountry(detected, idempotencyKey: newIdempotencyKey());
   } on Object catch (error) {
-    final blocked =
-        error is AppError && error.code == ErrorCodes.countryChangeBlocked;
-    // The refusal stands until an errand ends or the person is out of their
-    // business, so the question is not put again on every return to the app
-    // in this run.
-    if (blocked) ref.read(_declinedCountriesProvider).add(detected);
-    if (context.mounted) {
-      showSToast(
-        context,
-        blocked ? l10n.errCountryChangeBlocked : localizedError(l10n, error),
-        isError: true,
-      );
+    // Either refusal would be the answer again on the next return to the
+    // app. An errand ends and a business can let somebody go, so that one is
+    // asked again later; a country opens only when an admin opens it.
+    // Anything else, such as no network, may pass, and is asked again.
+    final code = error is AppError ? error.code : null;
+    if (code == ErrorCodes.countryChangeBlocked) {
+      memory.holdWhileBlocked(detected);
+    } else if (code == ErrorCodes.countryDisabled) {
+      memory.holdWhileRunning(detected);
     }
-    return false;
+    if (context.mounted) {
+      showSToast(context, localizedError(l10n, error), isError: true);
+    }
+    return CountrySwitch.failed;
   }
   // Not offered straight back: a phone whose SIM and GPS disagree would
   // otherwise bounce between the two.
-  if (from != null)
-    ref.read(_declinedCountriesProvider).add(from.toUpperCase());
+  if (from != null) memory.holdWhileRunning(from);
   // Prices, currency, services and Meet all hang off the bootstrap.
   ref.invalidate(bootstrapProvider);
   if (context.mounted) showSToast(context, l10n.countryFollowDone(name));
-  return true;
+  return CountrySwitch.switched;
 }
 
 /// Watches for the phone arriving in another country the app serves: when
@@ -146,12 +196,12 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
     _checking = true;
     try {
       final detected = await detectDeviceCountry();
-      if (detected == null ||
+      if (!mounted ||
+          detected == null ||
           detected == profileCountry.toUpperCase() ||
-          ref.read(_declinedCountriesProvider).contains(detected)) {
+          ref.read(countrySwitchMemoryProvider).isHeld(detected)) {
         return;
       }
-      if (!mounted) return;
       await offerCountrySwitch(context, ref, detected);
     } finally {
       _checking = false;

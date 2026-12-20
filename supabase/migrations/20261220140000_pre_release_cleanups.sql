@@ -8,9 +8,13 @@
 --    app also stops offering it on a real backend. Switching a language on again is a config
 --    change, for the day a real voice service exists.
 --
--- 2. Nobody changes country while they belong to a business (audit 2026-12-14 B.3; owner
---    2026-12-15: "block country switch while in a business"). The refusal is the one the app
---    already knows, ERR_COUNTRY_CHANGE_BLOCKED, with a detail saying why.
+-- 2. A business's people stay in its country (audit 2026-12-14 B.3; owner 2026-12-15: "block
+--    country switch while in a business"). A member changes country only into the business's
+--    own, and nobody joins a business in another country: they switch to its country first.
+--    Both halves are needed, because a block on changing alone still let an invited person
+--    switch and then accept, and let a business take on somebody already elsewhere. Changing
+--    refuses with the code the app already knows, ERR_COUNTRY_CHANGE_BLOCKED, with a detail
+--    saying why; joining refuses with ERR_ORGANIZATION_COUNTRY_MISMATCH.
 --
 -- 3. The feed shows what the job alert rang for. Since 20261210190000 a request reaches every
 --    eligible provider within the country's widest radius (30 km at launch), measured from their
@@ -25,8 +29,8 @@
 --    app can take a friend's code. The app treats a switch it is not sent as off; the rows are
 --    here so the switch can be seen and flipped from the console (as 20261026130000 argues).
 --
--- Signatures, volatility, SECURITY DEFINER, search_path and grants of both replaced functions are
--- unchanged.
+-- Signatures, volatility, SECURITY DEFINER, search_path and grants of the three replaced functions
+-- are unchanged.
 
 -- ---------------------------------------------------------------------------
 -- 1. Voice
@@ -37,7 +41,7 @@ SET value = (SELECT coalesce(jsonb_object_agg(l.key, false), '{}'::jsonb)
 WHERE rc.key = 'voice_languages' AND jsonb_typeof(rc.value) = 'object';
 
 -- ---------------------------------------------------------------------------
--- 2. Country change. Latest definition was in 20261214120100; only the membership test is new.
+-- 2a. Country change. Latest definition was in 20261214120100; only the membership test is new.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.change_my_country(p_idempotency_key text, p_country_code text)
 RETURNS jsonb
@@ -72,11 +76,14 @@ BEGIN
   END IF;
 
   IF v_profile.country_code IS DISTINCT FROM v_country THEN
-    -- A business is verified in one country and its people work under that verification, so
-    -- nobody moves while they belong to one: they leave it first. An invitation not yet
-    -- accepted, or a membership that has ended, holds nobody.
+    -- A business is verified in one country and its people work under that verification, so a
+    -- member moves only into the business's country, which also brings back anybody already
+    -- elsewhere; to go anywhere else they leave it first. An invitation not yet accepted, or a
+    -- membership that has ended, holds nobody: accepting one checks the country itself.
     IF EXISTS (SELECT 1 FROM public.organization_members m
-               WHERE m.user_id = v_uid AND m.status = 'active') THEN
+               JOIN public.organizations o ON o.id = m.organization_id
+               WHERE m.user_id = v_uid AND m.status = 'active'
+                 AND o.country_code <> v_country) THEN
       RAISE EXCEPTION 'ERR_COUNTRY_CHANGE_BLOCKED' USING ERRCODE = 'P0001',
         DETAIL = 'belongs to a business';
     END IF;
@@ -133,6 +140,62 @@ BEGIN
                                  'changed', v_profile.country_code IS DISTINCT FROM v_country);
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, v_result);
   RETURN v_result;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 2b. Joining a business. Latest definition was in 20260922120800; only the country test is new.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.accept_organization_invite(
+  p_idempotency_key text, p_organization_id uuid)
+RETURNS public.business_role
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid     uuid := private.require_user();
+  v_claim   jsonb;
+  v_role    public.business_role;
+  v_country char(2);
+BEGIN
+  -- The replay matters most here: the UPDATE matches on `status = 'invited'`, so a client
+  -- retrying after a lost response used to be told the organisation did not exist.
+  v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'accept_organization_invite',
+    jsonb_build_object('organization_id', p_organization_id));
+  IF v_claim IS NOT NULL THEN
+    RETURN (v_claim ->> 'role')::public.business_role;
+  END IF;
+
+  -- Somebody in another country switches to the business's before joining, since a member
+  -- cannot switch away after. The lock keeps change_my_country, which locks the same row, from
+  -- moving them between this test and the membership it allows. Only the caller's own
+  -- invitation is compared, so a business that has not invited them stays ERR_ORG_NOT_FOUND
+  -- below and its country is not given away.
+  SELECT p.country_code INTO v_country FROM public.profiles p WHERE p.user_id = v_uid FOR SHARE;
+  IF EXISTS (SELECT 1 FROM public.organization_members m
+             JOIN public.organizations o ON o.id = m.organization_id
+             WHERE m.organization_id = p_organization_id AND m.user_id = v_uid
+               AND m.status = 'invited' AND o.country_code IS DISTINCT FROM v_country) THEN
+    RAISE EXCEPTION 'ERR_ORGANIZATION_COUNTRY_MISMATCH' USING ERRCODE = 'P0001';
+  END IF;
+
+  UPDATE public.organization_members m
+  SET status = 'active', joined_at = now()
+  WHERE m.organization_id = p_organization_id AND m.user_id = v_uid AND m.status = 'invited'
+  RETURNING m.role INTO v_role;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ERR_ORG_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM private.ensure_provider_profile(v_uid);
+  UPDATE public.provider_profiles pp SET organization_id = p_organization_id
+  WHERE pp.user_id = v_uid;
+
+  PERFORM private.emit_event('organization', p_organization_id::text,
+    'organization.member_joined', jsonb_build_object('user_id', v_uid, 'role', v_role));
+  PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
+    jsonb_build_object('role', v_role));
+  RETURN v_role;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -220,7 +283,7 @@ BEGIN
          EXISTS (SELECT 1 FROM public.offer_threads t
                  WHERE t.request_id = r.id AND t.provider_id = v_uid)
   FROM public.requests r
-  -- The pickup as the card shows it. Nothing below reads the exact point except the index-friendly
+  -- The pickup as the card shows it. Nothing below reads the exact point except the radius
   -- prefilter, whose wider radius cannot change which cards come back.
   CROSS JOIN LATERAL (SELECT extensions.ST_SetSRID(extensions.ST_MakePoint(
                round(extensions.ST_X(r.pickup_point::extensions.geometry)::numeric, 2)::double precision,
@@ -245,7 +308,14 @@ BEGIN
     -- And nothing whose pickup sits in a zone this provider's vehicle may not enter (BU-09).
     AND private.vehicle_allowed_at(r.pickup_point, v_vehicle)
     AND (
-      -- Snapping moves a point at most ~790 m, so this superset keeps the spatial index in play.
+      -- Snapping moves a point at most ~790 m, so the exact point within radius + 1 km is a
+      -- superset of the card's. It no longer lets the spatial index drive the query: an OR is
+      -- served by an index only when every arm is, and the alerted arm below is a subquery on
+      -- another table, so every open request in the country is tested here row by row.
+      -- Accepted at launch volumes. The fix when it is not: a UNION ALL of this radius branch,
+      -- index-driven again, and a branch driven from private.request_fanouts by provider_id,
+      -- with an index on (provider_id, request_id) because the primary key leads with
+      -- request_id; then ORDER BY and LIMIT over the union.
       (extensions.ST_DWithin(r.pickup_point, v_origin, v_radius + 1000)
        AND extensions.ST_DWithin(s.pt, v_origin, v_radius))
       -- Or this provider was told about it. The alert reaches the country's widest radius from

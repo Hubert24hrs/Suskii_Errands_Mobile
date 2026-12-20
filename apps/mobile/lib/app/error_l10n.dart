@@ -129,6 +129,7 @@ String? _specific(AppLocalizations l10n, String code) => switch (code) {
   'ERR_ORGANIZATION_NOT_VERIFIED' => l10n.errOrganizationNotVerified,
   'ERR_ALREADY_IN_ORGANIZATION' => l10n.errAlreadyInOrganization,
   'ERR_ORGANIZATION_SUSPENDED' => l10n.errOrganizationSuspended,
+  'ERR_ORGANIZATION_COUNTRY_MISMATCH' => l10n.errOrganizationCountryMismatch,
   'ERR_ORGANIZATION_ALREADY_REGISTERED' =>
     l10n.errOrganizationAlreadyRegistered,
   'ERR_WORKER_NOT_ELIGIBLE' => l10n.errWorkerNotEligible,

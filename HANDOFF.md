@@ -7290,35 +7290,46 @@ Audit: `docs/audit/AUDIT-2026-12-20.md`. Branch `fix/pre-release-cleanups`. It c
 Suskii knowledge refresh: checking each fact against `main` found one bug and several things the
 owner had asked to remove on 2026-12-15 that were still in the app.
 
-**Backend** (`20261220140000_pre_release_cleanups.sql`, pgTAP `141`, 19 assertions):
+**Backend** (`20261220140000_pre_release_cleanups.sql`, pgTAP `141`, 27 assertions):
 
 - **The feed shows what the job alert rang for (R.1).** A request reaches providers up to the
   country's widest radius (30 km), the alert opens the feed, and the feed listed 5 km. `provider_feed`
   now also returns an open request the provider was told about. Every other feed rule still applies.
 - **No voice Ask Suskii (R.2).** `voice_languages` is off for every language. A fresh database had
   English on, and the app's only voice adapter is a mock.
-- **Nobody changes country from inside a business (R.3, audit 12-14 B.3).** `change_my_country`
-  refuses an active member with `ERR_COUNTRY_CHANGE_BLOCKED`. No new error code.
-- **Two switches, off:** `promos` and `referrals` in `feature_flags`.
+- **A business member's account stays in the business's country (R.3, audit 12-14 B.3).**
+  `change_my_country` refuses an active member with `ERR_COUNTRY_CHANGE_BLOCKED` unless the move is
+  into the business's own country. `accept_organization_invite` refuses a business in another
+  country with a new code, `ERR_ORGANIZATION_COUNTRY_MISMATCH`: the person switches to that country
+  first. An invitation not yet accepted does not stop a switch. Memberships made before this
+  migration are not re-checked; count the mismatched ones on the sandbox and staging before it
+  reaches them (production starts empty).
+- **Two switches, off:** `promos` and `referrals` in `feature_flags`. Only the mobile app reads
+  them, from 1.6.0; the website reads neither.
 
 **App** (`apps/mobile`, `packages/suskii_l10n`, `packages/suskii_data`):
 
 - `app/feature_switches.dart` reads the two switches from the bootstrap. A switch the server does
-  not send is off. Off hides the Promos and Referrals tiles on the profile and the promo code box
-  on the payment page, and a link to either page opens the profile.
+  not send is off. Off hides the Promos and Referrals tiles on the profile, the promo code box
+  on the payment page and the invite card on Meet's Events page, and a link to either page opens
+  the profile.
 - Voice is offered on the demo build alone (`usesMockBackend`), on the Ask Suskii page and on the
   route.
-- A refused country switch is remembered for that run of the app, so the question is not put again
-  on every return. The message names both reasons.
+- A refused country switch is remembered for the signed-in account and that country, and
+  forgotten on sign-out or when another account signs in. A refusal for an errand or a business
+  is asked again after six hours; a country Suskii has not opened, not until the app restarts.
+  The message names both reasons and says a member can switch only to the business's country. In
+  Meet's set-area step the refusal's reason stays on screen. The new
+  `ERR_ORGANIZATION_COUNTRY_MISMATCH` has its own message in the app and on the website.
 - Meet: the Passport tile and Premium's "No ads" line are gone.
-- Goldens that change: `meet_me`, `meet_me_vip`, `customer_referrals` (recorded by
-  `goldens-record`).
+- Goldens that change: `meet_me`, `customer_referrals` (recorded by `goldens-record`).
 
-**Ask Suskii:** nine facts reworded, one removed, the Referrals page off its page list, two eval
-cases added (47), one test added (71 pass).
+**Ask Suskii:** twelve facts reworded and two removed (517 to 515), the Referrals page off its
+page list, the Events page described without an invite card, two eval cases added (47), one test
+added (71 pass).
 
-**To bring a page back:** switch `promos` or `referrals` on from the console's configuration page.
-No release is needed. Update the Ask Suskii facts in the same change.
+**To bring a page back in the app:** switch `promos` or `referrals` on from the console's
+configuration page. No release is needed. Update the Ask Suskii facts in the same change.
 
 **For the owner to decide:** a worker cannot leave a business on their own, and an owner cannot
 leave at all, so a business owner's account now stays in the business's country for good. "Leave

@@ -17,9 +17,11 @@
 // (ADR-0056, ADR-0060), chargebacks (ADR-0055, ADR-0060), offer price caps and the write limits.
 // Store prices are left to the store, and the Promos and customer identity pages are off the
 // page list. Fold these into the source too; help_test.ts fails if the old wording returns.
-// The same day, for the 1.6.0 release: the promo code box and the Referrals page are behind
-// switches that are off, Meet's Passport tile and Premium's "No ads" line are gone, and nobody
-// changes country from inside a business. The Referrals page is off the page list.
+// The same day, for the 1.6.0 release: in the app, the promo code box, the Referrals page and the
+// invite card on Meet's Events page are behind switches that are off; Meet's Passport tile and
+// Premium's "No ads" line are gone; a business member's account stays in the business's country,
+// and nobody joins a business in another country; and the feed also lists the requests a provider
+// was told about. The Referrals page is off the page list and the Events page has no invite card.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -164,7 +166,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front; Not now is remembered until the app restarts. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other it shows an error, so tap Not now.",
+      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other the app says Suskii is not live there yet. After Not now, or for a country that is not open, the app does not offer that country again until it restarts or you sign out. If the switch is refused because of an errand in progress or a business, the app offers it again after six hours.",
     "w": "everyone",
     "l": false,
   },
@@ -180,7 +182,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "You cannot switch country while you have an errand that is open, under way, waiting for your confirmation or in dispute, a job you are working on, or an offer waiting for an answer; drafts and errands that are confirmed, cancelled or expired do not block it. You also cannot switch while you belong to a business: the account stays in that business's country. A worker can ask the business owner to remove them; an owner cannot leave their own business in the app.",
+      "You cannot switch country while you have an errand that is open, under way, waiting for your confirmation or in dispute, a job you are working on, or an offer waiting for an answer; drafts and errands that are confirmed, cancelled or expired do not block it. While you belong to a business, the account stays in that business's country: you cannot switch to any other. To join a business in another country, switch to that country first and then accept its invitation; an invitation you have not accepted does not stop you switching. A worker can ask the business owner to remove them; an owner cannot leave their own business in the app.",
     "w": "everyone",
     "l": false,
   },
@@ -1083,7 +1085,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "Suskii is not running promo codes at the moment, so the payment screen has no promo code box. When a promotion runs, the box appears there: you enter the code, and Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
+      "Suskii is not running promo codes at the moment, so the app's payment screen has no promo code box. When a promotion runs, the box appears there: you enter the code, and Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
     "w": "customer",
     "l": true,
   },
@@ -1099,7 +1101,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "Referral rewards are not paid at the moment in Nigeria or Rwanda, and the app has no Referrals page for now: Suskii has no referral programme running.",
+      "Referral rewards are not paid at the moment in Nigeria or Rwanda, and the app has no Referrals page for now: Suskii has no referral programme running, so the app has no referral code or invite link to share either.",
     "w": "everyone",
     "l": true,
   },
@@ -1464,7 +1466,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Your feed shows open requests for your services, or related ones, in your country within 5 km, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
+      "Your feed shows open requests for your services, or related ones, in your country within 5 km, and also any open request you were told about as a new job even if it is further away, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
     "w": "provider",
     "l": false,
   },
@@ -2671,13 +2673,6 @@ export const FACTS: Fact[] = [
     "t": "meet_safety",
     "s":
       "When you email childsafety@suskiierrand.com, don't attach or forward any image of a child; describe where you saw it instead. Suskii aims to reply within 24 hours. If a child is in danger now, call the police or emergency services first.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "meet",
-    "t": "meet_events",
-    "s": "The Events page has an 'Invite your friends' card that copies your invite link with your personal code.",
     "w": "customer",
     "l": false,
   },
@@ -4259,8 +4254,7 @@ export const PAGES: Page[] = [
   {
     "key": "meet_events",
     "title": "Events",
-    "about":
-      "Meet-ups in the person's city: topic chips, Trending, Near you, an invite card, a Map button and '+ Host'",
+    "about": "Meet-ups in the person's city: topic chips, Trending, Near you, a Map button and '+ Host'",
   },
   {
     "key": "meet_events_map",
