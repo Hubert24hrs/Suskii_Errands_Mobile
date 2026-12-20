@@ -653,12 +653,15 @@ const en = {
     payCtaTotal: 'Pay now ({amount})',
     waiting: 'Waiting for payment confirmation…',
     successTitle: 'Payment received',
-    successBody: 'Your money is held by Suskii until the job is done.',
+    successBody: 'Suskii holds your payment while the job is done.',
     failureTitle: 'Payment failed',
     failureBody: 'Your payment was declined. No money left your account, so you can try another method.',
     tryAgain: 'Try again',
     tryAgainTotal: 'Try again ({amount})',
-    heldNote: 'Held by Suskii until you confirm completion.',
+    // Shown before and after paying. Auto-confirm: `job_auto_confirm_hours` (default 24) after the
+    // provider marks the job done; release: `settlement_hold_hours` (default 24) after that.
+    heldNote:
+      'Suskii holds your payment until the job is confirmed. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done. The payment is released to the provider about 24 hours after the job is confirmed.',
     ttlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
     failureReasons: {
       paymentDeclined: 'Your payment was declined. You can try another method.',
@@ -703,14 +706,21 @@ const en = {
       destination: 'Destination',
       live: 'Live position',
     },
-    liveHint: 'Location updates every few seconds while the job is active.',
+    // A position is sent only while the provider is en route, arrived or working, and only with
+    // the job open on their screen (the app's job screen in front, or the website's job page).
+    liveHint:
+      "You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating.",
     shareTrip: 'Share live trip',
     copyLink: 'Copy link',
-    linkCopied: 'Link copied. It expires in 1 hour.',
+    linkCopied: 'Link copied.',
+    // The server sets the lifetime (`trip_share_ttl_minutes`), so the time comes from the link.
+    linkExpires: 'This link expires at {time}.',
     noMapNote:
-      "This is a plot, not a street map. It shows the provider's position with your pickup point and, if there is one, your destination.",
+      "This is a simple drawing, not a street map. It shows your pickup point, your destination if there is one, and the provider's latest position when one is received.",
     notLiveTitle: 'Tracking is not live yet',
-    notLiveBody: 'Live tracking starts once your provider is on the way.',
+    // For every job the page does not track, before payment and after the job alike.
+    notLiveBody:
+      "You can see the provider's position here only while they are on the way, have arrived or are working.",
   },
   chat: {
     title: 'Chat',
@@ -969,8 +979,10 @@ const en = {
     quietTo: 'To',
     quietOff: 'Off',
     trustedContactsTitle: 'Trusted contacts',
-    trustedContactsEmpty:
-      'Add up to 5 trusted contacts. Suskii does not message them at the moment, so contact them yourself in an emergency.',
+    // Shown whatever is in the list: nothing on the server sends a message to a trusted contact.
+    trustedContactsNote:
+      'Suskii does not message your trusted contacts at the moment, so contact them yourself in an emergency.',
+    trustedContactsEmpty: 'Add up to 5 trusted contacts.',
     addContact: 'Add contact',
     contactName: 'Name',
     contactPhone: 'Phone number',

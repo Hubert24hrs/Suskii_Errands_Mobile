@@ -861,7 +861,10 @@ export interface SosAlert {
   status: SosStatus;
   createdAt: Date;
   location?: GeoPoint;
-  /** How many trusted contacts the server notified. */
+  /**
+   * `trusted_contacts_notified`: how many trusted contacts the user had when the alert was
+   * raised. Despite the name, nothing messages them yet (`raise_sos` only counts them).
+   */
   trustedContactsNotified: number;
 }
 

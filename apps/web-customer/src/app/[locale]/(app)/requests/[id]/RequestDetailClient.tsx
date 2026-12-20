@@ -43,13 +43,17 @@ const COLLECTING: ReadonlySet<JobStatus> = new Set([
   'negotiating',
 ]);
 
+/**
+ * The states `cancel_request` accepts, so the Cancel button shows only where it can work. Not
+ * `payment_pending`: while a checkout is open the server refuses with ERR_JOB_NOT_CANCELLABLE,
+ * and the request is back at `agreed` once that payment fails or its window closes.
+ */
 const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
   'draft',
   'published',
   'offers_received',
   'negotiating',
   'agreed',
-  'payment_pending',
 ]);
 
 const IN_CONTACT: ReadonlySet<JobStatus> = new Set([

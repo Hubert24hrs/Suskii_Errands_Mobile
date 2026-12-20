@@ -529,6 +529,19 @@ export function PayClient({
   // A promo code the server accepted. What it takes off is on the quote.
   const [promoInput, setPromoInput] = useState('');
   const [promoCode, setPromoCode] = useState<string | null>(null);
+  // The code box follows the `promos` switch, and so does the code that is quoted and paid
+  // with. The bootstrap is asked again when the tab regains focus, so the switch can go off
+  // under a code already applied: its row and Remove are then gone, and it must not be sent.
+  const promosOn = featureOn(bootstrap.data, 'promos');
+  const activeCode = promosOn ? promoCode : null;
+  // The switch taking an applied code away, or giving it back, changes the charge as Apply and
+  // Remove do, and a different charge is a different intent.
+  const promosWereOn = useRef(promosOn);
+  useEffect(() => {
+    if (promosWereOn.current === promosOn) return;
+    promosWereOn.current = promosOn;
+    if (promoCode !== null) setPayKey(newIdempotencyKey());
+  }, [promosOn, promoCode]);
 
   // What paying would charge, line by line, as the server works it out: asked
   // while no payment is open, and asked again whenever the promo changes.
@@ -540,8 +553,8 @@ export function PayClient({
     PAYABLE.has(job.status) &&
     (payment === undefined || payment.status === 'failed');
   const quote = useQuery({
-    queryKey: quoteKey(promoCode),
-    queryFn: () => fetchQuote(promoCode),
+    queryKey: quoteKey(activeCode),
+    queryFn: () => fetchQuote(activeCode),
     enabled: quoteWanted,
     retry: false,
   });
@@ -586,7 +599,7 @@ export function PayClient({
         jobId,
         method,
         idempotencyKey: payKey,
-        promoCode: promoCode ?? undefined,
+        promoCode: activeCode ?? undefined,
       });
       setSession(result);
       // Card and mobile money complete on the gateway's hosted page; open it
@@ -857,7 +870,7 @@ export function PayClient({
         <p className="mb-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
           {dict.payment.heldNote}
         </p>
-        {verificationRequired || !featureOn(bootstrap.data, 'promos') ? null : promoCode !== null ? (
+        {verificationRequired || !promosOn ? null : promoCode !== null ? (
           <div className="mb-lg flex flex-wrap items-center justify-between gap-md rounded-md border border-outline p-md dark:border-outline-dark">
             <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
               {discount

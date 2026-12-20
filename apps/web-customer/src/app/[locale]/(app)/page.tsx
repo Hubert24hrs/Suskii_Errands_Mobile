@@ -20,10 +20,13 @@ const cardHrefs = [
   '/settings',
 ] as const;
 
-// Cards for pages behind a server switch: listed only while the switch is on.
-const switched: Partial<Record<(typeof cardHrefs)[number], FeatureSwitch>> = {
-  '/referrals': 'referrals',
-  '/promos': 'promos',
+// Cards for pages behind a server switch: listed only while the switch is on. The Promos page
+// is `mockOnly` (promos/page.tsx), so on a real backend its card stays off with it.
+const switched: Partial<
+  Record<(typeof cardHrefs)[number], { feature: FeatureSwitch; mockOnly?: boolean }>
+> = {
+  '/referrals': { feature: 'referrals' },
+  '/promos': { feature: 'promos', mockOnly: true },
 };
 
 export default async function DashboardPage({ params }: Props) {
@@ -43,7 +46,7 @@ export default async function DashboardPage({ params }: Props) {
       <HomeServicePicker locale={locale as Locale} dict={dict} />
       <div className="mt-xxl grid gap-xl sm:grid-cols-2">
         {dict.dashboard.cards.slice(0, cardHrefs.length).map((card, i) => {
-          const feature = switched[cardHrefs[i]];
+          const gate = switched[cardHrefs[i]];
           const link = (
             <Link
               key={card.title}
@@ -58,8 +61,8 @@ export default async function DashboardPage({ params }: Props) {
               </p>
             </Link>
           );
-          return feature ? (
-            <WhenSwitchedOn key={card.title} feature={feature}>
+          return gate ? (
+            <WhenSwitchedOn key={card.title} feature={gate.feature} mockOnly={gate.mockOnly}>
               {link}
             </WhenSwitchedOn>
           ) : (

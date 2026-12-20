@@ -7,20 +7,34 @@ import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { featureOn, type FeatureSwitch } from '@/lib/featureSwitches';
-import { bootstrapRepository } from '@/lib/repositories';
+import { bootstrapRepository, supabaseGateway } from '@/lib/repositories';
 import { StateBlock } from './StateBlock';
 
-function useFeature(feature: FeatureSwitch): { on: boolean; pending: boolean } {
+/**
+ * `mockOnly` is for what a switch opens that no real backend can serve yet. A real backend
+ * keeps it off whatever the server sends, the way Ask Suskii's voice button is kept off there
+ * (ConciergeClient); on the mock it follows the switch like anything else.
+ */
+function useFeature(feature: FeatureSwitch, mockOnly = false): { on: boolean; pending: boolean } {
   const bootstrap = useQuery({
     queryKey: ['bootstrap'],
     queryFn: () => bootstrapRepository.getBootstrap(),
   });
+  if (mockOnly && supabaseGateway !== null) return { on: false, pending: false };
   return { on: featureOn(bootstrap.data, feature), pending: bootstrap.isPending };
 }
 
 /** Renders its children only while the switch is on: a card or a link to the feature. */
-export function WhenSwitchedOn({ feature, children }: { feature: FeatureSwitch; children: ReactNode }) {
-  return useFeature(feature).on ? <>{children}</> : null;
+export function WhenSwitchedOn({
+  feature,
+  mockOnly,
+  children,
+}: {
+  feature: FeatureSwitch;
+  mockOnly?: boolean;
+  children: ReactNode;
+}) {
+  return useFeature(feature, mockOnly).on ? <>{children}</> : null;
 }
 
 /**
@@ -29,15 +43,17 @@ export function WhenSwitchedOn({ feature, children }: { feature: FeatureSwitch; 
  */
 export function SwitchedPage({
   feature,
+  mockOnly,
   home,
   children,
 }: {
   feature: FeatureSwitch;
+  mockOnly?: boolean;
   home: string;
   children: ReactNode;
 }) {
   const router = useRouter();
-  const { on, pending } = useFeature(feature);
+  const { on, pending } = useFeature(feature, mockOnly);
   const off = !pending && !on;
   useEffect(() => {
     if (off) router.replace(home);

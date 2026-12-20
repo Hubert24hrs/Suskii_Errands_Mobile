@@ -27,8 +27,8 @@ import { MockRepo, type Unsubscribe } from './base';
 
 /**
  * Switches a browser test leaves out of the bootstrap, as a backend that has not turned them on
- * does: `localStorage['suskii.mock.switchesOff'] = 'promos,referrals'`. The mock has no console
- * to turn a switch off from.
+ * does: `localStorage['suskii.mock.switchesOff'] = 'promos,referrals'` (or `trip_share`). The
+ * mock has no console to turn a switch off from.
  */
 function switchesOff(): string[] {
   if (typeof window === 'undefined') return [];
@@ -66,8 +66,11 @@ export class MockBootstrapRepository extends MockRepo {
       inAppCalls: true,
       referrals: true,
       scheduledErrands: true,
-      // `referrals` above and this are the two the website reads (lib/featureSwitches.ts).
+      // `referrals` above and these two are the ones the website reads (lib/featureSwitches.ts).
       promos: true,
+      // A real server does not send this one, so it is off there; the mock makes a link, so here
+      // the button has one to show.
+      trip_share: true,
     };
     for (const name of switchesOff()) delete featureFlags[name];
     return {
