@@ -109,9 +109,17 @@ class MockMeetDatabase {
   /// Today's remaining set per viewer profile, generated on first read.
   final Map<String, List<String>> dailySets = <String, List<String>>{};
 
-  /// Nearby ids already shown today, per viewer.
+  /// Nearby and Explore ids already shown today, per viewer.
   final Map<String, Set<String>> nearbySeen = <String, Set<String>>{};
+
+  /// `meet.nearby.max_per_day`: how many new people Nearby and Explore show
+  /// a member without Gold's extra tabs in a day.
   int nearbyMaxPerDay = 60;
+
+  /// `meet.limits.likes_per_day` and `winks_per_day` for a member. A test
+  /// lowers one to reach the limit without spending it.
+  int likesPerDay = 50;
+  int winksPerDay = 10;
 
   final Map<String, MockMeetMatch> matches = <String, MockMeetMatch>{};
   final Map<String, MockMeetConversation> conversations =
