@@ -7205,3 +7205,29 @@ A.14 and A.15.
   - The app's location bubble falls back to the new `chatLocationShared` string.
   - If the held web-admin W10.x edits on the dev machine still carry the old inline SOS
     decoder, take this one when they are reconciled.
+
+## 2026-12-20 — Meet's daily limits: tests, and two fixes they found (Claude)
+
+Branch `test/meet-gold-paywall-limits`. AUDIT-2026-12-19b, A.18 and A.19, and the section "Tests
+for Meet's daily limits".
+
+The owner asked for tests of what Meet does when a member reaches a daily limit. Writing them
+found two bugs:
+
+- **A.18:** at Explore's daily limit, once the member had liked or passed everyone already shown
+  that day, the server sends nobody plus `refreshes_at`. The app said "Nobody here right now",
+  with no time and no Gold offer. It now says when new people come, and offers Gold
+  (`explore_page.dart`).
+- **A.19:** with paid plans off (`meet.vip`), the router sends the paywall back to Discover. So a
+  like or wink over the allowance showed nothing at all, and Explore's "Get Gold" threw the member
+  out. The refusal is now said, and nothing is offered (`meet_perks.dart`, `explore_page.dart`).
+
+What was added:
+
+- **Tests:** seven app flows in `apps/mobile/test/flows/app_flows.dart`, one of them an existing
+  flow that now checks more. Each was checked against a deliberate break.
+- **Mock** (`packages/suskii_data/lib/src/mock/`):
+  - Explore caps the way `meet_explore` does, and Gold's `extra_tabs` lifts the cap.
+  - `likesPerDay` and `winksPerDay` are fields, so a flow can reach a limit without spending it.
+- **For whoever touches Meet next:** a flow that expects the paywall must turn plans on with
+  `meet.features.add(MeetFeature.vip)`. Without it, the router sends the paywall away.
