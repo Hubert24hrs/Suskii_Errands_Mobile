@@ -2,9 +2,9 @@
 
 Owner: Claude Code. Design: [infra-cicd.md](../../docs/plan/infra-cicd.md) §1, §3, §4, §7, §8, §9. CI: `.github/workflows/infra.yaml` (fmt, validate against the provider schemas, tflint).
 
-**Applied on 2026-10-24** by the owner's account (`iheanachohubert@gmail.com`), no GCP organisation:
+**Applied on 2026-10-24** by the owner's account, no GCP organisation:
 
-- Billing account `0196B4-E425AB-3D0960` ("Suskii Errands"), linked to all four projects.
+- One billing account ("Suskii Errands"), linked to all four projects. Its id is a secret of each `infra-<env>` environment.
 - `bootstrap`: state bucket `suskii-ops-tfstate` (London) in `suskii-ops`. `state_admins` are the owner and the three `terraform-runner` accounts.
 - `envs/dev`, `envs/staging`, `envs/prod`: 54 resources each.
   - Budgets: $20, $20 and $50 a month. These are alerts at 50, 80 and 100% to the owner's Gmail, not caps.
@@ -13,6 +13,10 @@ Owner: Claude Code. Design: [infra-cicd.md](../../docs/plan/infra-cicd.md) §1, 
     has `SUPABASE_PROJECT_REF` and no `HEALTH_CHECK_API_KEY`, and a check without the key gets a 401 on every
     probe and emails on-call about nothing. Create the secret API key `monitoring` in the sandbox, run
     `python supabase/tools/set_health_key.py slfbtdwzoijgzqszfufp infra-prod`, then apply.
+  - **Prod still probes the testers' backend (2026-12-20)**, because that is where the public app's users are.
+    The cost, security and money alarms are held back there with `SCOPED_ALARMS=false` on `infra-prod`: that
+    backend answers 400 to their scopes. RB-08 (*Cut-over*, Phase B) moves all five alarms to the production
+    project on release day.
   - No backup jobs or AI service yet (no images).
 - GitHub variables set from the outputs:
   - `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOYER_SA` on `dev`, `staging` and `production`;

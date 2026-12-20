@@ -329,6 +329,16 @@ drain needs.
      - Confirm step 1 returns no rows, so nobody is mid-errand.
      - Then retire it as HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into
        production, so pause it once the new build is out.
+   - **Monitoring follows the users.** Until the new build is out, `infra-prod` keeps naming the
+     testers' backend, so its health check and SOS alarm still cover the people on the public app.
+     `SCOPED_ALARMS=false` there holds back the cost, security and money alarms, because that
+     backend answers 400 to their scopes (`alarms.tf`). On release day, once production has passed
+     its smoke test:
+     - `python supabase/tools/set_health_key.py <production ref> infra-prod`;
+     - set `SUPABASE_PROJECT_REF` on `infra-prod` to the production project and delete
+       `SCOPED_ALARMS`;
+     - run `infra-deploy` for `prod` with `apply`. All five alarms then watch production, and
+       nothing watches the testers' backend, so pause it the same day.
    - **The testers' backend, if it is kept:** it is migrated **by hand** (HANDOVER §2: never
      `deploy-production`).
      - If the migration raises `direct payment cannot be removed: N direct job(s) still open`,
