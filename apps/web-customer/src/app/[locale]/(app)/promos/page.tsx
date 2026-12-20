@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getDictionary, isLocale, type Locale } from '@/lib/i18n';
+import { SwitchedPage } from '@/components/FeatureSwitch';
 import { PromosClient } from './PromosClient';
 
 export default async function PromosPage({
@@ -10,5 +11,9 @@ export default async function PromosPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const dict = await getDictionary(locale as Locale);
-  return <PromosClient dict={dict} />;
+  return (
+    <SwitchedPage feature="promos" home={`/${locale}`}>
+      <PromosClient dict={dict} />
+    </SwitchedPage>
+  );
 }

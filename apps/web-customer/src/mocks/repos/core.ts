@@ -25,6 +25,21 @@ import {
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
 
+/**
+ * Switches a browser test leaves out of the bootstrap, as a backend that has not turned them on
+ * does: `localStorage['suskii.mock.switchesOff'] = 'promos,referrals'`. The mock has no console
+ * to turn a switch off from.
+ */
+function switchesOff(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem('suskii.mock.switchesOff') ?? '';
+    return raw.split(',').map((name) => name.trim()).filter((name) => name !== '');
+  } catch {
+    return [];
+  }
+}
+
 export class MockBootstrapRepository extends MockRepo {
   constructor(db: MockDatabase, behavior: MockBehavior) {
     super(db, behavior);
@@ -45,16 +60,20 @@ export class MockBootstrapRepository extends MockRepo {
         (r.customerId === user?.id || r.providerId === user?.id) &&
         jobNeedsAttention(r.status),
     );
+    const featureFlags: Record<string, boolean> = {
+      aiConcierge: true,
+      voiceConcierge: true,
+      inAppCalls: true,
+      referrals: true,
+      scheduledErrands: true,
+      // `referrals` above and this are the two the website reads (lib/featureSwitches.ts).
+      promos: true,
+    };
+    for (const name of switchesOff()) delete featureFlags[name];
     return {
       user,
       countryPack: pack,
-      featureFlags: {
-        aiConcierge: true,
-        voiceConcierge: true,
-        inAppCalls: true,
-        referrals: true,
-        scheduledErrands: true,
-      },
+      featureFlags,
       voiceLanguages: { ...kMockVoiceLanguages },
       minSupportedAppVersion: '0.1.0',
       // The seeded remote config's default.

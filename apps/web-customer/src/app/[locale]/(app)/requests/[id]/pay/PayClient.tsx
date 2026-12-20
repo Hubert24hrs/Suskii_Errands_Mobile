@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { httpsCheckoutUrl } from '@/lib/checkoutUrl';
+import { featureOn } from '@/lib/featureSwitches';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatBpsPercent } from '@/lib/money';
 import { rememberPayReturn } from '@/lib/payReturn';
@@ -856,7 +857,7 @@ export function PayClient({
         <p className="mb-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">
           {dict.payment.heldNote}
         </p>
-        {verificationRequired ? null : promoCode !== null ? (
+        {verificationRequired || !featureOn(bootstrap.data, 'promos') ? null : promoCode !== null ? (
           <div className="mb-lg flex flex-wrap items-center justify-between gap-md rounded-md border border-outline p-md dark:border-outline-dark">
             <span className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
               {discount

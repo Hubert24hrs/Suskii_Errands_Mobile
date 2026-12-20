@@ -322,6 +322,51 @@ test.describe('customer: referral link', () => {
   });
 });
 
+// 2026-12-20: the Promos page, the promo code box on the pay page and the Referrals page are
+// behind switches the server turns on (`feature_flags` in the bootstrap), and both are off at
+// launch. The mock sends both on, so every other journey here still sees those pages. The
+// second test leaves them out of the bootstrap, as a backend that has not turned them on does.
+test.describe('customer: promos and referrals behind their switches', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const push = (page: Page, path: string) =>
+    page.evaluate(
+      (to) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(to),
+      path,
+    );
+  const card = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
+
+  test('on: both home cards and the code box on the pay page', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en`);
+    await expect(card(page, 'Promos')).toBeVisible();
+    await expect(card(page, 'Referrals')).toBeVisible();
+    await push(page, '/en/requests/req-7/pay');
+    await expect(page.getByPlaceholder('Enter promo code')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('off: no pages, no home cards and no code box', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.switchesOff', 'promos,referrals'),
+    );
+    // An address typed or bookmarked goes to the home page once the bootstrap has answered.
+    for (const path of ['/en/promos', '/en/referrals']) {
+      await page.goto(`${base}${path}`);
+      await page.waitForURL(`${base}/en`);
+    }
+    // The bootstrap is in by now, so a card that is missing is missing because of its switch.
+    await expect(card(page, 'My requests')).toBeVisible();
+    await expect(card(page, 'Promos')).toHaveCount(0);
+    await expect(card(page, 'Referrals')).toHaveCount(0);
+    await push(page, '/en/requests/req-7/pay');
+    // The ways to pay are drawn from the same bootstrap, so the box had its chance to show.
+    await expect(page.locator('[data-testid^="pay-method-"]').first()).toBeVisible();
+    await expect(page.getByPlaceholder('Enter promo code')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
 // 2026-10-24: the map pickup, providers near you and closest-first offers (ADR-0022). The smoke
 // build has no Maps key, so the location fallback stands in for the map.
 test.describe('customer: nearest providers', () => {
