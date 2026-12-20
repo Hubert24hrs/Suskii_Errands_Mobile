@@ -301,7 +301,9 @@ SELECT is((SELECT array_agg(DISTINCT k ORDER BY k)
 
 -- ---------------------------------------------------------------------------
 -- 8. Only the database speaks on `ops:sos`. The whole desk hears it, so a desk member who could
---    send there could put a forged alert in front of every desk.
+--    send there could put a forged alert in front of every desk. Each insert names `extension`, as
+--    Realtime does: the hosted column has no default (the local shim's does), so a row without it
+--    fails NOT NULL after the policy has passed it.
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION pg_temp.on_topic(p_topic text) RETURNS void
 LANGUAGE sql AS $fn$
@@ -312,22 +314,22 @@ $fn$;
 SELECT pg_temp.act('c1422222-2222-4222-8222-142142142142');
 SELECT pg_temp.on_topic('ops:sos');
 SET LOCAL ROLE authenticated;
-SELECT throws_ok($$INSERT INTO realtime.messages (topic, event, payload, private)
+SELECT throws_ok($$INSERT INTO realtime.messages (topic, event, payload, private, extension)
                    VALUES ('ops:sos', 'sos.raised',
-                           '{"incident_id": "c142ffff-ffff-4fff-8fff-142142142142"}', true)$$,
+                           '{"incident_id": "c142ffff-ffff-4fff-8fff-142142142142"}', true, 'broadcast')$$,
   '42501', NULL, 'a support agent who hears ops:sos cannot send on it');
 RESET ROLE;
 SELECT pg_temp.act('c1426666-6666-4666-8666-142142142142');
 SET LOCAL ROLE authenticated;
-SELECT throws_ok($$INSERT INTO realtime.messages (topic, event, payload, private)
+SELECT throws_ok($$INSERT INTO realtime.messages (topic, event, payload, private, extension)
                    VALUES ('ops:sos', 'sos.updated',
-                           '{"incident_id": "c142ffff-ffff-4fff-8fff-142142142142"}', true)$$,
+                           '{"incident_id": "c142ffff-ffff-4fff-8fff-142142142142"}', true, 'broadcast')$$,
   '42501', NULL, 'nor can a super admin');
 RESET ROLE;
 SELECT pg_temp.on_topic('user:c1426666-6666-4666-8666-142142142142');
 SET LOCAL ROLE authenticated;
-SELECT lives_ok($$INSERT INTO realtime.messages (topic, event, payload, private)
-                  VALUES ('user:c1426666-6666-4666-8666-142142142142', 'ping', '{}', true)$$,
+SELECT lives_ok($$INSERT INTO realtime.messages (topic, event, payload, private, extension)
+                  VALUES ('user:c1426666-6666-4666-8666-142142142142', 'ping', '{}', true, 'broadcast')$$,
   'while a topic one may join still takes what one sends, as before');
 RESET ROLE;
 SELECT pg_temp.on_topic('');
