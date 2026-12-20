@@ -44,7 +44,7 @@ void main() {
       },
     );
 
-    test('needs the job: the uploader\'s own folder is refused', () async {
+    test("needs the job: the uploader's own folder is refused", () async {
       final gateway = _UploadGateway();
       await expectLater(
         SupabaseMediaUploadRepository(gateway).upload(
@@ -92,7 +92,7 @@ void main() {
     Matcher refusedWith(String code) =>
         throwsA(isA<AppError>().having((e) => e.code, 'code', code));
 
-    test('a photo uploaded into the job\'s folder is sent', () async {
+    test("a photo uploaded into the job's folder is sent", () async {
       final path = await MockMediaUploadRepository(db, behavior).upload(
         bucket: UploadBucket.chatMedia,
         requestId: jobId,

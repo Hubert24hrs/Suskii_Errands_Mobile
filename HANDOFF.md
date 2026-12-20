@@ -7162,5 +7162,13 @@ Found on the phone when a tap meant for Send landed on Send photo.
 - **Tests:** `apps/mobile/test/features/chat_page_test.dart` (7), all seven failing on the old
   page; `packages/suskii_data/test/chat_media_test.dart` (6); 5 more pgTAP assertions in
   `17_chat_test.sql` (plan 38 to 43).
-- **Released app:** its photo button is now refused with an error. Better than a broken message,
-  and the next build fixes it.
+- **Released app:** merging deploys to staging only. The public app runs on the sandbox backend,
+  which this does not touch.
+  - Installed builds keep sending the fixed point and the placeholder path until a new build
+    ships.
+  - Once the migration reaches their backend, their photo button is refused with an error.
+  - Nothing on the server stops the fixed point.
+  - Options for the owner: refuse that exact point in `send_message`, and raise
+    `minSupportedAppVersion` after the next build.
+- **Found alongside, not fixed (A.15):** the web customer chat shows a photo as the word "Photo"
+  and a location as "Location", and the admin console has no job chat view.

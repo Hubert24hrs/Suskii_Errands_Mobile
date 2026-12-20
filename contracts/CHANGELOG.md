@@ -12,10 +12,11 @@ strictly, as in the 2026-12-18 pass; the catalogue lists one more code for one f
   folder is `p_request_id`, the folder that bucket's policies read (`ERR_INVALID_ARGUMENT`), and
   the file must exist (`ERR_UPLOAD_NOT_FOUND`, new for this function). Any other kind that
   carries `p_media_path` is refused with `ERR_INVALID_ARGUMENT` instead of being stored.
-- Breaking only for the app as released, whose photo button sent the fixed path
-  `mock://media/photo.jpg` and whose location button sent a fixed point: those photos are now
-  refused, which is the fix. The app on this change uploads to `chat-media/<request id>/` first,
-  sends that path, and shares the device's own location or nothing.
+- Breaking only for the app as released, on whichever backend this migration reaches: its photo
+  button sent the fixed path `mock://media/photo.jpg`, so those photos are refused, which is the
+  fix. Its location button's fixed point still passes. The app on this change uploads to
+  `chat-media/<request id>/` first, sends that path, and shares the device's own location or
+  nothing.
 
 **PATCH**: audit 2026-12-19b, A.6 to A.9 (`20261219220000`). Stacked on the two entries below. No
 client-facing change, and no generated file changes: every function here is `service_role` only.
