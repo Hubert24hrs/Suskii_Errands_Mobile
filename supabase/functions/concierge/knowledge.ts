@@ -17,6 +17,10 @@
 // (ADR-0056, ADR-0060), chargebacks (ADR-0055, ADR-0060), offer price caps and the write limits.
 // Store prices are left to the store, and the Promos and customer identity pages are off the
 // page list. Fold these into the source too; help_test.ts fails if the old wording returns.
+// The same day, after review: while a provider is picked the other offers are 'On hold' until the
+// customer taps 'Choose another bid'; a chargeback on goods money waits for finance, and one after
+// the earnings hold takes the job's earnings back; a job alert rings again when a request comes
+// back after a pick; the payout-account notice is the generic push. help_test.ts guards these too.
 // The same day, for the 1.6.0 release: in the app, the promo code box, the Referrals page and the
 // invite card on Meet's Events page are behind switches that are off; Meet's Passport tile and
 // Premium's "No ads" line are gone; a business member's account stays in the business's country,
@@ -778,7 +782,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "Countering a provider's offer picks that provider: while you negotiate, the request is theirs alone. It leaves other providers' feeds, nobody else can make or counter an offer on it, and the other offers are frozen, not lost. You can still accept any offer at its price.",
+      "Countering a provider's offer picks that provider: while you negotiate, the request is theirs alone. It leaves other providers' feeds, nobody else can make or counter an offer on it, and the other offers are frozen, not lost: they show 'On hold' and can't be accepted, countered or declined. To take one of them, tap 'Choose another bid' first, and then you can accept, counter or decline it.",
     "w": "customer",
     "l": false,
   },
@@ -786,7 +790,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "If the negotiation with the provider you picked ends without a deal (they decline or withdraw, a turn runs out, or you counter a different offer), the request opens again, the frozen offers come back with a fresh countdown, and the providers who made them are told.",
+      "If the negotiation with the provider you picked ends without a deal (they decline or withdraw, a turn runs out, or you tap 'Choose another bid'), the request opens again, the frozen offers come back with a fresh countdown, and the providers who made them are told.",
     "w": "customer",
     "l": false,
   },
@@ -1047,7 +1051,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "If a customer's bank reverses an errand payment (a chargeback) while Suskii is still holding the money, the job ends as refunded and the provider is told it was cancelled. Any open dispute on that job closes as 'Reversed by the bank'.",
+      "If a customer's bank reverses an errand payment (a chargeback) while Suskii is still holding the money, the job ends as refunded and the provider is notified. Any open dispute on that job closes as 'Reversed by the bank'. A job with goods money is the exception: nothing is ended or closed automatically, Suskii's finance team reviews the chargeback, and the provider's earnings for that job wait until they decide.",
     "w": "everyone",
     "l": false,
   },
@@ -1450,7 +1454,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "A new request reaches every verified provider of that service, or of a related one, within 30 km of the pickup, nearest first and whether they are online or not. Each provider is told about a request once.",
+      "A new request reaches every verified provider of that service, or of a related one, within 30 km of the pickup, nearest first and whether they are online or not. Each provider is told about a request once, and again only if their offer on it was not declined and the request comes back after the customer's negotiation ends without a deal.",
     "w": "provider",
     "l": true,
   },
@@ -1711,15 +1715,15 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "If a customer's bank reverses a payment (a chargeback) after the 24-hour hold on that job's earnings has ended but before they have been sent to you, Suskii's finance team reviews it. Until the review ends, that job's earnings are held back from your available balance; the rest of your balance can still be withdrawn.",
+      "If a customer's bank reverses a payment (a chargeback) after the 24-hour hold on that job's earnings has ended, that job's earnings are taken back out of your balance, even if they were already sent to you: what your balance can't cover comes out of your next earnings. Suskii contests the chargeback with the job's record; if it wins, Suskii's finance team decides whether you are paid for the job. If the job had goods money or was decided in a dispute, finance reviews the chargeback first instead: until it decides, that job's earnings are held back from your available balance if they haven't been sent to you yet, and the rest of your balance can still be withdrawn.",
     "w": "provider",
-    "l": false,
+    "l": true,
   },
   {
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Whenever a payout account is added to your account you get a notification, so you would notice one you didn't add.",
+      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, it opens Earnings, and it isn't shown if the app is open at the time, so check which payout accounts you have from the bank icon on the Earnings tab.",
     "w": "provider",
     "l": false,
   },
@@ -1891,7 +1895,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "You're notified about a new job request for your services once per request, whether you're online or offline. Quiet hours, or push notifications turned off, stop it reaching your phone as a push.",
+      "You're notified about a new job request for your services once, whether you're online or offline, and again if the customer did not decline your offer and the request comes back after their negotiation ends without a deal. Quiet hours, or push notifications turned off, stop it reaching your phone as a push.",
     "w": "provider",
     "l": false,
   },
@@ -1899,7 +1903,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration, once per job, on the 'Job alerts' notification channel. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
+      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration on the 'Job alerts' notification channel. It plays once, not on repeat, and it rings again when a request you made an offer on, and the customer did not decline, comes back after their negotiation ends without a deal. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
     "w": "provider",
     "l": false,
   },

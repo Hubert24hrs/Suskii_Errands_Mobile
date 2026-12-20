@@ -184,3 +184,32 @@ Deno.test("questions about the newer features find the facts that answer them", 
   expect("can I cancel after I paid", /can't cancel the job in the app/);
   expect("do I earn anything from my referral code", /Referral rewards are not paid/);
 });
+
+// Review of the same day: each of these said something the code does not do. A held offer cannot
+// be answered until the pick is released (offers boards, release_pick); a chargeback on goods money
+// is refused for a person, and one after the earnings hold takes the earnings back
+// (record_chargeback); a released pick notifies again the bidders whose offer was not declined
+// (release_pick); the payout-account
+// notice is the generic push.
+Deno.test("the facts corrected on review keep to what the code does", () => {
+  const stale =
+    /accept any offer at its price|you counter a different offer|services once per request|told about a request once\.|told it was cancelled|so you would notice/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  const alert = FACTS.find((f) => /rings as a job alert/.test(f.s));
+  assert(alert && !/once per job/.test(alert.s) && /rings again/.test(alert.s), alert?.s);
+  const pick = FACTS.find((f) => /^Countering a provider's offer picks that provider/.test(f.s));
+  assert(pick && /'On hold'/.test(pick.s) && /'Choose another bid'/.test(pick.s), pick?.s);
+  const held = FACTS.find((f) => /^If a customer's bank reverses an errand payment/.test(f.s));
+  assert(held && /goods money is the exception/.test(held.s), held?.s);
+  const later = FACTS.find((f) => f.w === "provider" && /^If a customer's bank reverses a payment/.test(f.s));
+  assert(later && /earnings are taken back out of your balance/.test(later.s), later?.s);
+  const choose = searchHelp("can I accept another offer while I negotiate with one provider");
+  assert(choose.some((h) => /'Choose another bid'/.test(h.statement)), JSON.stringify(choose));
+  const twice = searchHelp("why did my job alert ring twice", "provider");
+  assert(
+    twice.some((h) =>
+      /rings again when a request you made an offer on, and the customer did not decline, comes back/.test(h.statement)
+    ),
+    JSON.stringify(twice),
+  );
+});
