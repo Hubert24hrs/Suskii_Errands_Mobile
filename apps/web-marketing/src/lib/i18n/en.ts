@@ -53,7 +53,7 @@ const en = {
       },
       {
         title: 'Pay and track',
-        body: 'Pay in the app. Suskii holds the payment while the job is done, and you can follow the provider live.',
+        body: "Pay in the app. Suskii holds the payment while the job is done. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
       },
     ],
     servicesTitle: 'Errands, deliveries and skilled work',
@@ -62,11 +62,11 @@ const en = {
     servicesCta: 'See the services',
     safetyTitle: 'Safety on your errand',
     safetyBody:
-      'Only verified providers can send you offers. Each job has a handover PIN, live tracking and an SOS button for the customer.',
+      "Only verified providers can send you offers. Each job has a handover PIN and an SOS button for the customer. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
     safetyCta: 'How safety works',
     meetTitle: 'Suskii Meet',
     meetBody:
-      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups.',
+      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups. Meet is opening in stages, so profiles, matching and chat may not be open to you yet.',
     meetCta: 'About Suskii Meet',
     providerTitle: 'Earn as a provider',
     providerBody:
@@ -76,7 +76,7 @@ const en = {
   howItWorks: {
     title: 'How Suskii works',
     subtitle:
-      'You post a request and providers send offers. You agree a price, pay in the app and confirm when the job is done.',
+      'You post a request and providers send offers. You agree a price, pay in the app and confirm when the job is done. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done.',
     forCustomersTitle: 'For customers',
     customerSteps: [
       {
@@ -93,7 +93,7 @@ const en = {
       },
       {
         title: 'Track and confirm',
-        body: 'Follow the provider live, chat or call in the app, and hand over with a PIN. When the job is done you confirm it, and the provider is paid once the dispute window has passed.',
+        body: "You can see the provider's position only after they set off, and only while they keep the job open on their screen. Chat or call in the app, and hand over with a PIN. When the job is done you confirm it. If you do not, it is confirmed automatically 24 hours after the provider marks it done. The payment is released to the provider about 24 hours after the job is confirmed, so if something is wrong, open a dispute before then. A dispute cannot be opened after the payment is released.",
       },
     ],
     forProvidersTitle: 'For providers',
@@ -112,7 +112,7 @@ const en = {
       },
       {
         title: 'Get paid',
-        body: 'Your earnings are held until the customer confirms the job and the dispute window has passed, and on a job with goods money until the receipt is approved. They are then sent to your verified payout account.',
+        body: 'Your earnings are held until the job is confirmed, and for about 24 hours after that so a dispute can still be opened. The customer confirms the job, or it is confirmed automatically 24 hours after you mark it done. On a job with goods money, your earnings also wait until the receipt is approved. They are then sent to your payout account.',
       },
     ],
   },
@@ -217,11 +217,11 @@ const en = {
       'The Suskii app, which is on Google Play for Android phones',
       'To be 18 or older',
       'Documents for verification, such as a government ID and a police clearance certificate. The checks are set per country, and a Suskii Verification Officer reviews your documents by hand',
-      'A payout account to be paid into. It is checked before it can receive money',
+      'A payout account to be paid into. In Nigeria the bank confirms the account and the name on it before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
     ],
     earningsTitle: 'How you are paid',
     earningsBody:
-      'Suskii keeps a commission on the agreed price, and each job shows you the agreed price, the commission and the amount you receive. Your earnings are held until the customer confirms the job and the dispute window has passed, and on a job with goods money until the receipt is approved. They are then sent to your verified payout account. You can also withdraw your available balance yourself. Larger withdrawals need staff approval.',
+      'Suskii keeps a commission on the agreed price, and each job shows you the agreed price, the commission and the amount you receive. Your earnings are held until the job is confirmed, and for about 24 hours after that so a dispute can still be opened. The customer confirms the job, or it is confirmed automatically 24 hours after you mark it done. On a job with goods money, your earnings also wait until the receipt is approved. They are then sent to your payout account. You can also withdraw your available balance yourself. Larger withdrawals need staff approval.',
     cta: 'Get the app on Google Play',
   },
   businesses: {
@@ -257,11 +257,11 @@ const en = {
       },
       {
         title: 'Live tracking, chat and calls',
-        body: 'Once a provider is assigned you can see their live position, chat with them and call them in the app. Calls are not recorded and share no phone numbers.',
+        body: "Once a provider is assigned you can chat with them and call them in the app. Calls are not recorded and share no phone numbers. You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating. The tracking screen is a simple drawing, not a street map.",
       },
       {
         title: 'Held payment and disputes',
-        body: 'Suskii holds your payment while the job is done. If something goes wrong after you pay, open a dispute. A dispute officer who was not involved in the job decides it.',
+        body: 'Suskii holds your payment while the job is done. If something goes wrong after you pay, open a dispute. A dispute officer who was not involved in the job decides it. Open the dispute before the payment is released to the provider, which happens about 24 hours after the job is confirmed. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done.',
       },
       {
         title: 'SOS',
@@ -269,7 +269,7 @@ const en = {
       },
       {
         title: 'Ratings',
-        body: "After a job, the customer and the provider can rate each other. Each offer shows the provider's rating and the share of jobs they complete.",
+        body: "After a job, the customer and the provider can rate each other. Each offer shows the provider's rating. In the Android app, each offer also shows the share of jobs the provider completes.",
       },
     ],
   },
@@ -280,7 +280,7 @@ const en = {
     features: [
       {
         title: 'Adults only',
-        body: 'Meet is for people aged 18 and over. To join you enter your date of birth, confirm you are 18 or older and accept the community guidelines.',
+        body: 'Meet is for people aged 18 and over. Before you can make a Meet profile, match or chat, you enter your date of birth, confirm you are 18 or older and accept the community guidelines. Meet-ups do not have this step.',
       },
       {
         title: 'In the Android app',
@@ -316,7 +316,7 @@ const en = {
       },
       {
         title: 'Create an account',
-        body: 'Sign up with an email address and a password, or with Google.',
+        body: 'Sign up with an email address and a password. We email you a 6-digit code to confirm the address. You can also sign up with Google.',
       },
       {
         title: 'Choose how you use Suskii',
@@ -342,7 +342,7 @@ const en = {
       },
       {
         q: 'How do I pay?',
-        a: "You pay in the app once a price is agreed. The payment methods on offer depend on your country. Suskii holds the payment while the job is done, and the provider's share is released after you confirm the job.",
+        a: "You pay in the app once a price is agreed. The payment methods on offer depend on your country. Suskii holds the payment while the job is done. You confirm the job when it is done. If you do not, it is confirmed automatically 24 hours after the provider marks it done. The provider's share is released about 24 hours after the job is confirmed, so if something is wrong, open a dispute before then.",
       },
       {
         q: 'Who are the providers?',
@@ -350,11 +350,11 @@ const en = {
       },
       {
         q: 'What if something goes wrong?',
-        a: 'Before you pay, you can cancel a request for free. After you pay, open a dispute from the job screen, and a dispute officer who was not involved in the job decides what is refunded. You can also reach support from Help & support in the app, or by email.',
+        a: 'Before you pay, you can cancel a request for free, except while a checkout is open. A checkout you start and do not finish closes by itself after about 30 minutes, and then you can cancel again. After you pay, open a dispute from the job screen, and a dispute officer who was not involved in the job decides what is refunded. Open the dispute before the payment is released to the provider, which happens about 24 hours after the job is confirmed. It cannot be opened after that. You can also reach support from Help & support in the app, or by email.',
       },
       {
         q: 'How do providers get paid?',
-        a: "Earnings are held until the customer confirms the job and the dispute window has passed, and on a job with goods money until the receipt is approved. They are then sent to the provider's verified payout account.",
+        a: "Earnings are held until the job is confirmed, and for about 24 hours after that so a dispute can still be opened. The customer confirms the job, or it is confirmed automatically 24 hours after the provider marks it done. On a job with goods money, earnings also wait until the receipt is approved. They are then sent to the provider's payout account.",
       },
       {
         q: 'Can I use Suskii for my business?',
@@ -426,7 +426,7 @@ const en = {
       },
       {
         title: 'On the web',
-        body: 'Sign in to Suskii on the web with the same phone number or email, open Settings, and choose Delete account.',
+        body: 'Sign in at app.suskiierrand.com the same way you sign in to the app, open Settings, and choose Delete account.',
       },
       {
         title: 'Changed your mind?',
@@ -435,13 +435,16 @@ const en = {
     ],
     whatHappensTitle: 'What is deleted, and what is kept',
     whatHappens: [
-      'After a 30-day grace period your name, phone number, email address, trusted contacts and favourites are erased, and the account can no longer be signed in to.',
-      'Records of jobs you took part in (payments, refunds, payouts, messages and proofs) stay with those jobs for as long as the law and dispute rules require, without your contact details.',
-      'Open jobs, open disputes or money left in your wallet must be settled first; the app tells you if one is in the way.',
+      'After a 30-day grace period the name, phone number and email address on your account, your trusted contacts and your favourites are erased, and the account can no longer be signed in to.',
+      'Records of jobs you took part in stay with those jobs for as long as the law and dispute rules require. That covers each request and its addresses, and the payments, refunds, payouts, messages, proofs and disputes. It also covers the ratings you gave and received, with any comments. A business request also keeps the on-site contact name and phone number given for it.',
+      'Support tickets you created are kept, with their messages. So are the SOS alerts you raised, with any location sent with them.',
+      'If you ever added a payout account, its details (the name on the account and the account or mobile money number) are kept, even for an account you removed.',
+      'If you were a provider, your ID number, the documents you uploaded for verification (such as the photo of your ID and your police clearance certificate) and your verification results are kept. So are the bio and business name on your provider profile. The privacy policy lists how long identity documents and payment records are kept.',
+      'Deletion waits while you have an open request or job, an open dispute, or a balance left in your wallet or earnings. If one is still open when the 30 days end, your account is deleted once it is settled. The app does not tell you that the deletion is waiting, so email support@suskiierrand.com if you are not sure your account was deleted.',
       'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
-    contact: 'No longer have access to your phone number or email? Contact support and we will verify it is you.',
+    contact: 'Cannot sign in any more? Email support@suskiierrand.com and we will verify it is you.',
   },
 };
 
