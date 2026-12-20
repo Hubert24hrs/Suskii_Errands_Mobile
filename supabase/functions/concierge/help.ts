@@ -40,6 +40,14 @@ const SYNONYMS: Record<string, string[]> = {
   verify: ["verification", "kyc", "identity"],
   fee: ["charge", "commission", "service"],
   charge: ["fee", "service"],
+  chargeback: ["bank", "reverse", "reversed"],
+  ring: ["alert", "beep"],
+  ringing: ["alert", "beep"],
+  sound: ["alert", "beep"],
+  alarm: ["alert", "beep"],
+  stuck: ["progress", "stalled"],
+  stalled: ["progress"],
+  tip: ["tipping"],
 };
 
 function words(text: string): string[] {

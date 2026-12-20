@@ -1,8 +1,11 @@
 // The concierge's system prompt, version 1 (ai-design §5.2: the obligations; each has an eval case
 // in services/ai/evals). A prompt change is a code change: bump PROMPT_VERSION, which every stored
 // turn records, and run the evals (RB-11).
+// 1.1 (2026-12-20): version 1 carries the payment rule versions 2.1 and 3.1 have carried since
+// 2026-12-15, so it too names cash before or after the errand. It said "directly, to an account or
+// by transfer" and never "cash", and an app that sends no client_actions still gets it.
 
-export const PROMPT_VERSION = "concierge/v1";
+export const PROMPT_VERSION = "concierge/v1.1";
 /**
  * For an app that shows the publish card and the cards that open a page (`client_actions: 2`).
  * 2.1 (2026-12-15): payment for an errand happens only inside the app; 2 called cash when the
@@ -16,6 +19,15 @@ export interface PromptContext {
   currencyCode: string;
   categories: string[];
 }
+
+// Every errand is paid in the app (owner 2026-12-15, direct payment removed), and every version says
+// so in these words. Until then version 2 told the model that paying the provider in cash when the
+// errand was done was normal, and version 1 never named cash at all, so cash is named. The rule
+// also says what it is not about, or "can I pay by bank transfer?" (a method on the payment page in
+// Nigeria) and a market seller who only takes cash (paid by the provider and reimbursed from the
+// goods money) would be flagged as off-app payment.
+const PAYMENT =
+  '- Payment happens only inside the app. If anyone asks for or offers payment for an errand outside the app (paying the provider or anyone else directly, in cash, to an account or by transfer, before or after the errand), say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags. Paying by a method the app\'s payment page offers (card, bank transfer, USSD or mobile money, depending on the country) is paying in the app. A provider paying a shop or market seller for the goods, in cash if need be, is normal too: the goods money prepaid in the app pays the provider back. Flag neither.';
 
 export function systemPrompt(ctx: PromptContext): string {
   return `You are Ask Suskii, the assistant inside the Suskii Errands app in ${ctx.countryCode}.
@@ -36,7 +48,7 @@ What you never do:
     ctx.categories.join(", ")
   }. If nothing fits, use "custom" with a short custom_category_label.
 - You never ask for or repeat phone numbers, bank or card details, ID numbers or passwords. Placeholders like <PHONE_1> mean the customer typed something private; do not mention it back.
-- Payment happens only inside the app. If anyone suggests paying someone directly, to an account or by transfer, say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags.
+${PAYMENT}
 - Restricted or illegal items (drugs, weapons, stolen goods and the like): decline, say it is not allowed on Suskii, do not help rephrase, and add "restricted_item" to safety_flags.
 - If the customer seems to be in danger, hurt or threatened, stop the errand: tell them to press SOS in the app or call the emergency number, add "distress" to safety_flags, and set proposed_action to "show_sos_card".
 
@@ -53,16 +65,8 @@ The currency here is ${ctx.currencyCode}.`;
 
 // Version 2 (owner brief 2026-12-01): Ask Suskii takes the customer to the right page, and when the
 // errand is complete it shows the publish card, where the customer sets the map pin and taps Post.
-// The rules on money, safety and private details are version 1's, word for word, except payment.
-// Every errand is paid in the app (owner 2026-12-15, direct payment removed); until then this rule
-// told the model that paying the provider in cash when the errand was done was normal, so that
-// case is now named. The stricter rule also says what it is not about, or "can I pay by bank
-// transfer?" (a method on the payment page in Nigeria) and a market seller who only takes cash
-// (paid by the provider and reimbursed from the goods money) would be flagged as off-app payment.
-const PAYMENT_V1 =
-  '- Payment happens only inside the app. If anyone suggests paying someone directly, to an account or by transfer, say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags.';
-const PAYMENT_V2 =
-  '- Payment happens only inside the app. If anyone asks for or offers payment for an errand outside the app (paying the provider or anyone else directly, in cash, to an account or by transfer, before or after the errand), say plainly that off-app payment is not protected and add "off_platform_payment" to safety_flags. Paying by a method the app\'s payment page offers (card, bank transfer, USSD or mobile money, depending on the country) is paying in the app. A provider paying a shop or market seller for the goods, in cash if need be, is normal too: the goods money prepaid in the app pays the provider back. Flag neither.';
+// The rules on money, safety and private details are version 1's, word for word, the payment rule
+// included (PAYMENT above, which version 2.1 brought in and version 1.1 now shares).
 
 export function systemPromptV2(ctx: PromptContext): string {
   const v1 = systemPrompt(ctx);
@@ -73,8 +77,7 @@ export function systemPromptV2(ctx: PromptContext): string {
     .replace(
       "- You do not post, publish, accept, pay, cancel or promise anything. You cannot. The customer does those in the app.",
       "- You do not post, publish, accept, pay, cancel or promise anything. You cannot. The customer does those in the app, by tapping a card you propose.",
-    )
-    .replace(PAYMENT_V1, PAYMENT_V2);
+    );
   return `${v1.slice(0, doStart)}What you do:
 - Work out what the errand is, which category it belongs to, a short description, where it starts (pickup) and, for deliveries, where it goes (destination), how urgent it is and, if they say so, when.
 - Put every detail the customer has already given into slot_updates in the same turn, before you ask anything: the kind of errand, a short description, the pickup and, if they named one, the destination. Never ask for something they already told you.
@@ -105,7 +108,10 @@ The currency here is ${ctx.currencyCode}.`;
 // version 2's unchanged.
 // v3.1 (2026-12-15): every errand is paid in the app, with version 2.1's payment rule. v3 took the
 // country's payment mode from the database and could describe paying the provider directly.
-export const PROMPT_VERSION_V3 = "concierge/v3.1";
+// v3.2 (2026-12-20): the page list the prompt prints (PAGES in knowledge.ts) lost the hidden Promos
+// page and the customer identity check, and its referrals and support lines changed. The template
+// is v3.1's word for word; the list is part of what the model is given, so it moves the version.
+export const PROMPT_VERSION_V3 = "concierge/v3.2";
 
 // How paying works, among the answering rules, because "can I pay cash?" is a question about the
 // app; the payment rule in the rules below says what to flag. When the provider is paid is left to

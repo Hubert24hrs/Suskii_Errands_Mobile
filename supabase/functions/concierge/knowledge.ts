@@ -9,6 +9,18 @@
 // or asks for a top-up, the customer approves or pays it), so "Not available yet" for it became
 // four facts that follow submit_float_receipt, approve_float_receipt, request_float_top_up and
 // respond_float_top_up; the provider's earnings fact says a goods job waits for the receipt.
+// 2026-12-20: checked again against main as it stands. Matching reaches every provider in range,
+// online or not, and a new job rings as a job alert (ADR-0059); a counter picks one provider.
+// The service charge after a dispute follows the finding of fault (ADR-0054), not the share of
+// the price refunded. Dispute evidence and withdrawing a dispute are in the app (ADR-0058), and
+// so are chat photos and location and paid Meet boosts. New facts cover the stalled-job review
+// (ADR-0056, ADR-0060), chargebacks (ADR-0055, ADR-0060), offer price caps and the write limits.
+// Store prices are left to the store, and the Promos and customer identity pages are off the
+// page list. Fold these into the source too; help_test.ts fails if the old wording returns.
+// The same day, after review: while a provider is picked the other offers are 'On hold' until the
+// customer taps 'Choose another bid'; a chargeback on goods money waits for finance, and one after
+// the earnings hold takes the job's earnings back; a job alert rings again when a request comes
+// back after a pick; the payout-account notice is the generic push. help_test.ts guards these too.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -145,7 +157,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "account",
-    "s": "Suskii is currently open in Nigeria and Rwanda.",
+    "s": "Suskii is currently open in two countries, Nigeria and Rwanda.",
     "w": "everyone",
     "l": true,
   },
@@ -709,7 +721,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "The form shows how many providers are nearby, and Suskii reaches the nearest first, widening from 5 km to 15 km to 30 km, so you can publish even if none are shown.",
+      "The form shows how many providers are nearby right now. When you publish, Suskii tells every verified provider of that service, or of a related one, within 30 km of the pickup, nearest first and whether they are online or not, so you can publish even if none are shown.",
     "w": "customer",
     "l": true,
   },
@@ -758,6 +770,22 @@ export const FACTS: Fact[] = [
     "t": "offers",
     "s":
       "Accepting an offer works only if the provider is still active, and it closes every other offer on your request.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "offers",
+    "s":
+      "Countering a provider's offer picks that provider: while you negotiate, the request is theirs alone. It leaves other providers' feeds, nobody else can make or counter an offer on it, and the other offers are frozen, not lost: they show 'On hold' and can't be accepted, countered or declined. To take one of them, tap 'Choose another bid' first, and then you can accept, counter or decline it.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "offers",
+    "s":
+      "If the negotiation with the provider you picked ends without a deal (they decline or withdraw, a turn runs out, or you tap 'Choose another bid'), the request opens again, the frozen offers come back with a fresh countdown, and the providers who made them are told.",
     "w": "customer",
     "l": false,
   },
@@ -946,7 +974,23 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "cancellation_refunds",
     "s":
-      "When Suskii refunds money you paid in the app, for example after a dispute or for unspent goods money, it goes back through the payment gateway. A refund of part or all of the job price also returns the same share of your service charge.",
+      "When Suskii refunds money you paid in the app, for example after a dispute or for unspent goods money, it goes back through the payment gateway.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "cancellation_refunds",
+    "s":
+      "Once you have paid, you can't cancel the job in the app. If the job can't go ahead, open a dispute from the job screen and say so: a dispute officer decides what is refunded.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "payment",
+    "s":
+      "If a payment goes through after the app showed it as failed or expired, Suskii uses it for your job if the job is still waiting for that payment and no promo code was used on it. Otherwise the whole amount, service charge included, is refunded to you automatically.",
     "w": "customer",
     "l": false,
   },
@@ -978,7 +1022,31 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "A Suskii dispute officer who was not involved in the job decides the dispute and records a written reason. They can refund anything from nothing up to what you paid for the job (the agreed price less any promo discount), and the same share of your service charge comes back with it. Whatever isn't refunded is released to the provider.",
+      "A Suskii dispute officer who was not involved in the job decides the dispute, and both sides see the reason for the decision. The officer can refund anything from nothing up to what was paid for the job (the agreed price less any promo discount), and whatever isn't refunded is released to the provider. The decision can also say who, if anyone, was at fault.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "disputes",
+    "s":
+      "After a dispute you get a full refund of your 5% service charge if the dispute officer finds the provider or Suskii at fault, even when none of the price is refunded. If they find you, or nobody, at fault, the service charge is not refunded, whatever happens to the price. If they record no finding, it comes back in full when any of the price is refunded. The dispute's page shows whether it was returned.",
+    "w": "customer",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "disputes",
+    "s":
+      "If a paid job gets stuck, with no progress for two days (48 hours), for example because the provider hasn't started, Suskii's support team checks with both of you. If it isn't going ahead, support can open a review of the job: it appears as a dispute 'Opened by Suskii support' with the reason 'Job stopped progressing', the payment stays on hold, and both of you are told. A dispute officer other than the person who opened it decides it.",
+    "w": "everyone",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "disputes",
+    "s":
+      "If a customer's bank reverses an errand payment (a chargeback) while Suskii is still holding the money, the job ends as refunded and the provider is notified. Any open dispute on that job closes as 'Reversed by the bank'. A job with goods money is the exception: nothing is ended or closed automatically, Suskii's finance team reviews the chargeback, and the provider's earnings for that job wait until they decide.",
     "w": "everyone",
     "l": false,
   },
@@ -1026,6 +1094,22 @@ export const FACTS: Fact[] = [
     "s":
       "A promo never brings the price to zero, and it does not shrink the 5% service charge, which is worked out on the price before the discount.",
     "w": "customer",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "referrals_promos",
+    "s":
+      "Referral rewards are not paid at the moment in Nigeria or Rwanda, so sharing your referral code earns nothing for now.",
+    "w": "everyone",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "errands_overview",
+    "s":
+      "To stop abuse there are limits on how often each person can act. Currently: 10 new requests an hour and 30 a day (drafts included), 60 offers and counter-offers an hour, 20 errand chat messages a minute, 5 support tickets a day, 20 reports a day and 20 calls a day.",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -1135,8 +1219,32 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "The dispute form mentions attaching photos after opening, but the app has no button for adding evidence to a dispute yet. Describe what happened in the dispute's text.",
-    "w": "customer",
+      "After a dispute is opened, each side has 48 hours to add evidence on the dispute's page, which opens from the job screen or from Disputes in your Profile: up to 10 photos (JPEG, PNG or WebP, up to 10 MB each) and notes for the dispute officer. The officer can ask either side for more, and that side then has at least 24 hours from the request to answer.",
+    "w": "everyone",
+    "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "disputes",
+    "s":
+      "Only the dispute officer sees both sides' evidence. Each side sees its own photos and notes, and only how many items the other side has added.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "disputes",
+    "s":
+      "Whoever opened a dispute can withdraw it from the dispute's page while it is still open, before a dispute officer takes it on. The job then goes back to where it was before the dispute, and the payment carries on as normal.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
+      "As a provider you can open a dispute yourself only when the customer did not pay a top-up you asked for, once the job is marked done or confirmed: the button appears with that top-up on the job screen. When a customer opens a dispute, you add your own evidence on the dispute's page.",
+    "w": "provider",
     "l": false,
   },
   {
@@ -1163,29 +1271,24 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "not_available",
-    "s": "Not available yet: Adding evidence to a dispute, or withdrawing one, in the app.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "not_available",
     "s": "Not available yet: Photos on a request.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "errands",
-    "t": "not_available",
-    "s": "Not available yet: Sending a real photo or your real location in chat.",
+    "t": "job_progress",
+    "s":
+      "In an errand chat you can send a photo, taken with the camera or picked from your gallery, and share where your phone is right now with Share location. Location details stored inside a photo are removed before it is sent.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "errands",
-    "t": "not_available",
-    "s": "Not available yet: Seeing the provider's proof photos as a customer.",
-    "w": "everyone",
+    "t": "job_progress",
+    "s":
+      "Once the provider marks the job done, the job screen shows their proof of completion (photos, receipts or a signature), each with the time Suskii received it, so you can check the work before you confirm.",
+    "w": "customer",
     "l": false,
   },
   {
@@ -1330,7 +1433,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Switch yourself online on the Feed tab to be matched with new requests; only verified providers who are not suspended can go online, and not while a request of your own as a customer has just been agreed.",
+      "You go online with the switch on the Feed tab. Only verified providers who are not suspended can go online, and not while a request of your own as a customer has just been agreed. You don't have to be online to hear about new requests.",
     "w": "provider",
     "l": false,
   },
@@ -1338,7 +1441,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "While you are online with the app open it sends your position about every 45 seconds, you are matched only if that position is under 2 minutes old, nothing is tracked in the background, and going offline deletes your last position.",
+      "While you are online with the app open, it sends your position about every 45 seconds, and new requests are measured from your latest position. Nothing is tracked in the background, and going offline deletes your last position, so while you are offline the distance is measured from the centre of your first service area.",
     "w": "provider",
     "l": false,
   },
@@ -1346,7 +1449,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "New requests reach the nearest providers first in half-kilometre bands, and if nobody is within 5 km the search widens to 15 km and then 30 km.",
+      "A new request reaches every verified provider of that service, or of a related one, within 30 km of the pickup, nearest first and whether they are online or not. Each provider is told about a request once, and again only if their offer on it was not declined and the request comes back after the customer's negotiation ends without a deal.",
     "w": "provider",
     "l": true,
   },
@@ -1362,7 +1465,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Your feed shows open requests for your services in your country within 5 km, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
+      "Your feed shows open requests for your services, or related ones, in your country within 5 km, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
     "w": "provider",
     "l": false,
   },
@@ -1386,7 +1489,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "If a maximum price is set for a service in your country, an offer above it is refused; at launch no maximum is set in Nigeria or Rwanda.",
+      "An offer above the maximum price for its service in your country is refused. Where a service has no maximum of its own, the highest maximum set in the country applies.",
     "w": "provider",
     "l": true,
   },
@@ -1481,7 +1584,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Provider tools, opened from your Profile in provider mode, let you set weekly availability hours and an earnings goal and see your performance stats, but availability hours are for planning only and only the online switch decides whether you are matched.",
+      "Provider tools, opened from your Profile in provider mode, let you set weekly availability hours and an earnings goal and see your performance stats. Availability hours are for planning only and don't change which requests reach you.",
     "w": "provider",
     "l": false,
   },
@@ -1519,7 +1622,7 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "provider_money",
-    "s": "A customer's promo code never reduces your earnings, and Suskii takes no commission on tips.",
+    "s": "A customer's promo code never reduces your earnings.",
     "w": "provider",
     "l": false,
   },
@@ -1600,6 +1703,22 @@ export const FACTS: Fact[] = [
     "t": "provider_money",
     "s":
       "If a payout fails nothing is taken from your balance; if the bank reverses it later the full amount goes back to your balance and you are told; and you are notified if staff reject a withdrawal.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_money",
+    "s":
+      "If a customer's bank reverses a payment (a chargeback) after the 24-hour hold on that job's earnings has ended, that job's earnings are taken back out of your balance, even if they were already sent to you: what your balance can't cover comes out of your next earnings. Suskii contests the chargeback with the job's record; if it wins, Suskii's finance team decides whether you are paid for the job. If the job had goods money or was decided in a dispute, finance reviews the chargeback first instead: until it decides, that job's earnings are held back from your available balance if they haven't been sent to you yet, and the rest of your balance can still be withdrawn.",
+    "w": "provider",
+    "l": true,
+  },
+  {
+    "a": "provider",
+    "t": "provider_money",
+    "s":
+      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, it opens Earnings, and it isn't shown if the app is open at the time, so check which payout accounts you have from the bank icon on the Earnings tab.",
     "w": "provider",
     "l": false,
   },
@@ -1771,7 +1890,31 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "You're notified about a matching new request at most once per request, and only while you're online with a recent position.",
+      "You're notified about a new job request for your services once, whether you're online or offline, and again if the customer did not decline your offer and the request comes back after their negotiation ends without a deal. Quiet hours, or push notifications turned off, stop it reaching your phone as a push.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
+      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration on the 'Job alerts' notification channel. It plays once, not on repeat, and it rings again when a request you made an offer on, and the customer did not decline, comes back after their negotiation ends without a deal. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
+      "A job alert follows your phone's settings: in silent mode it only vibrates, Do Not Disturb holds it like any notification, and you can change or silence the 'Job alerts' channel in your phone's notification settings for Suskii. On the lock screen a job alert never shows what the job is or where: you see that in the app.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
+      "If the customer picks another provider by countering their offer, the request leaves your feed and your offer is frozen until that negotiation ends. If it ends without a deal, the request comes back, your offer gets a fresh countdown, and you're told.",
     "w": "provider",
     "l": false,
   },
@@ -2157,7 +2300,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_explore",
     "s":
-      "A boost shows you first to people near you and in the Spotlight for 30 minutes. For now the only boost is Gold's free one, once every 7 days. Paid boosts aren't available yet ('coming soon').",
+      "A boost shows you first to people near you and in the Spotlight. Gold includes a free 30-minute boost every 7 days, and you can buy a one-off boost of 30, 45 or 60 minutes in the Boost sheet where Suskii has switched paid boosts on.",
     "w": "meet",
     "l": true,
   },
@@ -2283,7 +2426,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_events",
     "s":
-      "Events are free, need no Meet profile or ID check, stay open even when the rest of Meet is not, and if a host cancels everyone going is told.",
+      "Events are free, need no Meet profile or ID check, stay open even when the rest of Meet is not, and if a host cancels everyone going is told. Someone Meet has refused or suspended can't host or join a meet-up.",
     "w": "everyone",
     "l": false,
   },
@@ -2565,13 +2708,6 @@ export const FACTS: Fact[] = [
   {
     "a": "meet",
     "t": "not_available",
-    "s": "Not available yet: Paid one-off boosts (30, 45 or 60 minutes) are not available.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "meet",
-    "t": "not_available",
     "s": "Not available yet: Photos, voice notes and other media cannot be sent in Meet chats.",
     "w": "everyone",
     "l": false,
@@ -2748,7 +2884,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Membership prices are set in Google Play and the App Store from US-dollar base prices and shown in your local currency. The price on the paywall is always the store's own price.",
+      "What Premium, Gold, VIP and boosts cost is set in Google Play and the App Store, in your local currency. The price on the paywall or in the Boost sheet is always the store's own price.",
     "w": "meet",
     "l": true,
   },
@@ -2756,31 +2892,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Premium's base price is US$1.99 a week, US$3.99 a month or US$19.99 a year, before the store converts it to your currency.",
-    "w": "meet",
-    "l": true,
-  },
-  {
-    "a": "meet_plans",
-    "t": "meet_subscriptions",
-    "s":
-      "Gold's base price is US$3.49 a week, US$6.99 a month or US$34.99 a year, before the store converts it to your currency.",
-    "w": "meet",
-    "l": true,
-  },
-  {
-    "a": "meet_plans",
-    "t": "meet_subscriptions",
-    "s":
-      "VIP's base price is US$6.99 a week (VIP is sold as a weekly plan only), before the store converts it to your currency.",
-    "w": "meet",
-    "l": true,
-  },
-  {
-    "a": "meet_plans",
-    "t": "meet_subscriptions",
-    "s":
-      "The monthly Premium and Gold plans have an intro offer. Premium costs US$3.59 a month and Gold US$6.29 a month for the first 2 months, then the normal monthly price. The paywall marks these plans 'INTRO OFFER', and the fine print gives the intro price, how many periods it lasts and the full price after.",
+      "A plan can carry an introductory offer set in the store. The paywall then marks it 'INTRO OFFER', and the fine print gives the intro price, how many periods it lasts and the full price after.",
     "w": "meet",
     "l": true,
   },
@@ -3121,7 +3233,15 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Paid one-off boosts (30, 45 or 60 minutes) appear in the Boost sheet but can't be bought yet; the buy button is disabled. The only boost available today is Gold's free weekly boost.",
+      "In the Boost sheet you can buy a one-off boost of 30, 45 or 60 minutes through Google Play or the App Store, where Suskii has switched paid boosts on; the button shows the store's own price. A boost starts the moment you pay, or straight after one that is already running, and it is a one-time purchase, not a subscription. Where paid boosts are off, the sheet says 'Coming soon'.",
+    "w": "meet",
+    "l": true,
+  },
+  {
+    "a": "meet_plans",
+    "t": "meet_subscriptions",
+    "s":
+      "If the store refunds a boost you bought, a boost that is running ends at once, and one that hasn't started yet never starts.",
     "w": "meet",
     "l": false,
   },
@@ -3178,13 +3298,6 @@ export const FACTS: Fact[] = [
     "s":
       "A membership belongs to the Suskii account it was bought with, not to the phone. Sign in to the same Suskii account on another phone and your perks apply there without buying again (tap 'Restore purchases' if they don't show). Cancel or change the plan in the store you bought it from.",
     "w": "meet",
-    "l": false,
-  },
-  {
-    "a": "meet_plans",
-    "t": "not_available",
-    "s": "Not available yet: Paid one-off boosts of 30, 45 or 60 minutes are not available.",
-    "w": "everyone",
     "l": false,
   },
   {
@@ -3994,12 +4107,7 @@ export const PAGES: Page[] = [
   {
     "key": "referrals",
     "title": "Referrals",
-    "about": "The user's referral code, campaign stats and withdrawal of referral earnings",
-  },
-  {
-    "key": "promos",
-    "title": "Promos",
-    "about": "Promo campaigns and redeeming a code",
+    "about": "The user's referral code to copy and share, with their referrals so far",
   },
   {
     "key": "disputes",
@@ -4010,19 +4118,13 @@ export const PAGES: Page[] = [
   {
     "key": "support",
     "title": "Help centre",
-    "about": "Help centre: support tickets, with AI first-line triage",
+    "about": "Help centre: open a support ticket and read the replies from Suskii staff",
   },
   {
     "key": "settings",
     "title": "Settings",
     "about":
       "Settings: notification preferences and quiet hours, trusted contacts (up to 5), data export, and account deletion with a 30-day grace period",
-  },
-  {
-    "key": "verify_identity",
-    "title": "Verify your identity",
-    "about":
-      "Customer face verification in four steps: biometric consent, liveness capture, government-ID lookup, then the result",
   },
   {
     "key": "provider_onboarding",
