@@ -7193,7 +7193,8 @@ A.14 and A.15.
     - The admin console's SOS screen never showed where an alert was raised.
     - Tracking maps had no pickup or drop-off.
     - A shared location read "null, null" in the app.
-  - Fixed in the four decoders:
+  - Four readers were wrong. They now go through three decoders, because the admin console's two
+    share one:
     - `geoPointFromWire` in `suskii_data` and in web-customer `mappers.ts`;
     - the new `apps/web-admin/src/lib/supabase/geo.ts`, used by `jobsRepository.ts` and
       `trustRepository.ts`.
