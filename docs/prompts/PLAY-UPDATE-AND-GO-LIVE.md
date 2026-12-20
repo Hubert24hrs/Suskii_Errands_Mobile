@@ -195,7 +195,9 @@ here and say that this is the blocker.
 5. **Deploy**:
    - Push a commit or re-run `pipeline-main`, and watch dev, then staging, go green. Each ends with
      the `health` smoke test.
-   - Then run `deploy-production` with the same SHA and the PITR confirmation.
+   - Then run `deploy-production` with the same SHA and the backup confirmation: production has a
+     backup from the last 24 hours, or holds no data yet, which is true of the first deploy to a new
+     project (ADR-0061; there is no PITR).
 6. **Prove the production database is right.** Production is built from migrations only, never
    from `supabase/seed/`. Migration `20261024150000_production_reference_data.sql` gives it the
    five countries (all `disabled`), Nigeria's 37 states and the 21 service categories. Run

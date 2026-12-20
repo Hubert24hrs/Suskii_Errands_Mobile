@@ -54,7 +54,7 @@ not exist yet and mark those steps inline: **RB-05** (`[VENDOR]`, no identity ve
 | [RB-06](RB-06-sos-escalation.md) | SOS escalation | 4 | SOS raised; acknowledgement, dispatch, follow-up. **Written**; with no partner contracted, every escalation is a phone call |
 | [RB-07](RB-07-data-breach.md) | Data breach and regulator notification | 2 | Per-country clocks (NG 72 h, ZA eServices portal, KE, GH, UG). **Written** |
 | [RB-08](RB-08-country-go-live.md) | Country go-live | 10 | Running the checklist and flipping a pack to `live`. **Written** |
-| [RB-09](RB-09-backup-restore.md) | Backup restore and PITR drill | 2 | Rehearsed restore; documented RPO/RTO. **Written** |
+| [RB-09](RB-09-backup-restore.md) | Backup restore drill (daily and logical backups; no PITR, ADR-0061) | 2 | Rehearsed restore; documented RPO/RTO. **Written** |
 | [RB-10](RB-10-key-rotation.md) | Key rotation | 2 | Rotating envelope-encryption keys and vendor secrets (ADR-0007). **Written** |
 | [RB-11](RB-11-model-swap-and-rollback.md) | Model swap and rollback | 7 | Changing an LLM model ID in remote config (ADR-0006). **Written**; the eval gate cannot run until the AI service exists |
 | [RB-12](RB-12-realtime-saturation.md) | Realtime or quota saturation | 3 | Connection and message limits, Enterprise quota. **Written**; thresholds are the vendor's, our own load is unmeasured until S-11 runs |
