@@ -92,7 +92,7 @@ Written in full in [RB-16](RB-16-field-encryption-keys.md), with the functions i
 | Check | Where | Healthy looks like |
 |---|---|---|
 | Which version is live | Secret Manager version list; function `release` in health | Newest version enabled, old disabled after rotation |
-| Auth accepts the hook | OTP to a test number | SMS delivered, no signature rejections |
+| Auth accepts the hook | OTP to a test number (only where phone sign-in is on, so not on a deployed project since 2026-12-20; see Procedure A step 4) | SMS delivered, no signature rejections |
 | Nothing still uses the old secret | Vendor dashboards, function logs after revoking | No authentication failures from our own services |
 
 ## Backout

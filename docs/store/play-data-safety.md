@@ -17,8 +17,8 @@ reasoning:
   **From build 21 (push, 2026-10-26)** it is also for *App functionality*: the FCM push token,
   stored against the device row so notifications reach the phone. Google's Firebase delivers them
   as a service provider, so this is still not *shared*. The privacy policy lists it.
-- **Name and email are optional** (a customer may leave the name blank, and could then sign in by
-  phone instead of email; sign-in by phone has since been removed, see *From app 1.6.0* below).
+- **Name and email are optional** (a customer may leave the name blank, and at the time could sign
+  in by phone instead of email; sign-in by phone has since been removed, see *From app 1.6.0* below).
   Name, email and user IDs are for app functionality and account management. Phone number is for
   fraud prevention and account management.
 

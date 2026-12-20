@@ -7390,7 +7390,8 @@ Production starts fresh today with no accounts, so nobody needs a way back to an
 
 - **App** (`apps/mobile`, `packages/suskii_l10n`): the note under the sign-in buttons ("Phone sign
   in has ended…") and its string `authPhoneEnded` are gone. The sign-in journey test asserts the
-  note is absent, and still asserts there is no phone field.
+  note is absent, that nothing on the screen mentions a phone, and still that there is no phone
+  field.
 - **Data layer** (`packages/suskii_domain`, `packages/suskii_data`): `requestPhoneOtp` and
   `verifyPhoneOtp` are removed from `AuthRepository`, the Supabase repository and the mock. Nothing
   called them and no test covered them. Email codes, passwords, Google and Apple are unchanged, and
@@ -7409,10 +7410,10 @@ Production starts fresh today with no accounts, so nobody needs a way back to an
   old account. A `help_test.ts` guard fails if the old wording comes back.
 - **Store and docs**: the Play data safety draft (email becomes required; phone stays, as contact
   data only), the iOS review notes, the marketing site's delete-account steps, RB-15 row 25, RB-10
-  step 4 and `supabase/README.md`.
+  step 4, OD-31 and `supabase/README.md`.
 
-**Goldens:** the sign-in screen lost its note, so `auth_dark.png` and `auth_light.png` are
-re-recorded on Linux.
+**Goldens:** the sign-in screen lost its note, so `auth_dark.png` and `auth_light.png` change. The
+golden check fails on this branch until they are re-recorded on Linux.
 
 **For the owner:**
 - RB-15 records Play's App access as the sandbox review login: a phone number with a test code,
@@ -7423,7 +7424,12 @@ re-recorded on Linux.
 - Left as they are, for a decision: the privacy policy still lists "phone number or email address"
   as account data, and messaging providers receiving a phone number with a sign-in code; the Meet
   guidelines and two Ask Suskii facts ask people to write to support "with the phone number on
-  your account", which a new account may not have; OD-31 still says phone sign-in waits for an SMS
-  provider.
-- After the next full staging deploy, open an account from the admin console with a phone number.
-  Auth's admin API should still accept the phone with the provider off, but that is not verified.
+  your account", which a new account may not have. OD-31 now carries today's decision as a dated
+  line.
+- After the next full staging deploy, and before the same config reaches production, check three
+  things. The deploy's Auth and project config step is green: Auth's settings go up together, so
+  if Auth refused phone off with the send-SMS hook still on, the site URL and Google settings would
+  not arrive either. Only the generated TOML is tested here, not a push.
+  The dashboard shows Phone off and Email and Google on. And opening an account from the admin
+  console with a phone number still works: Auth's admin API should accept the phone with the
+  provider off, but that is not verified.
