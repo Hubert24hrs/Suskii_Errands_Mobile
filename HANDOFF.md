@@ -7197,7 +7197,10 @@ A.14 and A.15.
     - `geoPointFromWire` in `suskii_data` and in web-customer `mappers.ts`;
     - the new `apps/web-admin/src/lib/supabase/geo.ts`, used by `jobsRepository.ts` and
       `trustRepository.ts`.
-  - Each reads hex EWKB and GeoJSON. Anything that decodes a point must go through one of them.
+  - Each reads hex EWKB and GeoJSON.
+  - Swept and clean: the server's JSON points (`ST_Y`/`ST_X`), the SOS event and broadcast (no
+    point), the marketing site, the Edge Functions and `services/`.
+  - New code that reads a point from a table should use one of these decoders.
   - The app's location bubble falls back to the new `chatLocationShared` string.
   - If the held web-admin W10.x edits on the dev machine still carry the old inline SOS
     decoder, take this one when they are reconciled.
