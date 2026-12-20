@@ -162,6 +162,29 @@ class MainTest(unittest.TestCase):
                 app.main()
         self.assertIn("setting SUPABASE_URL in 'prod' failed", str(stopped.exception))
         self.assertNotIn(PUBLISHABLE, str(stopped.exception))
+        # Nothing had been written yet, so nothing is half-switched.
+        self.assertNotIn("HALF-SWITCHED", str(stopped.exception))
+
+    def test_a_failure_after_the_first_write_says_the_environment_is_half_switched(self):
+        answers = iter([0, 1])
+
+        def second_fails(command, **_):
+            return mock.Mock(returncode=next(answers), stderr=b"HTTP 502")
+
+        with mock.patch.object(sys, "argv", ["x", PROD, "prod"]), \
+                mock.patch.object(app, "deploy_ref", return_value=PROD), \
+                mock.patch.object(app, "publishable_key", return_value=PUBLISHABLE), \
+                mock.patch.object(app, "auth_accepts", return_value=(True, "HTTP 200")), \
+                mock.patch.object(app.subprocess, "run", side_effect=second_fails), \
+                mock.patch("builtins.print"):
+            with self.assertRaises(SystemExit) as stopped:
+                app.main()
+        message = str(stopped.exception)
+        self.assertIn("setting SUPABASE_ANON_KEY in 'prod' failed", message)
+        self.assertIn("'prod' is HALF-SWITCHED: SUPABASE_URL now point", message)
+        self.assertIn("SUPABASE_ANON_KEY does not", message)
+        self.assertIn("Run this same command again", message)
+        self.assertNotIn(PUBLISHABLE, message)
 
 
 if __name__ == "__main__":

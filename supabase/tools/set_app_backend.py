@@ -105,6 +105,7 @@ def auth_accepts(ref, key):
 
 
 def set_value(target, kind, name, value):
+    """None once set, otherwise why not. The reason never carries the value."""
     if kind == "variable":
         # An address, not a key: it is the one value that may appear on a command line.
         s = subprocess.run(
@@ -117,7 +118,20 @@ def set_value(target, kind, name, value):
             shell=True, input=value.encode(), capture_output=True,
         )
     if s.returncode != 0:
-        sys.exit(f"setting {name} in '{target}' failed:\n{s.stderr.decode(errors='replace').strip()}")
+        return f"setting {name} in '{target}' failed:\n{s.stderr.decode(errors='replace').strip()}"
+    return None
+
+
+def half_switched(target, ref, done, failed):
+    """What a failure after the first write leaves behind, and the way out of it.
+
+    GitHub sets one value per call, so the address and the key cannot change together. A build
+    started now would pair one project's address with another's key; write_release_env.sh and
+    web-deploy refuse that pairing, and running this again finishes the switch.
+    """
+    return (f"'{target}' is HALF-SWITCHED: {', '.join(done)} now point at {ref}, {failed} does not. "
+            "Do not start a build for it. Run this same command again until it prints Done; every "
+            "step is safe to repeat.")
 
 
 def main():
@@ -145,8 +159,12 @@ def main():
     print(f"The project's Auth API accepted the key ({detail}).")
 
     for target in targets:
+        done = []
         for kind, name, value in settings_for(ref, target, key):
-            set_value(target, kind, name, value)
+            problem = set_value(target, kind, name, value)
+            if problem:
+                sys.exit(f"{problem}\n\n{half_switched(target, ref, done, name)}" if done else problem)
+            done.append(name)
             print(f"{name} set in '{target}'.")
     print("Done. A build made from here on talks to this project; builds already made do not change.")
 

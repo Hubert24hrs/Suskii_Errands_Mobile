@@ -222,6 +222,11 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
 1. **Version.** Bump `version:` in `apps/mobile/pubspec.yaml` (semver name; leave `+1`, the
    workflow sets the build number). Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`
    if the Play release notes should change, and `metadata/ios/en-US/release_notes.txt`.
+   **Then force that number**: run `mobile-release` with the `build_number` input set to the
+   `<versionCode>` the notes are named for. Left empty, the workflow picks
+   `BUILD_NUMBER_FLOOR + run_number × 10`, which is almost never the file's number, and the upload
+   step refuses a build with no notes rather than ship one silently without them. **1.6.0 is 36**:
+   the first number above 35, the build live in production since 2026-12-04.
 2. **Green main.** `frontend-ci`, `mobile-native`, `mobile-ios` and `backend-db` green on the commit.
 3. **Staging first.** Actions → `mobile-release` → environment `staging`, platforms `both`,
    track `internal`. Install from the internal track and TestFlight; run the smoke list in §5.
