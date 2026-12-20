@@ -1,8 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { locales } from '@/lib/i18n';
 import { cities } from '@/lib/cities';
-
-const base = 'https://suskii.example';
+import { SITE_ORIGIN } from '@/lib/site';
 
 const staticRoutes = [
   '',
@@ -11,7 +10,7 @@ const staticRoutes = [
   '/become-a-provider',
   '/businesses',
   '/safety',
-  '/referrals',
+  '/meet',
   '/faq',
   '/contact',
   '/legal/privacy',
@@ -24,11 +23,11 @@ const staticRoutes = [
 export default function sitemap(): MetadataRoute.Sitemap {
   return locales.flatMap((locale) => [
     ...staticRoutes.map((route) => ({
-      url: `${base}/${locale}${route}`,
+      url: `${SITE_ORIGIN}/${locale}${route}`,
       lastModified: new Date(),
     })),
     ...cities.map((city) => ({
-      url: `${base}/${locale}/cities/${city}`,
+      url: `${SITE_ORIGIN}/${locale}/cities/${city}`,
       lastModified: new Date(),
     })),
   ]);

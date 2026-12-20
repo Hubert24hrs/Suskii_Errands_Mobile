@@ -57,7 +57,7 @@ Both sides accept several secrets separated by `|`: the Supabase CLI validates e
    ```
 2. Add a new Secret Manager version with **both**: `v1,whsec_NEW|v1,whsec_OLD`.
 3. Deploy the environment (RB-14 pipeline, or `rollback-functions` at the current SHA for functions and secrets only). The function now accepts both; `config push` gives Auth both.
-4. Request an OTP on a test number. Expected: SMS received; no `send_sms.signature_rejected` in logs.
+4. Request an OTP on a test number. Expected: SMS received; no `send_sms.signature_rejected` in logs. **Since 2026-12-20 this cannot run on a deployed project**: phone sign-in is off there (`write-remote-config.sh`), so no phone code can be requested to exercise the hook. The step applies again only if phone sign-in is turned back on.
 5. Add another version with only `v1,whsec_NEW`; deploy again; test again.
 6. Disable the old versions in Secret Manager.
 
@@ -92,7 +92,7 @@ Written in full in [RB-16](RB-16-field-encryption-keys.md), with the functions i
 | Check | Where | Healthy looks like |
 |---|---|---|
 | Which version is live | Secret Manager version list; function `release` in health | Newest version enabled, old disabled after rotation |
-| Auth accepts the hook | OTP to a test number | SMS delivered, no signature rejections |
+| Auth accepts the hook | OTP to a test number (only where phone sign-in is on, so not on a deployed project since 2026-12-20; see Procedure A step 4) | SMS delivered, no signature rejections |
 | Nothing still uses the old secret | Vendor dashboards, function logs after revoking | No authentication failures from our own services |
 
 ## Backout

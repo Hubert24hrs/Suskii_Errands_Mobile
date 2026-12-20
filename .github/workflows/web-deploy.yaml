@@ -110,6 +110,20 @@ jobs:
           if [ -n "$SUPABASE_ANON_KEY" ]; then
             python3 infra/web/check_public_keys.py key SUPABASE_ANON_KEY
           fi
+          # The address (a variable) and the key (a secret) are written one after the other by
+          # supabase/tools/set_app_backend.py, so a switch that stops halfway pairs one project's
+          # address with another's key. The Auth API answers 200 only to its own project's key;
+          # the key goes in a header file, never on a command line.
+          if [ "$APP" != web-marketing ] && [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            hdr="$RUNNER_TEMP/apikey.header"
+            printf 'apikey: %s\n' "$SUPABASE_ANON_KEY" > "$hdr"
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H @"$hdr" "${SUPABASE_URL%/}/auth/v1/settings" || true)
+            rm -f "$hdr"
+            if [ "$code" != 200 ]; then
+              echo "::error::the Auth API at NEXT_PUBLIC_SUPABASE_URL refused NEXT_PUBLIC_SUPABASE_ANON_KEY (HTTP $code): they belong to different projects. Run supabase/tools/set_app_backend.py again"
+              exit 1
+            fi
+          fi
 
       # Deploying the console without Access in front would publish it to the internet, so this runs
       # before anything is built.

@@ -11,6 +11,13 @@
  * lawful basis (OD-37: stated as legitimate interests and contract, not legal obligation, until
  * counsel names a statute), and evidence retention when an authority asks (OD-42). Photos are
  * approved automatically only once ADR-0031 is merged and applied; deploy this page after it. No dashes as punctuation in new copy.
+ *
+ * 20 December 2026: sign-in with a phone number is removed (owner); sign-in is email and a
+ * password, or Google (Apple on iOS). The Account row no longer offers a phone number as the way
+ * to sign up or sign in and names the contact phone numbers a person gives instead, Payouts names
+ * mobile money numbers, and the messaging provider receives an email address and a code. Make the
+ * same three changes in the shared draft doc. Published before counsel's review, like the rest of
+ * this policy (OD-34 precedent).
  */
 
 export type PolicyBlock =
@@ -21,7 +28,7 @@ export type PolicyBlock =
 export type PolicySection = { heading: string; blocks: PolicyBlock[] };
 
 export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
-  updated: '1 December 2026',
+  updated: '20 December 2026',
   sections: [
     {
       heading: 'Who we are',
@@ -47,14 +54,14 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'table',
           head: ['Category', 'What', 'When'],
           rows: [
-            ['Account', 'Phone number or email address, a unique account ID, and the country your account is created in', 'When you sign up or sign in'],
+            ['Account', 'Email address, a unique account ID, the country your account is created in, and any contact phone number you give us, for example when our staff open your account for you or when you register a business', 'When you sign up, or when you give us a phone number'],
             ['Profile', 'Your name (required for providers, optional for customers), photo, preferred language and time zone', 'When you fill in your profile'],
             ['Errands', 'Pickup and drop-off addresses, landmarks, access notes, descriptions, photos, prices, offers, and the history of each job', 'When you post, accept or carry out an errand'],
             ['Location', 'See the Location section below', 'Only while you use certain features'],
             ['Messages and calls', 'Chat messages and images with the other person on a job; for calls, who called whom, when and for how long. Calls are never recorded', 'When you use chat or calls'],
             ['Identity verification', 'Government ID number, photos of documents, a selfie, and for providers a police clearance certificate', 'When you become a provider, or when a limit requires it'],
             ['Payments', "Amounts, payment references, refunds, tips and promo codes. Card and bank details are entered on the payment provider's own page; we never receive your card number", 'When you pay'],
-            ['Payouts', "Providers' bank account details for withdrawals, stored encrypted", 'When a provider adds a payout account'],
+            ['Payouts', "Providers' bank account details or mobile money number for withdrawals, stored encrypted", 'When a provider adds a payout account'],
             ['Safety', 'Up to five trusted contacts (names and phone numbers, stored encrypted), SOS alerts and trip-share links you create', 'When you use safety features'],
             ['Suskii Meet', 'Your date of birth, Meet profile, photos, approximate area, likes, matches, chats and statuses. See the Suskii Meet section below', 'When you use Suskii Meet'],
             ['Meet-ups', 'Meet-ups you create or join, and the venue you choose. Others see your first name only', 'When you use meet-ups'],
@@ -190,7 +197,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Google Play and Apple', 'Device integrity checks; app store purchase and install data', 'Protect accounts from tampered apps; distribute the app'],
             ['Payment providers', 'Amount, reference, and the card or bank details you enter on their page', 'Process payments, refunds and payouts'],
             ['Identity verification provider', 'ID number, document photos and selfie', 'Check identity and liveness'],
-            ['Messaging providers', 'Your phone number or email address and the one-time code', 'Send sign-in codes and service messages'],
+            ['Messaging providers', 'Your email address and the one-time code', 'Email the codes that confirm your address or reset your password, and service messages'],
             ['Crash reporting, when switched on', 'Crash reports without your name, account ID or messages', 'Fix app errors'],
             ['Your trusted contacts', 'The route and status of a trip you share', 'You chose to share it'],
             ['Emergency partners', 'Your position and job details during an SOS', 'Help in an emergency you raised'],

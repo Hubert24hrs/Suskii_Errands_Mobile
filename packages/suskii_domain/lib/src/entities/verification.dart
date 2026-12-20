@@ -93,8 +93,9 @@ class PoliceClearanceInput {
   final String uploadRef;
 }
 
-/// Government-ID lookup (`idType` is a key like `nin`, `bvn`, `ghanaCard`)
-/// and ID document capture (add [uploadRef]).
+/// Government-ID lookup (`idType` is a kind the country pack offers, under
+/// its name there: `nin`, `national_id`, `ghana_card`) and ID document
+/// capture (add [uploadRef]).
 class IdDocumentInput {
   const IdDocumentInput({
     required this.idType,

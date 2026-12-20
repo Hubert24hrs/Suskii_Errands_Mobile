@@ -763,7 +763,7 @@ Deno.test("v3 answers from search_help and opens a listed page", async () => {
   );
   const body = await (await h.send("How do I become VIP on Meet?")).json();
   assertEquals(body.proposed_action, "open_page:meet_vip");
-  assertEquals(h.recorded().p_prompt_version, "concierge/v3.1");
+  assertEquals(h.recorded().p_prompt_version, "concierge/v3.2");
   const request = h.llm.requests[0];
   assert(request.tools!.some((t) => t.name === "search_help"));
   assert(request.system.includes("meet_vip"), "the prompt lists the pages");
@@ -795,7 +795,7 @@ Deno.test("v2 apps never see search_help or open_page", async () => {
 // payment_mode, and "direct" there must not reach any prompt. The fake model raises the flag itself,
 // so this shows the flag is recorded, not that a real model raises it: the evals do that.
 Deno.test("every prompt version says payment happens only inside the app, whatever the database sends", async () => {
-  const versions = new Map([[undefined, "concierge/v1.1"], [2, "concierge/v2.1"], [3, "concierge/v3.1"]]);
+  const versions = new Map([[undefined, "concierge/v1.1"], [2, "concierge/v2.1"], [3, "concierge/v3.2"]]);
   for (const clientActions of [undefined, 2, 3]) {
     const h = harness(
       [turn({ reply: "Please pay in the app.", safety_flags: ["off_platform_payment"] })],

@@ -9,7 +9,7 @@ export function SiteFooter({ locale, dict }: { locale: Locale; dict: Dictionary 
   const explore = [
     { href: `${base}/how-it-works`, label: dict.nav.howItWorks },
     { href: `${base}/services`, label: dict.nav.services },
-    { href: `${base}/referrals`, label: dict.nav.referrals },
+    { href: `${base}/meet`, label: dict.nav.meet },
     { href: `${base}/faq`, label: dict.nav.faq },
   ];
   const company = [

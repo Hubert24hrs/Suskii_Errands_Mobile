@@ -175,25 +175,6 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
   }
 
   @override
-  Future<void> requestPhoneOtp(
-    String phoneE164, {
-    String? countryCode,
-    String? language,
-  }) => gate();
-
-  @override
-  Future<AppUser> verifyPhoneOtp(String phoneE164, String code) async {
-    await gate();
-    if (code.length != 6) {
-      throw const AppError(ErrorCodes.otpInvalid);
-    }
-    final user = db.users[behavior.currentUserId]!;
-    _state = AuthState(status: AuthStatus.signedIn, user: user);
-    _controller.add(_state);
-    return user;
-  }
-
-  @override
   Future<void> requestEmailOtp(
     String email, {
     String? countryCode,

@@ -17,15 +17,28 @@
 // (ADR-0056, ADR-0060), chargebacks (ADR-0055, ADR-0060), offer price caps and the write limits.
 // Store prices are left to the store, and the Promos and customer identity pages are off the
 // page list. Fold these into the source too; help_test.ts fails if the old wording returns.
-// The same day, for the 1.6.0 release: the promo code box and the Referrals page are behind
-// switches that are off, Meet's Passport tile and Premium's "No ads" line are gone, and nobody
-// changes country from inside a business. The Referrals page is off the page list.
+// The same day, after review: while a provider is picked the other offers are 'On hold' until the
+// customer taps 'Choose another bid'; a chargeback on goods money waits for finance, and one after
+// the earnings hold takes the job's earnings back; a job alert rings again when a request comes
+// back after a pick; the payout-account notice is the generic push. help_test.ts guards these too.
+// The same day, for the 1.6.0 release: in the app, the promo code box, the Referrals page and the
+// invite card on Meet's Events page are behind switches that are off; Meet's Passport tile and
+// Premium's "No ads" line are gone; a business member's account stays in the business's country,
+// and nobody joins a business in another country; and the feed also lists the requests a provider
+// was told about. The Referrals page is off the page list and the Events page has no invite card.
+// Also that day, sign-in with a phone number was removed everywhere (owner): the facts say it is
+// not offered, rather than that it "has ended". Suskii 1.6.0 moves to a new backend that starts
+// with no accounts, so no fact sends anyone to Forgot password or to support to recover an account
+// from before it: those accounts do not carry over. Fold these into the source too; help_test.ts
+// fails if the old wording returns. A Meet appeal names the email address on the account, not the
+// phone number, which a new account may not have; and an email code works for 10 minutes on a
+// deployed project (otp_expiry = 600 in supabase/deploy/write-remote-config.sh), not 1 hour.
 // The same day, the safety facts (audit 2026-12-20, R.10 to R.13): Nigeria lists 112, trip
 // sharing is off, an SOS reaches Suskii's own team and nobody else, the other person on the errand
 // is not told about it and the team can see the sender's phone number while it is open (owner,
 // 2026-12-20), and the SOS button stays until the customer confirms the job. App 1.6.0 still shows
 // the old SOS text and a Share live trip button, so these hold for it and for the build after it.
-// Sixteen facts reworded, two removed and two added (516, as before). Fold these into the source
+// Sixteen facts reworded, two removed and two added, so the count is unchanged. Fold these into the source
 // too; help_test.ts fails if the old wording returns.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
@@ -63,7 +76,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Signing in with a phone number has ended: since app version 1.5.0 (December 2026), the app and the website offer only email and password, or Google.",
+      "Suskii does not offer sign-in with a phone number: you sign in with your email and a password, or with Google, in the app and on the website.",
     "w": "everyone",
     "l": false,
   },
@@ -71,7 +84,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "If you used to sign in with a code sent to your email, tap Forgot password and enter that email to set your first password. Forgot password only reaches an account that has an email address, so if you joined with your phone number alone, contact support instead of creating a new account.",
+      "Accounts from before app version 1.6.0 do not carry over to the new Suskii, so create your account again with your email and a password, or with Google. Old activity does not carry over either.",
     "w": "everyone",
     "l": false,
   },
@@ -94,7 +107,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "In the app the Resend code button unlocks after 30 seconds (the website has no timer), but a new email can be sent only about once a minute, so if you are asked to wait, try again shortly; after several requests sending can pause for longer. Use the newest code: each code works for up to 1 hour.",
+      "In the app the Resend code button unlocks after 30 seconds (the website has no timer), but a new email can be sent only about once a minute, so if you are asked to wait, try again shortly; after several requests sending can pause for longer. Use the newest code: each code works for 10 minutes.",
     "w": "everyone",
     "l": true,
   },
@@ -171,7 +184,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front; Not now is remembered until the app restarts. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other it shows an error, so tap Not now.",
+      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other the app says Suskii is not live there yet. After Not now, or for a country that is not open, the app does not offer that country again until it restarts or you sign out. If the switch is refused because of an errand in progress or a business, the app offers it again after six hours.",
     "w": "everyone",
     "l": false,
   },
@@ -187,7 +200,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "You cannot switch country while you have an errand that is open, under way, waiting for your confirmation or in dispute, a job you are working on, or an offer waiting for an answer; drafts and errands that are confirmed, cancelled or expired do not block it. You also cannot switch while you belong to a business: the account stays in that business's country. A worker can ask the business owner to remove them; an owner cannot leave their own business in the app.",
+      "You cannot switch country while you have an errand that is open, under way, waiting for your confirmation or in dispute, a job you are working on, or an offer waiting for an answer; drafts and errands that are confirmed, cancelled or expired do not block it. While you belong to a business, the account stays in that business's country: you cannot switch to any other. To join a business in another country, switch to that country first and then accept its invitation; an invitation you have not accepted does not stop you switching. A worker can ask the business owner to remove them; an owner cannot leave their own business in the app.",
     "w": "everyone",
     "l": false,
   },
@@ -577,7 +590,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: Phone-number / SMS sign-in: removed 1 Dec 2026.",
+    "s": "Sign-in with a phone number or an SMS code is not offered.",
     "w": "everyone",
     "l": false,
   },
@@ -783,7 +796,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "Countering a provider's offer picks that provider: while you negotiate, the request is theirs alone. It leaves other providers' feeds, nobody else can make or counter an offer on it, and the other offers are frozen, not lost. You can still accept any offer at its price.",
+      "Countering a provider's offer picks that provider: while you negotiate, the request is theirs alone. It leaves other providers' feeds, nobody else can make or counter an offer on it, and the other offers are frozen, not lost: they show 'On hold' and can't be accepted, countered or declined. To take one of them, tap 'Choose another bid' first, and then you can accept, counter or decline it.",
     "w": "customer",
     "l": false,
   },
@@ -791,7 +804,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "If the negotiation with the provider you picked ends without a deal (they decline or withdraw, a turn runs out, or you counter a different offer), the request opens again, the frozen offers come back with a fresh countdown, and the providers who made them are told.",
+      "If the negotiation with the provider you picked ends without a deal (they decline or withdraw, a turn runs out, or you tap 'Choose another bid'), the request opens again, the frozen offers come back with a fresh countdown, and the providers who made them are told.",
     "w": "customer",
     "l": false,
   },
@@ -1052,7 +1065,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "If a customer's bank reverses an errand payment (a chargeback) while Suskii is still holding the money, the job ends as refunded and the provider is told it was cancelled. Any open dispute on that job closes as 'Reversed by the bank'.",
+      "If a customer's bank reverses an errand payment (a chargeback) while Suskii is still holding the money, the job ends as refunded and the provider is notified. Any open dispute on that job closes as 'Reversed by the bank'. A job with goods money is the exception: nothing is ended or closed automatically, Suskii's finance team reviews the chargeback, and the provider's earnings for that job wait until they decide.",
     "w": "everyone",
     "l": false,
   },
@@ -1090,7 +1103,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "Suskii is not running promo codes at the moment, so the payment screen has no promo code box. When a promotion runs, the box appears there: you enter the code, and Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
+      "Suskii is not running promo codes at the moment, so the app's payment screen has no promo code box. When a promotion runs, the box appears there: you enter the code, and Suskii checks its country, currency, dates and limits (usually once per person) and shows the discount before you pay.",
     "w": "customer",
     "l": true,
   },
@@ -1106,7 +1119,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "Referral rewards are not paid at the moment in Nigeria or Rwanda, and the app has no Referrals page for now: Suskii has no referral programme running.",
+      "Referral rewards are not paid at the moment in Nigeria or Rwanda, and the app has no Referrals page for now: Suskii has no referral programme running, so the app has no referral code or invite link to share either.",
     "w": "everyone",
     "l": true,
   },
@@ -1455,7 +1468,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "A new request reaches every verified provider of that service, or of a related one, within 30 km of the pickup, nearest first and whether they are online or not. Each provider is told about a request once.",
+      "A new request reaches every verified provider of that service, or of a related one, within 30 km of the pickup, nearest first and whether they are online or not. Each provider is told about a request once, and again only if their offer on it was not declined and the request comes back after the customer's negotiation ends without a deal.",
     "w": "provider",
     "l": true,
   },
@@ -1471,7 +1484,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Your feed shows open requests for your services, or related ones, in your country within 5 km, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
+      "Your feed shows open requests for your services, or related ones, in your country within 5 km, and also any open request you were told about as a new job even if it is further away, nearest first and up to 20 at a time, measured from your live position or else your service area, and never your own requests or people you have blocked or who blocked you.",
     "w": "provider",
     "l": false,
   },
@@ -1716,15 +1729,15 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "If a customer's bank reverses a payment (a chargeback) after the 24-hour hold on that job's earnings has ended but before they have been sent to you, Suskii's finance team reviews it. Until the review ends, that job's earnings are held back from your available balance; the rest of your balance can still be withdrawn.",
+      "If a customer's bank reverses a payment (a chargeback) after the 24-hour hold on that job's earnings has ended, that job's earnings are taken back out of your balance, even if they were already sent to you: what your balance can't cover comes out of your next earnings. Suskii contests the chargeback with the job's record; if it wins, Suskii's finance team decides whether you are paid for the job. If the job had goods money or was decided in a dispute, finance reviews the chargeback first instead: until it decides, that job's earnings are held back from your available balance if they haven't been sent to you yet, and the rest of your balance can still be withdrawn.",
     "w": "provider",
-    "l": false,
+    "l": true,
   },
   {
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Whenever a payout account is added to your account you get a notification, so you would notice one you didn't add.",
+      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, it opens Earnings, and it isn't shown if the app is open at the time, so check which payout accounts you have from the bank icon on the Earnings tab.",
     "w": "provider",
     "l": false,
   },
@@ -1896,7 +1909,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "You're notified about a new job request for your services once per request, whether you're online or offline. Quiet hours, or push notifications turned off, stop it reaching your phone as a push.",
+      "You're notified about a new job request for your services once, whether you're online or offline, and again if the customer did not decline your offer and the request comes back after their negotiation ends without a deal. Quiet hours, or push notifications turned off, stop it reaching your phone as a push.",
     "w": "provider",
     "l": false,
   },
@@ -1904,7 +1917,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration, once per job, on the 'Job alerts' notification channel. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
+      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration on the 'Job alerts' notification channel. It plays once, not on repeat, and it rings again when a request you made an offer on, and the customer did not decline, comes back after their negotiation ends without a deal. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
     "w": "provider",
     "l": false,
   },
@@ -2494,7 +2507,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "Breaking Meet's guidelines can mean content being removed, limits on what you can do for a while, a suspension, or a ban from Meet. Anything involving a child or anyone under 18, or coming back after a ban, means a suspension from Meet and a block on the phones used. If you think Suskii got it wrong, write to support@suskiierrand.com with the phone number on your account.",
+      "Breaking Meet's guidelines can mean content being removed, limits on what you can do for a while, a suspension, or a ban from Meet. Anything involving a child or anyone under 18, or coming back after a ban, means a suspension from Meet and a block on the phones used. If you think Suskii got it wrong, write to support@suskiierrand.com with the email address on your account.",
     "w": "meet",
     "l": false,
   },
@@ -2653,7 +2666,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "If you think Suskii got a Meet decision about you wrong, write to support@suskiierrand.com with the phone number on your account, and Suskii will look again.",
+      "If you think Suskii got a Meet decision about you wrong, write to support@suskiierrand.com with the email address on your account, and Suskii will look again.",
     "w": "customer",
     "l": false,
   },
@@ -2678,13 +2691,6 @@ export const FACTS: Fact[] = [
     "t": "meet_safety",
     "s":
       "When you email childsafety@suskiierrand.com, don't attach or forward any image of a child; describe where you saw it instead. Suskii aims to reply within 24 hours. If a child is in danger now, call the police or emergency services first.",
-    "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "meet",
-    "t": "meet_events",
-    "s": "The Events page has an 'Invite your friends' card that copies your invite link with your personal code.",
     "w": "customer",
     "l": false,
   },
@@ -3423,7 +3429,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "While your SOS is open, Suskii's safety team can see the phone number on your account, if it has one, and may call you on it. Each time someone on the team looks at the number, that is recorded.",
+      "Suskii's safety team can call you after an SOS only if your account has a phone number, and an account made with an email address or Google has none, so do not wait for a call: call the emergency services yourself. Where an account does have a number, the team can see it while the SOS is open, and each look is recorded.",
     "w": "customer",
     "l": false,
   },
@@ -4267,8 +4273,7 @@ export const PAGES: Page[] = [
   {
     "key": "meet_events",
     "title": "Events",
-    "about":
-      "Meet-ups in the person's city: topic chips, Trending, Near you, an invite card, a Map button and '+ Host'",
+    "about": "Meet-ups in the person's city: topic chips, Trending, Near you, a Map button and '+ Host'",
   },
   {
     "key": "meet_events_map",

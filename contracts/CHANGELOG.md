@@ -60,12 +60,33 @@ the owner's decision.
   first build made after this change merges (build 36, 1.6.0, was made before it and still shows
   the button); the customer website follows with its own change, `fix/web-copy-matches-product`.
 
-**MINOR, breaking narrowly**: audit 2026-12-20 (`20261220140000`). No signature, column or error
-code changes; the catalogue's only difference is `defined_in` for the two functions.
+**MINOR, breaking narrowly**: audit 2026-12-20, R.15 (`20261220160000`, ADR-0062). The catalogue
+changes `defined_in` for two functions and lists one more error code for one of them.
+- **`submit_identity_document`**: `p_id_type` must be a kind the caller's country accepts
+  (`countries.config.client.accepted_id_types`). Spellings are matched and the pack's own name is
+  stored; anything else raises `ERR_INVALID_ARGUMENT`. Sending a different number once one is
+  approved raises `ERR_KYC_STEP_INVALID` (new for this function). A submission queues the
+  `government_id` step as `in_review`.
+- **`get_kyc_step_payload`** returns the kind and number of a `government_id` step to a
+  verification officer, behind the same gates as the other typed steps.
+- **A provider's default steps** are `government_id`, `id_document_capture` and
+  `police_clearance`. `provider_facial` returns only through `remote_config` `kyc_steps_provider`.
+- Breaking only for a client that sends a kind its country does not accept. The app and the
+  website now offer the pack's kinds.
+
+**MINOR, breaking narrowly**: audit 2026-12-20 (`20261220140000`). No signature or column
+changes. One new error code, `ERR_ORGANIZATION_COUNTRY_MISMATCH`; otherwise the catalogue's only
+difference is `defined_in` for the three functions.
 - **`change_my_country`** also raises `ERR_COUNTRY_CHANGE_BLOCKED` for an active member of a
-  business (audit 2026-12-14 B.3; owner 2026-12-15). An invitation not yet accepted and a
-  membership that has ended hold nobody. Breaking only for a business member who could switch
-  before, which is the fix.
+  business moving anywhere but the business's own country (audit 2026-12-14 B.3; owner
+  2026-12-15). A move into the business's country is allowed, which also brings back a member
+  already elsewhere. An invitation not yet accepted and a membership that has ended hold nobody.
+  Breaking only for a business member who could switch before, which is the fix.
+- **`accept_organization_invite`** raises `ERR_ORGANIZATION_COUNTRY_MISMATCH` when the business
+  is in another country than the caller's profile: nobody joins a business from elsewhere, or
+  switches country between the invitation and accepting it. They switch to the business's country
+  first, and the invitation stays. A business that has not invited the caller still answers
+  `ERR_ORG_NOT_FOUND`. A client without a message for the new code shows its generic error.
 - **`provider_feed`** also returns an open request the caller was told about
   (`private.request_fanouts`), however far, so the feed shows what the job alert rang for. Every
   other rule of the feed still applies, and `distance_m` is the real distance.

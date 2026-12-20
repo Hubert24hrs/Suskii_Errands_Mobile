@@ -202,14 +202,45 @@ String kycStepStatusLabel(AppLocalizations l10n, KycStepStatus status) =>
       KycStepStatus.expired => l10n.verificationExpired,
     };
 
-String idTypeLabel(AppLocalizations l10n, String idType) => switch (idType) {
-  'nin' => l10n.idNin,
-  'bvn' => l10n.idBvn,
-  'votersCard' => l10n.idVotersCard,
-  'driversLicence' => l10n.idDriversLicence,
-  'passport' => l10n.idPassport,
-  _ => idType,
-};
+/// A kind of ID as a person reads it. A kind with no translation still reads
+/// as words, never as a raw key.
+String idTypeLabel(AppLocalizations l10n, String idType) =>
+    switch (_comparableIdType(idType)) {
+      'nin' => l10n.idNin,
+      'bvn' => l10n.idBvn,
+      'voterscard' => l10n.idVotersCard,
+      'driverslicence' || 'driverslicense' => l10n.idDriversLicence,
+      'passport' ||
+      'intlpassport' ||
+      'internationalpassport' => l10n.idPassport,
+      'nationalid' => l10n.idNationalId,
+      'ghanacard' => l10n.idGhanaCard,
+      'said' => l10n.idSaId,
+      _ => _humanisedIdType(idType),
+    };
+
+/// Kinds compare the way the server compares them
+/// (`private.canonical_id_type`): case and anything but letters are ignored,
+/// so the pack's `voters_card` and the older `votersCard` are one kind.
+String _comparableIdType(String idType) =>
+    idType.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
+
+/// `alien_id` reads "Alien ID" and `residencePermit` "Residence permit".
+String _humanisedIdType(String idType) {
+  final words = idType
+      .replaceAllMapped(
+        RegExp('([a-z])([A-Z])'),
+        (Match m) => '${m[1]} ${m[2]}',
+      )
+      .split(RegExp('[^A-Za-z0-9]+'))
+      .where((String word) => word.isNotEmpty)
+      .map((String word) => word.toLowerCase())
+      .map((String word) => word == 'id' ? 'ID' : word)
+      .toList();
+  if (words.isEmpty) return idType;
+  words[0] = words[0][0].toUpperCase() + words[0].substring(1);
+  return words.join(' ');
+}
 
 String verificationStatusLabel(
   AppLocalizations l10n,

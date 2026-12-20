@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getDictionary, isLocale, type Locale } from '@/lib/i18n';
+import { SwitchedPage } from '@/components/FeatureSwitch';
 import { ReferralsClient } from './ReferralsClient';
 
 export default async function ReferralsPage({
@@ -10,5 +11,9 @@ export default async function ReferralsPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const dict = await getDictionary(locale as Locale);
-  return <ReferralsClient dict={dict} />;
+  return (
+    <SwitchedPage feature="referrals" home={`/${locale}`}>
+      <ReferralsClient dict={dict} />
+    </SwitchedPage>
+  );
 }

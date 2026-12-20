@@ -334,6 +334,41 @@ drain needs.
      - Confirm step 1 returns no rows, so nobody is mid-errand.
      - Then retire it as HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into
        production, so pause it once the new build is out.
+   - **Monitoring follows the users.** Until the new build is out, `infra-prod` keeps naming the
+     testers' backend, so its health check and SOS alarm still cover the people on the public app.
+     That backend answers 400 to the cost, security and money alarms' scopes (`alarms.tf`), so set
+     `SCOPED_ALARMS=false` on `infra-prod` before any prod apply until release day; the production
+     relay needs a prod apply, and HANDOVER §8 item 5 records when the variable is set. Unset, it
+     is `true` and the apply creates the three. On release day, once production has passed its
+     smoke test:
+     - `python supabase/tools/set_health_key.py <production ref> infra-prod`;
+     - set `SUPABASE_PROJECT_REF` on `infra-prod` to the production project and delete
+       `SCOPED_ALARMS`;
+     - run `infra-deploy` for `prod` with `plan` first: an `apply` run plans and applies without
+       stopping. Read the plan in the run summary. The new host replaces the health and SOS checks,
+       so expect each marked `+/-` (create replacement and then destroy), their two alert policies
+       updated in place (`~`), and a check and a policy added for each of the cost, security and
+       money alarms. Anything else replaced or destroyed needs a reason before you apply. A check
+       marked `-/+` (destroy and then create replacement) would be deleted while its alert policy
+       still uses it: stop, because `create_before_destroy` is missing from the uptime checks in
+       `infra/terraform/modules/environment`;
+     - run `infra-deploy` for `prod` with `apply`. If it fails deleting an old check, production is
+       already watched: Terraform deletes an old check only after creating its replacement and
+       moving the alert policy onto it, and keeps the old one in its state to delete later. Run
+       `apply` again. If the delete is refused again, something made outside Terraform still uses
+       the old check, usually an alert policy: find it in Cloud Monitoring (Alerting), take the old
+       check out of it, and apply once more;
+     - once an `apply` has finished cleanly, all five alarms watch production and nothing watches
+       the testers' backend, so pause it the same day, and not before;
+     - This path has never run against Google. Checked offline on 2026-12-20 with Terraform 1.16.3,
+       the pinned `google` 8.3.0 and a hand-written state: a new host forces each check's
+       replacement, `+/-` here and `-/+` without `create_before_destroy`; the policies change in
+       place; and the prod apply graph deletes each old check only after its policy has moved.
+       With stand-in resources, an old check left in state (the plan calls it "left over from a
+       partially-failed replacement") is deleted by the next apply. `[A]`: that a refused delete
+       leaves the old check in state, and that Monitoring refuses to delete a check a policy still
+       uses, are recalled, not verified; the delete may simply succeed. Either way, creating first
+       is safe.
    - **The testers' backend, if it is kept:** it is migrated **by hand** (HANDOVER §2: never
      `deploy-production`).
      - If the migration raises `direct payment cannot be removed: N direct job(s) still open`,

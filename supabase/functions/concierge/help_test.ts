@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { PAGE_KEYS, searchHelp } from "./help.ts";
-import { FACTS } from "./knowledge.ts";
+import { FACTS, PAGES } from "./knowledge.ts";
 
 Deno.test("finds withdrawal facts for a cash-out question", () => {
   const hits = searchHelp("how do I cash out my earnings to my bank");
@@ -122,13 +122,15 @@ Deno.test("the page list leaves out the hidden Promos page and the customer iden
   for (const f of FACTS) assert(!/\bPromos\b/.test(f.s), f.s);
 });
 
-// 2026-12-20, for the 1.6.0 release: the promo code box and the Referrals page are behind switches
-// that are off, Meet's Passport tile and Premium's "No ads" line are out of the app, and nobody
-// changes country from inside a business (20261220140000).
+// 2026-12-20, for the 1.6.0 release: in the app the promo code box, the Referrals page and the
+// Events page's invite card are behind switches that are off, Meet's Passport tile and Premium's
+// "No ads" line are out of the app, a business member's account stays in the business's country,
+// and the feed also lists what a provider was told about (20261220140000).
 Deno.test("the facts match the app after the pre-release clean-up", () => {
   assert(!PAGE_KEYS.has("referrals"));
+  assert(!/invite/i.test(PAGES.find((p) => p.key === "meet_events")!.about));
   const stale =
-    /(?:shown|shows|marked) as 'Soon'|is marked 'Soon'|Premium's '?no ads|'No ads' \(Premium\)|sharing your referral code|You enter a promo code on the payment screen/i;
+    /(?:shown|shows|marked) as 'Soon'|is marked 'Soon'|Premium's '?no ads|'No ads' \(Premium\)|sharing your referral code|You enter a promo code on the payment screen|'Invite your friends' card|Not now is remembered until the app restarts|so tap Not now/i;
   for (const f of FACTS) assert(!stale.test(f.s), f.s);
   const expect = (query: string, pattern: RegExp, area?: string) => {
     const hits = searchHelp(query, area);
@@ -136,8 +138,33 @@ Deno.test("the facts match the app after the pre-release clean-up", () => {
   };
   expect("where do I enter a promo code", /not running promo codes at the moment/);
   expect("where is my referral code", /no Referrals page for now/);
+  expect("how do I invite a friend to Suskii", /no referral code or invite link/);
   expect("can I switch country if I belong to a business", /stays in that business's country/);
+  expect("can I join a business in another country", /switch to that country first/);
+  expect("why is a job 20 km away in my feed", /told about as a new job even if it is further away/);
   expect("does Premium remove ads in Meet", /no plan lists removing ads/);
+});
+
+// Sign-in with a phone number was removed everywhere (owner, 2026-12-20), and 1.6.0 moves Suskii to
+// a new backend that starts with no accounts. So no fact says phone sign-in "has ended", sends a
+// phone-only account to support, or sends anyone to Forgot password to recover an account from
+// before 1.6.0: those accounts do not carry over. Nor does a fact identify an account by its phone
+// number: a new one may not have one.
+Deno.test("no fact offers phone sign-in or the recovery of an account from before 1.6.0", () => {
+  const stale =
+    /phone[^.]* has ended|joined with your phone|used to sign in with a code|instead of creating a new account|Phone-number \/ SMS sign-in|phone number on your account/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  // A fact may mention signing in by phone only to say it is not offered.
+  const phoneSignIn =
+    /sign(?:ing)?[- ](?:in|up) (?:with|by|using) (?:a |your )?(?:phone|SMS)|(?:phone[- ]number|SMS) sign[- ](?:in|up)/i;
+  for (const f of FACTS) if (phoneSignIn.test(f.s)) assert(/not offer/i.test(f.s), f.s);
+  const expect = (query: string, pattern: RegExp) => {
+    const hits = searchHelp(query);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("can I sign in with my phone number", /does not offer sign-in with a phone number/);
+  expect("how do I log in with SMS code", /phone number or an SMS code is not offered/);
+  expect("where is my old account after the update", /from before app version 1\.6\.0 do not carry over/);
 });
 
 // The same day, the safety facts (audit 2026-12-20, R.10 to R.13, and the owner's decisions on who
@@ -179,7 +206,7 @@ Deno.test("safety questions find the facts that answer them", () => {
   expect("what number do I call in an emergency in Nigeria", /^In Nigeria the SOS screen and Ask Suskii's .* list 112/);
   expect("will the provider know I pressed SOS", /^When you press SOS, only you and Suskii's safety team can see/);
   expect("can the provider see my SOS", /The provider on your errand is not told about it/);
-  expect("will the safety team call me after I send an SOS", /can see the phone number on your account/);
+  expect("will the safety team call me after I send an SOS", /can call you after an SOS only if your account has a phone number/);
   expect("does the SOS send my location", /^An SOS never shares your live location/);
   expect("does the SOS send my location", /can be a few minutes old or only approximate/);
   expect("does tapping the emergency number call it", /opens your phone's dialler with the number filled in/);
@@ -224,4 +251,33 @@ Deno.test("questions about the newer features find the facts that answer them", 
   expect("can I send a photo in the chat", /In an errand chat you can send a photo/);
   expect("can I cancel after I paid", /can't cancel the job in the app/);
   expect("do I earn anything from my referral code", /Referral rewards are not paid/);
+});
+
+// Review of the same day: each of these said something the code does not do. A held offer cannot
+// be answered until the pick is released (offers boards, release_pick); a chargeback on goods money
+// is refused for a person, and one after the earnings hold takes the earnings back
+// (record_chargeback); a released pick notifies again the bidders whose offer was not declined
+// (release_pick); the payout-account
+// notice is the generic push.
+Deno.test("the facts corrected on review keep to what the code does", () => {
+  const stale =
+    /accept any offer at its price|you counter a different offer|services once per request|told about a request once\.|told it was cancelled|so you would notice/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  const alert = FACTS.find((f) => /rings as a job alert/.test(f.s));
+  assert(alert && !/once per job/.test(alert.s) && /rings again/.test(alert.s), alert?.s);
+  const pick = FACTS.find((f) => /^Countering a provider's offer picks that provider/.test(f.s));
+  assert(pick && /'On hold'/.test(pick.s) && /'Choose another bid'/.test(pick.s), pick?.s);
+  const held = FACTS.find((f) => /^If a customer's bank reverses an errand payment/.test(f.s));
+  assert(held && /goods money is the exception/.test(held.s), held?.s);
+  const later = FACTS.find((f) => f.w === "provider" && /^If a customer's bank reverses a payment/.test(f.s));
+  assert(later && /earnings are taken back out of your balance/.test(later.s), later?.s);
+  const choose = searchHelp("can I accept another offer while I negotiate with one provider");
+  assert(choose.some((h) => /'Choose another bid'/.test(h.statement)), JSON.stringify(choose));
+  const twice = searchHelp("why did my job alert ring twice", "provider");
+  assert(
+    twice.some((h) =>
+      /rings again when a request you made an offer on, and the customer did not decline, comes back/.test(h.statement)
+    ),
+    JSON.stringify(twice),
+  );
 });

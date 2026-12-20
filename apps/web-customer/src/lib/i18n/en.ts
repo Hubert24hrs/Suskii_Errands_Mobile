@@ -50,15 +50,15 @@ const en = {
       },
       {
         title: 'Suskii Meet',
-        body: 'Meet people near you: hangouts, events and groups.',
+        body: 'Meet-ups and events near you.',
       },
       {
         title: 'Wallet',
-        body: 'Balance, funding and transactions.',
+        body: 'Your balance and transactions.',
       },
       {
         title: 'Referrals',
-        body: 'Invite friends and earn credit together.',
+        body: 'Your referral code, to copy and share.',
       },
       {
         title: 'My requests',
@@ -146,6 +146,8 @@ const en = {
       'Your business is under review. It can send offers once Suskii has verified it.',
     ERR_ORGANIZATION_NOT_FOUND: 'We could not find that business.',
     ERR_ORGANIZATION_SUSPENDED: 'This business is suspended and cannot be used right now.',
+    ERR_ORGANIZATION_COUNTRY_MISMATCH:
+      'This business is in another country. You can accept once your account is set to that country.',
     ERR_ALREADY_IN_ORGANIZATION:
       'You already own or belong to another business. One account can have one business.',
     ERR_WORKER_NOT_ELIGIBLE: 'That worker cannot take jobs yet: they must be verified and active.',
@@ -236,16 +238,13 @@ const en = {
     verifying: 'Verifying…',
     resend: 'Resend code',
     resetTitle: 'Set a new password',
-    resetSubtitle:
-      'Enter your email and we will send you a code. If you used to sign in with an email code, this is how you set your first password.',
+    resetSubtitle: 'Enter your email and we will send you a code.',
     resetSend: 'Email me a code',
     resetSent: 'If {email} has a Suskii account, a code is on its way. Check your inbox and your spam folder.',
     newPasswordLabel: 'New password',
     savePassword: 'Save password',
     passwordSaved: 'Password saved. You are signed in.',
     backToSignIn: 'Back to sign in',
-    phoneEnded:
-      'Phone sign in has ended. If you joined with your phone, use Forgot password with the email on your account, or continue with Google.',
     demoHint: 'Demo build: any password of 8 or more characters and any six digit code work.',
     signedInAs: 'Signed in as',
     continue: 'Continue',
@@ -339,7 +338,7 @@ const en = {
     cancel: {
       cta: 'Cancel request',
       title: 'Cancel this request?',
-      body: 'This cannot be undone. Any held payment is refunded.',
+      body: 'This cannot be undone. Cancelling before you pay is free.',
       confirmCta: 'Yes, cancel it',
       reasonLabel: 'Why are you cancelling?',
       reasons: {
@@ -611,7 +610,7 @@ const en = {
     },
     voice: {
       label: 'Ask Suskii by voice',
-      comingSoon: 'Ask Suskii by voice is coming soon.',
+      comingSoon: 'Ask Suskii by voice is not available yet.',
     },
   },
   payment: {
@@ -653,12 +652,15 @@ const en = {
     payCtaTotal: 'Pay now ({amount})',
     waiting: 'Waiting for payment confirmation…',
     successTitle: 'Payment received',
-    successBody: 'Your money is held by Suskii until the job is done.',
+    successBody: 'Suskii holds your payment while the job is done.',
     failureTitle: 'Payment failed',
     failureBody: 'Your payment was declined. No money left your account, so you can try another method.',
     tryAgain: 'Try again',
     tryAgainTotal: 'Try again ({amount})',
-    heldNote: 'Held by Suskii until you confirm completion.',
+    // Shown before and after paying. Auto-confirm: `job_auto_confirm_hours` (default 24) after the
+    // provider marks the job done; release: `settlement_hold_hours` (default 24) after that.
+    heldNote:
+      'Suskii holds your payment until the job is confirmed. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done. The payment is released to the provider about 24 hours after the job is confirmed.',
     ttlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
     failureReasons: {
       paymentDeclined: 'Your payment was declined. You can try another method.',
@@ -689,10 +691,11 @@ const en = {
     cta: 'SOS',
     title: 'Emergency SOS',
     confirmBody:
-      'We alert Suskii operations, the local security partner and your trusted contacts, with your live location and job details.',
+      "This alerts Suskii's safety team, with your job details and your location if your browser shares it. Suskii is not an emergency service and cannot send help itself. If you are in danger, call the emergency services first.",
     send: 'Send SOS alert',
     activeTitle: 'SOS active',
-    activeBody: 'Help has been notified. Stay where it is safe if you can.',
+    activeBody:
+      "Suskii's safety team has been alerted. If you are in danger, call the emergency services now. Stay where it is safe if you can.",
     emergencyNumbers: 'Local emergency numbers',
   },
   tracking: {
@@ -702,13 +705,21 @@ const en = {
       destination: 'Destination',
       live: 'Live position',
     },
-    liveHint: 'Location updates every few seconds while the job is active.',
+    // A position is sent only while the provider is en route, arrived or working, and only with
+    // the job open on their screen (the app's job screen in front, or the website's job page).
+    liveHint:
+      "You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating.",
     shareTrip: 'Share live trip',
     copyLink: 'Copy link',
-    linkCopied: 'Link copied. It expires in 1 hour.',
-    noMapNote: 'The web map is a preview for now, and the live points are simulated.',
+    linkCopied: 'Link copied.',
+    // The server sets the lifetime (`trip_share_ttl_minutes`), so the time comes from the link.
+    linkExpires: 'This link expires at {time}.',
+    noMapNote:
+      "This is a simple drawing, not a street map. It shows your pickup point, your destination if there is one, and the provider's latest position when one is received.",
     notLiveTitle: 'Tracking is not live yet',
-    notLiveBody: 'Live tracking starts once your provider is on the way.',
+    // For every job the page does not track, before payment and after the job alike.
+    notLiveBody:
+      "You can see the provider's position here only while they are on the way, have arrived or are working.",
   },
   chat: {
     title: 'Chat',
@@ -780,6 +791,8 @@ const en = {
   },
   referrals: {
     title: 'Referrals',
+    rewardsNote:
+      'Referral rewards are not paid at the moment, so sharing your code earns nothing for now.',
     codeLabel: 'Your referral code',
     copy: 'Copy',
     copied: 'Code copied',
@@ -790,7 +803,7 @@ const en = {
       earned: 'Total earned',
     },
     withdrawCta: 'Withdraw referral earnings',
-    empty: 'No referrals yet. Share your code to start earning.',
+    empty: 'No referrals yet.',
   },
   promos: {
     title: 'Promos',
@@ -965,7 +978,10 @@ const en = {
     quietTo: 'To',
     quietOff: 'Off',
     trustedContactsTitle: 'Trusted contacts',
-    trustedContactsEmpty: 'Add up to 5 people we alert on SOS and trip shares.',
+    // Shown whatever is in the list: nothing on the server sends a message to a trusted contact.
+    trustedContactsNote:
+      'Suskii does not message your trusted contacts at the moment, so contact them yourself in an emergency.',
+    trustedContactsEmpty: 'Add up to 5 trusted contacts.',
     addContact: 'Add contact',
     contactName: 'Name',
     contactPhone: 'Phone number',
@@ -1009,8 +1025,8 @@ const en = {
     },
   },
   comingSoon: {
-    title: 'Coming in M7',
-    body: 'This part of the web app is on the way. It already works in the mobile app.',
+    title: 'Not available yet',
+    body: 'This part of the website is not available yet.',
     cta: 'Back to dashboard',
   },
   meet: {

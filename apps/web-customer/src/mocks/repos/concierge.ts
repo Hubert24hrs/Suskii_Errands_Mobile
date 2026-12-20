@@ -200,9 +200,11 @@ export class MockConciergeRepository extends MockRepo {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     if (SOS_KEYWORDS.some((k) => lower.includes(k))) {
+      // The card shown with this reply (ConciergeClient's SosCard) lists emergency numbers and
+      // raises no alert; the alert is the SOS button on the request and tracking pages.
       reply =
-        'Your safety comes first. Open the SOS card to alert our team and ' +
-        'your trusted contacts.';
+        'Your safety comes first. If you are in danger, call your local emergency number now. ' +
+        "During a job, the SOS button on the request page alerts Suskii's safety team.";
       proposedAction = 'show_sos_card';
     } else if (lower.includes('where is my') && mine.length > 0) {
       reply = 'Here is your latest request. Tap to open it.';

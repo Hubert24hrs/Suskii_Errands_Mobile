@@ -29,7 +29,7 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 /// Every flow, by name.
 final Map<String, Flow> appFlows = <String, Flow>{
   'email and password sign in lands on home': _signIn,
-  'sign in has no phone, says why, and a wrong password names nobody':
+  'sign in says nothing about phones, and a wrong password names nobody':
       _passwordSignInRules,
   'create an account with a password and confirm the emailed code':
       _createAccount,
@@ -145,6 +145,9 @@ final Map<String, Flow> appFlows = <String, Flow>{
       _meetAreaRecordsLocationConsent,
   'Meet: refused location keeps asking, with Try again':
       _meetAreaLocationRefused,
+  'Meet: in the area step, a refused country switch keeps its reason on '
+          'screen':
+      _meetAreaCountrySwitchRefused,
   'Meet: the spotlight holds each person 30 s; See all asks a member for Gold':
       _meetExploreSpotlight,
   'Meet: Send message opens the chat, their request, or says ours is waiting':
@@ -1431,6 +1434,15 @@ class _FixedLocation extends _FakeLocation {
       const LocationReading.fix(GeoPoint(latitude: 6.4550, longitude: 3.3940));
 }
 
+/// A fix inside the mock's box for Rwanda, while the account is Nigerian.
+class _InRwanda extends _FakeLocation {
+  const _InRwanda();
+
+  @override
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
+      const LocationReading.fix(GeoPoint(latitude: -2, longitude: 30));
+}
+
 Future<void> _suskiiMeet(WidgetTester tester) async {
   final app = await _signedInApp(
     tester,
@@ -2346,6 +2358,64 @@ Future<void> _meetAreaLocationRefused(WidgetTester tester) async {
   await app.dispose(tester);
 }
 
+/// The area step offers the country switch first when the phone is in
+/// another country. "Not now" is told the area must be in Suskii's country.
+/// A switch the server refuses (Ada has errands under way) keeps the
+/// refusal's own reason on screen: before, that advice replaced it at once.
+Future<void> _meetAreaCountrySwitchRefused(WidgetTester tester) async {
+  final app = await _meetApp(
+    tester,
+    overrides: <Override>[
+      deviceLocationProvider.overrideWithValue(const _InRwanda()),
+    ],
+  );
+  final uid = app.behavior.currentUserId;
+  final meet = app.database.meet;
+  meet.people[meet.profileOf[uid]]!.areaLabel = null;
+  await _go(tester, app, AppRoutes.meetOnboarding);
+  final next = find.byKey(const ValueKey<String>('meet.onboarding.next'));
+  for (var i = 0; i < 4; i++) {
+    await _tap(tester, next);
+  }
+  final disclosure = find.byKey(const ValueKey<String>('meet.area.continue'));
+  final offer = find.text(l10n.countryFollowTitle(l10n.countryRw));
+
+  // A message on screen would hold the next one back in the queue, so each
+  // is let go before the next step.
+  Future<void> letTheMessageGo() async {
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+  }
+
+  await _tap(tester, disclosure);
+  expect(offer, findsOneWidget);
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('country.follow.notNow')),
+  );
+  _expectToast(l10n.meetAreaOtherCountry);
+  await letTheMessageGo();
+  expect(find.text(l10n.meetAreaOtherCountry), findsNothing);
+
+  await _tapText(tester, l10n.meetAreaUseMine);
+  await _tap(tester, disclosure);
+  expect(offer, findsOneWidget);
+  await _tap(
+    tester,
+    find.byKey(const ValueKey<String>('country.follow.switch')),
+  );
+  _expectToast(l10n.errCountryChangeBlocked);
+  expect(find.text(l10n.meetAreaOtherCountry), findsNothing);
+  // Nor is the advice waiting behind the refusal.
+  await letTheMessageGo();
+  expect(find.text(l10n.meetAreaOtherCountry), findsNothing);
+  expect(
+    find.byKey(const ValueKey<String>('meet.onboarding.areaSet')),
+    findsNothing,
+  );
+  await app.dispose(tester);
+}
+
 // ---------------------------------------------------------------------------
 // Sign in with email and password, the role choice and the address step
 // (2026-12-01)
@@ -2368,11 +2438,13 @@ Future<void> _type(WidgetTester tester, String key, String value) async {
 
 Future<void> _passwordSignInRules(WidgetTester tester) async {
   final app = await _atSignIn(tester);
-  expect(find.text(l10n.authMethodPhone), findsNothing);
-  expect(find.text(l10n.authPhoneLabel), findsNothing);
   expect(find.byKey(const ValueKey<String>('auth.google')), findsOneWidget);
   expect(find.byKey(const ValueKey<String>('auth.forgot')), findsOneWidget);
-  expect(find.text(l10n.authPhoneEnded), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('auth.phoneEnded')), findsNothing);
+  expect(
+    find.textContaining(RegExp('phone', caseSensitive: false)),
+    findsNothing,
+  );
 
   // An email that is not one: said before any round trip.
   await _type(tester, 'auth.email', 'not-an-email');

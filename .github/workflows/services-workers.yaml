@@ -188,7 +188,9 @@ jobs:
     needs: [image]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+    # Production's Google Cloud settings live on the `production` environment, the one the prod
+    # workload identity pool admits; `prod` is the mobile release's and has none of them.
+    environment: ${{ github.event_name == 'workflow_dispatch' && (inputs.environment == 'prod' && 'production' || inputs.environment) || 'staging' }}
     permissions:
       contents: read
       id-token: write

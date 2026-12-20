@@ -7284,41 +7284,63 @@ owner's way to load Flutterwave live keys without showing them: it refuses any p
 production, a test key, and a project carrying the test-in-production switch. It has not been run.
 Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
 
+Later the same day. #246 to #249 are merged. GitHub's `production` environment now names the new
+project (`SUPABASE_PROJECT_REF`, `SITE_URL`); `infra-prod`, `prod` and `web-production` keep naming
+the testers' backend until release day. `send-sms-hook-secrets` has its first value in `suskii-prod`.
+A Terraform `plan` for `prod` showed 9 to add, 3 to change and nothing destroyed, and was not
+applied: three of the additions are the cost, security and money alarms, and the testers' backend
+answers 400 to their scopes, so each would open on its first probe. `SCOPED_ALARMS` (new, on
+`infra-<env>`) holds them back until the monitoring moves on release day (RB-08, Phase B). The
+Flutterwave dashboard opens in Live mode for the business; no key was read or loaded. Waiting on
+the owner before the first `deploy-production`: a secret key named `monitoring` in the new project,
+and `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` on `production`.
+
 ## 2026-12-20 — before the 1.6.0 release: what a first production build would have shown (Claude)
 
 Audit: `docs/audit/AUDIT-2026-12-20.md`. Branch `fix/pre-release-cleanups`. It came out of the Ask
 Suskii knowledge refresh: checking each fact against `main` found one bug and several things the
 owner had asked to remove on 2026-12-15 that were still in the app.
 
-**Backend** (`20261220140000_pre_release_cleanups.sql`, pgTAP `141`, 19 assertions):
+**Backend** (`20261220140000_pre_release_cleanups.sql`, pgTAP `141`, 27 assertions):
 
 - **The feed shows what the job alert rang for (R.1).** A request reaches providers up to the
   country's widest radius (30 km), the alert opens the feed, and the feed listed 5 km. `provider_feed`
   now also returns an open request the provider was told about. Every other feed rule still applies.
 - **No voice Ask Suskii (R.2).** `voice_languages` is off for every language. A fresh database had
   English on, and the app's only voice adapter is a mock.
-- **Nobody changes country from inside a business (R.3, audit 12-14 B.3).** `change_my_country`
-  refuses an active member with `ERR_COUNTRY_CHANGE_BLOCKED`. No new error code.
-- **Two switches, off:** `promos` and `referrals` in `feature_flags`.
+- **A business member's account stays in the business's country (R.3, audit 12-14 B.3).**
+  `change_my_country` refuses an active member with `ERR_COUNTRY_CHANGE_BLOCKED` unless the move is
+  into the business's own country. `accept_organization_invite` refuses a business in another
+  country with a new code, `ERR_ORGANIZATION_COUNTRY_MISMATCH`: the person switches to that country
+  first. An invitation not yet accepted does not stop a switch. Memberships made before this
+  migration are not re-checked; count the mismatched ones on the sandbox and staging before it
+  reaches them (production starts empty).
+- **Two switches, off:** `promos` and `referrals` in `feature_flags`. Only the mobile app reads
+  them, from 1.6.0; the website reads neither.
 
 **App** (`apps/mobile`, `packages/suskii_l10n`, `packages/suskii_data`):
 
 - `app/feature_switches.dart` reads the two switches from the bootstrap. A switch the server does
-  not send is off. Off hides the Promos and Referrals tiles on the profile and the promo code box
-  on the payment page, and a link to either page opens the profile.
+  not send is off. Off hides the Promos and Referrals tiles on the profile, the promo code box
+  on the payment page and the invite card on Meet's Events page, and a link to either page opens
+  the profile.
 - Voice is offered on the demo build alone (`usesMockBackend`), on the Ask Suskii page and on the
   route.
-- A refused country switch is remembered for that run of the app, so the question is not put again
-  on every return. The message names both reasons.
+- A refused country switch is remembered for the signed-in account and that country, and
+  forgotten on sign-out or when another account signs in. A refusal for an errand or a business
+  is asked again after six hours; a country Suskii has not opened, not until the app restarts.
+  The message names both reasons and says a member can switch only to the business's country. In
+  Meet's set-area step the refusal's reason stays on screen. The new
+  `ERR_ORGANIZATION_COUNTRY_MISMATCH` has its own message in the app and on the website.
 - Meet: the Passport tile and Premium's "No ads" line are gone.
-- Goldens that change: `meet_me`, `meet_me_vip`, `customer_referrals` (recorded by
-  `goldens-record`).
+- Goldens that change: `meet_me`, `customer_referrals` (recorded by `goldens-record`).
 
-**Ask Suskii:** nine facts reworded, one removed, the Referrals page off its page list, two eval
-cases added (47), one test added (71 pass).
+**Ask Suskii:** twelve facts reworded and two removed (517 to 515), the Referrals page off its
+page list, the Events page described without an invite card, two eval cases added (47), one test
+added (71 pass).
 
-**To bring a page back:** switch `promos` or `referrals` on from the console's configuration page.
-No release is needed. Update the Ask Suskii facts in the same change.
+**To bring a page back in the app:** switch `promos` or `referrals` on from the console's
+configuration page. No release is needed. Update the Ask Suskii facts in the same change.
 
 **For the owner to decide:** a worker cannot leave a business on their own, and an owner cannot
 leave at all, so a business owner's account now stays in the business's country for good. "Leave
@@ -7326,6 +7348,204 @@ business" and "close business" do not exist yet.
 
 **Not changed (R.8):** the `coalesce(commission_rate_bps, 1250)` fallback in the money functions.
 It never applies, because `start_payment` writes the rate onto the job.
+
+## 2026-12-20 — providers can be verified without an identity vendor (Claude)
+
+Audit R.15 (`docs/audit/AUDIT-2026-12-20.md`) and ADR-0062. Branch `fix/pre-release-review-fixes`,
+stacked on `fix/pre-release-cleanups`.
+
+**Why:** on a database built from the migrations alone, as production is, no provider could ever
+be verified. The default step list asked for a face match that only an identity vendor can do, and
+none is contracted (OD-13). The typed ID number never reached an officer, and an officer had no way
+to read it. So no provider could go online, and no customer would get an offer. Staging hid it,
+because its seed lists the steps.
+
+**Backend** (`20261220160000_provider_verification_by_officer.sql`; pgTAP `143`, 49 assertions;
+`22`, `52` and `61` updated):
+
+- A provider's steps by default: the typed ID (`government_id`), a photo of the ID
+  (`id_document_capture`) and a police clearance. The face step comes back only through
+  `remote_config` `kyc_steps_provider`, once a vendor is live (RB-05). The migration strips it from
+  any list already configured.
+- A typed number queues the `government_id` step for an officer, who reads the kind and number
+  through `get_kyc_step_payload`, behind the same gates as the other typed steps.
+- One identity, one account: a pending number can be replaced, a rejected one is released, an
+  approved one cannot be swapped (`ERR_KYC_STEP_INVALID`).
+- ID kinds are the country pack's own (`accepted_id_types`). `private.canonical_id_type` maps
+  spellings to the pack's names; anything else is refused with `ERR_INVALID_ARGUMENT`.
+- The dev seed's provider steps match.
+
+**App** (`apps/mobile`, `packages/suskii_domain`, `packages/suskii_data`, `packages/suskii_l10n`):
+
+- The ID picker offers the kinds in the person's country pack, in the pack's order. A server that
+  sends none gets the old fixed list. New labels: "National ID", "Ghana Card", "South African ID".
+- The ID number field takes letters, for passports.
+- The ID photo step asks for the photo alone. It repeated the type and number fields, which the
+  server never received, and would not send without a number.
+- The customer ID lookup answers `featureUnavailable` (owner, 2026-12-15: no customer ID
+  verification).
+- A KYC decision notice opens the provider's verification list, not the customer's page.
+
+**Website** (`apps/web-customer`): the provider's ID picker follows the pack; the customer ID
+lookup answers `featureUnavailable`.
+
+**Console** (`apps/web-admin`): the verification drawer shows the ID kind and number beside the
+photo, and labels every kind.
+
+**Goldens:** the provider checklist's wording changed (`kycStepGovernmentIdBody`), so its screen is
+re-recorded on Linux.
+
+**For the owner:** verification needs people. With no self-review, each country needs at least two
+verification officers before anyone there can be verified (RB-08 step 0 creates the first admins).
+Until a vendor is contracted, identity is checked by an officer's eye; ADR-0062 says what stands
+in for the face match.
+
+## 2026-12-20 — the two websites say what the product does (Claude)
+
+Branch `fix/web-copy-matches-product`. The marketing site still carried a September draft, and the
+customer website promised things no backend does. A review on 2026-12-20 checked every sentence
+against the code. Each fix below was then checked by a second agent against the code it cites.
+
+**Marketing site** (`apps/web-marketing`):
+- The real origin (`https://suskiierrand.com`) and support address. The placeholders are gone, and
+  so is a canonical link that told search engines every page was a copy of the home page.
+- The copy is rewritten against the code:
+  - offers and negotiation, and payment in the app;
+  - Nigeria and Rwanda;
+  - a Meet page: adults only, opening in stages, paid plans through Google Play, no price;
+  - no trip sharing;
+  - an SOS reaches Suskii's team only, and Suskii is not an emergency service.
+- Payment timing as it works:
+  - A job the customer does not confirm is confirmed automatically 24 hours after the provider
+    marks it done.
+  - The provider's share is released about 24 hours after confirmation.
+  - A dispute must be opened before that release.
+- Live tracking with its limits: only after the provider sets off, and only while they keep the job
+  open on their screen.
+- Payout accounts: Nigeria checks the name with the bank and Rwanda does not, so "verified payout
+  account" is gone.
+- The delete-account page:
+  - what is deleted and what is kept, as `erase_account` does it;
+  - no promise that the app says what blocks a deletion;
+  - no phone sign-in.
+- The invitation page gives the email and 6-digit code sign-up.
+- The city pages stay, carrying only the one statement the data supports.
+
+**Customer website** (`apps/web-customer`):
+- The referral link is the app's link, character for character.
+- Promos, the promo code box and Referrals follow the server's switches.
+  - The Promos page is drawn on the mock alone, because no real backend can list an account's promos.
+  - A code applied before the switch went off is neither quoted nor paid with.
+- "Share live trip" sits behind the `trip_share` switch. The server never sends it, so it is off.
+- The SOS and trusted-contacts wording says what happens. The trusted-contacts note shows whatever
+  the list holds.
+- Cancel is offered only where `cancel_request` accepts it, so not while a checkout is open.
+- The held-payment note matches the marketing site. The voice button is on the mock only.
+
+**Open, owner and counsel:** the published terms of service and privacy policy (`src/content/`)
+still describe direct payment, trip sharing, alerted trusted contacts and emergency partners. They
+contradict the site around them, and the in-app-payment versions must replace them in the same
+release.
+
+**Open, code:**
+- The Promos page needs a real backend before its switch can open it.
+- "Only verified providers can send you offers" is fully true once the counter-offer check on
+  `fix/pre-release-review-fixes` merges.
+
+**Checks:**
+- Both sites build (Next 15.5.29), the type checks are clean, the copy-dash check is clean, and
+  `check_frontend_calls` reports no findings.
+- The changed smoke tests were type-checked but not run here; Playwright runs in CI.
+
+## 2026-12-20 — phone sign-in removed (Claude)
+
+Branch `fix/no-phone-sign-in`, from `fix/pre-release-review-fixes`.
+
+**Why:** the owner asked to remove sign-in with a phone number wherever it was still there. The app
+and the website have offered only email and a password, or Google, since 1.5.0, but the sign-in
+screens still talked about phone sign-in, the data layer still had the phone code methods, Ask
+Suskii still explained it, and every deployed backend still accepted phone sign-up and sign-in.
+Production starts fresh today with no accounts, so nobody needs a way back to an old phone account.
+
+- **App** (`apps/mobile`, `packages/suskii_l10n`): the note under the sign-in buttons ("Phone sign
+  in has ended…") and its string `authPhoneEnded` are gone. The sign-in journey test asserts the
+  note is absent and that nothing on the screen mentions a phone, so no phone field either.
+- **Data layer** (`packages/suskii_domain`, `packages/suskii_data`): `requestPhoneOtp` and
+  `verifyPhoneOtp` are removed from `AuthRepository`, the Supabase repository and the mock. Nothing
+  called them and no test covered them. Email codes, passwords, Google and Apple are unchanged, and
+  so is every phone number kept as contact data.
+- **Website** (`apps/web-customer`): the same note and its `phoneEnded` string are gone; the web
+  smoke test now checks that the sign-in page mentions no phone at all.
+- **Deploy** (`supabase/deploy/write-remote-config.sh`): every deploy writes
+  `[remotes.deploy.auth.sms] enable_signup = false`. In CLI 2.117 that key is Auth's phone provider
+  switch (`ExternalPhoneEnabled`), so sign-up and sign-in by phone are off on staging and
+  production from their next full deploy. The base `config.toml` is unchanged and still declares
+  phone on, but that never reached the local stack: `supabase start` turns phone login off whenever
+  no built-in SMS provider is enabled (CI's `backend-db` log says `WARN: no SMS provider is enabled.
+  Disabling phone login`), so local development and CI already ran without it. `config push` sends
+  the declared value as it is, which is why a hosted project needs this override. The send-SMS hook
+  block is unchanged. The writer's test checks the switch, that it is written once, and the
+  unchanged hook block.
+- **Ask Suskii** (`supabase/functions/concierge/knowledge.ts`): the facts say phone sign-in is not
+  offered (not that it "has ended"), and that accounts from before 1.6.0 do not carry over, so people
+  create their account again. Nothing sends anyone to Forgot password or to support to recover an
+  old account. A `help_test.ts` guard fails if the old wording comes back.
+- **Store and docs**: the Play data safety draft (email becomes required; phone stays, as contact
+  data only), the iOS review notes, the marketing site's delete-account steps, RB-15 row 25, RB-10
+  step 4, OD-31 and `supabase/README.md`.
+
+**Goldens:** the sign-in screen lost its note, so `auth_dark.png` and `auth_light.png` change. The
+golden check fails on this branch until they are re-recorded on Linux. The follow-up below changes
+no golden.
+
+**After review (same day):** an independent review found six things; a follow-up commit fixes all
+of them.
+- The privacy policy (`apps/web-marketing/src/content/privacy-policy.ts`) still described sign-in
+  by phone. Its Account row is now an email address, the account ID, the country, and any contact
+  phone number a person gives (when staff open the account for them, or a business's phone),
+  collected when they sign up or give it. Payouts names mobile money numbers, the messaging
+  provider receives an email address and the code, and the policy is dated 20 December 2026.
+- The Meet guidelines and two Ask Suskii facts asked people to write to support "with the phone
+  number on your account", which a new account may not have: they say "the email address on your
+  account" now, and the `help_test.ts` guard fails if the old phrase returns. The guidelines stay
+  version 1, because no rule changed.
+- The reset password subtitle, in the app and on the website, spoke to people who "used to sign in
+  with an email code"; on a new backend nobody did. It is "Enter your email and we will send you a
+  code."
+- The unused phone strings `authSubtitle`, `authPhoneInvalid`, `authPhoneLabel` and
+  `authMethodPhone` are deleted. The sign-in journey test keeps its check that no text on the
+  screen mentions a phone, which covered the two asserts that named them.
+- Ask Suskii said an email code works for up to 1 hour. A deployed project sets `otp_expiry = 600`,
+  so the fact says 10 minutes.
+- The reason given for leaving the base config alone was wrong (see Deploy above), here, in the
+  writer and in `supabase/README.md`. The Play data safety draft and OD-31 say phone is off from
+  each project's next full deploy, not already.
+
+**For the owner:**
+- RB-15 records Play's App access as the sandbox review login: a phone number with a test code,
+  which no build since 1.5.0 can use. Create an email and password review account on the new
+  production project and put it in Play instead (RB-15 row 25).
+- Play Data safety: email becomes required and phone becomes contact data only. The form is not
+  changed yet.
+- The privacy policy file names the shared "Privacy Policy (draft)" doc as its master copy: make the
+  same three row changes there (Account, Payouts, Messaging providers). Like the rest of the policy,
+  they are published before counsel's review (OD-34 precedent, recorded in OD-31).
+- For the owner and counsel, not changed here: the terms of service say "Keep your sign-in codes
+  to yourself" (`terms-of-service.ts`). Sign-in is a password or Google now, so "Keep your password
+  to yourself" would fit, but the terms rewrite goes through counsel (OD-34). And the policy has
+  never had a row for business accounts (legal name, registration and tax numbers, address, an
+  on-site contact's phone on a business errand), a gap older than this change.
+- After the next full staging deploy, and before the same config reaches production, check two
+  things. The deploy's Auth and project config step is green: Auth's settings go up together, so
+  if Auth refused phone off with the send-SMS hook still on, the site URL and Google settings would
+  not arrive either. Only the generated TOML is tested here, not a push. And the dashboard shows
+  Phone off and Email and Google on.
+- Opening an account from the admin console with a phone number keeps working with phone login off,
+  as far as CI can show: `backend-db` runs the CLI's Auth with phone login off, and
+  `supabase_e2e_test.dart` ("a business registers, invites by phone, and dispatches to its worker")
+  creates a user through the Auth admin API with a phone and `phoneConfirm`, the endpoint
+  `admin-onboard` calls, and passes. That is the local Auth, not a hosted project, so look once on
+  staging; it is not a blocker.
 
 ## 2026-12-20 — the SOS screens and the safety desk say what works (Claude)
 
@@ -7390,7 +7610,9 @@ anybody was notified.
 
 **Ask Suskii:** the safety reply and the instruction say to call the emergency services now; 516
 facts, 18 statements changed against `0ef805ef` (16 reworded, 2 removed and 2 added, as counted by
-the agent that changed them); tests guard the wording.
+the agent that changed them); tests guard the wording. Merged with `main`, which had removed one
+fact meanwhile, there are 515, and the fact on the team calling back was reworded once more: with
+phone sign-in removed no account has a number, so it says not to wait for a call.
 
 **Migration note for clients** (contracts: MINOR, breaking narrowly; MAJOR is the owner's call):
 
@@ -7428,8 +7650,9 @@ policyname = 'realtime_send_own_topics'` must show the `ops:` refusal.
   console shows them nothing about an alert on it, but `ops:sos` still delivers its id to their
   browser, and a super admin, or anybody who covers every country, can tell from an id they cannot
   read that the alert is theirs, and when it changes (D1 against D3; a topic is authorised when it
-  is joined, not per message). How a person gets a contact number on file, since an account its
-  owner made with email or Google has none and *Show number* will often find nothing, or whether
+  is joined, not per message). How a person gets a contact number on file: an account made with
+  email or Google has none, and with phone sign-in removed the same day nothing else adds one, so
+  on production *Show number* finds nothing for anybody. Or whether
   staff may see an email instead; a sender for trusted contacts, or staff access to them (a privacy decision);
   whether support may read the location trail during an open SOS; SOS for providers (decided
   2026-12-15, not built); the guard for `trip_share` (db-5); MAJOR or MINOR for this contract

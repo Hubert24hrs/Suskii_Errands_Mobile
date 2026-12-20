@@ -523,7 +523,7 @@ export class MockSafetyRepository extends MockRepo {
           status: 'active',
           createdAt: this.now(),
           location,
-          // The mock "server" notifies the user's trusted contacts.
+          // As `raise_sos` does, this only counts the user's trusted contacts: nothing messages them.
           trustedContactsNotified: (this.db.trustedContacts[user.id] ?? []).length,
         };
         this.db.sosAlerts[jobId] = alert;

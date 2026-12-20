@@ -3,6 +3,7 @@
 // through `request_withdrawal` with the referral-earnings source. Mirrors
 // packages/suskii_data/lib/src/supabase/supabase_referral_repository.dart.
 
+import { referralShareLink } from '@/lib/referralLink';
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { Money, ReferralSummary, WalletTransaction } from '@/mocks/types';
 
@@ -22,7 +23,7 @@ export class SupabaseReferralRepository {
     const now = Date.now();
     return {
       code,
-      shareLink: `https://suskii.app/r/${code}`,
+      shareLink: referralShareLink(code),
       invitedCount: referrals.length,
       activeReferrals: referrals.filter((row) => {
         const expiresAt = row['expires_at'] as string | null;

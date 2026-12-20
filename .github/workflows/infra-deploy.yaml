@@ -8,7 +8,9 @@ name: infra-deploy
 # Environment `infra-<env>` variables: GCP_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER,
 #   GCP_TERRAFORM_SA, ALERT_EMAILS (JSON list), BILLING_ACCOUNT_ID (optional),
 #   SUPABASE_PROJECT_REF (optional), MONTHLY_BUDGET_USD (optional; without it the env root's
-#   default applies, so set it wherever the budget was chosen by hand)
+#   default applies, so set it wherever the budget was chosen by hand), SCOPED_ALARMS (optional;
+#   `false` leaves the cost, security and money alarms uncreated while the backend this
+#   environment probes predates their scopes)
 # Environment secret: HEALTH_CHECK_API_KEY (optional until the Supabase project exists)
 #
 # ALERT_EMAILS and BILLING_ACCOUNT_ID are personal or account details. Keep them as environment
@@ -102,6 +104,7 @@ jobs:
           HEALTH_CHECK_API_KEY: ${{ secrets.HEALTH_CHECK_API_KEY }}
           BACKUP_WORKER_IMAGE: ${{ vars.BACKUP_WORKER_IMAGE }}
           FLW_RELAY_IMAGE: ${{ vars.FLW_RELAY_IMAGE }}
+          SCOPED_ALARMS: ${{ vars.SCOPED_ALARMS }}
         run: |
           set -euo pipefail
           if [ -n "$SUPABASE_PROJECT_REF" ]; then echo "TF_VAR_supabase_project_ref=$SUPABASE_PROJECT_REF" >> "$GITHUB_ENV"; fi
@@ -121,6 +124,12 @@ jobs:
             [[ "$FLW_RELAY_IMAGE" =~ ^europe-west2-docker\.pkg\.dev/[a-z0-9-]+/suskii/flw-relay@sha256:[0-9a-f]{64}$ ]] \
               || { echo "::error::FLW_RELAY_IMAGE must be a registry image pinned by digest"; exit 1; }
             echo "TF_VAR_flw_relay_image=$FLW_RELAY_IMAGE" >> "$GITHUB_ENV"
+          fi
+          # The cost, security and money alarms (alarms.tf) need a backend that answers their scopes.
+          # False while this environment still probes one that predates them (RB-08, Cut-over).
+          if [ -n "$SCOPED_ALARMS" ]; then
+            [[ "$SCOPED_ALARMS" =~ ^(true|false)$ ]] || { echo "::error::SCOPED_ALARMS must be true or false, got '$SCOPED_ALARMS'"; exit 1; }
+            echo "TF_VAR_scoped_alarms=$SCOPED_ALARMS" >> "$GITHUB_ENV"
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

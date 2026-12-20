@@ -177,8 +177,9 @@ class SupabaseProviderKycRepository implements ProviderKycRepository {
         if (input is! IdDocumentInput) {
           throw const AppError(ErrorCodes.kycStepInvalid);
         }
-        // Recorded and sealed server-side; the verdict is the identity
-        // vendor's lookup (CR-20260923-09), never the client's.
+        // Recorded and sealed server-side, and queued for a verification
+        // officer, who reads it beside the photo of the document (ADR-0062).
+        // The verdict is theirs, never the client's.
         await _gateway.rpc('submit_identity_document', <String, Object?>{
           'p_idempotency_key': idempotencyKey,
           'p_id_type': input.idType,

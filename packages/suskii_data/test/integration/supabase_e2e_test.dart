@@ -836,8 +836,20 @@ void main() {
               .status,
           KycStepStatus.inReview,
         );
-        // The liveness check waits on the identity vendor, so the profile is
-        // incomplete and the server says so.
+        // The typed number is a step of its own, waiting for an officer.
+        expect(
+          afterPolice.steps
+              .firstWhere((s) => s.kind == KycStepKind.governmentId)
+              .status,
+          KycStepStatus.inReview,
+        );
+        // No face check is asked for (ADR-0062), so nothing here waits on a
+        // vendor. The photo of the ID has not been sent, and the server says
+        // the profile is incomplete.
+        expect(
+          afterPolice.steps.map((s) => s.kind),
+          isNot(contains(KycStepKind.providerFacial)),
+        );
         await expectLater(
           kyc.submitForReview(idempotencyKey: newIdempotencyKey()),
           throwsA(
@@ -852,24 +864,39 @@ void main() {
     );
 
     test(
-      'a customer ID lookup records the number and decides nothing',
+      'a customer ID number is not collected, and one identity is one account',
       () async {
         final number = '8${run % 10000000000}';
-        final session = await SupabaseVerificationRepository(customer)
-            .submitIdLookup(
-              'customer_facial',
-              'nin',
-              number,
-              idempotencyKey: newIdempotencyKey(),
-            );
-        expect(session.kind, KycStepKind.customerFacial);
-        expect(session.status, isNot(KycStepStatus.verified));
-        // Recorded and indexed: the same number on a second account is refused,
-        // matched without anybody reading it.
+        // Nothing can check a customer's number until an identity vendor
+        // exists, so the customer page does not send it.
+        await expectLater(
+          SupabaseVerificationRepository(customer).submitIdLookup(
+            'customer_facial',
+            'nin',
+            number,
+            idempotencyKey: newIdempotencyKey(),
+          ),
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              ErrorCodes.featureUnavailable,
+            ),
+          ),
+        );
+        // The same account applying to be a provider does send it. The app
+        // and the website name the document differently, and it is one
+        // document: a second account is refused, matched without anybody
+        // reading the number.
+        await SupabaseProviderKycRepository(customer).submitStep(
+          KycStepKind.governmentId,
+          IdDocumentInput(idType: 'votersCard', idNumber: number),
+          idempotencyKey: newIdempotencyKey(),
+        );
         await expectLater(
           SupabaseProviderKycRepository(provider).submitStep(
             KycStepKind.governmentId,
-            IdDocumentInput(idType: 'nin', idNumber: number),
+            IdDocumentInput(idType: 'voters_card', idNumber: number),
             idempotencyKey: newIdempotencyKey(),
           ),
           throwsA(

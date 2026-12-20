@@ -6,6 +6,7 @@ import { AppError, ErrorCodes } from '../errors';
 import type {
   BusinessProfile,
   DocumentViewGrant,
+  StepDetailField,
   VerificationKind,
   VerificationQueueItem,
   VerificationQueueStatus,
@@ -121,6 +122,24 @@ export class MockVerificationRepository extends MockRepo {
         return grant;
       },
     );
+  }
+
+  /**
+   * What the person typed for a step. Sensitive in the same way a document is: reauth within
+   * five minutes, and every read is audit-logged. Null when the step has no typed answer.
+   */
+  async getStepDetails(itemId: string): Promise<StepDetailField[] | null> {
+    await this.gate();
+    this.requireSensitive('verification.view_document');
+    const item = this.db.verificationQueue[itemId];
+    if (!item) throw new AppError(ErrorCodes.unknown);
+    this.audit('verification.view_document', `verification/${itemId}/details`);
+    if (item.stepKind !== 'government_id') return null;
+    return [
+      { key: 'id_type', value: 'nin' },
+      { key: 'id_number', value: '12345678901' },
+      { key: 'issuing_country', value: item.country },
+    ];
   }
 
   /** Server-side check the document service would perform on the token. */

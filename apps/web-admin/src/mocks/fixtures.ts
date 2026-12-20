@@ -341,7 +341,7 @@ export function createMockDatabase(): MockDatabase {
 
   // ------------------------------------------------- verification queues
   const queue: VerificationQueueItem[] = [
-    { id: 'vq-1', kind: 'id_document', subjectType: 'user', subjectId: 'mu-5', subjectName: 'Ngozi Bello', country: 'NG', submittedAt: hoursAgo(3), status: 'queued', priority: 'high' },
+    { id: 'vq-1', kind: 'id_document', subjectType: 'user', subjectId: 'mu-5', subjectName: 'Ngozi Bello', country: 'NG', submittedAt: hoursAgo(3), status: 'queued', priority: 'high', stepKind: 'government_id' },
     { id: 'vq-2', kind: 'facial', subjectType: 'provider', subjectId: 'mp-5', subjectName: 'Otieno Ouma', country: 'KE', submittedAt: hoursAgo(7), status: 'queued', priority: 'normal' },
     { id: 'vq-3', kind: 'police_clearance', subjectType: 'provider', subjectId: 'mp-3', subjectName: 'Yaw Darko', country: 'GH', submittedAt: daysAgo(1), status: 'in_review', priority: 'normal', claimedByAdminId: 'admin-femi' },
     { id: 'vq-4', kind: 'vehicle_document', subjectType: 'vehicle', subjectId: 'mv-3', subjectName: 'ACC-109-C (Yamaha YBR 125)', country: 'GH', submittedAt: hoursAgo(20), status: 'queued', priority: 'normal' },

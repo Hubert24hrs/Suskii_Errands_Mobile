@@ -17,12 +17,16 @@
  * docs/store/meet-copy-rules.md applies, and this file is inside the CI grep. The guidelines forbid
  * paid company without naming it in the words that list forbids, so no exemption is needed. No
  * dashes as punctuation in this copy (owner rule, 2026-12-01). English only.
+ *
+ * 20 December 2026: an appeal names the email address on the account, not the phone number, because
+ * sign-in is by email and a new account may have no phone. No rule changes, so this is still
+ * version 1 and nobody accepts again.
  */
 
 import type { PolicySection } from './privacy-policy';
 
 export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
-  updated: '1 December 2026',
+  updated: '20 December 2026',
   sections: [
     {
       heading: 'Who Suskii Meet is for',
@@ -144,7 +148,7 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: 'If you think we got it wrong, write to support@suskiierrand.com with the phone number on your account and we will look again.',
+          text: 'If you think we got it wrong, write to support@suskiierrand.com with the email address on your account and we will look again.',
         },
       ],
     },

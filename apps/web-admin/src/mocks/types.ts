@@ -232,6 +232,13 @@ export interface VerificationQueueItem {
   uploadRefs?: string[];
 }
 
+/** One thing a person typed for a step (`id_number`, `line1`, …), as an officer reads it. */
+export interface StepDetailField {
+  /** The server's key; the console labels the ones it knows. */
+  key: string;
+  value: string;
+}
+
 /** Short-lived (60s) document viewing grant. Every issue is audit-logged. */
 export interface DocumentViewGrant {
   itemId: string;
