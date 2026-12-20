@@ -7277,3 +7277,9 @@ provider: a three-round negotiation, ₦5,775 paid by test card and held, PIN, p
 10% commission, and ₦4,950 withdrawn through Flutterwave's test transfer. Details are in the audit's
 last section. PR #248 changes `deploy-production` to ask for a recent daily backup instead of a PITR
 point, because production is on Pro's daily backups without PITR (ADR-0061).
+
+Go-live preparation the same day. The production Supabase project exists (Pro, London, empty) and
+nothing has been deployed to it. PR #249 adds `supabase/tools/set_flutterwave_live_keys.py`, the
+owner's way to load Flutterwave live keys without showing them: it refuses any project but
+production, a test key, and a project carrying the test-in-production switch. It has not been run.
+Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
