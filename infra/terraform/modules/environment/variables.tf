@@ -80,6 +80,12 @@ variable "health_check_api_key" {
   sensitive   = true
 }
 
+variable "scoped_alarms" {
+  description = "Create the cost, security and money alarms (alarms.tf). False while the backend this environment probes predates migration 20261218180000 and the health function that answers those scopes: an older one answers HTTP 400 to a scope it does not know, so each alert would open on its first probe."
+  type        = bool
+  default     = true
+}
+
 variable "runtime_secret_ids" {
   description = "Secret Manager secret ids to create (values are added out of band, never in Terraform)."
   type        = list(string)

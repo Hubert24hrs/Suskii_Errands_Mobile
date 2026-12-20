@@ -68,7 +68,9 @@ Kimi edits **this same working tree at the same time**. Untracked files that are
 
 Phases 0 and 1 produce documents only. Spike code is throwaway: `spike/*` branches, under `spikes/`, never in `apps/`, `supabase/` or `services/`. From Phase 2, `supabase/` holds production code — see `supabase/README.md` for its rules.
 
-## Start here next session (as of 2026-12-15)
+## Start here next session (as of 2026-12-20)
+
+**2026-12-20: go-live preparation has started; nothing is deployed to production yet.** The production project exists (`twmhygxgymggsdsjibvb`, Faberon's organisation, Pro, daily backups per ADR-0061) and GitHub's `production` environment names it. The public app, `infra-prod`, `prod` and `web-production` stay on the testers' backend until release day. Next, in order (`docs/HANDOVER.md` §8): the owner's three deploy secrets, the first `deploy-production`, the KEK escrow and RB-08 step 0, the production relay (`SCOPED_ALARMS=false` on `infra-prod` first), Flutterwave live keys through `supabase/tools/set_flutterwave_live_keys.py` (**only on the owner's go-ahead**), RevenueCat's Play app and products, then the launch build. `HANDOFF.md`, 12-20, has the detail.
 
 **2026-12-15: direct payment is removed (ADR-0051), so the next errands production release must ship with in-app payments live.** Production is a new project built from the migrations. The live testers' backend is drained by RB-08 *Cut-over from direct to in-app*: Phase A at least 48 hours ahead, then release day. Payouts are proven on staging (2026-12-14/15, RB-04). There is no live-key path for Flutterwave yet (`set_flutterwave_keys.py` refuses live keys), and that is Claude Code's to build.
 

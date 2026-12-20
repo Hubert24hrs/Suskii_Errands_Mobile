@@ -41,7 +41,7 @@ Confirmed at the source:
 | Check | Result |
 |---|---|
 | `gcloud billing projects describe` | `billingEnabled: false` |
-| `gcloud billing accounts list` | `01DD67-11792D-4FF148` (Hubert.dev) — **OPEN: False**; `01F5D0-2C095B-5DD0D3` (My Billing Account) — **OPEN: False** |
+| `gcloud billing accounts list` | Two accounts, both **OPEN: False** (their ids were removed from this file on 2026-12-20) |
 
 Both billing accounts on the account are **closed**, so there is nothing to link. This is a payment matter, not a technical one, and it is the client's to resolve.
 

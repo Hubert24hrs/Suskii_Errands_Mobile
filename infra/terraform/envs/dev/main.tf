@@ -33,6 +33,7 @@ module "environment" {
   alert_emails            = var.alert_emails
   supabase_project_ref    = var.supabase_project_ref
   health_check_api_key    = var.health_check_api_key
+  scoped_alarms           = var.scoped_alarms
   # Supabase Free: a 60 s check would spend about half the monthly Edge Function allowance. The
   # cost and security alarms (900 s, three regions) add about 17k calls a month between them.
   uptime_check_period = "300s"
