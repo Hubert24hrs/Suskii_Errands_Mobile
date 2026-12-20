@@ -56,6 +56,29 @@ if anon_key and not (anon_key.startswith("sb_publishable_") or jwt_role(anon_key
     sys.exit("SUPABASE_ANON_KEY is not the publishable (anon) key; an app must never carry "
              "a secret or service_role key. Refusing to write the define file.")
 
+# The address and the key are two GitHub settings written one after the other
+# (supabase/tools/set_app_backend.py), so a switch that stops halfway pairs one project's address
+# with another's key: an app that signs nobody in. A project's Auth API answers 200 only to a key
+# of its own. The key travels in a header, never on a command line or in the log.
+url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+if env != "dev" and url and anon_key:
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(f"{url}/auth/v1/settings", headers={"apikey": anon_key})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            status = resp.status
+    except urllib.error.HTTPError as e:
+        status = e.code
+    except (urllib.error.URLError, TimeoutError) as e:
+        sys.exit(f"SUPABASE_URL did not answer ({getattr(e, 'reason', e)}); a {env} build must reach "
+                 "its backend. Refusing to write the define file.")
+    if status != 200:
+        sys.exit(f"SUPABASE_URL's Auth API refused SUPABASE_ANON_KEY (HTTP {status}): the address and "
+                 "the key belong to different projects, which a half-finished set_app_backend.py run "
+                 "leaves behind. Run it again. Refusing to write the define file.")
+
 defines = json.load(open(src))
 for key in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SENTRY_DSN", "GOOGLE_MAPS_API_KEY",
             "FIREBASE_ANDROID_API_KEY", "FIREBASE_ANDROID_APP_ID", "FIREBASE_MESSAGING_SENDER_ID",

@@ -61,6 +61,13 @@ platform :android do
     env = options.fetch(:env, "prod").to_s
     track = options.fetch(:track, "internal").to_s
     require_env("PLAY_SERVICE_ACCOUNT_JSON")
+    # supply uploads changelogs/<versionCode>.txt and says nothing when it is missing, so a build
+    # number other than the one the notes were written for would ship with no "What's new".
+    notes = File.join(ROOT, "fastlane", "metadata", "android", "en-US", "changelogs")
+    unless File.exist?(File.join(notes, "#{build_number}.txt")) || File.exist?(File.join(notes, "default.txt"))
+      UI.user_error!("No release notes for build #{build_number}: add changelogs/#{build_number}.txt, " \
+                     "or force the build number the notes were written for (RB-15 §4)")
+    end
     upload_to_play_store(
       package_name: app_id_for(env),
       track: track,
