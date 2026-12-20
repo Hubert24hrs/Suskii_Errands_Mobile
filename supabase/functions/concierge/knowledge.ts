@@ -24,7 +24,9 @@
 // not offered, rather than that it "has ended". Suskii 1.6.0 moves to a new backend that starts
 // with no accounts, so no fact sends anyone to Forgot password or to support to recover an account
 // from before it: those accounts do not carry over. Fold these into the source too; help_test.ts
-// fails if the old wording returns.
+// fails if the old wording returns. A Meet appeal names the email address on the account, not the
+// phone number, which a new account may not have; and an email code works for 10 minutes on a
+// deployed project (otp_expiry = 600 in supabase/deploy/write-remote-config.sh), not 1 hour.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -92,7 +94,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "In the app the Resend code button unlocks after 30 seconds (the website has no timer), but a new email can be sent only about once a minute, so if you are asked to wait, try again shortly; after several requests sending can pause for longer. Use the newest code: each code works for up to 1 hour.",
+      "In the app the Resend code button unlocks after 30 seconds (the website has no timer), but a new email can be sent only about once a minute, so if you are asked to wait, try again shortly; after several requests sending can pause for longer. Use the newest code: each code works for 10 minutes.",
     "w": "everyone",
     "l": true,
   },
@@ -2492,7 +2494,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "Breaking Meet's guidelines can mean content being removed, limits on what you can do for a while, a suspension, or a ban from Meet. Anything involving a child or anyone under 18, or coming back after a ban, means a suspension from Meet and a block on the phones used. If you think Suskii got it wrong, write to support@suskiierrand.com with the phone number on your account.",
+      "Breaking Meet's guidelines can mean content being removed, limits on what you can do for a while, a suspension, or a ban from Meet. Anything involving a child or anyone under 18, or coming back after a ban, means a suspension from Meet and a block on the phones used. If you think Suskii got it wrong, write to support@suskiierrand.com with the email address on your account.",
     "w": "meet",
     "l": false,
   },
@@ -2651,7 +2653,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "If you think Suskii got a Meet decision about you wrong, write to support@suskiierrand.com with the phone number on your account, and Suskii will look again.",
+      "If you think Suskii got a Meet decision about you wrong, write to support@suskiierrand.com with the email address on your account, and Suskii will look again.",
     "w": "customer",
     "l": false,
   },

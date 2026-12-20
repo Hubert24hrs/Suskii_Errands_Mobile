@@ -29,7 +29,11 @@
 # password, or Google (Apple on iOS). [auth.sms] enable_signup = false does it, because in CLI
 # 2.117 that key is Auth's whole phone provider switch and not only sign-up (pkg/config/auth.go:
 # ExternalPhoneEnabled = EnableSignup), so it turns off both sign-up and sign-in by phone number.
-# The base config.toml keeps phone on for local development and CI's Auth end-to-end tests.
+# The base config.toml still declares phone on, but the local stack never had it: `supabase start`
+# turns phone login off whenever no built-in SMS provider is enabled ([auth.sms.twilio] and the
+# others are all off; it warns "no SMS provider is enabled. Disabling phone login"), so local
+# development and CI already run without it. `config push` sends the declared value as it is, so
+# this override is what turns phone off on a hosted project.
 set -euo pipefail
 
 CONFIG="${1:-supabase/config.toml}"

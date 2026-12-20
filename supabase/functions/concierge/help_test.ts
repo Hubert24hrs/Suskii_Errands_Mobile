@@ -143,10 +143,11 @@ Deno.test("the facts match the app after the pre-release clean-up", () => {
 // Sign-in with a phone number was removed everywhere (owner, 2026-12-20), and 1.6.0 moves Suskii to
 // a new backend that starts with no accounts. So no fact says phone sign-in "has ended", sends a
 // phone-only account to support, or sends anyone to Forgot password to recover an account from
-// before 1.6.0: those accounts do not carry over.
+// before 1.6.0: those accounts do not carry over. Nor does a fact identify an account by its phone
+// number: a new one may not have one.
 Deno.test("no fact offers phone sign-in or the recovery of an account from before 1.6.0", () => {
   const stale =
-    /phone[^.]* has ended|joined with your phone|used to sign in with a code|instead of creating a new account|Phone-number \/ SMS sign-in/i;
+    /phone[^.]* has ended|joined with your phone|used to sign in with a code|instead of creating a new account|Phone-number \/ SMS sign-in|phone number on your account/i;
   for (const f of FACTS) assert(!stale.test(f.s), f.s);
   // A fact may mention signing in by phone only to say it is not offered.
   const phoneSignIn =

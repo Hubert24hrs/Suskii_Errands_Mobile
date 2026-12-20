@@ -2361,8 +2361,6 @@ Future<void> _type(WidgetTester tester, String key, String value) async {
 
 Future<void> _passwordSignInRules(WidgetTester tester) async {
   final app = await _atSignIn(tester);
-  expect(find.text(l10n.authMethodPhone), findsNothing);
-  expect(find.text(l10n.authPhoneLabel), findsNothing);
   expect(find.byKey(const ValueKey<String>('auth.google')), findsOneWidget);
   expect(find.byKey(const ValueKey<String>('auth.forgot')), findsOneWidget);
   expect(find.byKey(const ValueKey<String>('auth.phoneEnded')), findsNothing);

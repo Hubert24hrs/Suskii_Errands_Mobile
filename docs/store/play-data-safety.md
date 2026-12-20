@@ -61,8 +61,9 @@ audience changes that go with them, are in
 
 **From app 1.6.0 (the move to the new backend; phone sign-in removed everywhere 2026-12-20), change
 the form before that build goes to any track.** The app and the website have offered only email and
-a password, or Google, since 1.5.0, and every deployed backend now has sign-up and sign-in by phone
-number switched off (`supabase/deploy/write-remote-config.sh`). Not yet entered in Play Console:
+a password, or Google, since 1.5.0, and every deployed backend has, from each project's next full
+deploy, sign-up and sign-in by phone number switched off (`supabase/deploy/write-remote-config.sh`).
+Not yet entered in Play Console:
 
 - **Email address** becomes **Required**: every account has one, typed at sign-up or taken from the
   Google account. Still for account management.

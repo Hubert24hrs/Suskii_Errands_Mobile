@@ -236,8 +236,7 @@ const en = {
     verifying: 'Verifying…',
     resend: 'Resend code',
     resetTitle: 'Set a new password',
-    resetSubtitle:
-      'Enter your email and we will send you a code. If you used to sign in with an email code, this is how you set your first password.',
+    resetSubtitle: 'Enter your email and we will send you a code.',
     resetSend: 'Email me a code',
     resetSent: 'If {email} has a Suskii account, a code is on its way. Check your inbox and your spam folder.',
     newPasswordLabel: 'New password',

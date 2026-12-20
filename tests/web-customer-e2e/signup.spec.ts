@@ -1,6 +1,6 @@
 // A new account takes the country the browser is in: nobody picks one any more (owner,
-// 2026-10-24). A browser in Nairobi creates an account with an email and a password (2026-12-01:
-// phone sign in has ended) and the profile the server creates is Kenyan. The account waits for
+// 2026-10-24). A browser in Nairobi creates an account with an email and a password (sign-in is
+// email and password, or Google) and the profile the server creates is Kenyan. The account waits for
 // its emailed code; the profile exists from the sign up.
 
 import { expect, test } from '@playwright/test';
