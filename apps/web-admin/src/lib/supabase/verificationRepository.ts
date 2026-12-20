@@ -8,6 +8,7 @@ import type { VerificationFilter } from '@/mocks/repositories';
 import type {
   BusinessProfile,
   DocumentViewGrant,
+  StepDetailField,
   VerificationKind,
   VerificationQueueItem,
 } from '@/mocks/types';
@@ -15,6 +16,7 @@ import type {
 import { SupabaseAdminRepo } from './base';
 import { SupabaseGateway, type Row } from './gateway';
 import { mapBusinessProfile } from './onboardingMappers';
+import { mapStepDetails, withSiblingDocuments } from './verificationMappers';
 
 const KIND_OF_STEP: Record<string, VerificationKind> = {
   government_id: 'id_document',
@@ -31,6 +33,7 @@ const KIND_OF_STEP: Record<string, VerificationKind> = {
 
 const PROVIDER_STEPS = new Set([
   'provider_facial',
+  'government_id',
   'id_document_capture',
   'police_clearance',
   'address',
@@ -72,7 +75,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     ]);
     const names = await this.names(steps.map((s) => s['user_id']));
     const items = [
-      ...steps.map((row) => this.stepItem(row, names)),
+      ...withSiblingDocuments(steps.map((row) => this.stepItem(row, names))),
       ...businesses.map((row) => this.businessItem(row)),
       ...[...this.decided.values()],
     ];
@@ -166,6 +169,23 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     };
     this.grants.set(grant.viewToken, grant);
     return grant;
+  }
+
+  /**
+   * What the person typed for a step: the ID type and number, an address, a guarantor. The
+   * server asks for a second factor in the last five minutes and writes the read down before it
+   * answers (get_kyc_step_payload). Null when nothing is on file.
+   */
+  async getStepDetails(itemId: string): Promise<StepDetailField[] | null> {
+    await this.requireRecentMfa('verification.view_document');
+    const item = await this.getItem(itemId);
+    if (item.subjectType === 'business') throw new AppError(ErrorCodes.notFound);
+    return mapStepDetails(
+      await this.gw.rpc('get_kyc_step_payload', {
+        p_step_id: item.id,
+        p_reason_code: 'kyc_review',
+      }),
+    );
   }
 
   async validateDocumentView(viewToken: string): Promise<DocumentViewGrant> {

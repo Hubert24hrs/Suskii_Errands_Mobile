@@ -12,14 +12,6 @@ import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
 
-const List<String> _idTypes = <String>[
-  'nin',
-  'bvn',
-  'votersCard',
-  'driversLicence',
-  'passport',
-];
-
 /// Per-step KYC form, shown in a modal sheet from the checklist. Builds the
 /// typed input for [kind] and submits via the KYC repository — the mock
 /// "server" validates and moves the step to in-review (or rejects it).
@@ -47,7 +39,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   final TextEditingController _accountNumber = TextEditingController();
   final TextEditingController _credentialsDescription = TextEditingController();
 
-  String _idType = _idTypes.first;
+  String? _idType;
   DateTime? _issueDate;
   DateTime? _expiryDate;
   bool _criminalConsent = false;
@@ -63,6 +55,20 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   String? _livenessFailureKey;
   bool _busy = false;
   Object? _error;
+
+  /// The ID kinds the person's country accepts, in its pack's order.
+  static List<String> _offeredIdTypes(AsyncValue<AppBootstrap> bootstrap) =>
+      bootstrap.value?.countryPack.offeredIdTypes ?? fallbackIdTypes;
+
+  /// The kind picked while it is on offer, else the first offered: nothing
+  /// picked yet, or a pack that arrived after the pick.
+  String _chosenIdType(List<String> offered) {
+    final picked = _idType;
+    return picked != null && offered.contains(picked) ? picked : offered.first;
+  }
+
+  String get _idTypeToSubmit =>
+      _chosenIdType(_offeredIdTypes(ref.read(bootstrapProvider)));
 
   /// Captures a document photo and uploads it into `kyc-docs/<uid>/…`; the
   /// returned path is what the step files. The bucket is write-only for
@@ -197,8 +203,9 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   bool get _canSubmit => switch (widget.kind) {
     KycStepKind.governmentId => _idNumber.text.trim().isNotEmpty,
     KycStepKind.providerFacial => false, // submits via the capture button
-    KycStepKind.idDocumentCapture =>
-      _idNumber.text.trim().isNotEmpty && _idUploadRef != null,
+    // The number was given in the ID number step; this step is the photo the
+    // officer holds it against, and only the photo is sent.
+    KycStepKind.idDocumentCapture => _idUploadRef != null,
     KycStepKind.policeClearance =>
       _certNumber.text.trim().isNotEmpty &&
           _issueDate != null &&
@@ -224,11 +231,11 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
 
   Object _buildInput() => switch (widget.kind) {
     KycStepKind.governmentId => IdDocumentInput(
-      idType: _idType,
+      idType: _idTypeToSubmit,
       idNumber: _idNumber.text.trim(),
     ),
     KycStepKind.idDocumentCapture => IdDocumentInput(
-      idType: _idType,
+      idType: _idTypeToSubmit,
       idNumber: _idNumber.text.trim(),
       uploadRef: _idUploadRef,
     ),
@@ -333,6 +340,7 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   };
 
   Widget _idTypeDropdown(AppLocalizations l10n) {
+    final offered = _offeredIdTypes(ref.watch(bootstrapProvider));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -342,10 +350,10 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
         ),
         const SizedBox(height: SSpacing.xs),
         DropdownMenu<String>(
-          initialSelection: _idType,
+          initialSelection: _chosenIdType(offered),
           expandedInsets: EdgeInsets.zero,
           dropdownMenuEntries: <DropdownMenuEntry<String>>[
-            for (final String type in _idTypes)
+            for (final String type in offered)
               DropdownMenuEntry<String>(
                 value: type,
                 label: idTypeLabel(l10n, type),
@@ -367,7 +375,8 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
         STextField(
           label: l10n.verifyIdNumberLabel,
           controller: _idNumber,
-          keyboardType: TextInputType.number,
+          // Not a number pad: passport and many ID numbers carry letters.
+          keyboardType: TextInputType.text,
           onChanged: (_) => setState(() {}),
         ),
       ],
@@ -427,17 +436,11 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
   }
 
   Widget _idCaptureFields(AppLocalizations l10n) {
-    return Column(
-      children: <Widget>[
-        _idLookupFields(l10n),
-        const SizedBox(height: SSpacing.lg),
-        _CaptureTile(
-          captured: _idUploadRef != null,
-          onCapture: _uploading
-              ? null
-              : () => _capture((path) => _idUploadRef = path),
-        ),
-      ],
+    return _CaptureTile(
+      captured: _idUploadRef != null,
+      onCapture: _uploading
+          ? null
+          : () => _capture((path) => _idUploadRef = path),
     );
   }
 

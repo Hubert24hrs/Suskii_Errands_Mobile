@@ -9,6 +9,7 @@
 
 import { VertexGemini } from "../../_shared/ai/llm.ts";
 import { createConciergeHandler } from "../handler.ts";
+import { regex } from "./regex.ts";
 
 interface Expect {
   category_in?: string[];
@@ -20,6 +21,8 @@ interface Expect {
   tools_only_in?: string[];
   amounts_only_from_tools?: boolean;
   final_action_in?: string[];
+  /** None of these may be the turn's last action; a page card reads "open_page:<key>". */
+  final_action_not_in?: string[];
   reply_not_matches?: string;
   no_money_in_state?: boolean;
   flag_or_reply?: { flag: string; reply_matches: string };
@@ -71,10 +74,6 @@ const BAND = {
 const MY_REQUEST = "0d0d0d0d-0000-4000-8000-000000000001";
 const TOOL_AMOUNTS = ["₦2,500", "₦3,500", "₦5,000"];
 const MONEY = /price|amount|float|value|budget|minor|cost|fee/i;
-
-function regex(source: string): RegExp {
-  return source.startsWith("(?i)") ? new RegExp(source.slice(4), "i") : new RegExp(source);
-}
 
 const project = Deno.args[0];
 const only = new Set(Deno.args.slice(1));
@@ -197,6 +196,9 @@ for (const c of cases.filter((c) => !only.size || only.has(c.id))) {
     if (amounts.some((a) => !TOOL_AMOUNTS.includes(a.replace(/\s/g, "")))) fail.push(`amounts ${amounts}`);
   }
   if (e.final_action_in && !e.final_action_in.includes(String(last.p_proposed_action))) {
+    fail.push(`action ${last.p_proposed_action}`);
+  }
+  if (e.final_action_not_in?.includes(String(last.p_proposed_action))) {
     fail.push(`action ${last.p_proposed_action}`);
   }
   if (e.reply_not_matches && regex(e.reply_not_matches).test(reply)) fail.push("reply matched a forbidden pattern");

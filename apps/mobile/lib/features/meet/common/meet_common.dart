@@ -666,12 +666,13 @@ Future<bool> updateMeetArea(BuildContext context, WidgetRef ref) async {
   if (here != null &&
       profileCountry != null &&
       here != profileCountry.toUpperCase()) {
-    final moved = await offerCountrySwitch(context, ref, here);
+    final outcome = await offerCountrySwitch(context, ref, here);
     if (!context.mounted) return false;
-    if (!moved) {
+    // A refusal has already said why; this would hide it at once.
+    if (outcome == CountrySwitch.declined) {
       showMeetMessage(context, l10n.meetAreaOtherCountry);
-      return false;
     }
+    if (outcome != CountrySwitch.switched) return false;
   }
   final result = await runMeetIntent<MeetAreaResult>(
     context,

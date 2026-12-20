@@ -156,7 +156,8 @@ export class SupabaseProviderKycRepository {
         );
         break;
       case 'government_id':
-        // Recorded and sealed server-side; the verdict is the identity vendor's lookup.
+        // Recorded and sealed server-side, and queued for a verification officer, who reads it
+        // beside the photo of the document (ADR-0062). The verdict is theirs, never the client's.
         await this.gateway.rpc('submit_identity_document', {
           p_idempotency_key: idempotencyKey,
           p_id_type: input.idType,

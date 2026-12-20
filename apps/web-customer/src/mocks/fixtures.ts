@@ -325,6 +325,8 @@ export class MockDatabase {
         minWithdrawal: { amountMinor: 100000, currency: 'NGN' },
         // Never mobile money in Nigeria (owner, 2026-12-08).
         paymentMethods: ['card', 'bank_transfer', 'ussd'],
+        // The ID kinds as supabase/seed/01_reference.sql names them.
+        acceptedIdTypes: ['nin', 'bvn', 'voters_card', 'drivers_licence', 'passport'],
         serviceAreas: [
           { code: 'abia', name: 'Abia' },
           { code: 'adamawa', name: 'Adamawa' },
@@ -376,6 +378,7 @@ export class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         minWithdrawal: { amountMinor: 20000, currency: 'KES' },
+        acceptedIdTypes: ['national_id', 'passport'],
       },
       GH: {
         countryCode: 'GH',
@@ -388,6 +391,7 @@ export class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         minWithdrawal: { amountMinor: 5000, currency: 'GHS' },
+        acceptedIdTypes: ['ghana_card', 'passport'],
       },
       ZA: {
         countryCode: 'ZA',
@@ -399,6 +403,7 @@ export class MockDatabase {
         emergencyNumbers: [{ labelKey: 'emergencyPolice', number: '10111' }],
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
+        acceptedIdTypes: ['sa_id', 'passport'],
       },
       UG: {
         countryCode: 'UG',
@@ -410,6 +415,7 @@ export class MockDatabase {
         emergencyNumbers: [{ labelKey: 'emergencyPolice', number: '999' }],
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
+        acceptedIdTypes: ['national_id', 'passport'],
       },
       US: {
         countryCode: 'US',

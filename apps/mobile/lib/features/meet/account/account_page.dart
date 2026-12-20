@@ -19,7 +19,7 @@ import '../vip/meet_vip_page.dart';
 
 /// Account (Meet redesign): settings, notifications and safety at the top;
 /// your photo in a ring that fills as the profile does; today's mood;
-/// tiles for boost, verification, Passport (not yet) and events; what is
+/// tiles for boost, verification and events; what is
 /// left to fill in; and Membership. Every setting is under Settings.
 class MeetAccountPage extends ConsumerWidget {
   const MeetAccountPage({super.key});
@@ -205,12 +205,6 @@ class MeetAccountPage extends ConsumerWidget {
                         onTap: () => context.push(AppRoutes.meetMeVerify),
                       ),
                     _Tile(
-                      keyName: 'passport',
-                      icon: Icons.flight_takeoff_rounded,
-                      label: l10n.meetPassport,
-                      badge: l10n.meetSoon,
-                    ),
-                    _Tile(
                       keyName: 'events',
                       icon: Icons.celebration_rounded,
                       label: l10n.meetChipEvents,
@@ -285,14 +279,12 @@ class _Tile extends StatelessWidget {
     required this.icon,
     required this.label,
     this.onTap,
-    this.badge,
   });
 
   final String keyName;
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
-  final String? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -324,20 +316,6 @@ class _Tile extends StatelessWidget {
                   ),
                 ),
               ),
-              if (badge != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: dark
-                        ? Colors.white.withValues(alpha: 0.12)
-                        : theme.colorScheme.onSurface.withValues(alpha: 0.08),
-                    borderRadius: SRadius.borderPill,
-                  ),
-                  child: Text(badge!, style: const TextStyle(fontSize: 11)),
-                ),
             ],
           ),
         ),

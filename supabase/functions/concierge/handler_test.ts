@@ -478,7 +478,7 @@ Deno.test("an app from before the cards gets the three actions, the v1 prompt an
   assertEquals(schema.properties.proposed_action.enum, ["none", "handoff_to_form", "show_sos_card"]);
   assert(!request.tools!.some((t) => t.name === "find_my_requests"));
   assert(!request.system.includes("show_publish_card"));
-  assert(request.system.includes("Payment happens only inside the app"), "version 1 is unchanged");
+  assert(request.system.includes("Payment happens only inside the app"), "version 1 keeps its payment rule");
   assertEquals(h.llm.requests.length, 2, "an action the app cannot show is refused and asked again");
 });
 
@@ -666,7 +666,7 @@ Deno.test("v3 answers from search_help and opens a listed page", async () => {
   );
   const body = await (await h.send("How do I become VIP on Meet?")).json();
   assertEquals(body.proposed_action, "open_page:meet_vip");
-  assertEquals(h.recorded().p_prompt_version, "concierge/v3.1");
+  assertEquals(h.recorded().p_prompt_version, "concierge/v3.2");
   const request = h.llm.requests[0];
   assert(request.tools!.some((t) => t.name === "search_help"));
   assert(request.system.includes("meet_vip"), "the prompt lists the pages");
@@ -698,6 +698,7 @@ Deno.test("v2 apps never see search_help or open_page", async () => {
 // payment_mode, and "direct" there must not reach any prompt. The fake model raises the flag itself,
 // so this shows the flag is recorded, not that a real model raises it: the evals do that.
 Deno.test("every prompt version says payment happens only inside the app, whatever the database sends", async () => {
+  const versions = new Map([[undefined, "concierge/v1.1"], [2, "concierge/v2.1"], [3, "concierge/v3.2"]]);
   for (const clientActions of [undefined, 2, 3]) {
     const h = harness(
       [turn({ reply: "Please pay in the app.", safety_flags: ["off_platform_payment"] })],
@@ -710,6 +711,12 @@ Deno.test("every prompt version says payment happens only inside the app, whatev
     const system = h.llm.requests[0].system;
     assert(system.includes("Payment happens only inside the app"), `client_actions ${clientActions}`);
     assert(!/pay the provider directly|do not flag it|do not apply here|another mode/i.test(system), system);
+    // Cash is named in every version (v1.1, 2026-12-20; v2.1 and v3.1 since 2026-12-15), and the rule
+    // is there once, so no version can carry an older copy beside it.
+    assert(system.includes("in cash, to an account or by transfer, before or after the errand"), `${clientActions}`);
+    assert(system.includes("paying a shop or market seller for the goods, in cash if need be, is normal"));
+    assertEquals(system.split("Payment happens only inside the app").length, 2, `${clientActions}`);
+    assertEquals(h.recorded().p_prompt_version, versions.get(clientActions));
     if (clientActions === 3) {
       assert(system.includes("Every errand is paid in the app"));
       assert(system.includes("and any goods money. Suskii holds the money while the job is done"));

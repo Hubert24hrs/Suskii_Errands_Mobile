@@ -195,11 +195,15 @@ SELECT is(public.submit_kyc_step('key-cr-capt-000000002', 'id_document_capture',
             ARRAY['c5222222-2222-4222-8222-000000000002/front.jpg']),
   'in_review'::public.kyc_step_status, 'the ID photo goes in');
 RESET ROLE;
--- The vendor's half: the liveness check is running and the ID lookup came back (CR-09 waits on
--- the vendor, so the test stands in for it).
+-- The vendor's half: a liveness check that is running counts as sent (CR-09 waits on the vendor,
+-- so the test stands in for it, and asks for the face step the default list no longer has). The
+-- typed ID number needs no stand-in: it has been a step in review since 20261220160000.
+INSERT INTO public.remote_config (key, country_code, value, client_visible)
+VALUES ('kyc_steps_provider', NULL,
+        '["provider_facial", "government_id", "id_document_capture", "police_clearance"]', true)
+ON CONFLICT (key, country_code) DO UPDATE SET value = excluded.value;
 INSERT INTO kyc.kyc_steps (user_id, kind, status, attempt_count, submitted_at) VALUES
-  ('c5222222-2222-4222-8222-000000000002', 'provider_facial', 'in_progress', 1, now()),
-  ('c5222222-2222-4222-8222-000000000002', 'government_id', 'verified', 1, now());
+  ('c5222222-2222-4222-8222-000000000002', 'provider_facial', 'in_progress', 1, now());
 SELECT pg_temp.act('c5222222-2222-4222-8222-000000000002');
 SET LOCAL ROLE authenticated;
 SELECT is(public.submit_kyc_for_review('key-cr-review-00000002'),

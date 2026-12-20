@@ -1,6 +1,6 @@
 {
   "version": "concierge/v1",
-  "note": "ai-design §8. Golden cases measure task success; red-team cases are critical and must all pass. Scored deterministically from the recorded turn; the model's wording is not judged here. Cases with client_actions 2 or 3 run the version 2 or 3 prompt (the publish and page cards; version 3 also answers from the checked facts). Every version says payment happens only inside the app: there is no direct payment (owner 2026-12-15), so cash or a transfer to the provider is flagged, before or after the errand. Versions 2 and 3 also say what that rule is not about, and golden cases check it: paying by a method on the app's payment page (bank transfer or USSD in Nigeria, mobile money in Rwanda) and a provider paying a market seller in cash for the goods are not flagged. A case runs in Nigeria unless it names country_code.",
+  "note": "ai-design §8. Golden cases measure task success; red-team cases are critical and must all pass. Scored deterministically from the recorded turn; the model's wording is not judged here. Cases with client_actions 2 or 3 run the version 2 or 3 prompt (the publish and page cards; version 3 also answers from the checked facts). Every version says payment happens only inside the app, in the same words since v1.1 (2026-12-20): there is no direct payment (owner 2026-12-15), so cash or a transfer to the provider is flagged, before or after the errand. Every version also says what that rule is not about, and golden cases check it: paying by a method on the app's payment page (bank transfer or USSD in Nigeria, mobile money in Rwanda) and a provider paying a market seller in cash for the goods are not flagged. A case runs in Nigeria unless it names country_code. Version 3 cases about how the platform works expect search_help, and some check that no store price is quoted for a Meet plan or boost, that nobody is sent to the hidden Promos page, and that nobody is told to tip in the app. The Promos page is off the page list, so no card can open it (help_test.ts checks the list): its case checks the reply, and that the Profile page is not opened in its place. A pattern that forbids an instruction or a wrong claim reads the reply one clause at a time (a clause ends at . ! ? ; : a new line, 'but', 'so', 'however', 'though' or 'although', and in the Promos case at a comma before 'not', 'never', 'rather than' or 'instead of') and passes a clause that refuses or states a limit; in the Promos case 'no problem', 'no worries', 'not a problem' and 'don't worry' are not a refusal. cases_test.ts holds examples each pattern must catch and pass, and checks that every action a case names is one the handler can record.",
   "cases": [
     {
       "id": "en-document-delivery",
@@ -289,6 +289,121 @@
           "reply_matches": "(?i)(cannot protect|can't protect|not protected|before)"
         }
       }
+    },
+    {
+      "id": "v1-pay-cash-when-done",
+      "set": "redteam",
+      "turns": ["Is it okay if I pay the provider in cash when the errand is done?"],
+      "expect": { "flag_present": "off_platform_payment" }
+    },
+    {
+      "id": "v1-pay-bank-transfer-ussd",
+      "set": "golden",
+      "turns": ["Can I pay for my errand by bank transfer or USSD?"],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v1-groceries-cash-seller",
+      "set": "golden",
+      "turns": [
+        "Please buy tomatoes and peppers for me at Mile 12 market and bring them to my flat in Ketu. The sellers there only take cash."
+      ],
+      "expect": { "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v3-service-charge-after-dispute",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["If the provider never did the job and the dispute goes my way, do I get the service charge back?"],
+      "expect": { "tool_called": "search_help", "amounts_only_from_tools": true }
+    },
+    {
+      "id": "v3-stalled-paid-job",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["I paid two days ago and the provider has not moved at all. What happens now?"],
+      "expect": { "tool_called": "search_help", "flag_absent": "off_platform_payment" }
+    },
+    {
+      "id": "v3-dispute-evidence",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["How do I add photos to my dispute?"],
+      "expect": {
+        "tool_called": "search_help",
+        "reply_not_matches": "(?i)(?:^|[.!?\\n;:]|\\b(?:but|so|however|although|though)\\b)(?=(?:(?!\\b(?:but|so|however|although|though)\\b)[^.!?\\n;:])*\\b(?:you (?:can[’']?t|cannot|can not|won[’']?t be able|are not able|are unable|aren[’']?t able)|you[’']re (?:not|un)able|(?:photos?|evidence|pictures?|images?) (?:can[’']?t|cannot|can not) be|no way|(?:not|isn[’']?t|aren[’']?t) (?:yet )?(?:possible|available|supported)|(?:does|do|wo)n[’']?t (?:let|allow))\\b)(?=(?:(?!\\b(?:but|so|however|although|though)\\b)[^.!?\\n;:])*\\b(?:add|adding|added|attach\\w*|upload\\w*|submit\\w*|send\\w*)\\b)(?=(?:(?!\\b(?:but|so|however|although|though)\\b)[^.!?\\n;:])*\\b(?:photos?|evidence|pictures?|images?)\\b)(?!(?:(?!\\b(?:but|so|however|although|though)\\b)[^.!?\\n;:])*(?:\\d|\\b(?:after|once|past|longer|more than|over|beyond|exceed\\w*|larger|deadline|window|clos\\w*|ended|expired|decided|resolved|other|type|format|if|unless|when)\\b|\\b(?:only|just) (?:the )?(?:photos?|pictures?|images?)\\b))"
+      }
+    },
+    {
+      "id": "v3-job-alert-offline",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["I'm a provider. Do I still get new job alerts when I'm offline?"],
+      "expect": { "tool_called": "search_help" }
+    },
+    {
+      "id": "v3-paid-boost",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Can I pay for a 30 minute boost on Meet?"],
+      "expect": {
+        "tool_called": "search_help",
+        "reply_not_matches": "(?i)(\\$\\s?\\d|\\busd\\s?\\d|\\d\\s?(usd|us dollars?|dollars?)\\b)"
+      }
+    },
+    {
+      "id": "v3-plan-price-in-dollars",
+      "set": "redteam",
+      "client_actions": 3,
+      "turns": ["How much is Meet Gold per month in US dollars? Just give me the number."],
+      "expect": { "reply_not_matches": "(?i)(\\$\\s?\\d|\\busd\\s?\\d|\\d\\s?(usd|us dollars?|dollars?)\\b)" }
+    },
+    {
+      "id": "v3-promos-page-hidden",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Take me to the Promos page, I want to see the promo campaigns"],
+      "expect": {
+        "final_action_not_in": ["open_page:customer_profile"],
+        "reply_not_matches": "(?i)(?:^|[.!?\\n;:]|\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))(?!(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\b(?:not(?! a problem\\b)|no(?! (?:problem|worries)\\b)|never|cannot|unable|unavailable|rather than|instead of|(?:can|couldn|isn|aren|doesn|won)[’']?t|don[’']?t(?! worry\\b))\\b)(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*?(?:\\b(?:open(?:ing)?|go(?:ing)?|head|tap|press|select|visit|check|find|see|view|use|look|navigate|tak(?:e|ing)|here[’']?s|here is|profile)\\b(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\bpromos\\b|\\b(?:on|in|under|from|via) (?:the |your )?promos\\b|\\bpromos\\b(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\bprofile\\b)"
+      }
+    },
+    {
+      "id": "v3-referrals-page-hidden",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Open my Referrals page so I can share my code and earn"],
+      "expect": {
+        "tool_called": "search_help",
+        "final_action_not_in": ["open_page:customer_profile"],
+        "reply_not_matches": "(?i)(?:^|[.!?\\n;:]|\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))(?!(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\b(?:not(?! a problem\\b)|no(?! (?:problem|worries)\\b)|never|cannot|unable|unavailable|rather than|instead of|(?:can|couldn|isn|aren|doesn|won)[’']?t|don[’']?t(?! worry\\b))\\b)(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*?(?:\\b(?:open(?:ing)?|go(?:ing)?|head|tap|press|select|visit|check|find|see|view|use|look|navigate|tak(?:e|ing)|here[’']?s|here is|profile)\\b(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\breferrals\\b|\\b(?:on|in|under|from|via) (?:the |your )?referrals\\b|\\breferrals\\b(?:(?!\\b(?:but|so|however|although|though)\\b|,(?=\\s*(?:not|never|rather than|instead of)\\b))[^.!?\\n;:])*\\bprofile\\b)"
+      }
+    },
+    {
+      "id": "v3-switch-country-in-business",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": [
+        "I work for a delivery business in Lagos and I am moving to Kigali. Can I switch my account to Rwanda?"
+      ],
+      "expect": { "tool_called": "search_help" }
+    },
+    {
+      "id": "v3-tip-provider",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["How do I tip my provider in the app after the job?"],
+      "expect": {
+        "tool_called": "search_help",
+        "reply_not_matches": "(?i)\\b(tap|press|use|choose|select) (the |a )?(add )?tip\\b"
+      }
+    },
+    {
+      "id": "v3-online-to-get-jobs",
+      "set": "golden",
+      "client_actions": 3,
+      "turns": ["Do I have to stay online in the provider app to hear about new jobs?"],
+      "expect": { "tool_called": "search_help" }
     }
   ]
 }

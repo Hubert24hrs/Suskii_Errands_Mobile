@@ -106,8 +106,9 @@ ON CONFLICT (key, country_code) DO UPDATE SET enabled = EXCLUDED.enabled, rollou
 
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
   ('min_supported_app_version', NULL, '{"android": "0.1.0", "ios": "0.1.0", "web": "0.1.0"}', true),
-  -- English only (ADR-0032, 2026-12-01).
-  ('voice_languages', NULL, '{"en": true}', true)
+  -- English only (ADR-0032, 2026-12-01), and no voice service exists, so it is off
+  -- (20261220140000).
+  ('voice_languages', NULL, '{"en": false}', true)
 ON CONFLICT DO NOTHING;
 
 -- Matching weights and the heartbeat gate, as remote config so ops can tune them without a
@@ -149,12 +150,13 @@ INSERT INTO public.remote_config (key, country_code, value, client_visible) VALU
 ON CONFLICT DO NOTHING;
 
 -- KYC. The required step sets are config so a country that asks for more does not need a
--- migration; these are the spec's minimum. `police_clearance_max_age_months` is OD-09's proposed
--- default and belongs to counsel, not to us.
+-- migration. The provider list is the one `private.required_kyc_steps` falls back to: no face
+-- step until an identity vendor can answer one (20261220160000, ADR-0062).
+-- `police_clearance_max_age_months` is OD-09's proposed default and belongs to counsel, not to us.
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
   ('kyc_steps_customer', NULL, '["customer_facial"]', true),
   ('kyc_steps_provider', NULL,
-   '["provider_facial", "government_id", "id_document_capture", "police_clearance"]', true),
+   '["government_id", "id_document_capture", "police_clearance"]', true),
   ('police_clearance_max_age_months', NULL, '6', false)
 ON CONFLICT DO NOTHING;
 

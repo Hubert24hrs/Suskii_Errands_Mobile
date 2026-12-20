@@ -155,6 +155,11 @@ CountryPack countryPackFromBootstrap(
           in client['mobile_money_networks'] as List<dynamic>? ?? const [])
         if (n is String) n,
     ],
+    acceptedIdTypes: <String>[
+      if (client['accepted_id_types'] case final List<dynamic> kinds)
+        for (final kind in kinds)
+          if (kind is String && kind.trim().isNotEmpty) kind.trim(),
+    ],
   );
 }
 

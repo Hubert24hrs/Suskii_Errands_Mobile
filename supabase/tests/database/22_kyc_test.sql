@@ -47,6 +47,13 @@ INSERT INTO public.provider_profiles (user_id) VALUES ('6b111111-1111-4111-8111-
 CREATE TEMP TABLE ky (name text PRIMARY KEY, id uuid);
 GRANT ALL ON ky TO authenticated, service_role;
 
+-- This file exercises the vendor seam, so it asks for the face step itself. The default list has
+-- had none since 20261220160000 and gets one back by configuration, which is what this is.
+INSERT INTO public.remote_config (key, country_code, value, client_visible)
+VALUES ('kyc_steps_provider', NULL,
+        '["provider_facial", "government_id", "id_document_capture", "police_clearance"]', true)
+ON CONFLICT (key, country_code) DO UPDATE SET value = excluded.value;
+
 -- ---------------------------------------------------------------------------
 -- Nothing starts without consent (SH-07).
 -- ---------------------------------------------------------------------------
@@ -155,8 +162,8 @@ RESET ROLE;
 SELECT set_config('request.jwt.claims',
   pg_temp.admin_claims('6b333333-3333-4333-8333-ffffffffffff'), true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.kyc_review_queue()), 2,
-  'the officer sees both submitted steps');
+SELECT is((SELECT count(*)::int FROM public.kyc_review_queue()), 3,
+  'the officer sees the three submitted steps, the typed ID number among them');
 INSERT INTO ky VALUES ('step', (SELECT step_id FROM public.kyc_review_queue()
                                 WHERE kind = 'id_document_capture'));
 SELECT throws_ok(

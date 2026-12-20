@@ -18,6 +18,14 @@ document expiry that lapses the standing with it.
 So this runbook covers the part that exists — the queue, the rules and the recovery — and marks the
 vendor-specific steps `[VENDOR]`. Those cannot be rehearsed until there is a sandbox.
 
+**Until a vendor exists, there is no face step at all** (ADR-0062, 2026-12-20). A provider's steps
+are the ID kind and number they type, a photo of the ID and a police clearance, and an officer
+holds the number against the photo through `get_kyc_step_payload`. The face step returns only by
+configuration: once a vendor is contracted and its integration is live, add `provider_facial` back
+to `remote_config` `kyc_steps_provider` through a config change. Never add it before then: a step
+nothing can complete stops every provider in the country from being verified, which is what audit
+R.15 found on the new production project.
+
 ## The rule that does not bend
 
 **No automatic approval, ever, for any reason, including this one.**

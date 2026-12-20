@@ -203,8 +203,10 @@ String routeForPushLink(String? link, UserMode mode, {String? requestId}) {
       return AppRoutes.customerReferrals;
     case 'business':
       return AppRoutes.providerOrg;
+    // Sent by `decide_kyc_step`, and every step a person can send today is a
+    // provider's: the notice opens the list it is about, in either mode.
     case 'verify':
-      return AppRoutes.verifyCustomer;
+      return AppRoutes.providerKyc;
     case 'account':
       return AppRoutes.customerProfile;
     case 'settings':

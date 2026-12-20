@@ -27,6 +27,11 @@ variable "health_check_api_key" {
   sensitive = true
 }
 
+variable "scoped_alarms" {
+  type    = bool
+  default = true
+}
+
 variable "deploy_ai_service" {
   type    = bool
   default = false

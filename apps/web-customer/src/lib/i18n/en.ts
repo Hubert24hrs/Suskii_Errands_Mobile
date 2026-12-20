@@ -146,6 +146,8 @@ const en = {
       'Your business is under review. It can send offers once Suskii has verified it.',
     ERR_ORGANIZATION_NOT_FOUND: 'We could not find that business.',
     ERR_ORGANIZATION_SUSPENDED: 'This business is suspended and cannot be used right now.',
+    ERR_ORGANIZATION_COUNTRY_MISMATCH:
+      'This business is in another country. You can accept once your account is set to that country.',
     ERR_ALREADY_IN_ORGANIZATION:
       'You already own or belong to another business. One account can have one business.',
     ERR_WORKER_NOT_ELIGIBLE: 'That worker cannot take jobs yet: they must be verified and active.',

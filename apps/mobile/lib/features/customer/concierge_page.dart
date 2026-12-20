@@ -406,9 +406,13 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
     final l10n = AppLocalizations.of(context);
     final id = _conversationId;
     final boot = ref.watch(bootstrapProvider).value;
+    // Voice is a demo: the only adapter is the mock (providers.dart), so it is
+    // offered on the mock backend alone, whatever a real backend's
+    // `voice_languages` says (owner, 2026-12-15: no voice demo in the app).
     final voiceEnabled =
+        ref.watch(appConfigProvider).usesMockBackend &&
         boot?.voiceLanguages[Localizations.localeOf(context).languageCode] ==
-        true;
+            true;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.conciergeTitle),

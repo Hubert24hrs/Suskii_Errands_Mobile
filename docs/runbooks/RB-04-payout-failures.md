@@ -159,7 +159,8 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   Until then **no country pack may list
   `flutterwave` in `payout_providers`**: a withdrawal would be approved and then refused on every
   attempt. **Switching an environment on**: run `services-flw-relay` (workflow_dispatch) for the
-  environment and set the printed digest as `FLW_RELAY_IMAGE` on `infra-<env>`; run `infra-deploy`
+  environment (for `prod` its publish job runs in the GitHub environment `production`, from `main`
+  only, so approve it there) and set the printed digest as `FLW_RELAY_IMAGE` on `infra-<env>`; run `infra-deploy`
   plan, then apply; add a 40+ character value to the `flw-relay-secret` secret in Secret Manager and
   set the same value as `FLW_RELAY_SECRET`, and the output `flw_relay_url` as `FLW_RELAY_URL`, on the
   Supabase project's functions; whitelist the output `flw_relay_egress_ip` on the Flutterwave

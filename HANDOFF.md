@@ -7284,6 +7284,122 @@ owner's way to load Flutterwave live keys without showing them: it refuses any p
 production, a test key, and a project carrying the test-in-production switch. It has not been run.
 Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
 
+Later the same day. #246 to #249 are merged. GitHub's `production` environment now names the new
+project (`SUPABASE_PROJECT_REF`, `SITE_URL`); `infra-prod`, `prod` and `web-production` keep naming
+the testers' backend until release day. `send-sms-hook-secrets` has its first value in `suskii-prod`.
+A Terraform `plan` for `prod` showed 9 to add, 3 to change and nothing destroyed, and was not
+applied: three of the additions are the cost, security and money alarms, and the testers' backend
+answers 400 to their scopes, so each would open on its first probe. `SCOPED_ALARMS` (new, on
+`infra-<env>`) holds them back until the monitoring moves on release day (RB-08, Phase B). The
+Flutterwave dashboard opens in Live mode for the business; no key was read or loaded. Waiting on
+the owner before the first `deploy-production`: a secret key named `monitoring` in the new project,
+and `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` on `production`.
+
+## 2026-12-20 — before the 1.6.0 release: what a first production build would have shown (Claude)
+
+Audit: `docs/audit/AUDIT-2026-12-20.md`. Branch `fix/pre-release-cleanups`. It came out of the Ask
+Suskii knowledge refresh: checking each fact against `main` found one bug and several things the
+owner had asked to remove on 2026-12-15 that were still in the app.
+
+**Backend** (`20261220140000_pre_release_cleanups.sql`, pgTAP `141`, 27 assertions):
+
+- **The feed shows what the job alert rang for (R.1).** A request reaches providers up to the
+  country's widest radius (30 km), the alert opens the feed, and the feed listed 5 km. `provider_feed`
+  now also returns an open request the provider was told about. Every other feed rule still applies.
+- **No voice Ask Suskii (R.2).** `voice_languages` is off for every language. A fresh database had
+  English on, and the app's only voice adapter is a mock.
+- **A business member's account stays in the business's country (R.3, audit 12-14 B.3).**
+  `change_my_country` refuses an active member with `ERR_COUNTRY_CHANGE_BLOCKED` unless the move is
+  into the business's own country. `accept_organization_invite` refuses a business in another
+  country with a new code, `ERR_ORGANIZATION_COUNTRY_MISMATCH`: the person switches to that country
+  first. An invitation not yet accepted does not stop a switch. Memberships made before this
+  migration are not re-checked; count the mismatched ones on the sandbox and staging before it
+  reaches them (production starts empty).
+- **Two switches, off:** `promos` and `referrals` in `feature_flags`. Only the mobile app reads
+  them, from 1.6.0; the website reads neither.
+
+**App** (`apps/mobile`, `packages/suskii_l10n`, `packages/suskii_data`):
+
+- `app/feature_switches.dart` reads the two switches from the bootstrap. A switch the server does
+  not send is off. Off hides the Promos and Referrals tiles on the profile, the promo code box
+  on the payment page and the invite card on Meet's Events page, and a link to either page opens
+  the profile.
+- Voice is offered on the demo build alone (`usesMockBackend`), on the Ask Suskii page and on the
+  route.
+- A refused country switch is remembered for the signed-in account and that country, and
+  forgotten on sign-out or when another account signs in. A refusal for an errand or a business
+  is asked again after six hours; a country Suskii has not opened, not until the app restarts.
+  The message names both reasons and says a member can switch only to the business's country. In
+  Meet's set-area step the refusal's reason stays on screen. The new
+  `ERR_ORGANIZATION_COUNTRY_MISMATCH` has its own message in the app and on the website.
+- Meet: the Passport tile and Premium's "No ads" line are gone.
+- Goldens that change: `meet_me`, `customer_referrals` (recorded by `goldens-record`).
+
+**Ask Suskii:** twelve facts reworded and two removed (517 to 515), the Referrals page off its
+page list, the Events page described without an invite card, two eval cases added (47), one test
+added (71 pass).
+
+**To bring a page back in the app:** switch `promos` or `referrals` on from the console's
+configuration page. No release is needed. Update the Ask Suskii facts in the same change.
+
+**For the owner to decide:** a worker cannot leave a business on their own, and an owner cannot
+leave at all, so a business owner's account now stays in the business's country for good. "Leave
+business" and "close business" do not exist yet.
+
+**Not changed (R.8):** the `coalesce(commission_rate_bps, 1250)` fallback in the money functions.
+It never applies, because `start_payment` writes the rate onto the job.
+
+## 2026-12-20 — providers can be verified without an identity vendor (Claude)
+
+Audit R.15 (`docs/audit/AUDIT-2026-12-20.md`) and ADR-0062. Branch `fix/pre-release-review-fixes`,
+stacked on `fix/pre-release-cleanups`.
+
+**Why:** on a database built from the migrations alone, as production is, no provider could ever
+be verified. The default step list asked for a face match that only an identity vendor can do, and
+none is contracted (OD-13). The typed ID number never reached an officer, and an officer had no way
+to read it. So no provider could go online, and no customer would get an offer. Staging hid it,
+because its seed lists the steps.
+
+**Backend** (`20261220160000_provider_verification_by_officer.sql`; pgTAP `143`, 49 assertions;
+`22`, `52` and `61` updated):
+
+- A provider's steps by default: the typed ID (`government_id`), a photo of the ID
+  (`id_document_capture`) and a police clearance. The face step comes back only through
+  `remote_config` `kyc_steps_provider`, once a vendor is live (RB-05). The migration strips it from
+  any list already configured.
+- A typed number queues the `government_id` step for an officer, who reads the kind and number
+  through `get_kyc_step_payload`, behind the same gates as the other typed steps.
+- One identity, one account: a pending number can be replaced, a rejected one is released, an
+  approved one cannot be swapped (`ERR_KYC_STEP_INVALID`).
+- ID kinds are the country pack's own (`accepted_id_types`). `private.canonical_id_type` maps
+  spellings to the pack's names; anything else is refused with `ERR_INVALID_ARGUMENT`.
+- The dev seed's provider steps match.
+
+**App** (`apps/mobile`, `packages/suskii_domain`, `packages/suskii_data`, `packages/suskii_l10n`):
+
+- The ID picker offers the kinds in the person's country pack, in the pack's order. A server that
+  sends none gets the old fixed list. New labels: "National ID", "Ghana Card", "South African ID".
+- The ID number field takes letters, for passports.
+- The ID photo step asks for the photo alone. It repeated the type and number fields, which the
+  server never received, and would not send without a number.
+- The customer ID lookup answers `featureUnavailable` (owner, 2026-12-15: no customer ID
+  verification).
+- A KYC decision notice opens the provider's verification list, not the customer's page.
+
+**Website** (`apps/web-customer`): the provider's ID picker follows the pack; the customer ID
+lookup answers `featureUnavailable`.
+
+**Console** (`apps/web-admin`): the verification drawer shows the ID kind and number beside the
+photo, and labels every kind.
+
+**Goldens:** the provider checklist's wording changed (`kycStepGovernmentIdBody`), so its screen is
+re-recorded on Linux.
+
+**For the owner:** verification needs people. With no self-review, each country needs at least two
+verification officers before anyone there can be verified (RB-08 step 0 creates the first admins).
+Until a vendor is contracted, identity is checked by an officer's eye; ADR-0062 says what stands
+in for the face match.
+
 ## 2026-12-20 — the two websites say what the product does (Claude)
 
 Branch `fix/web-copy-matches-product`. The marketing site still carried a September draft, and the

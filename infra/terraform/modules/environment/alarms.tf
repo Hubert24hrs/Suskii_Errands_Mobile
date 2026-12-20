@@ -4,13 +4,20 @@
 # three failing pages, so one flaky checker does not. What each check means and what to do about it
 # is RB-01, "Cost and security alarms". Apply this only after migration 20261218180000 and the
 # health function that answers these scopes have reached the project it probes, or both alerts
-# open on their first probe.
+# open on their first probe. Where an environment has to be applied before that, `scoped_alarms`
+# must be false there (`SCOPED_ALARMS` on `infra-<env>`; unset, it is true): production while it
+# still probes the testers' backend, which is never migrated and answers 400 to these scopes
+# (RB-08, Cut-over, Phase B).
 #
 # Each probe is an Edge Function call: at the default 900 s from three regions, about 8,640 a month
 # per alarm.
 
+locals {
+  scoped_alarms = local.uptime_checks && var.scoped_alarms
+}
+
 resource "google_monitoring_uptime_check_config" "cost_alarm" {
-  count            = local.uptime_checks ? 1 : 0
+  count            = local.scoped_alarms ? 1 : 0
   project          = var.project_id
   display_name     = "suskii-${var.environment}-cost-alarm"
   timeout          = "10s"
@@ -40,11 +47,15 @@ resource "google_monitoring_uptime_check_config" "cost_alarm" {
     }
   }
 
+  lifecycle {
+    create_before_destroy = true
+  }
+
   depends_on = [google_project_service.apis]
 }
 
 resource "google_monitoring_alert_policy" "cost_alarm" {
-  count                 = local.uptime_checks ? 1 : 0
+  count                 = local.scoped_alarms ? 1 : 0
   project               = var.project_id
   display_name          = "suskii-${var.environment}: cost alarm"
   combiner              = "OR"
@@ -78,7 +89,7 @@ resource "google_monitoring_alert_policy" "cost_alarm" {
 }
 
 resource "google_monitoring_uptime_check_config" "security_alarm" {
-  count            = local.uptime_checks ? 1 : 0
+  count            = local.scoped_alarms ? 1 : 0
   project          = var.project_id
   display_name     = "suskii-${var.environment}-security-alarm"
   timeout          = "10s"
@@ -108,11 +119,15 @@ resource "google_monitoring_uptime_check_config" "security_alarm" {
     }
   }
 
+  lifecycle {
+    create_before_destroy = true
+  }
+
   depends_on = [google_project_service.apis]
 }
 
 resource "google_monitoring_alert_policy" "security_alarm" {
-  count                 = local.uptime_checks ? 1 : 0
+  count                 = local.scoped_alarms ? 1 : 0
   project               = var.project_id
   display_name          = "suskii-${var.environment}: security alarm"
   combiner              = "OR"
@@ -152,7 +167,7 @@ resource "google_monitoring_alert_policy" "security_alarm" {
 # side's evidence window. Level-triggered, so it stays red until each one has somebody's decision on
 # it.
 resource "google_monitoring_uptime_check_config" "money_alarm" {
-  count            = local.uptime_checks ? 1 : 0
+  count            = local.scoped_alarms ? 1 : 0
   project          = var.project_id
   display_name     = "suskii-${var.environment}-money-alarm"
   timeout          = "10s"
@@ -182,11 +197,15 @@ resource "google_monitoring_uptime_check_config" "money_alarm" {
     }
   }
 
+  lifecycle {
+    create_before_destroy = true
+  }
+
   depends_on = [google_project_service.apis]
 }
 
 resource "google_monitoring_alert_policy" "money_alarm" {
-  count                 = local.uptime_checks ? 1 : 0
+  count                 = local.scoped_alarms ? 1 : 0
   project               = var.project_id
   display_name          = "suskii-${var.environment}: money alarm"
   combiner              = "OR"

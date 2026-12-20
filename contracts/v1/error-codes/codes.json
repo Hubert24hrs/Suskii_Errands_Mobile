@@ -1592,8 +1592,19 @@
       "sqlstate": "P0001",
       "http_status": 409,
       "retryable": false,
-      "description": "`change_my_country` refused because the person still has a request with a provider, a job, or an open offer in their current country. Drafts do not block.",
-      "client_action": "Say the country can change once the errand in progress is finished, and keep the current country."
+      "description": "`change_my_country` refused because the person still has a request with a provider, a job, or an open offer in their current country, or because they are an active member of a business in another country than the one asked for (20261220140000; the error's DETAIL then reads `belongs to a business`). A member may move into the business's own country. Drafts, an invitation not yet accepted and a membership that has ended do not block; accepting an invitation checks the country itself (ERR_ORGANIZATION_COUNTRY_MISMATCH).",
+      "client_action": "Say the country can change once any errand in progress is finished or cancelled, and that a member of a business can switch only to that business's country. Keep the current country."
+    },
+    {
+      "code": "ERR_ORGANIZATION_COUNTRY_MISMATCH",
+      "status": "implemented",
+      "category": "provider",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "`accept_organization_invite` refused because the business is in another country than the caller's profile (20261220140000). A business works in the country it was verified in, and so do its people: somebody elsewhere switches to the business's country first. Tested only once the caller's own invitation is found, so a business that has not invited them answers ERR_ORG_NOT_FOUND and its country is not given away.",
+      "client_action": "Say the business is in another country and the invitation can be accepted once the account is set to that country. Keep the invitation."
     },
     {
       "code": "ERR_COUNTRY_NOT_SET",

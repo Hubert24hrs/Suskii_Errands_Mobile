@@ -112,6 +112,7 @@
         }
       },
       "errors": [
+        "ERR_ORGANIZATION_COUNTRY_MISMATCH",
         "ERR_ORG_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
@@ -122,7 +123,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20260922120800_provider_card_and_keys.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "add_payout_account",
@@ -4571,7 +4572,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261214120100_audit_small_fixes.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "claim_job",
@@ -7273,7 +7274,7 @@
         "mfa": "aal2",
         "recent_mfa": "totp within 5 minutes"
       },
-      "defined_in": "20261218160000_staff_scope_and_admin_sessions.sql"
+      "defined_in": "20261220160000_provider_verification_by_officer.sql"
     },
     {
       "name": "get_meetup",
@@ -14465,7 +14466,7 @@
         "authenticated": true,
         "active_provider": true
       },
-      "defined_in": "20261218150000_feed_distance_snapped.sql"
+      "defined_in": "20261220140000_pre_release_cleanups.sql"
     },
     {
       "name": "provider_home_summary",
@@ -18433,6 +18434,7 @@
       "errors": [
         "ERR_IDENTITY_ALREADY_REGISTERED",
         "ERR_INVALID_ARGUMENT",
+        "ERR_KYC_STEP_INVALID",
         "ERR_PROFILE_NOT_FOUND"
       ],
       "idempotency_key": "p_idempotency_key",
@@ -18443,7 +18445,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261012130000_sealed_pii.sql"
+      "defined_in": "20261220160000_provider_verification_by_officer.sql"
     },
     {
       "name": "submit_kyc_for_review",
