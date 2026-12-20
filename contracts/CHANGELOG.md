@@ -6,6 +6,20 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR, breaking narrowly**: audit 2026-12-20, R.15 (`20261220160000`, ADR-0062). The catalogue
+changes `defined_in` for two functions and lists one more error code for one of them.
+- **`submit_identity_document`**: `p_id_type` must be a kind the caller's country accepts
+  (`countries.config.client.accepted_id_types`). Spellings are matched and the pack's own name is
+  stored; anything else raises `ERR_INVALID_ARGUMENT`. Sending a different number once one is
+  approved raises `ERR_KYC_STEP_INVALID` (new for this function). A submission queues the
+  `government_id` step as `in_review`.
+- **`get_kyc_step_payload`** returns the kind and number of a `government_id` step to a
+  verification officer, behind the same gates as the other typed steps.
+- **A provider's default steps** are `government_id`, `id_document_capture` and
+  `police_clearance`. `provider_facial` returns only through `remote_config` `kyc_steps_provider`.
+- Breaking only for a client that sends a kind its country does not accept. The app and the
+  website now offer the pack's kinds.
+
 **MINOR, breaking narrowly**: audit 2026-12-20 (`20261220140000`). No signature, column or error
 code changes; the catalogue's only difference is `defined_in` for the two functions.
 - **`change_my_country`** also raises `ERR_COUNTRY_CHANGE_BLOCKED` for an active member of a
