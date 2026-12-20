@@ -108,7 +108,10 @@ The currency here is ${ctx.currencyCode}.`;
 // version 2's unchanged.
 // v3.1 (2026-12-15): every errand is paid in the app, with version 2.1's payment rule. v3 took the
 // country's payment mode from the database and could describe paying the provider directly.
-export const PROMPT_VERSION_V3 = "concierge/v3.1";
+// v3.2 (2026-12-20): the page list the prompt prints (PAGES in knowledge.ts) lost the hidden Promos
+// page and the customer identity check, and its referrals and support lines changed. The template
+// is v3.1's word for word; the list is part of what the model is given, so it moves the version.
+export const PROMPT_VERSION_V3 = "concierge/v3.2";
 
 // How paying works, among the answering rules, because "can I pay cash?" is a question about the
 // app; the payment rule in the rules below says what to flag. When the provider is paid is left to

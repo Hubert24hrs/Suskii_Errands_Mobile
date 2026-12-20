@@ -8,6 +8,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../../app/device_location.dart';
+import '../../../app/feature_switches.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/providers.dart';
 import '../../../app/router.dart';
@@ -44,9 +45,9 @@ String _countryName(AppLocalizations l10n, String? code) =>
 
 /// Events (Meet redesign): what is on in the person's city. Topic chips
 /// narrow the list; "Trending" is the meet-ups most people are going to;
-/// "Near you" is the rest by day. An "Invite & earn" card shares the
-/// person's referral link, and a floating Map button shows them all on a
-/// map. "+ Host" creates one.
+/// "Near you" is the rest by day. While the `referrals` switch is on, an
+/// "Invite your friends" card shares the person's referral link. A floating
+/// Map button shows them all on a map. "+ Host" creates one.
 class MeetEventsPage extends ConsumerStatefulWidget {
   const MeetEventsPage({super.key});
 
@@ -65,6 +66,8 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
     final city = ref.watch(meetMyProfileProvider).value?.profile?.area?.label;
     final country = _countryName(l10n, ref.watch(selectedCountryProvider));
     final value = ref.watch(_eventsListProvider);
+    final referralsOn =
+        ref.watch(bootstrapProvider).value?.referralsOn ?? false;
     return Scaffold(
       backgroundColor: m.background,
       appBar: AppBar(
@@ -207,7 +210,7 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                         ),
                       ),
                     ),
-                    const _InviteCard(),
+                    if (referralsOn) const _InviteCard(),
                     _Heading(l10n.meetEventsNearYou),
                     for (final MapEntry(key: day, value: events)
                         in byDay.entries) ...<Widget>[
@@ -270,8 +273,8 @@ class _Heading extends StatelessWidget {
   );
 }
 
-/// "Invite & earn": the person's own referral link, copied to share. The
-/// amounts are the referral programme's, shown on the referrals page.
+/// The person's own referral code and link, copied to share: the Referrals
+/// page's code, so it is shown only when that page is (feature_switches.dart).
 class _InviteCard extends ConsumerWidget {
   const _InviteCard();
 

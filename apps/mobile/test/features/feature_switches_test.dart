@@ -5,6 +5,7 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
@@ -61,6 +62,35 @@ const AppConfig _releaseConfig = AppConfig(
   revenueCatAndroidKey: '',
   revenueCatIosKey: '',
 );
+
+/// A phone that gives no position, so Events lists the meet-ups at once
+/// instead of waiting on the platform for a fix.
+class _NoLocation implements DeviceLocation {
+  const _NoLocation();
+
+  @override
+  Future<bool> canAsk() async => false;
+
+  @override
+  Future<LocationAccess> ensureAccess() async => LocationAccess.denied;
+
+  @override
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
+      const LocationReading.missing('location_denied');
+
+  @override
+  Future<GeoPoint?> lastKnownIfGranted() async => null;
+
+  @override
+  Future<bool> openSettings() async => false;
+
+  @override
+  Future<bool> openLocationSettings() async => false;
+
+  @override
+  Stream<LiveFix> watch({int distanceFilter = 20}) =>
+      const Stream<LiveFix>.empty();
+}
 
 const Size _tall = Size(412, 3200);
 const Key _promosTile = ValueKey<String>('profile.promos');
@@ -178,6 +208,33 @@ void main() {
       expect(find.text(l10n.payPromoApply), findsNothing);
       // The rest of the page is unchanged: there is still a way to pay.
       expect(find.text(l10n.payMethodTitle), findsOneWidget);
+      await off.dispose(tester);
+    });
+
+    testWidgets("Meet's Events page shows the referral code only when "
+        'referrals are switched on', (tester) async {
+      const card = ValueKey<String>('meet.events.invite');
+      final noFix = deviceLocationProvider.overrideWithValue(
+        const _NoLocation(),
+      );
+      final on = await signedIn(tester, size: _tall, overrides: [noFix]);
+      await go(tester, on, AppRoutes.meetEvents);
+      expect(find.byKey(card), findsOneWidget);
+      await on.dispose(tester);
+
+      final off = await signedIn(
+        tester,
+        size: _tall,
+        overrides: [noFix, _switches(const <String, bool>{})],
+      );
+      await go(tester, off, AppRoutes.meetEvents);
+      expect(find.byKey(card), findsNothing);
+      expect(find.text(l10n.meetEventsInviteTitle), findsNothing);
+      // The meet-ups themselves are still listed.
+      expect(
+        find.byKey(const ValueKey<String>('meet.events.trending')),
+        findsOneWidget,
+      );
       await off.dispose(tester);
     });
   });

@@ -210,7 +210,7 @@
   "@countryFollowSwitch": {"placeholders": {"country": {"type": "String"}}},
   "countryFollowDone": "Suskii is now set to {country}.",
   "@countryFollowDone": {"placeholders": {"country": {"type": "String"}}},
-  "errCountryChangeBlocked": "To switch country, first finish or cancel any errand in progress. An account that belongs to a business stays in that business's country.",
+  "errCountryChangeBlocked": "To switch country, first finish or cancel any errand in progress. While you belong to a business, you can only switch to that business's country.",
   "meetAreaOtherCountry": "Your area has to be in the country Suskii is set to. Switch country to set it here.",
 
   "authMethodEmail": "Email",
@@ -2340,6 +2340,7 @@
   "errOrganizationNotVerified": "Your business is under review. You can send offers once Suskii has verified it.",
   "errAlreadyInOrganization": "You already belong to a different business. One account can run one business.",
   "errOrganizationSuspended": "This business is suspended and can't place or take errands right now. Contact support.",
+  "errOrganizationCountryMismatch": "This business is in another country. You can join it once Suskii is set to that country.",
   "businessTypeLabel": "Business type",
   "businessTypeLimitedCompany": "Limited company (Ltd)",
   "businessTypePublicCompany": "Public company (Plc)",
