@@ -10,8 +10,8 @@ on:
         description: Full commit SHA already deployed to staging
         required: true
         type: string
-      pitr_confirmed:
-        description: I confirmed a fresh point-in-time recovery point exists for production (RB-09)
+      backup_confirmed:
+        description: I confirmed production has a usable backup from the last 24 hours, or holds no data yet (RB-09, ADR-0061)
         required: true
         type: boolean
         default: false
@@ -39,11 +39,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ inputs.sha }}
-          PITR: ${{ inputs.pitr_confirmed }}
+          BACKUP: ${{ inputs.backup_confirmed }}
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit SHA"; exit 1; }
-          [ "$PITR" = "true" ] || { echo "::error::confirm a fresh PITR point before deploying (RB-09)"; exit 1; }
+          [ "$BACKUP" = "true" ] || { echo "::error::confirm production has a backup from the last 24 hours, or no data yet (RB-09)"; exit 1; }
           git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
 
           ok=""

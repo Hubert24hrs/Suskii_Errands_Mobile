@@ -7231,3 +7231,55 @@ What was added:
   - `likesPerDay` and `winksPerDay` are fields, so a flow can reach a limit without spending it.
 - **For whoever touches Meet next:** a flow that expects the paywall must turn plans on with
   `meet.features.add(MeetFeature.vip)`. Without it, the router sends the paywall away.
+
+## 2026-12-20 — device checks on staging: chat, Meet limits, a money run (Claude)
+
+AUDIT-2026-12-19b, section "Device checks on the phone (12-20)". The phone was the customer and the
+PC played the provider. Everything passed, and nothing needed fixing:
+
+- **Job chat (A.11, A.13):** an old message with a made-up attachment shows a placeholder; photos
+  open full screen; a location shows as text with a pin; new messages appear at once.
+- **Meet's daily limits, free member:** a second super interest is refused with the reset message
+  and no paywall; a like or wink over the allowance opens the Gold paywall and the card stays;
+  Explore at its cap says when new people come and offers Gold.
+- **Tracking map (A.17):** the pickup point the server sends is drawn.
+- **Money run:** order, three rounds of offers, ₦5,775 paid by card and held, trip, PIN, proof,
+  confirmation, ₦4,950 earned after commission, withdrawn and paid in about two minutes. The
+  hourly payout sweep then settled the job as paid by that withdrawal, without paying again.
+
+Later the same day, with the phone busy, Meet by plan was checked from the PC (section "Meet by plan,
+checked from the PC"). Free, Premium and Gold were each granted inside a rolled-back transaction,
+and every result matched `meet.tiers`: who liked you, the people map and rewind are Gold; profile
+visitors and messaging before a match are Premium, and Gold includes them. As a free member, a like,
+a chat message, and creating, joining and leaving an event all work. The paywall screens and a Test
+Store purchase were not re-run on the phone; 12-19 was the last time.
+
+Also on 12-20, a go-live sweep for test values (section "Go-live sweep for test values"). Nothing
+unsafe in code: release builds refuse a missing backend, a non-https address and a secret key; a
+Flutterwave test key is refused in production; a fresh database refuses store test purchases. To set
+at go-live: the new project's secrets, GitHub's `prod` environment (backend and RevenueCat keys), and
+Meet's rollout. Suggested hardening: refuse a RevenueCat `test_` key in a `prod` build.
+
+Platform health check, 12-20: the latest `main` run of every workflow passed, `npm audit` reports 0
+advisories, and staging runs exactly the current code (189 of 189 migrations, 16 of 16 functions).
+
+Later on 12-20 the phone showed Meet's paywalls to a free member (section "Meet paywalls on the
+phone"). Rewind and the people map open Gold; profile visitors and messaging before a match open
+Premium. A wink is sent, and a message from the PC arrives. Once the phone was reconnected, the
+three remaining checks passed: a reply from it, joining and leaving an event the PC hosted, and a
+Test Store Gold purchase (RevenueCat's test dialog, then `gold` active on staging). With Gold,
+the map, Viewed you, Rewind and a message before a match all open where the free member saw a
+paywall, and the rolled-back probe agrees on the server. The suggested hardening is PR #247: a
+`prod` build now refuses a RevenueCat Test Store key.
+
+Later the same morning the full money run passed again, phone as the customer and the PC as the
+provider: a three-round negotiation, ₦5,775 paid by test card and held, PIN, proof, confirmation,
+10% commission, and ₦4,950 withdrawn through Flutterwave's test transfer. Details are in the audit's
+last section. PR #248 changes `deploy-production` to ask for a recent daily backup instead of a PITR
+point, because production is on Pro's daily backups without PITR (ADR-0061).
+
+Go-live preparation the same day. The production Supabase project exists (Pro, London, empty) and
+nothing has been deployed to it. PR #249 adds `supabase/tools/set_flutterwave_live_keys.py`, the
+owner's way to load Flutterwave live keys without showing them: it refuses any project but
+production, a test key, and a project carrying the test-in-production switch. It has not been run.
+Live mode still waits for Flutterwave's approval and the owner's go-ahead (`docs/HANDOVER.md` §8).
