@@ -299,6 +299,7 @@ const en = {
     cta: 'Get the app',
   },
   referrals: {
+    metaTitle: 'Invitation',
     title: 'Join Suskii',
     subtitle:
       'Post an errand, get price offers from verified providers near you and agree a price. Suskii is open in Nigeria and Rwanda.',
@@ -408,7 +409,7 @@ const en = {
   payReturn: {
     metaTitle: 'Payment',
     title: "We're confirming your payment",
-    body: 'Go back to the Suskii app. Your request updates on its own once the payment is confirmed, usually within a minute, and Suskii holds the money until the job is done.',
+    body: 'Go back to the Suskii app. Your request updates on its own once the payment is confirmed, and Suskii holds the money until the job is done.',
     notCompletedTitle: 'Payment not completed',
     notCompletedBody: "If you didn't finish paying, go back to the Suskii app and try again.",
     webPrompt: 'Paid on the Suskii website instead?',

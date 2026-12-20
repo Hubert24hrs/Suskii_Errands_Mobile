@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
   const dict = await getDictionary(locale);
-  return { title: dict.referrals.title, description: dict.referrals.subtitle };
+  return { title: dict.referrals.metaTitle, description: dict.referrals.subtitle };
 }
 
 // Where the app's invitation link lands (`referralShareLink` in packages/suskii_core). The
