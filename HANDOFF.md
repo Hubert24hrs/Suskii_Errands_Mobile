@@ -7246,3 +7246,10 @@ PC played the provider. Everything passed, and nothing needed fixing:
 - **Money run:** order, three rounds of offers, ₦5,775 paid by card and held, trip, PIN, proof,
   confirmation, ₦4,950 earned after commission, withdrawn and paid in about two minutes. The
   hourly payout sweep then settled the job as paid by that withdrawal, without paying again.
+
+Later the same day, with the phone busy, Meet by plan was checked from the PC (section "Meet by plan,
+checked from the PC"). Free, Premium and Gold were each granted inside a rolled-back transaction,
+and every result matched `meet.tiers`: who liked you, the people map and rewind are Gold; profile
+visitors and messaging before a match are Premium, and Gold includes them. As a free member, a like,
+a chat message, and creating, joining and leaving an event all work. The paywall screens and a Test
+Store purchase were not re-run on the phone; 12-19 was the last time.
