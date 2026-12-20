@@ -70,8 +70,23 @@ class MockDatabase {
   /// Ratings per job (both directions live in one list).
   late final Map<String, List<Rating>> ratings;
 
-  /// Latest SOS alert per job.
+  /// Latest SOS alert per job and per person who raised it ([sosAlertKey]):
+  /// each participant has their own, and neither sees the other's.
   late final Map<String, SosAlert> sosAlerts;
+
+  static String sosAlertKey(String jobId, String userId) => '$jobId|$userId';
+
+  /// Staff close every open SOS alert on [jobId], as resolved or as a false
+  /// alarm; the app treats both as closed.
+  void closeSosAlerts(String jobId) {
+    for (final entry in sosAlerts.entries.toList()) {
+      final alert = entry.value;
+      if (alert.jobId != jobId || alert.status != SosStatus.active) continue;
+      final closed = alert.copyWith(status: SosStatus.resolved);
+      sosAlerts[entry.key] = closed;
+      sosEvents.add(closed);
+    }
+  }
 
   /// Disputes by job id (at most one per job). Stored as the case itself;
   /// the repository derives each side's view (role, own evidence, the
@@ -897,8 +912,9 @@ class MockDatabase {
         supportedLanguages: <String>['en'],
         defaultLanguage: 'en',
         launchCities: <String>['Lagos', 'Abuja', 'Port Harcourt'],
+        // As the server's pack (20261220170000): 112, the one number
+        // verified from the regulator's own pages.
         emergencyNumbers: <EmergencyNumber>[
-          EmergencyNumber(labelKey: 'emergencyPolice', number: '199'),
           EmergencyNumber(labelKey: 'emergencyGeneral', number: '112'),
         ],
         offerTtlSeconds: 600,
@@ -973,10 +989,12 @@ class MockDatabase {
         supportedLanguages: <String>['en'],
         defaultLanguage: 'en',
         launchCities: <String>['Accra'],
+        // As the server's pack (supabase/seed/01_reference.sql).
         emergencyNumbers: <EmergencyNumber>[
-          EmergencyNumber(labelKey: 'emergencyPolice', number: '191'),
-          EmergencyNumber(labelKey: 'emergencyAmbulance', number: '193'),
           EmergencyNumber(labelKey: 'emergencyGeneral', number: '112'),
+          EmergencyNumber(labelKey: 'emergencyPolice', number: '191'),
+          EmergencyNumber(labelKey: 'emergencyFire', number: '192'),
+          EmergencyNumber(labelKey: 'emergencyGbv', number: '0551000900'),
         ],
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,

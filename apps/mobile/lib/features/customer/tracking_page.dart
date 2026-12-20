@@ -9,6 +9,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import 'sos_sheet.dart';
@@ -70,6 +71,8 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
     final l10n = AppLocalizations.of(context);
     final job = ref.watch(requestDetailProvider(widget.jobId));
     final location = ref.watch(providerLocationProvider(widget.jobId));
+    // The share button follows the server's switch (feature_switches.dart).
+    final shareOn = ref.watch(bootstrapProvider).value?.tripShareOn ?? false;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.trackingTitle),
@@ -142,14 +145,16 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: SSpacing.lg),
-                    SButton(
-                      label: l10n.trackingShareTrip,
-                      variant: SButtonVariant.secondary,
-                      icon: Icons.share_outlined,
-                      loading: _shareBusy,
-                      onPressed: _shareBusy ? null : _shareTrip,
-                    ),
+                    if (shareOn) ...<Widget>[
+                      const SizedBox(height: SSpacing.lg),
+                      SButton(
+                        label: l10n.trackingShareTrip,
+                        variant: SButtonVariant.secondary,
+                        icon: Icons.share_outlined,
+                        loading: _shareBusy,
+                        onPressed: _shareBusy ? null : _shareTrip,
+                      ),
+                    ],
                     const SizedBox(height: SSpacing.lg),
                   ],
                 ),

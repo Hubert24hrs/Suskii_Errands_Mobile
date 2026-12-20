@@ -123,9 +123,10 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
         'inAppCalls': true,
         'referrals': true,
         'scheduledErrands': true,
-        // 'referrals' above and this are the flags the app reads
+        // 'referrals' above and these two are the flags the app reads
         // (apps/mobile feature_switches.dart).
         'promos': true,
+        'trip_share': true,
       },
       voiceLanguages: kMockVoiceLanguages,
       minSupportedAppVersion: '0.1.0',
@@ -2276,7 +2277,9 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
   MockSafetyRepository(super.db, super.behavior);
 
   /// States in which SOS / trip sharing make sense (agreed onward, i.e. the
-  /// parties are in contact or the job is being executed).
+  /// parties are in contact or the job is being executed): the states in
+  /// which the app shows the SOS button. Stricter than the server for SOS,
+  /// which `raise_sos` accepts from a participant in any state.
   static const Set<JobStatus> _activeJobStates = <JobStatus>{
     JobStatus.agreed,
     JobStatus.paymentPending,
@@ -2308,52 +2311,60 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
     GeoPoint? location,
   }) async {
     await gate();
-    return idempotent(
-      'triggerSos:$jobId',
-      idempotencyKey,
-      () async {
-        final user = currentUser;
-        _participantJob(jobId);
-        // SOS is naturally idempotent: a second trigger while one is active
-        // returns the same alert rather than piling up alerts.
-        final existing = db.sosAlerts[jobId];
-        if (existing != null && existing.status == SosStatus.active) {
-          return existing;
-        }
-        final alert = SosAlert(
-          id: _mockId('sos'),
-          jobId: jobId,
-          triggeredBy: user.id,
-          status: SosStatus.active,
-          createdAt: serverNow(),
-          location: location,
-          // The mock "server" notifies 2 trusted contacts.
-          trustedContactsNotified: 2,
-        );
-        db.sosAlerts[jobId] = alert;
-        db.sosEvents.add(alert);
-        return alert;
-      },
-      argsHash: location == null
-          ? ''
-          : '${location.latitude},${location.longitude}',
-    );
+    // The server's claim hashes only the errand, so a retry under the same
+    // key that sends another position replays the first answer.
+    final alert = await idempotent('triggerSos:$jobId', idempotencyKey, () async {
+      final user = currentUser;
+      _participantJob(jobId);
+      // A second press while this person's alert is open joins it, as
+      // raise_sos does. The other participant's alert is not theirs.
+      final key = MockDatabase.sosAlertKey(jobId, user.id);
+      final existing = db.sosAlerts[key];
+      if (existing != null && existing.status == SosStatus.active) {
+        return existing;
+      }
+      final alert = SosAlert(
+        id: _mockId('sos'),
+        jobId: jobId,
+        triggeredBy: user.id,
+        status: SosStatus.active,
+        createdAt: serverNow(),
+        location: location,
+        // No `trustedContactsNotified`: as the server (20261220170000),
+        // nothing sends to a trusted contact, so none is recorded.
+      );
+      db.sosAlerts[key] = alert;
+      db.sosEvents.add(alert);
+      return alert;
+    });
+    // A replay answers with the alert as it is now, as the Supabase
+    // repository does by reading the row raise_sos names: closed, if staff
+    // have closed it since. A later alert replaces it only once it is closed.
+    final current =
+        db.sosAlerts[MockDatabase.sosAlertKey(jobId, behavior.currentUserId)];
+    if (current?.id == alert.id) return current!;
+    return alert.status == SosStatus.active
+        ? alert.copyWith(status: SosStatus.resolved)
+        : alert;
   }
 
+  /// The signed-in person's own alert only: the server shows an alert to
+  /// the person who raised it and to staff, never to the other participant.
   @override
   Stream<SosAlert?> watchActiveSos(String jobId) {
     late StreamController<SosAlert?> controller;
     StreamSubscription<SosAlert>? sub;
+    final uid = behavior.currentUserId;
     controller = StreamController<SosAlert?>(
       onListen: () {
-        final current = db.sosAlerts[jobId];
+        final current = db.sosAlerts[MockDatabase.sosAlertKey(jobId, uid)];
         controller.add(
           current != null && current.status == SosStatus.active
               ? current
               : null,
         );
         sub = db.sosEvents.stream
-            .where((SosAlert a) => a.jobId == jobId)
+            .where((SosAlert a) => a.jobId == jobId && a.triggeredBy == uid)
             .listen(
               (SosAlert a) =>
                   controller.add(a.status == SosStatus.active ? a : null),

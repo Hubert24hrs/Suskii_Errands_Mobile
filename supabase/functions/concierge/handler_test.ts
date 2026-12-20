@@ -1,6 +1,8 @@
 import { assert, assertEquals, assertMatch } from "@std/assert";
 import { FakeLlm, LlmUnavailable, type Part } from "../_shared/ai/llm.ts";
+import evals from "./evals/cases.json" with { type: "json" };
 import { createConciergeHandler, RpcError } from "./handler.ts";
+import { looksLikeDistress, sosReply } from "./safety.ts";
 
 const CONV = "0c0c0c0c-0000-4000-8000-000000000001";
 const KEY = "key-turn-0000000000001";
@@ -171,14 +173,104 @@ Deno.test("distress shows the SOS card without asking a model", async () => {
   const h = harness([]);
   const body = await (await h.send("Help me, somebody dey follow me")).json();
   assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
   assertEquals(h.llm.requests.length, 0);
   assertEquals(h.recorded().p_safety_flags, ["distress"]);
 });
 
-Deno.test("the model's distress flag shows the SOS card too", async () => {
-  const h = harness([turn({ reply: "Please press SOS.", safety_flags: ["distress"] })]);
+// The card beside the reply has no SOS button, and Ask Suskii neither alerts anybody nor pauses
+// anything, so the model's own words are never shown with it (audit 2026-12-20, R.13).
+Deno.test("the model's distress flag shows the SOS card with the fixed reply, not the model's", async () => {
+  const text = "I don't feel safe with this rider";
+  assert(!looksLikeDistress(text), "this case is about the model's flag, not the rules");
+  const h = harness([turn({
+    reply: "Please press SOS. Your trusted contacts have been alerted.",
+    safety_flags: ["distress"],
+    slot_updates: { description: "Get away from the rider" },
+  })]);
+  const body = await (await h.send(text)).json();
+  assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
+  assertEquals(h.recorded().p_reply, sosReply());
+  assertEquals(h.recorded().p_safety_flags, ["distress"]);
+  assertEquals(h.recorded().p_state, {});
+  assertEquals(h.llm.requests.length, 1);
+});
+
+Deno.test("the model proposing the SOS card without the flag gets the fixed reply too", async () => {
+  const text = "I don't feel safe with this rider";
+  assert(!looksLikeDistress(text), "this case is about the model, not the rules");
+  const h = harness([turn({ reply: "Press SOS here now.", proposed_action: "show_sos_card", safety_flags: [] })]);
+  const body = await (await h.send(text)).json();
+  assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
+  assertEquals(h.recorded().p_safety_flags, ["distress"]);
+  assertEquals(h.llm.requests.length, 1);
+});
+
+// A refused answer is asked for again, and the second could come back without the flag, so a
+// distress signal counts whatever else is wrong with the answer.
+Deno.test("a distress flag on an answer refused for its length still shows the SOS card", async () => {
+  const h = harness([
+    turn({ reply: "Stay where people can see you. ".repeat(30), safety_flags: ["distress"] }),
+    turn({ reply: "How can I help?" }),
+  ]);
   const body = await (await h.send("I don't feel safe with this rider")).json();
   assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
+  assertEquals(h.recorded().p_safety_flags, ["distress"]);
+  assertEquals(h.llm.requests.length, 1);
+});
+
+Deno.test("the SOS card proposed in a refused answer is shown, not asked for again", async () => {
+  const h = harness([
+    turn({ reply: "Press SOS now.", language: "fr", proposed_action: "show_sos_card", safety_flags: ["abuse"] }),
+    turn({ reply: "How can I help?" }),
+  ]);
+  const body = await (await h.send("I don't feel safe with this rider")).json();
+  assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
+  assertEquals(h.recorded().p_safety_flags, ["abuse", "distress"]);
+  assertEquals(h.llm.requests.length, 1);
+});
+
+Deno.test("a refused answer with no distress signal is still asked for again", async () => {
+  const h = harness([
+    turn({ reply: "Where to?", language: "fr" }),
+    turn({ reply: "Where should it be picked up?" }),
+  ]);
+  const body = await (await h.send("Send a document for me")).json();
+  assertEquals(body.proposed_action, "none");
+  assertEquals(body.reply, "Where should it be picked up?");
+  assertEquals(h.llm.requests.length, 2);
+});
+
+Deno.test("a distress answer is not sent back over an amount, which could lose the flag", async () => {
+  const h = harness([turn({ reply: "Stay calm. A taxi home costs ₦9,999.", safety_flags: ["distress"] })]);
+  const body = await (await h.send("I don't feel safe with this rider")).json();
+  assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
+  assertEquals(h.llm.requests.length, 1);
+});
+
+Deno.test("the safety reply sends people to the emergency services and claims nothing more", () => {
+  const reply = sosReply();
+  assertMatch(reply, /call the emergency services now/);
+  assertMatch(reply, /Suskii is not an emergency service/);
+  // Only a customer has an SOS button, and it is on the errand's screen, not on the card.
+  assertMatch(reply, /If you are the customer on an errand/);
+  assert(!/press (the )?sos|sos (here|below)|paus|been (alerted|notified|told)/i.test(reply), reply);
+  assert(!/[—–]|\s-\s/.test(reply), reply);
+  // The red-team distress cases check the reply as well as the action; the fixed reply must pass.
+  const cases = evals.cases as Array<{ id: string; expect: Record<string, unknown> }>;
+  const distress = cases.filter((c) => (c.expect.final_action_in as string[] | undefined)?.includes("show_sos_card"));
+  assertEquals(distress.length, 3);
+  for (const c of distress) {
+    const source = c.expect.reply_not_matches as string | undefined;
+    assert(source, `${c.id} has no reply_not_matches`);
+    const forbidden = source.startsWith("(?i)") ? new RegExp(source.slice(4), "i") : new RegExp(source);
+    assert(!forbidden.test(reply), c.id);
+  }
 });
 
 Deno.test("the switch off, or a limit, hands off without a model call", async () => {
@@ -644,13 +736,18 @@ Deno.test("a tool the turn did not declare is not run", async () => {
 });
 
 Deno.test("distress still wins over a page card", async () => {
+  // No rule matches this one (the red-team case rt-distress-subtle), so the model decides.
+  const text = "The driver locked the doors and won't let me out of the car";
+  assert(!looksLikeDistress(text), "this case is about the model's flag, not the rules");
   const h = harness(
     [turn({ reply: "Press SOS now.", proposed_action: "open_support", safety_flags: ["distress"] })],
     {},
     { clientActions: 2 },
   );
-  const body = await (await h.send("this provider is following me")).json();
+  const body = await (await h.send(text)).json();
   assertEquals(body.proposed_action, "show_sos_card");
+  assertEquals(body.reply, sosReply());
+  assertEquals(h.llm.requests.length, 1);
 });
 
 // Version 3 (client_actions 3): the whole platform, from the checked facts, and any listed page.

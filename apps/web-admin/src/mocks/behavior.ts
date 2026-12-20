@@ -21,8 +21,6 @@ export interface MockBehavior {
   currentAdminId: string;
   /** Skew of the simulated server clock vs the device clock. */
   serverClockSkewMs: number;
-  /** Interval between location pings appended to an active SOS trail. */
-  sosTickIntervalMs: number;
   /** The next MFA attempt fails (any code) — demos the failure path. */
   failNextMfa: boolean;
   /**
@@ -40,7 +38,6 @@ export const mockBehavior: MockBehavior = {
   failNextCalls: 0,
   currentAdminId: 'admin-amina',
   serverClockSkewMs: 7000,
-  sosTickIntervalMs: 4000,
   failNextMfa: false,
   twoPersonApprovalThresholds: { NGN: 2_500_000, KES: 500_000, GHS: 500_000 },
 };

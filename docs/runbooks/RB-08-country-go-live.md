@@ -55,7 +55,8 @@ that actually block a launch:
 | Merchant account live, not sandbox | Client | Client action 4 |
 | Police-clearance recency rule | Client + counsel | OD-09 |
 | SOS partner contracted for the city | Client | Client action 12 — and RB-06's escalation is a phone call until it is |
-| Trip-share link base set | Ops | `remote_config.trip_share_base_url` (global): the page a trusted contact opens. Until it is set, `create_trip_share` returns no URL and the app says sharing is unavailable. Needs the domain (I-2) |
+| Emergency numbers that are answered across the country | Ops, then Engineering | The SOS screen, Ask Suskii's safety card and the console's SOS alert list `config.client.emergency_numbers`, and it is the only number a person in danger is shown. **Nigeria lists 112 alone** [V: Nigerian Communications Commission, read 2026-12-20]. The same source says five state emergency centres are still to be activated, naming none, and that not every response agency has adopted 112 as its only line; the press release it pairs with describes a 2020 launch in 17 states and the FCT, a list without Lagos. Cities have no status of their own, so every area of a country opens together. **Before Nigeria goes `beta` or `live` on the production database**, find out which states have no working centre and whether a second, verified number must be listed for them; 199 and Lagos's 767 are still [A] and stay out until an official source is read. The desk needs a number it can dial from wherever it sits, because a short code reaches the services of the country the phone is in (RB-06). Nothing on a live database requires or protects the list (audit 2026-12-20, db-4): `country_pack_gaps` does not ask for it, and an approved change that names `config.client` replaces the whole object, so one that leaves the list out removes it. Read `config -> 'client' -> 'emergency_numbers'` back after every country change |
+| Trip sharing: built, then switched on, or left off on purpose | Engineering, then Ops | Three things, in this order. **A public page that opens a shared trip, which does not exist**: no website calls `get_shared_trip`. Then `remote_config.trip_share_base_url` (global) set to that page, since `create_trip_share` returns no URL without it. Then the `trip_share` switch on (`propose_config_change`, target `feature_flag`; one signature, and nothing checks the page or the URL first, so this order is kept by people: audit 2026-12-20, db-5). Until then the switch ships off (`20261220170000`; audit 2026-12-20, R.12). The app hides its "Share live trip" buttons while the switch is off from the first build made after that change merges; build 36 (1.6.0) was made before it and still shows them, and they answer that sharing is not available yet. The customer website follows with its own change (`fix/web-copy-matches-product`). An older app can still create a share row, because `create_trip_share` does not read the switch; it returns no link while the URL is unset. The terms of service still say the app "can share a live trip link": launching with the switch off means that sentence is amended first, which is the owner's and counsel's call |
 
 **Do not flip a country to `live` with any of these open.** The gap check passing is necessary and
 nowhere near sufficient.
@@ -125,7 +126,11 @@ that is not open; email accounts are accepted.
       research document, not a configuration.
 - [ ] Guardrails calibrated for **every** category offered, not just the ones with data (OD-23).
 - [ ] `prohibited_items` reviewed by counsel for that jurisdiction (OD-24).
-- [ ] RB-01, RB-02, RB-06 and RB-14 rehearsed for this country's staff and hours.
+- [ ] RB-01, RB-02, RB-06 and RB-14 rehearsed for this country's staff and hours. RB-06 as
+      rewritten on 2026-12-20 has never been rehearsed anywhere; its last section says what to run.
+- [ ] An SOS desk for this country: at least one support agent or country admin whose scope covers
+      it, with a second factor, so its alerts and *Show number* do not rest on super admins alone;
+      and the emergency number the desk dials from where it sits (RB-06).
 
 ### 2. Move to `beta` first
 
@@ -151,7 +156,7 @@ of, and you want it to find it while you are looking.
 | Payouts landing | `kpi_payout_failures` | More than a handful, or any reversal |
 | OTP delivery | SMS provider dashboard | Sign-ups failing at OTP |
 | Verification throughput | `kyc_review_queue()` | Queue growing faster than it drains |
-| SOS | `ops:sos` | **Any SOS at all** — stop and review before growing |
+| SOS | The console's SOS alerts page (live on `ops:sos` for super admins, support agents and country admins; read again every 10 s while the page is showing) | **Any SOS at all**: stop and review before growing (RB-06) |
 | Moderation | `moderation_queue()` | Rules firing on ordinary requests, or not firing at all |
 
 ### 4. Go live

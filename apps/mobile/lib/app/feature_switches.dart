@@ -12,4 +12,10 @@ extension FeatureSwitches on AppBootstrap {
   /// (ADR-0054 decision 6) and no app can take a friend's code: a code to
   /// share that nobody can enter is a promise the app cannot keep.
   bool get referralsOn => featureFlags['referrals'] ?? false;
+
+  /// The Share live trip buttons on the tracking screen and the SOS sheet.
+  /// Off until a page exists for the link to open: the server hands back no
+  /// link before then, so the button could only say the feature is not
+  /// available (20261220170000).
+  bool get tripShareOn => featureFlags['trip_share'] ?? false;
 }

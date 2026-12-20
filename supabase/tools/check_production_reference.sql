@@ -164,6 +164,33 @@ BEGIN
     RAISE EXCEPTION 'the migrations create Meet reports, sanctions or strikes';
   END IF;
 
+  -- The safety screens and the 1.6.0 switches (20261220140000, 20261220170000). The dev seed sets
+  -- each country's pack whole, so only a database built from the migrations proves these: both
+  -- launch countries list an emergency number and Nigeria's is the national 112; the switches the
+  -- app reads ship present and off, in every country, since a country's row overrides the global
+  -- one in the bootstrap; no language has voice Ask Suskii.
+  IF NOT coalesce((SELECT config #> '{client,emergency_numbers}'
+                          @> '[{"label_key": "emergencyGeneral", "number": "112"}]'::jsonb
+                   FROM public.countries WHERE code = 'NG'), false) THEN
+    RAISE EXCEPTION 'Nigeria''s pack does not list 112: its SOS screen would show no emergency number';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.countries
+             WHERE code IN ('NG', 'RW')
+               AND coalesce(jsonb_array_length(config #> '{client,emergency_numbers}'), 0) = 0) THEN
+    RAISE EXCEPTION 'a launch country lists no emergency number';
+  END IF;
+  IF (SELECT count(*) FROM public.feature_flags
+      WHERE key IN ('promos', 'referrals', 'trip_share') AND country_code IS NULL
+        AND NOT enabled AND client_visible) <> 3
+     OR EXISTS (SELECT 1 FROM public.feature_flags
+                WHERE key IN ('promos', 'referrals', 'trip_share') AND enabled) THEN
+    RAISE EXCEPTION 'the promos, referrals and trip_share switches must ship present, off and client-visible, in every country';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.remote_config
+             WHERE key = 'voice_languages' AND value::text LIKE '%true%') THEN
+    RAISE EXCEPTION 'a language has voice Ask Suskii switched on, and there is no voice service';
+  END IF;
+
   -- Dev-only rows must not reach production.
   IF EXISTS (SELECT 1 FROM public.legal_documents WHERE url LIKE '%.invalid%') THEN
     RAISE EXCEPTION 'a placeholder legal document is in the migrations';

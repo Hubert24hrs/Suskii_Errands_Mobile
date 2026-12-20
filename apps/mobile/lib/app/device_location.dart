@@ -1,3 +1,5 @@
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -53,6 +55,16 @@ abstract interface class DeviceLocation {
   /// already granted: never shows the system prompt, never waits for a fix.
   /// Null otherwise. For where a map starts, which the person then checks.
   Future<GeoPoint?> lastKnownIfGranted();
+
+  /// A position to send with an SOS alert, only when location permission is
+  /// already granted. Never shows a prompt of any kind: not the permission
+  /// prompt, and not Play services' prompt to switch location on. A fresh
+  /// fix if one comes within [wait], else a last known position no older
+  /// than [maxAge]. Null otherwise, and never throws.
+  Future<GeoPoint?> positionForAlert({
+    Duration wait = const Duration(seconds: 4),
+    Duration maxAge = const Duration(minutes: 5),
+  });
 
   /// Opens this app's page in the phone's settings, where a refused
   /// location permission can be allowed again. False when it cannot.
@@ -176,6 +188,61 @@ class GeolocatorDeviceLocation implements DeviceLocation {
       final last = await Geolocator.getLastKnownPosition();
       if (last == null || last.isMocked) return null;
       return GeoPoint(latitude: last.latitude, longitude: last.longitude);
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  Future<GeoPoint?> positionForAlert({
+    Duration wait = const Duration(seconds: 4),
+    Duration maxAge = const Duration(minutes: 5),
+  }) async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return null;
+      }
+      Position? position;
+      // With location switched off, asking for a fix would bring up Play
+      // services' prompt to switch it on (see ensureAccess). With it on, a
+      // fix through Play services still checks the phone's settings first,
+      // and when Google Location Accuracy is off that check shows a dialog
+      // over the sheet; Android's own location manager runs no such check.
+      if (await Geolocator.isLocationServiceEnabled()) {
+        try {
+          position = await Geolocator.getCurrentPosition(
+            locationSettings: defaultTargetPlatform == TargetPlatform.android
+                ? AndroidSettings(
+                    accuracy: LocationAccuracy.high,
+                    timeLimit: wait,
+                    forceLocationManager: true,
+                  )
+                : LocationSettings(
+                    accuracy: LocationAccuracy.high,
+                    timeLimit: wait,
+                  ),
+          ).timeout(wait);
+        } on Object {
+          position = null;
+        }
+      }
+      if (position == null) {
+        // The cache can be hours old, on iOS whatever this app last asked
+        // for. The desk would take an old point for where the person is now,
+        // which is worse than no point.
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && clock.now().difference(last.timestamp) <= maxAge) {
+          position = last;
+        }
+      }
+      // A mocked fix would send the desk to a place nobody is.
+      if (position == null || position.isMocked) return null;
+      return GeoPoint(
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
     } on Object {
       return null;
     }

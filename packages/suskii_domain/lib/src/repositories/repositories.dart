@@ -597,17 +597,20 @@ abstract interface class RatingRepository {
 }
 
 /// SOS + live trip sharing (spec: safety). Triggering SOS is an action
-/// request — the server notifies operations, the city security partner and
-/// trusted contacts; the client renders the alert state and the country
-/// pack's emergency numbers.
+/// request: the server records the incident and puts it on Suskii's safety
+/// console, and sends nothing to a partner or to trusted contacts. The
+/// client renders the alert state and the country pack's emergency numbers.
 abstract interface class SafetyRepository {
+  /// [location] is sent only when given, as the alert's one point.
   Future<SosAlert> triggerSos({
     required String jobId,
     required String idempotencyKey,
     GeoPoint? location,
   });
 
-  /// The open alert for a job, if any (null once resolved).
+  /// The signed-in person's own open alert on a job, if any (null once
+  /// closed). Never the other participant's: the server shows an alert only
+  /// to the person who raised it and to staff.
   Stream<SosAlert?> watchActiveSos(String jobId);
 
   /// Shareable, expiring tracking link for trusted contacts.

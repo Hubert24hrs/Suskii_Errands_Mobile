@@ -726,29 +726,46 @@ export interface SupportTicketAdmin {
 // SOS operations
 // ---------------------------------------------------------------------------
 
-export type SosStatus = 'active' | 'acknowledged' | 'resolved';
+/** `sos_status` one to one, except that `open` reads as active. */
+export type SosStatus = 'active' | 'acknowledged' | 'dispatched' | 'resolved' | 'false_alarm';
 
+/** A live feed's subscription: `live` once joined; `offline` after a refusal, a timeout or a drop. */
+export type FeedState = 'live' | 'offline';
+
+/** The server records no time or accuracy for the point, so neither is shown or guessed. */
 export interface SosLocationPing {
-  at: Date;
   point: GeoPoint;
 }
 
+/** One entry of a country pack's `client.emergency_numbers`. */
+export interface SosEmergencyNumber {
+  /** The pack's label key, for example `emergencyGeneral`. */
+  labelKey: string;
+  number: string;
+}
+
+/**
+ * An alert as the queue shows it. It never carries the raiser's phone number: staff fetch that
+ * on demand with sos_contact_phone, which records each look.
+ */
 export interface SosAlertAdmin {
   id: string;
   jobId: string;
   country: string;
-  triggeredBy: 'customer' | 'provider';
+  /** Which side of the job raised it; absent when the alert names no job. */
+  triggeredBy?: 'customer' | 'provider';
   userName: string;
-  /** Absent on the real backend: ops call through the masked line or the SOS partner. */
-  userPhone?: string;
   status: SosStatus;
   triggeredAt: Date;
   acknowledgedByAdminId?: string;
   acknowledgedAt?: Date;
+  /** Set when nobody acknowledged it in time. */
+  escalatedAt?: Date;
   resolvedAt?: Date;
+  /** Every note staff added, oldest first, one after another. The raiser can read them. */
   resolutionNote?: string;
-  /** Location trail, newest last; active alerts keep ticking via watchSos. */
-  trail: SosLocationPing[];
+  /** The one point sent with the alert, if any. Nothing updates it afterwards. */
+  location?: SosLocationPing;
 }
 
 // ---------------------------------------------------------------------------

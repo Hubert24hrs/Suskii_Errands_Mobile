@@ -640,6 +640,13 @@ class _FakeLocation implements DeviceLocation {
   @override
   Future<GeoPoint?> lastKnownIfGranted() async => lastKnown;
 
+  /// Like [lastKnownIfGranted]: a position only where one was granted.
+  @override
+  Future<GeoPoint?> positionForAlert({
+    Duration wait = const Duration(seconds: 4),
+    Duration maxAge = const Duration(minutes: 5),
+  }) async => lastKnown;
+
   @override
   Future<bool> openSettings() async => false;
 

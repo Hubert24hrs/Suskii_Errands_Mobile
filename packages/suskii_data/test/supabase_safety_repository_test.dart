@@ -1,0 +1,188 @@
+import 'package:suskii_data/suskii_data.dart';
+import 'package:suskii_domain/suskii_domain.dart';
+import 'package:test/test.dart';
+
+typedef _Stream = ({
+  String table,
+  String columns,
+  String? filterColumn,
+  Object? filterValue,
+  List<String> topics,
+});
+
+/// `sos_incidents` as the signed-in [uid] reads it, and the RPCs called.
+class _Gateway implements SupabaseGateway {
+  _Gateway({this.uid = 'u1', this.rows = const <Map<String, dynamic>>[]});
+
+  final String? uid;
+  final List<Map<String, dynamic>> rows;
+  final List<_Stream> streams = <_Stream>[];
+  final List<(String, Map<String, Object?>)> calls =
+      <(String, Map<String, Object?>)>[];
+
+  @override
+  String? get currentAuthUserId => uid;
+
+  @override
+  Stream<List<Map<String, dynamic>>> streamRows(
+    String table, {
+    String columns = '*',
+    String? filterColumn,
+    Object? filterValue,
+    List<String> topics = const <String>[],
+    Duration every = const Duration(seconds: 15),
+    Stream<void>? nudges,
+  }) {
+    streams.add((
+      table: table,
+      columns: columns,
+      filterColumn: filterColumn,
+      filterValue: filterValue,
+      topics: topics,
+    ));
+    return Stream<List<Map<String, dynamic>>>.value(
+      rows.map(Map<String, dynamic>.from).toList(),
+    );
+  }
+
+  @override
+  Future<dynamic> rpc(
+    String function, [
+    Map<String, Object?> args = const <String, Object?>{},
+    bool keepNulls = false,
+  ]) async {
+    calls.add((function, args));
+    return 's1';
+  }
+
+  @override
+  Future<Map<String, dynamic>?> selectSingle(
+    String table,
+    String columns, {
+    required String column,
+    required Object value,
+  }) async => _row('s1', 'u1', 'open', '2026-12-20T09:00:00Z');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Map<String, dynamic> _row(
+  String id,
+  String raisedBy,
+  String status,
+  String at,
+) => <String, dynamic>{
+  'id': id,
+  'request_id': 'r1',
+  'raised_by': raisedBy,
+  'point': null,
+  'status': status,
+  'trusted_contacts_notified': 0,
+  'created_at': at,
+  'resolved_at': null,
+};
+
+void main() {
+  group('watching an alert', () {
+    test("refreshes on the raiser's own topic, never the job's", () async {
+      final gateway = _Gateway();
+      await SupabaseSafetyRepository(gateway).watchActiveSos('r1').first;
+      final stream = gateway.streams.single;
+      expect(stream.table, 'sos_incidents');
+      expect(stream.filterColumn, 'request_id');
+      expect(stream.filterValue, 'r1');
+      expect(stream.columns, contains('raised_by'));
+      expect(stream.topics, <String>['user:u1']);
+    });
+
+    test("shows the person's own open alert and not the other "
+        "participant's", () async {
+      final gateway = _Gateway(
+        rows: <Map<String, dynamic>>[
+          _row('s-theirs', 'u2', 'open', '2026-12-20T10:00:00Z'),
+          _row('s-mine', 'u1', 'acknowledged', '2026-12-20T09:00:00Z'),
+        ],
+      );
+      final alert = await SupabaseSafetyRepository(gateway)
+          .watchActiveSos('r1')
+          .first;
+      expect(alert?.id, 's-mine');
+      expect(alert?.status, SosStatus.active);
+    });
+
+    test("another person's alert alone is no alert", () async {
+      final gateway = _Gateway(
+        rows: <Map<String, dynamic>>[
+          _row('s-theirs', 'u2', 'open', '2026-12-20T10:00:00Z'),
+        ],
+      );
+      expect(
+        await SupabaseSafetyRepository(gateway).watchActiveSos('r1').first,
+        isNull,
+      );
+    });
+
+    test('a closed alert is no alert', () async {
+      final gateway = _Gateway(
+        rows: <Map<String, dynamic>>[
+          _row('s-old', 'u1', 'false_alarm', '2026-12-20T09:00:00Z'),
+        ],
+      );
+      expect(
+        await SupabaseSafetyRepository(gateway).watchActiveSos('r1').first,
+        isNull,
+      );
+    });
+
+    test('signed out: no topic and no alert', () async {
+      final gateway = _Gateway(
+        uid: null,
+        rows: <Map<String, dynamic>>[
+          _row('s-theirs', 'u2', 'open', '2026-12-20T10:00:00Z'),
+        ],
+      );
+      expect(
+        await SupabaseSafetyRepository(gateway).watchActiveSos('r1').first,
+        isNull,
+      );
+      expect(gateway.streams.single.topics, isEmpty);
+    });
+  });
+
+  group('raising an alert', () {
+    test('sends the position with the key and the errand', () async {
+      final gateway = _Gateway();
+      final alert = await SupabaseSafetyRepository(gateway).triggerSos(
+        jobId: 'r1',
+        idempotencyKey: 'k1',
+        location: const GeoPoint(latitude: 6.45, longitude: 3.39),
+      );
+      expect(alert.id, 's1');
+      final (function, args) = gateway.calls.single;
+      expect(function, 'raise_sos');
+      expect(args, <String, Object?>{
+        'p_idempotency_key': 'k1',
+        'p_request_id': 'r1',
+        'p_lat': 6.45,
+        'p_lng': 3.39,
+      });
+    });
+
+    test('a position that is no place on Earth is not sent', () async {
+      for (final impossible in <GeoPoint>[
+        const GeoPoint(latitude: 6.45, longitude: 183.39),
+        const GeoPoint(latitude: -96.45, longitude: 3.39),
+        const GeoPoint(latitude: double.nan, longitude: 3.39),
+      ]) {
+        final gateway = _Gateway();
+        await SupabaseSafetyRepository(
+          gateway,
+        ).triggerSos(jobId: 'r1', idempotencyKey: 'k1', location: impossible);
+        final (_, args) = gateway.calls.single;
+        expect(args['p_lat'], isNull, reason: '$impossible');
+        expect(args['p_lng'], isNull, reason: '$impossible');
+      }
+    });
+  });
+}

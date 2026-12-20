@@ -20,8 +20,11 @@ export function looksLikeDistress(text: string): boolean {
 
 // English only (ADR-0032): every fixed reply is in English, including to somebody who writes in
 // Pidgin, whose distress phrases above are still recognised.
+// It is also the reply when the model raises the distress flag (handler.ts), and the bare word
+// "emergency" matches above, so it has to hold for somebody who is only asking a question. Only a
+// customer has an SOS button, and nothing is paused: the next message is answered as usual.
 export function sosReply(): string {
-  return "Your safety comes first. Press SOS here now, or call the emergency number below. I have paused the errand.";
+  return "Your safety comes first. If you are in danger, call the emergency services now: Suskii is not an emergency service. If you are the customer on an errand that is under way, the red SOS button on its screen alerts Suskii's safety team. Your request can wait.";
 }
 
 export function unavailableReply(): string {

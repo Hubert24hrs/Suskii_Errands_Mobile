@@ -2,7 +2,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(40);
+SELECT plan(57);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('5a111111-1111-4111-8111-eeeeeeeeeeee', '2348000000141'),   -- customer
@@ -113,8 +113,8 @@ SELECT ok((SELECT id FROM sf WHERE name = 'sos') IS NOT NULL, 'a customer raises
 SELECT is((SELECT status FROM public.sos_incidents WHERE id = (SELECT id FROM sf WHERE name = 'sos')),
   'open'::public.sos_status, 'and it opens');
 SELECT is((SELECT trusted_contacts_notified FROM public.sos_incidents
-           WHERE id = (SELECT id FROM sf WHERE name = 'sos')), 4,
-  'with the number of trusted contacts the senders will reach');
+           WHERE id = (SELECT id FROM sf WHERE name = 'sos')), 0,
+  'and records no trusted contact as notified: nothing sends to them yet (20261220170000)');
 SELECT is(
   public.raise_sos('key-sf-sos-c-00000000002', (SELECT id FROM sf WHERE name = 'r'), 6.44, 3.47),
   (SELECT id FROM sf WHERE name = 'sos'),
@@ -125,12 +125,35 @@ SELECT is((SELECT count(*)::int FROM private.outbox
            WHERE aggregate = 'sos' AND event_type = 'sos.raised'), 1,
   'and operations was told once');
 
--- The provider on the same job can see that something is wrong.
+-- The other person on the job learns nothing about it, not even that it exists (owner,
+-- 2026-12-20). The raiser and operations are told; the job's topic is not.
 SELECT set_config('request.jwt.claims',
   '{"sub": "5a222222-2222-4222-8222-eeeeeeeeeeee", "role": "authenticated", "aal": "aal1"}', true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::int FROM public.sos_incidents), 1,
-  'the other party on the job sees it: they may be the nearest help');
+SELECT is((SELECT count(*)::int FROM public.sos_incidents), 0,
+  'the other party on the job reads nothing: not the alert, not that there is one');
+SELECT ok((SELECT private.may_join_topic('job:' || (SELECT id FROM sf WHERE name = 'r')))
+          AND NOT (SELECT private.may_join_topic('user:5a111111-1111-4111-8111-eeeeeeeeeeee')),
+  'they still join the job''s topic, and cannot join the raiser''s own');
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM realtime.messages m
+           WHERE m.topic = 'job:' || (SELECT id FROM sf WHERE name = 'r')
+             AND m.event LIKE 'sos.%'), 0,
+  'so nothing about it went to the job''s topic');
+SELECT is((SELECT count(*)::int FROM realtime.messages m
+           WHERE m.topic = 'user:5a111111-1111-4111-8111-eeeeeeeeeeee' AND m.event = 'sos.raised'
+             AND m.payload ->> 'incident_id' = (SELECT id::text FROM sf WHERE name = 'sos')), 1,
+  'it went to the raiser''s own topic');
+SELECT is((SELECT count(*)::int FROM realtime.messages m
+           WHERE m.topic = 'ops:sos' AND m.event = 'sos.raised'
+             AND m.payload ->> 'incident_id' = (SELECT id::text FROM sf WHERE name = 'sos')), 1,
+  'and to operations');
+SELECT set_config('request.jwt.claims',
+  '{"sub": "5a111111-1111-4111-8111-eeeeeeeeeeee", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.sos_incidents), 1, 'the raiser reads their alert');
+SELECT ok((SELECT private.may_join_topic('user:5a111111-1111-4111-8111-eeeeeeeeeeee')),
+  'and joins their own topic, where it was announced');
 RESET ROLE;
 SELECT set_config('request.jwt.claims',
   '{"sub": "5a333333-3333-4333-8333-eeeeeeeeeeee", "role": "authenticated", "aal": "aal1"}', true);
@@ -171,12 +194,70 @@ SELECT set_config('request.jwt.claims',
 SET LOCAL ROLE authenticated;
 INSERT INTO sf VALUES ('sos2', public.raise_sos('key-sf-sos-p-00000000001',
   (SELECT id FROM sf WHERE name = 'r'), 6.4460, 3.4751));
+SELECT is((SELECT array_agg(id) FROM public.sos_incidents),
+  ARRAY[(SELECT id FROM sf WHERE name = 'sos2')],
+  'a provider who raises one on the same job reads their own alone');
 RESET ROLE;
+SELECT set_config('request.jwt.claims',
+  '{"sub": "5a111111-1111-4111-8111-eeeeeeeeeeee", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT array_agg(id) FROM public.sos_incidents),
+  ARRAY[(SELECT id FROM sf WHERE name = 'sos')],
+  'and the customer still reads only theirs');
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM realtime.messages m
+           WHERE m.topic = 'job:' || (SELECT id FROM sf WHERE name = 'r')
+             AND m.event LIKE 'sos.%'), 0,
+  'the job''s topic has carried nothing about either alert');
 SELECT is(private.escalate_unacked_sos(), 0, 'a fresh incident is not escalated');
 UPDATE public.sos_incidents SET created_at = now() - interval '10 minutes'
 WHERE id = (SELECT id FROM sf WHERE name = 'sos2');
 SELECT is(private.escalate_unacked_sos(), 1, 'one nobody answered in three minutes is');
 SELECT is(private.escalate_unacked_sos(), 0, 'and it is escalated once, not every minute');
+
+-- The other person on the errand learns nothing even when they also work the SOS desk (owner,
+-- 2026-12-20, D1), and nobody works an alert they raised: the rule disputes keep.
+INSERT INTO public.admin_users (user_id, roles, country_scope)
+VALUES ('5a222222-2222-4222-8222-eeeeeeeeeeee', ARRAY['support_agent']::public.admin_role[],
+        ARRAY['NG']::char(2)[]);
+SELECT set_config('request.jwt.claims',
+  '{"sub": "5a111111-1111-4111-8111-eeeeeeeeeeee", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+INSERT INTO sf VALUES ('sos3', public.raise_sos('key-sf-sos-c-00000000003',
+  (SELECT id FROM sf WHERE name = 'r'), 6.4459, 3.4750));
+RESET ROLE;
+SELECT set_config('request.jwt.claims',
+  '{"sub": "5a222222-2222-4222-8222-eeeeeeeeeeee", "role": "authenticated", "aal": "aal2"}', true);
+SET LOCAL ROLE authenticated;
+SELECT ok((SELECT private.may_join_topic('ops:sos')),
+  'a provider who also works the SOS desk hears ops:sos');
+SELECT is((SELECT array_agg(id) FROM public.sos_incidents),
+  ARRAY[(SELECT id FROM sf WHERE name = 'sos2')],
+  'but reads none of the customer''s alerts on their errand, only their own');
+SELECT throws_ok(format('SELECT public.sos_contact_phone(%L)', (SELECT id FROM sf WHERE name = 'sos3')),
+  '42501', 'ERR_PERMISSION_DENIED', 'is not given the customer''s number');
+SELECT throws_ok(
+  format($$SELECT public.update_sos_incident('key-sf-sos-x-00000000003', %L, 'false_alarm', 'Nothing happened.')$$,
+    (SELECT id FROM sf WHERE name = 'sos3')),
+  '42501', 'ERR_PERMISSION_DENIED', 'and cannot close the alert raised on their errand');
+SELECT throws_ok(
+  format($$SELECT public.update_sos_incident('key-sf-sos-x-00000000004', %L, 'acknowledged')$$,
+    (SELECT id FROM sf WHERE name = 'sos2')),
+  '42501', 'ERR_PERMISSION_DENIED', 'nor work the one they raised themselves');
+RESET ROLE;
+SELECT ok(NOT EXISTS (SELECT 1 FROM realtime.messages m
+                      WHERE m.topic = 'ops:sos' AND m.payload - 'id' - 'incident_id' <> '{}'::jsonb),
+  'and ops:sos, which they hear, gives them an id and nothing else: not the errand, the country or what became of it');
+SELECT is((SELECT count(*)::int FROM audit.log l
+           WHERE l.target_id IN (SELECT id::text FROM sf WHERE name IN ('sos2', 'sos3'))), 0,
+  'the refusals wrote nothing to the audit log');
+SELECT set_config('request.jwt.claims',
+  '{"sub": "5a444444-4444-4444-8444-eeeeeeeeeeee", "role": "authenticated", "aal": "aal2"}', true);
+SET LOCAL ROLE authenticated;
+SELECT is(public.update_sos_incident('key-sf-ops-ack-000000003',
+            (SELECT id FROM sf WHERE name = 'sos3'), 'acknowledged'),
+  'acknowledged'::public.sos_status, 'the rest of the desk works it as before');
+RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- SH-26: trip sharing.

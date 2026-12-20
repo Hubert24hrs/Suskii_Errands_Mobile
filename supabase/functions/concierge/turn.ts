@@ -153,6 +153,27 @@ export interface ValidateOptions {
   pageKeys?: ReadonlySet<string>;
 }
 
+function readFlags(o: Record<string, unknown>): Flag[] {
+  return Array.isArray(o.safety_flags)
+    ? (o.safety_flags as unknown[]).filter((f): f is Flag => FLAGS.includes(f as Flag))
+    : [];
+}
+
+/**
+ * The flags to record when a model answer signals distress, by its flag or by proposing the
+ * safety card, and null when it does not. Read before the answer is validated: an answer refused
+ * for its length or its language still gets the safety card, where a second try might come back
+ * without either signal.
+ */
+export function distressFlags(raw: unknown): Flag[] | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const flags = readFlags(o);
+  if (flags.includes("distress")) return flags;
+  if (o.proposed_action === "show_sos_card") return [...flags, "distress"];
+  return null;
+}
+
 export function validateTurn(raw: unknown, categories: Category[], opts: ValidateOptions = {}): Validation {
   const allowed = opts.actions ?? ACTIONS_V1;
   if (!raw || typeof raw !== "object") return { ok: false, reason: "not_an_object" };
@@ -180,9 +201,7 @@ export function validateTurn(raw: unknown, categories: Category[], opts: Validat
     if (key === "scheduled_at" && !(Date.parse(v) > Date.now())) continue;
     slotUpdates[key as keyof Slots] = v;
   }
-  const flags = Array.isArray(o.safety_flags)
-    ? (o.safety_flags as unknown[]).filter((f): f is Flag => FLAGS.includes(f as Flag))
-    : [];
+  const flags = readFlags(o);
   let action = o.proposed_action as Action;
   let requestId: string | null = null;
   if (action === "open_request") {

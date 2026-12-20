@@ -1,7 +1,7 @@
 // Trust & safety repositories: disputes (server-computed resolution quotes),
-// support tickets, the SOS operations console (live trail ticker), and
-// risk/fraud cases.
+// support tickets, the SOS operations console, and risk/fraud cases.
 
+import { isOpenSos, sosActions } from '../../lib/sos';
 import { roundHalfEven } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
@@ -14,9 +14,11 @@ import type {
   DisputeProofPhoto,
   DisputeResolutionAction,
   DisputeResolutionQuote,
+  FeedState,
   Money,
   RiskCase,
   SosAlertAdmin,
+  SosEmergencyNumber,
   SupportTicketAdmin,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
@@ -361,9 +363,6 @@ export class MockSupportRepository extends MockRepo {
 }
 
 export class MockSosRepository extends MockRepo {
-  private ticker: ReturnType<typeof setInterval> | null = null;
-  private watcherCount = 0;
-
   async listAlerts(status?: SosAlertAdmin['status']): Promise<SosAlertAdmin[]> {
     await this.gate();
     this.requirePermission('sos.read');
@@ -378,19 +377,15 @@ export class MockSosRepository extends MockRepo {
     return alert;
   }
 
-  /**
-   * Real-time operations feed: emits every SOS alert update. While at least
-   * one watcher is attached, active alerts keep accruing location pings
-   * (every mockBehavior.sosTickIntervalMs) — the console map trails live.
-   */
-  watchAlerts(listener: (alert: SosAlertAdmin) => void): Unsubscribe {
+  /** The operations feed: emits every alert that changes. The mock's feed is always joined. */
+  watchAlerts(
+    listener: (alert: SosAlertAdmin) => void,
+    onFeed?: (state: FeedState) => void,
+  ): Unsubscribe {
     this.requirePermission('sos.read');
-    this.startTicker();
     const unsubscribe = this.db.sosEvents.subscribe(listener);
-    return () => {
-      unsubscribe();
-      this.stopTicker();
-    };
+    onFeed?.('live');
+    return unsubscribe;
   }
 
   async acknowledge(alertId: string, idempotencyKey: string): Promise<SosAlertAdmin> {
@@ -409,56 +404,102 @@ export class MockSosRepository extends MockRepo {
     });
   }
 
-  async resolve(
+  async markDispatched(
     alertId: string,
     note: string,
     idempotencyKey: string,
   ): Promise<SosAlertAdmin> {
     await this.gate();
-    this.requirePermission('sos.manage');
-    return this.idempotent(`sos.resolve:${alertId}`, idempotencyKey, note, () => {
+    const admin = this.requirePermission('sos.manage');
+    return this.idempotent(`sos.dispatched:${alertId}`, idempotencyKey, note, () => {
       const alert = this.db.sosAlerts[alertId];
       if (!alert) throw new AppError(ErrorCodes.unknown);
-      if (alert.status === 'resolved') throw new AppError(ErrorCodes.invalidState);
-      alert.status = 'resolved';
-      alert.resolvedAt = this.now();
-      alert.resolutionNote = note;
-      this.audit('sos.resolve', `sos/${alertId}`, note);
-      this.db.sosEvents.emit(alert);
+      if (!isOpenSos(alert.status)) throw new AppError('ERR_ILLEGAL_TRANSITION');
+      alert.status = 'dispatched';
+      this.update(alert, admin.id, note, 'sos.dispatched');
       return alert;
     });
   }
 
-  private startTicker(): void {
-    this.watcherCount++;
-    if (this.ticker) return;
-    this.ticker = setInterval(() => {
-      for (const alert of Object.values(this.db.sosAlerts)) {
-        if (alert.status !== 'active') continue;
-        const last = alert.trail[alert.trail.length - 1];
-        // Small deterministic drift north-west so the trail visibly moves.
-        alert.trail.push({
-          at: this.now(),
-          point: {
-            latitude: last.point.latitude + 0.0007,
-            longitude: last.point.longitude - 0.0009,
-          },
-        });
-        const job = this.db.jobs[alert.jobId];
-        if (job?.livePosition) job.livePosition = alert.trail[alert.trail.length - 1].point;
-        this.db.sosEvents.emit(alert);
+  /** A note with the status left as it is, on an alert somebody has acknowledged. */
+  async addNote(alertId: string, note: string, idempotencyKey: string): Promise<SosAlertAdmin> {
+    await this.gate();
+    const admin = this.requirePermission('sos.manage');
+    return this.idempotent(`sos.note:${alertId}`, idempotencyKey, note, () => {
+      const alert = this.db.sosAlerts[alertId];
+      if (!alert) throw new AppError(ErrorCodes.unknown);
+      if (!sosActions(alert.status).addNote) {
+        throw new AppError(isOpenSos(alert.status) ? ErrorCodes.invalidState : 'ERR_ILLEGAL_TRANSITION');
       }
-    }, this.behavior.sosTickIntervalMs);
-    // Never keep a Node process alive just for the mock ticker.
-    if (typeof this.ticker === 'object' && 'unref' in this.ticker) this.ticker.unref();
+      this.update(alert, admin.id, note, 'sos.note');
+      return alert;
+    });
   }
 
-  private stopTicker(): void {
-    this.watcherCount = Math.max(0, this.watcherCount - 1);
-    if (this.watcherCount === 0 && this.ticker) {
-      clearInterval(this.ticker);
-      this.ticker = null;
+  async resolve(alertId: string, note: string, idempotencyKey: string): Promise<SosAlertAdmin> {
+    return this.close(alertId, 'resolved', note, idempotencyKey);
+  }
+
+  async markFalseAlarm(
+    alertId: string,
+    note: string,
+    idempotencyKey: string,
+  ): Promise<SosAlertAdmin> {
+    return this.close(alertId, 'false_alarm', note, idempotencyKey);
+  }
+
+  /** sos_contact_phone's checks in its order, and the audit row before the answer. */
+  async contactPhone(alertId: string): Promise<string | null> {
+    await this.gate();
+    const admin = this.requirePermission('sos.contact');
+    const alert = this.db.sosAlerts[alertId];
+    if (!alert) throw new AppError('ERR_SOS_NOT_FOUND');
+    if (!this.inScope(admin, alert.country)) throw new AppError(ErrorCodes.permissionDenied);
+    if (!isOpenSos(alert.status)) throw new AppError('ERR_ILLEGAL_TRANSITION');
+    this.audit('sos.contact_phone_read', `sos/${alertId}`);
+    return this.db.sosContactPhones[alertId] ?? null;
+  }
+
+  async emergencyNumbers(
+    countries: readonly string[],
+  ): Promise<Record<string, SosEmergencyNumber[]>> {
+    await this.gate();
+    this.requirePermission('sos.read');
+    return Object.fromEntries(
+      countries.map((c) => [c, this.db.emergencyNumbers[c] ?? []] as const),
+    );
+  }
+
+  /** update_sos_incident on the way out: notes are appended, and a closed alert stays closed. */
+  private async close(
+    alertId: string,
+    status: 'resolved' | 'false_alarm',
+    note: string,
+    idempotencyKey: string,
+  ): Promise<SosAlertAdmin> {
+    await this.gate();
+    const admin = this.requirePermission('sos.manage');
+    return this.idempotent(`sos.${status}:${alertId}`, idempotencyKey, note, () => {
+      const alert = this.db.sosAlerts[alertId];
+      if (!alert) throw new AppError(ErrorCodes.unknown);
+      if (!isOpenSos(alert.status)) throw new AppError('ERR_ILLEGAL_TRANSITION');
+      alert.status = status;
+      alert.resolvedAt = this.now();
+      this.update(alert, admin.id, note, `sos.${status}`);
+      return alert;
+    });
+  }
+
+  /** What every update_sos_incident call does besides the status: notes run oldest first. */
+  private update(alert: SosAlertAdmin, adminId: string, note: string, action: string): void {
+    alert.acknowledgedByAdminId ??= adminId;
+    alert.acknowledgedAt ??= this.now();
+    const added = note.trim();
+    if (added !== '') {
+      alert.resolutionNote = alert.resolutionNote ? `${alert.resolutionNote}\n${added}` : added;
     }
+    this.audit(action, `sos/${alert.id}`);
+    this.db.sosEvents.emit(alert);
   }
 }
 

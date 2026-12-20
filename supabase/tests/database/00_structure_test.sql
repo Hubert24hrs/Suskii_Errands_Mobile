@@ -97,6 +97,8 @@ SELECT is(
        'public.concierge_recent_requests',
        'public.set_request_access_note', 'public.reveal_access_note',
        'public.raise_sos', 'public.update_sos_incident',
+       -- The SOS desk's call-back number (20261220170000), checking for staff inside.
+       'public.sos_contact_phone',
        'public.create_trip_share', 'public.revoke_trip_share',
        'public.get_shared_trip',
        'public.start_verification_session', 'public.submit_kyc_step',

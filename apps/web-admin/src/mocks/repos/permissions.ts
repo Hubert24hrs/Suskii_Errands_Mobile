@@ -43,6 +43,7 @@ export type AdminAction =
   | 'disputes.resolve'
   | 'support.manage'
   | 'sos.manage'
+  | 'sos.contact'
   | 'risk.review'
   | 'config.propose'
   | 'config.approve'
@@ -121,6 +122,8 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'disputes.resolve': ['super_admin', 'dispute_officer'],
   'support.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'sos.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  // sos_contact_phone: the raiser's number on an open alert in the caller's countries.
+  'sos.contact': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'risk.review': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'config.propose': ['super_admin'],
   'config.approve': ['super_admin'],

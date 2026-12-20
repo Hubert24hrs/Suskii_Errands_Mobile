@@ -28,6 +28,7 @@ import {
   ACTIONS_V3,
   applySlots,
   type Category,
+  distressFlags,
   type Flag,
   responseSchema,
   type Slots,
@@ -451,6 +452,22 @@ async function converse(
       } catch {
         parsed = null;
       }
+      // The model's distress flag, or its proposing the safety card without one, gets the rule
+      // path's reply and nothing else: its own words never stand beside the card, nothing it put
+      // into the errand is kept, and it is not asked again, about an amount or about an answer
+      // refused for its length or its language, because a second answer could come back without
+      // either.
+      const distress: Flag[] | null = distressFlags(parsed);
+      if (distress) {
+        return {
+          ...fixed(sosReply(), language, "show_sos_card", distress, "model"),
+          model,
+          location,
+          usage,
+          toolCalls,
+        };
+      }
+
       const v = validateTurn(parsed, begin.categories, { actions, requestIds, pageKeys: PAGE_KEYS });
       if (!v.ok) {
         // ai-design §5.3: two rejections and the customer finishes on the form.
@@ -480,13 +497,12 @@ async function converse(
       for (const a of f.unknownAmounts) reply = reply.replace(a, "");
       reply = reply.replace(/\s{2,}/g, " ").trim() || unavailableReply();
 
-      const flags = v.turn.safetyFlags;
-      const action: Action = flags.includes("distress") ? "show_sos_card" : v.turn.proposedAction;
+      const action: Action = v.turn.proposedAction;
       return {
         reply,
         language: "en",
         action,
-        flags,
+        flags: v.turn.safetyFlags,
         slotUpdates: v.turn.slotUpdates,
         model,
         location,

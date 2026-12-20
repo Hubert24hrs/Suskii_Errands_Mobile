@@ -302,6 +302,41 @@ class AlterTypeTest(unittest.TestCase):
         self.assertEqual(mode["type"]["enum"], ["customer", "provider", "admin"])
 
 
+class RealtimeTopicsTest(unittest.TestCase):
+    """Topics come from what each function sends now, not from every migration ever written."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "supabase" / "migrations").mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def topics(self):
+        return generate_v1.realtime_topics(self.root)
+
+    def test_a_broadcast_a_later_migration_removed_is_not_listed(self):
+        write(self.root, "supabase/migrations/1_a.sql",
+              "CREATE FUNCTION public.f(p_id uuid) RETURNS void LANGUAGE plpgsql AS $$\nBEGIN\n"
+              "  PERFORM private.broadcast('job:' || p_id::text, 'sos.raised', '{}'::jsonb);\n"
+              "  PERFORM private.broadcast('ops:sos', 'sos.raised', '{}'::jsonb);\nEND $$;\n")
+        write(self.root, "supabase/migrations/2_b.sql",
+              "CREATE OR REPLACE FUNCTION public.f(p_id uuid) RETURNS void LANGUAGE plpgsql AS $$\nBEGIN\n"
+              "  PERFORM private.broadcast('ops:sos', 'sos.raised', '{}'::jsonb);\nEND $$;\n")
+        self.assertEqual(self.topics(), {"ops:sos": ["sos.raised"]})
+
+    def test_an_event_in_a_variable_is_read_from_its_own_function(self):
+        write(self.root, "supabase/migrations/1_a.sql",
+              "CREATE FUNCTION private.g() RETURNS trigger LANGUAGE plpgsql AS $$\n"
+              "DECLARE v_event text;\nBEGIN\n  v_event := 'offer.created';\n"
+              "  PERFORM private.broadcast('request:' || NEW.id::text, v_event, '{}'::jsonb);\n"
+              "  RETURN NEW;\nEND $$;\n"
+              "CREATE FUNCTION private.h() RETURNS void LANGUAGE plpgsql AS $$\n"
+              "DECLARE v_event text;\nBEGIN\n  v_event := 'meet.closed';\nEND $$;\n")
+        self.assertEqual(self.topics(), {"request:{id}": ["offer.created"]})
+
+
 class StateMachineCrossCheckTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

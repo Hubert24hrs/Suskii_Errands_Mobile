@@ -204,7 +204,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 |---|---|---|---|---|---|
 | `location_samples` | — | R:part (own job trail, post-completion) | — | R:scope (evidence) | R |
 | `job_events` | — | R:part | R:scope | R:scope | R |
-| `sos_incidents` | F (`raise_sos`) | R:part | R (ops console) + F (`ack`, `escalate`, `resolve`) | — | R |
+| `sos_incidents` (rev. 2026-12-20) | R:own + F (`raise_sos`) | — (the other person on the errand learns nothing, not even that one exists) | R:scope (ops console) + F (`update_sos_incident`: acknowledge, dispatch, note, resolve, false alarm; `sos_contact_phone()` while open, audited first). Never on an errand the reader is on, or an alert they raised | — | R + F (as support, in every country, with the same exception) |
 | `sos_partners` | — | — | R (name, phone) | — | R + F |
 | `trip_share_links` | R:own, F (`create_trip_share`, `revoke`) | — | — | — | R |
 | `get_shared_trip(token)` | **anon** with valid, unexpired, unrevoked token — the one intentional anon read | — | — | — | — |
@@ -290,11 +290,11 @@ All uploads: size and MIME limits per bucket, malware scan and image re-encode b
 
 | Channel topic | Who may join | Carries |
 |---|---|---|
-| `user:{user_id}` | that user | notifications, wallet updates, job banner |
+| `user:{user_id}` | that user | notifications, wallet updates, job banner; `sos.raised` and `sos.updated` for an SOS they raised (rev. 2026-12-20) |
 | `request:{request_id}:customer` | the customer | offer summaries from **all** providers, status changes |
 | `request:{request_id}:provider:{provider_id}` | that provider | **their own thread only** — never a rival's amount |
-| `job:{request_id}` | participants, from `assigned` until completion | live location (Broadcast), typing, call events, status |
-| `ops:sos` | super admin (ops) | SOS queue |
+| `job:{request_id}` | participants, from `assigned` until completion | live location (Broadcast), typing, call events, status; never anything about an SOS (rev. 2026-12-20) |
+| `ops:sos` (rev. 2026-12-20) | everybody who works the SOS queue, with a second factor: super admin, support agent, and country admin (whom `has_admin_role` admits wherever support is asked for) | `sos.raised`, `sos.updated`, `sos.escalated`: the alert's id and nothing else, never a person, a place, the errand, a country or a status, because a topic has no country scope and cannot be kept from a desk member on the errand; the console re-reads each alert through `sos_incidents_read`. Receive only: no client may send on an `ops:` topic. Still open: a desk member on the errand hears that an alert they cannot read was raised and changed, and super admins and staff of every country can tell from that alone that it is theirs (owner, D1 against D3) |
 | `meet:{conversation_id}` (rev. 2026-11-30, Meet v5 M1-PR6) | its two members, while the conversation is open and Meet chat is open to them (flag, eligibility, barred phone, guidelines, suspension); never staff | `meet.message`, `meet.read`, `meet.reaction`, `meet.closed` (server, ids only); `meet.typing` (client) |
 | `org:{org_id}:fleet` | owner/dispatcher | fleet positions, dispatch events |
 
@@ -329,6 +329,21 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-12-20** (owner decisions D1 to D3, `20261220170000`). An SOS reaches the person who raised it
+and Suskii's staff, nobody else. `sos_incidents` loses its Participant read: the other person on the
+errand learns nothing about an alert, not its status, its place or the desk's note, and not that one
+exists, and nothing about it goes to `job:{request_id}`. The raiser hears on their own
+`user:{user_id}` topic instead. `ops:sos` widens from super admins to every role the staff branches
+of `sos_incidents_read` admit, so the whole desk hears a new alert at once; since a topic cannot be
+scoped by country, or kept from a desk member who is on the errand, it carries the alert's id and
+nothing else, and no client may send on it.
+Support gains `sos_contact_phone()`: the raiser's number, only while the alert is open and only in
+the agent's countries, with the audit row written before the number is returned. Staff on the
+errand, super admins included, neither read the alert nor work it, the rule disputes keep (a
+provider who is also on the desk is a party first), and nobody works an alert they raised. The User
+cell gains the `R:own` it always had, and the Support cell's `R:scope` and verbs now say what the
+policy and `update_sos_incident` do.
 
 **2026-12-19** (ADR-0058, `20261219150000`–`20261219150400`). Dispute evidence. §9 gains
 `dispute_info_requests` and `dispute_notes`, and the storage table gains `dispute-evidence`. One row

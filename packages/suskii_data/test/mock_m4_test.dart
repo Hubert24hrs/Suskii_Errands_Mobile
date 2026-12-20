@@ -332,7 +332,9 @@ void main() {
         location: const GeoPoint(latitude: 6.43, longitude: 3.44),
       );
       expect(alert.status, SosStatus.active);
-      expect(alert.trustedContactsNotified, greaterThan(0));
+      // As the server (20261220170000): nothing sends to a trusted contact,
+      // so none is recorded as notified.
+      expect(alert.trustedContactsNotified, 0);
       // A second trigger while active returns the same alert.
       final again = await repo.triggerSos(
         jobId: 'req-2',
@@ -340,6 +342,79 @@ void main() {
       );
       expect(again.id, alert.id);
       expect(await alerts, contains(isNotNull));
+    });
+
+    test("an alert is its raiser's alone: the other participant sees none "
+        'and raises their own', () async {
+      final repo = MockSafetyRepository(db, behavior);
+      // req-p2 is under way: user-emeka the customer, user-ada the provider.
+      behavior.currentUserId = 'user-emeka';
+      final customers = await repo.triggerSos(
+        jobId: 'req-p2',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      behavior.currentUserId = 'user-ada';
+      expect(await repo.watchActiveSos('req-p2').first, isNull);
+      final providers = await repo.triggerSos(
+        jobId: 'req-p2',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      expect(providers.id, isNot(customers.id));
+      expect(providers.triggeredBy, 'user-ada');
+      expect((await repo.watchActiveSos('req-p2').first)?.id, providers.id);
+      behavior.currentUserId = 'user-emeka';
+      expect((await repo.watchActiveSos('req-p2').first)?.id, customers.id);
+    });
+
+    test('a retry under the same key replays the alert, whatever position '
+        'it carries', () async {
+      final repo = MockSafetyRepository(db, behavior);
+      final key = newIdempotencyKey();
+      final first = await repo.triggerSos(
+        jobId: 'req-2',
+        idempotencyKey: key,
+        location: const GeoPoint(latitude: 6.43, longitude: 3.44),
+      );
+      final retry = await repo.triggerSos(
+        jobId: 'req-2',
+        idempotencyKey: key,
+        location: const GeoPoint(latitude: 6.5, longitude: 3.5),
+      );
+      expect(retry.id, first.id);
+      expect(retry.location?.latitude, 6.43);
+    });
+
+    test('once staff close the alert, a new one can be raised', () async {
+      final repo = MockSafetyRepository(db, behavior);
+      final first = await repo.triggerSos(
+        jobId: 'req-2',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      db.closeSosAlerts('req-2');
+      expect(await repo.watchActiveSos('req-2').first, isNull);
+      final next = await repo.triggerSos(
+        jobId: 'req-2',
+        idempotencyKey: newIdempotencyKey(),
+      );
+      expect(next.id, isNot(first.id));
+      expect(next.status, SosStatus.active);
+    });
+
+    test('a retry under a key whose alert staff have closed answers with the '
+        'closed alert and opens nothing, as the server does', () async {
+      final repo = MockSafetyRepository(db, behavior);
+      final key = newIdempotencyKey();
+      final first = await repo.triggerSos(jobId: 'req-2', idempotencyKey: key);
+      db.closeSosAlerts('req-2');
+      final replay = await repo.triggerSos(jobId: 'req-2', idempotencyKey: key);
+      expect(replay.id, first.id);
+      expect(replay.status, SosStatus.resolved);
+      expect(await repo.watchActiveSos('req-2').first, isNull);
+      // Still closed once a later alert has taken its place.
+      await repo.triggerSos(jobId: 'req-2', idempotencyKey: newIdempotencyKey());
+      final later = await repo.triggerSos(jobId: 'req-2', idempotencyKey: key);
+      expect(later.id, first.id);
+      expect(later.status, SosStatus.resolved);
     });
 
     test('SOS requires an active job and a participant', () async {
