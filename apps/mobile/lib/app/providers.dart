@@ -625,9 +625,12 @@ final jobEarningsProvider = FutureProvider.autoDispose
           ref.watch(jobProgressRepositoryProvider).getJobEarnings(jobId),
     );
 
-final chatMessagesProvider = StreamProvider.family<List<ChatMessage>, String>(
-  (ref, jobId) => ref.watch(chatRepositoryProvider).watchMessages(jobId),
-);
+// autoDispose: an open chat polls and holds a realtime topic, so it stops
+// when the chat closes instead of running for the rest of the session.
+final chatMessagesProvider = StreamProvider.autoDispose
+    .family<List<ChatMessage>, String>(
+      (ref, jobId) => ref.watch(chatRepositoryProvider).watchMessages(jobId),
+    );
 
 final providerLocationProvider = StreamProvider.family<GeoPoint, String>(
   (ref, jobId) =>
