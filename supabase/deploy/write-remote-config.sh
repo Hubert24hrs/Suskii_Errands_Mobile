@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Appends a [remotes.deploy] block to supabase/config.toml for the project being deployed, so
 # `supabase config push` sends that project's own values instead of the local-stack defaults
-# (hook URL on host.docker.internal, 127.0.0.1 site URL, CAPTCHA off).
+# (hook URL on host.docker.internal, 127.0.0.1 site URL, CAPTCHA off, phone sign-in on).
 #
 # The block is generated in CI rather than committed because the CLI rejects a remote whose
 # project_id is not a real 20-letter project ref, which would break every local `supabase start`.
@@ -23,10 +23,13 @@
 #   SUPABASE_AUTH_EXTERNAL_APPLE_SECRET
 #
 # One-time codes: the email code lives ten minutes and verification attempts are limited per IP
-# ([auth.email] otp_expiry and [auth.rate_limit] token_verifications, both CLI 2.117 keys). The
-# SMS code's lifetime has no key in this CLI's [auth.sms] table, so it is set in the project's
-# dashboard and not here. Phone sign-up stays as it is: [auth.sms] enable_signup = false would
-# also stop existing users signing in by phone, which is the owner's decision to make.
+# ([auth.email] otp_expiry and [auth.rate_limit] token_verifications, both CLI 2.117 keys).
+#
+# Phone sign-in is off on every deployed project (owner, 2026-12-20): sign-in is email and
+# password, or Google (Apple on iOS). [auth.sms] enable_signup = false does it, because in CLI
+# 2.117 that key is Auth's whole phone provider switch and not only sign-up (pkg/config/auth.go:
+# ExternalPhoneEnabled = EnableSignup), so it turns off both sign-up and sign-in by phone number.
+# The base config.toml keeps phone on for local development and CI's Auth end-to-end tests.
 set -euo pipefail
 
 CONFIG="${1:-supabase/config.toml}"
@@ -122,6 +125,10 @@ fi
   echo ""
   echo "[remotes.deploy.auth.rate_limit]"
   echo "token_verifications = 15"
+  echo ""
+  # No sign-in with a phone number on any deployed project (see the header).
+  echo "[remotes.deploy.auth.sms]"
+  echo "enable_signup = false"
   echo ""
   echo "[remotes.deploy.auth.hook.send_sms]"
   echo "enabled = true"

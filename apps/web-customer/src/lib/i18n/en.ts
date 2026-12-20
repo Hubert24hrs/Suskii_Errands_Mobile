@@ -244,8 +244,6 @@ const en = {
     savePassword: 'Save password',
     passwordSaved: 'Password saved. You are signed in.',
     backToSignIn: 'Back to sign in',
-    phoneEnded:
-      'Phone sign in has ended. If you joined with your phone, use Forgot password with the email on your account, or continue with Google.',
     demoHint: 'Demo build: any password of 8 or more characters and any six digit code work.',
     signedInAs: 'Signed in as',
     continue: 'Continue',

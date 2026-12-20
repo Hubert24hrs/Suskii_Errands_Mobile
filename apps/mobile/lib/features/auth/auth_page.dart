@@ -34,8 +34,8 @@ enum AuthStep {
   resetVerify,
 }
 
-/// Email and password, Google and Apple (2026-12-01). Phone sign in has
-/// ended in the app; the backend still answers the 1.4 builds that use it.
+/// Email and password, Google and Apple (2026-12-01). There is no sign in
+/// with a phone number.
 ///
 /// On success the router redirect takes over: this page never navigates
 /// itself. Every message about an email is worded so it never says whether
@@ -621,25 +621,6 @@ class _AuthPageState extends ConsumerState<AuthPage> {
               onPressed: _busy ? null : () => _social(SocialProvider.apple),
             ),
           ],
-          const SizedBox(height: SSpacing.lg),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(
-                Icons.info_outline,
-                size: 16,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: SSpacing.xs),
-              Expanded(
-                child: Text(
-                  l10n.authPhoneEnded,
-                  key: const ValueKey<String>('auth.phoneEnded'),
-                  style: small,
-                ),
-              ),
-            ],
-          ),
         ];
       case AuthStep.create:
         return <Widget>[

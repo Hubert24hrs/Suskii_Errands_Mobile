@@ -316,7 +316,7 @@ const en = {
       },
       {
         title: 'On the web',
-        body: 'Sign in to Suskii on the web with the same phone number or email, open Settings, and choose Delete account.',
+        body: 'Sign in to Suskii on the web with the same email and password, or with Google, open Settings, and choose Delete account.',
       },
       {
         title: 'Changed your mind?',
@@ -331,7 +331,7 @@ const en = {
       'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
-    contact: 'No longer have access to your phone number or email? Contact support and we will verify it is you.',
+    contact: 'No longer have access to your email or Google account? Contact support and we will verify it is you.',
   },
 };
 

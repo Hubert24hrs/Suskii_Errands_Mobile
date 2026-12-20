@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for write-remote-config.sh: the generated block parses as TOML, carries the expected
-# values, adds optional providers only when configured, and refuses bad input.
+# values (phone sign-in always off), adds optional providers only when configured, and refuses
+# bad input.
 # Needs bash and python3 (tomllib, 3.11+).
 set -euo pipefail
 
@@ -46,8 +47,15 @@ check "no CAPTCHA, Google or Apple unless configured" \
   "'captcha' not in r['auth'] and 'external' not in r['auth']"
 check "email codes last ten minutes and verification attempts are limited" \
   "r['auth']['email'] == {'max_frequency': '1m0s', 'otp_expiry': 600} and r['auth']['rate_limit'] == {'token_verifications': 15}"
-check "phone sign-up and the SMS settings are left to the base config" \
-  "'sms' not in r['auth']"
+check "phone sign-up and sign-in are off (enable_signup is the phone provider switch), nothing else in SMS changes" \
+  "r['auth']['sms'] == {'enable_signup': False}"
+check "the SMS hook block is unchanged" \
+  "r['auth']['hook']['send_sms'] == {'enabled': True, 'uri': 'https://$REF.supabase.co/functions/v1/auth-send-sms', 'secrets': 'env(SEND_SMS_HOOK_SECRETS)'}"
+if [ "$(grep -c '^\[remotes\.deploy\.auth\.sms\]' "$TMP/config.toml")" = 1 ]; then
+  echo "ok   the phone switch is written once"
+else
+  echo "FAIL the phone switch is written once"; failures=$((failures + 1))
+fi
 
 fresh
 run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" \
@@ -75,6 +83,8 @@ run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" SUPABASE_AUTH
   APPLE_CLIENT_IDS="com.suskii.errands" SUPABASE_AUTH_EXTERNAL_APPLE_SECRET=x
 check "secrets are env() references, never values" \
   "r['auth']['captcha']['secret'] == 'env(SUPABASE_AUTH_CAPTCHA_SECRET)' and r['auth']['external']['google']['secret'] == 'env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)' and r['auth']['external']['apple']['secret'] == 'env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)' and r['auth']['external']['google']['skip_nonce_check'] is False"
+check "phone stays off with CAPTCHA, Google and Apple all configured" \
+  "r['auth']['sms'] == {'enable_signup': False}"
 
 fresh
 run SUPABASE_PROJECT_REF="$REF" SITE_URL="https://app.example.com" GOOGLE_CLIENT_IDS="111-web.apps.googleusercontent.com"

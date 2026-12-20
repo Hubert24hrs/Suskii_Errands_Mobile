@@ -20,6 +20,11 @@
 // The same day, for the 1.6.0 release: the promo code box and the Referrals page are behind
 // switches that are off, Meet's Passport tile and Premium's "No ads" line are gone, and nobody
 // changes country from inside a business. The Referrals page is off the page list.
+// Also that day, sign-in with a phone number was removed everywhere (owner): the facts say it is
+// not offered, rather than that it "has ended". Suskii 1.6.0 moves to a new backend that starts
+// with no accounts, so no fact sends anyone to Forgot password or to support to recover an account
+// from before it: those accounts do not carry over. Fold these into the source too; help_test.ts
+// fails if the old wording returns.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -56,7 +61,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Signing in with a phone number has ended: since app version 1.5.0 (December 2026), the app and the website offer only email and password, or Google.",
+      "Suskii does not offer sign-in with a phone number: you sign in with your email and a password, or with Google, in the app and on the website.",
     "w": "everyone",
     "l": false,
   },
@@ -64,7 +69,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "If you used to sign in with a code sent to your email, tap Forgot password and enter that email to set your first password. Forgot password only reaches an account that has an email address, so if you joined with your phone number alone, contact support instead of creating a new account.",
+      "Accounts from before app version 1.6.0 do not carry over to the new Suskii, so create your account again with your email and a password, or with Google. Old activity does not carry over either.",
     "w": "everyone",
     "l": false,
   },
@@ -570,7 +575,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: Phone-number / SMS sign-in: removed 1 Dec 2026.",
+    "s": "Sign-in with a phone number or an SMS code is not offered.",
     "w": "everyone",
     "l": false,
   },

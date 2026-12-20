@@ -140,6 +140,27 @@ Deno.test("the facts match the app after the pre-release clean-up", () => {
   expect("does Premium remove ads in Meet", /no plan lists removing ads/);
 });
 
+// Sign-in with a phone number was removed everywhere (owner, 2026-12-20), and 1.6.0 moves Suskii to
+// a new backend that starts with no accounts. So no fact says phone sign-in "has ended", sends a
+// phone-only account to support, or sends anyone to Forgot password to recover an account from
+// before 1.6.0: those accounts do not carry over.
+Deno.test("no fact offers phone sign-in or the recovery of an account from before 1.6.0", () => {
+  const stale =
+    /phone[^.]* has ended|joined with your phone|used to sign in with a code|instead of creating a new account|Phone-number \/ SMS sign-in/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  // A fact may mention signing in by phone only to say it is not offered.
+  const phoneSignIn =
+    /sign(?:ing)?[- ](?:in|up) (?:with|by|using) (?:a |your )?(?:phone|SMS)|(?:phone[- ]number|SMS) sign[- ](?:in|up)/i;
+  for (const f of FACTS) if (phoneSignIn.test(f.s)) assert(/not offer/i.test(f.s), f.s);
+  const expect = (query: string, pattern: RegExp) => {
+    const hits = searchHelp(query);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("can I sign in with my phone number", /does not offer sign-in with a phone number/);
+  expect("how do I log in with SMS code", /phone number or an SMS code is not offered/);
+  expect("where is my old account after the update", /from before app version 1\.6\.0 do not carry over/);
+});
+
 // Neither app has a screen for tips.
 Deno.test("no fact tells people to tip in the app", () => {
   for (const f of FACTS) {

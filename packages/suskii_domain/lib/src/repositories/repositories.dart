@@ -104,13 +104,7 @@ abstract interface class AuthRepository {
 
   /// [countryCode] and [language] travel as sign-up metadata: the server
   /// creates the profile in that country (it cannot be changed from a
-  /// client afterwards), falling back to the phone's calling code.
-  Future<void> requestPhoneOtp(
-    String phoneE164, {
-    String? countryCode,
-    String? language,
-  });
-  Future<AppUser> verifyPhoneOtp(String phoneE164, String code);
+  /// client afterwards).
   Future<void> requestEmailOtp(
     String email, {
     String? countryCode,
@@ -118,8 +112,8 @@ abstract interface class AuthRepository {
   });
   Future<AppUser> verifyEmailOtp(String email, String code);
 
-  /// Email and password (2026-12-01; phone sign-in has ended in the app).
-  /// A wrong password and an email with no account are the same
+  /// Email and password (2026-12-01); there is no sign-in with a phone
+  /// number. A wrong password and an email with no account are the same
   /// [ErrorCodes.invalidCredentials], so a sign-in never says which.
   Future<AppUser> signInWithPassword(String email, String password);
 

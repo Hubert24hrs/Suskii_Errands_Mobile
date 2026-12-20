@@ -17,7 +17,8 @@ reasoning:
   **From build 21 (push, 2026-10-26)** it is also for *App functionality*: the FCM push token,
   stored against the device row so notifications reach the phone. Google's Firebase delivers them
   as a service provider, so this is still not *shared*. The privacy policy lists it.
-- **Name and email are optional** (a customer may leave the name blank and may sign in by phone).
+- **Name and email are optional** (a customer may leave the name blank, and could then sign in by
+  phone instead of email; sign-in by phone has since been removed, see *From app 1.6.0* below).
   Name, email and user IDs are for app functionality and account management. Phone number is for
   fraud prevention and account management.
 
@@ -58,6 +59,21 @@ audience changes that go with them, are in
   delete-account page names Meet.
 - Still **nothing shared**: what another member sees is what the person chose to show.
 
+**From app 1.6.0 (the move to the new backend; phone sign-in removed everywhere 2026-12-20), change
+the form before that build goes to any track.** The app and the website have offered only email and
+a password, or Google, since 1.5.0, and every deployed backend now has sign-up and sign-in by phone
+number switched off (`supabase/deploy/write-remote-config.sh`). Not yet entered in Play Console:
+
+- **Email address** becomes **Required**: every account has one, typed at sign-up or taken from the
+  Google account. Still for account management.
+- **Phone number** stays **collected, optional**, but never to sign in. It is contact detail a person
+  chooses to type: a business's contact phone (`organizations.contact_phone`), an on-site contact on
+  a business request (`request_business_details`), a provider's mobile money payout number
+  (`payout_accounts`, encrypted), and a phone Suskii staff may add when they open an account
+  (`admin-onboard`). Trusted contacts, a provider's guarantor and a business member invited by phone
+  are other people's numbers. Whether the 2026-10-25 purposes (fraud prevention, account
+  management) still fit, or app functionality replaces them, is for the owner and counsel.
+
 Unchanged: nothing is shared, nothing else is ephemeral, data is encrypted in transit, and deletion is
 at `https://suskiierrand.com/en/delete-account` (no partial deletion offered). The listing shows "No
 data shared with third parties" and links the privacy policy at `/en/legal/privacy`.
@@ -93,8 +109,8 @@ the user asked for it to be sent (which Play also excludes):
 | Category → type | Collected | Optional? | Purposes | Where in the code |
 |---|---|---|---|---|
 | Personal info → Name | Yes | Required for providers; customers may leave it blank | App functionality; Account management | `profiles.display_name` |
-| Personal info → Email address | Yes, if the person signs in with email | Optional (phone is the alternative) | Account management | Supabase Auth |
-| Personal info → Phone number | Yes, if the person signs in with a phone number | Optional (email is the alternative) | Account management; Fraud prevention, security and compliance | Supabase Auth |
+| Personal info → Email address | Yes: every account has one, typed at sign-up or from the Google account (there is no sign-in by phone) | Required (saved as Optional on 2026-10-25, when phone sign-in existed) | Account management | Supabase Auth |
+| Personal info → Phone number | Yes, as contact details only, never to sign in: a business's contact phone, an on-site contact, a provider's mobile money payout number, a phone added when staff open an account | Optional | Account management; Fraud prevention, security and compliance (see *From app 1.6.0* above) | `organizations`, `request_business_details`, `payout_accounts`, Supabase Auth |
 | Personal info → User IDs | Yes | Required | Account management | Account id |
 | Personal info → Address | Yes (pickup and drop-off descriptions, landmarks) | Required to post an errand | App functionality | `requests` |
 | Personal info → Other info | Yes (government ID number, for identity verification) | Required for providers; for customers only when a limit requires it | Fraud prevention, security and compliance | `submit_id_lookup`, `kyc` schema |

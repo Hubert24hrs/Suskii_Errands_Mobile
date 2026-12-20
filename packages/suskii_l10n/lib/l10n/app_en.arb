@@ -1701,7 +1701,6 @@
   "authSavePassword": "Save password",
   "authPasswordSaved": "Password saved. You are signed in.",
   "authBackToSignIn": "Back to sign in",
-  "authPhoneEnded": "Phone sign in has ended. If you joined with your phone, tap Forgot password and use the email on your account, or continue with Google.",
   "errInvalidCredentials": "That email or password is not right. Try again or tap Forgot password.",
   "errEmailNotConfirmed": "Confirm your email first. We have sent the code again.",
   "errWeakPassword": "Use at least 8 characters, with letters and numbers.",

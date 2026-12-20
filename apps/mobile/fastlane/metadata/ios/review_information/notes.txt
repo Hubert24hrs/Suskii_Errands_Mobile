@@ -1,4 +1,4 @@
-Sign-in is by one-time code sent to a phone number or email address. For review, use the test number below: the code is fixed and no SMS is sent (Supabase Auth test OTP, configured per RB-15).
+Sign-in is by email address and password, or with Google or Sign in with Apple. There is no sign-in with a phone number. For review, use the demo account in the sign-in information (an email address and a password, set up per RB-15).
 
 The account opens as a customer. To see the provider side, open Profile and tap "Switch to Provider mode".
 

@@ -7377,3 +7377,53 @@ re-recorded on Linux.
 verification officers before anyone there can be verified (RB-08 step 0 creates the first admins).
 Until a vendor is contracted, identity is checked by an officer's eye; ADR-0062 says what stands
 in for the face match.
+
+## 2026-12-20 — phone sign-in removed everywhere (Claude)
+
+Branch `fix/no-phone-sign-in`, from `fix/pre-release-review-fixes`.
+
+**Why:** the owner asked to remove sign-in with a phone number wherever it was still there. The app
+and the website have offered only email and a password, or Google, since 1.5.0, but the sign-in
+screens still talked about phone sign-in, the data layer still had the phone code methods, Ask
+Suskii still explained it, and every deployed backend still accepted phone sign-up and sign-in.
+Production starts fresh today with no accounts, so nobody needs a way back to an old phone account.
+
+- **App** (`apps/mobile`, `packages/suskii_l10n`): the note under the sign-in buttons ("Phone sign
+  in has ended…") and its string `authPhoneEnded` are gone. The sign-in journey test asserts the
+  note is absent, and still asserts there is no phone field.
+- **Data layer** (`packages/suskii_domain`, `packages/suskii_data`): `requestPhoneOtp` and
+  `verifyPhoneOtp` are removed from `AuthRepository`, the Supabase repository and the mock. Nothing
+  called them and no test covered them. Email codes, passwords, Google and Apple are unchanged, and
+  so is every phone number kept as contact data.
+- **Website** (`apps/web-customer`): the same note and its `phoneEnded` string are gone; the web
+  smoke test now checks that the sign-in page mentions no phone at all.
+- **Deploy** (`supabase/deploy/write-remote-config.sh`): every deploy writes
+  `[remotes.deploy.auth.sms] enable_signup = false`. In CLI 2.117 that key is Auth's phone provider
+  switch (`ExternalPhoneEnabled`), so sign-up and sign-in by phone are off on staging and
+  production from their next full deploy. The base `config.toml` keeps phone on for the local stack
+  and CI's Auth tests, and the send-SMS hook block is unchanged. The writer's test checks the
+  switch, that it is written once, and the unchanged hook block.
+- **Ask Suskii** (`supabase/functions/concierge/knowledge.ts`): the facts say phone sign-in is not
+  offered (not that it "has ended"), and that accounts from before 1.6.0 do not carry over, so people
+  create their account again. Nothing sends anyone to Forgot password or to support to recover an
+  old account. A `help_test.ts` guard fails if the old wording comes back.
+- **Store and docs**: the Play data safety draft (email becomes required; phone stays, as contact
+  data only), the iOS review notes, the marketing site's delete-account steps, RB-15 row 25, RB-10
+  step 4 and `supabase/README.md`.
+
+**Goldens:** the sign-in screen lost its note, so `auth_dark.png` and `auth_light.png` are
+re-recorded on Linux.
+
+**For the owner:**
+- RB-15 records Play's App access as the sandbox review login: a phone number with a test code,
+  which no build since 1.5.0 can use. Create an email and password review account on the new
+  production project and put it in Play instead (RB-15 row 25).
+- Play Data safety: email becomes required and phone becomes contact data only. The form is not
+  changed yet.
+- Left as they are, for a decision: the privacy policy still lists "phone number or email address"
+  as account data, and messaging providers receiving a phone number with a sign-in code; the Meet
+  guidelines and two Ask Suskii facts ask people to write to support "with the phone number on
+  your account", which a new account may not have; OD-31 still says phone sign-in waits for an SMS
+  provider.
+- After the next full staging deploy, open an account from the admin console with a phone number.
+  Auth's admin API should still accept the phone with the provider off, but that is not verified.
