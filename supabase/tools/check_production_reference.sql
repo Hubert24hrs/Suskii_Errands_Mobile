@@ -48,9 +48,16 @@ BEGIN
   IF v_gaps IS DISTINCT FROM '{}'::text[] THEN
     RAISE EXCEPTION 'unexpected go-live gaps for NG: %', v_gaps;
   END IF;
-  IF (SELECT count(*) FROM public.legal_documents
+  -- Every version of Nigeria's terms and privacy policy is a page on the website, and each type
+  -- has a published one. Version 2 (20261221140000) is published beside version 1, whose rows
+  -- point at the archived pages, so this counts types rather than rows.
+  IF (SELECT count(DISTINCT type) FROM public.legal_documents
       WHERE country_code = 'NG' AND type IN ('terms', 'privacy')
-        AND url LIKE 'https://suskiierrand.com/en/legal/%') <> 2 THEN
+        AND url LIKE 'https://suskiierrand.com/en/legal/%'
+        AND published_at <= now()) <> 2
+     OR EXISTS (SELECT 1 FROM public.legal_documents
+                WHERE country_code = 'NG' AND type IN ('terms', 'privacy')
+                  AND url NOT LIKE 'https://suskiierrand.com/en/legal/%') THEN
     RAISE EXCEPTION 'Nigeria''s terms and privacy policy are not the published pages';
   END IF;
   -- Rwanda (20261201120000) opens on Nigeria's terms: RWF with no minor unit, the 30 districts,
