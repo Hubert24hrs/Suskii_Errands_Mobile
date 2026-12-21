@@ -7892,3 +7892,31 @@ Google.
    made in the app is recorded and alerts nobody yet, so until the console lists them, check
    them by hand; a provider who asks support to cancel a paid job waits for the 48-hour stall
    before staff can decide it.
+
+## 2026-12-21 (afternoon) — 1.6.0 on production, build 38 in internal testing (Claude)
+
+**Done, each on the owner's approval.**
+
+- #264 (OD-79, the phone number at sign-up) merged at 11:58 UTC after 17 checks, and locally 152 pgTAP
+  files (5,976 assertions), 412 app tests and the analyzer. #263 (version 2 of the terms and privacy
+  policy) merged at 12:07 once the owner approved the wording. Staging deployed both by 12:18.
+- `deploy-production` ran `c636375d` at 12:27-12:28: migrations `20261221110000`, `20261221120000` and
+  `20261221140000`, the function secrets, the functions, the config push and the health smoke, all green.
+  Checked on production afterwards: the phone-number functions exist; version 2 of the terms and privacy
+  policy is published for Nigeria and Rwanda, and version 1 points at the archived pages; a provider is
+  asked for the ID number and its photo only; `GOOGLE_GEOCODING_API_KEY` is set;
+  `check_production_reference.sql` passes without its country-status and no-accounts blocks.
+- `web-deploy` (the marketing site only) put up `/en/legal/terms` and `/en/legal/privacy` dated 21 December
+  2026, and the archived `/en/legal/terms/2026-11-21` and `/en/legal/privacy/2026-12-01` (`noindex`).
+- Build 38 (1.6.0, `c636375d`) is in internal testing (14:46 UTC), built against production.
+
+**Open.**
+
+1. `web-deploy` failed its smoke test after deploying: `http://suskiierrand.com/` answers 307 to `/en`,
+   and pages asked for over plain HTTP answer 200. Cloudflare's *Always Use HTTPS* is off
+   (`infra/web/README.md` step 4, the owner's); the check arrived on 2026-12-19, after the last good
+   `web-deploy`. The site sends HSTS, but a browser ignores it over plain HTTP, so a first visit by
+   `http://` is not encrypted. Every `web-deploy` fails until it is on.
+2. `supabase db query --linked` takes the statement as an argument, and a Windows command line stops at
+   8,191 characters: run `check_production_reference.sql` with `-f <file>`. A block made to fail showed
+   that failures surface, so an empty answer is a pass.
