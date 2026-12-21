@@ -22,9 +22,11 @@ INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   ('c9333333-3333-4333-8333-109109109109', ARRAY['country_admin']::public.admin_role[],
    ARRAY['KE']::char(2)[]);
 
+-- The photo of an ID: an ID number is approved only with its number on file (20261221110000), and
+-- what this file tests is the country, not the number.
 INSERT INTO kyc.kyc_steps (id, user_id, kind, status, submitted_at) VALUES
   ('c9444444-4444-4444-8444-109109109109', 'c9111111-1111-4111-8111-109109109109',
-   'government_id', 'in_review', now());
+   'id_document_capture', 'in_review', now());
 INSERT INTO public.sos_incidents (id, raised_by) VALUES
   ('c9555555-5555-4555-8555-109109109109', 'c9111111-1111-4111-8111-109109109109');
 

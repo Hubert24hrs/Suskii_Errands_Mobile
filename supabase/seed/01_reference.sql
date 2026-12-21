@@ -67,9 +67,11 @@ VALUES
      "server": {"sms_providers": ["console"], "payment_providers": ["flutterwave"],
                 "payout_providers": ["flutterwave"], "payment_options": "card"}}'),
   -- Rwanda carries its production pack (20261201120000, in the app since 20261215130000: email
-  -- and Google, Flutterwave), with the console SMS provider.
+  -- and Google, Flutterwave; a driver's licence since 20261221110000), with the console SMS
+  -- provider.
   ('RW', 'Rwanda',       'beta', 'RWF', '250', 'en', ARRAY['en'],
-   '{"client": {"accepted_id_types": ["national_id", "passport"], "payment_mode": "in_app",
+   '{"client": {"accepted_id_types": ["national_id", "passport", "drivers_licence"],
+                "payment_mode": "in_app",
                 "sign_in_methods": ["email", "google"],
                 "emergency_numbers": [{"label_key": "emergencyGeneral", "number": "112"},
                                       {"label_key": "emergencyAmbulance", "number": "912"},
@@ -152,12 +154,12 @@ ON CONFLICT DO NOTHING;
 
 -- KYC. The required step sets are config so a country that asks for more does not need a
 -- migration. The provider list is the one `private.required_kyc_steps` falls back to: no face
--- step until an identity vendor can answer one (20261220160000, ADR-0062).
--- `police_clearance_max_age_months` is OD-09's proposed default and belongs to counsel, not to us.
+-- step until an identity vendor can answer one (20261220160000, ADR-0062), and no police clearance
+-- (the owner, 2026-12-21; 20261221110000, ADR-0063). `police_clearance_max_age_months` is OD-09's
+-- proposed default, for a country that asks for one again, and belongs to counsel, not to us.
 INSERT INTO public.remote_config (key, country_code, value, client_visible) VALUES
   ('kyc_steps_customer', NULL, '["customer_facial"]', true),
-  ('kyc_steps_provider', NULL,
-   '["government_id", "id_document_capture", "police_clearance"]', true),
+  ('kyc_steps_provider', NULL, '["government_id", "id_document_capture"]', true),
   ('police_clearance_max_age_months', NULL, '6', false)
 ON CONFLICT DO NOTHING;
 

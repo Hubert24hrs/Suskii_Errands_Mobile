@@ -114,7 +114,7 @@ SELECT is(public.submit_kyc_step('key-ky-step-a-000000001', 'id_document_capture
             ARRAY['6b111111-1111-4111-8111-ffffffffffff/nin-front.jpg']),
   'in_review'::public.kyc_step_status, 'an uploaded document goes to the queue');
 SELECT throws_ok(
-  $$SELECT public.submit_kyc_step('key-ky-step-a-000000002', 'government_id',
+  $$SELECT public.submit_kyc_step('key-ky-step-a-000000002', 'id_document_capture',
       ARRAY['6b222222-2222-4222-8222-ffffffffffff/someone-else.jpg'])$$,
   '22023', 'ERR_INVALID_ARGUMENT',
   'and it has to be in your own folder, not somebody else''s');
@@ -211,7 +211,7 @@ RESET ROLE;
 SELECT set_config('request.jwt.claims',
   pg_temp.admin_claims('6b333333-3333-4333-8333-ffffffffffff'), true);
 SET LOCAL ROLE authenticated;
-SELECT public.submit_kyc_step('key-ky-step-o-000000001', 'government_id',
+SELECT public.submit_kyc_step('key-ky-step-o-000000001', 'id_document_capture',
   ARRAY['6b333333-3333-4333-8333-ffffffffffff/officer-id.jpg']);
 SELECT is((SELECT count(*)::int FROM public.kyc_review_queue()
            WHERE user_id = '6b333333-3333-4333-8333-ffffffffffff'), 0,

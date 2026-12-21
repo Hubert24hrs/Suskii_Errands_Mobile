@@ -216,7 +216,7 @@ const en = {
     requirements: [
       'The Suskii app, which is on Google Play for Android phones',
       'To be 18 or older',
-      'Documents for verification, such as a government ID and a police clearance certificate. The checks are set per country, and a Suskii Verification Officer reviews your documents by hand',
+      "A valid ID card, such as a national ID card, a passport or a driver's licence: you type its number and send a photo of it. The kinds of ID accepted are set per country, and a Suskii Verification Officer reviews them by hand",
       'A payout account to be paid into. In Nigeria the bank confirms the account and the name on it before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
     ],
     earningsTitle: 'How you are paid',
@@ -439,7 +439,7 @@ const en = {
       'Records of jobs you took part in stay with those jobs for as long as the law and dispute rules require. That covers each request and its addresses, and the payments, refunds, payouts, messages, proofs and disputes. It also covers the ratings you gave and received, with any comments. A business request also keeps the on-site contact name and phone number given for it.',
       'Support tickets you created are kept, with their messages. So are the SOS alerts you raised, with any location sent with them.',
       'If you ever added a payout account, its details (the name on the account and the account or mobile money number) are kept, even for an account you removed.',
-      'If you were a provider, your ID number, the documents you uploaded for verification (such as the photo of your ID and your police clearance certificate) and your verification results are kept. So are the bio and business name on your provider profile. The privacy policy lists how long identity documents and payment records are kept.',
+      'If you were a provider, your ID number, the documents you uploaded for verification (such as the photo of your ID) and your verification results are kept. So are the bio and business name on your provider profile. The privacy policy lists how long identity documents and payment records are kept.',
       'Deletion waits while you have an open request or job, an open dispute, or a balance left in your wallet or earnings. If one is still open when the 30 days end, your account is deleted once it is settled. The app does not tell you that the deletion is waiting, so email support@suskiierrand.com if you are not sure your account was deleted.',
       'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
