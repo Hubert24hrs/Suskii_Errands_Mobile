@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted; the `police_clearance` step in decision 1 superseded by ADR-0063 (2026-12-21) |
 | Date | 2026-12-20 |
 | Deciders | The owner, 2026-12-15 (launch decisions): "providers verified by manual officer review (remove selfie step until a vendor; fix payout-account step)", and "remove customer ID verification". Claude Code built it on 2026-12-20 after audit R.15 found that no provider could be verified on the new production project |
 | Related | OD-13 (identity vendor), RB-05 (KYC vendor runbook), audit R.15 (`docs/audit/AUDIT-2026-12-20.md`), migration `20261220160000_provider_verification_by_officer.sql`, pgTAP `143_provider_verification_test.sql`, ADR-0007 (sealed fields, blind indexes) |

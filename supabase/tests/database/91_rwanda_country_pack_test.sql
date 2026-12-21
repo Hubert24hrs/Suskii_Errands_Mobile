@@ -43,7 +43,8 @@ SELECT results_eq(
   $$VALUES ('["flutterwave"]'::jsonb, '["flutterwave"]'::jsonb)$$,
   'through Flutterwave, which also pays the providers');
 SELECT is((SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW'),
-  '["national_id", "passport"]'::jsonb, 'verification accepts the national ID and a passport');
+  '["national_id", "passport", "drivers_licence"]'::jsonb,
+  'verification accepts the national ID, a passport and a driver''s licence (20261221110000)');
 SELECT is(
   (SELECT jsonb_agg(e ->> 'number' ORDER BY ord)
    FROM public.countries c,

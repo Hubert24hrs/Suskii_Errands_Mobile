@@ -4,6 +4,13 @@ Conventions in [README.md](README.md) §4. Refs: JL = [job-lifecycle.md](../stat
 
 Every provider — including every worker under a business — completes full provider KYC with police clearance before Provider mode unlocks (spec).
 
+> **Reconciled 2026-12-21** with the owner's decision (ADR-0063, migration `20261221110000`): a
+> provider is verified from the ID number they type and a photo of that ID. The face step waits for
+> an identity vendor (ADR-0062) and the police clearance is not asked for by default, so PR-04 and
+> PR-05 apply only where a country configures `police_clearance` in `kyc_steps_provider`, and only
+> once the app and the website record the criminal-record consent, which they do not yet. PR-14's
+> police-clearance reminders follow from that.
+
 ## Onboarding and KYC
 
 ### PR-01 — Start provider onboarding

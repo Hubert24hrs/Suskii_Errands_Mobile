@@ -284,3 +284,25 @@ Deno.test("the facts corrected on review keep to what the code does", () => {
     JSON.stringify(twice),
   );
 });
+
+// 2026-12-21 (the owner): a provider is verified from the ID number they type and a photo of that
+// ID, with no police clearance, and Rwanda also accepts a driver's licence. Seven facts were
+// reworded here rather than in the outside source, so fold them in when it is next rebuilt. A fact
+// may name a police clearance or a criminal record only to say it is not needed.
+Deno.test("no fact asks a provider for a police clearance", () => {
+  const stale =
+    /applied for at possap|requested through IremboGov at|national ID card and the passport\.|pick International passport for a passport|such as your police certificate/i;
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  const police = /police (?:clearance|character certificate|certificate)|criminal[- ]record/i;
+  for (const f of FACTS) if (police.test(f.s)) assert(/\bno\b|\bnot\b/i.test(f.s), f.s);
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("do I need a police clearance to become a provider", /does not ask providers for a police clearance/);
+  expect("where do I get a police character certificate", /do not need a Police Character Certificate/);
+  expect("criminal record certificate from irembo", /do not need a Criminal Record Certificate/);
+  expect("which ID can I use in Rwanda", /national ID card, the passport and the driver's licence/, "provider");
+  expect("what checks must I pass to become a provider", /by default your government ID number and a photo/);
+  expect("can I use my driver's licence in Rwanda", /passport and the driver's licence/);
+});

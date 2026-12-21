@@ -87,6 +87,14 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.feature_flags WHERE key = 'meet.v5' AND country_code = 'RW') THEN
     RAISE EXCEPTION 'Rwanda has a Meet override; it should follow the global rollout (ADR-0030)';
   END IF;
+  -- Any valid identification card (the owner, 2026-12-21; 20261221110000, ADR-0063): Rwanda takes
+  -- a driver's licence as Nigeria does. The dev seed sets the pack whole, so only a database built
+  -- from the migrations shows that the migration added it.
+  IF (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW')
+       IS DISTINCT FROM '["national_id", "passport", "drivers_licence"]'::jsonb THEN
+    RAISE EXCEPTION 'Rwanda does not accept a national ID, a passport and a driver''s licence: %',
+      (SELECT config #> '{client,accepted_id_types}' FROM public.countries WHERE code = 'RW');
+  END IF;
 
   -- Wave 1 (20261210130000, ADR-0048): Ghana, Kenya, Uganda, South Africa and Côte d'Ivoire
   -- open taking payment in the app through Flutterwave, email and Google sign-in, the same
@@ -196,6 +204,23 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.remote_config
              WHERE key = 'voice_languages' AND value::text LIKE '%true%') THEN
     RAISE EXCEPTION 'a language has voice Ask Suskii switched on, and there is no voice service';
+  END IF;
+
+  -- A provider is asked for the ID number and a photo of it, nothing more (ADR-0062, ADR-0063).
+  -- The migrations ship no `kyc_steps_provider` row, so the function's default is the list in
+  -- production; one naming a step nobody can complete stops every provider being verified
+  -- (audit 2026-12-20, R.15). The dev seed writes a row, so only this database shows none ships.
+  IF EXISTS (SELECT 1 FROM public.remote_config WHERE key = 'kyc_steps_provider') THEN
+    RAISE EXCEPTION 'the migrations ship a kyc_steps_provider row: %',
+      (SELECT string_agg(coalesce(country_code, 'global') || '=' || value::text, ', ')
+       FROM public.remote_config WHERE key = 'kyc_steps_provider');
+  END IF;
+  IF private.required_kyc_steps('NG', 'provider')
+       IS DISTINCT FROM ARRAY['government_id', 'id_document_capture']::public.kyc_step_kind[]
+     OR private.required_kyc_steps('RW', 'provider')
+       IS DISTINCT FROM ARRAY['government_id', 'id_document_capture']::public.kyc_step_kind[] THEN
+    RAISE EXCEPTION 'a provider is not asked for exactly the ID number and its photo: NG %, RW %',
+      private.required_kyc_steps('NG', 'provider'), private.required_kyc_steps('RW', 'provider');
   END IF;
 
   -- Dev-only rows must not reach production.
