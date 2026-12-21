@@ -146,7 +146,7 @@ test('a verification officer opens the document through a 60-second link and app
   const { data: kyc, error } = await customer.rpc('get_my_kyc_profile');
   expect(error).toBeNull();
   const steps = (kyc as Array<{ kind: string; status: string }>);
-  expect(steps.find((k) => k.kind === 'government_id')?.status).toBe('verified');
+  expect(steps.find((k) => k.kind === 'id_document_capture')?.status).toBe('verified');
 });
 
 test('a dispute officer takes the case and resolves a 40% refund at the quoted amounts', async ({ browser }) => {

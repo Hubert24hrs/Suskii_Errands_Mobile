@@ -55,6 +55,7 @@ Scope from the spec: post requests, negotiate, pay, track, chat, call. Customer 
 ### MK-02 — Become a provider
 *As a potential provider, I want to learn what's required and start, so that I can decide to join.*
 - Requirements page per country: documents, police clearance, vehicle papers, commission, how payouts work.
+  Since 2026-12-21 (ADR-0063) the page names a valid ID card and its photo, and a police clearance only where a country asks for one.
 - A call to action deep-links into provider onboarding in the app, or the store if not installed.
 
 ### MK-03 — Find my country and city

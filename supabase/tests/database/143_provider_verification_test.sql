@@ -1,6 +1,8 @@
 -- A provider is verified by an officer, start to finish, with no vendor and no face step
 -- (20261220160000, ADR-0062; audit 2026-12-20, R.15). Nothing here writes to `kyc` directly: the
 -- walk is the published functions an applicant and an officer call, which is the point of it.
+-- Since 20261221110000 (ADR-0063) the default list has no police clearance. This walk asks for one
+-- by configuration, as a country still may, so that step stays covered; 144 walks the default.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
@@ -52,10 +54,14 @@ SELECT ok(NOT EXISTS (SELECT 1 FROM public.remote_config rc
   'no configured list asks a provider for a face check');
 DELETE FROM public.remote_config WHERE key = 'kyc_steps_provider';
 SELECT is(private.required_kyc_steps('NG', 'provider'),
-  ARRAY['government_id', 'id_document_capture', 'police_clearance']::public.kyc_step_kind[],
-  'with no configuration, as in production, a provider has three steps and each can be completed');
+  ARRAY['government_id', 'id_document_capture']::public.kyc_step_kind[],
+  'with no configuration, as in production, a provider has two steps and each can be completed');
 SELECT is(private.required_kyc_steps('RW', 'provider'),
   private.required_kyc_steps('NG', 'provider'), 'in Rwanda as in Nigeria');
+-- From here on the list is configured with the police clearance in it (ADR-0063).
+INSERT INTO public.remote_config (key, country_code, value, client_visible)
+VALUES ('kyc_steps_provider', NULL,
+        '["government_id", "id_document_capture", "police_clearance"]', true);
 
 -- ---------------------------------------------------------------------------
 -- The applicant.

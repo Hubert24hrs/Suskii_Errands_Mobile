@@ -18,8 +18,8 @@ SELECT is((SELECT count(*)::int FROM public.get_my_kyc_profile() WHERE kind <> '
   'without a mode, the list is the customer one: nothing a provider has to do');
 SELECT is((SELECT array_agg(kind::text ORDER BY kind::text) FROM public.get_my_kyc_profile('provider')
            WHERE required),
-  ARRAY['government_id', 'id_document_capture', 'police_clearance'],
-  'asked for the provider list, the three steps the review checks are all there');
+  ARRAY['government_id', 'id_document_capture'],
+  'asked for the provider list, the two steps the review checks are both there');
 SELECT is((SELECT DISTINCT status FROM public.get_my_kyc_profile('provider')),
   'not_started'::public.kyc_step_status, 'none of them started');
 SELECT is((SELECT DISTINCT overall_status FROM public.get_my_kyc_profile('provider')),

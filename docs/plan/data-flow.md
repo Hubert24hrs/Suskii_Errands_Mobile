@@ -76,7 +76,7 @@ Two design choices in this diagram do most of the privacy work:
 | 1 | Sign-in OTP | App → Auth → SMS hook → SMS vendor → phone | P | TLS; hook signed (Standard Webhooks) | `auth.users` | Life of account |
 | 2 | Customer facial verification | App (vendor SDK) → KYC vendor | **B**, G | Vendor SDK TLS | **Vendor only** | Vendor contract; deletion on closure |
 | 3 | Verification outcome | KYC vendor → webhook Edge Function → `kyc.verification_sessions` | outcome, reason key | Signed webhook | `kyc` schema | Life of account + 5 years |
-| 4 | Government ID submission | App → `submit_kyc_step` → `kyc.identity_documents` | **G** | TLS pinned; encrypted at rest with blind index | `kyc` schema | Life of account + 5 years |
+| 4 | Government ID submission | App → `submit_identity_document` → `kyc.identity_documents` | **G** | TLS pinned; encrypted at rest with blind index | `kyc` schema | Life of account + 5 years |
 | 5 | Police clearance upload | App → signed upload URL → `kyc-docs` bucket; metadata → `kyc.police_clearances` | **C**, G | Signed URL, write-only | `kyc-docs` bucket | 5 years after closure |
 | 6 | Officer review | Staff → `get_document_url` → ≤5-min signed URL → browser | **C**, B-derived, G | TB6 controls; every view writes `audit.kyc_access` | Not copied | — |
 | 7 | Request creation | App → `requests` (+ media to `request-media`) | P, L, M | TLS pinned | `public` | Financial record rules once paid |

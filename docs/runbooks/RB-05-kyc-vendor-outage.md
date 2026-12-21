@@ -19,8 +19,15 @@ So this runbook covers the part that exists — the queue, the rules and the rec
 vendor-specific steps `[VENDOR]`. Those cannot be rehearsed until there is a sandbox.
 
 **Until a vendor exists, there is no face step at all** (ADR-0062, 2026-12-20). A provider's steps
-are the ID kind and number they type, a photo of the ID and a police clearance, and an officer
-holds the number against the photo through `get_kyc_step_payload`. The face step returns only by
+are the ID kind and number they type and a photo of the ID, and an officer holds the number
+against the photo through `get_kyc_step_payload`. There is no police clearance either (the owner,
+2026-12-21, ADR-0063). A country can ask for one again through `kyc_steps_provider`, but only once
+the app and the website record the `criminal_record_check` consent, which they do not yet: until
+then nobody applying through them in that country can be verified. The ID number and the police
+clearance are sent only through their own functions (`submit_kyc_step` refuses both, and the face
+checks), so an ID number in the queue has its number on file. One sent the old way, before
+2026-12-21, may not: `decide_kyc_step` refuses to approve it, and the officer rejects it so the
+person sends the number again. The face step returns only by
 configuration: once a vendor is contracted and its integration is live, add `provider_facial` back
 to `remote_config` `kyc_steps_provider` through a config change. Never add it before then: a step
 nothing can complete stops every provider in the country from being verified, which is what audit

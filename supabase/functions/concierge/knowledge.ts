@@ -1388,7 +1388,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "The checks you must pass are set per country: by default a face check, your government ID number, a photo of the ID and a police clearance certificate, and a country can also ask for your address, a guarantor, vehicle documents or proof of your skills.",
+      "The checks you must pass are set per country: by default your government ID number and a photo of that ID, with no face check and no police clearance, and a country can also ask for your address, a guarantor, vehicle documents or proof of your skills.",
     "w": "provider",
     "l": true,
   },
@@ -1396,7 +1396,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "In Rwanda the accepted IDs are the national ID card and the passport. The app's ID-type list still shows Nigeria's ID names in every country, so pick International passport for a passport.",
+      "In Rwanda the accepted IDs are the national ID card, the passport and the driver's licence. If the ID-type list in your app shows Nigeria's ID names, pick National Identity Number (NIN) for the Rwandan national ID card; a BVN or a voter's card is refused in Rwanda.",
     "w": "provider",
     "l": true,
   },
@@ -1412,7 +1412,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "For the police clearance you enter the certificate number and its issue and expiry dates, add a photo and agree to the criminal-record check, and a certificate issued more than 6 months ago is refused.",
+      "Suskii does not ask providers for a police clearance certificate: you are verified from your ID number and a photo of that ID, which a Verification Officer checks by hand.",
     "w": "provider",
     "l": true,
   },
@@ -1420,17 +1420,17 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "In Nigeria the police clearance is the Police Character Certificate from the Nigeria Police Force, applied for at possap.gov.ng.",
+      "Providers in Nigeria do not need a Police Character Certificate from the Nigeria Police Force: Suskii checks your ID number and a photo of that ID, which can be your NIN, BVN, voter's card, driver's licence or international passport.",
     "w": "provider",
-    "l": false,
+    "l": true,
   },
   {
     "a": "provider",
     "t": "provider_start",
     "s":
-      "In Rwanda the police clearance is the Criminal Record Certificate from the National Public Prosecution Authority, requested through IremboGov at irembo.gov.rw.",
+      "Providers in Rwanda do not need a Criminal Record Certificate from IremboGov: Suskii checks your ID number and a photo of that ID, which can be your national ID card, passport or driver's licence.",
     "w": "provider",
-    "l": false,
+    "l": true,
   },
   {
     "a": "provider",
@@ -1444,7 +1444,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "You are reminded 30, 14 and 3 days before a document such as your police certificate expires, and if it lapses you cannot take new jobs until you renew it, though a job already under way carries on.",
+      "Your ID number and the photo of your ID do not expire in Suskii. If your country asks for a verification document with an expiry date, you are reminded 30, 14 and 3 days before it expires, and once it lapses you cannot take new jobs until you renew it, though a job already under way carries on.",
     "w": "provider",
     "l": false,
   },
@@ -1957,9 +1957,9 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "The face check needs your consent to biometric checks, and the police clearance needs your consent to a criminal-record check.",
+      "Provider verification asks for no face check and no police clearance, so it needs no consent to biometric or criminal-record checks: you send your ID number and a photo of that ID.",
     "w": "provider",
-    "l": false,
+    "l": true,
   },
   {
     "a": "provider",
@@ -3634,7 +3634,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Only providers Suskii has verified, and who are not suspended (or working for a suspended business), can see requests, make offers or be matched with you. Provider verification includes identity checks and, by default, a police clearance for every provider.",
+      "Only providers Suskii has verified, and who are not suspended (or working for a suspended business), can see requests, make offers or be matched with you. Provider verification is a check of the provider's ID: a Suskii Verification Officer compares the ID number they typed with a photo of that ID.",
     "w": "everyone",
     "l": false,
   },

@@ -5838,7 +5838,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261217150000_audit_2026_12_17_fixes.sql"
+      "defined_in": "20261221110000_provider_id_only.sql"
     },
     {
       "name": "decide_moderation_case",
@@ -18617,7 +18617,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261218150400_inputs_checked.sql"
+      "defined_in": "20261221110000_provider_id_only.sql"
     },
     {
       "name": "submit_police_clearance",
