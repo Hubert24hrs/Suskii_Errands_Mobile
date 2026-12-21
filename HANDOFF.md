@@ -7947,8 +7947,11 @@ re-running it would only redeploy the same pages.
 
 1. *Sign-in details* (App access) still describe the old phone login. The owner creates an email
    review account on production and enters it; nobody else types in that form.
-2. Send everything in Publishing overview for review together, and publish only after one real
-   payment and payout works (HANDOVER §8 item 10).
+2. Send everything in Publishing overview for review together. Publishing moves every 1.5.0 user onto
+   production, so publish only when one real payment and payout works (HANDOVER §8 item 10) **and**
+   RB-08 Phase B's same-day steps are ready: the users' notice, `web-production` and `infra-prod`
+   repointed, `web-deploy` of all three sites, and, with the owner's OK, the testers' backend checked
+   for open errands and paused once the update is out.
 3. Before referrals or promo codes are switched on: declare *Rewards* and retake IARC with cash
    rewards Yes. Before Meet opens on production: answer partial deletion Yes in Data safety.
 4. Upload native debug symbols with the next build (the release's one warning).

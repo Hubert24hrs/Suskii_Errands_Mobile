@@ -124,7 +124,7 @@ sent for review. Against the form published on 2026-12-03, these answers changed
 - **User payment info** (new): Required. App functionality; Fraud prevention, security and
   compliance. A customer types card details into Flutterwave's checkout, which build 38 opens in a
   WebView inside the app (`checkout_webview_page.dart`), and Play counts data a user enters in a
-  WebView the app opens. A provider types the bank or mobile money account to be paid into
+  WebView the app opens [V] (the Data safety form's own text, read 2026-12-21). A provider types the bank or mobile money account to be paid into
   (`payout_accounts`, encrypted, ADR-0007). Suskii's servers never receive a card number or CVV.
 - **Purchase history**: Analytics added (RevenueCat's guidance, above); still Required, App
   functionality.
