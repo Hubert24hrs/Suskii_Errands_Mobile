@@ -256,6 +256,7 @@ Risks:
 
 **Recommendation:**
 - Per-country routing in the country pack: NG → Termii (fallback Africa's Talking); KE/UG → Africa's Talking (fallback Infobip); GH/ZA → Africa's Talking or Infobip after a delivery test (spike S-09).
+- **2026-12-21, superseded for Nigeria and Rwanda** by [`sms-otp-2026-12.md`](sms-otp-2026-12.md): Africa's Talking for both (it publishes its per-text prices for both countries [V]; Termii's own page publishes no rate [V]), with Termii only a possible Nigerian fallback. S-09 still decides. Phone sign-in was removed on 2026-12-20, so the codes now confirm the number typed at sign-up (OD-79) instead of signing people in.
 - Add WhatsApp OTP as a user-selectable channel.
 - Measure delivery rate and p95 latency per MNO before go-live.
 

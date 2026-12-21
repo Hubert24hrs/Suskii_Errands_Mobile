@@ -1,6 +1,8 @@
-// The directory over the admin people functions. Search is by exact id, phone
-// suffix or name prefix (admin_user_search) and needs four characters: a browse
-// of every account is a directory dump, so an empty search lists nobody.
+// The directory over the admin people functions. Search is by exact id, a whole
+// contact number with its country code (through its blind index, OD-79), the last
+// digits of a number an older account signed in with, or name prefix
+// (admin_user_search), and needs four characters: a browse of every account is a
+// directory dump, so an empty search lists nobody.
 // Organisations, members and vehicles are read through their tables, which
 // RLS scopes to the officer's countries.
 

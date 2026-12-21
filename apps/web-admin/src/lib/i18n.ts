@@ -370,7 +370,8 @@ const en = {
       van: 'Van',
       truck: 'Truck',
     },
-    searchHint: 'Search by name, the last digits of a phone number, or an account ID (at least four characters).',
+    searchHint:
+      "Search by name, a full phone number with its country code, the last digits of an older account's sign-in number, or an account ID (at least four characters).",
     suspensionReasons: {
       fraud_suspected: 'Suspected fraud',
       safety_report: 'Safety report',
@@ -1129,6 +1130,8 @@ const en = {
       none: 'No phone number is on file for this person.',
       refused: "You cannot see this number. It is shown only to staff who cover this person's country.",
       closed: 'This alert is closed, so its number is no longer shown.',
+      // OD-79: the number is typed by the person; confirming it by a texted code comes later.
+      typedNote: 'Typed by the person at sign-up. Not yet confirmed by a text message.',
     },
     emergencyGuidance: 'If the user may be in danger, contact local emergency services before anything else.',
     emergency: {
@@ -1414,7 +1417,8 @@ const en = {
       empty: 'Nobody has been onboarded in your countries yet.',
       columns: {
         name: 'Name',
-        contact: 'Email / phone',
+        // admin_onboardings_list masks the phone (OD-79): the full number is for the SOS desk.
+        contact: 'Email / phone (masked)',
         kind: 'Type',
         purpose: 'Joins as',
         business: 'Business',

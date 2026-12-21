@@ -40,6 +40,10 @@
 // the old SOS text and a Share live trip button, so these hold for it and for the build after it.
 // Sixteen facts reworded, two removed and two added, so the count is unchanged. Fold these into the source
 // too; help_test.ts fails if the old wording returns.
+// 2026-12-21 (OD-79): every account now gives Suskii a phone number for its safety and support
+// staff, asked at sign-up and, for an account without one, at the next launch of an updated app.
+// The SOS call-back fact says the team can call once a number has been given, not that an account
+// made with email or Google has none. Fold this into the source too; help_test.ts guards it.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -3429,7 +3433,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Suskii's safety team can call you after an SOS only if your account has a phone number, and an account made with an email address or Google has none, so do not wait for a call: call the emergency services yourself. Where an account does have a number, the team can see it while the SOS is open, and each look is recorded.",
+      "Suskii's safety team can call you after an SOS only once you have given Suskii a phone number to reach you on. Updated versions of the app ask everyone for one, when they sign up or the next time they open the app, and until you have given one the team has no number to call. Either way, do not wait for a call: call the emergency services yourself first. The team sees your number only while your SOS is open, each look is recorded, and providers and other members never see it.",
     "w": "customer",
     "l": false,
   },

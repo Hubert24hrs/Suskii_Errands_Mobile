@@ -2,6 +2,7 @@ import '../entities/bootstrap.dart';
 import '../entities/catalog.dart';
 import '../entities/chat.dart';
 import '../entities/concierge.dart';
+import '../entities/contact_phone.dart';
 import '../entities/dispute.dart';
 import '../entities/item_float.dart';
 import '../entities/meetup.dart';
@@ -181,6 +182,21 @@ abstract interface class UserRepository {
     UserMode role, {
     required String idempotencyKey,
   });
+
+  /// Saves the caller's own phone number for Suskii's safety and support
+  /// team (`set_contact_phone`, OD-79): typed by the person, stored
+  /// encrypted, never a way to sign in. [phoneE164] is what
+  /// [mobileNumberToE164] made of the typed number. Replacing a number
+  /// leaves it unconfirmed. Throws AppError(ERR_INVALID_ARGUMENT) when the
+  /// server does not take the number.
+  Future<ContactPhone> setContactPhone(
+    String phoneE164, {
+    required String idempotencyKey,
+  });
+
+  /// The caller's own number as the server shows it back, masked
+  /// (`my_contact_phone`), or null when none is on file.
+  Future<ContactPhone?> myContactPhone();
 
   /// Moves the caller to another open country (`change_my_country`), for
   /// somebody who has travelled. Throws AppError(ERR_COUNTRY_CHANGE_BLOCKED)

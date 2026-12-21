@@ -235,6 +235,13 @@ final homePlaceProvider = FutureProvider<HomePlace?>((ref) {
   return ref.watch(placesRepositoryProvider).getHomePlace();
 });
 
+/// The account's own phone number as the server shows it, masked, or null
+/// when none is on file (OD-79). Refreshed after a save.
+final contactPhoneProvider = FutureProvider<ContactPhone?>((ref) {
+  ref.watch(sessionUserIdProvider);
+  return ref.watch(userRepositoryProvider).myContactPhone();
+});
+
 final conciergeRepositoryProvider = Provider<ConciergeRepository>((ref) {
   ref.watch(sessionUserIdProvider);
   final gateway = ref.watch(supabaseGatewayProvider);

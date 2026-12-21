@@ -12,6 +12,35 @@ int roundHalfEven(int numerator, int denominator) {
   return quotient.isEven ? quotient : quotient + 1;
 }
 
+/// `private.mask_phone`: the calling code and the last four digits, which is
+/// what somebody needs to recognise their own number
+/// (`+2348031234567` becomes `+234••••••4567`).
+String simulateMaskPhone(String e164) {
+  if (e164.length <= 8) {
+    final keep = e164.length < 2 ? e164.length : 2;
+    return '•' * (e164.length - keep) + e164.substring(e164.length - keep);
+  }
+  return e164.substring(0, 4) +
+      '•' * (e164.length - 8) +
+      e164.substring(e164.length - 4);
+}
+
+/// The number `set_contact_phone` stores for [input], or null where it
+/// raises ERR_INVALID_ARGUMENT: E.164 as `private.normalise_phone` reads it
+/// (spaces, brackets and dashes ignored), or a national number with a
+/// single trunk 0, completed with [callingCode], the calling code of the
+/// account's country (`234`).
+String? simulateContactPhoneInput(String input, {String? callingCode}) {
+  final e164 = RegExp(r'^\+[1-9][0-9]{6,14}$');
+  final typed = input.replaceAll(RegExp(r'[\s()-]'), '');
+  if (e164.hasMatch(typed)) return typed;
+  if (callingCode == null || !RegExp(r'^0[1-9][0-9]*$').hasMatch(typed)) {
+    return null;
+  }
+  final completed = '+$callingCode${typed.substring(1)}';
+  return e164.hasMatch(completed) ? completed : null;
+}
+
 /// The customer's charge as `get_payment_quote` computes it (ADR-0040): the
 /// service charge on the agreed price before any promo, goods money on top,
 /// and no fee surcharge on the goods while the platform bears the gateway's

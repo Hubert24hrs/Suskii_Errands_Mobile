@@ -790,6 +790,61 @@ void main() {
       );
     });
 
+    // OD-79: every account gives a number for the safety and support team.
+    test(
+      'a new account gives its phone number and reads it back masked',
+      () async {
+        final email = 'e2e-phone-$run@suskii.test';
+        await createUser(email, provider: false);
+        final c = client(anonKey);
+        addTearDown(c.dispose);
+        await c.auth.signInWithPassword(email: email, password: password);
+        final gateway = SupabaseGateway(c);
+        final users = SupabaseUserRepository(gateway);
+        final boot = SupabaseBootstrapRepository(gateway);
+        // Both reads the router asks say there is none yet.
+        expect((await users.getProfile()).hasContactPhone, isFalse);
+        expect((await boot.getBootstrap()).user?.hasContactPhone, isFalse);
+        expect(await users.myContactPhone(), isNull);
+
+        await expectLater(
+          users.setContactPhone(
+            'not a number',
+            idempotencyKey: newIdempotencyKey(),
+          ),
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              ErrorCodes.invalidArgument,
+            ),
+          ),
+        );
+
+        final key = newIdempotencyKey();
+        final saved = await users.setContactPhone(
+          '+2348031234567',
+          idempotencyKey: key,
+        );
+        expect(saved.masked, '+234••••••4567');
+        expect(saved.verified, isFalse);
+        final replayed = await users.setContactPhone(
+          '+2348031234567',
+          idempotencyKey: key,
+        );
+        expect(replayed.masked, saved.masked);
+        // A national number takes the calling code of the profile's country.
+        final changed = await users.setContactPhone(
+          '0803 765 4321',
+          idempotencyKey: newIdempotencyKey(),
+        );
+        expect(changed.masked, '+234••••••4321');
+        expect((await users.myContactPhone())?.masked, '+234••••••4321');
+        expect((await users.getProfile()).hasContactPhone, isTrue);
+        expect((await boot.getBootstrap()).user?.hasContactPhone, isTrue);
+      },
+    );
+
     test(
       'provider KYC: answers and numbers go in, review is not self-declared',
       () async {

@@ -73,7 +73,7 @@ Two design choices in this diagram do most of the privacy work:
 
 | # | Flow | From → To | Classes | Protection in transit | Rests at | Retention |
 |---|---|---|---|---|---|---|
-| 1 | Sign-in OTP | App → Auth → SMS hook → SMS vendor → phone | P | TLS; hook signed (Standard Webhooks) | `auth.users` | Life of account |
+| 1 | Sign-in OTP (**removed 2026-12-20**, #258; this path will carry OD-79's confirmation code once an SMS company is contracted) | App → Auth → SMS hook → SMS vendor → phone | P | TLS; hook signed (Standard Webhooks) | `auth.users` | Life of account |
 | 2 | Customer facial verification | App (vendor SDK) → KYC vendor | **B**, G | Vendor SDK TLS | **Vendor only** | Vendor contract; deletion on closure |
 | 3 | Verification outcome | KYC vendor → webhook Edge Function → `kyc.verification_sessions` | outcome, reason key | Signed webhook | `kyc` schema | Life of account + 5 years |
 | 4 | Government ID submission | App → `submit_identity_document` → `kyc.identity_documents` | **G** | TLS pinned; encrypted at rest with blind index | `kyc` schema | Life of account + 5 years |
@@ -99,6 +99,7 @@ Two design choices in this diagram do most of the privacy work:
 | 24 | Analytics export | Postgres → BigQuery | pseudonymised | Scheduled job; EU dataset | BigQuery | Per table |
 | 25 | Product analytics | App → PostHog (EU) | event names, pseudonymous id | TLS | PostHog | Vendor contract |
 | 26 | Crash reports | App / services → Sentry | stack traces, **scrubbed** | TLS | Sentry | Vendor contract |
+| 27 | Contact number (OD-79, 2026-12-21) | App or website → `set_contact_phone` → `private.contact_phones`; opened only for the person (masked), for the SOS desk through `sos_contact_phone` (audited before it answers) and in the person's data export | P | TLS pinned; sealed at rest (ADR-0018) with a non-unique blind index | `private` schema | Life of account; deleted on erasure |
 
 ## Rules the flows impose on the build
 
@@ -109,6 +110,7 @@ Two design choices in this diagram do most of the privacy work:
 | **Nothing in flows 2, 4, 5, 22 appears in Sentry, PostHog or logs** — scrubbing rules tested, not assumed | 25, 26 | Both |
 | **Redaction runs before every LLM call**, and the redacted form is what gets stored | 19, 20 | Claude Code |
 | **Address search queries are not logged by Suskii** | 21 | Both |
+| **The contact number reaches nobody but the person and the SOS desk**: not providers, customers or Meet members, and not push payloads, audit rows, logs, analytics or the concierge | 23, 27 | Claude Code |
 | **Live location is never written by the tracking path** — only the sampled RPC persists points | 12, 13 | Both |
 | **Staff reads leave an audit row** for classes B, C, G and L | 6, 23 | Claude Code |
 

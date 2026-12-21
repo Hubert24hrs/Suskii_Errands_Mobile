@@ -120,6 +120,10 @@ export default async function seed(): Promise<void> {
   // A paid job, then a dispute about it: 100.00 held.
   const customer = await signedIn(customerEmail);
   const provider = await signedIn(providerEmail);
+  // The number the SOS desk shows for the alert below (OD-79): given the way the apps give it.
+  await must('set_contact_phone', customer.rpc('set_contact_phone', {
+    p_phone: '+2348030000001', p_idempotency_key: key(),
+  }));
   const requestId = String(await must('create_request', customer.rpc('create_request', {
     p_idempotency_key: key(), p_category_key: 'personal_assistance',
     p_description: `E2E parcel ${run}`, p_pickup_label: 'Yaba market',

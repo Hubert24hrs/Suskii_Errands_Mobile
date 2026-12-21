@@ -17,6 +17,15 @@ function registrationCore(value: string): string {
   return value.replace(/[\s./-]/g, '').toUpperCase();
 }
 
+/** `private.mask_phone`: the calling code and the last four digits, `+234••••••6543`. */
+function maskPhone(phone: string): string {
+  if (phone.length <= 8) {
+    const keep = Math.min(phone.length, 2);
+    return '•'.repeat(phone.length - keep) + phone.slice(phone.length - keep);
+  }
+  return phone.slice(0, 4) + '•'.repeat(phone.length - 8) + phone.slice(-4);
+}
+
 export class MockOnboardingRepository extends MockRepo {
   async listCountries(): Promise<OnboardingCountry[]> {
     await this.gate();
@@ -148,12 +157,17 @@ export class MockOnboardingRepository extends MockRepo {
     });
   }
 
+  /**
+   * The store keeps the whole number, as `auth.users` does, so a number already in use is still
+   * refused; the list shows it masked, as admin_onboardings_list does since OD-79.
+   */
   async listRecent(limit = 50): Promise<OnboardingRecord[]> {
     await this.gate();
     const admin = this.requirePermission('onboarding.read');
     return Object.values(this.db.onboardings)
       .filter((o) => this.inScope(admin, o.country))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((o) => (o.phone === undefined ? o : { ...o, phone: maskPhone(o.phone) }));
   }
 }

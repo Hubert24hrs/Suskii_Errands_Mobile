@@ -226,7 +226,9 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
    `<versionCode>` the notes are named for. Left empty, the workflow picks
    `BUILD_NUMBER_FLOOR + run_number × 10`, which is almost never the file's number, and the upload
    step refuses a build with no notes rather than ship one silently without them. **1.6.0 is 36**:
-   the first number above 35, the build live in production since 2026-12-04.
+   the first number above 35, the build live in production since 2026-12-04. **Superseded
+   2026-12-21**: 36 and 37 went to internal testing only, and the launch build is **38**, the first
+   with OD-79's phone number at sign-up (`changelogs/38.txt`). Promote 38, never 36 or 37.
 2. **Green main.** `frontend-ci`, `mobile-native`, `mobile-ios` and `backend-db` green on the commit.
 3. **Staging first.** Actions → `mobile-release` → environment `staging`, platforms `both`,
    track `internal`. Install from the internal track and TestFlight; run the smoke list in §5.

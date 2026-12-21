@@ -171,6 +171,7 @@ function ContactNumber({ alertId, onStale }: { alertId: string; onStale: () => v
           </button>
         </div>
       ) : null}
+      {contact.kind === 'shown' ? <p className={mutedText}>{dict.sos.contact.typedNote}</p> : null}
       {contact.kind === 'message' ? (
         <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{contact.text}</p>
       ) : null}

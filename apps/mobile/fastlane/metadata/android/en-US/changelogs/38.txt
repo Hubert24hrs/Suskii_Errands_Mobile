@@ -1,0 +1,7 @@
+What's new
+- Pay for errands in the app. Suskii holds your payment until the job is confirmed
+- A 5% service charge is added to each payment. Providers pay a 10% commission
+- Providers: withdraw your earnings to your bank or mobile money
+- A problem with a job? Open a dispute and add evidence
+- Add your phone number. Only Suskii's safety and support team uses it
+- Suskii has moved: please create your account again after updating. Old activity does not carry over

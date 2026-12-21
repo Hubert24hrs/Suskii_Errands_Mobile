@@ -30,6 +30,12 @@ abstract class AppUser with _$AppUser {
     /// What was chosen on that screen; null for accounts that predate it.
     UserMode? signupRole,
 
+    /// False only when the server says the account has no phone number on
+    /// file for Suskii's safety and support team (OD-79), which the app then
+    /// asks for. A source that predates the question counts as having one,
+    /// so nothing older is held at the question.
+    @Default(true) bool hasContactPhone,
+
     /// Null when the source does not carry it (a plain `profiles` row);
     /// [effectiveProviderStatus] falls back to the verification standing.
     ProviderStatus? providerStatus,

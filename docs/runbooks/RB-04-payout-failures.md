@@ -178,6 +178,19 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's.
   The dashboard's whitelist page said "Not approved to use this feature" (2026-12-09), so the
   whitelist has to be enabled by Flutterwave support first. Requested 2026-12-10 through the support chat in the Flutterwave mobile app (merchant 100868121, test mode, `35.246.102.218`); the app itself has no whitelist setting, and support replies by email. Production: `docs/HANDOVER.md` §8.
+  **Production, 2026-12-21**: the relay is live in `suskii-prod` (Cloud Run `flw-relay`,
+  europe-west2). Its URL is the `flw_relay_url` output of the prod apply and production's
+  `FLW_RELAY_URL` secret; it is kept out of this public repository. Outbound IP
+  **`35.234.128.192`**, whitelisted on Flutterwave's **live** dashboard (Settings, Whitelisted IP
+  addresses). `flw-relay-secret` got its first version before the service was created, which
+  avoided staging's 2026-12-09 failure: Cloud Run will not start a revision whose secret version
+  does not exist. No production country lists a payout provider yet (HANDOVER §8 item 9).
+  **`/healthz` cannot be checked from outside.** Cloud Run reserves paths ending in `z` on
+  `run.app` addresses, so `GET /healthz` returns Google's own HTML 404 page and never reaches the
+  relay. To check a relay from outside, call any other path without the secret and expect 401
+  `relay_unauthorised`: that proves it is up and refusing strangers. Renaming the path is a code
+  change and a new image (a `services-flw-relay` publish and a `gcloud run services update`, both
+  approved by the owner), so it waits for the next change to the relay.
   **Staging, 2026-12-11: moved to Faberon Group Technologies (merchant 100879343, test mode).** The
   whitelist page works on that account and `35.246.102.218` is whitelisted; staging Nigeria's
   `payout_providers` is `["flutterwave"]`. Re-driving outbox 5630 (Chidi, ₦11,700) no longer gets

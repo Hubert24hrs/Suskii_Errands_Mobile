@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -11,6 +12,7 @@ import '../../app/error_l10n.dart';
 import '../../app/external_links.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 
 /// Settings (M5): notification preferences with quiet hours, trusted
 /// contacts (max 5), GDPR-style data export and account deletion with a
@@ -204,12 +206,30 @@ class SettingsPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final prefs = ref.watch(notificationPrefsProvider);
     final contacts = ref.watch(trustedContactsProvider);
+    final phone = ref.watch(contactPhoneProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: ListView(
         padding: const EdgeInsets.all(SSpacing.lg),
         children: <Widget>[
+          // The account's own number for the safety and support team (OD-79),
+          // masked as the server returns it.
+          Card(
+            child: ListTile(
+              key: const ValueKey<String>('settings.phoneNumber'),
+              leading: const Icon(Icons.phone_outlined),
+              title: Text(l10n.settingsPhoneNumber),
+              subtitle: phone.hasValue
+                  ? Text(phone.value?.masked ?? l10n.settingsPhoneNumberNone)
+                  : null,
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () =>
+                  context.push('${AppRoutes.setupPhone}?from=settings'),
+            ),
+          ),
+          const SizedBox(height: SSpacing.xl),
+
           Text(l10n.settingsNotifications, style: theme.textTheme.titleMedium),
           const SizedBox(height: SSpacing.sm),
           prefs.when(

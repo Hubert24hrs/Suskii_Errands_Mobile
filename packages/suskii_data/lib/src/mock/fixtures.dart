@@ -12,6 +12,10 @@ import 'server_sim.dart';
 /// into `MockVoiceConciergeAdapter` so both read the same source.
 const Map<String, bool> kMockVoiceLanguages = <String, bool>{'en': true};
 
+/// A stored phone number: the number itself, which only the mock's server
+/// side reads, and what its owner is shown.
+typedef MockContactPhone = ({String e164, ContactPhone phone});
+
 /// In-memory mock "database". Mutable, seeded with realistic fixtures covering
 /// the spec's required edge cases: expired offers, failed payment, disputed
 /// job, suspended provider, expired police clearance, unverified user, empty
@@ -35,6 +39,11 @@ class MockDatabase {
 
   /// Home addresses by user id (`set_home_place`).
   final Map<String, HomePlace> homePlaces = <String, HomePlace>{};
+
+  /// Each account's own phone number by user id (`set_contact_phone`,
+  /// OD-79). Seeded from the fixtures' numbers, as the migration copies the
+  /// numbers accounts once signed in with, confirmed by that sign in's code.
+  late final Map<String, MockContactPhone> contactPhones;
 
   /// Objects "uploaded" to the private buckets, by path.
   final Map<String, int> uploadedObjects = <String, int>{};
@@ -689,6 +698,18 @@ class MockDatabase {
         trustLevel: TrustLevel.new_,
         createdAt: now.subtract(const Duration(days: 60)),
       ),
+    };
+    contactPhones = <String, MockContactPhone>{
+      for (final AppUser user in users.values)
+        if (user.phoneE164 case final String e164)
+          user.id: (
+            e164: e164,
+            phone: ContactPhone(
+              masked: simulateMaskPhone(e164),
+              verified: true,
+              setAt: user.createdAt,
+            ),
+          ),
     };
 
     providers = <String, ProviderProfile>{

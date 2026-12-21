@@ -100,6 +100,27 @@ class SupabaseUserRepository implements UserRepository {
   }
 
   @override
+  Future<ContactPhone> setContactPhone(
+    String phoneE164, {
+    required String idempotencyKey,
+  }) async {
+    final result = await _gateway.rpc('set_contact_phone', <String, Object?>{
+      'p_phone': phoneE164,
+      'p_idempotency_key': idempotencyKey,
+    });
+    if (result is! Map<String, dynamic>) {
+      throw const AppError(ErrorCodes.unknown);
+    }
+    return contactPhoneFromJson(result);
+  }
+
+  @override
+  Future<ContactPhone?> myContactPhone() async {
+    final result = await _gateway.rpc('my_contact_phone');
+    return result is Map<String, dynamic> ? contactPhoneFromJson(result) : null;
+  }
+
+  @override
   Future<AppUser> changeCountry(
     String countryCode, {
     required String idempotencyKey,

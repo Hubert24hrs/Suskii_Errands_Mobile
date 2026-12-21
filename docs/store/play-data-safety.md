@@ -67,13 +67,42 @@ Not yet entered in Play Console:
 
 - **Email address** becomes **Required**: every account has one, typed at sign-up or taken from the
   Google account. Still for account management.
-- **Phone number** stays **collected, optional**, but never to sign in. It is contact detail a person
+- **Phone number** becomes **collected, Required** from build 38 (OD-79, owner 2026-12-21), but never
+  to sign in. Every account types a mobile number at sign-up, or at its first launch of build 38 or
+  the website if it has none; it is stored encrypted (`private.contact_phones`) and only safety and
+  support staff see it, for example to call somebody back after an SOS alert. Build 37 does not ask
+  for it, so the form changes with the build that does. Other contact detail a person
   chooses to type: a business's contact phone (`organizations.contact_phone`), an on-site contact on
   a business request (`request_business_details`), a provider's mobile money payout number
   (`payout_accounts`, encrypted), and a phone Suskii staff may add when they open an account
   (`admin-onboard`). Trusted contacts, a provider's guarantor and a business member invited by phone
   are other people's numbers. Whether the 2026-10-25 purposes (fraud prevention, account
   management) still fit, or app functionality replaces them, is for the owner and counsel.
+
+**Also from build 38, not yet entered in Play Console (found by the 2026-12-21 release review).**
+Meet Explore (`20261206170000`, 2026-12-06) and Meet's paid plans (ADR-0045) shipped after the
+form was last saved, and neither is declared:
+
+- **Personal info → Race and ethnicity: collected, optional**, app functionality: Meet's
+  ethnicity field (`meet_profiles.ethnicity`), stored only with the `meet_sensitive_data` consent
+  and shown on the member's Meet profile. Play lists it as its own type.
+- **Personal info → Other info** gains Meet's optional basics: height, children, smoking,
+  drinking, work, education, star sign, languages and mood.
+- **Financial info → Purchase history** gains Meet plans and boosts, bought through Google Play
+  and recorded by RevenueCat against a random reference (`meet_billing_customers.customer_ref`,
+  never an email or phone). RevenueCat is a service provider, so this is still not shared.
+  Check RevenueCat's own Data safety guidance for `purchases_flutter` 12.1.0 before submitting:
+  data an SDK collects must be declared too, and what it adds is not settled here.
+- **Location → Precise location**: Meet's distance is measured between cells about 1 km across
+  (geohash 6, `distance_point`), smaller than Play's 3 km² line for approximate location, so it
+  belongs under precise location, which is already declared. Add it to that row's description.
+- **App activity → App interactions** gains Meet's Online label: the time a member last used
+  Meet (`meet_presence`), shown to others only as "Online" within a few minutes.
+- **Crash logs** are declared "when Sentry is configured", and production builds have no Sentry
+  DSN today. Keep the row or drop it on purpose.
+
+The privacy policy says all of this from 2026-12-21; it has to be live on the website before the
+form goes to review, since Google reads the two together.
 
 Unchanged: nothing is shared, nothing else is ephemeral, data is encrypted in transit, and deletion is
 at `https://suskiierrand.com/en/delete-account` (no partial deletion offered). The listing shows "No
@@ -111,13 +140,13 @@ the user asked for it to be sent (which Play also excludes):
 |---|---|---|---|---|
 | Personal info → Name | Yes | Required for providers; customers may leave it blank | App functionality; Account management | `profiles.display_name` |
 | Personal info → Email address | Yes: every account has one, typed at sign-up or from the Google account (there is no sign-in by phone) | Required (saved as Optional on 2026-10-25, when phone sign-in existed) | Account management | Supabase Auth |
-| Personal info → Phone number | Yes, as contact details only, never to sign in: a business's contact phone, an on-site contact, a provider's mobile money payout number, a phone added when staff open an account | Optional | Account management; Fraud prevention, security and compliance (see *From app 1.6.0* above) | `organizations`, `request_business_details`, `payout_accounts`, Supabase Auth |
+| Personal info → Phone number | Yes, never to sign in. From build 38 every account's own mobile number, typed at sign-up (OD-79, `private.contact_phones`, encrypted); also a business's contact phone, an on-site contact, a provider's mobile money payout number, a phone added when staff open an account | **Required from build 38** (saved as Optional on 2026-10-25) | Account management; Fraud prevention, security and compliance (see *From app 1.6.0* above) | `organizations`, `request_business_details`, `payout_accounts`, Supabase Auth |
 | Personal info → User IDs | Yes | Required | Account management | Account id |
 | Personal info → Address | Yes (pickup and drop-off descriptions, landmarks) | Required to post an errand | App functionality | `requests` |
 | Personal info → Other info | Yes (government ID number, for identity verification) | Required for providers; for customers only when a limit requires it | Fraud prevention, security and compliance | `submit_id_lookup`, `kyc` schema |
-| Financial info → Purchase history | Yes (jobs, payments, refunds, tips) | Required | App functionality | `payments`, ledger |
+| Financial info → Purchase history | Yes (jobs, payments, refunds, tips; from build 38 also Meet plans and boosts bought through Google Play) | Required | App functionality | `payments`, ledger; `meet_billing_customers`, RevenueCat |
 | Financial info → Other financial info | Yes (payout bank account, for providers) | Required for providers to be paid | App functionality | `payout_accounts` (encrypted) |
-| Location → Precise location | Yes: a customer's pickup point when they tap "use my location"; an online provider's position every 45 s while the app is open (matching, `heartbeat`); the provider's position when marking arrival and the live trail during an active job; meet-ups' distance sort (not stored); from 1.5.0 the one position the Meet area is computed from (`meet_set_area`; reduced to a cell, the point is not stored) | Optional — the pickup can be set on the map by hand, a provider may refuse and confirm arrival manually | App functionality; Fraud prevention, security and compliance | `create_request`, `heartbeat`, `set_job_status`, `location_samples` |
+| Location → Precise location | Yes: a customer's pickup point when they tap "use my location"; an online provider's position every 45 s while the app is open (matching, `heartbeat`); the provider's position when marking arrival and the live trail during an active job; meet-ups' distance sort (not stored); from 1.5.0 the one position the Meet area is computed from (`meet_set_area`; reduced to a cell, the point is not stored), and from 1.6.0 Meet's distance cell about 1 km across (`distance_point`) | Optional — the pickup can be set on the map by hand, a provider may refuse and confirm arrival manually | App functionality; Fraud prevention, security and compliance | `create_request`, `heartbeat`, `set_job_status`, `location_samples` |
 | Location → Approximate location | Yes (2026-10-24): the **country** a new account is created in, inferred on the device from the mobile network, the SIM, the time zone or the region setting, with no permission, and sent once at sign-up. `VERIFY-IN-RESEARCH` whether a country-level inference counts as approximate location in Play's definition; declaring it is the conservative answer, and costs nothing because precise location is declared anyway | Required (it decides which country's rules apply) | App functionality | `lib/app/device_country.dart`, `profiles.country_code` |
 | Messages → Other in-app messages | Yes (job chat; Ask Suskii, redacted) | Optional | App functionality | `messages`, `ai_messages` |
 | Audio → Voice or sound recordings | Yes, **processed ephemerally**: the audio of an in-app call, never stored | Optional | App functionality | `call-token`, LiveKit; `calls` holds metadata only |
@@ -161,8 +190,9 @@ voice mode is not built.
   payment is removed, so the next errands release takes customers' payments through Flutterwave,
   holds them until completion and pays providers out. "No financial features" stops being true
   with that build. The organisation-account half of OD-29 is met: the app moved to the Faberon
-  organisation account on 2026-12-04. Faberon still has to invite the owner and the CI account
-  (HANDOVER §8 item 7). Declare the features again (the 2026-10-25 wording above is the starting
+  organisation account on 2026-12-04, and the owner and the CI account work in it (builds 36 and
+  37 were uploaded from CI on 2026-12-20/21). OD-12 was answered on 2026-12-21 (counsel approved,
+  per the owner). Declare the features again (the 2026-10-25 wording above is the starting
   point; counsel confirms it with OD-12) and send the declaration for review with that build, not
   after it. The Data safety rows for payments and payout accounts (*Financial info* above) apply as
   written. The order of the release is RB-08 *Cut-over from direct to in-app*; the declaration

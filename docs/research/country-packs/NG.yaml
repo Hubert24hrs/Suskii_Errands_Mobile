@@ -84,7 +84,7 @@ phone:
   e164_prefix: "+234"
   nsn_length: 10
   indicative_mobile_regex: '^\+234[789][01]\d{8}$'
-  otp_routing: { primary: termii, fallback: africas_talking, whatsapp_otp: true }
+  otp_routing: { primary: africas_talking, fallback: termii, whatsapp_otp: true }   # 2026-12-21: docs/research/sms-otp-2026-12.md (was termii first); S-09 decides; the codes confirm OD-79's typed number, sign-in is email and Google
   sender_id_note: Register the alphanumeric sender ID with MTN, Airtel, Glo and 9mobile, and whitelist it for the DND route (CAC cert, address, samples, website). This takes weeks — start in Phase 1 [P24]
 languages:
   supported: [en, pcm]

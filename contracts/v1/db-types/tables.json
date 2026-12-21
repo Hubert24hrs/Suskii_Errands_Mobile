@@ -5379,6 +5379,15 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "contact_phone_set_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {

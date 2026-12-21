@@ -29,6 +29,8 @@ GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 CREATE TABLE IF NOT EXISTS auth.users (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   phone              text UNIQUE,
+  -- When GoTrue confirmed the phone; the contact-number backfill keeps it (20261221120000).
+  phone_confirmed_at timestamptz,
   email              text UNIQUE,
   encrypted_password text,
   raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb,

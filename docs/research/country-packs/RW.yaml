@@ -110,7 +110,7 @@ phone:
   nsn_length: 9             # [V]
   indicative_mobile_regex: '^\+2507[237-9]\d{7}$'   # [V] libphonenumber RW mobile 7[237-9]\d{7}; 72/73 Airtel, 78/79 MTN, 77 KTRN
   normalisation: "07XXXXXXXX -> +2507XXXXXXXX; 7XXXXXXXX, 2507…, 002507…, 0002507… -> +2507…"   # built in the app's normalizePhone
-  otp_routing: none         # sign-in is email and Google; no SMS vendor (config.client.sign_in_methods)
+  otp_routing: { primary: africas_talking }   # 2026-12-21: OD-79's confirmation code once contracted (docs/research/sms-otp-2026-12.md; a sender ID may need a Rwandan registration [A]). Was: none. Sign-in stays email and Google (config.client.sign_in_methods)
 languages:
   supported: [en]           # owner, 2026-12-01: English only. 2022 census literacy: Kinyarwanda 78.3%, English 21.2% (Kigali 41%) [S]
   default: en

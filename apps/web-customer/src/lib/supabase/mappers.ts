@@ -13,6 +13,7 @@ import type {
   ConciergeProposedAction,
   ChatMessage,
   ChatMessageType,
+  ContactPhone,
   CountryPack,
   CountryStatus,
   CustomerCharge,
@@ -77,7 +78,8 @@ import { SupabaseGateway, type Row } from './gateway';
 export const profileRowColumns =
   'user_id, display_name, country_code, language, avatar_path, ' +
   'active_mode, customer_verification, provider_verification, ' +
-  'trust_level, created_at, role_selected_at, signup_role';
+  'trust_level, created_at, role_selected_at, signup_role, ' +
+  'contact_phone_set_at';
 
 const VERIFICATION_STATUSES: readonly VerificationStatus[] = [
   'unverified',
@@ -141,7 +143,22 @@ export function appUserFromProfileRow(
         ? row['role_selected'] !== false
         : !('role_selected_at' in row) || row['role_selected_at'] != null,
     signupRole: row['signup_role'] == null ? undefined : userModeFromWire(row['signup_role']),
+    // The same reading for the phone number (OD-79): get_bootstrap says `has_contact_phone`, a
+    // profiles row has the time it was saved, and a source with neither predates the question.
+    hasContactPhone:
+      'has_contact_phone' in row
+        ? row['has_contact_phone'] !== false
+        : !('contact_phone_set_at' in row) || row['contact_phone_set_at'] != null,
     providerStatus: providerStatusFromWire(row['provider_status']),
+  };
+}
+
+/** `set_contact_phone` and `my_contact_phone`: the caller's own number, masked by the server. */
+export function contactPhoneFromWire(json: Row): ContactPhone {
+  return {
+    masked: (json['masked'] as string | null) ?? '',
+    verified: json['verified'] === true,
+    setAt: SupabaseGateway.asTimestamp(json['set_at']),
   };
 }
 

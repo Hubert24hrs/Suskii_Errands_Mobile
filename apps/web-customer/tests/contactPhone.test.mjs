@@ -1,0 +1,95 @@
+// The rule the app and the website share for a typed mobile number (OD-79). Every case of
+// packages/suskii_domain/test/contact_phone_test.dart, one for one, so the two cannot drift.
+// Run: npm test -w apps/web-customer
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { dialCodeOptions, mobileNumberToE164 } from '../src/lib/contactPhone.ts';
+
+const e164 = (input, dialCode) => mobileNumberToE164(input, dialCode);
+
+test('a Nigerian number typed nationally loses one trunk 0', () => {
+  assert.equal(e164('08031234567', '234'), '+2348031234567');
+  assert.equal(e164('0803 123 4567', '+234'), '+2348031234567');
+  assert.equal(e164('8031234567', '234'), '+2348031234567');
+});
+
+test('spaces, dots, dashes and brackets are ignored', () => {
+  assert.equal(e164('(0803) 123-4567', '234'), '+2348031234567');
+  assert.equal(e164('0803.123.4567', '234'), '+2348031234567');
+  assert.equal(e164(' +234 (803) 123-4567 ', '250'), '+2348031234567');
+});
+
+test('a leading + is already international; 00 stands for +', () => {
+  assert.equal(e164('+2348031234567', '250'), '+2348031234567');
+  assert.equal(e164('002348031234567', '250'), '+2348031234567');
+  assert.equal(e164('00250781234567', '234'), '+250781234567');
+});
+
+test('a Rwandan number has nine digits after +250', () => {
+  assert.equal(e164('0781234567', '250'), '+250781234567');
+  assert.equal(e164('781 234 567', '+250'), '+250781234567');
+  assert.equal(e164('+250 781 234 567', '234'), '+250781234567');
+  assert.equal(e164('078123456', '250'), null);
+  assert.equal(e164('07812345678', '250'), null);
+  assert.equal(e164('+25078123456', '234'), null);
+});
+
+test('a Nigerian number has exactly ten digits after +234', () => {
+  assert.equal(e164('0803123456', '234'), null);
+  assert.equal(e164('080312345678', '234'), null);
+  assert.equal(e164('+23480312345678', '234'), null);
+  // A trunk 0 written after +234 is not dropped.
+  assert.equal(e164('+234 0803 123 4567', '234'), null);
+});
+
+test('another chosen code takes 6 to 12 digits after it', () => {
+  assert.equal(e164('024 123 4567', '233'), '+233241234567');
+  assert.equal(e164('0123456', '233'), '+233123456');
+  assert.equal(e164('0123456789012', '233'), '+233123456789012');
+  assert.equal(e164('012345', '233'), null);
+  assert.equal(e164('01234567890123', '233'), null);
+  assert.equal(e164('1234567890123', '233'), null);
+});
+
+test('another code typed with + is held to what the server accepts', () => {
+  assert.equal(e164('+44 7911 123456', '234'), '+447911123456');
+  assert.equal(e164('+1234567', '234'), '+1234567');
+  assert.equal(e164('+123456', '234'), null);
+  assert.equal(e164('+4479111234567890', '234'), null);
+});
+
+test('anything else is not a number', () => {
+  assert.equal(e164('', '234'), null);
+  assert.equal(e164('0', '234'), null);
+  assert.equal(e164('0803 ABC 4567', '234'), null);
+  assert.equal(e164('++2348031234567', '234'), null);
+  assert.equal(e164('0803+1234567', '234'), null);
+  assert.equal(e164('+0803 123 4567', '234'), null);
+  assert.equal(e164('08031234567', ''), null);
+  assert.equal(e164('08031234567', 'NG'), null);
+});
+
+test('the picker offers Nigeria and Rwanda, starting at the account country', () => {
+  const ng = dialCodeOptions('NG');
+  assert.deepEqual(ng.options, [
+    { countryCode: 'NG', dialCode: '+234' },
+    { countryCode: 'RW', dialCode: '+250' },
+  ]);
+  assert.deepEqual(ng.selected, { countryCode: 'NG', dialCode: '+234' });
+  assert.deepEqual(dialCodeOptions(' rw ').selected, { countryCode: 'RW', dialCode: '+250' });
+});
+
+test('an account in another country with a pack also gets its own code, chosen', () => {
+  const ke = dialCodeOptions('KE');
+  assert.deepEqual(ke.options.map((o) => o.countryCode), ['NG', 'RW', 'KE']);
+  assert.deepEqual(ke.selected, { countryCode: 'KE', dialCode: '+254' });
+});
+
+test('a country without a pack, or none at all, starts at the first open country', () => {
+  for (const country of ['', 'US']) {
+    const r = dialCodeOptions(country);
+    assert.deepEqual(r.options.map((o) => o.countryCode), ['NG', 'RW'], country);
+    assert.deepEqual(r.selected, { countryCode: 'NG', dialCode: '+234' }, country);
+  }
+});

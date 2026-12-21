@@ -4,11 +4,12 @@
 // payment-pending TTL, unverified persona, empty lists.
 
 import { referralShareLink } from '../lib/referralLink';
-import { Emitter, simulateCustomerCharge, simulateJobEarnings } from './behavior';
+import { Emitter, simulateCustomerCharge, simulateJobEarnings, simulateMaskPhone } from './behavior';
 import type {
   AppNotification,
   AppUser,
   ChatMessage,
+  ContactPhone,
   CountryPack,
   Dispute,
   DisputeEvidence,
@@ -95,6 +96,12 @@ export class MockDatabase {
   notifications: AppNotification[] = [];
   /** Accounts scheduled for erasure, by user id. */
   accountDeletions: Record<string, Date> = {};
+
+  /**
+   * Each account's own phone number by user id (`set_contact_phone`, OD-79): the number itself,
+   * which only the mock's server side reads, and what its owner is shown.
+   */
+  contactPhones: Record<string, { e164: string; phone: ContactPhone }> = {};
 
   /** Payments by id, plus the jobId → paymentId index (one payment per job). */
   payments: Record<string, Payment> = {};
@@ -200,6 +207,17 @@ export class MockDatabase {
         createdAt: daysFrom(now, -2),
       },
     };
+
+    // Seeded from the numbers the accounts once signed in with, confirmed by that sign-in's code,
+    // as the OD-79 migration copies them.
+    this.contactPhones = {};
+    for (const user of Object.values(this.users)) {
+      if (!user.phoneE164) continue;
+      this.contactPhones[user.id] = {
+        e164: user.phoneE164,
+        phone: { masked: simulateMaskPhone(user.phoneE164), verified: true, setAt: user.createdAt },
+      };
+    }
 
     this.providers = {
       'provider-musa': {
