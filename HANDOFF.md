@@ -7926,3 +7926,32 @@ Certificates for the zone: *Always Use HTTPS* on, *Minimum TLS Version* raised f
 left on. `http://` on the apex, `www`, `app` and `admin` now answers 301 to the same host over HTTPS, and
 every check in the failed smoke test passes when run by hand. The failed run stays failed in the history;
 re-running it would only redeploy the same pages.
+
+## 2026-12-21 (evening) — build 38 and the Play declarations, saved for review (Claude)
+
+**Done, on the owner's approval.** Managed publishing is on, so none of it is live yet.
+
+- *Financial features*: *Mobile payments and digital wallets* only; Play asked for no documents.
+  *Rewards* is not declared, because referrals and promo codes are off on production.
+- *Content rating*: retaken. Cash rewards No, digital purchases Yes, everything else as on 3 December.
+  IARC 3+, ESRB Everyone, PEGI 3, USK all ages, with *Users Interact*, *Shares Location* and *In-App
+  Purchases*; Brazil 14+.
+- *Data safety*: as `docs/store/play-data-safety.md` *Saved in Play Console on 2026-12-21*. The checkout
+  runs in a WebView inside the app, so card details count as collected (*User payment info*).
+- Store listing: the full description from `apps/mobile/fastlane/metadata` (the live one promised trip
+  sharing and trusted contacts). Title and short description already matched.
+- Production release: build 38 (1.6.0) from internal testing, Nigeria and Rwanda, 100%, release notes
+  from changelog 38. Supported devices unchanged; one warning (no native debug symbols).
+
+**Open.**
+
+1. *Sign-in details* (App access) still describe the old phone login. The owner creates an email
+   review account on production and enters it; nobody else types in that form.
+2. Send everything in Publishing overview for review together. Publishing moves every 1.5.0 user onto
+   production, so publish only when one real payment and payout works (HANDOVER §8 item 10) **and**
+   RB-08 Phase B's same-day steps are ready: the users' notice, `web-production` and `infra-prod`
+   repointed, `web-deploy` of all three sites, and, with the owner's OK, the testers' backend checked
+   for open errands and paused once the update is out.
+3. Before referrals or promo codes are switched on: declare *Rewards* and retake IARC with cash
+   rewards Yes. Before Meet opens on production: answer partial deletion Yes in Data safety.
+4. Upload native debug symbols with the next build (the release's one warning).
