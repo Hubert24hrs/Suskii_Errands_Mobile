@@ -7685,3 +7685,128 @@ send that reached the server late, so that once staff closed that alert the next
 nothing; RB-06's backout and wording; and *Mark dispatched* and *Save note* in the console
 (rb06-7). The mock safety repository now answers a replayed key with the alert as it is now, as
 the Supabase one does.
+
+## 2026-12-20 — go-live: production deployed, the stores set up, the release fixes merged (Claude)
+
+Continues "Later the same day. #246 to #249 are merged" above. Everything below was done on the
+owner's approval, each step asked for by name.
+
+**Production backend.** The first `deploy-production` (`4ab8f139`) built the new project from the
+migrations (the owner approved the `production` gate). Checked straight after: `health` answers 200
+(its stale warnings are expected on an empty project), email and Google sign-in on,
+`check_production_reference.sql` passes, 57 cron jobs active, the worker key loaded and
+`notifications-worker` answers 200, the field-encryption key escrowed. Production then still had
+phone sign-in switched on, because only a full deploy's config push can switch it off; that is
+what the phone sign-in removal below does. Production holds no accounts yet; Nigeria and Rwanda
+are both `disabled` there, so nobody can use it until RB-08 step 0 is done and a country is moved
+on, which is a named decision for the owner.
+
+**Stores.** RevenueCat has a separate production project: Google Play connected through a service
+account (the owner created its key and uploaded it; nobody else has read it), real-time developer
+notifications through one Pub/Sub topic (the service account has `pubsub.admin` on that topic
+only), and a webhook to production's `revenuecat-webhook`, checked with RevenueCat's test event.
+Production's function secrets carry the project id and its v2 secret key. In Play the products
+are active at the owner's prices (in US dollars; Play converts them per country):
+
+| Plan | Weekly | Monthly | Annual |
+|---|---|---|---|
+| Premium | 1.99 | 3.99 (first month 3.59) | 19.99 |
+| Gold | 3.49 | 6.99 (first month 6.29) | 34.99 |
+| VIP | 6.99 | | |
+
+Boosts are 1.25, 1.45 and 2.00 for 30, 45 and 60 minutes; `meet_boost_product_minutes` maps the
+three product ids to those minutes on production. Entitlements `premium`, `gold` and `vip`;
+offerings `premium`, `gold`, `vip` and `boosts`. GitHub's
+`prod` environment now builds against production: its backend values and `REVENUECAT_ANDROID_KEY`
+are production's. Build 36 (1.6.0, from `793d77a2`) went to internal testing from it.
+
+**Infrastructure.** `SCOPED_ALARMS=false` was set on `infra-prod` later on 12-20, so the entry
+above that says it "holds them back" became true then, not before. `ALERT_EMAILS` and
+`BILLING_ACCOUNT_ID` moved from variables to secrets on `infra-dev`, `infra-staging` and
+`infra-prod`, and the variables were deleted, so no run prints them any more. #250's review round
+added `lifecycle { create_before_destroy = true }` to all five uptime checks: changing the project
+ref on release day replaces each check, and without it Terraform deletes the old check first,
+which a policy still pointing at it can refuse. Proven offline with Google provider 8.3.0: the
+plan shows `+/-` with the block and `-/+` without, the policies update in place, and each old
+check is deleted only after its policy has moved. `[A]`: that Monitoring refuses the delete at all.
+RB-08's release-day step now says to read the plan first and expect `+/-`.
+
+**Merged on the owner's approval, in this order**: #254 (the relay image is published from the
+`production` environment), #250 (production's newer alarms wait for a backend that answers them),
+#252 (Ask Suskii's facts), #253 (the pre-release clean-up, AUDIT-2026-12-20 R.1 to R.9), #256
+(providers verified by officer review, R.15), #257 (build 37's release notes), #255 (the two
+websites say what the product does), #258 (phone sign-in removed) and #259 (SOS says what it does:
+R.10 to R.13 with the owner's decisions D1 to D5, after two reviews). Merge conflicts were HANDOFF
+appends, the Ask Suskii header comment (both notes kept) and two delete-account strings on the
+marketing site (#255's address and support email with #258's sign-in methods). #259's migration was
+renamed from `20261220150000` to `20261220170000` before it merged: #256's `20261220160000` was
+already applied on staging and sorts after the old name, so `db push` would have refused it. Its CI
+found two things no local run could: hosted Realtime's `extension` column has no default (the local
+shim's does), so a test's control insert failed NOT NULL, and the admin console's end-to-end test
+still filled the SOS note field by its old id. The analyzer, run after merging `main`, found a test
+fake from `main` without the new `DeviceLocation.positionForAlert`. Merging `main` also changed one
+Ask Suskii fact: with phone sign-in removed no account has a phone number, so *Show number* finds
+none on production and the fact says not to wait for a call. The website now listens for SOS updates
+on the user's own topic, as the app does.
+
+**Production redeployed** on the owner's approval of the `production` gate: `deploy-production` run
+50692097115 deployed `main` at `5f49633f` on 2026-12-21 from 02:41 to 02:43 UTC, the commit staging
+had deployed at 23:01 UTC the evening before. Production was checked empty straight before dispatch
+(no users, profiles, admins or jobs), which is why `backup_confirmed` was honest. The run applied
+`20261220140000`, `20261220160000` and `20261220170000` (192 migrations in all), redeployed all
+sixteen Edge Functions, so Ask Suskii answers from the merged facts, and its config push switched
+phone sign-up off (`auth.sms.enable_signup`, true to false). The push cannot encode
+`auth.sms.twilio.enabled`, as on staging; with phone sign-up off and no accounts that changes
+nothing. Its smoke test reported healthy on `5f49633f`. Checked straight after: still no accounts or
+jobs; Nigeria and Rwanda `disabled`; `promos`, `referrals` and `trip_share` present and off;
+`meet.vip.accept_sandbox` false; Nigeria's pack lists 112; `realtime_send_own_topics` refuses any
+`ops:` topic; 57 cron jobs active.
+
+**Build 37** (1.6.0) on the owner's approval of the `prod` gate: `mobile-release` run 50692216403
+built `5f49633f` against production, with production's RevenueCat key, and uploaded it to Play's
+internal testing track at 02:50 UTC on 2026-12-21, with build 37's release notes. Nothing reaches
+the public app until the owner promotes a build in Play Console, and because of OD-79 below, a later
+build that asks for a phone number at sign-up replaces 37 as the launch build.
+
+**Phone number at sign-up (OD-79, owner, 2026-12-21).** Phone sign-in stays removed, but the owner
+wants a phone number at sign-up: typed, required for everyone (people who join with Google are asked
+straight after their first sign-in), saved encrypted, and confirmed by a texted code once an SMS
+company is contracted. Logging in stays email or Google. Production cannot text anybody today:
+`auth-send-sms` has only the console provider, which refuses to send in production. So Auth's phone
+sign-up could not work there even switched on, and switching it on would bring back logging in with
+a phone code; it stays off. Not built yet: an encrypted contact number on the account,
+`sos_contact_phone` reading it instead of `auth.users.phone`, the sign-up step in the app and on the
+website, and a new build.
+
+**For the owner, in order** (`docs/HANDOVER.md` §8 has the detail):
+
+1. Production email: set custom SMTP on the production project (as staging has: Resend,
+   `no-reply@suskiierrand.com`). Until then sign-up and password-reset codes go through
+   Supabase's built-in sender, which is rate-limited and not meant for production.
+2. RB-08 step 0: two super admins on email accounts, two verification officers per country
+   (nobody can be verified until they exist), the legal pages, the on-call list.
+3. Meet's readiness items for production, ticked by a production super admin with MFA, and only
+   for what has happened (RB-20).
+4. Moving Nigeria or Rwanda off `disabled` on production is a named decision.
+5. Flutterwave live: the owner runs `supabase/tools/set_flutterwave_live_keys.py`; the production
+   relay's `infra-deploy` apply (it costs money, so it needs its own OK); the relay's IP on
+   Flutterwave's whitelist; the live webhook URL and secret hash.
+6. Play: the financial-features declaration, the content rating, Data safety (email Required from
+   1.6.0, the phone number too from the OD-79 build, `docs/store/play-data-safety.md`), App access
+   (an email and password review account on
+   production; the current login is a sandbox phone code no build since 1.5.0 can use), and the
+   listing text: build uploads skip it (`skip_upload_metadata`), so paste
+   `apps/mobile/fastlane/metadata/android/en-US/full_description.txt` into the main store listing
+   or run `fastlane android metadata`. The live listing still promises trip sharing.
+7. Counsel on OD-12 and OD-18.
+8. RB-08 Phase A on the testers' backend at least 48 hours before release day, then promote the
+   launch build from internal testing to production in Play Console (the build with OD-79's
+   phone number at sign-up, which replaces 37), and run `web-deploy` for production
+   (`web-production` still names the testers' backend until then).
+9. `SUPABASE_ACCESS_TOKEN` on `production` expires about 2027-03-20 (RB-10).
+10. Two SOS decisions (AUDIT-2026-12-20, the SOS entry above): may a member of staff work the SOS
+    desk while on an errand (`ops:sos` still hands them the alert's id), and whether a last known
+    position up to five minutes old may go with an alert. The third, how a person's number gets
+    on file, is OD-79.
+11. An SMS company for Nigeria and Rwanda, so OD-79's texted code can confirm numbers (each text
+    costs money; ask the provider what a sender name needs before it can be used).
