@@ -883,7 +883,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '28.2 These terms are governed by the laws of the Federal Republic of Nigeria, and the courts of Lagos State decide disputes about them. If you live in Rwanda, this does not take away any protection that Rwandan law gives you as a consumer.',
+          text: '28.2 These terms are governed by the laws of the Federal Republic of Nigeria, and the Nigerian courts decide disputes about them. If you live in Rwanda, this does not take away any protection that Rwandan law gives you as a consumer.',
         },
         {
           kind: 'p',
