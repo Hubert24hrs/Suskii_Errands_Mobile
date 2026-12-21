@@ -22,6 +22,7 @@ abstract final class _Keys {
   static const String country = 'country_code';
   static const String locale = 'locale';
   static const String themeMode = 'theme_mode';
+  static const String backendHost = 'backend_host';
 }
 
 /// First-run flag: until it is set, signed-out users see welcome →
@@ -66,6 +67,22 @@ final addressPromptSeenProvider =
     NotifierProvider<AddressPromptSeenController, bool>(
       AddressPromptSeenController.new,
     );
+
+/// Accounts do not carry over to another backend (an update can move the app
+/// to a new Supabase project), so what the last one answered is forgotten and
+/// the next account is asked again. Device settings are kept. Awaited in
+/// `main()` before the first frame; no recorded host counts as a change.
+Future<void> forgetAccountPreferencesOnBackendChange(
+  SharedPreferences prefs,
+  String backendUrl,
+) async {
+  final host = Uri.parse(backendUrl).host;
+  if (prefs.getString(_Keys.backendHost) == host) return;
+  // Forget first, so dying before the host is recorded repeats this rather
+  // than skipping it.
+  await prefs.remove(_Keys.addressPromptSeen);
+  await prefs.setString(_Keys.backendHost, host);
+}
 
 /// The country the device is in, detected once per launch
 /// (`detectDeviceCountry`); null when no signal names a served country.

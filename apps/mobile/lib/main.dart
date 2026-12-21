@@ -55,10 +55,16 @@ Future<void> main() async {
         DeviceOrientation.portraitUp,
       ]);
       if (!config.usesMockBackend) {
+        // Before runApp, so the router never reads what the last backend's
+        // account answered.
+        await forgetAccountPreferencesOnBackendChange(
+          prefs,
+          config.supabaseUrl,
+        );
         await Supabase.initialize(
           url: config.supabaseUrl,
           publishableKey: config.supabaseAnonKey,
-          authOptions: appAuthClientOptions(),
+          authOptions: appAuthClientOptions(config.supabaseUrl),
         );
       }
       // The VIP store, once, and only when this build carries the
