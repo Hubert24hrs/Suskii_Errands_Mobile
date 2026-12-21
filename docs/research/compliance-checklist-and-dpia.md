@@ -139,6 +139,7 @@ Structure aligned with the NDPC GAID DPIA template and GDPR Art. 35 practice. It
 | Class | Examples | Where stored | Sensitivity |
 |---|---|---|---|
 | Identity | Name, phone, email, DOB, gov-ID number (encrypted + blind index) | Postgres `kyc` schema | High |
+| Contact number (OD-79, 2026-12-21) | The mobile number every account types at sign-up, so the safety and support team can reach the person; unconfirmed until texted codes exist | `private.contact_phones`, encrypted with a non-unique blind index; read by the person (masked), the SOS desk (audited before it answers) and the data export; deleted on erasure | High |
 | **Biometric** | Selfie/liveness frames, face templates | **Vendor-side** (Smile ID); our DB holds job ID and result only | **Special** |
 | **Criminal record** | Police-clearance file, certificate number (encrypted), issue/expiry dates, officer decision; **no free-text criminal notes** (spec) | `kyc-docs` bucket (write-only for clients) + `kyc` schema | **Special** |
 | Financial | Payout account (encrypted), transaction amounts, ledger, withdrawal history | `ledger` schema; gateway | High |

@@ -99,6 +99,9 @@ SELECT is(
        'public.raise_sos', 'public.update_sos_incident',
        -- The SOS desk's call-back number (20261220170000), checking for staff inside.
        'public.sos_contact_phone',
+       -- The number every account gives for that desk, and its own masked read-back
+       -- (20261221120000, OD-79).
+       'public.set_contact_phone', 'public.my_contact_phone',
        'public.create_trip_share', 'public.revoke_trip_share',
        'public.get_shared_trip',
        'public.start_verification_session', 'public.submit_kyc_step',

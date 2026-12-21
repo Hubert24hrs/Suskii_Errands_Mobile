@@ -37,7 +37,7 @@ Prices come from the sources in [REPORT.md](REPORT.md). Tags: `[V]` official pri
 | Provider onboarding KYC (Biometric KYC + document) | $2.00 | [A] |
 | Vendor selfie authentication | $0.10 per check | [A] **get a Smile ID quote** |
 | Provider online days / month | 20 | [A] |
-| SMS (OTP + critical fallback) | 0.5 per MAU at $0.015 | Termii ~$0.0107 NG, AT ~KSh 0.80 KE [S] |
+| SMS (OTP + critical fallback) | 0.5 per MAU at $0.015 | Termii ~$0.0107 NG, AT ~KSh 0.80 KE [S]. **2026-12-21**: phone sign-in is removed, so texts confirm a typed number about once per account (OD-79) and follow sign-ups rather than MAU; Africa's Talking charges NGN 5.50 to 6.00 per Nigerian text and RWF 10 to 12 per Rwandan one at its entry tier [V] (`sms-otp-2026-12.md`) |
 | Realtime peak concurrency | 6% of MAU | [A] providers online + customers with active jobs |
 | Realtime messages / job | ~1,100 (≈960 tracking at 5 s pings for 40 min, counted sent + received, plus offers, status, chat, typing) | [A] |
 | Edge Function calls | 30 per job + 5 per MAU | [A] |

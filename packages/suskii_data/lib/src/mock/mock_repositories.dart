@@ -369,6 +369,44 @@ class MockUserRepository extends _MockRepo implements UserRepository {
   }
 
   @override
+  Future<ContactPhone> setContactPhone(
+    String phoneE164, {
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    final user = currentUser;
+    final e164 = simulateContactPhoneInput(
+      phoneE164,
+      callingCode: _mockCallingCodes[user.countryCode],
+    );
+    if (e164 == null) throw const AppError(ErrorCodes.invalidArgument);
+    // Keyed on the number, as the server's claim is on its blind index.
+    return idempotent('setContactPhone', idempotencyKey, () async {
+      final previous = db.contactPhones[user.id];
+      final phone = ContactPhone(
+        masked: simulateMaskPhone(e164),
+        // A confirmation belongs to the number it confirmed.
+        verified:
+            previous != null &&
+            previous.e164 == e164 &&
+            previous.phone.verified,
+        setAt: serverNow(),
+      );
+      db.contactPhones[user.id] = (e164: e164, phone: phone);
+      final updated = currentUser.copyWith(hasContactPhone: true);
+      db.users[user.id] = updated;
+      _controller.add(updated);
+      return phone;
+    }, argsHash: e164);
+  }
+
+  @override
+  Future<ContactPhone?> myContactPhone() async {
+    await gate();
+    return db.contactPhones[currentUser.id]?.phone;
+  }
+
+  @override
   Future<AppUser> changeCountry(
     String countryCode, {
     required String idempotencyKey,
@@ -410,6 +448,17 @@ class MockUserRepository extends _MockRepo implements UserRepository {
 }
 
 const Set<String> _mockOpenCountries = <String>{'NG', 'RW'};
+
+/// `countries.calling_code` of the countries with a pack, as stored: no `+`.
+const Map<String, String> _mockCallingCodes = <String, String>{
+  'NG': '234',
+  'KE': '254',
+  'GH': '233',
+  'ZA': '27',
+  'UG': '256',
+  'RW': '250',
+  'CI': '225',
+};
 
 class MockRequestRepository extends _MockRepo implements RequestRepository {
   MockRequestRepository(super.db, super.behavior);

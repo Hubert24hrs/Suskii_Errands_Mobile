@@ -124,6 +124,8 @@ The cascade scores higher because it degrades gracefully and every stage can be 
 | **Infobip** | S | S | S | P | S | Global fallback | [A] |
 | WhatsApp OTP (Meta auth templates via Termii/Infobip) | opt-in | opt-in | opt-in | opt-in | opt-in | User choice | Lower cost at scale [A] |
 
+**2026-12-21:** for Nigeria and Rwanda the Termii-first pick above is superseded by [`sms-otp-2026-12.md`](sms-otp-2026-12.md): Africa's Talking for both, Termii a possible Nigerian fallback, and S-09 decides.
+
 Final pick per country after the S-09 delivery test (≥95% delivered in <30 s on every MNO).
 
 ## 10. SOS partners

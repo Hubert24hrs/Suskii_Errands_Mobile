@@ -7810,3 +7810,85 @@ website, and a new build.
     on file, is OD-79.
 11. An SMS company for Nigeria and Rwanda, so OD-79's texted code can confirm numbers (each text
     costs money; ask the provider what a sender name needs before it can be used).
+
+## 2026-12-21 — payments live, Nigeria and Rwanda open, phone number at sign-up (Claude)
+
+Continues the 2026-12-20 *go-live* entry. Every step below was approved by the owner by name.
+
+**Payments.** Flutterwave is live on production (`docs/HANDOVER.md` §8 items 4 and 5): the owner
+loaded the live key, webhook hash and `FLW_ALLOW_LIVE` with `set_flutterwave_live_keys.py`, and
+the production relay was published, applied and its egress IP whitelisted on the live dashboard.
+Counsel approved holding customers' money (OD-12). In-app payment starts the day 1.6.0 is
+published (OD-80, which supersedes terms decision D-O3).
+
+**Countries.** Nigeria and Rwanda moved to `beta` on production with Flutterwave as their payment
+and payout route, by SQL as the project owner: the console's four-eyes path needs two staff, and
+production had none. `check_production_reference.sql` asserts the shape the migrations leave,
+every country `disabled`, so that block now fails on production by design; run the rest of the
+file there.
+
+**Email.** Production's custom SMTP is on, through Resend, and the auth email limit is 200 an
+hour; the per-user minimum interval is unchanged. Supabase CLI 2.117.0 pushes the email limit
+only when `[auth.email.smtp]` is in `config.toml`, which it is not, so a deploy leaves it alone.
+
+**Staff.** The owner created their staff account through the customer website against
+production (the email code arrived, which also proved SMTP) and was made `super_admin` with RB-08
+step 1's SQL, run at the owner's request and guarded to touch exactly one confirmed account. Their
+two-step login is set. RB-08 wants at least two people among `super_admin` and `dispute_officer`:
+the second is still owed. `admin_users.mfa_enrolled_at` stays NULL; nothing reads it, and the
+console gates on `aal2`.
+
+**Address lookup.** `google-geocoding-api-key` now exists in `suskii-prod`'s Secret Manager,
+copied from the existing server key (restricted to the Geocoding API) by piping one CLI into the
+other, never printed. The next production deploy loads it.
+
+**Merged earlier the same day.** #261: a phone updating from another backend starts signed out
+(the session is stored per backend host). #262: providers are verified with an identity document
+alone (OD-81, ADR-0063). Building it found that no client records the `criminal_record_check`
+consent that `submit_police_clearance` requires, so the police step could never have completed.
+Migration note: `submit_kyc_step` now accepts five kinds only (`id_document_capture`,
+`vehicle_documents`, `credentials`, `address`, `guarantor`); any other raises
+`ERR_INVALID_ARGUMENT`. Both apps send only those five.
+
+**OD-79, this change.** Every account types a mobile number after the role question, in the app
+and on the website; Google accounts are asked after their first sign-in. Signing in stays email or
+Google.
+
+- Backend, `20261221120000_contact_phone.sql`: the number is sealed in `private.contact_phones`
+  (ciphertext and a blind index that is deliberately not unique); `set_contact_phone`
+  (idempotent, at most `limits.contact_phone_per_day` saves a day, default 10, not seeded) and
+  `my_contact_phone`; `get_bootstrap` says `has_contact_phone`; `sos_contact_phone` opens it
+  before the old sign-in number; the data export carries it and erasure deletes it;
+  `admin_user_search` finds an account by a whole number; `admin_onboardings_list` masks the
+  phone. `private.backfill_contact_phones()` seals the numbers accounts already have, all of them
+  unconfirmed, because `phone_confirmed_at` cannot tell a code that reached somebody from a
+  number staff typed. pgTAP `143_contact_phone_test`, 71 assertions.
+- App: the phone page between the role question and the address prompt, in both modes; a Phone
+  number card at the top of Settings; one idempotency key per page, held with the number it was
+  minted for. `SPhoneField` puts the code picker above the number when text is larger than 1.3x.
+- Website: `ContactPhoneGate` after the role gate, with its own Sign out, which resets the query
+  cache so the next account does not inherit the answer; a phone row in Settings. The console's
+  SOS page says the number was typed at sign-up and not yet confirmed by text; the onboarding
+  list shows the phone masked.
+- CI: the websites' unit tests now run in `frontend-ci` (web-customer 11, web-admin 93; the
+  TypeScript half of contract rule 10 had never run). The two Settings goldens were re-recorded on
+  Linux with `goldens-record`.
+- Store: build 38's notes add the service charge and the commission, and drop the Meet line,
+  since Meet opens to testers first.
+
+**Open, none blocking the release.**
+
+1. With +234 chosen, `00803 123 4567` becomes `+8031234567`, which both helpers and
+   `private.normalise_phone` accept, so a doubled leading zero stores a number the SOS desk cannot
+   ring. A fix changes rule 10 in both helpers and both test suites together.
+2. Accounts staff opened get the number staff typed, sealed, and are never asked. Adding
+   `NOT EXISTS (admin_onboardings)` to the backfill would ask them. Production has none.
+3. The role question has no Sign out in the app or on the website, so somebody in the wrong
+   account answers it once before reaching the phone gate's Sign out.
+4. Before this change: the website header's Sign out does not reset the query cache; both e2e
+   `seed.ts` `signedIn` helpers fail strict `tsc` (Playwright does not type-check); 60 golden
+   failure PNGs are tracked in git, and any local golden run rewrites them.
+5. For the version 2 terms (OD-80, a separate change): a request for a copy of somebody's data
+   made in the app is recorded and alerts nobody yet, so until the console lists them, check
+   them by hand; a provider who asks support to cancel a paid job waits for the 48-hour stall
+   before staff can decide it.

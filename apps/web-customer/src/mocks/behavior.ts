@@ -201,3 +201,30 @@ export function simulateJobEarnings(
     tip: options?.tip,
   };
 }
+
+/**
+ * `private.mask_phone`: the calling code and the last four digits, which is what somebody needs
+ * to recognise their own number (`+2348031234567` becomes `+234••••••4567`).
+ */
+export function simulateMaskPhone(e164: string): string {
+  if (e164.length <= 8) {
+    const keep = Math.min(e164.length, 2);
+    return '•'.repeat(e164.length - keep) + e164.slice(e164.length - keep);
+  }
+  return e164.slice(0, 4) + '•'.repeat(e164.length - 8) + e164.slice(-4);
+}
+
+/**
+ * The number `set_contact_phone` stores for `input`, or null where it raises
+ * ERR_INVALID_ARGUMENT: E.164 as `private.normalise_phone` reads it (spaces, brackets and dashes
+ * ignored), or a national number with a single trunk 0, completed with `callingCode`, the calling
+ * code of the account's country (`234`).
+ */
+export function simulateContactPhoneInput(input: string, callingCode?: string): string | null {
+  const e164 = /^\+[1-9][0-9]{6,14}$/;
+  const typed = input.replace(/[\s()-]/g, '');
+  if (e164.test(typed)) return typed;
+  if (callingCode === undefined || !/^0[1-9][0-9]*$/.test(typed)) return null;
+  const completed = `+${callingCode}${typed.slice(1)}`;
+  return e164.test(completed) ? completed : null;
+}

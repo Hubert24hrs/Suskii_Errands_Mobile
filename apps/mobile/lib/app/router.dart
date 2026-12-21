@@ -61,6 +61,7 @@ import '../features/meet/statuses/status_composer_page.dart';
 import '../features/meet/statuses/status_viewer_page.dart';
 import '../features/meet/vip/meet_vip_page.dart';
 import '../features/onboarding/address_setup_page.dart';
+import '../features/onboarding/contact_phone_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/onboarding/role_selection_page.dart';
 import '../features/provider/earnings_page.dart';
@@ -108,6 +109,12 @@ abstract final class AppRoutes {
   /// Right after sign in: the home address from the device's position
   /// (2026-12-01). `?from=profile` when opened from the profile.
   static const String setupAddress = '/setup/address';
+
+  /// The account's own phone number for Suskii's safety and support team
+  /// (OD-79): asked after the role, of every account without one, and
+  /// required. `?next=` holds the screen the question interrupted;
+  /// `?from=settings` when the number is changed from Settings.
+  static const String setupPhone = '/setup/phone';
 
   /// Shown after signing back in to an account scheduled for deletion.
   static const String deletionPending = '/account/deletion-pending';
@@ -282,6 +289,61 @@ final roleAnsweredProvider = NotifierProvider<RoleAnswered, bool>(
   RoleAnswered.new,
 );
 
+/// The phone number was saved in this session. As with [RoleAnswered], the
+/// signed-in user the router reads may still say there is none until it is
+/// fetched again; a new session starts unset.
+class ContactPhoneAnswered extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(sessionUserIdProvider);
+    return false;
+  }
+
+  void set(bool value) => state = value;
+}
+
+final contactPhoneAnsweredProvider =
+    NotifierProvider<ContactPhoneAnswered, bool>(ContactPhoneAnswered.new);
+
+/// Screens a signed-in person only passes through: once the questions are
+/// answered, the router sends them home from any of these.
+const Set<String> _passThroughRoutes = <String>{
+  AppRoutes.splash,
+  AppRoutes.startupError,
+  AppRoutes.welcome,
+  AppRoutes.onboarding,
+  AppRoutes.auth,
+  AppRoutes.chooseRole,
+  AppRoutes.deletionPending,
+};
+
+/// The phone number question for somebody on [loc] ([location] in full),
+/// holding the screen to go on to afterwards unless it is one the router
+/// would only send home from.
+@visibleForTesting
+String contactPhoneRedirect(String loc, Uri location) =>
+    _passThroughRoutes.contains(loc)
+    ? AppRoutes.setupPhone
+    : Uri(
+        path: AppRoutes.setupPhone,
+        queryParameters: <String, String>{'next': location.toString()},
+      ).toString();
+
+/// [next] when it names a screen of this app other than the question itself,
+/// else null.
+@visibleForTesting
+String? contactPhoneNext(String? next) {
+  final target = next == null ? null : Uri.tryParse(next);
+  if (target == null ||
+      target.hasScheme ||
+      target.hasAuthority ||
+      !target.path.startsWith('/') ||
+      target.path == AppRoutes.setupPhone) {
+    return null;
+  }
+  return target.toString();
+}
+
 /// Triggers redirect re-evaluation when session, bootstrap or mode change.
 final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
   final notifier = ValueNotifier<int>(0);
@@ -292,6 +354,7 @@ final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
     ..listen(welcomeSeenProvider, (_, _) => notifier.value++)
     ..listen(deletionPromptDismissedProvider, (_, _) => notifier.value++)
     ..listen(roleAnsweredProvider, (_, _) => notifier.value++)
+    ..listen(contactPhoneAnsweredProvider, (_, _) => notifier.value++)
     ..listen(passwordRecoveryProvider, (_, _) => notifier.value++)
     ..listen(addressPromptSeenProvider, (_, _) => notifier.value++);
   ref.onDispose(notifier.dispose);
@@ -389,7 +452,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (me != null && !me.roleSelected && !ref.read(roleAnsweredProvider)) {
         return loc == AppRoutes.chooseRole ? null : AppRoutes.chooseRole;
       }
-      // 4c. Then the home address, asked once on this device, in customer
+      // 4c. Then the account's own phone number (OD-79), in either mode and
+      // on every screen: it is required, so only signing out goes past it.
+      // The screen it interrupted waits in `next`, which is how a provider
+      // who has just chosen that role still reaches provider onboarding.
+      if (me != null &&
+          !me.hasContactPhone &&
+          !ref.read(contactPhoneAnsweredProvider)) {
+        return loc == AppRoutes.setupPhone
+            ? null
+            : contactPhoneRedirect(loc, state.uri);
+      }
+      // 4d. Then the home address, asked once on this device, in customer
       // mode. A provider finishing onboarding is not interrupted; they see
       // it when they arrive home.
       if (!ref.read(addressPromptSeenProvider) &&
@@ -397,15 +471,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           !_isKycFlowRoute(loc)) {
         return loc == AppRoutes.setupAddress ? null : AppRoutes.setupAddress;
       }
-      final isPublicRoute =
-          loc == AppRoutes.auth ||
-          loc == AppRoutes.onboarding ||
-          loc == AppRoutes.welcome;
-      if (isPublicRoute ||
-          loc == AppRoutes.splash ||
-          loc == AppRoutes.chooseRole ||
-          loc == AppRoutes.deletionPending ||
-          loc == AppRoutes.startupError) {
+      // Not the phone number or the address page: once answered, both stay
+      // open as places to change the answer from.
+      if (_passThroughRoutes.contains(loc)) {
         return ref.read(modeControllerProvider) == UserMode.provider
             ? AppRoutes.providerFeed
             : AppRoutes.customerHome;
@@ -427,7 +495,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (!verified) return AppRoutes.providerOnboarding;
         if (mode != UserMode.provider) return AppRoutes.customerHome;
       }
-      if (loc.startsWith('/customer') && mode == UserMode.provider) {
+      // Settings belong to both modes: the provider dashboard opens them, and
+      // the account's phone number (OD-79) is changed there.
+      if (loc.startsWith('/customer') &&
+          mode == UserMode.provider &&
+          loc != AppRoutes.customerSettings) {
         return AppRoutes.providerFeed;
       }
 
@@ -467,6 +539,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.setupAddress,
         builder: (context, state) => AddressSetupPage(
           fromProfile: state.uri.queryParameters['from'] == 'profile',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.setupPhone,
+        builder: (context, state) => ContactPhonePage(
+          fromSettings: state.uri.queryParameters['from'] == 'settings',
+          next: contactPhoneNext(state.uri.queryParameters['next']),
         ),
       ),
       GoRoute(

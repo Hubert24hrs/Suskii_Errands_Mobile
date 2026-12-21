@@ -38,8 +38,11 @@ export async function signedIn(email: string): Promise<SupabaseClient> {
 
 /**
  * A Nigerian account with a password, as only the service role may make one. It has already
- * answered "How would you like to use Suskii Errands?" (20261103120000), as the people these tests
- * play have: a fresh account is asked first, and the question would cover the page under test.
+ * answered "How would you like to use Suskii Errands?" (20261103120000) and given a phone number
+ * (20261221120000), as the people these tests play have: a fresh account is asked both first, and
+ * either question would cover the page under test. Only the mark that a number was given is set,
+ * because giving the number itself takes a signed-in session and every extra sign-in counts
+ * against GoTrue's per-address limit; `my_contact_phone` stays NULL for these accounts.
  */
 export async function createUser(
   email: string,
@@ -59,6 +62,7 @@ export async function createUser(
     display_name: name,
     role_selected_at: new Date().toISOString(),
     signup_role: role,
+    contact_phone_set_at: new Date().toISOString(),
   }).eq('user_id', id));
   return id;
 }
@@ -80,6 +84,10 @@ export default async function seed(): Promise<void> {
   const customerEmail = `e2e-web-customer-${run}@suskii.test`;
   const customerId = await createUser(customerEmail, `Ada Web ${run}`);
   const customer = await signedIn(customerEmail);
+  // This account is signed in anyway, so it gives its number the way the site does.
+  await must('set_contact_phone', customer.rpc('set_contact_phone', {
+    p_phone: '+2348030000002', p_idempotency_key: crypto.randomUUID(),
+  }));
   const requestId = String(await must('create_request', customer.rpc('create_request', {
     p_idempotency_key: crypto.randomUUID(),
     p_category_key: 'plumbing',

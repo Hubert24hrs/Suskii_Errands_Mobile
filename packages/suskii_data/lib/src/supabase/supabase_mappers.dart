@@ -66,7 +66,25 @@ AppUser appUserFromProfileRow(
   signupRole: row['signup_role'] == null
       ? null
       : userModeFromWire(row['signup_role']),
+  // The same reading for the phone number (OD-79): get_bootstrap says
+  // `has_contact_phone`, a profiles row has the time it was saved, and a
+  // source with neither predates the question.
+  hasContactPhone: row.containsKey('has_contact_phone')
+      ? row['has_contact_phone'] != false
+      : !row.containsKey('contact_phone_set_at') ||
+            row['contact_phone_set_at'] != null,
   providerStatus: providerStatusFromWire(row['provider_status']),
+);
+
+/// `set_contact_phone` and `my_contact_phone`: the caller's own number,
+/// masked by the server.
+ContactPhone contactPhoneFromJson(Map<String, dynamic> json) => ContactPhone(
+  masked: json['masked'] as String? ?? '',
+  verified: json['verified'] == true,
+  // `my_contact_phone` reads the time from the profile through a left join.
+  setAt: json['set_at'] == null
+      ? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)
+      : SupabaseGateway.asTimestamp(json['set_at']),
 );
 
 /// `get_bootstrap().user.provider_status`; null when the source has none.

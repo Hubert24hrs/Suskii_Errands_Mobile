@@ -88,13 +88,14 @@ Clients get country configuration through `get_bootstrap()`, which returns the *
 | `blocks` | — | R:own, I:own, delete own (errands blocks; rev. 2026-11-27, a Meet block is made, listed and lifted through `meet_block()`, `meet_blocked_profiles()`, `meet_unblock()` and never read from the table, whose `blocked_id` would be the auth uid behind a Meet profile) | — | R:scope (errands blocks only) | — | — | — | R |
 | `favorites` | — | R:own, I:own, delete own | — | — | — | — | — | R |
 | `trusted_contacts` | — | R:own (the number as `phone_masked`; the ciphertext opens for nobody but the export), I:own via F (`add_trusted_contact`, which seals the number; max 5 by trigger), **U:own(`name`)**, delete own | — | — | — | — | — | — |
+| `private.contact_phones` (rev. 2026-12-21, OD-79) | — | F only: `set_contact_phone()` seals the number the person types, `my_contact_phone()` reads it back masked; no grant on the table | — | the full number through `sos_contact_phone()` only, while an alert they may read is open, audited first; an account found by its exact number through `admin_user_search()` | an account found by its exact number through `admin_user_search()` | — | — | as support; masked in `admin_onboardings_list()`, which country admins read too |
 | `saved_places` | — | R:own, I:own via F (`add_saved_place`), **U:own(`label`, `point`, `landmark_note`)**, delete own via F (`remove_saved_place`); the one home place via F (`set_home_place`, read as coordinates through `my_home_place`; `is_home` readable, never client-writable, 20261202130000); access note via F only (`set_saved_place_access_note`, `get_saved_place_access_note`), sealed at rest (ADR-0018) | access note via `reveal_access_note(request_id)` for the assigned provider **during an active job only** (`en_route`, `arrived`, `in_progress`; each read is a `job_events` row the customer sees). The customer sets a request's note with `set_request_access_note()`; it is deleted when the job leaves that window | — | — | — | — | — |
 | `notification_preferences` | — | R:own, I:own, **U:own(`enabled`, `quiet_start`, `quiet_end`)** (rev. 2026-11-30, `20261126120400`: `category` may also be `social` or `social_nudges`, the Meet categories `private.notification_category()` maps each kind to; who may read or write a row did not change) | — | R:scope | — | — | — | R |
 | `account_deletion_requests` | — | R:own, F (`request_account_deletion`, `cancel_account_deletion`) | — | R:scope | — | — | — | R |
 | `data_export_requests` | — | R:own, F (`request_data_export`) | — | R:scope | — | — | — | R |
 | `admin_users` | — | — | — | — | — | — | — | R + F (four-eyes) |
 
-`profiles.customer_verification`, `provider_verification`, `trust_level` and `active_mode` have **no client grant**. `active_mode` changes through `set_active_mode()`. Super admin deliberately has no read on `trusted_contacts` and `saved_places`: nobody operates on them, so nobody sees them.
+`profiles.customer_verification`, `provider_verification`, `trust_level` and `active_mode` have **no client grant**. `active_mode` changes through `set_active_mode()`. `contact_phone_set_at` (rev. 2026-12-21) has none either: it changes through `set_contact_phone()`, and erasure clears it. Super admin deliberately has no read on `trusted_contacts` and `saved_places`: nobody operates on them, so nobody sees them.
 
 ## 3. Providers, businesses and fleets
 
@@ -329,6 +330,18 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 | Admin claim present but `aal1` → denied | MFA mandatory for admins |
 
 ## Revisions
+
+**2026-12-21** (OD-79, `20261221120000`). Every account gives a phone number for Suskii's own
+staff to reach it on. `private.contact_phones` (§2) holds it sealed, with its blind index and its
+masked form, and grants nothing to any role: the person writes it through `set_contact_phone()` and
+reads it back masked through `my_contact_phone()`, and `profiles.contact_phone_set_at`, which says
+whether there is one, has no client grant. The full number leaves the database in two places:
+`sos_contact_phone()`, which now reads it first and falls back to the number an account signed in
+with, and the owner's own data export. Staff find an account by its exact number through
+`admin_user_search()`, by blind index (the last digits still match only the number an account signed
+in with), and `admin_onboardings_list()` shows the number masked instead of the raw sign-in number.
+Providers, customers and Meet members never see it: business invitations keep matching the sign-in
+number, and an invited member is still shown as the mask of the number the owner typed.
 
 **2026-12-20** (owner decisions D1 to D3, `20261220170000`). An SOS reaches the person who raised it
 and Suskii's staff, nobody else. `sos_incidents` loses its Participant read: the other person on the

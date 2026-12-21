@@ -54,9 +54,20 @@ class SDialCode {
 
   final String countryCode;
   final String dialCode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SDialCode &&
+      other.countryCode == countryCode &&
+      other.dialCode == dialCode;
+
+  @override
+  int get hashCode => Object.hash(countryCode, dialCode);
 }
 
-/// Phone input with country dial-code picker.
+/// Phone input with country dial-code picker. The field takes a number as
+/// people write one, `+`, brackets, dots and dashes included; reading it as
+/// E.164 is the caller's job (`mobileNumberToE164`).
 class SPhoneField extends StatelessWidget {
   const SPhoneField({
     required this.label,
@@ -64,61 +75,81 @@ class SPhoneField extends StatelessWidget {
     required this.selectedCode,
     required this.onCodeChanged,
     super.key,
+    this.fieldKey,
     this.controller,
     this.errorText,
     this.onChanged,
+    this.onSubmitted,
   });
 
   final String label;
   final List<SDialCode> codes;
   final SDialCode selectedCode;
   final ValueChanged<SDialCode> onCodeChanged;
+
+  /// Key for the number's own text field; the code picker is a text field
+  /// too.
+  final Key? fieldKey;
   final TextEditingController? controller;
   final String? errorText;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
+    // The picker beside the number has a fixed width, which the code itself
+    // outgrows at large text sizes (Android's 1.5 and up): there it goes
+    // above the number at full width, and the number gets the whole line.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final picker = DropdownMenu<SDialCode>(
+      initialSelection: selectedCode,
+      onSelected: (SDialCode? code) {
+        if (code != null) onCodeChanged(code);
+      },
+      dropdownMenuEntries: codes
+          .map(
+            // The field shows the code alone; the list names the country.
+            (SDialCode c) => DropdownMenuEntry<SDialCode>(
+              value: c,
+              label: c.dialCode,
+              labelWidget: Text('${c.countryCode} ${c.dialCode}'),
+            ),
+          )
+          .toList(),
+      width: stacked ? null : 140,
+      expandedInsets: stacked ? EdgeInsets.zero : null,
+    );
+    final number = TextField(
+      key: fieldKey,
+      controller: controller,
+      keyboardType: TextInputType.phone,
+      inputFormatters: <TextInputFormatter>[
+        FilteringTextInputFormatter.allow(RegExp(r'[0-9 +().-]')),
+      ],
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      // Beside the picker the field is narrow: let the error wrap rather than
+      // end in an ellipsis.
+      decoration: InputDecoration(errorText: errorText, errorMaxLines: 3),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(label, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: SSpacing.xs),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SizedBox(
-              height: SSpacing.minTouchTarget,
-              child: DropdownMenu<SDialCode>(
-                initialSelection: selectedCode,
-                onSelected: (SDialCode? code) {
-                  if (code != null) onCodeChanged(code);
-                },
-                dropdownMenuEntries: codes
-                    .map(
-                      (SDialCode c) => DropdownMenuEntry<SDialCode>(
-                        value: c,
-                        label: '${c.countryCode} ${c.dialCode}',
-                      ),
-                    )
-                    .toList(),
-                width: 140,
-              ),
-            ),
-            const SizedBox(width: SSpacing.sm),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                keyboardType: TextInputType.phone,
-                inputFormatters: <TextInputFormatter>[
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')),
-                ],
-                onChanged: onChanged,
-                decoration: InputDecoration(errorText: errorText),
-              ),
-            ),
-          ],
-        ),
+        if (stacked) ...<Widget>[
+          picker,
+          const SizedBox(height: SSpacing.sm),
+          number,
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              SizedBox(height: SSpacing.minTouchTarget, child: picker),
+              const SizedBox(width: SSpacing.sm),
+              Expanded(child: number),
+            ],
+          ),
       ],
     );
   }

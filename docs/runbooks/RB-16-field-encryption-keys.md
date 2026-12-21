@@ -12,8 +12,8 @@
 | Thing | Where | Notes |
 |---|---|---|
 | KEK `suskii_field_kek_v<n>` | Supabase Vault (`vault.secrets`), encrypted under Vault's root key outside the database | 64 hex characters (32 bytes). `private.field_keks` names the current one |
-| Data keys | `private.field_data_keys`, wrapped by the KEK | One per `(class, version)`. Classes today: `access_note`, `trusted_contact_phone`, `identity_number`, `police_certificate`, `organization_registration`, `vehicle_plate`, `kyc_payload` (2026-10-12), and a `bidx_<class>` index key for the five that need a lookup |
-| Sealed fields | `saved_places.access_note_ciphertext`, `private.request_access_notes.ciphertext`, `trusted_contacts.phone_ciphertext`, `kyc.identity_documents.id_number_ciphertext`, `kyc.police_clearances.certificate_number_ciphertext`, `organizations.registration_number_ciphertext`, `vehicles.plate_ciphertext`, `kyc.kyc_step_payloads.payload_ciphertext` | Each blob names its data-key version |
+| Data keys | `private.field_data_keys`, wrapped by the KEK | One per `(class, version)`. Classes today: `access_note`, `trusted_contact_phone`, `identity_number`, `police_certificate`, `organization_registration`, `vehicle_plate`, `kyc_payload` (2026-10-12), `contact_phone` (2026-12-21, OD-79), and a `bidx_<class>` index key for each class that needs a lookup |
+| Sealed fields | `saved_places.access_note_ciphertext`, `private.request_access_notes.ciphertext`, `trusted_contacts.phone_ciphertext`, `kyc.identity_documents.id_number_ciphertext`, `kyc.police_clearances.certificate_number_ciphertext`, `organizations.registration_number_ciphertext`, `vehicles.plate_ciphertext`, `kyc.kyc_step_payloads.payload_ciphertext`, `private.contact_phones.phone_ciphertext` | Each blob names its data-key version |
 | Blind indexes | the `*_blind_index` columns beside them | HMAC-SHA-256 under the class's `bidx_` key at **version 1, always**. See §3 |
 
 Nothing outside the database needs a key, and no client role can execute `private.seal` or `private.open`.
@@ -76,7 +76,7 @@ Old blobs keep opening under their version. To retire an old version completely,
 
 **Fix.** Restore the Vault secret from escrow (section 1). If the class has no data key, the migration that introduced the class did not run; apply it. **Never generate a new KEK to "fix" a missing one**: every existing data key is wrapped by the lost one, so a new KEK opens nothing.
 
-**If the KEK is lost and was never escrowed**, every sealed field in that environment is unrecoverable. Access notes are re-entered by customers (they are short-lived by design). For any future class that holds something the platform must keep, such as identity or payout numbers, this is an RB-07 assessment and a user communication, not an ops fix.
+**If the KEK is lost and was never escrowed**, every sealed field in that environment is unrecoverable. Access notes are re-entered by customers (they are short-lived by design). Contact numbers (OD-79) are asked for again: delete the rows in `private.contact_phones` and set `profiles.contact_phone_set_at` to NULL, and every app and the website ask at the next launch. For any future class that holds something the platform must keep, such as identity or payout numbers, this is an RB-07 assessment and a user communication, not an ops fix.
 
 ## 5. `ERR_CIPHERTEXT_INVALID`
 

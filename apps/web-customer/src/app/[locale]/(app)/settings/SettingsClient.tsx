@@ -12,6 +12,7 @@ import {
   userRepository,
 } from '@/lib/repositories';
 import type { NotificationPreferences } from '@/mocks/types';
+import { ContactPhoneForm } from '@/components/ContactPhoneForm';
 import { HomeAddressCard } from '@/components/HomeAddressCard';
 import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
@@ -689,6 +690,66 @@ function ProfileSection({ dict }: { dict: Dictionary }) {
   );
 }
 
+/**
+ * The account's own phone number (OD-79), masked as the server shows it back, and the way to
+ * change it. Mirrors the app's "Phone number" row in Settings.
+ */
+function PhoneNumberSection({ dict }: { dict: Dictionary }) {
+  const queryClient = useQueryClient();
+  const phone = useQuery({ queryKey: ['contactPhone'], queryFn: () => userRepository.myContactPhone() });
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  let value: string;
+  if (phone.isPending) value = dict.common.loading;
+  else if (phone.isError) value = errorText(dict, phone.error);
+  else value = phone.data?.masked ?? dict.settings.phoneNumberNone;
+
+  return (
+    <section
+      data-testid="settings-phone-number"
+      className="flex flex-wrap items-center justify-between gap-md rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised"
+    >
+      <div className="flex min-w-0 flex-col gap-xs">
+        <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{dict.settings.phoneNumber}</h2>
+        <p data-testid="settings-phone-number-value" className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+          {value}
+        </p>
+        {saved ? <p role="status" className="text-body-small text-success dark:text-success-dark">{dict.settings.savedNote}</p> : null}
+      </div>
+      <button
+        type="button"
+        data-testid="settings-phone-change"
+        onClick={() => {
+          setSaved(false);
+          setOpen(true);
+        }}
+        className="text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+      >
+        {dict.settings.phoneNumberChange}
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={dict.contactPhone.title} closeLabel={dict.common.close}>
+        <div className="flex flex-col gap-lg">
+          <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{dict.contactPhone.body}</p>
+          <ContactPhoneForm
+            dict={dict}
+            submitLabel={dict.common.save}
+            onSaved={async (updated) => {
+              queryClient.setQueryData(['contactPhone'], updated);
+              setOpen(false);
+              setSaved(true);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['bootstrap'] }),
+                queryClient.invalidateQueries({ queryKey: ['user', 'me'] }),
+              ]);
+            }}
+          />
+        </div>
+      </Modal>
+    </section>
+  );
+}
+
 export function SettingsClient({ dict }: { dict: Dictionary }) {
   return (
     <div className="mx-auto w-full max-w-5xl px-lg py-xxxl">
@@ -697,6 +758,7 @@ export function SettingsClient({ dict }: { dict: Dictionary }) {
       </h1>
       <div className="mt-xxl flex flex-col gap-xxl">
         <ProfileSection dict={dict} />
+        <PhoneNumberSection dict={dict} />
         <HomeAddressCard dict={dict} />
         <NotificationsSection dict={dict} />
         <TrustedContactsSection dict={dict} />

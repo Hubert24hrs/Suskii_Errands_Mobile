@@ -144,12 +144,14 @@ test('only beta and live countries are offered, by name', () => {
 });
 
 test('an onboarding row maps, char(2) padding and nulls included', () => {
+  // admin_onboardings_list sends the phone masked (OD-79), and it is shown as it came.
   const r = mapOnboardingRecord({
-    id: 'a', user_id: 'u', display_name: null, email: null, phone: '+250788000000',
+    id: 'a', user_id: 'u', display_name: null, email: null, phone: '+250•••••0000',
     account_kind: 'business', purpose: 'provider', organization_id: 'o', legal_name: 'Kigali Movers',
     country_code: 'RW', onboarded_by_name: 'Ngozi', created_at: '2026-12-10T10:00:00Z',
   });
-  assert.equal(r.displayName, '+250788000000');
+  assert.equal(r.displayName, '+250•••••0000');
+  assert.equal(r.phone, '+250•••••0000');
   assert.equal(r.accountKind, 'business');
   assert.equal(r.organizationId, 'o');
   assert.equal(r.email, undefined);

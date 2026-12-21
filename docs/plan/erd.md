@@ -235,6 +235,7 @@ All monthly range partitions on the time column, managed by `pg_partman` and sch
 | `organizations.registration_number` | yes | duplicate business registration |
 | `vehicles.plate` | yes | duplicate vehicle across accounts |
 | `trusted_contacts.phone` | yes | — |
+| `private.contact_phones.phone` (OD-79, 2026-12-21) | yes, **not unique** | staff search for a full number. Never a uniqueness check: an unconfirmed number must not lock its real owner out or show whether it has an account |
 | `requests.access_note`, `saved_places.access_note` | no | revealed to the assigned provider only. A request's note lives in `private.request_access_notes`, not on `requests`, because `requests` is granted to its readers whole (2026-09-29) |
 
 ## Notes from implementation
@@ -276,6 +277,14 @@ three departures from the draft above, each deliberate:
 3. `job_events` is partitioned monthly as the ERD says; `private.ensure_monthly_partitions` now
    enables and forces RLS on each partition it creates, since a partition of a public table is
    reachable directly and would otherwise have no row security of its own.
+
+**2026-12-21 — the contact number (OD-79)** (`20261221120000_contact_phone.sql`).
+`private.contact_phones` (`user_id uuid PK → auth.users ON DELETE CASCADE`, `phone_ciphertext`,
+`phone_blind_index`, `phone_masked`, `verified_at`, timestamps) holds the number every account
+types at sign-up, sealed per user; no client role can reach it. `profiles.contact_phone_set_at`
+says whether one is on file, is server-owned, and is what the sign-up gate in the app and on the
+website reads. `auth.users.phone` is legacy: read once by the backfill and as the SOS desk's
+fallback.
 
 ## Open questions
 

@@ -54,11 +54,12 @@ asks for them:
   known position, up to five minutes old, or only approximate, where the phone allows the app only
   an approximate location; app 1.6.0 (build 36) sends none. The website sends one if the browser
   allows it. The console shows the point with no time and no accuracy, because none is recorded.
-- Reach the person without a phone number. *Show number* gives the number on their account, and
-  everybody signs in with email or Google, which puts no number on the account. Phone sign-in was
-  removed on 2026-12-20 and nothing else adds one, so on production *Show number* finds none for
-  anybody. The console shows no email address, and there is no
-  in-app message from the desk.
+- Reach somebody who has not given a number yet. Since 2026-12-21 (OD-79, migration
+  `20261221120000`) every account gives a mobile number when it signs up, and *Show number* gives
+  it. An account made before the app asked (app build 37 and earlier) is asked at its next launch
+  of the app or the website, and has no number until then. Nobody signs in with the number, and no
+  text message confirms it yet, so it can be mistyped. The console shows no email address, and
+  there is no in-app message from the desk.
 - Tell or read the trusted contacts. No staff role can read them and nothing sends them anything.
 - See a shared trip. The `trip_share` switch ships off and no staff role can read
   `trip_share_links`.
@@ -157,8 +158,10 @@ A person may be in danger. Everything else on the incident board waits.
    The number is shown until the alert is closed, only to staff who cover the person's country,
    and each time it is shown the audit log records it first. Do not wait on anything else.
    - *"No phone number is on file for this person"*: you cannot reach them. Treat it as no
-     answer and go to step 4. On production this is every case until the owner decides how a
-     person gets a contact number on file (see *What nobody can do yet*).
+     answer and go to step 4. It means the account was made before the app asked for a number and
+     the person has not opened the app or the website since (see *What nobody can do yet*).
+   - The number was typed by the person at sign-up and no text message has confirmed it. If it is
+     wrong, unreachable or switched off, treat it as no answer and go to step 4.
    - *"You cannot see this number"*: the person is outside the countries you cover. Hand the alert
      to a super admin, or to a colleague who covers that country, by phone, now.
 3. If they answer and are safe: close it as **False alarm**, with a note. Do not skip the note: a

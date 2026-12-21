@@ -182,6 +182,51 @@ void main() {
         expect(tester.takeException(), isNull);
         await app.dispose(tester);
       });
+      testWidgets('the phone number question renders ($label)', (tester) async {
+        final app = await TestApp.pump(
+          tester,
+          themeMode: mode,
+          textScale: scale,
+          prefs: const <String, Object>{'welcome_seen': true},
+        );
+        final me = app.behavior.currentUserId;
+        app.database.users[me] = app.database.users[me]!.copyWith(
+          hasContactPhone: false,
+        );
+        await signInThroughUi(tester);
+        expect(tester.takeException(), isNull);
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.setupPhone,
+        );
+        // With the refusal under the field, then as Settings opens it.
+        final save = find.byKey(const ValueKey<String>('phone.save'));
+        Future<void> tapSave() async {
+          await tester.ensureVisible(save);
+          await settle(tester);
+          await tester.tap(save);
+          await settle(tester);
+        }
+
+        await tapSave();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Enter a valid mobile number.'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('phone.number')),
+          '0803 123 4567',
+        );
+        await tapSave();
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.customerHome,
+        );
+        await _visit(tester, app, '${AppRoutes.setupPhone}?from=settings');
+        expect(
+          app.container.read(routerProvider).state.matchedLocation,
+          AppRoutes.setupPhone,
+        );
+        await app.dispose(tester);
+      });
       // Disputes belong to neither mode: the provider reaches the same list
       // and page, and an old /customer/disputes link lands on the list.
       testWidgets('disputes render in provider mode ($label)', (tester) async {

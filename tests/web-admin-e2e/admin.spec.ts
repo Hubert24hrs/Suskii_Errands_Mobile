@@ -205,6 +205,10 @@ test('support answers and closes a ticket, handles the SOS, and clears a risk fl
   await sos.getByRole('button', { name: 'Acknowledge' }).click();
   await expect.poll(async () => (await service.from('sos_incidents')
     .select('status').eq('id', s.sosId).single()).data?.status).toBe('acknowledged');
+  // The number the customer gave (seed.ts), fetched on a tap, and what the desk may rely on.
+  await sos.getByRole('button', { name: 'Show number' }).click();
+  await expect(sos.getByRole('link', { name: 'Call +2348030000001' })).toBeVisible();
+  await expect(sos).toContainText('Typed by the person at sign-up. Not yet confirmed by a text message.');
   // One note field serves Save note, Resolve and False alarm; Resolve stays disabled while it is
   // empty (the console's SOS page, 2026-12-20).
   await sos.locator('#sos-note').fill('Called the customer; they are safe.');

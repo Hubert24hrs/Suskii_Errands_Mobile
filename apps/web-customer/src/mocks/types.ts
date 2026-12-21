@@ -236,8 +236,28 @@ export interface AppUser {
   roleSelected?: boolean;
   /** What was chosen on that screen. */
   signupRole?: UserMode;
+  /**
+   * False only when the server says the account has no phone number on file for Suskii's safety
+   * and support team (OD-79), which the site then asks for. Absent means it has one: sources that
+   * predate the question.
+   */
+  hasContactPhone?: boolean;
   /** The provider side as `get_bootstrap` reports it; absent on a plain profile row. */
   providerStatus?: ProviderStatus;
+}
+
+/**
+ * The account's own phone number (OD-79) as the server shows it back: masked, never whole
+ * (`set_contact_phone`, `my_contact_phone`). Suskii's safety and support team uses it to reach
+ * the person; providers, customers and Meet members never see it. Nobody signs in with it.
+ */
+export interface ContactPhone {
+  /** The calling code and the last four digits, e.g. `+234••••••4567`. */
+  masked: string;
+  /** Confirmed with a texted code. A changed number starts unconfirmed. */
+  verified: boolean;
+  /** When the current number was saved. */
+  setAt: Date;
 }
 
 export type ProviderStatus =

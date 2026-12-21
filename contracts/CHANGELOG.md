@@ -6,6 +6,48 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: OD-79, answered by the owner on 2026-12-21 (`20261221120000`). Every account gives a
+phone number that Suskii's safety desk and support reach it on; signing in does not change, and
+there is still no phone sign-in. Two functions added and one column; the catalogue goes from 298
+functions to 300. Additive except for one staff read that narrows: `admin_onboardings_list` masks
+`phone` now, and the admin console only displays it. `get_bootstrap` gains a field, and an older
+build that never reads it keeps working, which is why a client treats a missing
+`has_contact_phone` as `true`.
+- **`set_contact_phone(p_phone text, p_idempotency_key text)` returns `jsonb`**, new, signed-in
+  callers: `{"masked": text, "verified": boolean, "set_at": timestamptz}`. Takes E.164, or a
+  national number with its one trunk 0, completed with the calling code of the caller's profile
+  country (`0803 123 4567` in Nigeria is `+2348031234567`); spaces, brackets and dashes are
+  ignored. Anything else is `ERR_INVALID_ARGUMENT`, including a national number from an account
+  with no country. Keyed: the same key and the same number replay the first answer, a different
+  number under the same key is `ERR_IDEMPOTENCY_KEY_REUSED`. One number per account: a second
+  call replaces the first. Ten saves a day per person unless `limits.contact_phone_per_day` in
+  remote config says otherwise; past that, `ERR_RATE_LIMITED`. A replay is not a save, and a
+  refused number is not counted. `verified` is false until a texted code confirms the number, and
+  nothing sends one yet, so every number on file is unconfirmed, including the sign-in numbers the
+  migration copied over; giving the same number again keeps a confirmation, a different number
+  starts unconfirmed. Two accounts may give the same number. The number is sealed in the database
+  and never comes back to a client in full. On the AI tools' deny list.
+- **`my_contact_phone()` returns `jsonb`**, new, signed-in callers: the caller's own number in the
+  same shape, masked, or NULL when there is none. On the AI tools' deny list.
+- **`get_bootstrap`**: the `user` object gains `has_contact_phone` (boolean), false while the
+  account has no number on file. The apps ask for one while it is false.
+- **`profiles.contact_phone_set_at`** (timestamptz, nullable), new: when the number was last
+  given, NULL while there is none. Readable on your own row with the rest of the profile; no
+  client may write it.
+- **`sos_contact_phone`**, same signature: the number the person gave, and only for an account
+  that has never given one, the number it signed in with before phone sign-in was removed. NULL
+  when there is neither.
+- **`admin_user_search`**, same signature: a whole number, with its `+` or as 10 to 15 digits,
+  finds the account whose contact number it is. The last digits alone still match only the number
+  an account signed in with.
+- **`admin_onboardings_list`**, same columns: `phone` is now masked (`+234••••••4567`), the contact
+  number's mask or, for an account without one, the mask of the number it signed in with. It was
+  the raw sign-in number.
+- **Unchanged on purpose**: business invitations (`invite_member_by_phone`,
+  `my_organization_invitations`) still match the number an account signed in with, and
+  `my_organization_members` still shows an invited member as the mask of the number the owner
+  typed.
+
 **MINOR, breaking narrowly**: audit 2026-12-20, R.10 to R.12 and the review of the same day, with
 the owner's decisions D1 to D3 (`20261220170000`). One function added, one read narrowed, and the
 SOS realtime events moved; the catalogue goes from 297 functions to 298. Migration note in

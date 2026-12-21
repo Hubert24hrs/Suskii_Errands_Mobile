@@ -79,8 +79,8 @@ jobs:
   # The three Next.js apps are about fifty pages -- a third of the frontend -- and nothing
   # verified them until this job, because until this commit they were not in the repository at
   # all (audit 2026-09-22d, W.5). `next build` type-checks as it compiles, so a build is the
-  # cheapest thing that catches a broken page. It is not a substitute for tests; there are none
-  # yet.
+  # cheapest thing that catches a broken page. It is not a substitute for tests: each app's unit
+  # tests run after its build (web-marketing has none, hence --if-present).
   web:
     runs-on: ubuntu-latest
     strategy:
@@ -105,6 +105,8 @@ jobs:
       # the path is what the matrix carries.
       - name: Build ${{ matrix.app }}
         run: npm run build -w apps/${{ matrix.app }}
+      - name: Unit tests ${{ matrix.app }}
+        run: npm run test -w apps/${{ matrix.app }} --if-present
 
   # Copy is written with commas, full stops and colons, never a dash as punctuation (owner brief
   # 2026-12-01). Checks the ARB files, the three websites' dictionaries and the store metadata.

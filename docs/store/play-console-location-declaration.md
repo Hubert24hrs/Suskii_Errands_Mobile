@@ -64,8 +64,9 @@ targets Android 17 (see *Follow-up*).
 
 **Who sees it:** the customer of the job sees the provider's position while the job is active. A
 dispute officer can see the trail only when a dispute names the job. Positions are deleted after
-the retention period (`location_retention_days`). Suskii Meet uses an area about 5 km across and
-the nearest city, never an exact point.
+the retention period (`location_retention_days`). Suskii Meet keeps a cell about 1 km across, a square about 5 km
+across and the nearest city, never an exact point; other members see a distance in whole
+kilometres, never under 1 km (`20261206170000_meet_explore.sql`).
 
 **Demo video** (if asked): record on the staging app, with the provider and customer on two phones:
 accept a job, tap "On my way", the customer's map moving, "Arrived" accepted near the pickup, and

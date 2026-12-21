@@ -188,6 +188,9 @@ Deno.test("the safety facts say what an SOS and trip sharing do, and nothing mor
       "SOS sent from the Suskii app does not include your location",
       "SOS does not send the phone's location",
       "tapping them does not dial",
+      // Every account gives a phone number for the safety desk now (OD-79, 2026-12-21).
+      "can call you after an SOS only if your account has a phone number",
+      "an account made with an email address or Google has none",
     ].join("|"),
     "i",
   );
@@ -208,8 +211,9 @@ Deno.test("safety questions find the facts that answer them", () => {
   expect("can the provider see my SOS", /The provider on your errand is not told about it/);
   expect(
     "will the safety team call me after I send an SOS",
-    /can call you after an SOS only if your account has a phone number/,
+    /can call you after an SOS only once you have given Suskii a phone number/,
   );
+  expect("can the provider see the phone number I gave Suskii", /providers and other members never see it/);
   expect("does the SOS send my location", /^An SOS never shares your live location/);
   expect("does the SOS send my location", /can be a few minutes old or only approximate/);
   expect("does tapping the emergency number call it", /opens your phone's dialler with the number filled in/);

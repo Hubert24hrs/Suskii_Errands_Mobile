@@ -16,6 +16,17 @@ const en = {
     providerNote: "We'll set up your provider profile next. You can take jobs once you're approved.",
     continue: 'Continue',
   },
+  // OD-79 (owner, 2026-12-21): asked after sign-up and changed from Settings. The number is for
+  // Suskii's safety and support team only; nobody signs in with it.
+  contactPhone: {
+    title: 'Your phone number',
+    body: "Suskii's safety and support team uses it to reach you, for example after an SOS alert. Providers, customers and Meet members never see it.",
+    signInNote: 'You still sign in with your email, Google or Apple account.',
+    fieldLabel: 'Mobile number',
+    codeLabel: 'Country code',
+    saveAndContinue: 'Save and continue',
+    invalid: 'Enter a valid mobile number.',
+  },
   servicePicker: {
     heading: 'All services available',
     placeholder: 'Select the service you need',
@@ -966,6 +977,9 @@ const en = {
     themeSystem: 'Same as my device',
     themeLight: 'Light',
     themeDark: 'Dark',
+    phoneNumber: 'Phone number',
+    phoneNumberNone: 'Not set yet',
+    phoneNumberChange: 'Change',
     notificationsTitle: 'Notifications',
     channels: {
       push: 'Push notifications',

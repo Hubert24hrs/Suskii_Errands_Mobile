@@ -1,7 +1,8 @@
 // Bootstrap, auth/persona, user and catalog repositories (customer scope).
 
+import { CALLING_CODES } from '../../lib/contactPhone';
 import { syncServerClock } from '../../lib/serverClock';
-import { Emitter } from '../behavior';
+import { Emitter, simulateContactPhoneInput, simulateMaskPhone } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import { kMockVoiceLanguages, type MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
@@ -11,6 +12,7 @@ import {
   type AppNotification,
   type AppUser,
   type AuthState,
+  type ContactPhone,
   type CountryPack,
   type GeoPoint,
   type HomePlace,
@@ -255,6 +257,39 @@ export class MockUserRepository extends MockRepo {
       this.profileEvents.emit(updated);
       return updated;
     });
+  }
+
+  /**
+   * Like `set_contact_phone`: E.164, or a national number with its one trunk 0 completed with the
+   * calling code of the account's country. The same number keeps its confirmation; another one
+   * starts unconfirmed.
+   */
+  async setContactPhone(phoneE164: string, idempotencyKey: string): Promise<ContactPhone> {
+    await this.gate();
+    const user = this.currentUser;
+    const e164 = simulateContactPhoneInput(phoneE164, CALLING_CODES[user.countryCode]);
+    if (e164 === null) throw new AppError(ErrorCodes.invalidArgument);
+    // Keyed on the number, as the server's claim is on its blind index.
+    return this.idempotent('setContactPhone', idempotencyKey, e164, () => {
+      const previous = this.db.contactPhones[user.id];
+      const phone: ContactPhone = {
+        masked: simulateMaskPhone(e164),
+        // A confirmation belongs to the number it confirmed.
+        verified: previous !== undefined && previous.e164 === e164 && previous.phone.verified,
+        setAt: this.now(),
+      };
+      this.db.contactPhones[user.id] = { e164, phone };
+      const updated: AppUser = { ...this.currentUser, hasContactPhone: true };
+      this.db.users[user.id] = updated;
+      this.profileEvents.emit(updated);
+      return phone;
+    });
+  }
+
+  /** The caller's own number, masked, or null when none is on file (`my_contact_phone`). */
+  async myContactPhone(): Promise<ContactPhone | null> {
+    await this.gate();
+    return this.db.contactPhones[this.currentUser.id]?.phone ?? null;
   }
 
   /** Throws ERR_PROVIDER_NOT_VERIFIED when switching without provider KYC. */

@@ -1080,6 +1080,10 @@ export interface OnboardingRecord {
   userId: string;
   displayName: string;
   email?: string;
+  /**
+   * Masked as admin_onboardings_list returns it (OD-79): the calling code and the last four
+   * digits, `+234••••••6543`. The whole number is for the SOS desk alone.
+   */
   phone?: string;
   accountKind: OnboardingAccountKind;
   purpose: OnboardingPurpose;
