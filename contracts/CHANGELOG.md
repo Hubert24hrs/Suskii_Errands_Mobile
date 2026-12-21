@@ -48,6 +48,41 @@ build that never reads it keeps working, which is why a client treats a missing
   `my_organization_members` still shows an invited member as the mask of the number the owner
   typed.
 
+**MINOR, breaking narrowly**: the owner, 2026-12-21 (`20261221110000`, ADR-0063), and the review
+of the same day. No signature, column, enum or error code changes; in the catalogue only
+`defined_in` moves, for `submit_kyc_step` and `decide_kyc_step`. Not MAJOR because no shipped client
+stops working: no version of the app or the website, from M9.8 on, has sent a kind that
+`submit_kyc_step` now refuses through it. The ID number and the police clearance go through their
+own functions, and the others are not sent at all. Whether to call it MAJOR instead is the owner's
+decision.
+- **A provider's default steps** are `government_id` and `id_document_capture`, with no
+  `police_clearance`. A `remote_config` `kyc_steps_provider` row still wins, for every country or
+  for one. `get_my_kyc_profile('provider')` and `submit_kyc_for_review` follow the list, so a
+  client that draws the steps from `get_my_kyc_profile` needs no change.
+- **Rwanda's `accepted_id_types`** (`countries.config.client`, which `get_bootstrap` returns as
+  `country_pack.client`) gains `drivers_licence` at the end: `national_id`, `passport`,
+  `drivers_licence`.
+  `submit_identity_document` accepts it there under that name.
+- **Provider standing**: a `provider_verification` of `pending`, `in_review`, `rejected` or
+  `expired` becomes `verified`, once, where every step the new list asks for is verified and, for
+  the ID number, the number is on file. No standing goes down.
+- **`submit_kyc_step`** takes only `id_document_capture`, `vehicle_documents`, `credentials`,
+  `address` and `guarantor`. Any other kind raises `ERR_INVALID_ARGUMENT` (22023) before anything
+  is recorded, with a DETAIL naming the function to use for the two that have one: `government_id`
+  goes through `submit_identity_document` and `police_clearance` through `submit_police_clearance`.
+  The face checks are the vendor's verdict (`start_verification_session`), and `payout_account`
+  waits on the gateway. Before this, a verified provider could reopen and swap their approved
+  number, an applicant could be approved with no number on file, and a police clearance could skip
+  its consent. The breaking part: a direct caller that sent `government_id` with a photo, as the
+  admin console's end-to-end seed did, sends `id_document_capture` instead.
+- **`decide_kyc_step`** refuses to approve a `government_id` step with no number on file, or a
+  `police_clearance` step with no certificate waiting for the decision: `ERR_KYC_STEP_INVALID`,
+  already in its list, with a DETAIL. Rejecting either still works, which asks the person to send
+  it again. Only a step sent through `submit_kyc_step` before this change can be in that state.
+- `submit_police_clearance` still raises `ERR_CONSENT_REQUIRED` without the `criminal_record_check`
+  consent, which no client records yet, so a country that configures the police step needs the
+  clients to record it first.
+
 **MINOR, breaking narrowly**: audit 2026-12-20, R.10 to R.12 and the review of the same day, with
 the owner's decisions D1 to D3 (`20261220170000`). One function added, one read narrowed, and the
 SOS realtime events moved; the catalogue goes from 297 functions to 298. Migration note in

@@ -85,16 +85,16 @@ payments:
 kyc:
   vendor_routing: { primary: smile_id, fallback: null }   # [S] Smile ID verifies the Rwandan NID document; no confirmed government-database check
   customer:
-    accepted_id_types: [NATIONAL_ID, PASSPORT]            # [A] built as ["national_id", "passport"] (OD-59)
+    accepted_id_types: [NATIONAL_ID, PASSPORT, DRIVERS_LICENCE]   # [A] built as ["national_id", "passport", "drivers_licence"] (OD-59; the licence: owner, 2026-12-21, ADR-0063)
     facial_verification: on_device_liveness
   provider:
-    accepted_id_types: [NATIONAL_ID, PASSPORT]            # [A]
+    accepted_id_types: [NATIONAL_ID, PASSPORT, DRIVERS_LICENCE]   # [A] the owner, 2026-12-21: any valid identification card (ADR-0063)
     national_id_shape: '^[123]\d{15}$'                    # [S] 16 digits; check digits are secret, so shape only
     national_id_caveats: >-
       [S] NIDA often issues a new NIN on correction or replacement (Auditor General 2025), so one
       person can hold several. [S] The Single Digital ID replaces it: numbers issued from Oct 2026,
       old cards invalid from June 2027; format VERIFY-IN-RESEARCH.
-    police_clearance:
+    police_clearance:   # not asked by default since ADR-0063 (2026-12-21); kept for a configured kyc_steps_provider
       document_name: Criminal Record Certificate          # [V] or the RIB Criminal Investigation Clearance Certificate
       issuer: National Public Prosecution Authority (NPPA), via IremboGov
       portal: https://irembo.gov.rw

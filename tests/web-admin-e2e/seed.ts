@@ -105,7 +105,8 @@ export default async function seed(): Promise<void> {
     .update({ customer_verification: 'verified', provider_verification: 'verified' }).eq('user_id', providerId));
   await must('provider', service.from('provider_profiles').insert({ user_id: providerId }));
 
-  // A KYC step in review, with its document really in the bucket.
+  // A KYC step in review, with its document really in the bucket: the photo of an ID. The typed
+  // number has its own function, and submit_kyc_step refuses it (20261221110000).
   const kycName = `Chioma Kyc ${run}`;
   const kycEmail = `e2e-kyc-${run}@suskii.test`;
   const kycId = await createUser(kycEmail, kycName);
@@ -113,7 +114,7 @@ export default async function seed(): Promise<void> {
   const uploadRef = `${kycId}/id-front-${run}.png`;
   await must('upload', kycClient.storage.from('kyc-docs').upload(uploadRef, PNG, { contentType: 'image/png' }));
   await must('submit_kyc_step', kycClient.rpc('submit_kyc_step', {
-    p_idempotency_key: key(), p_kind: 'government_id', p_upload_refs: [uploadRef],
+    p_idempotency_key: key(), p_kind: 'id_document_capture', p_upload_refs: [uploadRef],
   }));
 
   // A paid job, then a dispute about it: 100.00 held.

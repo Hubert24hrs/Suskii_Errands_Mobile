@@ -23,6 +23,11 @@ Conventions in [README.md](README.md) §4. Refs: JL = [job-lifecycle.md](../stat
 - Each worker completes facial verification and police clearance (spec); unverified workers cannot be assigned jobs.
 - Worker document expiry follows PR-14; the owner and dispatcher see expiry warnings.
 
+> **Reconciled 2026-12-21** (ADR-0063): an owner and each worker are verified from the ID number
+> they type and a photo of that ID, with no face step until an identity vendor exists (ADR-0062)
+> and no police clearance unless the country configures one. BU-02 and BU-04 follow the provider
+> list, as `provider.md` describes.
+
 ### BU-05 — Bid as the organisation
 *As an owner or dispatcher, I want to make offers as the business, so that customers see our company.*
 - Offers are made in the organisation's name with its reputation; the payout estimate reflects the organisation's commission and fees.
