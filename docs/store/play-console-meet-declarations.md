@@ -68,6 +68,16 @@ RB-15 §3.4). The IARC questionnaire must be retaken with the cash-rewards quest
 direct-era retake, kept as the record. Its Meet answers still stand. Play shows the questionnaire again when
 Meet's answers change, so make both changes in the same retake.
 
+**2026-12-21: retaken with build 38 and saved**, with the owner's approval (it waits in Publishing
+overview with the build). The cash-rewards question is answered **No** after all: production has
+referrals and promo codes switched off and a referral rate of 0 in Nigeria and Rwanda, so nothing
+pays a reward in cash. **Retake it with Yes before referrals are switched on.** *Digital purchases*
+is now **Yes**: Meet's plans and boosts are Play products (HANDOVER §8 item 8), although Meet is off
+on production for now. Every other answer is the 3 December one. Result: IARC 3+, ESRB Everyone,
+PEGI 3, USK all ages, with *Users Interact*, *Shares Location* and *In-App Purchases*; Brazil's
+ClassInd went from all ages to 14+ (Suskii is not distributed there). The target audience stays 18
+and over.
+
 | Question (by meaning; the console's wording is `VERIFY-IN-RESEARCH`) | Answer | Why |
 |---|---|---|
 | Category | All other app types (unchanged) | |
