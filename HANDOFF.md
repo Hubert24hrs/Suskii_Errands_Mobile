@@ -7920,3 +7920,9 @@ Google.
 2. `supabase db query --linked` takes the statement as an argument, and a Windows command line stops at
    8,191 characters: run `check_production_reference.sql` with `-f <file>`. A block made to fail showed
    that failures surface, so an empty answer is a pass.
+
+**Update, about 15:25 UTC: item 1 is fixed.** At the owner's request, in Cloudflare's SSL/TLS > Edge
+Certificates for the zone: *Always Use HTTPS* on, *Minimum TLS Version* raised from 1.0 to 1.2, and *TLS 1.3*
+left on. `http://` on the apex, `www`, `app` and `admin` now answers 301 to the same host over HTTPS, and
+every check in the failed smoke test passes when run by hand. The failed run stays failed in the history;
+re-running it would only redeploy the same pages.
