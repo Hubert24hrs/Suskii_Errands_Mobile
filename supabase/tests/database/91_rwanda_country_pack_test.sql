@@ -51,7 +51,9 @@ SELECT is(
    WHERE c.code = 'RW'),
   '["112", "912", "111", "3512", "116"]'::jsonb,
   'the SOS sheet shows Rwanda''s numbers, the general one first');
-SELECT is((SELECT count(*)::int FROM public.legal_documents
+-- By type, not by row: version 2 (20261221140000) is published beside version 1, whose rows point
+-- at the archived pages.
+SELECT is((SELECT count(DISTINCT type)::int FROM public.legal_documents
            WHERE country_code = 'RW' AND type IN ('terms', 'privacy')
              AND url LIKE 'https://suskiierrand.com/en/legal/%' AND published_at <= now()), 2,
   'the terms and privacy policy are the published pages');
