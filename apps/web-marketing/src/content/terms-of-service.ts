@@ -508,7 +508,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: "We may ask for more for some kinds of work or vehicles. Verification checks documents at one point in time. It is not a guarantee of anyone's skill, character or conduct. Keep your documents up to date: when one expires, you cannot take new jobs until it is renewed.",
+          text: "We may ask for more for some kinds of work or vehicles. Verification checks documents at one point in time. It is not a guarantee of anyone's skill, character or conduct. Keep your documents up to date: if one expires, we may ask you to renew it and pause new jobs until you do.",
         },
         {
           kind: 'p',
@@ -883,7 +883,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '28.2 Nigeria. For accounts in Nigeria, these terms are governed by the laws of the Federal Republic of Nigeria, and the courts of Lagos State decide disputes about them.',
+          text: '28.2 These terms are governed by the laws of the Federal Republic of Nigeria, and the courts of Lagos State decide disputes about them. If you live in Rwanda, this does not take away any protection that Rwandan law gives you as a consumer.',
         },
         {
           kind: 'p',

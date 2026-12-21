@@ -352,7 +352,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'table',
           head: ['Role', 'What they can see'],
           rows: [
-            ['Support agents', 'Your account and profile, your support tickets, the chat of a job your ticket names, SOS alerts in their countries, and the mobile number on your account when they need to reach you. Never your location history or trusted contacts'],
+            ['Support agents', 'Your account and profile, your support tickets, the chat of a job your ticket names, SOS alerts in their countries, and the mobile number on your account while an SOS alert you raised is open. They can also find your account by the number you give them. Never your location history or trusted contacts'],
             ['Verification officers', 'Provider and business documents in their countries, through links that expire within 5 minutes. Every view is logged first, and nobody can check their own documents'],
             ['Dispute officers', 'The records of a job under dispute, including its location trail and the evidence both sides added, when they had no part in the job'],
             ['Finance officers', 'Payments, payouts and withdrawals'],
