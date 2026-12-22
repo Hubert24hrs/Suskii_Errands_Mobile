@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(38);
+SELECT plan(49);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b0111111-1111-4111-8111-999999999999', '2348000000201'),   -- customer
@@ -228,6 +228,56 @@ SELECT ok(public.reinstate_provider('key-sp-rein-a-000001',
 RESET ROLE;
 SELECT ok((SELECT private.is_active_provider('b0222222-2222-4222-8222-999999999999')),
   'the provider works again');
+
+-- ---------------------------------------------------------------------------
+-- The subject (C1). Both apps send what the person typed as `p_category`, so a table that took only
+-- seven fixed words refused every ticket. The words themselves stay out of the daily counts, which
+-- leave the platform and hold nothing anybody wrote.
+-- ---------------------------------------------------------------------------
+SELECT set_config('request.jwt.claims',
+  '{"sub": "b0222222-2222-4222-8222-999999999999", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+INSERT INTO sp VALUES ('t2', public.open_ticket('key-sp-subject-p-0001',
+  E'  My last job has not been paid out\n', 'It was finished on Monday.'));
+SELECT is((SELECT category FROM public.support_tickets WHERE id = (SELECT id FROM sp WHERE name = 't2')),
+  'My last job has not been paid out', 'an ordinary sentence opens a ticket, kept as typed and trimmed');
+SELECT is(public.open_ticket('key-sp-subject-p-0001', E'  My last job has not been paid out\n',
+    'It was finished on Monday.'),
+  (SELECT id FROM sp WHERE name = 't2'), 'and sending it again opens no second one');
+INSERT INTO sp VALUES ('t3', public.open_ticket('key-sp-subject-p-0002', repeat('é', 120),
+  'A subject at the limit.'));
+SELECT is((SELECT length(category) FROM public.support_tickets
+           WHERE id = (SELECT id FROM sp WHERE name = 't3')), 120, 'up to 120 characters');
+SELECT throws_ok(
+  $$SELECT public.open_ticket('key-sp-subject-p-0003', repeat('a', 121), 'Too long a subject.')$$,
+  '22023', 'ERR_INVALID_ARGUMENT', 'and not one more');
+SELECT throws_ok(
+  $$SELECT public.open_ticket('key-sp-subject-p-0004', E' \t\r\n ', 'No subject at all.')$$,
+  '22023', 'ERR_INVALID_ARGUMENT', 'a blank subject is refused by name, not by a table constraint');
+SELECT throws_ok(
+  $$SELECT public.open_ticket('key-sp-subject-p-0005', NULL, 'No subject at all.')$$,
+  '22023', 'ERR_INVALID_ARGUMENT', 'and so is a missing one');
+RESET ROLE;
+
+SELECT results_eq(
+  $$SELECT o.payload ->> 'category' FROM private.outbox o
+    WHERE o.event_type = 'ticket.opened'
+      AND o.aggregate_id IN (SELECT id::text FROM sp WHERE name IN ('t', 't2')) ORDER BY o.id$$,
+  $$VALUES ('job'), ('other')$$,
+  'the event names one of the seven kinds and carries nothing the person wrote');
+SELECT is((SELECT sum(d.tickets)::int FROM analytics.support_daily d
+           WHERE d.category = 'other' AND d.status = 'open'), 2,
+  'the two typed subjects are counted together as other');
+SELECT is((SELECT count(*)::int FROM analytics.support_daily d
+           WHERE d.category = 'other' AND d.status = 'open'), 1,
+  'in one line, not one for each sentence');
+SELECT is((SELECT count(*)::int FROM analytics.support_daily d
+           WHERE d.category NOT IN ('payment', 'job', 'account', 'verification', 'safety', 'provider',
+                                    'other')), 0, 'and no sentence reaches the daily counts');
+SET LOCAL ROLE service_role;
+SELECT is((SELECT count(*)::int FROM analytics.support_daily d WHERE d.category = 'job'), 1,
+  'the export still reads the view, and the old words keep their own line');
+RESET ROLE;
 
 SELECT * FROM finish();
 ROLLBACK;

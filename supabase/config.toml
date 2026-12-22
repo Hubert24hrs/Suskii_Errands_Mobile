@@ -236,7 +236,9 @@ max_frequency = "1s"
 # Number of characters used in the email OTP.
 otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
-otp_expiry = 3600
+# Suskii (2026-12-22): ten minutes, as on every deployed project (deploy/write-remote-config.sh).
+# The emails in templates/ say so in words, and deploy/write-remote-config_test.sh compares them.
+otp_expiry = 600
 
 # Use a production-ready SMTP server
 # [auth.email.smtp]
@@ -518,8 +520,9 @@ entrypoint = "./functions/storage-worker/index.ts"
 enabled = true
 # Invoked every minute there is a Meet photo waiting (cron meet-media-dispatch through
 # private.invoke_edge_worker), with the same named secret API key as the other workers
-# (withSupabase auth "secret:worker"). Strips metadata and moves photos from meet-inbox to
-# meet-media (Meet v5 design §2.7).
+# (withSupabase auth "secret:worker"). Strips metadata, asks Google what the photo shows (ADR-0065,
+# secret VERTEX_SERVICE_ACCOUNT_JSON) and moves it from meet-inbox to meet-media (Meet v5 design
+# §2.7).
 verify_jwt = false
 import_map = "./functions/meet-media-worker/deno.json"
 entrypoint = "./functions/meet-media-worker/index.ts"
@@ -558,8 +561,8 @@ entrypoint = "./functions/call-token/index.ts"
 
 [functions.geocode]
 enabled = true
-# Reverse geocoding for the customer's address (app and website). withSupabase auth "user" verifies
-# the JWT inside the function; the CORS preflight is answered before it.
+# The address of a position and the place of a typed address (app and website). withSupabase auth
+# "user" verifies the JWT inside the function; the CORS preflight is answered before it.
 verify_jwt = false
 import_map = "./functions/geocode/deno.json"
 entrypoint = "./functions/geocode/index.ts"

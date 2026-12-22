@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(31);
+SELECT plan(32);
 
 -- The worked examples below are money-flows 1a–1d at the Phase 5 terms (12.5%, the provider bears
 -- the collection fee). ADR-0034 moved production to 10% with the platform bearing it; these files
@@ -96,6 +96,14 @@ RESET ROLE;
 
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM cn WHERE name = 'early')),
   'cancelled'::public.job_status, 'the job is cancelled');
+SELECT results_eq(
+  $$SELECT n.user_id::text, n.deep_link FROM public.notifications n
+    WHERE n.title_key = 'notification.job.cancelled.title' ORDER BY 1$$,
+  $$SELECT u.id, u.link || c.id::text FROM cn c, (VALUES
+      ('e1111111-1111-4111-8111-666666666666', '/requests/'),
+      ('e2222222-2222-4222-8222-666666666666', '/provider/jobs/')) AS u (id, link)
+    WHERE c.name = 'early' ORDER BY 1$$,
+  'and both sides are told, each with a link to their own page of it');
 SELECT is((SELECT status FROM public.payments
            WHERE request_id = (SELECT id FROM cn WHERE name = 'early')),
   'refunded'::public.payment_status, 'the payment is marked refunded');

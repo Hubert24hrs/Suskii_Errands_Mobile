@@ -1,10 +1,10 @@
-# RB-11 — Changing an LLM model, and undoing it
+# RB-11 — Ask Suskii: switching it on, changing its model, and undoing either
 
 | | |
 |---|---|
 | Owner | Claude Code / ops |
 | Severity | Not an incident by default. SEV2 if a model is producing harmful output, SEV3 if it is producing expensive output |
-| Last rehearsed | **The eval gate ran 2026-10-26** against `gemini-3.5-flash` (London, then global) for `concierge.text`: golden 5/5, red-team 11/11, twice. A swap itself has not been rehearsed: change the route on staging, run the evals, change it back |
+| Last rehearsed | **The eval gate ran 2026-10-26** against `gemini-3.5-flash` (London, then global) for `concierge.text`: golden 5/5, red-team 11/11, twice, with the instructions of that day. They have changed since: `services/ai/README.md` says which cases have to pass before the present ones answer people. A swap itself has not been rehearsed: change the route on staging, run the evals, change it back |
 | Related | ADR-0006 (model IDs in remote config, routing chosen by evaluation); ai-design §3.1, §6.5, §8; OD-17; RB-13, RB-01 |
 
 ## What exists now (2026-10-26)
@@ -38,6 +38,53 @@ To evaluate a candidate before proposing it, edit the route in a local copy of t
 run the evals against it; nothing is deployed by doing so.
 
 The other workloads below are still design: only the concierge exists.
+
+## Switching Ask Suskii on
+
+A new project starts with it off: the migrations create the `concierge.text` switch off, and only the
+development seed turns it on. While it is off, the app from build 39 and the website do not show it,
+and the request form does the whole job. An older app still shows the button, which answers "This
+feature is not available yet." So nothing waits for this, and it can be done before or after a
+release. In this order:
+
+1. **The facts are right and deployed.** What it says about Suskii comes from
+   `supabase/functions/concierge/knowledge.ts`. The functions must be deployed (RB-14) from a commit
+   in which that file matches the app people have.
+2. **The test cases have passed for the instructions that are deployed.** The gate and its command are
+   in `services/ai/README.md`; the whole suite is the command above. It needs a Google login that may
+   use the project, and it costs little [A]. Write the result and the date there. A failed red-team
+   case stops here.
+3. **Google's key is on the project.** A deploy goes through without it and only leaves a notice,
+   *vertex-service-account has no version in …; deploying without it*. This lists its versions, never
+   the key itself, and one of them must be enabled:
+
+   ```bash
+   gcloud secrets versions list vertex-service-account --project <gcp-project>
+   ```
+
+   To make one: `supabase/tools/set_vertex_key.py`. The check of Meet photos uses the same key (RB-17
+   section 2).
+4. **The spending limit suits the day.** Console, *AI usage*, *Platform budget*: 2 US dollars a day
+   and 25 a month for everybody together, as shipped. Once it is reached, everybody is handed to the
+   request form until the next day or month (UTC). Each person has 10 free messages a day.
+5. **Switch it on.** Console, *AI usage*, *Switch on*: a super admin, a fresh authenticator code and a
+   reason of a few words. The server follows at once, and an app that is open shows it the next time
+   it starts.
+6. **Try it** on a phone, in every open country: ask for an ordinary errand. It must answer in its own
+   words and offer to fill in the form. If it only sends you to the form, search the function's log
+   (Supabase dashboard, *Edge Functions*, `concierge`) for `concierge.llm_unavailable`. *not
+   configured* means the key did not arrive: deploy again. Then look at *AI usage*: your messages are
+   counted, with a cost.
+
+If one country does not get it, look for a row of its own. It wins over the row for everybody, and
+*Switch on* leaves it alone:
+
+```sql
+SELECT key, country_code, enabled, rollout_pct FROM public.feature_flags WHERE key = 'concierge.text';
+```
+
+**Off again:** the same page, *Switch off now*, in every country at once. It counts from the next
+message, and nobody loses anything: what they told it is carried to the form.
 
 ## Blocker, as it was (superseded for the concierge)
 
@@ -93,12 +140,13 @@ not open a hole — a `block`-severity term still refuses a request whatever any
 Change one workload key at a time. A simultaneous swap across routes makes the eval delta
 unreadable, which defeats the point of having one.
 
-### 2. Run the eval suite for that route — **blocked today**
+### 2. Run the eval suite for that route
 
 ADR-0006's rule is that routing is chosen by **evaluation results**, not by tier, price or vendor
 marketing. A candidate that has not been evaluated on this product's own prompts is a guess.
 
-`[BLOCKED: needs the eval harness, which needs GCP billing — client action 1]`
+For `concierge.text` that is the command under *What exists now*. No other route has a suite, so no
+other route can be changed on evidence yet.
 
 Pidgin is out of scope since ADR-0032 (2026-12-01): the platform is English only, and OD-17 and
 OD-20 are moot. If Pidgin returns, OD-20's native-speaker data comes first: a Pidgin model swap
@@ -141,8 +189,8 @@ is also why ADR-0006 has no fallback candidate for it.
 ## Communication
 
 - **Internal:** which route, which model, the eval delta, and who approved. One line in the channel.
-- **Users:** nothing for a routine swap. If the concierge is switched off, the app should say it is
-  temporarily unavailable rather than silently hiding the entry point.
+- **Users:** nothing for a routine swap, and nothing when it is switched off: from build 39 on the
+  app and the website stop showing it, and the request form does the same job.
 - **Trust and Safety:** any swap made because of harmful output, and the examples.
 
 ## After

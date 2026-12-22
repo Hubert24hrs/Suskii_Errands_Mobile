@@ -36,7 +36,7 @@ Date 2026-09-15 · Evidence tags and source IDs: see [REPORT.md](REPORT.md#evide
 
 | # | Item | Owner | Phase | Status |
 |---|---|---|---|---|
-| P1 | Set Flutterwave fee bearer to **merchant** in every country dashboard (the default is customer) [V][P11] | FO | 5 | Open |
+| P1 | Set Flutterwave fee bearer to **merchant** in every country dashboard (the default is customer) [V][P11] | FO | 5 | **Done** in the live account, read 2026-12-22: fees are charged to the merchant for Nigeria and Rwanda (one account-wide setting) |
 | P2 | Counsel opinion per country on holding customer funds (commercial agent vs licence vs bank-partner account) — **OD-12** [S][P40] | LG | 1 | Open |
 | P3 | **South Africa: TPPP registration with PASA via a sponsoring bank** (SARB Directive 1 of 2007) [V][P41] | CL + LG | before ZA live | Open |
 | P4 | UI copy never says "escrow" unless a licensed escrow partner is used (spec) | KC | 1 (UI change list) | Open |

@@ -9,7 +9,7 @@ name: infra-deploy
 #   GCP_TERRAFORM_SA, ALERT_EMAILS (JSON list), BILLING_ACCOUNT_ID (optional),
 #   SUPABASE_PROJECT_REF (optional), MONTHLY_BUDGET_USD (optional; without it the env root's
 #   default applies, so set it wherever the budget was chosen by hand), SCOPED_ALARMS (optional;
-#   `false` leaves the cost, security and money alarms uncreated while the backend this
+#   `false` leaves the cost, security, money and queue alarms uncreated while the backend this
 #   environment probes predates their scopes)
 # Environment secret: HEALTH_CHECK_API_KEY (optional until the Supabase project exists)
 #
@@ -125,7 +125,7 @@ jobs:
               || { echo "::error::FLW_RELAY_IMAGE must be a registry image pinned by digest"; exit 1; }
             echo "TF_VAR_flw_relay_image=$FLW_RELAY_IMAGE" >> "$GITHUB_ENV"
           fi
-          # The cost, security and money alarms (alarms.tf) need a backend that answers their scopes.
+          # The cost, security, money and queue alarms (alarms.tf) need a backend that answers their scopes.
           # False while this environment still probes one that predates them (RB-08, Cut-over).
           if [ -n "$SCOPED_ALARMS" ]; then
             [[ "$SCOPED_ALARMS" =~ ^(true|false)$ ]] || { echo "::error::SCOPED_ALARMS must be true or false, got '$SCOPED_ALARMS'"; exit 1; }

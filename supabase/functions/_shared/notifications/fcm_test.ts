@@ -299,6 +299,38 @@ Deno.test("a job alert rings on the job_alerts channel, at high priority, with t
   assert(!raw.includes("1234") && !raw.includes("c0ffee00") && !raw.includes("urgency"));
 });
 
+const call: NotificationMessage = {
+  notificationId: 78,
+  userId: "22222222-2222-4222-8222-222222222222",
+  kind: "call_incoming",
+  titleKey: "notification.call.incoming.title",
+  bodyKey: "notification.call.incoming.body",
+  params: {
+    request_id: "b5999999-9999-4999-8999-aaaaaaaaaaaa",
+    call_id: "b5777777-7777-4777-8777-aaaaaaaaaaaa",
+    room_name: "job-b599-0123456789ab",
+  },
+  deepLink: "/calls/b5777777-7777-4777-8777-aaaaaaaaaaaa",
+  urgent: true,
+  alert: "job",
+};
+
+Deno.test("a call says it is a call, rings, and is dropped with the call", async () => {
+  const body = JSON.parse(await sentBody(call)).message;
+  assertEquals(body.notification, {
+    title: "Suskii : Errands & Meet",
+    body: "Someone is calling you about an errand. Tap to answer.",
+  });
+  assertEquals(body.android.priority, "high");
+  assertEquals(body.android.ttl, "60s");
+  assertEquals(body.android.notification.channel_id, "job_alerts");
+  // What the app needs to open the call, and nothing that lets somebody else into the room.
+  assertEquals(body.data.request_id, "b5999999-9999-4999-8999-aaaaaaaaaaaa");
+  assertEquals(body.data.deep_link, "/calls/b5777777-7777-4777-8777-aaaaaaaaaaaa");
+  assert(payloadIsSafe(body.data));
+  assert(!JSON.stringify(body).includes("0123456789ab"));
+});
+
 Deno.test("the kind alone never rings: a new job without the server's alert is an ordinary push", async () => {
   const { alert: _alert, ...ordinary } = jobAlert;
   const body = JSON.parse(await sentBody(ordinary)).message;

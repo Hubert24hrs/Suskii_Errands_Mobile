@@ -18,7 +18,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(97);
+SELECT plan(99);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b9211111-1111-4111-8111-929292929292', '2348000009201'),   -- O: uploads photos, NG
@@ -109,6 +109,15 @@ EXCEPTION WHEN OTHERS THEN
   RETURN v;
 END $fn$;
 
+-- What the worker reports about a photo Google found nothing in (ADR-0065; pgTAP 160 has the rest).
+CREATE FUNCTION pg_temp.clean_scan()
+RETURNS jsonb
+LANGUAGE sql AS $fn$
+  SELECT jsonb_build_object('main', l.levels, 'thumb', l.levels)
+  FROM (SELECT '{"adult": "VERY_UNLIKELY", "spoof": "UNLIKELY", "medical": "UNLIKELY",
+                 "violence": "VERY_UNLIKELY", "racy": "UNLIKELY"}'::jsonb AS levels) l;
+$fn$;
+
 -- Ingests a photo row the way the media worker reports it. Run as the test owner: pgTAP 74 holds
 -- the gateway's grants, and the service role reads no Meet table directly.
 CREATE FUNCTION pg_temp.ingest(p_photo uuid)
@@ -116,7 +125,8 @@ RETURNS jsonb
 LANGUAGE sql AS $fn$
   SELECT public.gateway_meet_media_ingested('photo', ph.id,
            ph.profile_id || '/p/' || ph.id || '.jpg', ph.profile_id || '/pt/' || ph.id || '.jpg',
-           encode(sha256(convert_to(ph.id::text, 'UTF8')), 'hex'), 1080, 1350, 'image/jpeg')
+           encode(sha256(convert_to(ph.id::text, 'UTF8')), 'hex'), 1080, 1350, 'image/jpeg',
+           pg_temp.clean_scan())
   FROM public.meet_photos ph WHERE ph.id = p_photo;
 $fn$;
 
@@ -126,7 +136,8 @@ LANGUAGE sql AS $fn$
   SELECT public.gateway_meet_media_ingested('status', s.id,
            s.profile_id || '/s/' || s.id || '.jpg',
            s.profile_id || '/s/' || md5(s.id::text || ':thumb')::uuid || '.jpg',
-           encode(sha256(convert_to(s.id::text, 'UTF8')), 'hex'), 1080, 1920, 'image/jpeg')
+           encode(sha256(convert_to(s.id::text, 'UTF8')), 'hex'), 1080, 1920, 'image/jpeg',
+           pg_temp.clean_scan())
   FROM public.meet_statuses s WHERE s.id = p_status;
 $fn$;
 
@@ -237,6 +248,10 @@ SELECT ok(NOT private.meet_media_visible_to(
             (SELECT id FROM ids WHERE name = 'o') || '/p/' || (SELECT id FROM ids WHERE name = 'p2') || '.jpg',
             'b9222222-2222-4222-8222-929292929292'),
   'and nobody else sees it meanwhile');
+INSERT INTO public.meet_statuses (id, profile_id, kind, state, expires_at)
+VALUES ((SELECT id FROM ids WHERE name = 's3'), (SELECT id FROM ids WHERE name = 'o'), 'photo', 'processing',
+        now() + interval '24 hours');
+SELECT pg_temp.ingest_status((SELECT id FROM ids WHERE name = 's3'));
 UPDATE public.remote_config SET value = 'true' WHERE key = 'meet.photos.auto_approve'
   AND country_code = 'NG';
 
@@ -266,12 +281,14 @@ SELECT is((SELECT count(*)::int FROM public.moderation_cases
 -- ---------------------------------------------------------------------------
 -- The backlog: what was waiting for a person when the key came on. P2 (left waiting above, with
 -- its photo-only case) and P3 (the same) are approved; P4's case also carries a member's report,
--- so it keeps waiting; S3 (photo only) goes live and S2 (held caption) keeps waiting.
+-- so it keeps waiting; S3 (left waiting above, photo only) goes live and S2 (held caption) keeps
+-- waiting. Google found nothing in any of them (ADR-0065); what it flagged or never saw is pgTAP 160's.
 -- ---------------------------------------------------------------------------
 INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width,
-                                height, mime, status)
+                                height, mime, status, scan)
 SELECT i.id, o.id, x.pos, o.id || '/p/' || i.id || '.jpg', o.id || '/pt/' || i.id || '.jpg',
-       sha256(convert_to(i.id::text, 'UTF8')), 1080, 1350, 'image/jpeg', 'pending_review'
+       sha256(convert_to(i.id::text, 'UTF8')), 1080, 1350, 'image/jpeg', 'pending_review',
+       pg_temp.clean_scan()
 FROM (VALUES ('p3', 3), ('p4', 4)) x (name, pos)
 JOIN ids i ON i.name = x.name
 CROSS JOIN (SELECT id FROM ids WHERE name = 'o') o;
@@ -281,12 +298,6 @@ SELECT private.open_moderation_case('meet_photo', (SELECT id FROM ids WHERE name
 SELECT private.open_moderation_case('meet_photo', (SELECT id FROM ids WHERE name = 'p4')::text,
   'b9211111-1111-4111-8111-929292929292',
   '{"action": "hold", "labels": [{"review": "photo"}, {"report": "sexual_content"}]}');
-INSERT INTO public.meet_statuses (id, profile_id, kind, state, expires_at, media_path, thumb_path)
-SELECT i.id, o.id, 'photo', 'pending_review', now() + interval '24 hours',
-       o.id || '/s/' || i.id || '.jpg', o.id || '/s/' || md5(i.id::text || ':thumb')::uuid || '.jpg'
-FROM ids i CROSS JOIN (SELECT id FROM ids WHERE name = 'o') o WHERE i.name = 's3';
-SELECT private.open_moderation_case('meet_status', (SELECT id FROM ids WHERE name = 's3')::text,
-  'b9211111-1111-4111-8111-929292929292', '{"action": "hold", "labels": [{"review": "photo"}]}');
 INSERT INTO counts SELECT 'o_notifications', count(*) FROM public.notifications
 WHERE user_id = 'b9211111-1111-4111-8111-929292929292';
 
@@ -546,6 +557,18 @@ WHERE subject_user_id = 'b9244444-4444-4444-8444-929292929292';
 SELECT is((SELECT (a ->> 'status') || ':' || (a ->> 'meet_child_safety_open')
            FROM public.get_safety_alarm() a),
   'ok:0', 'and clears once somebody has picked it up');
+-- Picking it up is not the end of it (20261222130100).
+UPDATE public.meet_reports SET sla_due_at = now() - interval '1 minute'
+WHERE subject_user_id = 'b9244444-4444-4444-8444-929292929292';
+SELECT is((SELECT (a ->> 'status') || ':' || (a ->> 'meet_child_safety_open') || ':'
+                  || (a ->> 'meet_child_safety_late') FROM public.get_safety_alarm() a),
+  'fail:0:1', 'and fails again when they leave it past its two hours');
+UPDATE public.meet_reports SET status = 'escalated'
+WHERE subject_user_id = 'b9244444-4444-4444-8444-929292929292';
+SELECT is(public.get_safety_alarm() ->> 'status', 'ok',
+  'an escalated one is with a super admin, who may have to keep it open for its evidence');
+UPDATE public.meet_reports SET status = 'reviewing'
+WHERE subject_user_id = 'b9244444-4444-4444-8444-929292929292';
 SELECT is((SELECT hold_reason FROM public.meet_profiles WHERE id = (SELECT id FROM ids WHERE name = 'c')),
   'child_safety_report', 'while C stays held until it is resolved');
 

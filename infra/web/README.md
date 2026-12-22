@@ -46,7 +46,7 @@ any other address is dropped:
 |---|---|---|
 | `privacy@` | 2026-10-25 | The privacy policy's contact (data requests) |
 | `support@` | 2026-10-25 | The public contact on the Play listing |
-| `childsafety@` | **Not yet: create it** (owner, before Play's Child Safety Standards declaration) | The child-safety point of contact on `/legal/child-safety` and in Play Console (Meet v5 design §8.10, `docs/store/play-console-meet-declarations.md`). Until the rule exists, mail to it is dropped |
+| `childsafety@` | 2026-12-03; a test message reached the owner's inbox on 2026-12-22, 15 seconds after it was sent | The child-safety point of contact on `/legal/child-safety` and in Play Console (Meet v5 design §8.10, `docs/store/play-console-meet-declarations.md`). Test it from another sender: Gmail hides a message that comes back to the account that sent it |
 
 Sending mail as the domain is not set up. Supabase Auth still sends from the owner's Gmail SMTP
 (testing only, RB-15). Choosing a sending provider belongs to the launch auth settings.

@@ -382,7 +382,7 @@ async function process(
         checked.reference ?? reference,
         status,
         status === "succeeded" ? (checked.feeMinor ?? verification.feeMinor ?? 0) : 0,
-        status === "failed" ? (verification.reason ?? "transfer_failed") : undefined,
+        status === "failed" ? (checked.reason ?? verification.reason ?? "transfer_failed") : undefined,
       );
       return undefined;
     }

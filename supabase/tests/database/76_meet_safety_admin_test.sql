@@ -16,7 +16,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(157);
+SELECT plan(159);
 -- This file tests the human review path (OD-41). ADR-0031 replaced it with automatic approval in
 -- Nigeria and Rwanda (`meet.photos.auto_approve`), so it is switched off here; pgTAP 92 tests the
 -- automatic path and the switch between the two.
@@ -807,6 +807,20 @@ SELECT is((SELECT count(*)::int FROM audit.log
            WHERE action = 'meet.birth_date.correct'
              AND (after::text ~ '1990-05-05' OR after::text ~ '[0-9]{4}-[0-9]{2}-[0-9]{2}')),
   0, 'the audit row records the correction and the evidence note, never the date');
+-- A date somebody typed bars no phone and may be tried again after 30 days (20261222130000). What
+-- staff found on evidence is neither.
+SELECT ok((SELECT count(*) = 1 AND bool_and(expires_at > now() + interval '364 days')
+           FROM public.meet_age_refusal_devices r JOIN public.user_devices d
+             ON d.device_fingerprint_hash = r.device_fingerprint_hash
+           WHERE d.user_id = 'b7655555-5555-4555-8555-767676767676'),
+  'and bars the phone that account uses for a year');
+UPDATE public.meet_eligibility SET attested_at = now() - interval '31 days'
+WHERE user_id = 'b7655555-5555-4555-8555-767676767676';
+SELECT pg_temp.act('b7655555-5555-4555-8555-767676767676', 'aal1');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() ->> 'eligibility', 'refused',
+  'a month later the account is still refused: typing another date does not undo it');
+RESET ROLE;
 
 -- ---------------------------------------------------------------------------
 -- Risk rules (§8.8): flags for a person, never a sanction.

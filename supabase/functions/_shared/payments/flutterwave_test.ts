@@ -293,11 +293,15 @@ Deno.test("failureReason: the gateway's text becomes a key and never travels its
   assertEquals(failureReason(400, "Invalid bank code"), "gateway_account_invalid");
   assertEquals(failureReason(400, "Amount is below the minimum"), "gateway_amount_limit");
   assertEquals(failureReason(400, "Transfers are not enabled for this merchant"), "gateway_not_enabled");
+  assertEquals(failureReason(400, "Not approved to use this feature"), "gateway_not_enabled");
+  assertEquals(failureReason(400, "This service needs a compliance approval"), "gateway_not_enabled");
   // Nothing recognisable: the status code alone, as before.
   assertEquals(failureReason(400, "Invalid for Jane Doe 0123456789"), "gateway_http_400");
   // A rejected key is a key problem whatever the text says.
   assertEquals(failureReason(401, "Insufficient permission"), "gateway_http_401");
   assertEquals(failureReason(502, undefined), "gateway_http_502");
+  // Too many requests is that, although its text speaks of a limit.
+  assertEquals(failureReason(429, "Rate limit exceeded"), "gateway_http_429");
 });
 
 Deno.test("transfer: a refusal says why, as a key", async () => {
@@ -317,6 +321,45 @@ Deno.test("transfer: a refusal says why, as a key", async () => {
     reference: "suskii-payout-po9",
   }, signal());
   assertEquals(r, { ok: false, reason: "gateway_insufficient_balance" });
+});
+
+Deno.test("D1: a transfer taken and then failed is ours only when our balance was short", async () => {
+  const cases: [string | undefined, string, string | undefined][] = [
+    [
+      "DISBURSE FAILED: Insufficient funds in customer wallet",
+      "gateway_insufficient_balance",
+      "gateway_insufficient_balance",
+    ],
+    ["Your balance is insufficient for this transfer", "gateway_insufficient_balance", "gateway_insufficient_balance"],
+    // The beneficiary bank's own words, and one from Flutterwave's sample, are about the transfer.
+    ["Transaction not permitted to beneficiary", "transfer_refused", undefined],
+    ["beneficiary_name is required", "transfer_refused", undefined],
+    [undefined, "transfer_refused", undefined],
+  ];
+  for (const [complete_message, sent, asked] of cases) {
+    const { p } = provider(() => ({
+      body: { status: "success", data: { id: 7, status: "FAILED", currency: "NGN", complete_message } },
+    }));
+    const r = await p.createTransfer({
+      payoutId: "po9",
+      amountMinor: 450000,
+      currency: "NGN",
+      countryCode: "NG",
+      rail: "bank",
+      institutionCode: "058",
+      accountNumber: "0123456781",
+      holderName: "A PROVIDER",
+      reference: "suskii-payout-po9",
+    }, signal());
+    assertEquals(r, { ok: false, reason: sent });
+    const checked = await p.verifyTransfer("7", signal());
+    assertEquals([checked.status, checked.reason], ["failed", asked]);
+  }
+  // A transfer that is not over has not failed for anything, whatever the text says.
+  const waiting = provider(() => ({
+    body: { status: "success", data: { id: 7, status: "PENDING", complete_message: "Insufficient funds" } },
+  }));
+  assertEquals((await waiting.p.verifyTransfer("7", signal())).reason, undefined);
 });
 
 Deno.test("transfer: a live key sends the reference untouched", async () => {
@@ -391,15 +434,32 @@ Deno.test("resolveAccount: Nigerian banks are checked; Rwanda and mobile money a
   assertEquals(seen.length, 1);
 });
 
-Deno.test("resolveAccount: a refusal is a wrong account; an outage is not", async () => {
-  const { p } = provider(() => ({
-    status: 400,
-    body: { status: "error", message: "Sorry, recipient account could not be validated" },
-  }));
-  assertEquals(
-    await p.resolveAccount({ countryCode: "NG", rail: "bank", institutionCode: "044", accountNumber: "1" }, signal()),
-    { ok: false, nameCheck: "failed", reason: "account_not_found" },
-  );
+Deno.test("resolveAccount: a refusal is a wrong account; an outage or a refusal of ours is not", async () => {
+  const account = { countryCode: "NG", rail: "bank" as const, institutionCode: "044", accountNumber: "1" };
+  const answered = (status: number, message: string) =>
+    provider(() => ({ status, body: { status: "error", message } })).p.resolveAccount(account, signal());
+  for (
+    const [status, message] of [
+      [400, "Sorry, recipient account could not be validated"],
+      [404, "Account not found"],
+      [422, "Invalid account"],
+    ] as const
+  ) {
+    assertEquals(await answered(status, message), { ok: false, nameCheck: "failed", reason: "account_not_found" });
+  }
+  // Telling the provider that their account is wrong would have them change a right one.
+  for (
+    const [status, message, reason] of [
+      [401, "Invalid authorization key", "gateway_http_401"],
+      [400, "This feature is not enabled for your account", "gateway_not_enabled"],
+      [400, "Please enable IP Whitelisting to access this service", "gateway_ip_not_allowed"],
+      [403, "Forbidden", "gateway_http_403"],
+      [429, "Too many requests", "gateway_http_429"],
+      [502, "Bad gateway", "gateway_http_502"],
+    ] as const
+  ) {
+    assertEquals(await answered(status, message), { ok: false, reason });
+  }
   const down = new FlutterwavePaymentProvider({
     secretKey: "FLWSECK_TEST-x",
     secretHash: "h",
@@ -436,6 +496,85 @@ Deno.test("refund: by the charge's numeric id, in major units", async () => {
     reasonCode: "c",
   }, signal());
   assertEquals(none, { ok: false, reason: "charge_id_unknown" });
+});
+
+const refundWith = (fetch: () => Promise<Response>) =>
+  new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-abc-X",
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    fetch,
+  }).createRefund({
+    refundId: "rf1",
+    gatewayReference: "suskii-p1",
+    gatewayChargeId: "1234",
+    amountMinor: 250000,
+    currency: "NGN",
+    reasonCode: "cancel",
+  }, signal());
+const answer = (status: number, body: unknown) => () =>
+  Promise.resolve(new Response(typeof body === "string" ? body : JSON.stringify(body), { status }));
+
+Deno.test("B1: a refund is refused only by an answer that says so", async () => {
+  const no = (message?: string) => ({ status: "error", message, data: null });
+  const refused: [number, unknown, string][] = [
+    [400, no("Insufficient funds in customer wallet"), "gateway_insufficient_balance"],
+    [400, no("Transfers are not enabled for this merchant"), "gateway_not_enabled"],
+    [403, no("Please enable IP Whitelisting to access this service"), "gateway_ip_not_allowed"],
+    [404, no("No transaction was found for this id"), "gateway_http_404"],
+    [200, no("Refund failed"), "gateway_http_200"],
+    [200, { status: "success", data: { id: 1, status: "failed" } }, "refund_refused"],
+    // Turned away at the door, whatever the body is.
+    [401, no("Invalid authorization key"), "gateway_http_401"],
+    [401, "<html>", "gateway_http_401"],
+    [429, no("Rate limit exceeded"), "gateway_http_429"],
+    [429, "slow down", "gateway_http_429"],
+  ];
+  for (const [status, body, reason] of refused) {
+    assertEquals(await refundWith(answer(status, body)), { ok: false, reason }, `${status} ${JSON.stringify(body)}`);
+  }
+});
+
+Deno.test("B1: any other answer to a refund is unclear, because it may have been made", async () => {
+  const unclear: [number, unknown, string][] = [
+    [500, { status: "error", message: "Something went wrong" }, "gateway_http_500"],
+    // The status decides, not the text.
+    [502, { status: "error", message: "Insufficient funds" }, "gateway_insufficient_balance"],
+    [408, { status: "error" }, "gateway_http_408"],
+    [504, "<html>Gateway time-out</html>", "gateway_http_504"],
+    [403, "<html>Checking your browser</html>", "gateway_http_403"],
+    [200, "not json", "gateway_http_200"],
+    [200, "null", "gateway_http_200"],
+    [200, '"ok"', "gateway_http_200"],
+    [200, {}, "gateway_http_200"],
+    [200, { status: "success" }, "gateway_http_200"],
+    [200, { status: "success", data: null }, "gateway_http_200"],
+  ];
+  for (const [status, body, reason] of unclear) {
+    assertEquals(
+      await refundWith(answer(status, body)),
+      { ok: false, reason, unclear: true },
+      `${status} ${JSON.stringify(body)}`,
+    );
+  }
+  const timeout = () => new DOMException("late", "TimeoutError");
+  assertEquals(await refundWith(() => Promise.reject(timeout())), {
+    ok: false,
+    reason: "gateway_timeout",
+    unclear: true,
+  });
+  assertEquals(await refundWith(() => Promise.reject(new TypeError("connection reset"))), {
+    ok: false,
+    reason: "gateway_unreachable",
+    unclear: true,
+  });
+  // The headers came and the body did not.
+  const cut = new ReadableStream({ start: (controller) => controller.error(timeout()) });
+  assertEquals(await refundWith(() => Promise.resolve(new Response(cut, { status: 200 }))), {
+    ok: false,
+    reason: "gateway_timeout",
+    unclear: true,
+  });
 });
 
 Deno.test("listBanks: sorted, bank rail, malformed rows dropped", async () => {
@@ -595,6 +734,105 @@ Deno.test("relay: an upstream timeout was forwarded, so it is ambiguous, not a r
       currency: "NGN",
       reasonCode: "item_float_unused",
     }, signal());
-    assertEquals(r, { ok: false, reason });
+    assertEquals(r, { ok: false, reason, unclear: true });
   }
+});
+
+Deno.test("D16: what transfers can be paid from, in minor units and never rounded up", async () => {
+  for (
+    const [available, currency, expected] of [
+      [2168880, "NGN", 216888000],
+      [12500.5, "NGN", 1250050],
+      [0.29, "NGN", 29],
+      [100.005, "NGN", 10000],
+      [100.0099, "NGN", 10000],
+      [0, "NGN", 0],
+      [-5.505, "NGN", -551],
+      [5000, "RWF", 5000],
+      [4999.99, "RWF", 4999],
+    ] as const
+  ) {
+    const { p, seen } = provider(() => ({
+      body: {
+        status: "success",
+        message: "Wallet balance fetched",
+        data: { currency, available_balance: available, ledger_balance: 99999999.99 },
+      },
+    }));
+    assertEquals(await p.availableBalance(currency, signal()), {
+      ok: true,
+      availableMinor: expected,
+      highestFeeMinor: currency === "NGN" ? 10375 : 2360,
+    });
+    assertEquals(seen.map((s) => [s.method, s.url, s.body]), [
+      ["GET", `https://api.flutterwave.com/v3/balances/${currency}`, null],
+    ]);
+  }
+});
+
+Deno.test("D16: the balance is asked for directly, not through the relay", async () => {
+  const seen: Array<[string, string | null]> = [];
+  const p = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK-abc-X",
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    relay: { url: "https://relay.example/", secret: "relay-secret" },
+    fetch: (input, init) => {
+      seen.push([String(input), new Headers(init?.headers).get("x-relay-secret")]);
+      const body = { status: "success", data: { currency: "RWF", available_balance: 7360 } };
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    },
+  });
+  assertEquals(await p.availableBalance("RWF", signal()), { ok: true, availableMinor: 7360, highestFeeMinor: 2360 });
+  assertEquals(seen, [["https://api.flutterwave.com/v3/balances/RWF", null]]);
+});
+
+Deno.test("D16: no wallet for the currency yet means that there is nothing to pay from", async () => {
+  const body = { status: "error", message: "No wallet found for specified currency", data: null };
+  for (const status of [200, 400, 404]) {
+    const { p } = provider(() => ({ status, body }));
+    assertEquals(await p.availableBalance("RWF", signal()), { ok: true, availableMinor: 0, highestFeeMinor: 2360 });
+  }
+  // The same words with an error of theirs, a rejected key or too many requests prove nothing.
+  for (const [status, reason] of [[500, "gateway_no_wallet"], [401, "gateway_http_401"], [429, "gateway_http_429"]]) {
+    const { p } = provider(() => ({ status: Number(status), body }));
+    assertEquals(await p.availableBalance("RWF", signal()), { ok: false, reason: String(reason) });
+  }
+});
+
+Deno.test("D16: a balance that cannot be read is unknown, never empty", async () => {
+  const success = (data: unknown) => ({ body: { status: "success", data } });
+  for (
+    const [reply, reason] of [
+      [success({ currency: "USD", available_balance: 5 }), "gateway_balance_unreadable"],
+      [success({ available_balance: 5 }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", ledger_balance: 5 }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", available_balance: "" }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", available_balance: null }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", available_balance: 1e30 }), "gateway_balance_unreadable"],
+      [success([{ currency: "NGN", available_balance: 5 }]), "gateway_balance_unreadable"],
+      [success(null), "gateway_http_200"],
+      [{ status: 503, body: { status: "error", message: "Try again later" } }, "gateway_http_503"],
+      // Only sounds like an empty balance.
+      [{ status: 403, body: { status: "error", message: "Insufficient permission" } }, "gateway_insufficient_balance"],
+    ] as Array<[{ status?: number; body: unknown }, string]>
+  ) {
+    const { p } = provider(() => reply);
+    assertEquals(await p.availableBalance("NGN", signal()), { ok: false, reason });
+  }
+  const failing = (error: Error) =>
+    new FlutterwavePaymentProvider({
+      secretKey: "FLWSECK-abc-X",
+      secretHash: "hash",
+      defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+      fetch: () => Promise.reject(error),
+    });
+  assertEquals(await failing(new DOMException("late", "TimeoutError")).availableBalance("NGN", signal()), {
+    ok: false,
+    reason: "gateway_timeout",
+  });
+  // No price known for a transfer in that currency, so no telling what is enough.
+  const { p, seen } = provider(() => success({ currency: "KES", available_balance: 5 }));
+  assertEquals(await p.availableBalance("KES", signal()), { ok: false, reason: "unsupported_currency" });
+  assertEquals(seen, []);
 });

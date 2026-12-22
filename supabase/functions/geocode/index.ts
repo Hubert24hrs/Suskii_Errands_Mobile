@@ -6,10 +6,11 @@ import { instrument } from "../_shared/observability.ts";
 import { sentryReporterFromEnv } from "../_shared/sentry.ts";
 import { createGeocodeHandler } from "./handler.ts";
 
-// Reverse geocoding for the app and the website, signed-in callers only. GOOGLE_GEOCODING_API_KEY
-// comes from the `google-geocoding-api-key` secret; without it every call answers 503
-// ERR_FEATURE_UNAVAILABLE and the clients ask the customer to type the address. Each account has an
-// hourly allowance (`consume_geocode_quota`, 429 ERR_RATE_LIMITED past it).
+// The address of a position, and the place of a typed address, for the app and the website; signed-in
+// callers only. GOOGLE_GEOCODING_API_KEY comes from the `google-geocoding-api-key` secret; without it
+// every call answers 503 ERR_FEATURE_UNAVAILABLE and the clients ask the customer to type the address
+// or to move the pin. Each account has one hourly allowance for both (`consume_geocode_quota`, 429
+// ERR_RATE_LIMITED past it).
 //
 // CORS is outermost: the browser's preflight carries no Authorization header, so it is answered
 // before the session check, and the 500 an uncaught error becomes still carries the headers.
@@ -26,6 +27,11 @@ const handler = withSupabase({ auth: "user" }, (req, ctx) =>
       });
       if (error) throw new Error(error.message);
       return data === true;
+    },
+    async knowsCountry(code) {
+      const { data, error } = await ctx.supabaseAdmin.from("countries").select("code").eq("code", code).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data !== null;
     },
     fetch: (url) => fetch(url, { signal: AbortSignal.timeout(8000) }),
     log,

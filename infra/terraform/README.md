@@ -15,10 +15,10 @@ Owner: Claude Code. Design: [infra-cicd.md](../../docs/plan/infra-cicd.md) §1, 
     `python supabase/tools/set_health_key.py slfbtdwzoijgzqszfufp infra-prod`). Both probed the sandbox in
     November (INCIDENT-2026-11-30). On release day the key is replaced with the production project's (RB-08).
   - **Prod still probes the testers' backend (2026-12-20)**, because that is where the public app's users are.
-    That backend answers 400 to the cost, security and money alarms' scopes, so set `SCOPED_ALARMS=false` on
-    `infra-prod` before any prod apply until release day. It was set on 2026-12-20; unset means `true`, and
-    then the next apply creates the three and each opens on its first probe. RB-08 (*Cut-over*, Phase B)
-    moves all five alarms to the production project on release day.
+    That backend answers 400 to the cost, security, money and queue alarms' scopes, so set
+    `SCOPED_ALARMS=false` on `infra-prod` before any prod apply until release day. It was set on 2026-12-20;
+    unset means `true`, and then the next apply creates the four and each opens on its first probe. RB-08
+    (*Cut-over*, Phase B) moves all six alarms to the production project on release day.
   - No backup jobs or AI service yet (no images).
 - GitHub variables set from the outputs:
   - `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOYER_SA` on `dev`, `staging` and `production`;
@@ -48,7 +48,7 @@ Owner: Claude Code. Design: [infra-cicd.md](../../docs/plan/infra-cicd.md) §1, 
 | Secrets | Secret Manager **names only**, replicated in `europe-west2`; values are added out of band and rotated per RB-10 | §4 |
 | Analytics | BigQuery datasets `analytics`, `ai_evals`, `ops` in the EU multi-region | OD-15, ai-design §10 |
 | Backups | Versioned EU bucket, public access blocked, retention policy (35 days minimum), Coldline after 30 days; a `backup-worker` identity that can only create objects | §8 |
-| Alerting | Email notification channels; monthly budget alerts at 50/80/100% and at a forecast of 100% (when the billing account is set), and the same for Vertex AI, Maps and `suskii-ops` once their billing service ids or project number are set (`budgets.tf`); an uptime check on the Supabase `health` function (every 60 s in prod, 5 min on dev and staging, which are on Supabase Free) with the API key header masked, and an alert policy when it fails; the SOS alarm (`?scope=safety`), and the cost and security alarms (`?scope=cost`, `?scope=security`, every 15 min from three regions, `alarms.tf`; RB-01) | §7, §9 |
+| Alerting | Email notification channels; monthly budget alerts at 50/80/100% and at a forecast of 100% (when the billing account is set), and the same for Vertex AI, Maps and `suskii-ops` once their billing service ids or project number are set (`budgets.tf`); an uptime check on the Supabase `health` function (every 60 s in prod, 5 min on dev and staging, which are on Supabase Free) with the API key header masked, and an alert policy when it fails; the SOS alarm (`?scope=safety`), and the cost, security, money and queue alarms (`?scope=cost`, `security`, `money` and `queues`, every 15 min from three regions, `alarms.tf`; RB-01) | §7, §9 |
 | Backup jobs | Cloud Run Jobs `backup-dump` (02:15 UTC), `backup-storage-sync` (03:15 UTC) and `backup-verify` (04:15 UTC) triggered by Cloud Scheduler, running as `backup-worker` (create and read objects only; never delete) with the database URL from Secret Manager; backups deleted after 120 days. KYC document copies go to a separate `<project>-kyc-backups` bucket labelled `data_class=special`. Created only when `backup_worker_image` is set | §8, RB-09 |
 | AI service | Cloud Run service, only when `deploy_ai_service = true` (Phase 7) | C4 |
 

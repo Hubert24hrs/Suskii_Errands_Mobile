@@ -2,7 +2,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(40);
+SELECT plan(44);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('9e111111-1111-4111-8111-bbbbbbbbbbbb', '2348000000181'),   -- customer
@@ -230,6 +230,10 @@ SELECT is(private.expire_calls(), 0, 'and is missed once, not every minute');
 SELECT is((SELECT count(*)::int FROM public.notifications
            WHERE user_id = '9e222222-2222-4222-8222-bbbbbbbbbbbb' AND kind = 'call_missed'), 2,
   'the second missed call is recorded too');
+SELECT is((SELECT string_agg(DISTINCT n.deep_link, ' ') FROM public.notifications n
+           WHERE n.user_id = '9e222222-2222-4222-8222-bbbbbbbbbbbb' AND n.kind = 'call_missed'),
+  '/provider/jobs/' || (SELECT id FROM cl WHERE name = 'r')::text,
+  'and both open the job as the provider sees it');
 
 -- ---------------------------------------------------------------------------
 -- Who reads the metadata.
@@ -262,6 +266,34 @@ SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*)::int FROM public.calls), 4,
   'and now support can see the call history, because a ticket points at it');
 RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- A missed call opens the job on the side of the person who missed it.
+-- ---------------------------------------------------------------------------
+SELECT set_config('request.jwt.claims',
+  '{"sub": "9e222222-2222-4222-8222-bbbbbbbbbbbb", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+INSERT INTO cl VALUES ('c5', (SELECT call_id FROM public.start_call(
+  'key-cl-start-c5-p-000001', (SELECT id FROM cl WHERE name = 'r'))));
+SELECT is(public.end_call('key-cl-end-c5-p-0000001', (SELECT id FROM cl WHERE name = 'c5')),
+  'missed'::public.call_status, 'the provider rings and gives up');
+RESET ROLE;
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = '9e111111-1111-4111-8111-bbbbbbbbbbbb' AND kind = 'call_missed'),
+  '/jobs/' || (SELECT id FROM cl WHERE name = 'r')::text, 'the customer keeps their own link');
+UPDATE public.jobs SET worker_id = '9e333333-3333-4333-8333-bbbbbbbbbbbb'
+WHERE request_id = (SELECT id FROM cl WHERE name = 'r');
+SELECT set_config('request.jwt.claims',
+  '{"sub": "9e111111-1111-4111-8111-bbbbbbbbbbbb", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+INSERT INTO cl VALUES ('c6', (SELECT call_id FROM public.start_call(
+  'key-cl-start-c6-00000001', (SELECT id FROM cl WHERE name = 'r'))));
+SELECT public.end_call('key-cl-end-c6-00000001', (SELECT id FROM cl WHERE name = 'c6'));
+RESET ROLE;
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = '9e333333-3333-4333-8333-bbbbbbbbbbbb' AND kind = 'call_missed'),
+  '/provider/jobs/' || (SELECT id FROM cl WHERE name = 'r')::text,
+  'and a worker who was handed the job gets the provider''s');
 
 -- The window closes with the job.
 UPDATE public.requests SET status = 'closed' WHERE id = (SELECT id FROM cl WHERE name = 'r');
