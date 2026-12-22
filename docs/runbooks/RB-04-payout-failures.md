@@ -105,7 +105,8 @@ person on the other end may have planned around it.
    currency (2026-12-22, `20261222120300`), the default one first. With none, no payout is made: the
    job stays `settlement_pending`, and each hourly run writes `payout.deferred` to `private.outbox`
    with `ERR_PAYOUT_ACCOUNT_NOT_FOUND`, or `ERR_PAYOUT_ACCOUNT_ON_HOLD` while a new account waits
-   out its hold. An account is added for the country the provider is in. One who moved country with
+   out its hold. A run takes the jobs that can be paid first, so these never keep anybody else's
+   money back. An account is added for the country the provider is in. One who moved country with
    a job unpaid, and has no account where they did it, moves back in the app, adds one, and can
    move again.
 3. There is nothing to send again: a payout that failed is over, and a new one is made for the job or

@@ -103,6 +103,9 @@ held words that are not about a child, page nobody.
   they have taken the second. Each later report upheld about the same meet-up opens its own there,
   with the words of all of them, or goes onto the one you have taken if you uphold it yourself. The
   host stays on hold until every one is decided.
+- **One about an errand hides the person at Meet too**, when the customer and the provider or worker of
+  that errand report each other. Closing it, either way, shows them again, and nothing opens in the Meet
+  queue: suspend them first if they have to stay off (section 10).
 
 `meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
@@ -571,9 +574,11 @@ their age. The account number stands above it, for everybody who may open the Di
   urgent report about its host then opens in **Meet safety**, and its alarm rings until a super admin
   or a Meet moderator takes it. If one of them decided it here, it is theirs already and under Taken.
   Until that report is closed the host stays hidden, and can neither host nor join a meet-up.
-- **About a child, on an errand:** nothing opens by itself, so support tells a super admin at once, and
+- **About a child, on an errand:** if the two of them had that errand together, the person's Meet profile
+  is hidden already. Nothing opens in Meet safety by itself, so support tells a super admin at once, and
   presses **Escalate** when they have answered. The super admin suspends the person, reports it to
-  NCMEC, tells the owner, and then presses **Mark as dealt with**.
+  NCMEC, tells the owner, and only then presses **Mark as dealt with**: closing the report shows the
+  profile again unless the person is suspended.
 - If no super admin answers, leave the report taken and keep trying. Its alarm comes back when its two
   hours are over.
 - *"Another report about a child came in"* means that somebody reported the same meet-up while you were

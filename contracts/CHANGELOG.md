@@ -22,16 +22,22 @@ same round no longer call it. Everything else adds, or refuses something that wa
   worker who is handed a job is told.
 - **Money, for the person paid.** `my_wallet_transactions` gains `rejection_reason_key`, and lists a failed job payout
   as `payout:<id>` with status `failed`. `payout_accounts.name_check` can be `staff`; `payouts.gateway` can be `manual`
-  (ADR-0066). A payout that waits for the gateway's balance changes nothing for the apps.
+  (ADR-0066). A payout that waits for the gateway's balance changes nothing for the apps. One the gateway paid after it
+  had ended here keeps its amount out of the available balance until staff have booked it.
 - **Money, for the console.** New: `staff_manual_payouts`, `staff_manual_payout_totals`, `staff_take_manual_payout`,
   `staff_record_manual_payout`, `staff_unchecked_payout_accounts`, `staff_open_payout_account`,
   `staff_confirm_payout_account`, `staff_release_payout` and `staff_job_contact`; the codes `ERR_PAYOUT_TAKEN`,
   `ERR_PAYOUT_BLOCKED` and `ERR_BANK_REFERENCE_USED`. `approve_withdrawal` and `review_config_change` answer
   `ERR_INVALID_ARGUMENT` when `p_approve` is null, and the person who signed first may refuse. `payment_exceptions.kind`
-  can be `payout_held` or `refund_failed`.
+  can be `payout_held`, `refund_failed` or `payout_paid_after_end`. `staff_unchecked_payout_accounts` says with `currency`
+  and `waiting_minor` what the person's finished jobs will be paid once an account is checked: the same sum on each of
+  their accounts. `staff_record_manual_payout` answers `failed` to `not_sent` when the account is gone or the job was
+  charged back, and `staff_take_manual_payout` answers `ERR_PAYOUT_ACCOUNT_NOT_FOUND` for an account that was removed.
 - **The dashboard.** `admin_overview` returns seven more columns: `payouts_by_hand_waiting`, `tickets_waiting`,
   `kyc_waiting`, `withdrawals_waiting`, `exports_waiting`, `reports_waiting`, `meet_reports_waiting` (integer; null when
-  the caller cannot work that queue). `GET /health` takes `scope=queues`.
+  the caller cannot work that queue). The first also counts finished jobs whose provider has no checked account.
+  `GET /health` takes `scope=queues`, and `scope=money` has `payouts_paid_after_end` and, under `payouts_by_hand`,
+  `account_unchecked`.
 - **ID checks.** `kyc_review_queue` returns the ID photo's files on the `government_id` row.
   `submit_identity_document` refuses a Nigerian NIN or BVN that is not eleven digits.
 - **Businesses.** New: `invite_member_by_email`. `invite_member_by_phone` answers `ERR_FEATURE_UNAVAILABLE` to
@@ -48,7 +54,9 @@ same round no longer call it. Everything else adds, or refuses something that wa
   `moderation_case_detail`, `admin_meet_take_report` and `ERR_REPORT_NOT_FOUND`. `report_user` takes the fixed reasons and
   at most 2,000 characters of details, `ERR_INVALID_ARGUMENT` otherwise. `resolve_user_report` has the outcome `escalated`;
   every outcome but `reviewing`, and `decide_moderation_case`, answer `ERR_REAUTH_REQUIRED` without a recent code. The queues
-  and details carry `taken_by`, `taken_by_first_name` and `taken_at`, and `user_report_queue` also `escalated_at`.
+  and details carry `taken_by`, `taken_by_first_name` and `taken_at`, and `user_report_queue` also `escalated_at` and
+  `held_subject`. Reason `underage` or `child_safety`, sent about the other side of an errand the two have together, puts
+  that person's Meet profile on hold until the report is closed. Neither of them is told.
   `meet_reports.subject_kind` can be `meetup`. A member reads nine columns of their own errand reports and no meet-up report.
 - **Suskii Meet.** `meet_report` with subject `none` and reason `child_safety` is taken from everybody Meet is open to, with
   or without a Meet account of their own. `meet_check_in` answers `refused` to a retry within 30 days, and `meet_get_state` answers `none` after them

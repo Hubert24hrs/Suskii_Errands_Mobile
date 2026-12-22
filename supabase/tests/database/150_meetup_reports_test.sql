@@ -251,6 +251,7 @@ SELECT is((SELECT q - 'created_at' - 'due_at' - 'report_id' - 'case_id' - 'meetu
   jsonb_build_object('kind', 'meetup', 'status', 'open', 'reason_code', 'scam_or_money_request',
     'details', 'Asked for a deposit.', 'child_safety', false, 'overdue', false, 'reports_on_case', 2,
     'taken_by', NULL, 'taken_by_first_name', NULL, 'taken_at', NULL, 'escalated_at', NULL,
+    'held_subject', false,
     'reporter_user_id', 'e1533333-3333-4333-8333-150150150150', 'reporter_first_name', 'Chidi',
     'reporter_country_code', 'NG',
     'subject_user_id', 'e1511111-1111-4111-8111-150150150150', 'subject_first_name', 'Adanna',

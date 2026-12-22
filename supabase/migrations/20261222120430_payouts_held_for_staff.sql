@@ -587,7 +587,9 @@ BEGIN
       -- the front of every run. With nothing left to pay it still comes through, to be settled.
       AND NOT (private.payout_waits_for_account(j.request_id, j.provider_id, j.currency)
                AND private.available_minor(j.provider_id, 'provider_earnings', j.currency) > 0)
-    ORDER BY j.confirmed_at
+    -- Jobs that can be paid come first. One whose provider has no checked account fails on every
+    -- run, and a hundred of them would leave no place for anybody else.
+    ORDER BY private.job_payout_account(j.provider_id, j.currency) IS NULL, j.confirmed_at
     LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)
   LOOP
     BEGIN

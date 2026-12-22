@@ -6913,6 +6913,14 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "held_subject",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
         }
       ],
       "privileges": {

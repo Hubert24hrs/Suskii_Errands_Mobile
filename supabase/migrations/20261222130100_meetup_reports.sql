@@ -24,6 +24,9 @@
 --
 -- One about a child holds the host as a report on their Meet profile does, and an upheld one goes on
 -- to Meet's own queue, because the support agent who upheld it cannot suspend anybody on Meet.
+-- One on an errand, between its two sides, holds them too, as the public child-safety page and the
+-- privacy policy say of every such report. It lets go when it is closed: whether they stay off Meet is
+-- a super admin's act of its own (RB-17 section 10).
 --
 -- A meet-up report keeps a copy of what it was about, for as long as Meet's own evidence is kept: a
 -- host who closes their account takes their meet-ups with them. One that has to stay open for that
@@ -51,6 +54,8 @@ ALTER TABLE public.reports
   -- Taken, and a super admin's to close. Not a status: everything that reads a taken report as one
   -- still being worked on is right about this one too.
   ADD COLUMN escalated_at timestamptz,
+  -- As on `meet_reports`: while this report is live, the person it is about is off Meet.
+  ADD COLUMN held_subject boolean NOT NULL DEFAULT false,
   ADD CONSTRAINT reports_kind_check
     CHECK (kind = 'meetup' OR (kind = 'errand' AND meetup_id IS NULL)),
   ADD CONSTRAINT reports_taken_whole CHECK ((taken_by IS NULL) = (taken_at IS NULL));
@@ -363,13 +368,27 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- A live report about a child holds the host: out of discovery, their meet-ups shown only to the
--- people going (`private.meetup_visible_to`), and no new one, until somebody decided. The host is not
--- told (D25).
+-- A live report about a child holds the person it is about: out of discovery, their meet-ups shown
+-- only to the people going (`private.meetup_visible_to`), and no new one, until somebody decided. They
+-- are not told (D25).
 -- ---------------------------------------------------------------------------
 
--- Restated from 20261202120000 with the meet-up reports: the hold that applies to a person, from
--- either kind of report, on their own account or on a handset they share. NULL when none does.
+-- An older hold keeps its own reason and date.
+CREATE FUNCTION private.meet_hold_for_report(p_user uuid, p_reason_code text)
+RETURNS void
+LANGUAGE sql
+SET search_path = ''
+AS $$
+  UPDATE public.meet_profiles mp
+  SET hold_reason = coalesce(mp.hold_reason,
+                             CASE WHEN p_reason_code = 'child_safety' THEN 'child_safety_report'
+                                  ELSE 'underage_report' END),
+      hold_at = coalesce(mp.hold_at, now())
+  WHERE mp.user_id = p_user;
+$$;
+
+-- Restated from 20261202120000 with `public.reports`: the hold that applies to a person, from either
+-- table, on their own account or on a handset they share. NULL when none does.
 CREATE OR REPLACE FUNCTION private.meet_report_hold_reason(p_user uuid)
 RETURNS text
 LANGUAGE sql STABLE
@@ -384,8 +403,7 @@ AS $$
         UNION ALL
         SELECT r.subject_user_id, r.reason_code
         FROM public.reports r
-        WHERE r.kind = 'meetup' AND r.status IN ('open', 'reviewing')
-          AND r.reason_code IN ('underage', 'child_safety')) x
+        WHERE r.held_subject AND r.status IN ('open', 'reviewing')) x
   WHERE x.subject_user_id = p_user
      OR x.subject_user_id IN (SELECT other.user_id FROM public.user_devices d
                               JOIN public.user_devices other
@@ -396,8 +414,8 @@ AS $$
   LIMIT 1;
 $$;
 
--- Restated from 20261202120000: a host who joins Meet while a report on their own meet-up is open
--- evades nothing.
+-- Restated from 20261202120000: somebody who joins Meet while a report about themselves is open, on a
+-- meet-up or an errand, evades nothing.
 CREATE OR REPLACE FUNCTION private.meet_profiles_inherit_hold()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -415,9 +433,8 @@ BEGIN
                      WHERE r.subject_user_id = NEW.user_id AND r.held_subject
                        AND r.status IN ('open', 'reviewing', 'escalated'))
          AND NOT EXISTS (SELECT 1 FROM public.reports r
-                         WHERE r.subject_user_id = NEW.user_id AND r.kind = 'meetup'
-                           AND r.status IN ('open', 'reviewing')
-                           AND r.reason_code IN ('underage', 'child_safety')) THEN
+                         WHERE r.subject_user_id = NEW.user_id AND r.held_subject
+                           AND r.status IN ('open', 'reviewing')) THEN
         PERFORM private.raise_fraud_flag('user', NEW.user_id::text, 'meet_hold_evasion',
           80::smallint, jsonb_build_object('source', 'meet', 'hold', v_reason));
       END IF;
@@ -464,8 +481,8 @@ CREATE TRIGGER meetups_refuse_on_hold BEFORE INSERT ON public.meetups
 CREATE TRIGGER meetup_attendees_refuse_on_hold BEFORE INSERT ON public.meetup_attendees
   FOR EACH ROW EXECUTE FUNCTION private.meetup_refuse_on_hold();
 
--- Restated from 20261126120300. One report about a child on a meet-up now does what one on a profile
--- does, so the rule that notices somebody misusing them counts both.
+-- Restated from 20261126120300. One report about a child on a meet-up or an errand now does what one
+-- on a profile does, so the rule that notices somebody misusing them counts them all.
 CREATE OR REPLACE FUNCTION private.meet_risk_rules()
 RETURNS integer
 LANGUAGE plpgsql
@@ -509,7 +526,7 @@ BEGIN
           UNION ALL
           SELECT r.reporter_id
           FROM public.reports r
-          WHERE r.kind = 'meetup' AND r.reason_code IN ('underage', 'child_safety')
+          WHERE r.held_subject
             AND r.status = 'dismissed' AND r.resolved_at > now() - interval '30 days') x
     GROUP BY x.user_id
     HAVING count(*) >= greatest(coalesce((v_conf ->> 'dismissed_child_reports_30d')::integer, 3), 1)
@@ -591,6 +608,7 @@ DECLARE
   v_uid     uuid := private.require_user();
   v_details text := nullif(btrim(p_details), '');
   v_claim   jsonb;
+  v_held    boolean;
   v_id      uuid;
 BEGIN
   IF NOT private.is_report_reason(p_reason_code) OR length(v_details) > 2000
@@ -605,11 +623,23 @@ BEGIN
     RETURN (v_claim ->> 'report_id')::uuid;
   END IF;
 
-  INSERT INTO public.reports (reporter_id, subject_user_id, request_id, reason_code, details)
-  VALUES (v_uid, p_subject_user_id, p_request_id, p_reason_code, v_details)
+  -- A report about a child takes the person off Meet before anybody has read it, so it takes having
+  -- dealt with them: the two sides of one errand. One about a stranger holds nobody.
+  v_held := p_reason_code IN ('underage', 'child_safety') AND EXISTS (
+    SELECT 1 FROM public.requests r
+    JOIN public.jobs j ON j.request_id = r.id
+    WHERE r.id = p_request_id
+      AND ((r.customer_id = v_uid AND p_subject_user_id IN (j.provider_id, j.worker_id))
+           OR (r.customer_id = p_subject_user_id AND v_uid IN (j.provider_id, j.worker_id))));
+  INSERT INTO public.reports (reporter_id, subject_user_id, request_id, reason_code, details,
+                              held_subject)
+  VALUES (v_uid, p_subject_user_id, p_request_id, p_reason_code, v_details, v_held)
   RETURNING id INTO v_id;
+  IF v_held THEN
+    PERFORM private.meet_hold_for_report(p_subject_user_id, p_reason_code);
+  END IF;
 
-  -- Reports go to a human queue, so the event is the point: nothing here judges anything.
+  -- Reports go to a human queue, so the event is the point: nothing else here judges anything.
   PERFORM private.emit_event('report', v_id::text, 'report.opened',
     jsonb_build_object('reporter_id', v_uid, 'subject_user_id', p_subject_user_id,
                        'request_id', p_request_id, 'reason', p_reason_code));
@@ -687,19 +717,14 @@ BEGIN
   END IF;
 
   INSERT INTO public.reports (id, kind, reporter_id, subject_user_id, meetup_id, case_id,
-                              reason_code, details, evidence)
+                              reason_code, details, evidence, held_subject)
   VALUES (v_report, 'meetup', v_uid, v_meetup.host_id, p_meetup_id, v_case, p_reason_code,
-          v_details, private.moderation_case_content('meetup', p_meetup_id::text));
+          v_details, private.moderation_case_content('meetup', p_meetup_id::text), v_child);
   PERFORM private.emit_event('report', v_report::text, 'report.opened',
     jsonb_build_object('reporter_id', v_uid, 'subject_user_id', v_meetup.host_id,
                        'meetup_id', p_meetup_id, 'reason', p_reason_code));
   IF v_child THEN
-    UPDATE public.meet_profiles mp
-    SET hold_reason = coalesce(mp.hold_reason,
-                               CASE WHEN p_reason_code = 'child_safety' THEN 'child_safety_report'
-                                    ELSE 'underage_report' END),
-        hold_at = coalesce(mp.hold_at, now())
-    WHERE mp.user_id = v_meetup.host_id;
+    PERFORM private.meet_hold_for_report(v_meetup.host_id, p_reason_code);
   END IF;
 
   IF p_block THEN
@@ -850,7 +875,7 @@ BEGIN
            'report_id', r.id, 'kind', r.kind, 'status', r.status, 'reason_code', r.reason_code,
            'details', r.details, 'created_at', r.created_at,
            'taken_by', r.taken_by, 'taken_by_first_name', nullif(private.first_name(tp.display_name), ''),
-           'taken_at', r.taken_at, 'escalated_at', r.escalated_at,
+           'taken_at', r.taken_at, 'escalated_at', r.escalated_at, 'held_subject', r.held_subject,
            'child_safety', w.child, 'due_at', w.due, 'overdue', w.due < now() AND NOT w.escalated,
            'case_id', r.case_id, 'reports_on_case', w.n,
            'reporter_user_id', r.reporter_id,
@@ -1057,8 +1082,8 @@ BEGIN
     PERFORM private.apply_moderation_decision(v_case, p_outcome = 'actioned', v_uid);
   END IF;
   -- After the reports are closed, so that they no longer count for the hold themselves.
-  IF p_outcome IN ('actioned', 'dismissed') AND v_child AND v_report.kind = 'meetup' THEN
-    IF p_outcome = 'actioned' THEN
+  IF p_outcome IN ('actioned', 'dismissed') AND v_report.held_subject THEN
+    IF p_outcome = 'actioned' AND v_report.kind = 'meetup' THEN
       PERFORM private.meetup_report_to_meet(v_report, v_uid);
     END IF;
     PERFORM private.meet_release_hold(v_report.subject_user_id);
@@ -1173,8 +1198,8 @@ BEGIN
   RETURN v_count + v_meetups;
 END $$;
 
--- Restated from 20261126120800 with the second table: a selfie is what a report that a host is under
--- 18 may turn on, whether it was made on their profile or on their meet-up.
+-- Restated from 20261126120800 with the second table: a selfie is what a report that somebody is under
+-- 18 may turn on, whether it was made on their profile, their meet-up or an errand.
 CREATE OR REPLACE FUNCTION private.meet_verification_held(p_user uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -1185,8 +1210,7 @@ AS $$
                    AND r.reason_code IN ('underage', 'child_safety')
                    AND r.status IN ('open', 'reviewing', 'escalated'))
       OR EXISTS (SELECT 1 FROM public.reports r
-                 WHERE r.subject_user_id = p_user AND r.kind = 'meetup'
-                   AND r.reason_code IN ('underage', 'child_safety')
+                 WHERE r.subject_user_id = p_user AND r.held_subject
                    AND r.status IN ('open', 'reviewing'));
 $$;
 
@@ -1198,6 +1222,7 @@ REVOKE ALL ON FUNCTION
   private.user_reports_waiting(char),
   private.apply_moderation_decision(public.moderation_cases, boolean, uuid),
   private.settle_user_report(public.reports, text, uuid, text),
+  private.meet_hold_for_report(uuid, text),
   private.meet_on_hold(uuid),
   private.meetup_refuse_on_hold(),
   private.meetup_report_to_meet(public.reports, uuid),

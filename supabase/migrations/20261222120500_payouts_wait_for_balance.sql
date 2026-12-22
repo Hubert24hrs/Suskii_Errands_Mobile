@@ -447,10 +447,10 @@ BEGIN
     'oldest_hours', floor(extract(epoch FROM now() - v_oldest) / 3600)::bigint));
 
   -- What people have to pay by hand, and the finished jobs that wait for an account to be checked first.
-  -- One that may not be paid now is counted, but its wait is not: waiting is right for it. Three days
-  -- after a balance fell short that is over: it may never fill again, it holds up all of that person's
-  -- payouts, and only a person can end one of them (RB-04). Once somebody has taken a payout, how it
-  -- ended has to be recorded either way.
+  -- One that may not be paid now is counted, but its wait is not: waiting is right for it. For one that
+  -- the balance does not cover that is so for three days: it may never be covered again, it holds up all
+  -- of that person's payouts, and only a person can end one of them (RB-04). Once somebody has taken a
+  -- payout, how it ended has to be recorded either way.
   WITH open AS (
     SELECT p.status::text AS state, p.currency, p.amount_minor, p.created_at AS since,
            private.manual_payout_block(p.id) AS block
