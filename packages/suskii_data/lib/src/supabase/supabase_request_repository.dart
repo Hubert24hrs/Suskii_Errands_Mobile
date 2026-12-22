@@ -150,6 +150,7 @@ class SupabaseRequestRepository implements RequestRepository {
 
   @override
   Stream<JobRequest> watchJob(String jobId) {
+    var shown = false;
     // The requests row carries the status; every jobs-row money change happens
     // in the same transaction as a requests status change, so re-reading the
     // joins on each requests event stays consistent. Media are immutable
@@ -162,7 +163,14 @@ class SupabaseRequestRepository implements RequestRepository {
           topics: <String>['job:$jobId'],
           every: const Duration(seconds: 10),
         )
-        .asyncMap((_) => loadJobRequestRow(_gateway, jobId))
+        .asyncMap((_) async {
+          final request = await loadJobRequestRow(_gateway, jobId);
+          if (request == null && !shown) {
+            throw const AppError(ErrorCodes.requestNotFound);
+          }
+          shown = true;
+          return request;
+        })
         .where((request) => request != null)
         .cast<JobRequest>();
   }

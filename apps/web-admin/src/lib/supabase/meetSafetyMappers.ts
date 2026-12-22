@@ -187,6 +187,10 @@ function mapProfileNow(value: unknown): MeetReportDetail['profileNow'] {
   };
 }
 
+/** The holds that end with a decision (private.meet_release_hold). */
+const isHeld = (reason: unknown) =>
+  ['child_safety_report', 'underage_report', 'report_threshold'].includes(String(reason));
+
 export function mapReportDetail(row: Row): MeetReportDetail {
   const item = mapReportRow(row);
   const evidence = record(row['evidence']);
@@ -195,9 +199,7 @@ export function mapReportDetail(row: Row): MeetReportDetail {
   return {
     ...item,
     // The detail has no `held` of its own: a report's hold is on the profile it is about.
-    held: ['child_safety_report', 'underage_report', 'report_threshold'].includes(
-      String(now['hold_reason']),
-    ),
+    held: isHeld(now['hold_reason']),
     reporterId: text(row['reporter_user_id']),
     subjectId: text(row['subject_user_id']),
     reporterCountry: text(row['reporter_country_code']),
@@ -313,6 +315,7 @@ export function mapWaitingRow(row: Row): MeetWaitingItem {
     country: text(context['author_country_code']),
     ...waitingContent(kind, row['content']),
     picturePaths: strings([content['media_path'], content['thumb_path']]),
+    held: isHeld(context['hold_reason']),
     profileNow: mapProfileNow(context['profile_now']),
   };
 }

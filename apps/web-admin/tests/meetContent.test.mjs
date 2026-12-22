@@ -129,9 +129,13 @@ test('a count of strikes is about the person, and closing it changes nothing', (
   assert.equal(aboutThePerson(item({ kind: 'meet_profile', labels: ['strikes', 'text'] })), false);
 });
 
+/** Our filter held it for something else, and somebody's report about a child was dismissed. */
+const reportDismissed = { labels: ['contact', 'report', 'text', 'underage'], held: false };
+
 test('what becomes of it follows from whether anybody can see it now', () => {
   const child = { priority: 1, labels: ['text', 'underage'], visibility: 'hidden' };
   const profileNow = { profile: { kind: 'profile' }, picturePaths: [] };
+  const held = true;
   const cases = [
     [{ kind: 'meet_photo', visibility: 'hidden' }, 'shows', 'neverShown'],
     [{ kind: 'meet_photo', visibility: 'shown' }, 'stays', 'comesDown'],
@@ -141,11 +145,13 @@ test('what becomes of it follows from whether anybody can see it now', () => {
     [{ kind: 'meet_game_answer', labels: ['hold', 'scam'], visibility: 'hidden' }, 'shows', 'neverShown'],
     [{ kind: 'meet_status', visibility: 'gone' }, 'gone', 'gone'],
     // Words about a child hide the whole person until somebody decides, and either answer ends that.
-    [{ ...child, kind: 'meet_profile', profileNow }, 'showsNow', 'showsWithout'],
-    [{ ...child, kind: 'meet_prompt', profileNow }, 'showsNow', 'showsWithout'],
+    [{ ...child, kind: 'meet_profile', held, profileNow }, 'showsNow', 'showsWithout'],
+    [{ ...child, kind: 'meet_prompt', held, profileNow }, 'showsNow', 'showsWithout'],
     // They deleted that profile and made a new one, which the same case hides.
-    [{ ...child, kind: 'meet_profile', visibility: 'gone', profileNow }, 'showsNow', 'showsWithout'],
-    [{ ...child, kind: 'meet_prompt', visibility: 'gone', profileNow }, 'showsNow', 'showsWithout'],
+    [{ ...child, kind: 'meet_profile', visibility: 'gone', held, profileNow }, 'showsNow', 'showsWithout'],
+    [{ ...child, kind: 'meet_prompt', visibility: 'gone', held, profileNow }, 'showsNow', 'showsWithout'],
+    // Dismissing the report about a child ended the hold; the filter found a number in this answer.
+    [{ ...child, ...reportDismissed, kind: 'meet_prompt', profileNow }, 'shows', 'neverShown'],
     // They have no profile at all.
     [{ ...child, kind: 'meet_profile', visibility: 'gone' }, 'gone', 'gone'],
     [{ ...child, kind: 'meet_prompt' }, 'gone', 'gone'],
@@ -164,9 +170,14 @@ test('whoever decides words about a child is told that both answers show the per
     assert.match(text, /can( then)? see their profile again/);
     assert.match(text, /unless they are suspended or something else still hides it/);
   }
-  const child = { priority: 1, labels: ['text', 'underage'] };
+  const child = { priority: 1, labels: ['text', 'underage'], held: true, profileNow: {} };
   assert.equal(hidesTheirProfile(item({ ...child, kind: 'meet_profile' })), true);
   assert.equal(hidesTheirProfile(item({ ...child, kind: 'meet_prompt' })), true);
+  // With no profile left there is nothing to hold, and the next one they make is hidden as well.
+  const noProfile = { held: false, profileNow: undefined };
+  assert.equal(hidesTheirProfile(item({ ...child, ...noProfile, kind: 'meet_profile' })), true);
+  // They can be seen, so the page must not say that nobody else sees them.
+  assert.equal(hidesTheirProfile(item({ ...child, ...reportDismissed, kind: 'meet_prompt' })), false);
   // A message or a game hides nobody, and neither do words about something else.
   assert.equal(hidesTheirProfile(item({ ...child, kind: 'meet_game_answer' })), false);
   assert.equal(

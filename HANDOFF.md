@@ -7969,3 +7969,53 @@ the Terms of Service and the Privacy Policy*, worded and placed as on the app's 
   opens on the marketing site.
 
 **Open.** It reaches people with release day's `web-deploy` of `web-customer`.
+
+## 2026-12-22 (all day): the fix round before build 39 (Claude)
+
+**Why.** The owner's goal of that day: go through the whole platform, app and website, from signing in to
+errands and Suskii Meet; fix whatever does not work; then one real payment; then Google Play. Six reviews
+and a walk with a phone found 106 things (`docs/audit/AUDIT-2026-12-22.md`, one row each with what is true
+now). Nine engineers worked on them in parallel, two reviewers read each part, and one draft pull request
+ran every check on the joined result.
+
+**The app.** *Signing in:* it opens on the sign-in page, with no welcome or intro pages (OD-86); the home
+address is found on a map or by typing it; a friend's code can be entered and one's own shared (OD-85); a
+phone in a country that is not open says so; a failed Google sign-in, a refused email and a wrong country
+say what happened. *Errands:* scheduled times are right in every time zone; corrections after a failed
+publish count; up to three photos; a counter-offer shows by itself; "My offers" names the errand; the area
+on a map before a price, directions after the payment; each step has one key, so a lost answer is not done
+twice; a worker sees the jobs handed to them, without the business's money; calls ring; a chat alert opens
+its chat; what arrives while the app is open is shown; failed payouts and refunds say so; "Get help with
+this errand", "Report or block" and SOS on both sides; the provider on a map, with how old the position is.
+*Meet:* one line of terms (OD-84); a gentle word for somebody under 18 (OD-83); a meet-up's place is a pin
+its host sets; meet-ups can be reported and their host blocked, and ask for a date of birth; "My meet-ups";
+older chats and messages load; parts that are switched off are not offered.
+
+**The customer website.** The same, where it applies, and: visitors can look around and are asked to sign in
+only where an account is needed; amounts can be typed; SOS no longer waits for the browser's location; the
+map and a shared trip's page; the chat stays in the right order; nothing of the last person is left after
+signing out.
+
+**The staff console.** New: *Meet safety* (reports, words and photos waiting, suspensions, the opening
+checklist, testers), *Reports* (errands and meet-ups), *Pay providers by hand* (ADR-0066), *Release payout*,
+bank accounts to check, the two phone numbers of a stuck errand, what waits for each member of staff on the
+dashboard, and one code window that really cancels.
+
+**The public site.** What it says about photos, children's safety, countries and the app is what this release
+does. The legal pages are unchanged where the owner has not agreed the words (HANDOVER §8).
+
+**Rules worth keeping.**
+
+1. A list that is read once and kept for the session is a bug: a tab reads again when it is opened.
+2. One key belongs to one intent: it is kept while the same thing is tried again, and a changed input is a new
+   intent. In the app `IntentKey` (`suskii_core`) holds it; on the website a page keeps it in a ref.
+3. An error belongs on the sheet or dialog that caused it, never on the page behind it (`SInlineError`).
+4. Anything the server can refuse needs its sentence in both apps; the two code lists are compared by tests.
+5. Say nothing in the app or on the site that the release does not do.
+
+**Replaced.** Point 3 of the entry of 2026-12-21 (*Rewards* and the content rating before referrals): friend
+codes go on with this release and pay nobody anything, so both wait for a rate above 0 or a first promo code
+(OD-85).
+
+**Open.** Everything the owner decides or does is in HANDOVER §8 and in RB-08, *Phase B: release day*. What was
+found and left for later is at the end of the audit.

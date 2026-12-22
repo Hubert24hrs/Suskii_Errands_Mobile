@@ -3313,6 +3313,31 @@ test.describe('customer: an address goes with its pin', () => {
     await expect(publish).toBeDisabled();
     expect(errors).toEqual([]);
   });
+
+  // The provider goes to the pin. Another place typed over the home address, or handed over by Ask
+  // Suskii, left it at home without a word.
+  test('another place says that the pin is still at home', async ({ page }) => {
+    const errors = watchErrors(page);
+    const note = page.getByTestId('pin-still-at-home');
+    const pickup = page.getByLabel('Pickup / service location');
+    await page.goto(`${base}/en/requests/new?service=errands_delivery`);
+    await expect(pickup).toHaveValue(home);
+    await expect(note).toHaveCount(0);
+    // Which flat it is does not make it another place.
+    await pickup.fill(`Flat 3, ${home}`);
+    await expect(note).toHaveCount(0);
+    await pickup.fill('Kimironko market, gate 2');
+    await expect(note).toContainText('The pin is still at your home address');
+    await page.getByTestId('map-search').fill('KN 3 Rd');
+    await page.getByTestId('map-search-go').click();
+    await expect(pickup).toHaveValue('KN 3 Rd, Kigali');
+    await expect(note).toHaveCount(0);
+
+    await page.goto(`${base}/en/requests/new?service=errands_delivery&pickup=Kimironko%20market`);
+    await expect(pickup).toHaveValue('Kimironko market');
+    await expect(note).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 });
 
 // 2026-12-02: Ask Suskii's cards. The errand it gathered is posted by the customer's own tap, once,

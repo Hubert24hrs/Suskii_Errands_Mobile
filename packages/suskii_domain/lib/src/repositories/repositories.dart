@@ -242,6 +242,10 @@ abstract interface class RequestRepository {
     String? cursor,
     int limit = 20,
   });
+
+  /// One request, now and whenever it changes. Where the caller may not read
+  /// it, as a provider before the payment, the stream says so once with
+  /// AppError(ERR_REQUEST_NOT_FOUND) and goes on: it may still open.
   Stream<JobRequest> watchJob(String jobId);
 
   /// Always creates a DRAFT. Unverified customers may draft (and use the

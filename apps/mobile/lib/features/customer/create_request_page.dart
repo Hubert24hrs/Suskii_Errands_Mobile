@@ -196,12 +196,35 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     final named = _pickupController.text.trim().isNotEmpty;
     setState(() {
       _pickupPoint = home.point;
+      _startedAt = home;
       if (!named) {
         _pickupController.text = home.label;
         _autoPickupLabel = home.label;
       }
     });
   }
+
+  /// The saved home, when this form put the pin there by itself.
+  HomePlace? _startedAt;
+
+  /// The field names another place and the pin is still at home. Matching and
+  /// the provider's way there go by the pin, so the customer is told.
+  bool get _pinStillAtHome {
+    final home = _startedAt;
+    final text = _pickupController.text.trim();
+    return home != null &&
+        _pickupPoint == home.point &&
+        text.isNotEmpty &&
+        !text.contains(home.label.trim());
+  }
+
+  /// An address the customer searched for by name is the pickup now,
+  /// whatever the field said of the last pin.
+  void _foundPickup(String label) => setState(() {
+    _noPickupAddress = false;
+    _pickupController.text = label;
+    _autoPickupLabel = label;
+  });
 
   void _fillPickupLabel(String label) {
     final current = _pickupController.text.trim();
@@ -380,7 +403,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   }
 
   /// Waits for photos still on their way. When one does not arrive the
-  /// customer is told first; pressing again posts without it.
+  /// customer is told first; pressing again posts without it. The form is
+  /// open meanwhile: a pin moved since may not have its address yet.
   Future<bool> _photosReady() async {
     final arrived = await _photos.settled();
     if (!mounted) return false;
@@ -391,7 +415,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
         isError: true,
       );
     }
-    return arrived;
+    return arrived && _valid;
   }
 
   /// The server refuses a schedule that is not ahead of it, in the same words
@@ -586,6 +610,19 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           const SizedBox(height: SSpacing.xs),
           Text(l10n.addressNoStreet, style: theme.textTheme.bodySmall),
         ],
+        if (_pinStillAtHome) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              l10n.createPinStillAtHome,
+              key: const ValueKey<String>('create.pinStillAtHome'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: SSpacing.sm),
         Text(l10n.mapPickupTitle, style: theme.textTheme.titleSmall),
         const SizedBox(height: SSpacing.sm),
@@ -598,6 +635,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           onWaiting: (bool waiting) => setState(() => _pickupWaiting = waiting),
           onNoAddress: _pickupHasNoAddress,
           onAddress: _fillPickupLabel,
+          onFound: _foundPickup,
           onChanged: (GeoPoint p) => setState(() => _pickupPoint = p),
         ),
         const SizedBox(height: SSpacing.lg),
@@ -929,6 +967,7 @@ class _PickupWithNearby extends ConsumerWidget {
     required this.categoryId,
     required this.onChanged,
     required this.onAddress,
+    required this.onFound,
     required this.onNoAddress,
     required this.onWaiting,
     super.key,
@@ -938,6 +977,7 @@ class _PickupWithNearby extends ConsumerWidget {
   final String? categoryId;
   final ValueChanged<GeoPoint> onChanged;
   final ValueChanged<String> onAddress;
+  final ValueChanged<String> onFound;
   final ValueChanged<bool> onNoAddress;
   final ValueChanged<bool> onWaiting;
 
@@ -964,8 +1004,10 @@ class _PickupWithNearby extends ConsumerWidget {
         PickupMap(
           point: p,
           areas: summary?.areas ?? const <NearbyArea>[],
+          showSearch: true,
           onChanged: onChanged,
           onAddress: onAddress,
+          onFound: onFound,
           onNoAddress: onNoAddress,
           onWaiting: onWaiting,
           // The saved home comes first; without one, the phone's position

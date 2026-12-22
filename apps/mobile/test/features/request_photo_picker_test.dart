@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
@@ -53,6 +55,30 @@ class _Uploads implements MediaUploadRepository {
       asked[index].completeError(const AppError(ErrorCodes.network));
 }
 
+/// A phone that is not at the customer's home.
+class _Phone implements DeviceLocation {
+  @override
+  Future<LocationReading> current({bool allowLastKnown = false}) async =>
+      const LocationReading.fix(GeoPoint(latitude: 6.47, longitude: 3.56));
+
+  @override
+  Future<GeoPoint?> lastKnownIfGranted() async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Finds the address of a spot after a while, as a slow network does.
+class _SlowPlaces extends MockPlacesRepository {
+  _SlowPlaces(super.db, super.behavior);
+
+  @override
+  Future<String?> reverseGeocode(GeoPoint point, {String? language}) async {
+    await Future<void>.delayed(const Duration(seconds: 4));
+    return super.reverseGeocode(point, language: language);
+  }
+}
+
 /// Finding 25: the form had no way to add the photos the store page promises.
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
@@ -72,6 +98,13 @@ void main() {
       prefs: const <String, Object>{'welcome_seen': true},
       overrides: [
         mediaUploadRepositoryProvider.overrideWithValue(uploads),
+        deviceLocationProvider.overrideWithValue(_Phone()),
+        placesRepositoryProvider.overrideWith(
+          (ref) => _SlowPlaces(
+            ref.watch(mockDatabaseProvider),
+            ref.watch(mockBehaviorProvider),
+          ),
+        ),
         homePlaceProvider.overrideWith(
           (ref) async => const HomePlace(
             id: 'home',
@@ -194,6 +227,34 @@ void main() {
     await beat(tester);
     await settle(tester);
     expect(posted(app).single.mediaPaths, <String>['user-ada/photo1.jpg']);
+    await app.dispose(tester);
+  });
+
+  // The form stays open while posting waits. A pin moved then went out with
+  // the address of the spot before when the photo arrived first.
+  testWidgets('a pin moved meanwhile is not posted without its address', (
+    tester,
+  ) async {
+    final (app, uploads) = await openForm(tester);
+    await reveal(tester, add);
+    await pick(tester);
+    await publish(tester);
+    final locate = find.byKey(const ValueKey<String>('map.useMyLocation'));
+    await tester.ensureVisible(locate);
+    await beat(tester);
+    await tester.tap(locate);
+    await tester.pump(const Duration(milliseconds: 100));
+    uploads.arrive(0);
+    await beat(tester);
+    expect(posted(app), isEmpty);
+
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    await publish(tester);
+    await settle(tester);
+    final pickup = posted(app).single.pickup;
+    expect(pickup.label, '12 Admiralty Way, Lekki Phase 1, Lagos');
+    expect(pickup.point, const GeoPoint(latitude: 6.47, longitude: 3.56));
     await app.dispose(tester);
   });
 

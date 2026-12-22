@@ -689,6 +689,7 @@ class _PublishCard extends StatelessWidget {
                 key: const ValueKey<String>('concierge.pin'),
                 point: point,
                 height: 200,
+                showSearch: true,
                 onChanged: onPin,
                 onAddress: onPinAddress,
                 startFromLastKnown: startFromLastKnown,

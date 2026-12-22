@@ -742,6 +742,8 @@ export interface MeetWaitingItem {
   content?: MeetEvidence;
   /** Paths in `meet-media`: the picture, then its small copy. */
   picturePaths: string[];
+  /** Their profile is hidden now, by a report or by words of theirs about a child. */
+  held: boolean;
   /** Priority 1 only: the whole profile, because one line does not show how old somebody is. */
   profileNow?: { profile: MeetEvidence; picturePaths: string[] };
 }

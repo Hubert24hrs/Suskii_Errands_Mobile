@@ -1,3 +1,4 @@
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:test/test.dart';
@@ -159,7 +160,20 @@ void main() {
     );
 
     db.blocks.add(('user-chidi', 'user-ada'));
-    expect(await provider.getMyOfferRequests(), isEmpty);
+    // B15: that ends the bargaining, and the customer can still pay whoever
+    // they chose before it.
+    db.requests[older.id] = older.copyWith(
+      status: JobStatus.negotiating,
+      providerId: null,
+    );
+    db.requests[newer.id] = newer.copyWith(
+      status: JobStatus.agreed,
+      providerId: 'user-ada',
+    );
+    expect(
+      (await provider.getMyOfferRequests()).map((r) => r.requestId),
+      <String>[newer.id],
+    );
   });
 
   // R-05: the mock handed the whole request out, so nobody saw that the real
@@ -178,9 +192,13 @@ void main() {
     db.requests[errand.id] = errand;
 
     final seen = <JobRequest>[];
-    final watching = requests.watchJob(errand.id).listen(seen.add);
+    final refused = <Object>[];
+    final watching = requests
+        .watchJob(errand.id)
+        .listen(seen.add, onError: refused.add);
     await pumpEventQueue();
     expect(seen, isEmpty);
+    expect((refused.single as AppError).code, ErrorCodes.requestNotFound);
     final job = (await provider.watchMyJobs().first).singleWhere(
       (j) => j.id == errand.id,
     );
@@ -193,6 +211,7 @@ void main() {
     db.jobEvents.add(paid);
     await pumpEventQueue();
     expect(seen.single.pickup.label, 'Adeola Odeku St, VI');
+    expect(refused, hasLength(1));
     await watching.cancel();
 
     // The customer reads their own at any time.

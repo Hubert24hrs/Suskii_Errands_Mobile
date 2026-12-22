@@ -44,6 +44,7 @@ void main() {
     skipOffstage: false,
   );
   final noStreet = find.text(l10n.addressNoStreet, skipOffstage: false);
+  final stillAtHome = find.text(l10n.createPinStillAtHome, skipOffstage: false);
   final pickupMap = find.byType(PickupMap, skipOffstage: false);
 
   String pickup(WidgetTester tester) =>
@@ -70,17 +71,27 @@ void main() {
     await settle(tester);
   }
 
+  Future<void> search(WidgetTester tester, String text) async {
+    final box = find.byKey(const ValueKey<String>('map.search'));
+    await tester.ensureVisible(box);
+    await settle(tester);
+    await tester.enterText(box, text);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester);
+  }
+
   Future<void> answered(WidgetTester tester) async {
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
   }
 
-  /// On to the last questions of the form.
+  /// On to the last questions of the form. How long it is shows only at the
+  /// end of it.
   Future<void> scrollOn(WidgetTester tester) async {
     final form = tester
         .state<ScrollableState>(find.byType(Scrollable).first)
         .position;
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 10 && form.pixels < form.maxScrollExtent; i++) {
       form.jumpTo(form.maxScrollExtent);
       await tester.pump();
     }
@@ -97,10 +108,11 @@ void main() {
 
   /// An errand ready to post, with the pickup at home. With [far], one with
   /// a drop-off on a small phone: its last questions are far enough from the
-  /// map for the list to drop it.
+  /// map for the list to drop it. [named] is a pickup handed over with it.
   Future<(TestApp, FakeGoogleMap)> newErrand(
     WidgetTester tester, {
     bool far = false,
+    String? named,
   }) async {
     final map = FakeGoogleMap(tester);
     final app = await TestApp.pump(
@@ -126,6 +138,7 @@ void main() {
               'categoryId': 'errands_delivery',
               'description': 'Collect a parcel',
               if (far) 'destination': 'Ikeja City Mall',
+              'pickup': ?named,
             },
           ).toString(),
         );
@@ -136,7 +149,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await settle(tester);
-    expect(pickup(tester), home);
+    expect(pickup(tester), named ?? home);
     expect(canPost(tester), isTrue);
     return (app, map);
   }
@@ -247,6 +260,7 @@ void main() {
     final (app, _) = await newErrand(tester, far: true);
     final locate = find.byKey(const ValueKey<String>('map.useMyLocation'));
     await tester.ensureVisible(locate);
+    await tester.pump();
     await tester.tap(locate);
     await tester.pump();
     await scrollOn(tester);
@@ -275,6 +289,48 @@ void main() {
     await answered(tester);
     expect(pickup(tester), 'The blue gate by the clinic');
     expect(noStreet, findsNothing);
+    expect(canPost(tester), isTrue);
+    await app.dispose(tester);
+  });
+
+  // The provider goes to the pin. Somebody who typed another place and never
+  // touched the map sent them to the customer's home without a word.
+  testWidgets('another place typed over the home address says that the pin is '
+      'still at home', (tester) async {
+    final (app, map) = await newErrand(tester);
+    expect(stillAtHome, findsNothing);
+    // Which flat it is does not make it another place.
+    await type(tester, 'Flat 3, $home');
+    expect(stillAtHome, findsNothing);
+    await type(tester, 'Balogun Market, gate 2');
+    expect(stillAtHome, findsOneWidget);
+    await map.dragTo(lekki);
+    await answered(tester);
+    expect(stillAtHome, findsNothing);
+    expect(pickup(tester), 'Balogun Market, gate 2');
+    await app.dispose(tester);
+  });
+
+  testWidgets('a pickup handed over by Ask Suskii says so from the start', (
+    tester,
+  ) async {
+    final (app, _) = await newErrand(tester, named: 'Balogun Market');
+    expect(stillAtHome, findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('an address searched for is the pickup, and its pin with it', (
+    tester,
+  ) async {
+    final (app, _) = await newErrand(tester);
+    await type(tester, 'Balogun Market');
+    await search(tester, 'Bourdillon Road');
+    expect(pickup(tester), '3 Bourdillon Road, Ikoyi, Lagos');
+    expect(
+      tester.widget<PickupMap>(pickupMap).point,
+      const GeoPoint(latitude: 6.45, longitude: 3.43),
+    );
+    expect(stillAtHome, findsNothing);
     expect(canPost(tester), isTrue);
     await app.dispose(tester);
   });

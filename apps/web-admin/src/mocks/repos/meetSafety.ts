@@ -556,6 +556,7 @@ export class MockMeetSafetyRepository extends MockRepo {
   private waitingItem(held: MockMeetWaiting): MeetWaitingItem {
     const { caseId, kind, priority, dueAt, labels, photoCheck, firstPhoto } = held;
     const { sameFileAccounts, accountId, visibility, content } = held;
+    const person = this.data.people[accountId ?? ''];
     return {
       caseId,
       kind,
@@ -571,7 +572,8 @@ export class MockMeetSafetyRepository extends MockRepo {
       visibility,
       content,
       picturePaths: held.pictures.map((p) => p.path),
-      profileNow: priority === 1 ? profileOf(this.data.people[accountId ?? '']) : undefined,
+      held: person?.holdReason !== undefined,
+      profileNow: priority === 1 ? profileOf(person) : undefined,
     };
   }
 
@@ -590,6 +592,7 @@ export class MockMeetSafetyRepository extends MockRepo {
       visibility: 'shown',
       content: report.evidence,
       picturePaths: report.pictures.map((p) => p.path),
+      held: this.personOf(report)?.holdReason !== undefined,
     };
   }
 

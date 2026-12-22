@@ -160,6 +160,15 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     // Only when the saved address arrives, read against what the form holds then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeQuery.data]);
+  // The field names another place and the pin is still at the saved home. Matching and the provider's
+  // way there go by the pin, so the customer is told. As _pinStillAtHome in create_request_page.dart.
+  const savedHome = homeQuery.data;
+  const pinStillAtHome =
+    savedHome != null &&
+    pickupPoint?.latitude === savedHome.point.latitude &&
+    pickupPoint.longitude === savedHome.point.longitude &&
+    pickupLabel.trim() !== '' &&
+    !pickupLabel.includes(savedHome.label.trim());
   const [landmark, setLandmark] = useState('');
   const [destinationLabel, setDestinationLabel, fillDestinationLabel, destinationPin] = useAddressText();
   // Where the errand ends, when the customer shows it: the provider can then open the way there.
@@ -724,6 +733,11 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           {pickupPin.missing ? (
             <p role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
               {dict.address.noStreet}
+            </p>
+          ) : null}
+          {pinStillAtHome ? (
+            <p role="status" data-testid="pin-still-at-home" className="text-body-small text-brand-primary">
+              {dict.newRequest.pinStillAtHome}
             </p>
           ) : null}
         </div>

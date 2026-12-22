@@ -98,7 +98,7 @@ export interface MockMeetReport {
 
 /** Waiting without a report behind it. Reported content waits as its report's own case. */
 export interface MockMeetWaiting
-  extends Omit<MeetWaitingItem, 'picturePaths' | 'openReports' | 'profileNow'> {
+  extends Omit<MeetWaitingItem, 'picturePaths' | 'openReports' | 'held' | 'profileNow'> {
   country: string;
   open: boolean;
   pictures: MockMeetPicture[];

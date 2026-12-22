@@ -11,7 +11,7 @@ export const WAITING_LIMIT = 200;
 
 type Judged = Pick<
   MeetWaitingItem,
-  'kind' | 'labels' | 'visibility' | 'priority' | 'profileNow'
+  'kind' | 'labels' | 'visibility' | 'priority' | 'held' | 'profileNow'
 >;
 
 /** Somebody who may be under 18: two hours to act. */
@@ -39,15 +39,17 @@ export function aboutThePerson(item: Pick<MeetWaitingItem, 'kind' | 'labels'>): 
 /**
  * A bio or an answer that says its writer is a child. It hides the whole person, and a new profile
  * of theirs, until the case is decided, and either answer ends that
- * (private.meet_child_words_decided).
+ * (private.meet_child_words_decided). The labels do not say whose word `underage` is: an answer the
+ * filter holds for something else has it from a report, and shows them again once that is dismissed.
  */
 export function hidesTheirProfile(
-  item: Pick<MeetWaitingItem, 'kind' | 'labels' | 'priority'>,
+  item: Pick<MeetWaitingItem, 'kind' | 'labels' | 'priority' | 'held' | 'profileNow'>,
 ): boolean {
   return (
     isUrgentItem(item) &&
     item.labels.includes('text') &&
-    (item.kind === 'meet_profile' || item.kind === 'meet_prompt')
+    (item.kind === 'meet_profile' || item.kind === 'meet_prompt') &&
+    (item.held || !item.profileNow)
   );
 }
 

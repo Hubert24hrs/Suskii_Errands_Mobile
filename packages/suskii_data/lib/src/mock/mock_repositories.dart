@@ -514,7 +514,14 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
   @override
   Stream<JobRequest> watchJob(String jobId) async* {
     final current = db.requests[jobId];
-    if (current != null && _mayRead(current)) yield current;
+    if (current != null && _mayRead(current)) {
+      yield current;
+    } else {
+      // Not thrown, which would end the stream.
+      yield* Stream<JobRequest>.error(
+        const AppError(ErrorCodes.requestNotFound),
+      );
+    }
     yield* db.jobEvents.stream.where(
       (JobRequest r) => r.id == jobId && _mayRead(r),
     );
@@ -1255,7 +1262,7 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     return <OfferRequest>[
       for (final requestId in <String>{for (final o in offers) o.requestId})
         if (db.requests[requestId] case final JobRequest r
-            when !db.areBlocked(r.customerId, me))
+            when r.providerId == me || !db.areBlocked(r.customerId, me))
           _errandOf(r),
     ];
   }

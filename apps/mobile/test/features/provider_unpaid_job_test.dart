@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/labels.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
+import 'package:suskii_mobile/features/provider/provider_jobs_page.dart';
 
 import '../support/drive.dart';
 import '../support/harness.dart';
@@ -21,6 +23,14 @@ void main() {
   final price = const Money(250000, 'NGN').format();
   const words = 'Deliver a small package from VI to Lekki.';
   const address = 'Adeola Odeku St, VI';
+  final grey = find.byType(SSkeletonListTile);
+  final notTheirs = find.text(l10n.jobNotAmongYours);
+
+  /// The answer to a provider who may not read the request, whatever is why.
+  Override unreadable() => requestDetailProvider.overrideWith(
+    (ref, _) =>
+        Stream<JobRequest>.error(const AppError(ErrorCodes.requestNotFound)),
+  );
 
   Future<TestApp> accepted(
     WidgetTester tester, {
@@ -135,6 +145,156 @@ void main() {
     await goTo(tester, app, AppRoutes.providerJobExecutionPath(id));
     expect(find.text(l10n.jobErrandCancelled), findsOneWidget);
     expect(find.byType(SSkeletonListTile), findsNothing);
+    await app.dispose(tester);
+  });
+
+  // B15: the customer may block whoever they chose, and pay them after that.
+  testWidgets('blocked after the yes, the errand is still theirs to do', (
+    tester,
+  ) async {
+    final app = await accepted(tester);
+    app.database.blocks.add(('user-chidi', 'user-ada'));
+    await goTo(tester, app, AppRoutes.providerJobs);
+    await reveal(tester, find.text(l10n.jobAcceptedCustomerPays));
+    await goTo(tester, app, AppRoutes.providerOffers);
+    expect(find.text(words), findsOneWidget);
+    await tapOn(tester, find.text(l10n.offerOpenJob));
+    expect(grey, findsNothing);
+    expect(find.text(l10n.jobAcceptedCustomerPays), findsOneWidget);
+
+    await becomes(tester, app, JobStatus.assigned);
+    await reveal(tester, find.text(address));
+    await app.dispose(tester);
+  });
+
+  testWidgets('a link to an errand they have no part in leads back', (
+    tester,
+  ) async {
+    final app = await accepted(tester, textScale: 2);
+    await goTo(tester, app, AppRoutes.providerJobExecutionPath('req-gone'));
+    expect(grey, findsNothing);
+    expect(notTheirs, findsOneWidget);
+    expect(find.text(l10n.jobNotAmongYoursWhy), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Another errand of theirs waits for its payment, so the list is read
+    // again every 15 seconds. The words stay while it is.
+    app.behavior.latency = const Duration(milliseconds: 300);
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(notTheirs, findsOneWidget);
+    }
+
+    await tapOn(tester, find.widgetWithText(SButton, l10n.myJobsTitle));
+    expect(find.byType(ProviderJobsPage), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  for (final status in <JobStatus>[JobStatus.negotiating, JobStatus.closed]) {
+    testWidgets('an offer on it is no job while it is ${status.name}', (
+      tester,
+    ) async {
+      final app = await accepted(tester, overrides: <Override>[unreadable()]);
+      app.database.requests[id] = app.database.requests[id]!.copyWith(
+        status: status,
+        providerId: status == JobStatus.closed ? 'provider-musa' : null,
+      );
+      await goTo(tester, app, AppRoutes.providerJobExecutionPath(id));
+      expect(grey, findsNothing);
+      expect(notTheirs, findsOneWidget);
+      await app.dispose(tester);
+    });
+  }
+
+  testWidgets('just paid for, it is waited for', (tester) async {
+    final app = await accepted(tester, overrides: <Override>[unreadable()]);
+    app.database.requests[id] = app.database.requests[id]!.copyWith(
+      status: JobStatus.assigned,
+    );
+    await goTo(tester, app, AppRoutes.providerJobExecutionPath(id));
+    expect(notTheirs, findsNothing);
+    expect(grey, findsWidgets);
+    await app.dispose(tester);
+  });
+
+  // The offer on a handed over job is the business's, so the worker's own list
+  // says nothing of it.
+  testWidgets('a worker is told nothing wrong while their job loads', (
+    tester,
+  ) async {
+    final read = StreamController<JobRequest>();
+    addTearDown(read.close);
+    final app = await accepted(
+      tester,
+      overrides: <Override>[
+        requestDetailProvider.overrideWith((ref, _) => read.stream),
+      ],
+    );
+    app.database.offers.clear();
+    await goTo(tester, app, AppRoutes.providerJobExecutionPath(id));
+    expect(notTheirs, findsNothing);
+    expect(grey, findsWidgets);
+
+    read.add(
+      app.database.requests[id]!.copyWith(
+        status: JobStatus.assigned,
+        providerId: 'provider-musa',
+        workerId: 'user-ada',
+      ),
+    );
+    await settle(tester);
+    await reveal(tester, find.text(address));
+    await app.dispose(tester);
+  });
+
+  testWidgets('My offers from before the yes are not believed', (tester) async {
+    final app = await accepted(tester);
+    final agreed = app.database.requests[id]!;
+    app.database.requests[id] = agreed.copyWith(
+      status: JobStatus.negotiating,
+      providerId: null,
+    );
+    await goTo(tester, app, AppRoutes.providerOffers);
+
+    // The customer says yes, and the alert about it is tapped before the page
+    // behind it has looked again.
+    app.database.requests[id] = agreed;
+    app.behavior.latency = const Duration(milliseconds: 300);
+    unawaited(
+      app.container
+          .read(routerProvider)
+          .push(AppRoutes.providerJobExecutionPath(id)),
+    );
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 25));
+      expect(notTheirs, findsNothing);
+    }
+    await settle(tester);
+    expect(find.text(l10n.jobAcceptedCustomerPays), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('offers that cannot be read are asked for again', (tester) async {
+    var down = true;
+    final app = await accepted(
+      tester,
+      overrides: <Override>[
+        unreadable(),
+        myOfferRequestsProvider.overrideWith(
+          (ref) async => down
+              ? throw const AppError(ErrorCodes.unknown)
+              : const <String, OfferRequest>{},
+        ),
+      ],
+    );
+    await goTo(tester, app, AppRoutes.providerJobExecutionPath(id));
+    await settle(tester, timeout: const Duration(minutes: 1));
+    expect(grey, findsNothing);
+    expect(notTheirs, findsNothing);
+
+    down = false;
+    await tapOn(tester, find.text(l10n.actionRetry));
+    expect(notTheirs, findsOneWidget);
     await app.dispose(tester);
   });
 }

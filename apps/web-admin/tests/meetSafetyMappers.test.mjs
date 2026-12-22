@@ -519,8 +519,17 @@ test('a waiting photo brings what the check found, both files and who else has t
     visibility: 'hidden',
     content: { kind: 'photo', position: 0, refusedAsUnder18: false },
     picturePaths: ['author-profile/p/photo-1.jpg', 'author-profile/pt/photo-1.jpg'],
+    held: false,
     profileNow: undefined,
   });
+});
+
+test('what waits says whether its writer is hidden now', () => {
+  const held = (hold_reason) =>
+    waiting('meet_prompt', { text: 'x', moderation: 'held' }, { context: { hold_reason } }).held;
+  assert.equal(held('underage_report'), true);
+  assert.equal(held('child_safety_report'), true);
+  assert.equal(held(null), false);
 });
 
 test('a photo no check wrote about claims no check, and one that failed says so', () => {

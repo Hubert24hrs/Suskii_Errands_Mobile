@@ -79,6 +79,21 @@ class _ProviderJobExecutionPageState
     JobStatus.closed,
   };
 
+  /// Where an errand is no job of a provider who offered on it: it still takes
+  /// offers, or it went on without them (`my_offer_requests` says closed).
+  static const Set<JobStatus> _notTheirs = <JobStatus>{
+    JobStatus.published,
+    JobStatus.offersReceived,
+    JobStatus.negotiating,
+    JobStatus.expired,
+    JobStatus.closed,
+  };
+
+  /// What My offers had read before this page opened. It can be older than the
+  /// customer's yes, so it is read again, and only a newer answer may say that
+  /// an errand is not theirs.
+  Map<String, OfferRequest>? _offersBefore;
+
   bool _busy = false;
 
   /// One key per job step: a step whose answer was lost must not leave its
@@ -106,6 +121,16 @@ class _ProviderJobExecutionPageState
   /// by the server, detail `float_receipt`), so the goods card says what is
   /// missing.
   bool _goodsNudge = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!ref.exists(myOfferRequestsProvider)) return;
+    _offersBefore = ref.read(myOfferRequestsProvider).value;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(myOfferRequestsProvider);
+    });
+  }
 
   int _milestoneReached(JobStatus status) {
     if (status == JobStatus.assigned) return 0;
@@ -378,6 +403,10 @@ class _ProviderJobExecutionPageState
         }
       },
     );
+    final unreadable = switch (job.error) {
+      AppError(code: ErrorCodes.requestNotFound) => true,
+      _ => false,
+    };
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.myJobsTitle),
@@ -396,13 +425,16 @@ class _ProviderJobExecutionPageState
       ),
       body: SafeArea(
         child: job.when(
-          loading: () => _buildUnpaid(l10n),
-          error: (Object error, _) => SErrorState(
-            title: l10n.stateErrorGeneric,
-            message: localizedError(l10n, error),
-            retryLabel: l10n.actionRetry,
-            onRetry: () => ref.invalidate(requestDetailProvider(widget.jobId)),
-          ),
+          loading: () => _buildUnpaid(l10n, unreadable: unreadable),
+          error: (Object error, _) => unreadable
+              ? _buildUnpaid(l10n, unreadable: unreadable)
+              : SErrorState(
+                  title: l10n.stateErrorGeneric,
+                  message: localizedError(l10n, error),
+                  retryLabel: l10n.actionRetry,
+                  onRetry: () =>
+                      ref.invalidate(requestDetailProvider(widget.jobId)),
+                ),
           data: (JobRequest request) => _LivePositionPublisher(
             jobId: widget.jobId,
             // Only whoever is on the way is on the customer's map, not the
@@ -438,8 +470,9 @@ class _ProviderJobExecutionPageState
 
   /// The request opens to its provider once the customer has paid. Until then
   /// [requestDetailProvider] has nothing to show and goes on looking, and
-  /// this says what the provider does know.
-  Widget _buildUnpaid(AppLocalizations l10n) {
+  /// this says what the provider does know. [unreadable] is the server's
+  /// answer that they may not read it, and false until that has come.
+  Widget _buildUnpaid(AppLocalizations l10n, {required bool unreadable}) {
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).languageCode;
     // Once the payment shows here, the request can be read.
@@ -451,9 +484,34 @@ class _ProviderJobExecutionPageState
         }
       },
     );
-    final errand = ref.watch(myOfferRequestsProvider).value?[widget.jobId];
+    final offers = ref.watch(myOfferRequestsProvider);
+    final errand = offers.value?[widget.jobId];
     final cancelled = errand?.status == JobStatus.cancelled;
     if (errand == null || !(errand.status.awaitsPayment || cancelled)) {
+      if (unreadable &&
+          offers.hasValue &&
+          !identical(offers.value, _offersBefore) &&
+          (errand == null || _notTheirs.contains(errand.status))) {
+        return Center(
+          child: SingleChildScrollView(
+            child: SEmptyState(
+              icon: Icons.work_outline,
+              title: l10n.jobNotAmongYours,
+              message: l10n.jobNotAmongYoursWhy,
+              actionLabel: l10n.myJobsTitle,
+              onAction: () => context.go(AppRoutes.providerJobs),
+            ),
+          ),
+        );
+      }
+      if (unreadable && offers.hasError && !offers.isLoading) {
+        return SErrorState(
+          title: l10n.stateErrorGeneric,
+          message: localizedError(l10n, offers.error!),
+          retryLabel: l10n.actionRetry,
+          onRetry: () => ref.invalidate(myOfferRequestsProvider),
+        );
+      }
       return const Padding(
         padding: EdgeInsets.all(SSpacing.lg),
         child: Column(

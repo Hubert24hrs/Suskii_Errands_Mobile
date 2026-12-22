@@ -286,9 +286,11 @@ together with the store forms.
 | The same, the line about under 18 | Somebody's own words can hold their profile | "A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically." |
 
 All of these words are also in the second tab of the owner's go-live guide, numbered, so that the owner can
-answer by number. Number 26 there is a question about section 15 of the policy, with suggested words.
+answer by number. Number 26 there is a question about section 15 of the policy, with suggested words, and
+number 45 is the sentence about trip sharing below.
 
-**Later, at line g, and only if trip sharing is to go on** (RB-08, *Trip sharing*). Sections 5 and 8 say
+**For trip sharing, which goes on once the customer website is live (line g), if the owner agrees** (RB-08's
+table, *Trip sharing*). It goes into the pages with the others. Sections 5 and 8 say
 that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you
 give a trip link to sees the status of the errand, where it is going and the provider's position while
 they are on the way, have arrived or are working. No names, numbers or amounts. A link works for four

@@ -238,7 +238,12 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
             ),
           ),
           const SizedBox(height: SSpacing.sm),
-          PickupMap(forVenue: true, point: _point, onChanged: _pinned),
+          PickupMap(
+            forVenue: true,
+            showSearch: true,
+            point: _point,
+            onChanged: _pinned,
+          ),
           const SizedBox(height: SSpacing.lg),
           ListTile(
             contentPadding: EdgeInsets.zero,

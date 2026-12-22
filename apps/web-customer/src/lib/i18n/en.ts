@@ -517,6 +517,8 @@ const en = {
     descriptionHint: 'Describe the errand in your own words…',
     pickupLabel: 'Pickup / service location',
     pickupHint: 'e.g. the shop name, street and gate number',
+    pinStillAtHome:
+      'The pin is still at your home address, and the provider goes to the pin. If the errand starts somewhere else, search for that address or move the map.',
     landmarkLabel: 'Landmark notes (optional)',
     destinationLabel: 'Destination (optional)',
     destinationOnMap: 'Show the destination on a map',
