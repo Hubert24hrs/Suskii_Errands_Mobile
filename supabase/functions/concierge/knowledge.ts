@@ -55,8 +55,9 @@
 // provider mode. Signing out ends one sign-in only and a new password is not said to end the
 // others, so the lost-phone fact sends people to support. How fast a payout arrives is said as
 // "usually within one working day". Facts that spoke of our papers, vendors or code say the same in
-// words a member can use. Fold these into the source too; help_test.ts fails if the old wording
-// returns.
+// words a member can use. A block ends both people's places at each other's meet-ups, and Meet being
+// suspended calls off the ones a person hosts. Fold these into the source too; help_test.ts fails if
+// the old wording returns.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -2532,7 +2533,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "Blocking someone hides the two of you from each other everywhere in Suskii, errands included, without telling them, and unblocking never brings back a match or chat.",
+      "Blocking someone hides the two of you from each other everywhere in Suskii, errands included, without telling them. If somebody you blocked was coming to your meet-up, they lose their place, and you lose yours at theirs. Unblocking never brings back a match, a chat or a place at a meet-up.",
     "w": "meet",
     "l": false,
   },
@@ -2548,7 +2549,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "You can report a meet-up or event, or block its host, on its own page in the app or on the website: tap 'Report this meet-up' or 'Block the host'. 'Also block the host' is on by default, the host is not told who reported them, and you don't need a Meet profile for it. Blocking the host also takes you off the list for every meet-up they host.",
+      "You can report a meet-up or event, or block its host, on its own page in the app or on the website: tap 'Report this meet-up' or 'Block the host'. 'Also block the host' is on by default, the host is not told who reported them, and you don't need a Meet profile for it. Blocking the host also takes you off the list for every meet-up they host, and takes them off the list for yours.",
     "w": "everyone",
     "l": false,
   },
@@ -2588,7 +2589,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "If Suskii suspends Meet on your account (the app says 'Meet is paused on your account', for example while a report is looked into), the app opens the safety centre, which still works, and so does your block list. You can still report, block and leave: pause, hide or delete your Meet profile.",
+      "If Suskii suspends Meet on your account (the app says 'Meet is paused on your account', for example while a report is looked into), the app opens the safety centre, which still works, and so does your block list. You can still report, block and leave: pause, hide or delete your Meet profile. The meet-ups you host are cancelled, the people going are told, and you lose your places at other people's.",
     "w": "meet",
     "l": false,
   },

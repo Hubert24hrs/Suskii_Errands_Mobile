@@ -112,14 +112,16 @@ class GoodsReceiptPhoto extends ConsumerWidget {
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => placeholder,
           );
+    final open = loaded == null ? null : () => _showFullScreen(context, loaded);
     return Semantics(
       button: loaded != null,
       label: l10n.goodsReceiptPhotoOpen,
+      onTap: open,
       excludeSemantics: true,
       child: InkWell(
         key: const Key('goods-receipt-photo'),
         borderRadius: BorderRadius.circular(SRadius.sm),
-        onTap: loaded == null ? null : () => _showFullScreen(context, loaded),
+        onTap: open,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(SRadius.sm),
           child: SizedBox.square(dimension: _size, child: picture),

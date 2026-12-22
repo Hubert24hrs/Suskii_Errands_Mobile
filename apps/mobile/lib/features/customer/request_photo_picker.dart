@@ -183,6 +183,9 @@ class RequestPhotoPicker extends StatelessWidget {
   Widget _tile(BuildContext context, RequestPhotoUpload photo, int number) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final VoidCallback? press = photo.failed
+        ? (enabled ? () => uploads.retry(photo) : null)
+        : () => showPhotoViewer(context, photo.preview);
     return SizedBox.square(
       dimension: _size,
       child: Stack(
@@ -194,13 +197,12 @@ class RequestPhotoPicker extends StatelessWidget {
             label: photo.failed
                 ? l10n.createPhotoRetry(number)
                 : l10n.requestPhotoOpen(number),
+            onTap: press,
             excludeSemantics: true,
             child: InkWell(
               key: ValueKey<String>('create.photo.$number'),
               borderRadius: BorderRadius.circular(SRadius.sm),
-              onTap: photo.failed
-                  ? (enabled ? () => uploads.retry(photo) : null)
-                  : () => showPhotoViewer(context, photo.preview),
+              onTap: press,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(SRadius.sm),
                 child: Stack(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_data/suskii_data.dart';
+import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
@@ -10,6 +11,9 @@ import 'package:suskii_mobile/app/router.dart';
 import '../support/harness.dart';
 
 const Key _goOn = ValueKey<String>('country.closed.goOn');
+
+/// How long [_Bootstrap] takes.
+const Duration _answersIn = Duration(milliseconds: 200);
 
 /// A phone in a country where Suskii is not open (owner, 2026-12-22). In the
 /// mock, as at launch, Nigeria and Rwanda are open and the other five are not.
@@ -21,11 +25,13 @@ void main() {
   });
 
   /// The app opened on a phone in [country], with the countries new accounts
-  /// are made in kept in [madeIn].
+  /// are made in kept in [madeIn]. [asTheServer] answers the start data as a
+  /// phone gets it, see [_Bootstrap].
   Future<TestApp> openedIn(
     WidgetTester tester,
     String? country, {
     List<String?>? madeIn,
+    bool asTheServer = false,
     double textScale = 1,
     ThemeMode themeMode = ThemeMode.dark,
     Size size = kPhoneSize,
@@ -42,6 +48,14 @@ void main() {
             ref.watch(mockDatabaseProvider),
             ref.watch(mockBehaviorProvider),
             madeIn,
+          ),
+        ),
+      if (asTheServer)
+        bootstrapRepositoryProvider.overrideWith(
+          (Ref ref) => _Bootstrap(
+            ref.watch(mockDatabaseProvider),
+            ref.watch(mockBehaviorProvider),
+            ref.watch(authRepositoryProvider),
           ),
         ),
     ],
@@ -145,7 +159,8 @@ void main() {
 
   testWidgets('is not shown to anybody signed in, and signing out is the sign '
       'in page', (tester) async {
-    final app = await openedIn(tester, 'GH');
+    final app = await openedIn(tester, 'GH', asTheServer: true);
+    expect(at(app), AppRoutes.closedCountry);
     await app.run(
       tester,
       () => app.container
@@ -156,6 +171,19 @@ void main() {
     app.container.read(routerProvider).go(AppRoutes.closedCountry);
     await settle(tester);
     expect(at(app), AppRoutes.customerHome);
+
+    expect(app.container.read(bootstrapProvider).value?.closedCountry, isNull);
+    await app.run(
+      tester,
+      () => app.container.read(authRepositoryProvider).signOut(),
+    );
+    expect(at(app), AppRoutes.auth);
+    // The phone is still in Ghana, and the start data says so again: the sign
+    // in page stays.
+    await tester.pump(_answersIn);
+    await settle(tester);
+    expect(app.container.read(bootstrapProvider).value?.closedCountry, 'GH');
+    expect(at(app), AppRoutes.auth);
     await app.dispose(tester);
   });
 
@@ -196,6 +224,24 @@ void main() {
       await app.dispose(tester);
     }
   });
+}
+
+/// The start data as the server gives it. An account with a country of its
+/// own is told of no closed one; the mock does not know who is signed in and
+/// always says it. And the answer takes longer than a frame, so the app has
+/// turned to the page for its new state before it comes.
+class _Bootstrap extends MockBootstrapRepository {
+  _Bootstrap(super.db, super.behavior, this.auth);
+
+  final AuthRepository auth;
+
+  @override
+  Future<AppBootstrap> getBootstrap({String? countryCode}) async {
+    final session = await auth.authStateChanges().first;
+    await Future<void>.delayed(_answersIn);
+    final answer = await super.getBootstrap(countryCode: countryCode);
+    return session.user == null ? answer : answer.copyWith(closedCountry: null);
+  }
 }
 
 /// Keeps the country each new account is made in.

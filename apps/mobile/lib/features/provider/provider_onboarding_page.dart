@@ -115,6 +115,8 @@ class _ProviderOnboardingPageState
   final IntentKey _saveKey = IntentKey();
 
   Future<void> _save(List<String> services, List<ServiceArea> areas) async {
+    // The home has to hear of it even if this page is gone by then.
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _busy = true;
       _error = null;
@@ -164,7 +166,7 @@ class _ProviderOnboardingPageState
       _saveKey.done();
       // The home and Profile go by the start-up data, which still says that
       // this person has not registered.
-      ref
+      container
         ..invalidate(bootstrapProvider)
         ..invalidate(providerHomeProvider);
       if (!mounted) return;

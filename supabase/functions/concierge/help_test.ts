@@ -350,6 +350,8 @@ Deno.test("no fact says what build 39 changed", () => {
       // Meet's photos are checked by machine first, by a person when the machine cannot say.
       "photos are approved automatically|without waiting for a person|rather than waiting for a person",
       "named public venue|even when the rest of Meet is not|host approval of guests",
+      // A block ends both people's places at each other's meet-ups, not only the blocker's.
+      "for every meet-up they host\\.",
       // People can be reported and blocked on an errand.
       "no separate report button|no report or block buttons|blocking is only available inside",
       // A ticket takes any subject, and staff answer within a business day.
@@ -483,6 +485,12 @@ Deno.test("questions about Suskii Meet find what is true now", () => {
   expect("where are the meet-ups I am going to", /My meet-ups lists the ones you host and the ones you are going to/);
   expect("how long does it take to look at my report", /Suskii does not promise how long a report takes/);
   expect("will I be told if a meet-up is taken down", /everyone going is told and the meet-up shows as cancelled/);
+  expect("I blocked somebody who is coming to my meet-up", /they lose their place, and you lose yours at theirs/);
+  expect(
+    "does unblocking put me back on a meet-up",
+    /Unblocking never brings back a match, a chat or a place at a meet-up/,
+  );
+  expect("what happens to my meet-ups if Meet is suspended", /The meet-ups you host are cancelled/);
 });
 
 // Facts are read out to members, so none may speak of our own papers, vendors or code.

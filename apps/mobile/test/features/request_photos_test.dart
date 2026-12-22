@@ -51,7 +51,10 @@ void main() {
   /// be loaded is a box that does nothing.
   Future<void> checkPhotos(WidgetTester tester) async {
     await reveal(tester, photo(1));
-    expect(find.bySemanticsLabel(l10n.requestPhotoOpen(1)), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel(l10n.requestPhotoOpen(1))),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
     expect(photo(2), findsOneWidget);
     expect(tester.widget<InkWell>(photo(2)).onTap, isNull);
     await tapOn(tester, photo(1));

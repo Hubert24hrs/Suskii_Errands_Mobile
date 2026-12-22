@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { PICKUP, SERVICE_KEY } from './env';
-import { client, createProvider, createUser, must, signedIn } from './seed';
+import { approveProvider, client, createProvider, createUser, must, signedIn } from './seed';
 import { signedInPage, type TrackedPage } from './session';
 
 const service = client(SERVICE_KEY);
@@ -28,7 +28,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   const providerEmail = `e2e-web-cp-${run}@suskii.test`;
-  await createProvider(providerEmail, `Tunde Web ${run}`);
+  await approveProvider(await createProvider(providerEmail, `Tunde Web ${run}`));
   provider = await signedIn(providerEmail);
   await must('services', provider.rpc('update_provider_services', { p_category_keys: ['plumbing'] }));
   await must('areas', provider.rpc('update_provider_service_areas', { p_city_codes: ['lagos'] }));

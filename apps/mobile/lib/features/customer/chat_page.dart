@@ -442,14 +442,16 @@ class _ChatPhoto extends ConsumerWidget {
     } else {
       picture = placeholder(broken: bytes == null || bytes.hasError);
     }
+    final open = loaded == null ? null : () => showPhotoViewer(context, loaded);
     return Semantics(
       button: loaded != null,
       label: l10n.chatPhotoOpen,
+      onTap: open,
       excludeSemantics: true,
       child: InkWell(
         key: const ValueKey<String>('chat.photo'),
         borderRadius: BorderRadius.circular(SRadius.sm),
-        onTap: loaded == null ? null : () => showPhotoViewer(context, loaded),
+        onTap: open,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(SRadius.sm),
           child: SizedBox.square(dimension: _size, child: picture),

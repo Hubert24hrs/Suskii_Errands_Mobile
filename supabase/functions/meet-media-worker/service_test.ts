@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
-import { CallFailed, type Ingested } from "./handler.ts";
-import { connect } from "./service.ts";
+import { CallFailed, type Ingested, RUN_BUDGET_MS } from "./handler.ts";
+import { CALL_LIMIT_MS, connect } from "./service.ts";
 
 const env = { url: "https://project.example.test", secretKeys: { default: "test-key" } };
 
@@ -56,6 +56,7 @@ Deno.test("no call outlasts its limit, so one that hangs does not hold up the ph
       assert(performance.now() - started < 2_000, name);
     }
   }
+  assert(CALL_LIMIT_MS < RUN_BUDGET_MS, "and the limit they have when none is given is shorter than a run");
 });
 
 Deno.test("the worker's questions and reports go where the database expects them", async () => {

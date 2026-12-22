@@ -8,7 +8,7 @@ import { CallFailed, type ClaimedEvent, ingestedArgs, type MediaWorkerDeps } fro
  * For each call, reading its answer included. The client has no limit of its own, and one call that
  * hangs would hold up the photos behind it until the platform ends the run.
  */
-const CALL_LIMIT_MS = 15_000;
+export const CALL_LIMIT_MS = 15_000;
 
 type Failure = { message?: string; status?: number; statusCode?: string; code?: string };
 type Answer<T> = { data: T; error: Failure | null; status?: number };

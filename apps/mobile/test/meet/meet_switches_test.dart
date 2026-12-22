@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
-import 'package:suskii_mobile/app/in_app_launch.dart';
 import 'package:suskii_mobile/app/meet_providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 

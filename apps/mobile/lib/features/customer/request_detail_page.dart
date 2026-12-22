@@ -866,6 +866,13 @@ class _ProofTile extends ConsumerWidget {
     } else {
       picture = placeholder;
     }
+    final open = loaded == null
+        ? null
+        : () => showPhotoViewer(
+            context,
+            loaded,
+            caption: '$kind · ${l10n.detailProofReceived(received)}',
+          );
     return SizedBox(
       width: _size,
       child: Column(
@@ -874,16 +881,11 @@ class _ProofTile extends ConsumerWidget {
           Semantics(
             button: loaded != null,
             label: l10n.detailProofOpen(kind, received),
+            onTap: open,
             excludeSemantics: true,
             child: InkWell(
               borderRadius: BorderRadius.circular(SRadius.sm),
-              onTap: loaded == null
-                  ? null
-                  : () => showPhotoViewer(
-                      context,
-                      loaded,
-                      caption: '$kind · ${l10n.detailProofReceived(received)}',
-                    ),
+              onTap: open,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(SRadius.sm),
                 child: SizedBox.square(dimension: _size, child: picture),

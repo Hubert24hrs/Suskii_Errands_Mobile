@@ -39,10 +39,8 @@ void main() {
   );
   final reminder = find.byKey(const ValueKey<String>('home.providerReminder'));
 
-  testWidgets('the button is busy, and the home knows without a restart', (
-    tester,
-  ) async {
-    final answer = Completer<void>();
+  /// A provider with every document filed, and none of it sent yet.
+  Future<TestApp> filed(WidgetTester tester, Completer<void> answer) async {
     final app = await TestApp.pump(
       tester,
       prefs: const <String, Object>{'welcome_seen': true},
@@ -58,7 +56,6 @@ void main() {
       ],
     );
     await signInThroughUi(tester);
-    // A provider with every document filed, and none of it sent yet.
     final id = app.behavior.currentUserId;
     final profile = await app.run(
       tester,
@@ -79,8 +76,15 @@ void main() {
     app.container.invalidate(bootstrapProvider);
     await goTo(tester, app, AppRoutes.customerHome);
     expect(reminder, findsOneWidget);
-
     await goTo(tester, app, AppRoutes.providerKyc);
+    return app;
+  }
+
+  testWidgets('the button is busy, and the home knows without a restart', (
+    tester,
+  ) async {
+    final answer = Completer<void>();
+    final app = await filed(tester, answer);
     await tapOn(tester, submit);
     expect(tester.widget<SButton>(submit).loading, isTrue);
 
@@ -90,6 +94,21 @@ void main() {
     expect(tester.widget<SButton>(submit).onPressed, isNull);
 
     await goTo(tester, app, AppRoutes.customerHome);
+    expect(reminder, findsNothing);
+    await app.dispose(tester);
+  });
+
+  testWidgets('the home knows too when the page was left before the answer', (
+    tester,
+  ) async {
+    final answer = Completer<void>();
+    final app = await filed(tester, answer);
+    await tapOn(tester, submit);
+    await goTo(tester, app, AppRoutes.customerHome);
+    expect(reminder, findsOneWidget);
+
+    answer.complete();
+    await settle(tester);
     expect(reminder, findsNothing);
     await app.dispose(tester);
   });

@@ -253,7 +253,7 @@
   "verifyIdTitle": "Confirm your ID",
   "verifyIdTypeLabel": "ID type",
   "verifyIdNumberLabel": "ID number",
-  "verifyIdElevenDigits": "This number has 11 digits. Check it and try again.",
+  "verifyIdElevenDigits": "A NIN or BVN has exactly 11 digits. Check the number and try again.",
   "verifySubmit": "Submit for verification",
   "verifyInReviewTitle": "Verification in review",
   "verifyInReviewBody": "We are checking your details. This page updates by itself.",

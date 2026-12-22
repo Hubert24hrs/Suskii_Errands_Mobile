@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -37,10 +39,22 @@ class _Kyc extends MockProviderKycRepository {
     if (line.down) throw const AppError(ErrorCodes.network);
     return super.getKycProfile();
   }
+
+  @override
+  Future<ProviderKycProfile> saveOnboarding(
+    ProviderOnboardingInput input, {
+    required String idempotencyKey,
+  }) async {
+    await line.saving?.future;
+    return super.saveOnboarding(input, idempotencyKey: idempotencyKey);
+  }
 }
 
 class _Line {
   bool down = false;
+
+  /// Holds the answer to a save until it is let go.
+  Completer<void>? saving;
 }
 
 /// V14: provider setup opened blank for somebody who had been through it, and
@@ -50,7 +64,9 @@ void main() {
   final line = _Line();
   setUp(() {
     reads.clear();
-    line.down = false;
+    line
+      ..down = false
+      ..saving = null;
   });
 
   Future<TestApp> signedIn(WidgetTester tester) async {
@@ -124,6 +140,23 @@ void main() {
     expect(stored(app).serviceAreaIds, codes);
     expect(stored(app).vehicleType, VehicleType.motorcycle);
     // The reminder on the home goes by the start-up data.
+    expect(reads.length, greaterThan(before));
+    await app.dispose(tester);
+  });
+
+  testWidgets('the home knows too when the page was left before the answer', (
+    tester,
+  ) async {
+    final app = await signedIn(tester);
+    await saved(tester, app);
+    await goTo(tester, app, AppRoutes.providerOnboarding);
+    final saving = line.saving = Completer<void>();
+    await tapOn(tester, find.text(l10n.actionContinue));
+    await goTo(tester, app, AppRoutes.customerHome);
+    final before = reads.length;
+
+    saving.complete();
+    await settle(tester);
     expect(reads.length, greaterThan(before));
     await app.dispose(tester);
   });

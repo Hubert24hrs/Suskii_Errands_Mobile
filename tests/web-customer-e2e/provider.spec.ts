@@ -6,7 +6,7 @@ import { expect, test, type Browser, type BrowserContext } from '@playwright/tes
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import { SERVICE_KEY } from './env';
-import { SEED_FILE, client, must, signedIn, type Seed } from './seed';
+import { SEED_FILE, approveProvider, client, must, signedIn, type Seed } from './seed';
 import { signedInPage, type TrackedPage } from './session';
 
 const seed = (): Seed => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
@@ -72,6 +72,8 @@ test('a provider picks a service and a state, by code', async ({ browser }) => {
   const areas = (await must('areas', service.from('provider_service_areas')
     .select('cities(code)').eq('provider_id', provider.id))) as unknown as Array<{ cities: { code: string } }>;
   expect(areas.map((a) => a.cities.code)).toEqual(['lagos']);
+  // The rest of this file is a provider at work, who has been approved by then.
+  await approveProvider(provider.id);
 });
 
 test('going online starts the heartbeat, so matching can find them', async ({ browser }) => {

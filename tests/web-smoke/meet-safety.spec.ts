@@ -205,7 +205,7 @@ test.describe('console: Meet safety', () => {
 
     await page.getByRole('button', { name: 'Back to reports' }).click();
     await expect(page.getByRole('columnheader', { name: 'Taken by' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Taken', exact: true }).click();
+    await page.getByRole('button', { name: /^Taken \(\d+\)$/ }).click();
     await expect(page.getByRole('columnheader', { name: 'Taken by' })).toBeVisible();
     await expect(report.getByRole('cell', { name: 'you', exact: true })).toBeVisible();
     await expect(row(page, 'Threats').getByRole('cell', { name: 'Bisi', exact: true })).toBeVisible();

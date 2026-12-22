@@ -146,6 +146,9 @@ class _SubmitForReviewState extends ConsumerState<_SubmitForReview> {
   }
 
   Future<void> _submit() async {
+    // Kept apart from this page: whoever leaves before the answer comes must
+    // not go on being asked for documents that have been sent.
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _busy = true);
     // Kept outside this page (M3.14): coming back to it after a lost answer
     // is still the same submission.
@@ -166,10 +169,9 @@ class _SubmitForReviewState extends ConsumerState<_SubmitForReview> {
       );
       return;
     }
-    if (!mounted) return;
     // The homes go by the start-up data and the summary, and went on asking
     // for documents that had been sent until the app was started again (P2).
-    ref
+    container
       ..invalidate(_kycProfileProvider)
       ..invalidate(bootstrapProvider)
       ..invalidate(providerHomeProvider);

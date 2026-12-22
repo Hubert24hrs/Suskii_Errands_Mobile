@@ -570,21 +570,23 @@ class _EvidenceThumb extends ConsumerWidget {
     final picture = bytes == null
         ? Icon(Icons.image_outlined, color: theme.colorScheme.onSurfaceVariant)
         : Image.memory(bytes, fit: BoxFit.cover, width: 88, height: 88);
+    final open = bytes == null
+        ? null
+        : () => showDialog<void>(
+            context: context,
+            builder: (dialogContext) => Dialog(
+              clipBehavior: Clip.antiAlias,
+              child: InteractiveViewer(child: Image.memory(bytes)),
+            ),
+          );
     return Semantics(
-      button: true,
+      button: open != null,
       label: label,
+      onTap: open,
       excludeSemantics: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(SRadius.md),
-        onTap: bytes == null
-            ? null
-            : () => showDialog<void>(
-                context: context,
-                builder: (dialogContext) => Dialog(
-                  clipBehavior: Clip.antiAlias,
-                  child: InteractiveViewer(child: Image.memory(bytes)),
-                ),
-              ),
+        onTap: open,
         child: Container(
           width: 88,
           height: 88,

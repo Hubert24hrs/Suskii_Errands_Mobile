@@ -127,8 +127,8 @@ test.describe('console: what staff read and can press', () => {
     const prompt = page.getByRole('dialog', { name: 'Confirm it is you' });
     await prompt.getByLabel('6-digit code').fill('123456');
     await prompt.getByRole('button', { name: 'Confirm and continue' }).click();
-    // The code is still on its way to the server.
-    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    // The code is still on its way to the server. The cross in the corner is a "Cancel" too.
+    await prompt.getByRole('button', { name: 'Cancel' }).last().click();
     await expect(prompt).toHaveCount(0);
     await expect(drawer.getByRole('button', { name: 'Confirm' })).toBeEnabled();
     await page.waitForTimeout(1_500);

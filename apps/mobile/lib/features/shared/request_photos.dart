@@ -49,15 +49,17 @@ class _RequestPhoto extends ConsumerWidget {
         color: theme.colorScheme.onSurfaceVariant,
       ),
     );
+    final open = loaded == null ? null : () => showPhotoViewer(context, loaded);
     return Semantics(
       image: true,
       button: loaded != null,
       label: AppLocalizations.of(context).requestPhotoOpen(number),
+      onTap: open,
       excludeSemantics: true,
       child: InkWell(
         key: ValueKey<String>('request.photo.$number'),
         borderRadius: BorderRadius.circular(SRadius.sm),
-        onTap: loaded == null ? null : () => showPhotoViewer(context, loaded),
+        onTap: open,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(SRadius.sm),
           child: SizedBox.square(
