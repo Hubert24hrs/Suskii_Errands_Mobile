@@ -14,6 +14,7 @@ const _number = ValueKey<String>('phone.number');
 const _savePhone = ValueKey<String>('phone.save');
 const _skipAddress = ValueKey<String>('address.skip');
 const _home = ValueKey<String>('home.newRequest');
+const _notNow = ValueKey<String>('onboarding.notNow');
 
 /// The questions after sign in (the role, the phone number, the home address)
 /// hold the screen the person was on the way to. The last one opens it over
@@ -157,6 +158,27 @@ void main() {
     }
   }
 
+  testWidgets("Meet's profile form, the first thing after its gate, closes to "
+      'home', (tester) async {
+    final app = await signedIn(tester, newAccount: true, v5: true);
+    final meet = app.database.meet;
+    final me = app.behavior.currentUserId;
+    // Through the gate already, with no profile yet.
+    meet.eligibility[me] = MeetEligibility.eligible;
+    meet.acceptedGuidelines[me] = meet.guidelinesVersion;
+    meet.profileOf.remove(me);
+    await tap(tester, find.byKey(const Key('role-meet')));
+    await answerPhone(tester);
+    await tap(tester, find.byKey(_skipAddress));
+    expect(path(app), AppRoutes.meetOnboarding);
+    expect(app.container.read(routerProvider).canPop(), isFalse);
+
+    await tap(tester, find.byKey(const ValueKey('meet.onboarding.close')));
+    expect(path(app), AppRoutes.customerHome);
+    expect(find.byKey(_home), findsOneWidget);
+    await app.dispose(tester);
+  });
+
   testWidgets('the choice is kept when the account reads as having answered '
       'before the answer arrives', (tester) async {
     final app = await signedIn(
@@ -217,11 +239,21 @@ void main() {
     expect(path(app), AppRoutes.setupPhone);
     await answerPhone(tester);
     expect(path(app), AppRoutes.providerOnboarding);
+    // Nothing to go back to, so the page has a way on of its own.
     expect(app.container.read(routerProvider).canPop(), isFalse);
-    app.container.read(routerProvider).go(AppRoutes.customerHome);
-    await settle(tester);
+    await tap(tester, find.byKey(_notNow));
     expect(path(app), AppRoutes.setupAddress);
     await tap(tester, find.byKey(_skipAddress));
+    expect(path(app), AppRoutes.customerHome);
+
+    // Opened from home it has the back arrow, and only that.
+    app.container
+        .read(routerProvider)
+        .push(AppRoutes.providerOnboarding)
+        .ignore();
+    await settle(tester);
+    expect(find.byKey(_notNow), findsNothing);
+    await tap(tester, find.byType(BackButton));
     expect(path(app), AppRoutes.customerHome);
     await app.dispose(tester);
   });

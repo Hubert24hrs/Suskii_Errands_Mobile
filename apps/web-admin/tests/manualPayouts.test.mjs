@@ -117,9 +117,10 @@ test('an account waiting for its name check names who added it and whose name th
   const view = mapUncheckedAccount({
     account_id: 'a1', created_at: '2026-12-22T09:00:00Z', country_code: 'ng', person_id: OTHER,
     person_name: null, holder_name: 'TEST PROVIDER', rail: 'bank', institution_name: 'Test Bank',
-    account_masked: '******6789', name_check: null,
+    account_masked: '******6789', name_check: null, currency: 'NGN', waiting_minor: 315000,
   });
   assert.equal(view.country, 'NG');
+  assert.deepEqual(view.waiting, { amountMinor: 315000, currency: 'NGN' });
   assert.equal(view.personName, '—');
   // So that nobody is offered a check of their own account.
   assert.equal(view.personId, OTHER);
@@ -198,6 +199,8 @@ test('every outcome has its words, and each says whose money and how much', () =
     assert.match(text.done, /\{name\}/, outcome);
   }
   assert.match(words.paid.body, /\{reference\}/);
+  // Not every payout that was not sent goes back on the list.
+  assert.match(words.not_sent.ended, /\{amount\} to \{name\}.*Do not send it\./);
   // What is told when it could not be saved is all that is left of the form.
   for (const part of ['amount', 'name', 'reference', 'fee']) {
     assert.ok(dict.payments.byHand.notSaved.includes(`{${part}}`), part);

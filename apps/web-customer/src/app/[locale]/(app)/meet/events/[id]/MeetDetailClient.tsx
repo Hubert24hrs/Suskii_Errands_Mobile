@@ -292,6 +292,7 @@ export function MeetDetailClient({
                       title={dict.meet.report}
                       about={mm.title}
                       blockLabel={dict.meet.reportBlock}
+                      blockEffect={dict.meet.blockNote}
                     />
                     <ReportSheet
                       {...sheetProps}

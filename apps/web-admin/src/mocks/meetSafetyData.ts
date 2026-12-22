@@ -310,6 +310,29 @@ export function createMeetSafetyData(now: Date): MockMeetSafetyData {
         },
       ],
     }),
+    // A moderator asked for this ban. Nobody signed it, and the 30 days it came with are over.
+    person('macc-bola', 'NG', 19, {
+      olderReports: [
+        {
+          id: 'mrep-94',
+          reason: 'underage',
+          status: 'actioned',
+          outcome: 'suspended',
+          createdAt: at(-36 * DAY),
+        },
+      ],
+      suspensions: [
+        {
+          id: 'msus-7',
+          reason: 'underage',
+          startsAt: at(-35 * DAY),
+          endsAt: at(-5 * DAY),
+          approvalId: 'mban-3',
+          decidedBy: 'admin-bisi',
+          note: 'Wrote which class they are in. No proof of age yet.',
+        },
+      ],
+    }),
     person('macc-yemi', 'RW', 40, {
       suspensions: [
         {
@@ -874,6 +897,15 @@ export function createMeetSafetyData(now: Date): MockMeetSafetyData {
       requestedBy: 'admin-amina',
       requestedAt: at(-60 * DAY),
       status: 'approved',
+    },
+    {
+      approvalId: 'mban-3',
+      suspensionId: 'msus-7',
+      accountId: 'macc-bola',
+      reason: 'underage',
+      requestedBy: 'admin-bisi',
+      requestedAt: at(-35 * DAY),
+      status: 'pending',
     },
   ];
 

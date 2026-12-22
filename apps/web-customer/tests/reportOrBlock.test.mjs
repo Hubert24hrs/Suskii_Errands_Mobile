@@ -6,7 +6,7 @@ import { beforeEach, test } from 'node:test';
 
 import './support/site.mjs';
 
-const { otherSideOf } = await import('../src/lib/jobPeople.ts');
+const { blockedWith, otherSideOf } = await import('../src/lib/jobPeople.ts');
 const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
 const { SupabaseSafetyRepository } = await import('../src/lib/supabase/safetyRepository.ts');
 const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
@@ -36,6 +36,29 @@ test('a customer deals with the worker, and the business holds the job', () => {
   for (const runner of ['business', 'worker']) {
     assert.deepEqual(otherSideOf(sent, runner), { personId: 'customer', accountId: 'customer' });
   }
+});
+
+test("a worker's block that stops half way reads as not done, and the retry does both", async () => {
+  mockBehavior.currentUserId = 'user-chidi';
+  const db = createMockDatabase();
+  const safety = new MockSafetyRepository(db, mockBehavior);
+  const other = otherSideOf(db.requests['job-w1'], 'user-chidi');
+  assert.deepEqual(other, { personId: 'provider-musa', accountId: 'provider-swift' });
+  let calls = 0;
+  const block = async () => {
+    for (const id of blockedWith(other)) {
+      if (++calls === 2) throw new Error('no answer');
+      await safety.blockUser(id, 'harassment');
+    }
+  };
+  await assert.rejects(block());
+  // What the page goes by. True here, and the switch was gone while the worker was not blocked.
+  assert.equal(await safety.hasBlocked(other.accountId), false);
+  await block();
+  assert.equal(await safety.hasBlocked(other.personId), true);
+  assert.equal(await safety.hasBlocked(other.accountId), true);
+  // Somebody who came themselves is one block.
+  assert.deepEqual(blockedWith({ personId: 'ada', accountId: 'ada' }), ['ada']);
 });
 
 test('a report names the person and the errand; a block and its end name the person', async () => {

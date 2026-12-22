@@ -6,6 +6,7 @@
 // charged on the provider's word alone.
 
 import { useRef, useState } from 'react';
+import { goodsWords, type GoodsWords } from '@/lib/goodsWords';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isUploadableImage, prepareImageForUpload } from '@/lib/imageUpload';
@@ -82,7 +83,7 @@ function money(m: Money): string {
 }
 
 /** One status line per state of the receipt and the top-up, in the order they happen. */
-function statusLines(job: JobRequest, t: Dictionary['provider']['execution']['float'], hours?: number): string[] {
+function statusLines(job: JobRequest, t: GoodsWords, hours?: number): string[] {
   const lines: string[] = [];
   const topUp = job.floatTopUp;
   const receipt = job.floatReceipt;
@@ -121,6 +122,7 @@ export function ProviderFloatSection({
   job,
   float,
   dict,
+  given,
   autoApproveHours,
   topUpMaxBps,
   onUpdated,
@@ -128,11 +130,13 @@ export function ProviderFloatSection({
   job: JobRequest;
   float: Money;
   dict: Dictionary;
+  /** Whether a business gave them this job: it is paid back for the goods, not they. */
+  given: boolean;
   autoApproveHours?: number;
   topUpMaxBps?: number;
   onUpdated: (job: JobRequest) => void;
 }) {
-  const t = dict.provider.execution.float;
+  const t = goodsWords(dict, given);
   const receipt = job.floatReceipt;
   const fileable = canFile(job);
   const [editing, setEditing] = useState(false);

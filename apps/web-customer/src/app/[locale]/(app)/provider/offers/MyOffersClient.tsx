@@ -16,9 +16,14 @@ import { ProviderOfferCard } from './ProviderOfferCard';
  */
 export function MyOffersClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const t = dict.provider;
-  const offers = useQuery({ queryKey: ['provider', 'offers'], queryFn: () => providerRepository.getMyOffers() });
+  // Read again while the page is open: customers answer meanwhile.
+  const offers = useQuery({
+    queryKey: ['provider', 'offers'],
+    queryFn: () => providerRepository.getMyOffers(),
+    refetchInterval: 15_000,
+  });
   const current = offers.data ? currentOffers(offers.data) : [];
-  const errands = useOfferErrands().data;
+  const errands = useOfferErrands({ refetchInterval: 30_000 }).data;
 
   return (
     <ProviderPage locale={locale} dict={dict}>

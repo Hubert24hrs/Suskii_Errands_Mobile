@@ -72,6 +72,8 @@ export interface TransferResult {
   status?: "submitted" | "pending" | "succeeded" | "failed";
   feeMinor?: number;
   reason?: string;
+  /** As in `RefundResult`: the transfer may have been made, so nothing may end its payout. */
+  unclear?: true;
 }
 
 /** A bank name enquiry: does this account exist, and whose is it? */

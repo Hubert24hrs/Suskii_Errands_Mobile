@@ -8,7 +8,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(53);
+SELECT plan(56);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e1811111-1111-4111-8111-153153153153', '2348000015301'),   -- A: reports
@@ -188,6 +188,19 @@ SET LOCAL ROLE authenticated;
 SELECT set_eq(format('SELECT jsonb_object_keys(public.admin_meet_user_summary(%L))', pg_temp.uid('b')),
   ARRAY['has_profile', 'status', 'suspended_until'], 'support still gets three fields');
 RESET ROLE;
+
+-- Whose police to call. An emergency number reaches the country the phone is in.
+UPDATE public.profiles SET country_code = 'RW' WHERE user_id = pg_temp.uid('b');
+SELECT pg_temp.act('s');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT (d ->> 'subject_country_code') || '|' || (d ->> 'reporter_country_code')
+           FROM public.admin_meet_report_detail(pg_temp.id('r_child')) d), 'RW|NG',
+  'a report says which country each of the two is in');
+SELECT is(public.admin_meet_user_summary(pg_temp.uid('b')) ->> 'country_code', 'RW', 'so does the summary');
+SELECT is((SELECT q.context ->> 'author_country_code' FROM public.admin_meet_moderation_queue() q
+           WHERE q.case_id = pg_temp.id('case_child')), 'RW', 'and a case, which may have no report');
+RESET ROLE;
+UPDATE public.profiles SET country_code = 'NG' WHERE user_id = pg_temp.uid('b');
 
 -- ---------------------------------------------------------------------------
 -- A photo status of somebody who appears under 18.

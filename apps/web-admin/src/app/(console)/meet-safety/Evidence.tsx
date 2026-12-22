@@ -189,8 +189,9 @@ function Message({ message, writer }: { message: MeetEvidenceMessage; writer: st
 }
 
 /**
- * The links live in this component's state and nowhere else: not in the query cache and not in
- * the address bar. They go when they expire, when somebody hides them, and when the report is left.
+ * The pictures live in this component's state and nowhere else: not in the query cache, and not in
+ * the browser's (gateway.privateFiles). They go after five minutes, when somebody hides them, and
+ * when the report is left.
  */
 export function Pictures({
   paths,
@@ -203,7 +204,7 @@ export function Pictures({
   captions?: readonly string[];
 }) {
   const router = useRouter();
-  const [opened, setOpened] = useState<Array<string | null> | null>(null);
+  const [opened, setOpened] = useState<Array<Blob | null> | null>(null);
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -238,25 +239,20 @@ export function Pictures({
       <p className={`text-body-medium ${quiet}`}>{expired ? p.expired : p.note}</p>
       {opened ? (
         <ul aria-label={words.title} className="grid gap-md sm:grid-cols-2">
-          {opened.map((url, i) => (
+          {opened.map((picture, i) => (
             <li key={i} className="flex flex-col gap-xs">
               {captions?.[i] ? (
-                <p aria-hidden={Boolean(url)} className={`text-label-large ${quiet}`}>
+                <p aria-hidden={Boolean(picture)} className={`text-label-large ${quiet}`}>
                   {captions[i]}
                 </p>
               ) : null}
-              {url ? (
-                /* A plain <img>: next/image would proxy and cache a link that is a key by itself. */
-                <img
-                  src={url}
+              {picture ? (
+                <Picture
+                  file={picture}
                   alt={
                     captions?.[i] ??
                     p.alt.replace('{n}', String(i + 1)).replace('{total}', String(opened.length))
                   }
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  onContextMenu={(event) => event.preventDefault()}
-                  className="w-full rounded-md border border-outline object-contain dark:border-outline-dark"
                 />
               ) : (
                 <p className={`text-body-medium ${quiet}`}>{p.unavailable}</p>
@@ -277,10 +273,30 @@ export function Pictures({
           </button>
         ) : (
           <button type="button" className={primaryButton} disabled={busy} onClick={() => void show()}>
-            {words.show}
+            {busy ? dict.common.loading : words.show}
           </button>
         )}
       </div>
     </div>
+  );
+}
+
+/** Its address works only while it is on the screen, so nothing can open it again afterwards. */
+function Picture({ file, alt }: { file: Blob; alt: string }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  if (!url) return null;
+  return (
+    <img
+      src={url}
+      alt={alt}
+      draggable={false}
+      onContextMenu={(event) => event.preventDefault()}
+      className="w-full rounded-md border border-outline object-contain dark:border-outline-dark"
+    />
   );
 }

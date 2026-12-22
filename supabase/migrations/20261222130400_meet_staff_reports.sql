@@ -167,9 +167,9 @@ AS $$
   END;
 $$;
 
--- Restated whole from 20261126120300; `context` gained four fields. `author_user_id` is what the
+-- Restated whole from 20261126120300; `context` gained five fields. `author_user_id` is what the
 -- summary, a suspension and a birth-date correction are asked by, and a case without a report had
--- nothing else to give it.
+-- nothing else to give it. The country says whose police to call.
 CREATE OR REPLACE FUNCTION public.admin_meet_moderation_queue(
   p_kind text DEFAULT NULL, p_limit integer DEFAULT 50)
 RETURNS TABLE (case_id uuid, subject_kind text, subject_id text, priority smallint,
@@ -212,6 +212,8 @@ BEGIN
              'first_photo', c.labels @> '[{"first_photo": true}]',
              'opened_at', c.created_at,
              'author_user_id', c.author_id,
+             'author_country_code', (SELECT ap.country_code FROM public.profiles ap
+                                     WHERE ap.user_id = c.author_id),
              'photo_label', (SELECT l FROM jsonb_array_elements(c.labels) l
                              WHERE l ->> 'review' = 'photo' LIMIT 1),
              'same_picture_accounts', CASE WHEN c.subject_kind = 'meet_photo' THEN (
@@ -278,7 +280,8 @@ BEGIN
   LIMIT least(greatest(coalesce(p_limit, 50), 1), 200);
 END $$;
 
--- Restated whole from 20261126120300; gained who has it, `resolved_by` and `subject_now.profile_now`.
+-- Restated whole from 20261126120300; gained who has it, `resolved_by`, `subject_now.profile_now` and
+-- the countries: a report about nobody in particular has only its reporter's.
 CREATE OR REPLACE FUNCTION public.admin_meet_report_detail(p_report_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -311,8 +314,12 @@ BEGIN
     'report_id', v_report.id, 'origin', v_report.origin,
     'reporter_user_id', v_report.reporter_user_id,
     'reporter_profile_id', v_report.reporter_profile_id,
+    'reporter_country_code', (SELECT p.country_code FROM public.profiles p
+                              WHERE p.user_id = v_report.reporter_user_id),
     'subject_user_id', v_report.subject_user_id,
     'subject_profile_id', v_report.subject_profile_id,
+    'subject_country_code', (SELECT p.country_code FROM public.profiles p
+                             WHERE p.user_id = v_report.subject_user_id),
     'subject_kind', v_report.subject_kind, 'subject_id', v_report.subject_id,
     'reason_code', v_report.reason_code, 'details', v_report.details,
     'priority', v_report.priority, 'status', v_report.status, 'outcome', v_report.outcome,
@@ -334,8 +341,8 @@ BEGIN
                           THEN private.meet_profile_now(v_profile.id) END));
 END $$;
 
--- Restated whole from 20261126120300; gained `refused_photos`, `recent_reports` and the note on each
--- suspension. Still never the birth date, "show me" or anything the person wrote. A photo has a reason
+-- Restated whole from 20261126120300; gained the country, `refused_photos`, `recent_reports` and the
+-- note on each suspension. Still never the birth date, "show me" or anything the person wrote. A photo has a reason
 -- only when somebody refused it or took it down; one taken down has no file left to show.
 CREATE OR REPLACE FUNCTION public.admin_meet_user_summary(p_user_id uuid)
 RETURNS jsonb
@@ -380,6 +387,7 @@ BEGIN
   SELECT * INTO v_elig FROM public.meet_eligibility e WHERE e.user_id = p_user_id;
   RETURN jsonb_build_object(
     'user_id', p_user_id,
+    'country_code', (SELECT p.country_code FROM public.profiles p WHERE p.user_id = p_user_id),
     'eligibility', CASE WHEN v_elig.user_id IS NULL THEN NULL ELSE jsonb_build_object(
       'status', v_elig.status, 'method', v_elig.method,
       'age', CASE WHEN v_elig.birth_date IS NOT NULL

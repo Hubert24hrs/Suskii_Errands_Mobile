@@ -270,6 +270,7 @@ export class MockUserRepository extends MockRepo {
 
   async getProfile(): Promise<AppUser> {
     await this.gate();
+    if (this.behavior.profileUnread) throw new AppError(ErrorCodes.network);
     return this.currentUser;
   }
 

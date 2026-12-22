@@ -41,13 +41,13 @@ const EVIDENCE_DAYS = 90;
 const RECENT_LIMIT = 20;
 
 /** A plain placeholder: the demo needs something to show, never something to look at. */
-function placeholder(label: string, hue: number): string {
+function placeholder(label: string, hue: number): Blob {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="375" viewBox="0 0 300 375">` +
     `<rect width="300" height="375" fill="hsl(${hue},30%,72%)"/>` +
     `<text x="150" y="195" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#222">${label}</text>` +
     `</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return new Blob([svg], { type: 'image/svg+xml' });
 }
 
 function profileOf(person: MockMeetPerson | undefined): MeetReportDetail['profileNow'] {
@@ -80,6 +80,8 @@ export class MockMeetSafetyRepository extends MockRepo {
       held: person?.holdReason !== undefined,
       reporterId: report.reporterId,
       subjectId: report.subjectId,
+      reporterCountry: report.reporterId && report.country,
+      subjectCountry: person?.country,
       details: report.details,
       note: report.note,
       resolvedBy: report.resolvedBy,
@@ -110,6 +112,7 @@ export class MockMeetSafetyRepository extends MockRepo {
     for (const r of about) reports.set(r.reason, (reports.get(r.reason) ?? 0) + 1);
     return {
       accountId,
+      country: person.country,
       eligibility: person.refusedAsUnder18
         ? { status: 'refused_minor', method: person.ageMethod }
         : { status: 'eligible', method: person.ageMethod, age: person.age },
@@ -160,7 +163,7 @@ export class MockMeetSafetyRepository extends MockRepo {
     };
   }
 
-  async openPictures(paths: string[]): Promise<Array<string | null>> {
+  async openPictures(paths: string[]): Promise<Array<Blob | null>> {
     await this.gate();
     const admin = this.requirePermission('meetSafety.read');
     const { reports, waiting, people } = this.data;
@@ -564,6 +567,7 @@ export class MockMeetSafetyRepository extends MockRepo {
       openReports: 0,
       sameFileAccounts,
       accountId,
+      country: accountId && held.country,
       visibility,
       content,
       picturePaths: held.pictures.map((p) => p.path),
@@ -582,6 +586,7 @@ export class MockMeetSafetyRepository extends MockRepo {
       openReports: isOpenReport(report.status) ? 1 : 0,
       sameFileAccounts: 0,
       accountId: report.subjectId,
+      country: this.personOf(report)?.country,
       visibility: 'shown',
       content: report.evidence,
       picturePaths: report.pictures.map((p) => p.path),

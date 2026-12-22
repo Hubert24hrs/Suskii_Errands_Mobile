@@ -395,8 +395,14 @@ class _FeedState extends ConsumerState<_Feed> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    // Somebody blocked since the feed was loaded is not shown again. The
+    // lists themselves stay whole: [_passStart] counts on them.
+    final blocked = ref.watch(meetBlockedIdsProvider);
+    bool shown(ExploreCard c) => !blocked.contains(c.profileId);
+    final items = _items.where(shown).toList();
+    final spotlight = _spotlight.where(shown).toList();
     final error = _error;
-    if (error != null && _items.isEmpty && _spotlight.isEmpty) {
+    if (error != null && items.isEmpty && spotlight.isEmpty) {
       final tier = meetTierForError(error);
       if (tier != null) {
         return ListView(
@@ -417,8 +423,8 @@ class _FeedState extends ConsumerState<_Feed> {
         data: (_) => const SizedBox.shrink(),
       );
     }
-    if (_items.isEmpty && _spotlight.isEmpty) {
-      if (_loading || _next == 0) {
+    if (items.isEmpty && spotlight.isEmpty) {
+      if (_loading || (_next == 0 && _items.isEmpty && _spotlight.isEmpty)) {
         return const Center(child: CircularProgressIndicator());
       }
       // At the day's limit with nobody already shown left to show (all of
@@ -441,7 +447,7 @@ class _FeedState extends ConsumerState<_Feed> {
     }
     // People by area, in the order the server ranked them.
     final byArea = <String, List<ExploreCard>>{};
-    for (final c in _items) {
+    for (final c in items) {
       byArea.putIfAbsent(c.areaLabel ?? '', () => <ExploreCard>[]).add(c);
     }
     final refreshes = _refreshesAt;
@@ -457,12 +463,12 @@ class _FeedState extends ConsumerState<_Feed> {
         onRefresh: () => _load(reset: true),
         child: CustomScrollView(
           slivers: <Widget>[
-            if (_spotlight.isNotEmpty)
+            if (spotlight.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: SSpacing.lg),
                   child: _Spotlight(
-                    cards: _spotlight,
+                    cards: spotlight,
                     onGone: (id) => setState(
                       () => _spotlight = <ExploreCard>[
                         for (final c in _spotlight)
@@ -736,14 +742,15 @@ class _SpotlightState extends ConsumerState<_Spotlight> {
 }
 
 /// Everybody in the spotlight, for a member's See all.
-class _SpotlightAllPage extends StatelessWidget {
+class _SpotlightAllPage extends ConsumerWidget {
   const _SpotlightAllPage({required this.cards});
 
   final List<ExploreCard> cards;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final blocked = ref.watch(meetBlockedIdsProvider);
     return Scaffold(
       key: const ValueKey<String>('meet.explore.spotlightAll'),
       backgroundColor: context.meetColors.background,
@@ -751,7 +758,12 @@ class _SpotlightAllPage extends StatelessWidget {
       body: CustomScrollView(
         slivers: <Widget>[
           const SliverToBoxAdapter(child: SizedBox(height: SSpacing.sm)),
-          MeetTileGrid(cards: cards),
+          MeetTileGrid(
+            cards: <ExploreCard>[
+              for (final c in cards)
+                if (!blocked.contains(c.profileId)) c,
+            ],
+          ),
           const SliverToBoxAdapter(child: SizedBox(height: SSpacing.xxl)),
         ],
       ),

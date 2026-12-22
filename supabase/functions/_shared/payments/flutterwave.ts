@@ -305,9 +305,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     if (!result.ok) {
       // A duplicate means Flutterwave already holds a transfer under this reference: say which
       // reference, so the payout can wait for that transfer's webhook instead of retrying.
-      return result.reason === "gateway_duplicate_reference"
-        ? { ok: false, reason: result.reason, gatewayReference: reference }
-        : { ok: false, reason: result.reason };
+      return result.reason === "gateway_duplicate_reference" ? { ...result, gatewayReference: reference } : result;
     }
     const status = String(result.data.status ?? "").toUpperCase();
     if (status === "FAILED") {
@@ -398,7 +396,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       // Only a plain answer about the account is its owner's to put right. An outage, too many
       // requests, or a refusal of our own (our key, our address, a permission) says nothing about
       // it, so it goes back to the caller as that.
-      return /^gateway_(account_invalid|http_4(00|04|22))$/.test(result.reason)
+      return !result.unclear && /^gateway_(account_invalid|http_4(00|04|22))$/.test(result.reason)
         ? { ok: false, nameCheck: "failed", reason: "account_not_found" }
         : { ok: false, reason: result.reason };
     }

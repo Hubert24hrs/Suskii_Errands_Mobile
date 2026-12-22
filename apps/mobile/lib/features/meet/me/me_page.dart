@@ -19,7 +19,9 @@ import '../shell/meet_shell.dart';
 class MeetMePage extends ConsumerWidget {
   const MeetMePage({super.key});
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+  /// Deletes the Meet profile, after a question. True once it is gone. The
+  /// safety centre asks the same of those this page is closed to.
+  static Future<bool> delete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
     final yes = await showDialog<bool>(
       context: context,
@@ -40,7 +42,7 @@ class MeetMePage extends ConsumerWidget {
         ],
       ),
     );
-    if (yes != true || !context.mounted) return;
+    if (yes != true || !context.mounted) return false;
     final done = await runMeetIntent<bool>(
       context,
       ref,
@@ -52,11 +54,11 @@ class MeetMePage extends ConsumerWidget {
         return true;
       },
     );
-    if (done == true) {
-      ref
-        ..invalidate(meetMyProfileProvider)
-        ..invalidate(meetAccessProvider);
-    }
+    if (done != true) return false;
+    ref
+      ..invalidate(meetMyProfileProvider)
+      ..invalidate(meetAccessProvider);
+    return true;
   }
 
   @override
@@ -198,7 +200,7 @@ class MeetMePage extends ConsumerWidget {
                   keyName: 'delete',
                   icon: Icons.delete_outline_rounded,
                   label: l10n.meetDeleteProfile,
-                  onTap: () => _delete(context, ref),
+                  onTap: () => delete(context, ref),
                 ),
               const Divider(),
               _Row(

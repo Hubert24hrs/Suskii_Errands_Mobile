@@ -60,13 +60,20 @@ class _Gateway implements SupabaseGateway {
 
 /// `get_bootstrap` as the server answers it: for the account's own country
 /// before the one asked for, no pack while that country is not open, and only
-/// the open countries listed.
+/// the open countries listed. With [ownStays] an account keeps the pack of
+/// its own country once that is closed.
 class _Countries extends _Gateway {
-  _Countries({required this.open, this.signedIn = false, this.own});
+  _Countries({
+    required this.open,
+    this.signedIn = false,
+    this.own,
+    this.ownStays = false,
+  });
 
   final List<String> open;
   final bool signedIn;
   final String? own;
+  final bool ownStays;
 
   @override
   Future<dynamic> rpc(
@@ -79,10 +86,10 @@ class _Countries extends _Gateway {
       'user': signedIn
           ? <String, dynamic>{'id': 'user-a', 'country_code': own}
           : null,
-      'country_pack': open.contains(country)
+      'country_pack': open.contains(country) || (ownStays && country == own)
           ? <String, dynamic>{
               'code': country,
-              'status': 'live',
+              'status': open.contains(country) ? 'live' : 'disabled',
               'currency': <String, dynamic>{'code': 'NGN', 'exponent': 2},
             }
           : null,
@@ -186,6 +193,38 @@ void main() {
       );
       expect(answer.closedCountry, 'GH');
       expect(answer.countryPack.countryCode, 'NG');
+    });
+
+    test('closed under an account, it is said, and never swapped for an open '
+        'one with other money and other emergency numbers', () async {
+      await expectLater(
+        boot(_Countries(open: <String>['NG'], signedIn: true, own: 'RW'), 'RW'),
+        throwsA(
+          isA<AppError>().having(
+            (AppError e) => e.code,
+            'code',
+            ErrorCodes.countryDisabled,
+          ),
+        ),
+      );
+    });
+
+    // What RB-08 asks for: closing a country strands nobody halfway.
+    test('and the account goes on in it as soon as the server says it may, '
+        'with no new app', () async {
+      final answer = await boot(
+        _Countries(
+          open: <String>['NG'],
+          signedIn: true,
+          own: 'RW',
+          ownStays: true,
+        ),
+        'RW',
+      );
+      expect(answer.countryPack.countryCode, 'RW');
+      expect(answer.countryPack.status, CountryStatus.disabled);
+      expect(answer.closedCountry, isNull);
+      expect(answer.openCountries, <String>['NG']);
     });
 
     test('and with nothing open anywhere there is nothing to show', () async {

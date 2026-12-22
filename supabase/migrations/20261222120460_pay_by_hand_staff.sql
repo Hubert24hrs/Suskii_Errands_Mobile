@@ -53,7 +53,9 @@ AS $$
 $$;
 
 -- The payout, locked, for a member of staff who may act on it. The job first, then the payout, then
--- the balance: the order the payout run and a chargeback take, so what is read afterwards holds.
+-- the balance: the order the payout run and a chargeback take, so what is read afterwards holds. The
+-- account comes before the payout, as in `archive_payout_account`: that ends each payout nobody has
+-- taken, and must not miss one that is given back at the same moment.
 CREATE FUNCTION private.lock_manual_payout(p_payout_id uuid, p_by uuid)
 RETURNS public.payouts
 LANGUAGE plpgsql
@@ -74,6 +76,7 @@ BEGIN
       DETAIL = 'nobody pays their own payout';
   END IF;
   PERFORM 1 FROM public.jobs j WHERE j.request_id = v_payout.request_id FOR UPDATE;
+  PERFORM 1 FROM public.payout_accounts pa WHERE pa.id = v_payout.payout_account_id FOR SHARE;
   SELECT * INTO v_payout FROM public.payouts p WHERE p.id = p_payout_id FOR UPDATE;
   PERFORM pg_advisory_xact_lock(hashtextextended(
     'available:' || v_payout.beneficiary_id::text || ':' || v_payout.currency, 0));
@@ -225,6 +228,11 @@ BEGIN
   IF v_block IS NOT NULL THEN
     RAISE EXCEPTION 'ERR_PAYOUT_BLOCKED' USING ERRCODE = 'P0001', DETAIL = v_block;
   END IF;
+  SELECT * INTO v_account FROM public.payout_accounts pa WHERE pa.id = v_payout.payout_account_id;
+  IF v_account.archived_at IS NOT NULL OR v_account.verified_at IS NULL THEN
+    RAISE EXCEPTION 'ERR_PAYOUT_ACCOUNT_NOT_FOUND' USING ERRCODE = 'P0001',
+      DETAIL = 'its owner has removed this account';
+  END IF;
 
   IF v_payout.status = 'requested' THEN
     PERFORM private.record_payout_result(p_payout_id, 'submitted', 'manual');
@@ -233,7 +241,6 @@ BEGIN
     PERFORM private.audit_write('payout.taken_by_hand', 'payouts', p_payout_id::text,
       jsonb_build_object('status', 'requested'), jsonb_build_object('status', 'submitted'));
   END IF;
-  SELECT * INTO v_account FROM public.payout_accounts pa WHERE pa.id = v_payout.payout_account_id;
   -- Writes its audit row before it gives the number.
   SELECT t.account_number INTO v_number
   FROM private.payout_target(v_payout.payout_account_id, 'by_hand:' || p_payout_id::text) t;
@@ -256,7 +263,8 @@ END $$;
 -- How it ended, from the person who took it or a super admin:
 --   paid      the bank sent it. Its reference is what makes the payout provable, and cannot be used
 --             for a second one.
---   not_sent  nothing was sent; anybody may take it again.
+--   not_sent  nothing was sent; anybody may take it again, unless its owner has removed the account or
+--             the job was charged back.
 --   refused   the bank does not know the account, or shows somebody else's name: the payout fails as
 --             the provider's to fix, and the job waits for another account.
 --   returned  the bank sent the money back after it was paid; it is the provider's balance again.
@@ -279,6 +287,7 @@ DECLARE
   v_taker      uuid;
   v_block      text;
   v_constraint text;
+  v_ended      text;
   v_status     public.payout_status;
   v_answer     jsonb;
 BEGIN
@@ -340,8 +349,25 @@ BEGIN
               'What is missing comes out of what they earn next.' END)));
     END IF;
   ELSIF p_outcome = 'not_sent' THEN
-    UPDATE public.payouts p SET status = 'requested' WHERE p.id = p_payout_id;
-    v_status := 'requested';
+    -- What would have ended it while nobody had it ends it now: the chargeback of its job, or an
+    -- account that was removed. A payout made after the chargeback is of what the provider earned
+    -- otherwise.
+    v_ended := CASE
+      WHEN EXISTS (SELECT 1 FROM public.payments pm
+                   JOIN ledger.transactions t ON t.kind = 'chargeback'
+                                             AND t.idempotency_key = 'chargeback:' || pm.id::text
+                   WHERE pm.request_id = v_payout.request_id AND pm.kind = 'job'
+                     AND t.created_at >= v_payout.created_at) THEN 'charged_back'
+      WHEN EXISTS (SELECT 1 FROM public.payout_accounts pa
+                   WHERE pa.id = v_payout.payout_account_id
+                     AND (pa.archived_at IS NOT NULL OR pa.verified_at IS NULL))
+        THEN 'gateway_account_invalid' END;
+    IF v_ended IS NULL THEN
+      UPDATE public.payouts p SET status = 'requested' WHERE p.id = p_payout_id;
+      v_status := 'requested';
+    ELSE
+      v_status := private.record_payout_result(p_payout_id, 'failed', 'manual', NULL, 0, v_ended);
+    END IF;
   ELSIF p_outcome = 'refused' THEN
     v_status := private.record_payout_result(p_payout_id, 'failed', 'manual', NULL, 0,
                                              'gateway_account_invalid');

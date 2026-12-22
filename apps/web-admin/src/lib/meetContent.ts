@@ -36,6 +36,21 @@ export function aboutThePerson(item: Pick<MeetWaitingItem, 'kind' | 'labels'>): 
   );
 }
 
+/**
+ * A bio or an answer that says its writer is a child. It hides the whole person, and a new profile
+ * of theirs, until the case is decided, and either answer ends that
+ * (private.meet_child_words_decided).
+ */
+export function hidesTheirProfile(
+  item: Pick<MeetWaitingItem, 'kind' | 'labels' | 'priority'>,
+): boolean {
+  return (
+    isUrgentItem(item) &&
+    item.labels.includes('text') &&
+    (item.kind === 'meet_profile' || item.kind === 'meet_prompt')
+  );
+}
+
 export interface WaitingWords {
   /** Google's findings by category, and `unknown`. */
   found: Record<string, string>;
@@ -90,6 +105,7 @@ export type WaitingEffect =
   | 'stays'
   | 'shows'
   | 'showsNow'
+  | 'showsWithout'
   | 'showsStatus'
   | 'comesDown'
   | 'neverShown'
@@ -98,12 +114,14 @@ export type WaitingEffect =
 /** What becomes of the content. */
 export function effectOf(item: Judged, decision: WaitingDecision): WaitingEffect {
   if (aboutThePerson(item)) return 'nothing';
-  // A case about a child keeps the words it was opened for. Allowing shows what is there by now.
-  const kept = isUrgentItem(item) && (item.kind === 'meet_profile' || item.kind === 'meet_prompt');
-  if (item.visibility === 'gone' || (kept && !item.profileNow)) return 'gone';
+  if (hidesTheirProfile(item)) {
+    // The case keeps the words it was opened for, so what counts is the profile they have by now.
+    if (!item.profileNow) return 'gone';
+    return decision === 'allow' ? 'showsNow' : 'showsWithout';
+  }
+  if (item.visibility === 'gone') return 'gone';
   if (decision === 'allow') {
     if (item.visibility === 'shown') return 'stays';
-    if (kept) return 'showsNow';
     // A status lasts 24 hours, and the wait counts.
     return item.kind === 'meet_status' ? 'showsStatus' : 'shows';
   }

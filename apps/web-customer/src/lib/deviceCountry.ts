@@ -57,6 +57,12 @@ export function visitorCountry(): string | null {
   } catch {
     // Storage refused: nothing was picked.
   }
+  return browserCountry();
+}
+
+/** The country the browser names, whatever somebody picked. */
+export function browserCountry(): string | null {
+  if (typeof window === 'undefined') return null;
   let timeZone: string | undefined;
   try {
     timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -77,6 +83,18 @@ export function signUpCountry(
   if (here !== null && start.openCountries.includes(here)) return here;
   if (start.user?.countryCode) return start.user.countryCode;
   return start.closedCountry === undefined && start.openCountries.length === 1 ? start.openCountries[0] : undefined;
+}
+
+/**
+ * The country whose calling code a new account's phone number starts on: the account's own, except
+ * for somebody whose country is not open. Their account is in one that is, and their number is not.
+ */
+export function phoneCountry(
+  account: string,
+  here: string | null,
+  openCountries: readonly string[] | undefined,
+): string {
+  return here === null || openCountries === undefined || openCountries.includes(here) ? account : here;
 }
 
 export function countryName(code: string, locale: string): string {

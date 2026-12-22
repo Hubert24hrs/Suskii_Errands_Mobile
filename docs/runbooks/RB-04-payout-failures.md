@@ -34,12 +34,15 @@ once, by a trigger on `withdrawals`, and `payments-worker` is woken to start the
   RB-01, *Cost and security alarms*). See C under *Resolution*.
 - The money alarm (`health?scope=money`) with `checks.held_payouts` failing: Flutterwave refused a
   payout for a reason of ours, and it waits for staff. See *Payout held for staff* below.
+- The same alarm with `checks.payouts_paid_after_end` failing: Flutterwave paid a payout that had already
+  ended here, so a provider may be paid twice. See *A payout paid after it had ended* below. Today.
 - The same alarm with `checks.payouts_waiting_for_balance` failing: a payout has waited 24 hours for
   money to arrive in the Flutterwave balance. See *The balance is too low* below.
 - The same alarm with `checks.stuck_payouts` failing: a payout has waited 24 hours on the gateway. See
   *Payout stuck at the gateway* below.
-- The same alarm with `checks.payouts_by_hand` failing: a payout that a person has to send has waited
-  12 hours. See *Paying providers by hand* below.
+- The same alarm with `checks.payouts_by_hand` failing: a payout that a person has to send, or an account
+  that a person has to check first, has waited 12 hours, or a payout is three days old and the provider's
+  balance does not cover it. See *Paying providers by hand* below.
 
 ## Impact
 
@@ -102,7 +105,8 @@ person on the other end may have planned around it.
    currency (2026-12-22, `20261222120300`), the default one first. With none, no payout is made: the
    job stays `settlement_pending`, and each hourly run writes `payout.deferred` to `private.outbox`
    with `ERR_PAYOUT_ACCOUNT_NOT_FOUND`, or `ERR_PAYOUT_ACCOUNT_ON_HOLD` while a new account waits
-   out its hold. An account is added for the country the provider is in. One who moved country with
+   out its hold. A run takes the jobs that can be paid first, so these never keep anybody else's
+   money back. An account is added for the country the provider is in. One who moved country with
    a job unpaid, and has no account where they did it, moves back in the app, adds one, and can
    move again.
 3. There is nothing to send again: a payout that failed is over, and a new one is made for the job or
@@ -275,7 +279,9 @@ successful controlled batch.
   `gateway_http_<status>` for anything else. Two are not refusals: `waiting_for_balance` (never sent,
   *The balance is too low* below) and `account_opened` (the worker has the account number and has not
   said how it went; after five minutes it is tried again, under the same reference). A wrong account fails
-  the payout at once. The platform's own four (`gateway_insufficient_balance`, `gateway_not_enabled`,
+  the payout at once, but only when Flutterwave refuses the transfer with those words. An error on its
+  side (HTTP 5xx or 408) is tried again under the same reference, whatever it says, because the transfer
+  may have been made. The platform's own four (`gateway_insufficient_balance`, `gateway_not_enabled`,
   `gateway_ip_not_allowed`, `gateway_http_401`) hold it for staff at once (*Payout held for staff*
   below). Everything else is retried, up to eight attempts, and then counts in `outbox_stuck`, which
   fails the health check. That is deliberate: the money stays reserved and a person decides.
@@ -298,7 +304,8 @@ successful controlled batch.
   **The reason key decides what the provider sees** (2026-12-22): use the one in `last_error`, not
   one of your own. A failed job payout is listed in their wallet as failed, unless its reason is the
   platform's own (`gateway_insufficient_balance`, `gateway_not_enabled`, `gateway_ip_not_allowed`,
-  `gateway_http_401` or `gateway_relay_*`), which is not theirs to fix.
+  `gateway_http_401` or `gateway_relay_*`), which is not theirs to fix, or `charged_back`: the wallet
+  lists the chargeback itself.
   A payout with **no `withdrawal_id`** came from the settled-job sweep (`payout-settled-jobs`, at
   minute 29), and the job is still owed: the next sweep creates a new payout for it, unless the
   reason key is one about the account (A.3 above). So fix the cause, or change the country's
@@ -418,19 +425,27 @@ super admin asks them and answers for them.
 If a chargeback arrives after you took the payout and you have already sent the money, record it as sent.
 It is written down all the same, and finance gets a `chargeback_needs_review` problem that says so.
 
-A payout can also leave the list by itself: the provider removed that account before anybody took it. The
-money is still theirs, and it comes back to the list with the account they have next.
+A payout can also leave the list by itself, before anybody took it. Either the customer's bank has taken
+the payment for that job back, so nothing is owed for it any more. Or the provider removed that account: the
+money is still theirs, and it comes back to the list with the account they have next. If one of the two
+happens after you took the payout, the console does not show you its number again. Say how it ended all the
+same: *I have sent it* if you had sent it. With *I did not send it* the payout ends, and what is still owed
+comes back to the list by itself.
 
 **Accounts whose name nobody has checked** (Nigeria). Flutterwave normally checks the name on a bank
 account within a minute. Where it does not, the account appears here after ten minutes, and money owed to
-that person appears in the list above only once the account is checked. Type the number into the bank app
-as if you were sending money, read the name, and stop there. The same words in another order are the same
-person. Another family name is not: say so, and the provider is asked for another account.
+that person appears in the list above only once the account is checked. Until then the dashboard and the
+alarm count the finished jobs that wait for it as well. Type the number into the bank app as if you were
+sending money, read the name, and stop there. The same words in another order are the same person. Another
+family name is not: say so, and the provider is asked for another account.
 
 **The alarm.** `health?scope=money`, `checks.payouts_by_hand`, says how many wait, how many somebody has
-taken, and how much in each currency. It warns from the first one and fails when the oldest has waited
-12 hours, a payout somebody took and has not answered for included. One that is on hold is counted and
-does not make it fail. The hours are `payouts.by_hand_alarm_hours` in `remote_config`; 0 turns it off.
+taken, how many finished jobs wait for an account to be checked (`account_unchecked`), and how much in each
+currency. It warns from the first one and fails when the oldest has waited 12 hours, a payout somebody took
+and has not answered for included. One that is on hold is counted and does not make it fail, with one
+exception: a payout that is three days old and that the provider's balance does not cover. Somebody has to
+end it (*A payout that stays on hold for good*, below). The hours are `payouts.by_hand_alarm_hours` in
+`remote_config`; 0 turns it off.
 
 ### For the database owner
 
@@ -448,9 +463,14 @@ on conflict (key, country_code) do update set value = excluded.value;
 that nothing was sent, then release it (*Payout held for staff* below). With the switch on, the payout
 that replaces it is paid by hand.
 
-**A payout that stays on hold for good**, for example after a lost chargeback: write to the provider
-first, because the app only tells them that it failed. Then end it. Nothing is posted, and the next hourly
-run pays whatever their balance still holds, or closes the job.
+**A payout that stays on hold for good.** When the books take a chargeback, the payout of that job ends by
+itself (2026-12-22). Three cases are left: finance settled a chargeback with an adjustment that took the
+earnings back, then end the payout of that job; a withdrawal is more than the balance now holds; or the
+provider was paid before and does not earn it back. Until it is ended, it keeps the provider's other
+payouts on hold, however little is missing. Write to the provider first, because the app does not explain
+it. Then end it. Where the balance is too low for several, end the newest first, and stop as soon as the
+others are off hold. Nothing is posted, and the next hourly run pays whatever their balance still holds, or
+closes the job.
 
 ```sql
 select private.record_payout_result('<payout id>', 'failed', 'manual', null, 0, 'charged_back');
@@ -467,9 +487,10 @@ select ledger.post('adjustment', 'NGN', 'bank-from-flutterwave:<date>', jsonb_bu
   jsonb_build_object('owner_kind', 'platform', 'account_type', 'gateway_available', 'amount_minor', -<amount>)));
 ```
 
-**When Flutterwave can send again.** Set the switch to `false`. New payouts go to Flutterwave at the next
-hourly run, and those on the list are still paid by hand. Watch the first ten (Resolution D), and look at
-the list once more the next day: it should be empty.
+**When Flutterwave can send again.** First check every account that is still on the list of accounts:
+afterwards nobody is asked about them again, and their owners cannot be paid. Then set the switch to
+`false`. New payouts go to Flutterwave at the next hourly run, and those on the list are still paid by
+hand. Watch the first ten (Resolution D), and look at the list once more the next day: it should be empty.
 
 **What is written where.** The payout's `gateway` is `manual` and its `gateway_reference` is the bank's
 reference, which no other payout can carry. Who took it, when, how it ended and the notes are in
@@ -529,6 +550,70 @@ Closing the `payout_held` problem in the console without releasing the payout ch
 payout stays held and the alarm keeps failing. An earlier try that got no clear answer is written on the
 problem ("What happened"), and then step 2 matters most.
 
+## A payout paid after it had ended (2026-12-22)
+
+The money alarm with `checks.payouts_paid_after_end` failing, and a problem `payout_paid_after_end` in the
+console with the payout, the amount and Flutterwave's reference: Flutterwave says that it paid a payout
+that had already ended here. An earlier try had got through and its answer was lost. Usually another payout
+has been made for the same money since.
+
+**What has already happened.** Nothing is booked. The amount is kept out of what can be paid: the provider
+cannot withdraw it, no run pays it again, and a second payout that is paid by hand goes on hold.
+
+**What to do**, finance and the database owner together, the same day:
+
+1. Look the payout up on Flutterwave's dashboard, under Transfers, by `suskii-payout-<payout id>`. If it
+   was not paid there, close the problem with a note of what you saw. The amount is free again, and that is
+   all.
+2. Look for a second payout of the same money: the same job, the same withdrawal, or a new withdrawal the
+   provider asked for meanwhile.
+   ```sql
+   select s.id, s.status, s.gateway, s.amount_minor, s.currency, s.created_at, s.request_id, s.withdrawal_id
+   from public.payouts f join public.payouts s on s.beneficiary_id = f.beneficiary_id
+   where f.id = '<payout id>' and s.created_at > f.created_at and s.status <> 'failed'
+   order by s.created_at;
+   ```
+   A withdrawal that still waits for approval has no payout, so look for one of those as well:
+   ```sql
+   select w.id, w.amount_minor, w.currency, w.created_at
+   from public.payouts f join public.withdrawals w on w.user_id = f.beneficiary_id
+   where f.id = '<payout id>' and w.created_at > f.created_at and w.status = 'awaiting_approval'
+   order by w.created_at;
+   ```
+3. Stop the second one if it has not gone:
+   - A withdrawal that waits for approval: reject it in the console, with *Other* as the reason, **before
+     step 4**. The provider can ask again for what is left. Once the first payout is written down, the
+     console lets it be approved even if the balance does not cover it.
+   - `manual` and `requested`: nobody has taken it. End it. The reason is one of the platform's own, so the
+     wallet does not ask the provider for another account.
+     ```sql
+     select private.record_payout_result('<second payout id>', 'failed', 'manual', null, 0,
+                                         'gateway_insufficient_balance');
+     ```
+   - `manual` and `submitted`: ask the person who took it. If they have not sent it, they answer *I did not
+     send it*, and it is ended as above.
+   - Not `manual`, and `requested`: take it away from the worker (*Taking one away from the worker*, below).
+     On *true*, end it with
+     `select private.release_held_payout('<second payout id>', null, '<note>', false);`.
+   - Anything else has gone.
+4. Write the first one down as paid:
+   ```sql
+   begin;
+   update public.payouts set status = 'submitted', failure_reason_key = null, settled_at = null
+   where id = '<payout id>' and status = 'failed';
+   select private.record_payout_result(p.id, 'succeeded', 'flutterwave', e.detail ->> 'gateway_reference',
+                                       (e.detail ->> 'fee_minor')::bigint)
+   from public.payouts p join public.payment_exceptions e
+     on e.reference = 'payout:' || p.id and e.kind = 'payout_paid_after_end'
+   where p.id = '<payout id>';
+   commit;
+   ```
+   It must answer `succeeded`. The job or the withdrawal is closed as paid, and the provider is told so.
+5. If both have gone, the provider's balance is now below zero by one payout, and that comes out of what
+   they earn next. Tell them before they notice.
+6. Close the problem in the console and write what you did. The alarm clears. **Never close it before
+   step 4**: that frees the amount, and it is paid once more.
+
 ## The balance is too low (2026-12-22)
 
 What customers pay reaches the balance that transfers are taken from on the **next business day**.
@@ -545,7 +630,8 @@ payout is sent, and if there was too little after all it is held for staff (abov
 much in each currency (`sum_minor`, in kobo and whole francs) and how long the oldest has waited. It warns
 from the first one. After 24 hours it fails, and the provider is told that the payout is delayed. The hours
 are `payout_balance_wait_alarm_hours` in `remote_config`; 0 means at once. Refunds that wait for the
-balance use the same number (RB-02).
+balance use the same number (RB-02). If the balance is high enough and a payout still waits, the worker
+meets an error before it sends: look for `payments.worker.unhandled` in its log.
 
 **What to do.**
 
@@ -590,13 +676,15 @@ select w.payout_id, private.hold_waiting_payout(w.payout_id) from private.waitin
 ```
 
 **Never** end one that waits with `fail_outbox` and `record_payout_result`, and never set `attempts` back
-on its instruction. The worker may be sending it, and the provider would be paid twice.
+or clear `not_before` on its instruction. The worker may be sending it, and the provider would be paid
+twice.
 
-**It ended without being sent.** A payout that waited is looked at once more before it goes. If the account
-was removed or is no longer checked, a chargeback on the job is under review, or the provider's balance no
-longer covers it, it ends as failed with `gateway_insufficient_balance`, and the next hourly run (or the
-withdrawal) decides afresh. `private.payout_holds.note` says which it was. A payout whose account the
-provider removes while it waits ends at once.
+**It ended without being sent.** A payout that waited is looked at once more before it goes, also when a
+worker that had it was cut off. If the account was removed or is no longer checked, a chargeback on the
+job is under review, or the provider's balance no longer covers it, it ends as failed with
+`gateway_insufficient_balance`, and the next hourly run (or the withdrawal) decides afresh.
+`private.payout_holds.note` says which it was. A payout whose account the provider removes while it waits
+ends at once.
 
 ## Payout stuck at the gateway (2026-12-19, ADR-0057)
 

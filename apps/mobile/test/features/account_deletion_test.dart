@@ -92,6 +92,39 @@ void main() {
     await app.dispose(tester);
   });
 
+  // It was offered once for as long as the app ran, so whoever changed their
+  // mind and signed in again, as the dialog says to, found their home instead.
+  testWidgets('the choice is offered again at every sign in, whoever it is', (
+    tester,
+  ) async {
+    final app = await signedIn(tester, plan: false, deleting: true);
+    String at() => app.container.read(routerProvider).state.matchedLocation;
+    Future<void> goOnDeleting() async {
+      expect(at(), AppRoutes.deletionPending);
+      await tester.tap(find.text(l10n.deletionPendingContinue));
+      await settle(tester);
+      expect(at(), AppRoutes.auth);
+    }
+
+    await goOnDeleting();
+    // Somebody else on this phone, whose account is due to go as well.
+    app.behavior.currentUserId = 'user-chidi';
+    app.database.deletionScheduled['user-chidi'] = clock.now().toUtc().add(
+      const Duration(days: 9),
+    );
+    await signInThroughUi(tester);
+    await goOnDeleting();
+
+    app.behavior.currentUserId = 'user-ada';
+    await signInThroughUi(tester);
+    expect(at(), AppRoutes.deletionPending);
+    await tester.tap(find.text(l10n.deletionPendingKeep));
+    await settle(tester);
+    expect(at(), AppRoutes.customerHome);
+    expect(app.database.deletionScheduled['user-ada'], isNull);
+    await app.dispose(tester);
+  });
+
   testWidgets('both work on a small phone at the largest text', (tester) async {
     // Once signed in: that page has its own test.
     Future<void> shrink() async {

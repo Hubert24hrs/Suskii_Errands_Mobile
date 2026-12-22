@@ -520,9 +520,10 @@ async function doTransfer(
   if (!result.ok || !result.gatewayReference) {
     // A refusal about the account itself will not change on retry: fail the payout so the money
     // is available to the provider again, instead of leaving it `requested` for ever (audit
-    // 2026-12-14, A.1). Anything else — a timeout, our own setup, a duplicate reference — may
-    // mean the transfer exists, so it stays for a retry and a person (RB-04).
-    if (result.reason && DEFINITE_TRANSFER_REFUSALS.has(result.reason)) {
+    // 2026-12-14, A.1). Anything else — a timeout, an error on the gateway's side whatever it says,
+    // our own setup, a duplicate reference — may mean the transfer exists, so it stays for a retry
+    // and a person (RB-04).
+    if (!result.unclear && result.reason && DEFINITE_TRANSFER_REFUSALS.has(result.reason)) {
       return await failPayout(deps, payoutId, chosen.name, result.reason);
     }
     // The gateway already has a transfer under this payout's reference: an earlier attempt reached

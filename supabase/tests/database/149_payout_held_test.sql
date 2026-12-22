@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(74);
+SELECT plan(99);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -458,6 +458,193 @@ SELECT private.pay_out_settled_jobs();
 SELECT is((SELECT r.status::text FROM public.requests r WHERE r.id = pg_temp.id('bad1'))
           || ' ' || pg_temp.payouts_of('bad1'), 'settled 3',
   'a job that waits is still settled once the provider has taken the money another way');
+
+-- ---------------------------------------------------------------------------------------------
+-- D1. The gateway pays a payout that had ended here: the answer to an earlier try was lost, staff
+-- released it, and the same money is on its way a second time.
+-- ---------------------------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.late(p_name text) RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  RETURN public.gateway_record_payout_result(pg_temp.id(p_name), 'succeeded', 'flutterwave',
+    'suskii-payout-' || pg_temp.id(p_name), 5000);
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLERRM;
+END $fn$;
+-- What RB-04 says to run, once it is sure that the money went.
+CREATE FUNCTION pg_temp.book(p_name text) RETURNS text LANGUAGE plpgsql AS $fn$
+BEGIN
+  UPDATE public.payouts SET status = 'submitted', failure_reason_key = NULL, settled_at = NULL
+  WHERE id = pg_temp.id(p_name) AND status = 'failed';
+  RETURN (SELECT private.record_payout_result(p.id, 'succeeded', 'flutterwave',
+                   e.detail ->> 'gateway_reference', (e.detail ->> 'fee_minor')::bigint)
+          FROM public.payouts p
+          JOIN public.payment_exceptions e ON e.reference = 'payout:' || p.id
+                                          AND e.kind = 'payout_paid_after_end'
+          WHERE p.id = pg_temp.id(p_name));
+END $fn$;
+CREATE FUNCTION pg_temp.free(p_user text, p_source text DEFAULT 'provider_earnings') RETURNS bigint
+LANGUAGE sql STABLE AS $fn$
+  SELECT private.available_minor(p_user::uuid, p_source::ledger.account_type, 'NGN');
+$fn$;
+CREATE FUNCTION pg_temp.withdraw(p_user text, p_amount bigint, p_key text,
+                                 p_source text DEFAULT 'provider_earnings') RETURNS text
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v text;
+BEGIN
+  PERFORM pg_temp.as_user(p_user);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    v := public.request_withdrawal(p_key, p_source, p_amount,
+      ('e149a000-0000-4000-8000-' || right(p_user, 12))::uuid);
+  EXCEPTION WHEN raise_exception THEN
+    v := SQLERRM;
+  END;
+  RESET ROLE;
+  PERFORM pg_temp.as_nobody();
+  RETURN v;
+END $fn$;
+-- Close the open problem of that payout, as finance does in the console.
+CREATE FUNCTION pg_temp.closed(p_name text) RETURNS boolean LANGUAGE plpgsql AS $fn$
+DECLARE
+  v boolean;
+BEGIN
+  PERFORM pg_temp.as_admin('e1490007-0000-4000-8000-000000000007');
+  SET LOCAL ROLE authenticated;
+  SELECT public.resolve_payment_exception(e.id, 'Seen on Flutterwave, and dealt with.') INTO v
+  FROM public.payment_exceptions e
+  WHERE e.reference = 'payout:' || pg_temp.id(p_name) AND e.kind = 'payout_paid_after_end';
+  RESET ROLE;
+  PERFORM pg_temp.as_nobody();
+  RETURN v;
+END $fn$;
+
+-- The second one is to be paid by hand, and nobody has taken it yet.
+INSERT INTO po SELECT 'p2b', p.id FROM public.payouts p
+WHERE p.request_id = pg_temp.id('job2') AND p.status = 'requested';
+SELECT private.record_payout_result(pg_temp.id('p2b'), 'succeeded', 'flutterwave', 'suskii-149-p2b');
+SELECT pg_temp.settled_job('job3', 'e1490002-0000-4000-8000-000000000002');
+SELECT private.pay_out_settled_jobs();
+SELECT pg_temp.name_payout('p3', 'job3');
+SELECT pg_temp.refused('p3', 'gateway_insufficient_balance');
+SELECT private.release_held_payout(pg_temp.id('p3'), NULL, 'Nothing on Flutterwave.');
+SELECT pg_temp.an_hour_later();
+INSERT INTO public.remote_config (key, country_code, value, client_visible)
+VALUES ('payouts.by_hand', 'NG', 'true', false);
+SELECT private.pay_out_settled_jobs();
+SELECT pg_temp.name_payout('p3b', 'job3');
+SELECT is(public.get_money_alarm() #> '{checks,payouts_paid_after_end}',
+  '{"status": "ok", "open": 0, "oldest_hours": null}'::jsonb, 'nothing like that has happened yet');
+SELECT is(pg_temp.late('p3') || ' ' || pg_temp.late('p3'), 'failed failed',
+  'the gateway says twice that it paid the first one, and gets an answer');
+SELECT results_eq(
+  $$SELECT e.payment_id, e.gateway, e.amount_minor, e.detail - 'why', e.resolved_at IS NULL
+    FROM public.payment_exceptions e WHERE e.kind = 'payout_paid_after_end'$$,
+  $$SELECT pg_temp.id('job3_pay'), 'flutterwave', p.amount_minor,
+           jsonb_build_object('reason', 'paid_after_it_ended', 'payout_id', p.id, 'request_id',
+             p.request_id, 'gateway_reference', 'suskii-payout-' || p.id, 'fee_minor', 5000), true
+    FROM public.payouts p WHERE p.id = pg_temp.id('p3')$$,
+  'finance has one open problem with the payout, the reference, the amount and the fee');
+SELECT is(public.get_money_alarm() #> '{checks,payouts_paid_after_end}',
+  '{"status": "fail", "open": 1, "oldest_hours": 0}'::jsonb, 'and the money alarm fails at once');
+SELECT is(pg_temp.status('p3') || ' ' || (SELECT r.status FROM public.requests r WHERE r.id = pg_temp.id('job3'))
+          || ' ' || (SELECT count(*) FROM ledger.transactions t
+                     WHERE t.idempotency_key = 'payout:' || pg_temp.id('p3')),
+  'failed settlement_pending 0', 'nothing is booked: a person decides');
+SELECT pg_temp.as_admin('e1490004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT public.staff_take_manual_payout('key-149-take-second-1', pg_temp.id('p3b'))$$,
+  'P0001', 'ERR_PAYOUT_BLOCKED', 'and nobody can send the second one meanwhile');
+RESET ROLE;
+SELECT pg_temp.as_nobody();
+SELECT private.record_payout_result(pg_temp.id('p3b'), 'failed', 'manual', NULL, 0, 'gateway_insufficient_balance');
+SELECT is(private.pay_out_settled_jobs(), 0, 'once that is ended, no run makes a third');
+SELECT is(pg_temp.book('p3'), 'succeeded', 'then the first is booked');
+SELECT is((SELECT r.status FROM public.requests r WHERE r.id = pg_temp.id('job3'))
+          || ' ' || pg_temp.free('e1490002-0000-4000-8000-000000000002')
+          || ' ' || private.pay_out_settled_jobs(), 'settled 0 0',
+  'the job is closed, and nothing is owed in either direction');
+SELECT is(pg_temp.late('p3'), 'succeeded', 'the same word from the gateway once more');
+SELECT is((SELECT count(*)::int FROM ledger.transactions t
+           WHERE t.idempotency_key = 'payout:' || pg_temp.id('p3')), 1, 'books nothing a second time');
+SELECT is(pg_temp.closed('p3'), true, 'finance closes the problem');
+SELECT is(public.get_money_alarm() #>> '{checks,payouts_paid_after_end,status}', 'ok', 'and the alarm clears');
+SELECT throws_ok($$SELECT private.record_payout_result(pg_temp.id('p3b'), 'succeeded', 'manual', 'GTB 0149')$$,
+  'P0001', 'ERR_ILLEGAL_TRANSITION', 'one paid by hand that has ended is still not paid by anybody''s word');
+
+-- No second one has been made yet.
+DELETE FROM public.remote_config WHERE key = 'payouts.by_hand';
+SELECT pg_temp.settled_job('job4', 'e1490002-0000-4000-8000-000000000002');
+SELECT private.pay_out_settled_jobs();
+SELECT pg_temp.name_payout('p4', 'job4');
+SELECT pg_temp.refused('p4', 'gateway_insufficient_balance');
+SELECT private.release_held_payout(pg_temp.id('p4'), NULL, 'Nothing on Flutterwave.');
+SELECT pg_temp.an_hour_later();
+SELECT pg_temp.late('p4');
+SELECT is(private.pay_out_settled_jobs() || ' ' || (SELECT r.status FROM public.requests r WHERE r.id = pg_temp.id('job4')),
+  '0 settlement_pending', 'then the run makes none, and the job waits');
+SELECT is(pg_temp.withdraw('e1490002-0000-4000-8000-000000000002', 100000, 'key-149-withdraw-late1'),
+  'ERR_INSUFFICIENT_BALANCE', 'nor can the provider withdraw what they already have');
+SELECT pg_temp.earn('e1490002-0000-4000-8000-000000000002', 300000, 'key-149-other-earnings');
+SELECT is(pg_temp.withdraw('e1490002-0000-4000-8000-000000000002', 300000, 'key-149-withdraw-late2'),
+  'approved', 'while what they earned otherwise is theirs');
+SELECT pg_temp.closed('p4');
+SELECT is(private.pay_out_settled_jobs(), 1, 'closed without booking it, the job is paid as any other');
+
+-- A withdrawal, of referral earnings here, goes out again the moment the first payout is released.
+SELECT ledger.post('adjustment', 'NGN', 'key-149-referral-3', jsonb_build_array(
+  jsonb_build_object('owner_kind', 'user', 'owner_id', 'e1490003-0000-4000-8000-000000000003',
+                     'account_type', 'referral_earnings', 'amount_minor', -700000),
+  jsonb_build_object('owner_kind', 'platform', 'account_type', 'held_funds', 'amount_minor', 700000)));
+SELECT is(pg_temp.withdraw('e1490003-0000-4000-8000-000000000003', 700000, 'key-149-withdraw-late3',
+                           'referral_earnings'), 'approved', 'a provider withdraws all of these');
+INSERT INTO po SELECT 'w4', p.id FROM public.payouts p
+WHERE p.beneficiary_id = 'e1490003-0000-4000-8000-000000000003' AND p.status = 'requested';
+SELECT pg_temp.refused('w4', 'gateway_not_enabled');
+INSERT INTO public.remote_config (key, country_code, value, client_visible)
+VALUES ('payouts.by_hand', 'NG', 'true', false);
+SELECT private.release_held_payout(pg_temp.id('w4'), NULL, 'Nothing on Flutterwave.');
+INSERT INTO po SELECT 'w4b', p.id FROM public.payouts p
+WHERE p.beneficiary_id = 'e1490003-0000-4000-8000-000000000003' AND p.status = 'requested';
+SELECT pg_temp.late('w4');
+SELECT is(private.manual_payout_block(pg_temp.id('w4b')), 'balance_short',
+  'the second payout of a withdrawal waits in the same way');
+SELECT private.record_payout_result(pg_temp.id('w4b'), 'failed', 'manual', NULL, 0, 'gateway_insufficient_balance');
+SELECT pg_temp.book('w4');
+SELECT is((SELECT w.status FROM public.withdrawals w JOIN public.payouts p ON p.withdrawal_id = w.id
+           WHERE p.id = pg_temp.id('w4'))
+          || ' ' || pg_temp.free('e1490003-0000-4000-8000-000000000003', 'referral_earnings'), 'paid 0',
+  'and the withdrawal ends as paid, once');
+
+-- They asked for it again themselves, and the new withdrawal waits for an officer.
+DELETE FROM public.remote_config WHERE key = 'payouts.by_hand';
+SELECT pg_temp.earn('e1490003-0000-4000-8000-000000000003', 69300000, 'key-149-earnings-3b');
+SELECT pg_temp.withdraw('e1490003-0000-4000-8000-000000000003', 40000000, 'key-149-withdraw-late4');
+INSERT INTO po SELECT 'w5', p.id FROM public.payouts p
+WHERE p.beneficiary_id = 'e1490003-0000-4000-8000-000000000003' AND p.status = 'requested';
+SELECT pg_temp.refused('w5', 'gateway_not_enabled');
+SELECT private.release_held_payout(pg_temp.id('w5'), NULL, 'Cannot be fixed this week.', false);
+SELECT is(pg_temp.withdraw('e1490003-0000-4000-8000-000000000003', 60000000, 'key-149-withdraw-late5'),
+  'awaiting_approval', 'a large withdrawal waits for an officer');
+SELECT pg_temp.late('w5');
+SELECT pg_temp.as_admin('e1490004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT public.approve_withdrawal('key-149-approve-late-01',
+  (SELECT w.id FROM public.withdrawals w WHERE w.status = 'awaiting_approval'
+     AND w.user_id = 'e1490003-0000-4000-8000-000000000003'), true)$$,
+  'P0001', 'ERR_INSUFFICIENT_BALANCE', 'who cannot approve it, because an earlier one was paid after all');
+RESET ROLE;
+SELECT pg_temp.as_nobody();
+
+-- Both have gone. The books then say what the provider had too much.
+SELECT private.record_payout_result(p.id, 'succeeded', 'flutterwave', 'suskii-149-rest-' || p.id)
+FROM public.payouts p
+WHERE p.beneficiary_id = 'e1490002-0000-4000-8000-000000000002' AND p.status = 'requested';
+SELECT pg_temp.late('p2');
+SELECT pg_temp.book('p2');
+SELECT is(pg_temp.free('e1490002-0000-4000-8000-000000000002'), -900000::bigint, 'paid twice, they owe one payout');
+SELECT pg_temp.settled_job('job5', 'e1490002-0000-4000-8000-000000000002');
+SELECT is(private.pay_out_settled_jobs(), 0, 'which comes out of what they earn next');
 
 -- ---------------------------------------------------------------------------------------------
 -- An instruction that is closed stays closed.

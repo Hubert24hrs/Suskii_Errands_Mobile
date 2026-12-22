@@ -12,7 +12,7 @@ import { isAppError, meetSafetyRepository } from '@/lib/repositories';
 import type { MeetPerson, MeetReportDetail } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
 import { StateBlock } from '@/components/StateBlock';
-import { errorText, formatDateTime, isSessionError } from '../_shared';
+import { countryName, errorText, formatDateTime, isSessionError } from '../_shared';
 import { Content, Pictures } from './Evidence';
 import { Fact, Panel, alertText, plainButton, quiet, retryLost, strong } from './parts';
 import { outcomeWord, reasonWord, word } from './words';
@@ -162,6 +162,7 @@ function Facts({
   const list = (items: string[]) => (items.length > 0 ? items.join(', ') : t.none);
   return (
     <dl className="grid gap-lg sm:grid-cols-2">
+      <Fact name={t.country}>{person.country && countryName(person.country)}</Fact>
       <Fact name={t.age}>{age(person)}</Fact>
       <Fact name={t.profile}>
         {profile

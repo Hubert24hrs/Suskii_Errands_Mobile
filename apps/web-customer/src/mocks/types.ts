@@ -345,6 +345,8 @@ export interface JobRequest {
   createdAt: Date;
   destination?: PlaceRef;
   scheduledAt?: Date;
+  /** On a row of the feed: what an offer is made in, also when the errand has no amounts yet. */
+  currency?: string;
   preferredPrice?: Money;
   itemFloat?: Money;
   declaredValue?: Money;

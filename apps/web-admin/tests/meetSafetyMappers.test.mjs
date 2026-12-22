@@ -110,8 +110,10 @@ const detailRow = {
   report_id: queueRow.report_id,
   origin: 'member',
   reporter_user_id: 'reporter-account',
+  reporter_country_code: 'NG',
   reporter_profile_id: 'reporter-profile',
   subject_user_id: 'subject-account',
+  subject_country_code: 'RW',
   subject_profile_id: 'subject-profile',
   subject_kind: 'meet_photo',
   subject_id: 'photo-1',
@@ -138,6 +140,8 @@ test('maps the detail: both accounts, the picture paths and the reporter\'s word
   const report = mapReportDetail(detailRow);
   assert.equal(report.reporterId, 'reporter-account');
   assert.equal(report.subjectId, 'subject-account');
+  assert.equal(report.reporterCountry, 'NG');
+  assert.equal(report.subjectCountry, 'RW');
   assert.equal(report.details, 'Look at the third photo');
   assert.deepEqual(report.evidence, { kind: 'photo', position: 2, refusedAsUnder18: false });
   assert.deepEqual(report.picturePaths, ['subject-profile/e/report/photo-1.jpg']);
@@ -193,11 +197,15 @@ test('a deleted account and a deleted picture list leave the rest readable', () 
   const report = mapReportDetail({
     ...detailRow,
     subject_user_id: null,
+    subject_country_code: null,
     reporter_user_id: null,
+    reporter_country_code: null,
     evidence: { snapshot: detailRow.evidence.snapshot, media: null, captured_at: null, retain_until: null },
   });
   assert.equal(report.subjectId, undefined);
   assert.equal(report.reporterId, undefined);
+  assert.equal(report.subjectCountry, undefined);
+  assert.equal(report.reporterCountry, undefined);
   assert.deepEqual(report.picturePaths, []);
   assert.equal(report.evidence.kind, 'photo');
 });
@@ -327,6 +335,7 @@ test('a kind the console does not know is named as such, never shown as stored',
 
 const personRow = {
   user_id: 'subject-account',
+  country_code: 'RW',
   eligibility: { status: 'eligible', method: 'self_declared', age: 24, guidelines_version: '3' },
   profile: {
     id: 'subject-profile', status: 'active', discoverable: true, paused: false, hold_reason: null,
@@ -356,6 +365,7 @@ const personRow = {
 
 test('maps the person: age, what they are reported for most, and what was decided before', () => {
   const person = mapPerson(personRow);
+  assert.equal(person.country, 'RW');
   assert.deepEqual(person.eligibility, { status: 'eligible', method: 'self_declared', age: 24 });
   assert.equal(person.profile.verified, true);
   assert.deepEqual(person.reports, [
@@ -456,7 +466,8 @@ test('a request for a permanent ban names the person and the reason from its pay
 });
 
 test('somebody with no Meet profile and no age is still a person to read about', () => {
-  const person = mapPerson({ ...personRow, eligibility: null, profile: null });
+  const person = mapPerson({ ...personRow, country_code: null, eligibility: null, profile: null });
+  assert.equal(person.country, undefined);
   assert.equal(person.eligibility, undefined);
   assert.equal(person.profile, undefined);
   assert.equal(person.suspensions.length, 2);
@@ -481,6 +492,7 @@ const waitingRow = {
   context: {
     profile_status: 'pending_review', hold_reason: null, source: 'automated', reports: 0,
     first_photo: true, opened_at: '2026-12-22T09:00:00+00:00', author_user_id: 'author-account',
+    author_country_code: 'RW',
     photo_label: { review: 'photo', first_photo: true, scan: 'flagged', found: ['adult', 'racy'], thumb_only: true },
     same_picture_accounts: 2, profile_now: null,
   },
@@ -503,6 +515,7 @@ test('a waiting photo brings what the check found, both files and who else has t
     openReports: 0,
     sameFileAccounts: 2,
     accountId: 'author-account',
+    country: 'RW',
     visibility: 'hidden',
     content: { kind: 'photo', position: 0, refusedAsUnder18: false },
     picturePaths: ['author-profile/p/photo-1.jpg', 'author-profile/pt/photo-1.jpg'],

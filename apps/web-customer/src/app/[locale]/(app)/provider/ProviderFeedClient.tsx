@@ -243,8 +243,13 @@ function FeedRequestModal({
   const { pickup, destination, itemFloat } = request;
   const queryClient = useQueryClient();
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
-  const myOffers = useQuery({ queryKey: ['provider', 'offers'], queryFn: () => providerRepository.getMyOffers() });
-  const currency = request.preferredPrice?.currency ?? bootstrap.data?.countryPack.currencyCode ?? 'NGN';
+  // Read again while the window is open: the customer answers meanwhile.
+  const myOffers = useQuery({
+    queryKey: ['provider', 'offers'],
+    queryFn: () => providerRepository.getMyOffers(),
+    refetchInterval: 15_000,
+  });
+  const currency = request.currency ?? bootstrap.data?.countryPack.currencyCode;
   const [amount, setAmount] = useState<number | null>(request.preferredPrice?.amountMinor ?? null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -254,14 +259,14 @@ function FeedRequestModal({
   const offerKey = useRef<{ forInput: string; key: string }>(undefined);
 
   // The live row of this thread, whoever wrote it: the provider's own offer
-  // waiting on the customer, or the customer's counter waiting on them.
-  // Answered (`countered`) rows are history.
+  // waiting on the customer, the customer's counter waiting on them, or the
+  // one that was accepted. Answered (`countered`) rows are history.
   const mine: Offer | undefined = currentOffers(myOffers.data ?? [])
-    .filter((o) => o.requestId === request.id && o.status === 'pending')
+    .filter((o) => o.requestId === request.id && (o.status === 'pending' || o.status === 'accepted'))
     .sort((a, b) => b.round - a.round)[0];
 
   async function send() {
-    if (amount === null || amount <= 0) return;
+    if (amount === null || amount <= 0 || currency === undefined) return;
     setBusy(true);
     setNotice(undefined);
     const note = message.trim() || undefined;
@@ -330,7 +335,7 @@ function FeedRequestModal({
             <span className={labelClass}>{t.offerSheet.yourOffer}</span>
             <ProviderOfferCard offer={mine} dict={dict} testId="feed-my-offer" />
           </div>
-        ) : (
+        ) : currency === undefined ? null : (
           <div className="flex flex-col gap-md">
             <h3 className={sectionTitle}>{t.offerSheet.title}</h3>
             <MoneyField label={t.offerSheet.amount} currency={currency} valueMinor={amount} onChange={setAmount} />

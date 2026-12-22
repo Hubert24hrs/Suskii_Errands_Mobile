@@ -96,6 +96,7 @@ Map<String, dynamic> _job(
   String? worker,
   String? assignedAt = '2026-12-07T10:05:00Z',
   String? confirmedAt,
+  String? settledAt,
   String createdAt = '2026-12-07T10:00:00Z',
 }) => <String, dynamic>{
   'request_id': id,
@@ -105,6 +106,7 @@ Map<String, dynamic> _job(
   'currency': 'NGN',
   'assigned_at': assignedAt,
   'confirmed_at': confirmedAt,
+  'settled_at': settledAt,
   'created_at': createdAt,
 };
 
@@ -159,6 +161,7 @@ void main() {
       provider: 'bola',
       worker: _me,
       confirmedAt: '2026-11-20T10:00:00Z',
+      settledAt: '2026-11-21T10:00:00Z',
     );
     // Theirs from the start: after the payment both columns name them.
     final own = _job(
@@ -172,6 +175,7 @@ void main() {
       provider: _me,
       worker: _me,
       confirmedAt: '2026-11-10T10:00:00Z',
+      settledAt: '2026-11-11T10:00:00Z',
     );
     final somebodyElses = _job('other', provider: 'bola', worker: 'seun');
     late _Gateway gateway;
@@ -284,6 +288,42 @@ void main() {
     });
   });
 
+  // A job confirmed more than a week ago was dropped from the live list
+  // unread, and history leaves out what is still open: a dispute that took
+  // staff longer than that was in neither.
+  test(
+    'a job is in one of the two lists, however long a dispute takes',
+    () async {
+      Map<String, dynamic> confirmed(String id, {String? settledAt}) => _job(
+        id,
+        provider: _me,
+        worker: _me,
+        confirmedAt: '2026-11-29T10:00:00Z',
+        settledAt: settledAt,
+      );
+      final disputed = confirmed('disputed');
+      final decided = confirmed('decided', settledAt: '2026-12-07T10:00:00Z');
+      final receiptMissing = confirmed('receipt-missing');
+      final repo = SupabaseProviderRepository(
+        _Gateway(
+          jobs: <Map<String, dynamic>>[disputed, decided, receiptMissing],
+          requests: <Map<String, dynamic>>[
+            _request(disputed, 'disputed'),
+            _request(decided, 'settled'),
+            _request(receiptMissing, 'confirmed'),
+          ],
+        ),
+      );
+      final live = await withClock(
+        Clock.fixed(now),
+        () => repo.watchMyJobs().first,
+      );
+      final history = await withClock(Clock.fixed(now), repo.getMyJobsHistory);
+      expect(live.map((j) => j.id), <String>['disputed']);
+      expect(history.map((j) => j.id), <String>['decided', 'receipt-missing']);
+    },
+  );
+
   test('a long history is read in pieces the server takes', () async {
     final jobs = <Map<String, dynamic>>[
       for (var i = 0; i < 250; i++)
@@ -292,6 +332,7 @@ void main() {
           provider: _me,
           worker: _me,
           confirmedAt: '2026-10-01T10:00:00Z',
+          settledAt: '2026-10-02T10:00:00Z',
         ),
     ];
     final gateway = _Gateway(

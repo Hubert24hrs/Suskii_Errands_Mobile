@@ -16,10 +16,6 @@ import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../account/friend_code.dart';
 
-/// The calling codes offered beside the number: the countries open today.
-/// An account in another country also gets its own.
-const List<String> _offeredCountries = <String>['NG', 'RW'];
-
 /// The account's own phone number (OD-79, owner 2026-12-21), typed by the
 /// person and required of every account. Only Suskii's safety and support
 /// team uses it; nobody signs in with it, and confirming it by a texted code
@@ -67,12 +63,21 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
   @override
   void initState() {
     super.initState();
-    final country = accountCountryCode(ref);
     _codes = <SDialCode>[
-      for (final String code in <String>{..._offeredCountries, country})
-        if (countryDialCodes[code] case final String dial)
-          SDialCode(countryCode: code, dialCode: '+$dial'),
+      for (final MapEntry(:key, :value) in countryDialCodes.entries)
+        SDialCode(countryCode: key, dialCode: '+$value'),
     ];
+    // Somebody whose country is not open signs up in one that is, with the
+    // number they have.
+    final here = ref.read(deviceCountryProvider);
+    final open = ref.read(bootstrapProvider).value?.openCountries;
+    final country =
+        widget.fromSettings ||
+            here == null ||
+            open == null ||
+            open.contains(here)
+        ? accountCountryCode(ref)
+        : here;
     _code = _codes.firstWhere(
       (SDialCode c) => c.countryCode == country,
       orElse: () => _codes.first,

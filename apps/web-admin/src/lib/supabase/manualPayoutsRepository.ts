@@ -60,16 +60,18 @@ export class SupabaseManualPayoutsRepository extends SupabaseAdminRepo {
     );
   }
 
-  async record(input: ManualPayoutRecord, idempotencyKey: string): Promise<void> {
+  /** Where the payout stands now. One that was not sent ends if its job or its account is gone. */
+  async record(input: ManualPayoutRecord, idempotencyKey: string): Promise<ManualPayout['status']> {
     await this.requireRecentMfa('payments.approve');
-    await this.gw.rpc('staff_record_manual_payout', {
+    const answer = (await this.gw.rpc('staff_record_manual_payout', {
       p_idempotency_key: idempotencyKey,
       p_payout_id: input.payoutId,
       p_outcome: input.outcome,
       p_bank_reference: input.bankReference,
       p_fee_minor: input.feeMinor,
       p_note: input.note,
-    });
+    })) as Row;
+    return answer['status'] as ManualPayout['status'];
   }
 
   async listUncheckedAccounts(): Promise<UncheckedPayoutAccount[]> {

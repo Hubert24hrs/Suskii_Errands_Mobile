@@ -269,6 +269,10 @@ abstract interface class MeetSafetyRepository {
     required String idempotencyKey,
   });
 
+  /// The chats the member can no longer open, newest first, for the 30 days a
+  /// copy is kept. A report from one names its [MeetEndedChat.messageId].
+  Future<List<MeetEndedChat>> endedChats();
+
   Future<void> block(String profileId, {required String idempotencyKey});
 
   /// A match is never restored by an unblock.

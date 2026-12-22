@@ -11,6 +11,7 @@ import {
   aboutThePerson,
   decidedHere,
   effectOf,
+  hidesTheirProfile,
   isUrgentItem,
   needsPhotoReason,
   opensUrgentReport,
@@ -139,9 +140,14 @@ test('what becomes of it follows from whether anybody can see it now', () => {
     [{ kind: 'meet_profile', labels: ['contact', 'text'], visibility: 'hidden' }, 'shows', 'clearsBio'],
     [{ kind: 'meet_game_answer', labels: ['hold', 'scam'], visibility: 'hidden' }, 'shows', 'neverShown'],
     [{ kind: 'meet_status', visibility: 'gone' }, 'gone', 'gone'],
-    // Words about a child: what they were stays on the case, and what is there now is shown.
-    [{ ...child, kind: 'meet_profile', profileNow }, 'showsNow', 'clearsBio'],
-    [{ ...child, kind: 'meet_prompt', profileNow }, 'showsNow', 'neverShown'],
+    // Words about a child hide the whole person until somebody decides, and either answer ends that.
+    [{ ...child, kind: 'meet_profile', profileNow }, 'showsNow', 'showsWithout'],
+    [{ ...child, kind: 'meet_prompt', profileNow }, 'showsNow', 'showsWithout'],
+    // They deleted that profile and made a new one, which the same case hides.
+    [{ ...child, kind: 'meet_profile', visibility: 'gone', profileNow }, 'showsNow', 'showsWithout'],
+    [{ ...child, kind: 'meet_prompt', visibility: 'gone', profileNow }, 'showsNow', 'showsWithout'],
+    // They have no profile at all.
+    [{ ...child, kind: 'meet_profile', visibility: 'gone' }, 'gone', 'gone'],
     [{ ...child, kind: 'meet_prompt' }, 'gone', 'gone'],
     [{ ...child, kind: 'meet_game_answer' }, 'shows', 'neverShown'],
   ];
@@ -150,6 +156,29 @@ test('what becomes of it follows from whether anybody can see it now', () => {
     assert.equal(effectOf(item(more), 'allow'), allowed, label);
     assert.equal(effectOf(item(more), 'remove'), removed, label);
   }
+});
+
+test('whoever decides words about a child is told that both answers show the person again', () => {
+  const { effects, urgent } = words;
+  for (const text of [effects.showsNow, effects.showsWithout]) {
+    assert.match(text, /can( then)? see their profile again/);
+    assert.match(text, /unless they are suspended or something else still hides it/);
+  }
+  const child = { priority: 1, labels: ['text', 'underage'] };
+  assert.equal(hidesTheirProfile(item({ ...child, kind: 'meet_profile' })), true);
+  assert.equal(hidesTheirProfile(item({ ...child, kind: 'meet_prompt' })), true);
+  // A message or a game hides nobody, and neither do words about something else.
+  assert.equal(hidesTheirProfile(item({ ...child, kind: 'meet_game_answer' })), false);
+  assert.equal(
+    hidesTheirProfile(item({ priority: 1, labels: ['hold', 'underage'], kind: 'meet_message' })),
+    false,
+  );
+  assert.equal(
+    hidesTheirProfile(item({ priority: 5, labels: ['contact', 'text'], kind: 'meet_profile' })),
+    false,
+  );
+  assert.match(urgent.hidden, /Allow and Remove both end that/);
+  assert.match(urgent.notHidden, /does not take them off Meet/);
 });
 
 test('the person is told what the server tells them, and no more', () => {

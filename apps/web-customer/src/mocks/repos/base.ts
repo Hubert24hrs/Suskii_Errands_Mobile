@@ -41,13 +41,15 @@ export abstract class MockRepo {
    * operation and argsHash replays the stored result; anything else throws
    * ERR_IDEMPOTENCY_KEY_REUSED.
    */
-  protected idempotent<T>(
+  protected async idempotent<T>(
     operation: string,
     key: string,
     argsHash: string,
     run: () => Promise<T> | T,
   ): Promise<T> {
-    return idempotencyStore.run(this.behavior.currentUserId, operation, key, argsHash, run);
+    const answer = await idempotencyStore.run(this.behavior.currentUserId, operation, key, argsHash, run);
+    if (this.behavior.answersLost) throw new AppError(ErrorCodes.network);
+    return answer;
   }
 
   /** The simulated server clock — TTLs are always computed against this. */

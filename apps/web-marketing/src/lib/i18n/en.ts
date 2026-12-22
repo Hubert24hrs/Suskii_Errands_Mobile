@@ -447,7 +447,7 @@ const en = {
       'If you ever added a payout account, its details (the name on the account and the account or mobile money number) are kept, even for an account you removed.',
       'If you were a provider, your ID number, the documents you uploaded for verification (such as the photo of your ID) and your verification results are kept. So are the bio and business name on your provider profile. The privacy policy lists how long identity documents and payment records are kept.',
       'Deletion waits while you have an open request or job, an open dispute, or a balance left in your wallet or earnings. If one is still open when the 30 days end, your account is deleted once it is settled. The app does not tell you that the deletion is waiting, so email support@suskiierrand.com if you are not sure your account was deleted.',
-      'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Anyone you were chatting with keeps their copy of that chat for 30 days so they can still report it, and then it is deleted for both of you.',
+      'Your Suskii Meet profile goes too: your photos, prompts, preferences, likes, matches and statuses are erased. Your chats close. We keep a copy of them for 30 days, and then it is deleted for both of you.',
       'You can delete just your Suskii Meet profile instead, with Delete Meet profile inside Meet, and keep your Suskii account.',
     ],
     contact: 'No longer have access to your email or Google account? Email support@suskiierrand.com and we will verify it is you.',

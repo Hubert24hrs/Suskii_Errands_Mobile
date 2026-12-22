@@ -18,6 +18,7 @@ import {
   moneyHint,
   noteRequired,
   onlyDismiss,
+  policeStep,
   reportActions,
   showsAgain,
   sortReports,
@@ -47,6 +48,48 @@ const report = (more = {}) => ({
   ...more,
 });
 const actions = (r, viewer = moderator) => reportActions(r, viewer, now).actions;
+
+// ------------------------------------------------------------------- a child who may be in danger
+
+const police = (subjectCountry, reporterCountry) =>
+  policeStep(
+    subjectCountry,
+    reporterCountry,
+    { ...dict.meetSafety.police, shortCode: dict.sos.emergency.shortCodeNote },
+    (code) => dict.dashboard.countries[code],
+  );
+
+test('a report about somebody in Rwanda sends staff to the police in Rwanda, from a phone there', () => {
+  // Whoever sent it may be somewhere else: that is not where the child is.
+  const step = police('RW', 'NG');
+  assert.match(step, /call the police first: 112 in Rwanda, where the person this is about has their account/);
+  assert.match(step, /the country the phone is in, so dial it from a phone in Rwanda\.$/);
+  assert.doesNotMatch(step, /Nigeria/);
+  assert.match(police('NG', 'RW'), /112 in Nigeria, .* dial it from a phone in Nigeria\.$/);
+});
+
+test('when only the country of the person who reported it is known, the step says whose it is', () => {
+  const step = police(undefined, 'RW');
+  assert.match(step, /112 in Rwanda, where the person who reported it has their account\. We do not know the country of the person it is about\./);
+  assert.match(step, /dial it from a phone in Rwanda\.$/);
+  assert.doesNotMatch(police('RW', 'NG'), /do not know/);
+});
+
+test('with no country at all the step says so and names both numbers it has', () => {
+  const step = police(undefined, undefined);
+  assert.match(step, /call the police first: 112 in Nigeria and in Rwanda\. We do not know which country this is about\./);
+  assert.match(step, /dial it from a phone in that country\.$/);
+});
+
+test('no number is given for a country whose number we have not checked', () => {
+  const step = police('KE', 'NG');
+  assert.match(step, /call the police first, in Kenya, where the person this is about has their account\./);
+  assert.match(step, /from a phone in Kenya\.$/);
+  assert.doesNotMatch(step, /\d|Nigeria/);
+  for (const text of [step, police('RW'), police(undefined, 'CI'), police()]) {
+    assert.doesNotMatch(text, /[{}]|undefined/, text);
+  }
+});
 
 // ------------------------------------------------------------------------------------ the list
 
@@ -310,8 +353,10 @@ const functions = new Map(
     .filter((f) => f !== null && typeof f === 'object' && 'name' in f)
     .map((f) => [f.name, f]),
 );
+// Taking a report asks for no code, so it goes with the reads.
 const READS = [
   'admin_meet_report_queue', 'admin_meet_report_detail', 'admin_meet_moderation_queue',
+  'admin_meet_take_report',
 ];
 const DECISIONS = [
   'admin_meet_resolve_report', 'admin_meet_decide_case', 'admin_meet_suspend',

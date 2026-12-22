@@ -525,7 +525,8 @@ class SSafetyBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = context.meetColors;
+    // Its ground is dark on both themes.
+    const m = MeetColors.dark;
     return Semantics(
       liveRegion: true,
       child: Container(

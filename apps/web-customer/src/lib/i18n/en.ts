@@ -195,7 +195,8 @@ const en = {
     ERR_MEET_PROFILE_INCOMPLETE:
       'Finish your Meet profile first: a first name, an approved photo and your area.',
     ERR_MEET_UNAVAILABLE: "Suskii Meet isn't available on this account.",
-    ERR_MEET_SUSPENDED: 'Your Meet access is paused for now. You can still report, block and leave.',
+    ERR_MEET_SUSPENDED:
+      'Your Meet access is paused for now. In the app, the safety centre still works, and you can delete your Meet profile there.',
     ERR_MEET_ELIGIBILITY_REQUIRED: 'Confirm your age to use Suskii Meet.',
     ERR_MEET_GUIDELINES_OUTDATED: 'Our community guidelines have changed. Read and accept them to continue.',
     ERR_MEET_AGE_ALREADY_SET: "Your date of birth is already set. Contact support if it's wrong.",
@@ -427,6 +428,7 @@ const en = {
       pickupLabel: 'Pickup PIN',
       deliveryLabel: 'Delivery PIN',
       rotateWarning: 'Showing the PIN changes it, and the old one stops working.',
+      mayBeOld: 'The PIN you had may no longer work. Show it again before the handover.',
     },
     rating: {
       title: 'Rate this job',
@@ -504,6 +506,10 @@ const en = {
     title: 'New request',
     visitorNotice: 'Sign in to post this request. What you type here is kept while you do.',
     signInToPost: 'Sign in to post',
+    amountsComingBack: 'Putting back the amounts you typed…',
+    amountsNotBack: "We couldn't put back the amounts you typed. Try again before you post.",
+    amountsInOtherCurrency:
+      'The amounts you typed were in {typed}. This account uses {currency}, so type them again.',
     photosSignIn: 'You can add photos once you are signed in.',
     categoryLabel: 'Category',
     customLabel: 'Custom service. Describe it',
@@ -1251,10 +1257,13 @@ const en = {
     report: 'Report this meet-up',
     reportFake: 'Fake meet-up or host',
     reportBlock: 'Also block the host',
+    // Such a block is listed only when the host has a Meet profile (/meet/account).
+    blockNote: "The block covers errands too, and you can't always undo it yet.",
     reportNote: "The host won't be told who reported them. Our team checks every report.",
     reportSentBlocked: 'We got your report and blocked the host. Our team will check it.',
     block: 'Block the host',
-    blockBody: "You won't see each other's meet-ups any more. Tell us why, so our team can check.",
+    blockBody:
+      "You won't see each other's meet-ups any more. The block covers errands too, and you can't always undo it yet. Tell us why, so our team can check.",
     blockSend: 'Block and report',
     topics: {
       social: 'Social',

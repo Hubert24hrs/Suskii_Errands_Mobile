@@ -198,6 +198,18 @@ const providerEn = {
       topUpWithdrawn: 'The request for the extra was withdrawn when the job was cancelled.',
       completeFirst: 'Send the receipt for the goods before you mark the job complete.',
       photoLabel: 'Receipt photo',
+      // In place of the lines above, for a worker whose business gave them the job: the business is
+      // paid back, and they are not.
+      worker: {
+        body: 'The customer has prepaid {float} for the goods, held by Suskii. That money goes to your business, not to you, so agree with them who pays before you buy anything. Then send the receipt for what you spent. Anything unspent goes back to the customer.',
+        approved: 'Receipt approved: your business is paid back {spent} for the goods.',
+        topUpPaid:
+          'The customer paid the extra {amount}. Your business is paid back the full {spent} once the receipt is approved.',
+        topUpDeclined:
+          'The customer declined the extra {amount}. Your business is paid back the item float in full, and the rest can only be recovered through a dispute.',
+        topUpExpired:
+          'The extra {amount} was not paid. Your business is paid back the item float in full, and the rest can only be recovered through a dispute.',
+      },
     },
   },
   earnings: {

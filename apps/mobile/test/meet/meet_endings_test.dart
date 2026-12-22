@@ -50,12 +50,28 @@ void main() {
     await settle(tester);
   }
 
+  Future<void> deleteFromSafety(WidgetTester tester) async {
+    await tester.scrollUntilVisible(
+      byKey('meet.safety.delete'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await settle(tester);
+    await tester.tap(byKey('meet.safety.delete'));
+    await settle(tester);
+    await tester.tap(byKey('meet.delete.confirm'));
+    await settle(tester);
+  }
+
   testWidgets('deleting says that chats close, with nothing about a plan to '
       'somebody who has none', (tester) async {
     final app = await open(tester, AppRoutes.meetMeSettings);
     await delete(tester);
     expect(find.text(l10n.meetDeleteProfileBody), findsOneWidget);
     expect(l10n.meetDeleteProfileBody, contains('30 days'));
+    // Nothing leads the other person back to that copy (finding M5), so it
+    // must not say that they can still report it.
+    expect(l10n.meetDeleteProfileBody, isNot(contains('report')));
     expect(byKey('meet.delete.plan'), findsNothing);
     await app.dispose(tester);
   });
@@ -84,6 +100,64 @@ void main() {
     await tester.ensureVisible(byKey('meet.delete.plan'));
     await settle(tester);
     expect(byKey('meet.delete.confirm').hitTestable(), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  // "At any time inside Meet", says the privacy policy. Me, where the row is,
+  // is closed to them.
+  testWidgets('somebody suspended deletes their profile in the safety '
+      'centre', (tester) async {
+    final app = await open(
+      tester,
+      AppRoutes.meetMeSettings,
+      prepare: (app) => app.database.meet.suspensions['user-ada'] = null,
+    );
+    String path() => app.container
+        .read(routerProvider)
+        .routeInformationProvider
+        .value
+        .uri
+        .path;
+    expect(path(), AppRoutes.meetSafety);
+    // What a refusal says they can do, they can do here.
+    expect(l10n.errMeetSuspended, contains('delete your Meet profile there'));
+
+    await deleteFromSafety(tester);
+    expect(app.database.meet.people, isNot(contains('meet-p-ada')));
+    expect(find.text(l10n.meetProfileDeleted), findsOneWidget);
+    expect(byKey('meet.safety.delete'), findsNothing);
+    // Still suspended, and still able to see who they blocked, once the
+    // message no longer covers the row.
+    expect(path(), AppRoutes.meetSafety);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    await tester.tap(byKey('meet.safety.blocked'));
+    await settle(tester);
+    expect(find.text(l10n.meetBlockedEmpty), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('and so does somebody who does not take the changed '
+      'guidelines', (tester) async {
+    final app = await open(
+      tester,
+      AppRoutes.meetMeSettings,
+      prepare: (app) => app.database.meet.acceptedGuidelines['user-ada'] = 0,
+    );
+    await tester.tap(byKey('meet.gate.safety'));
+    await settle(tester);
+    await deleteFromSafety(tester);
+    expect(app.database.meet.people, isNot(contains('meet-p-ada')));
+    expect(find.text(l10n.meetProfileDeleted), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('everybody else has it in Me alone', (tester) async {
+    final app = await open(tester, AppRoutes.meetSafety);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -3000));
+    await settle(tester);
+    expect(find.text(l10n.meetGuidelines), findsOneWidget);
+    expect(byKey('meet.safety.delete'), findsNothing);
     await app.dispose(tester);
   });
 

@@ -195,12 +195,16 @@ BEGIN
           LEFT JOIN public.profiles p ON p.user_id = s.raised_by
           WHERE coalesce(r.country_code, p.country_code) = c.code
             AND s.status IN ('open', 'acknowledged', 'dispatched')),
-         -- What `staff_manual_payouts` lists as open, by the country that decides who sees it.
+         -- What `staff_manual_payouts` lists as open, and the finished jobs that get there once an account
+         -- has been checked, by the country that decides who sees them.
          CASE WHEN v_money THEN
            (SELECT count(*)::integer FROM public.payouts o
             JOIN public.profiles p ON p.user_id = o.beneficiary_id
             WHERE p.country_code = c.code AND o.gateway = 'manual'
               AND o.status IN ('requested', 'submitted'))
+           + (SELECT count(*)::integer FROM private.jobs_waiting_for_account_check() w
+              JOIN public.profiles p ON p.user_id = w.provider_id
+              WHERE p.country_code = c.code)
          END,
          -- NULL is "not this role's queue", which is not the same as an empty one.
          CASE WHEN v_tickets THEN coalesce(w.tickets, 0) END,

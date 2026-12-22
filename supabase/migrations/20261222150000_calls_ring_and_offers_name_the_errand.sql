@@ -276,7 +276,9 @@ BEGIN
     SELECT r.status IN ('published', 'offers_received', 'negotiating')
            OR coalesce(j.provider_id = v_uid, false) AS told) x
   WHERE t.provider_id = v_uid
-    AND NOT private.is_blocked_pair(r.customer_id, v_uid)
+    -- A block after the choice ends nothing: the customer can still pay, and this is the chosen
+    -- provider's only view of the errand until they do.
+    AND (coalesce(j.provider_id = v_uid, false) OR NOT private.is_blocked_pair(r.customer_id, v_uid))
   ORDER BY t.created_at DESC, t.id
   LIMIT 200;
 END $$;

@@ -46,8 +46,11 @@ export function mapUserReport(row: Row): UserReport {
     caseId: text(row['case_id']),
     reporterId: text(row['reporter_user_id']),
     reporterName: text(row['reporter_first_name']),
+    reporterCountry: text(row['reporter_country_code']),
     subjectId: text(row['subject_user_id']),
     subjectName: text(row['subject_first_name']),
+    subjectCountry: text(row['subject_country_code']),
+    hidesSubject: row['held_subject'] === true && text(row['subject_user_id']) !== undefined,
     errand: errandId
       ? { id: errandId, text: text(row['request_text']), status: String(row['request_status']) }
       : undefined,
@@ -126,6 +129,7 @@ export function mapCaseDetail(row: Row): CaseDetail {
     caseId: String(row['case_id']),
     kind,
     authorId: text(row['author_user_id']),
+    authorCountry: text(row['author_country_code']),
     createdAt: date(row['created_at']),
     source: String(row['source']),
     findings: mapFindings(row['labels']),

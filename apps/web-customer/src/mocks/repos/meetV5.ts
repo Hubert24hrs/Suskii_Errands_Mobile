@@ -48,7 +48,7 @@ export class MockMeetAccessRepository extends MockRepo {
             verified: false,
           }
         : undefined,
-      suspended: false,
+      suspended: this.behavior.meetRefusal === ErrorCodes.meetSuspended,
     };
   }
 
@@ -78,6 +78,7 @@ export class MockMeetAccessRepository extends MockRepo {
 export class MockMeetProfileRepository extends MockRepo {
   async getMyProfile(): Promise<MeetMyProfile> {
     await this.gate();
+    if (this.behavior.meetRefusal) throw new AppError(this.behavior.meetRefusal);
     return {
       profile: meetV5Mock.hasProfile
         ? {
@@ -133,14 +134,24 @@ export class MockMeetSubscriptionRepository extends MockRepo {
 }
 
 export class MockMeetSafetyRepository extends MockRepo {
+  /** `private.meet_require_safety`: open to somebody suspended or on the old guidelines, closed to
+   * an account that cannot use Meet. */
+  private requireSafety(): void {
+    if (this.behavior.meetRefusal === ErrorCodes.meetUnavailable) {
+      throw new AppError(ErrorCodes.meetUnavailable);
+    }
+  }
+
   async blockedProfiles(): Promise<MeetBlockedProfile[]> {
     await this.gate();
+    this.requireSafety();
     return meetV5Mock.blocked.map((b) => ({ ...b }));
   }
 
   unblock(profileId: string, key: string): Promise<void> {
     return this.idempotent('meet_unblock', key, profileId, async () => {
       await this.gate();
+      this.requireSafety();
       meetV5Mock.blocked = meetV5Mock.blocked.filter((b) => b.profileId !== profileId);
     });
   }

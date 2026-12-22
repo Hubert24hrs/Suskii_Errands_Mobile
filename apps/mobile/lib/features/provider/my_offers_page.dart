@@ -72,6 +72,14 @@ class MyOffersPage extends ConsumerWidget {
                   : ListView.builder(
                       padding: const EdgeInsets.all(SSpacing.lg),
                       itemCount: current.length,
+                      // A newer offer moves the cards down. Without this each
+                      // starts anew, and a counter being typed is lost.
+                      findChildIndexCallback: (Key key) {
+                        final at = current.indexWhere(
+                          (o) => ValueKey<String>(o.id) == key,
+                        );
+                        return at < 0 ? null : at;
+                      },
                       itemBuilder: (BuildContext context, int index) =>
                           ProviderOfferCard(
                             key: ValueKey<String>(current[index].id),

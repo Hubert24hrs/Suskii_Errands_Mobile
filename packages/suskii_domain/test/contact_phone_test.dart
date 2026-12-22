@@ -42,6 +42,16 @@ void main() {
       expect(e164('+234 0803 123 4567', '234'), isNull);
     });
 
+    // Ten digits since 31 January 2021, the 0 among them. Without it the
+    // number saved was somebody else's or nobody's.
+    test('an Ivorian number keeps its 0 after +225', () {
+      expect(e164('07 01 23 45 67', '225'), '+2250701234567');
+      expect(e164('0501234567', '+225'), '+2250501234567');
+      expect(e164('+225 07 01 23 45 67', '234'), '+2250701234567');
+      expect(e164('701234567', '225'), isNull);
+      expect(e164('+225701234567', '225'), isNull);
+    });
+
     test('another chosen code takes 6 to 12 digits after it', () {
       expect(e164('024 123 4567', '233'), '+233241234567');
       expect(e164('0123456', '233'), '+233123456');

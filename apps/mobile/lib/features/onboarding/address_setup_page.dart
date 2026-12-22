@@ -38,9 +38,13 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
   /// to type.
   bool _noStreet = false;
 
-  /// The address the last lookup put in the field. Moving the pin replaces
-  /// it while the field still says that; a typed address stays.
+  /// The address the last lookup put in the field, or the saved one it
+  /// started from. Moving the pin replaces it while the field still says
+  /// that; a typed address stays.
   String? _autoLabel;
+
+  /// The address of the spot the pin has moved to is still on its way.
+  bool _waiting = false;
 
   /// Where the pin is, once somebody has put it anywhere: the map's opening
   /// view is not a choice, and there is nothing to save until there is one.
@@ -57,6 +61,7 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
     final home = ref.read(homePlaceProvider).value;
     if (widget.fromProfile && home != null) {
       _label.text = home.label;
+      _autoLabel = home.label;
       _point = home.point;
     }
   }
@@ -113,7 +118,11 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final typed = _label.text.trim();
-    final canSave = _point != null && typed.length >= 2 && !_saving;
+    final canSave =
+        _point != null &&
+        typed.length >= 2 &&
+        !_saving &&
+        !(_waiting && typed == _autoLabel);
 
     return Scaffold(
       appBar: widget.fromProfile
@@ -150,7 +159,12 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
                   final current = _label.text.trim();
                   if (current.isEmpty || current == _autoLabel) _fill(found);
                 },
-                onNoAddress: () => setState(() => _noStreet = true),
+                onWaiting: (bool waiting) => setState(() => _waiting = waiting),
+                onNoAddress: (bool left) => setState(() {
+                  // Still the address of the spot before.
+                  if (left && _label.text.trim() == _autoLabel) _label.clear();
+                  _noStreet = true;
+                }),
               ),
               if (_point != null) ...<Widget>[
                 const SizedBox(height: SSpacing.lg),

@@ -30,11 +30,14 @@ export function HandoverPinCard({
   const reveal = async (kind: HandoverPinKind) => {
     setAsking(kind);
     setError(null);
+    // The server replaces the PIN before it answers, so the one shown is over even when the answer
+    // is lost.
+    setPins((current) => ({ ...current, [kind]: undefined }));
     try {
       const pin = await jobProgressRepository.revealHandoverPin(jobId, kind);
       setPins((current) => ({ ...current, [kind]: pin }));
     } catch (e) {
-      setError(errorText(dict, e));
+      setError(`${errorText(dict, e)} ${t.mayBeOld}`);
     } finally {
       setAsking(undefined);
     }

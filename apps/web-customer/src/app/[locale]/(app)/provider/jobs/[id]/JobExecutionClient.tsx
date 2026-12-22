@@ -172,14 +172,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         }
       : undefined;
 
-  // The goods money, while the job runs and afterwards until the receipt is settled.
+  // The goods money, while the job runs and afterwards until the receipt is settled. Not before the
+  // page knows who reads it: what it says depends on whose money it is.
   const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
   const floatSection =
-    float && FLOAT_STATES.has(job.status) ? (
+    float && me !== undefined && FLOAT_STATES.has(job.status) ? (
       <ProviderFloatSection
         job={job}
         float={float}
         dict={dict}
+        given={given}
         autoApproveHours={bootstrap.data?.floatAutoApproveHours}
         topUpMaxBps={bootstrap.data?.floatTopUpMaxBps}
         onUpdated={setJob}

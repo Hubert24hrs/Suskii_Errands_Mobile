@@ -25,7 +25,7 @@ import {
   strong,
   useServerNow,
 } from './parts';
-import { outcomeWord, reasonWord, subjectWord, takenLine } from './words';
+import { outcomeWord, policeWord, reasonWord, subjectWord, takenLine } from './words';
 
 const t = dict.meetSafety.review;
 
@@ -109,7 +109,7 @@ function Review({
           {isUrgent(report.reason) && isOpenReport(report.status) ? (
             <Steps
               intro={report.reason === 'underage' ? t.steps.underage : t.steps.child_safety}
-              steps={t.steps.list}
+              steps={[policeWord(report.subjectCountry, report.reporterCountry), ...t.steps.list]}
             />
           ) : null}
           <Evidence report={report} />

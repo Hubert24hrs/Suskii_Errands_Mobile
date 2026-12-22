@@ -7,7 +7,8 @@
 -- A payout that waits counts as never sent, which is what makes it safe to end one and pay again. So
 -- `gateway_payout_target`, the only way the worker gets an account number, first writes down that it
 -- gave it out; from then on the payout cannot wait any more, whatever becomes of the worker or of the
--- number of tries. And nobody ends a payout while a worker has it.
+-- number of tries. Until then it still waits, also when a worker that had it was cut off or met an
+-- error. And nobody ends a payout while a worker has it.
 
 CREATE FUNCTION private.balance_wait_alarm_hours()
 RETURNS integer
@@ -20,7 +21,8 @@ $$;
 -- `stuck_payouts` asks when a payout that waited was last due, also once it has been sent.
 CREATE INDEX outbox_put_off ON private.outbox (aggregate_id) WHERE not_before IS NOT NULL;
 
--- The payouts that wait.
+-- The payouts that wait: put off by `gateway_defer_outbox`, the only one that writes both this reason
+-- and `not_before`, and their account not opened since.
 CREATE FUNCTION private.waiting_payouts()
 RETURNS TABLE (payout_id uuid, currency char(3), amount_minor bigint, waiting_since timestamptz)
 LANGUAGE sql STABLE
@@ -30,7 +32,7 @@ AS $$
   FROM private.outbox o
   JOIN public.payouts p ON p.id = o.aggregate_id::uuid
   WHERE o.aggregate = 'payout' AND o.event_type = 'payout.requested' AND o.dispatched_at IS NULL
-    AND o.last_error = 'waiting_for_balance' AND o.attempts <= 1
+    AND o.last_error = 'waiting_for_balance' AND o.not_before IS NOT NULL
     AND p.status = 'requested' AND NOT private.payout_is_held(p.id);
 $$;
 
@@ -51,7 +53,32 @@ BEGIN
   UPDATE private.outbox o SET dispatched_at = now()
   WHERE o.aggregate = 'payout' AND o.aggregate_id = p_payout_id::text
     AND o.event_type = 'payout.requested' AND o.dispatched_at IS NULL
-    AND o.claimed_at IS NULL AND o.attempts = 0 AND o.last_error = 'waiting_for_balance';
+    AND o.claimed_at IS NULL AND o.last_error = 'waiting_for_balance' AND o.not_before IS NOT NULL;
+  RETURN FOUND;
+END $$;
+
+-- Replaced whole. Otherwise the 20261222120430 definition.
+CREATE OR REPLACE FUNCTION private.fail_outbox(p_id bigint, p_reason_key text, p_retry boolean DEFAULT true)
+RETURNS boolean
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE private.outbox o
+  SET claimed_at = NULL,
+      -- One that waits for the balance keeps saying so after an error of our own: its account was not
+      -- opened, so it was not sent. And once it was opened, no late answer makes it look unsent again.
+      last_error = CASE
+        WHEN p_retry AND o.not_before IS NOT NULL
+             AND (p_reason_key = 'waiting_for_balance'
+                  OR (o.last_error = 'waiting_for_balance' AND starts_with(p_reason_key, 'ERR_')))
+          THEN o.last_error
+        ELSE left(coalesce(p_reason_key, 'ERR_INTERNAL'), 200) END,
+      -- A permanent failure is marked dispatched so it stops being retried; it is still in the
+      -- table with its error, which is what an operator needs to see.
+      -- An event already closed stays closed: a worker that answers late does not reopen it.
+      dispatched_at = CASE WHEN p_retry THEN o.dispatched_at ELSE now() END
+  WHERE o.id = p_id;
   RETURN FOUND;
 END $$;
 
@@ -215,6 +242,11 @@ BEGIN
   PERFORM 1 FROM public.payouts p WHERE p.id = p_payout_id FOR UPDATE;
   PERFORM pg_advisory_xact_lock(hashtextextended(
     'available:' || v_payout.beneficiary_id::text || ':' || v_payout.currency, 0));
+  -- Once more, now that nothing can change: after a claim that lapsed two workers have it, and the
+  -- other one may have opened the account meanwhile and be sending it.
+  IF NOT EXISTS (SELECT 1 FROM private.waiting_payouts() w WHERE w.payout_id = p_payout_id) THEN
+    RETURN false;
+  END IF;
   v_why := CASE
     WHEN EXISTS (SELECT 1 FROM public.payout_accounts pa
                  WHERE pa.id = v_payout.payout_account_id
@@ -405,18 +437,36 @@ BEGIN
     'by_reason', v_status,
     'oldest_hours', floor(extract(epoch FROM now() - v_oldest) / 3600)::bigint));
 
-  -- One that may not be paid now is counted, but its wait is not: waiting is right for it. Once
-  -- somebody has taken it, how it ended has to be recorded either way.
+  -- Paid by the gateway after it had ended here, so perhaps twice. Nothing else says so.
+  SELECT count(*), min(e.created_at) INTO v_count, v_oldest
+  FROM public.payment_exceptions e
+  WHERE e.kind = 'payout_paid_after_end' AND e.resolved_at IS NULL;
+  checks := checks || jsonb_build_object('payouts_paid_after_end', jsonb_build_object(
+    'status', private.alarm_level(v_count, 0, 1),
+    'open', v_count,
+    'oldest_hours', floor(extract(epoch FROM now() - v_oldest) / 3600)::bigint));
+
+  -- What people have to pay by hand, and the finished jobs that wait for an account to be checked first.
+  -- One that may not be paid now is counted, but its wait is not: waiting is right for it. For one that
+  -- the balance does not cover that is so for three days: it may never be covered again, it holds up all
+  -- of that person's payouts, and only a person can end one of them (RB-04). Once somebody has taken a
+  -- payout, how it ended has to be recorded either way.
   WITH open AS (
-    SELECT p.status, p.currency, p.amount_minor, p.created_at,
-           private.manual_payout_block(p.id) IS NOT NULL AS blocked
+    SELECT p.status::text AS state, p.currency, p.amount_minor, p.created_at AS since,
+           private.manual_payout_block(p.id) AS block
     FROM public.payouts p
-    WHERE p.gateway = 'manual' AND p.status IN ('requested', 'submitted'))
-  SELECT count(*), min(o.created_at) FILTER (WHERE o.status = 'submitted' OR NOT o.blocked),
+    WHERE p.gateway = 'manual' AND p.status IN ('requested', 'submitted')
+    UNION ALL
+    SELECT 'account_unchecked', w.currency, w.amount_minor, w.waiting_since, NULL
+    FROM private.jobs_waiting_for_account_check() w)
+  SELECT count(*), min(o.since) FILTER (
+           WHERE o.state = 'submitted' OR o.block IS NULL
+              OR (o.block = 'balance_short' AND o.since < now() - interval '3 days')),
          jsonb_build_object(
-           'waiting', count(*) FILTER (WHERE o.status = 'requested'),
-           'taken', count(*) FILTER (WHERE o.status = 'submitted'),
-           'blocked', count(*) FILTER (WHERE o.blocked),
+           'waiting', count(*) FILTER (WHERE o.state = 'requested'),
+           'taken', count(*) FILTER (WHERE o.state = 'submitted'),
+           'blocked', count(*) FILTER (WHERE o.block IS NOT NULL),
+           'account_unchecked', count(*) FILTER (WHERE o.state = 'account_unchecked'),
            'sum_minor', (SELECT coalesce(jsonb_object_agg(s.currency, s.total), '{}')
                          FROM (SELECT x.currency, sum(x.amount_minor) AS total FROM open x
                                GROUP BY x.currency) s))

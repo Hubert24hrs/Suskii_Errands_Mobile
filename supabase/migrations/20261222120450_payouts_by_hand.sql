@@ -99,6 +99,7 @@ DECLARE
   v_fee     bigint := greatest(coalesce(p_fee_minor, 0), 0);
   v_cash    text;
   v_job     public.job_status;
+  v_payment uuid;
   v_entries jsonb;
 BEGIN
   SELECT * INTO v_payout FROM public.payouts p WHERE p.id = p_payout_id FOR UPDATE;
@@ -134,6 +135,22 @@ BEGIN
   END IF;
 
   IF p_status = 'succeeded' THEN
+    IF v_payout.status = 'failed' AND v_payout.gateway IS DISTINCT FROM 'manual' THEN
+      -- The money has left although this payout was over, and another may have been made for it. What
+      -- to book, and whether the other can still be stopped, is a person's to say. Until then
+      -- `paid_after_end_minor` keeps the amount out of what can be paid.
+      SELECT pm.id INTO v_payment FROM public.payments pm
+      WHERE pm.request_id = v_payout.request_id AND pm.kind = 'job'
+      ORDER BY pm.status = 'held' DESC, pm.created_at DESC LIMIT 1;
+      PERFORM private.open_payment_exception(v_payment, coalesce(p_gateway, v_payout.gateway, 'internal'),
+        'payout:' || p_payout_id::text, 'payout_paid_after_end', v_payout.amount_minor, v_payout.currency,
+        jsonb_strip_nulls(jsonb_build_object('reason', 'paid_after_it_ended', 'payout_id', p_payout_id,
+          'request_id', v_payout.request_id, 'withdrawal_id', v_payout.withdrawal_id,
+          'gateway_reference', p_gateway_reference, 'fee_minor', v_fee,
+          'why', 'The gateway says that it paid this payout after it had ended here. '
+                 'The provider may have been paid twice.')));
+      RETURN 'failed'::public.payout_status;
+    END IF;
     IF v_payout.status NOT IN ('requested', 'submitted', 'pending') THEN
       RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
     END IF;
@@ -246,6 +263,39 @@ BEGIN
   PERFORM private.emit_event('payout', p_payout_id::text, 'payout.reversed',
     jsonb_build_object('payout_id', p_payout_id, 'reason_key', p_reason_key));
   RETURN 'reversed'::public.payout_status;
+END $$;
+
+-- Replaced whole. Otherwise the 20261218200000 definition. Called for each chargeback the books took,
+-- with the job locked.
+CREATE OR REPLACE FUNCTION private.record_chargeback_contest(
+  p_payment_id uuid, p_fee_minor bigint, p_reason_key text)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_payment public.payments%ROWTYPE;
+  v_payout  uuid;
+BEGIN
+  SELECT * INTO v_payment FROM public.payments p WHERE p.id = p_payment_id;
+  PERFORM private.record_payment_exception(p_payment_id, coalesce(v_payment.gateway, 'internal'),
+    coalesce(v_payment.gateway_reference, p_payment_id::text), 'chargeback_contest',
+    v_payment.amount_minor, v_payment.currency,
+    jsonb_build_object('request_id', v_payment.request_id, 'payment_kind', v_payment.kind,
+                       'fee_minor', p_fee_minor, 'reason_key', p_reason_key,
+                       'settled', EXISTS (SELECT 1 FROM ledger.transactions t
+                                          WHERE t.request_id = v_payment.request_id
+                                            AND t.kind = 'earnings_recognised')));
+  -- What the job earned has just been taken back, so a payout of it that nobody has taken ends here.
+  -- Left open, it would keep every other payout of that provider on hold. A tip is not the job's.
+  IF v_payment.kind = 'job' THEN
+    SELECT p.id INTO v_payout FROM public.payouts p
+    WHERE p.request_id = v_payment.request_id AND p.gateway = 'manual' AND p.status = 'requested'
+    FOR UPDATE;
+    IF FOUND THEN
+      PERFORM private.record_payout_result(v_payout, 'failed', 'manual', NULL, 0, 'charged_back');
+    END IF;
+  END IF;
 END $$;
 
 -- The gateway's door. A payout paid by hand is not the gateway's to answer for, or to open an

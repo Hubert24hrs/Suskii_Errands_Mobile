@@ -11,7 +11,7 @@ import { userReportsRepository } from '@/lib/repositories';
 import type { CaseContent, CaseDetail } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
 import { StateBlock } from '@/components/StateBlock';
-import { errorText, formatDateTime, isSessionError } from '../_shared';
+import { countryName, errorText, formatDateTime, isSessionError } from '../_shared';
 import {
   Fact,
   Panel,
@@ -177,11 +177,13 @@ export function Who({
   title,
   name,
   accountId,
+  country,
   nobody,
 }: {
   title: string;
   name?: string;
   accountId: string | undefined;
+  country: string | undefined;
   /** What to say when there is no account to name. */
   nobody: string;
 }) {
@@ -194,6 +196,7 @@ export function Who({
             <dl className="flex min-w-0 flex-wrap gap-xl">
               <Fact name={words.evidence.firstName}>{name}</Fact>
               <Fact name={words.person.accountId}>{accountId}</Fact>
+              <Fact name={words.person.country}>{country && countryName(country)}</Fact>
             </dl>
             <CopyButton
               text={accountId}

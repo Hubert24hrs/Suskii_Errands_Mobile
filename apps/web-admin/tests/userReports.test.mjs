@@ -20,6 +20,7 @@ import {
   removalOf,
   reportDecisions,
   sentByThem,
+  showsAgain,
   sortFound,
   toldOf,
 } from '../src/lib/userReports.ts';
@@ -148,6 +149,18 @@ test('only a meet-up upheld for child safety goes on to Meet safety', () => {
   assert.equal(goes('escalate'), false);
   assert.equal(goes('remove', { reason: 'hate' }), false);
   assert.equal(goes('dealtWith', { kind: 'errand' }), false);
+});
+
+test('closing a report that hides somebody on Meet shows them again, unless Meet safety takes over', () => {
+  const shows = (decision, more) =>
+    showsAgain(report('a', { kind: 'errand', reason: 'underage', hidesSubject: true, ...more }), decision);
+  for (const decision of ['remove', 'dealtWith', 'dismiss']) assert.equal(shows(decision), true, decision);
+  for (const decision of ['take', 'escalate']) assert.equal(shows(decision), false, decision);
+  // A stranger's report hides nobody, and an upheld meet-up's goes on in Meet safety.
+  assert.equal(shows('dismiss', { hidesSubject: false }), false);
+  assert.equal(shows('remove', { kind: 'meetup' }), false);
+  assert.equal(shows('dealtWith', { kind: 'meetup' }), false);
+  assert.equal(shows('dismiss', { kind: 'meetup' }), true);
 });
 
 test('nobody decides work with a report they sent in it', () => {

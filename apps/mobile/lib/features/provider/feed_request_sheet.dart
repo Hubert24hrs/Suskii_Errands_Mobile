@@ -18,9 +18,9 @@ import '../shared/request_photos.dart';
 import 'provider_offer_card.dart';
 
 /// Request-detail + offer-composer sheet opened from the provider feed
-/// (M8.6). Shows the request summary and either the composer or, when the
-/// provider already has a live negotiation on this request, its current row
-/// with the actions the turn allows ([ProviderOfferCard]). One idempotency key per intent, kept across retries.
+/// (M8.6). Shows the request summary, then the provider's negotiation on it
+/// as it stands ([ProviderOfferCard]), and the composer only while the server
+/// would take an offer. One idempotency key per intent, kept across retries.
 Future<void> showFeedRequestSheet(BuildContext context, JobRequest job) {
   return showModalBottomSheet<void>(
     context: context,
@@ -45,6 +45,12 @@ class FeedRequestSheet extends ConsumerStatefulWidget {
 }
 
 class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
+  static const Set<JobStatus> _takesOffers = <JobStatus>{
+    JobStatus.published,
+    JobStatus.offersReceived,
+    JobStatus.negotiating,
+  };
+
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _messageController = TextEditingController();
   int? _amountMinor;
@@ -77,6 +83,11 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
           unawaited(context.push(AppRoutes.providerOnboarding));
         } else {
           setState(() => _error = message);
+          // The errand may be taken, or the offer made and only the answer
+          // lost: either shows in these.
+          ref
+            ..invalidate(myOffersProvider)
+            ..invalidate(myOfferRequestsProvider);
         }
       }
     } finally {
@@ -109,19 +120,20 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
       ref.read(bootstrapProvider).value?.countryPack.currencyCode ??
       'NGN';
 
-  /// The live row of the provider's thread on this request, whoever wrote
-  /// it: their own offer waiting on the customer, or the customer's counter
-  /// waiting on them. Answered (`countered`) rows are history.
-  Offer? _liveOffer(List<Offer> offers) {
-    Offer? live;
+  /// The newest row of the provider's thread on this request, whoever wrote
+  /// it and whatever became of it. Answered (`countered`) rows are history.
+  Offer? _latest(List<Offer> offers) {
+    Offer? latest;
     for (final offer in currentOffers(offers)) {
-      if (offer.requestId == widget.job.id &&
-          offer.status == OfferStatus.pending &&
-          (live == null || offer.round > live.round)) {
-        live = offer;
+      if (offer.requestId != widget.job.id) continue;
+      if (latest == null ||
+          offer.round > latest.round ||
+          (offer.round == latest.round &&
+              offer.createdAt.isAfter(latest.createdAt))) {
+        latest = offer;
       }
     }
-    return live;
+    return latest;
   }
 
   @override
@@ -136,7 +148,28 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
     final serviceLabel = serviceNameById(l10n, categories, job.categoryId);
 
     final myOffers = ref.watch(myOffersProvider);
-    final liveOffer = _liveOffer(myOffers.value ?? const <Offer>[]);
+    final offer = _latest(myOffers.value ?? const <Offer>[]);
+    // Asked for once there is an offer, not for every errand looked at.
+    final errands = offer == null
+        ? const AsyncValue<Map<String, OfferRequest>>.loading()
+        : ref.watch(myOfferRequestsProvider);
+    // An answer moves the errand on too, and the next offer is a new one even
+    // where the answer to the last one was lost.
+    ref.listen<String?>(
+      myOffersProvider.select((o) {
+        if (!o.hasValue) return null;
+        final latest = _latest(o.requireValue);
+        return '${latest?.id} ${latest?.status.name}';
+      }),
+      (before, _) {
+        if (before == null) return;
+        ref.invalidate(myOfferRequestsProvider);
+        setState(() {
+          _offerKey = null;
+          _error = null;
+        });
+      },
+    );
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -215,13 +248,17 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
               ),
             ],
             const SizedBox(height: SSpacing.lg),
-            if (liveOffer != null)
+            if (offer != null) ...<Widget>[
+              // One key for the whole negotiation: a counter typed while the
+              // other side moves on is still sent, and refused with a reason.
               ProviderOfferCard(
-                key: ValueKey<String>(liveOffer.id),
-                offer: liveOffer,
+                key: const ValueKey<String>('feed.offer'),
+                offer: offer,
+                errandStatus: errands.value?[job.id]?.status,
                 onAccepted: Navigator.of(context).pop,
-              )
-            else if (!myOffers.hasValue && !myOffers.hasError)
+              ),
+              ?_afterAnswer(l10n, theme, offer.status, errands),
+            ] else if (!myOffers.hasValue && !myOffers.hasError)
               // Not the composer yet: there may be a negotiation to answer.
               const SSkeletonCard()
             else
@@ -229,6 +266,42 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
           ],
         ),
       ),
+    );
+  }
+
+  /// What follows an answered offer: the form for another one, or why there is
+  /// none. `create_offer` refuses once an offer was declined, by either side,
+  /// and once the errand is off the market.
+  Widget? _afterAnswer(
+    AppLocalizations l10n,
+    ThemeData theme,
+    OfferStatus status,
+    AsyncValue<Map<String, OfferRequest>> errands,
+  ) {
+    final errand = errands.value?[widget.job.id]?.status;
+    final Widget next;
+    switch (status) {
+      case OfferStatus.pending || OfferStatus.countered || OfferStatus.accepted:
+        return null;
+      case OfferStatus.declined:
+        next = Text(
+          l10n.offerDeclinedForGood,
+          style: theme.textTheme.bodyLarge,
+        );
+      case OfferStatus.withdrawn || OfferStatus.expired:
+        if (errand == null && errands.isLoading) {
+          next = const SSkeletonCard();
+        } else if (_takesOffers.contains(errand) ||
+            // Not known: the server says so if it is closed.
+            (errand == null && errands.hasError)) {
+          next = _composer(l10n, theme);
+        } else {
+          next = Text(l10n.offerErrandClosed, style: theme.textTheme.bodyLarge);
+        }
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: SSpacing.lg),
+      child: next,
     );
   }
 

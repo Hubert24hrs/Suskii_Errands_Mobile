@@ -12,7 +12,7 @@ ALTER TABLE public.payment_exceptions ADD CONSTRAINT payment_exceptions_kind_che
   CHECK (kind IN ('late_capture', 'amount_mismatch', 'currency_mismatch', 'unknown_reference',
                   'customer_overcharged', 'refund_outcome_unknown', 'chargeback_needs_review',
                   'chargeback_contest', 'earnings_recognise_failed', 'float_release_failed',
-                  'payout_held', 'refund_failed'));
+                  'payout_held', 'payout_paid_after_end', 'refund_failed'));
 
 -- Replaced whole. Otherwise the 20261219220000 definition.
 CREATE OR REPLACE FUNCTION private.record_payment_exception(
@@ -138,7 +138,11 @@ BEGIN
     FOR UPDATE SKIP LOCKED
   )
   UPDATE private.outbox o
-  SET claimed_at = now(), attempts = o.attempts + 1
+  SET claimed_at = now(),
+      -- A payout that waits for the balance was never sent (`private.waiting_payouts`), so a worker
+      -- that was cut off while it had one has used up no try: the next one starts from the beginning.
+      attempts = CASE WHEN o.last_error = 'waiting_for_balance' AND o.not_before IS NOT NULL THEN 1
+                      ELSE o.attempts + 1 END
   FROM claimed c
   WHERE o.id = c.id
   RETURNING o.id, o.aggregate, o.aggregate_id, o.event_type, o.payload, o.attempts;

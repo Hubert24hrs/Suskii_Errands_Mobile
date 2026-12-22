@@ -2754,13 +2754,13 @@ class MockWalletRepository extends _MockRepo implements WalletRepository {
     required String idempotencyKey,
   }) async {
     await gate();
+    // Paid to the default account, which must be verified (server rule).
+    final payoutTo =
+        (db.payoutAccounts[currentUser.id] ?? const <PayoutAccount>[])
+            .where((PayoutAccount a) => a.isDefault && a.isUsable)
+            .firstOrNull;
     return idempotent('walletWithdrawal', idempotencyKey, () async {
-      // Paid to the default account, which must be verified (server rule).
-      final payoutTo =
-          (db.payoutAccounts[currentUser.id] ?? const <PayoutAccount>[]).where(
-            (PayoutAccount a) => a.isDefault && a.isUsable,
-          );
-      if (payoutTo.isEmpty) {
+      if (payoutTo == null) {
         throw const AppError(ErrorCodes.payoutAccountNotFound);
       }
       final summary = await getSummary();
@@ -2794,7 +2794,8 @@ class MockWalletRepository extends _MockRepo implements WalletRepository {
           .putIfAbsent(currentUser.id, () => <WalletTransaction>[])
           .add(txn);
       return txn;
-    }, argsHash: '${amount.minorUnits} ${amount.currencyCode}');
+      // The server ties the key to the account as well.
+    }, argsHash: '${amount.minorUnits} ${amount.currencyCode} ${payoutTo?.id}');
   }
 
   String _currency() =>

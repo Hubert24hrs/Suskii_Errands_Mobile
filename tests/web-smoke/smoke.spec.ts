@@ -120,6 +120,20 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
+/** Sets the switches of the mock backend on the page that is open (MockBehavior), and only these. */
+const setBehavior = (page: Page, behavior: Record<string, unknown>) =>
+  page.evaluate((b) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(b)), behavior);
+
+/** Where the browser is from now on. Left to itself it repeats its last answer for two minutes. */
+const moveTo = (page: Page, latitude: number, longitude: number) =>
+  page.evaluate(
+    ([lat, lng]) => {
+      navigator.geolocation.getCurrentPosition = (found) =>
+        found({ coords: { latitude: lat, longitude: lng } } as GeolocationPosition);
+    },
+    [latitude, longitude],
+  );
+
 for (const [app, { port }] of Object.entries(apps)) {
   test.describe(app, () => {
     for (const route of routes[app as keyof typeof apps]) {
@@ -345,6 +359,8 @@ test.describe('customer: Meet on the website', () => {
     const sheet = page.getByRole('dialog', { name: 'Report this meet-up' });
     await expect(sheet).toContainText('Saturday book club');
     await expect(sheet).toContainText("The host won't be told who reported them.");
+    // The block is on to begin with, so what else it does stands beside it.
+    await expect(sheet).toContainText("The block covers errands too, and you can't always undo it yet.");
     await expect(sheet.getByTestId('report-send')).toBeDisabled();
     await sheet.getByLabel('Fake meet-up or host').check();
     // Key by key: the dialog took the focus back at every letter, and only the first one arrived.
@@ -373,6 +389,7 @@ test.describe('customer: Meet on the website', () => {
     await page.getByTestId('meet-card-meet-1').click();
     await page.getByTestId('meet-block').click();
     const sheet = page.getByRole('dialog', { name: 'Block the host' });
+    await expect(sheet).toContainText("The block covers errands too, and you can't always undo it yet.");
     await expect(sheet.getByTestId('report-block')).toHaveCount(0);
     await sheet.getByLabel('Harassment').check();
     await sheet.getByRole('button', { name: 'Block and report' }).click();
@@ -515,6 +532,62 @@ test.describe('customer: Meet on the website', () => {
     await expect(page.getByRole('dialog').getByTestId('meet-plan-note')).toHaveText(plan);
     expect(errors).toEqual([]);
   });
+
+  // The server closes their own profile to both, and the whole page waited for it: neither could
+  // undo a block or delete the profile, which the privacy policy promises at any time.
+  for (const { who, refusal, says } of [
+    { who: 'somebody suspended', refusal: 'ERR_MEET_SUSPENDED', says: 'Your Meet access is paused for now.' },
+    {
+      who: 'somebody not yet on the changed guidelines',
+      refusal: 'ERR_MEET_GUIDELINES_OUTDATED',
+      says: 'To go on using Meet, read and accept them in the Android app.',
+    },
+  ]) {
+    test(`${who} can still undo a block and delete their Meet profile`, async ({ page, context }) => {
+      await context.addInitScript(
+        (meetRefusal) =>
+          window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ meetOn: true, meetRefusal })),
+        refusal,
+      );
+      const errors = watchErrors(page);
+      await page.goto(`${base}/en/meet/account`);
+      const note = page.getByTestId('meet-account-refused');
+      await expect(note).toContainText(says);
+      await expect(note).toContainText('Here you can still unblock people and delete your Meet profile.');
+      await expect(page.getByRole('switch')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Unblock' }).click();
+      await expect(page.getByTestId('meet-unblock-meet-p-femi')).toHaveCount(0);
+      // Hosts without a Meet profile are not in this list, so it does not say that nobody is blocked.
+      await expect(page.getByText("You haven't blocked any Meet profiles.")).toBeVisible();
+      await page.getByTestId('meet-delete').click();
+      await page.getByTestId('meet-delete-confirm').click();
+      await expect(page.getByText('Your Meet profile was deleted.')).toBeVisible();
+      await expect(page.getByTestId('meet-delete')).toHaveCount(0);
+      await expect(note).not.toContainText('delete your Meet profile');
+      expect(errors).toEqual([]);
+    });
+  }
+
+  // Their phone is one of a banned account, for instance. The server still lets them delete.
+  test('somebody whose account cannot use Meet can still delete their Meet profile', async ({ page, context }) => {
+    await context.addInitScript(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ meetOn: true, meetRefusal: 'ERR_MEET_UNAVAILABLE' }),
+      ),
+    );
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/meet/account`);
+    await expect(page.getByTestId('meet-account-refused')).toHaveText("Suskii Meet isn't available on this account.");
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    // The server refuses them their blocked list, so the page does not say that it is empty.
+    await expect(page.getByRole('heading', { name: 'Blocked' })).toHaveCount(0);
+    await page.getByTestId('meet-delete').click();
+    await page.getByTestId('meet-delete-confirm').click();
+    await expect(page.getByText('Your Meet profile was deleted.')).toBeVisible();
+    await expect(page.getByTestId('meet-delete')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 });
 
 // 2026-12-20: the invitation link is the one the app shares, the public site's referrals page
@@ -580,7 +653,15 @@ test.describe('customer: the country of a new account', () => {
       await page.getByTestId('auth-to-create').click();
       await expect(page.getByTestId('auth-country')).toHaveText('Country: Rwanda');
       await signUp(page);
+      // Their number is from home: beside +250 it was saved as somebody else's in Rwanda.
+      await expect(page.getByTestId('contact-phone-code')).toHaveValue('KE');
+      await page.getByTestId('contact-phone-number').fill('0712 345 678');
+      await page.getByTestId('contact-phone-save').click();
+      await expect(page.getByTestId('contact-phone')).toHaveCount(0);
+      await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/settings'));
+      await expect(page.getByTestId('settings-phone-number-value')).toHaveText('+254•••••5678');
       // The account is Rwanda's.
+      await page.getByTestId('settings-phone-change').click();
       await expect(page.getByTestId('contact-phone-code')).toHaveValue('RW');
       expect(errors).toEqual([]);
     });
@@ -1071,6 +1152,31 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
+  // V4 (2026-12-22): the server pays the goods back to the business, and the page told its worker
+  // that the money was theirs. It must not say so either while it does not know who reads it.
+  test('a worker is never told that the money for the goods is theirs', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ currentUserId: 'provider-musa', profileUnread: true }),
+      ),
+    );
+    await page.goto(`${base}/en/provider/jobs/job-w2`);
+    const goods = page.getByTestId('float-receipt');
+    await expect(page.getByTestId('job-complete')).toBeVisible();
+    await expect(goods).toHaveCount(0);
+    // Their profile can be read again, and the page asks for it as they come back to it.
+    await page.evaluate(() => {
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-musa' }));
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(goods).toContainText('That money goes to your business, not to you');
+    await expect(goods).not.toContainText(/you are paid back|your earnings/i);
+    await expect(goods.getByTestId('float-receipt-form')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   // V11, B18 (2026-12-22): a refused withdrawal said "Failed" and nothing else.
   test('money that did not reach its account says why, and that it is back', async ({ page }) => {
     const errors = watchErrors(page);
@@ -1108,6 +1214,42 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('my-offer-offer-p1-r3')).toContainText('Waiting for the customer');
     await expect(page.getByTestId('offer-accept-offer-p1-r3')).toHaveCount(0);
     await expect(page.getByTestId('my-offer-offer-p1')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-22: the offers were read once, so a customer's answer showed only when the page was
+  // opened again. The mock has no customer who answers meanwhile: here the answer is the offers of
+  // another person.
+  test("a customer's answer shows while the page is open", async ({ page, context }) => {
+    const startAs = (id: string) =>
+      context.addInitScript(
+        (user) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: user })),
+        id,
+      );
+    await startAs('user-chidi');
+    await page.clock.install();
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/provider/offers`);
+    await expect(page.getByText('You have not made any offers yet.')).toBeVisible();
+    await setBehavior(page, { currentUserId: 'user-ada' });
+    await page.clock.runFor(16_000);
+    const offer = page.getByTestId('my-offer-offer-p1');
+    await expect(offer).toContainText('The customer countered with ₦5,500.00.');
+    await page.clock.runFor(30_000);
+    await expect(offer).toContainText('Deliver a birthday cake to Ikeja GRA before 4pm.');
+
+    // And in the window of the open request.
+    await startAs('provider-musa');
+    await page.goto(`${base}/en/provider`);
+    await page.getByTestId('feed-req-feed-3').click();
+    await expect(page.getByTestId('offer-send')).toBeVisible();
+    await setBehavior(page, { currentUserId: 'user-ada' });
+    await page.clock.runFor(16_000);
+    await expect(page.getByTestId('feed-my-offer')).toContainText('The customer countered with ₦5,500.00.');
+    // An accepted offer stays, and nothing more is asked for.
+    await page.getByTestId('offer-accept-offer-p1').click();
+    await expect(page.getByTestId('feed-my-offer')).toContainText('Accepted. The customer pays next.');
+    await expect(page.getByTestId('offer-send')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -1282,6 +1424,74 @@ test.describe('provider mode', () => {
     await page.keyboard.press('Escape');
     // One way out (ADR-0042): Withdraw is instant, so there is no separate Instant payout.
     await expect(page.getByTestId('dashboard-instant-payout')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-22: a withdrawal on its way could be made again, by changing the amount or by closing
+  // the sheet, which forgot what it had sent.
+  test('a withdrawal on its way keeps its amount', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider');
+    await page.getByTestId('dashboard-withdraw').click();
+    const sheet = page.getByRole('dialog');
+    await setBehavior(page, { latencyMs: 1500 });
+    await sheet.getByRole('textbox').pressSequentially('5000');
+    await sheet.getByRole('button', { name: 'Request withdrawal' }).click();
+    await expect(sheet.getByRole('textbox')).toBeDisabled();
+    await expect(sheet.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    await expect(sheet).toContainText('Withdrawal requested.', { timeout: 15_000 });
+    expect(errors).toEqual([]);
+  });
+
+  test('a withdrawal is still that one when the sheet is closed and opened again', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider');
+    const withdraw = page.getByTestId('dashboard-withdraw');
+    const sheet = page.getByRole('dialog');
+    await withdraw.click();
+    await setBehavior(page, { latencyMs: 1500 });
+    await sheet.getByRole('textbox').pressSequentially('5000');
+    await sheet.getByRole('button', { name: 'Request withdrawal' }).click();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await withdraw.click();
+    await expect(sheet.getByRole('textbox')).toHaveValue('5000.00');
+    await expect(sheet.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    await expect(sheet).toContainText('Withdrawal requested.', { timeout: 15_000 });
+    // Told once: the next one starts from nothing.
+    await page.keyboard.press('Escape');
+    await withdraw.click();
+    await expect(sheet.getByRole('textbox')).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await setBehavior(page, {});
+    await go(page, '/en/wallet');
+    await expect(page.getByText('Withdrawal', { exact: true })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('a withdrawal whose answer never came is not made twice', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider');
+    const withdraw = page.getByTestId('dashboard-withdraw');
+    const sheet = page.getByRole('dialog');
+    const request = async () => {
+      await withdraw.click();
+      await sheet.getByRole('textbox').pressSequentially('5000');
+      await sheet.getByRole('button', { name: 'Request withdrawal' }).click();
+    };
+    await setBehavior(page, { answersLost: true });
+    await request();
+    await expect(sheet.getByRole('alert')).toHaveText('No connection. Check your network and try again.');
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await setBehavior(page, {});
+    await request();
+    await expect(sheet).toContainText('Withdrawal requested.');
+    await page.keyboard.press('Escape');
+    await go(page, '/en/wallet');
+    await expect(page.getByText('Withdrawal', { exact: true })).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
@@ -1714,6 +1924,17 @@ test('customer: the handover PIN is offered only while there is one', async ({ p
   await delivery.getByRole('button', { name: 'New PIN' }).click();
   await expect(delivery).not.toContainText('428135');
   await expect(delivery).toContainText(/\d{6}/);
+
+  // The server replaces the PIN before it answers. With the answer lost, the page must not go on
+  // showing one that no longer works.
+  await page.evaluate(() => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ offline: true })));
+  await delivery.getByRole('button', { name: 'New PIN' }).click();
+  await expect(page.getByText('The PIN you had may no longer work.')).toBeVisible();
+  await expect(delivery).not.toContainText(/\d{6}/);
+  await page.evaluate(() => window.localStorage.removeItem('suskii.mock.behavior'));
+  await delivery.getByRole('button', { name: 'Show PIN' }).click();
+  await expect(delivery).toContainText(/\d{6}/);
+  await expect(page.getByText('The PIN you had may no longer work.')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -1916,6 +2137,55 @@ test.describe('customer: a visitor', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-22: back on the form, the amounts wait for the currency of the account. Nothing said so,
+  // and the errand could be posted without them; when the currency never came, they were lost.
+  const fillWithPrice = async (page: Page) => {
+    await page.goto(`${base}/en/requests/new?service=errands_delivery`);
+    await page.getByLabel('What do you need done?').fill('Collect a parcel from the post office.');
+    await moveTo(page, 6.455, 3.394);
+    await page.getByTestId('map-use-my-location').click();
+    await page.getByLabel('Pickup / service location').fill('Post office, Marina');
+    await page.getByLabel('Preferred price (optional)').pressSequentially('1500');
+    await page.getByTestId('new-request-sign-in').click();
+  };
+
+  test('nothing is posted before the amounts are back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await fillWithPrice(page);
+    await setBehavior(page, { visitorsSignIn: true, latencyMs: 2000 });
+    await signIn(page);
+    const publish = page.getByRole('button', { name: 'Publish request' });
+    await expect(page.getByTestId('new-request-amounts-note')).toHaveText('Putting back the amounts you typed…');
+    await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+    // Pressed the moment it can be.
+    await publish.click();
+    await page.waitForURL(/\/en\/requests\/(?!new)[^/]+$/);
+    await expect(page.getByText('₦1,500.00', { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('amounts that could not be put back are said to be missing, and come back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.clock.install();
+    await fillWithPrice(page);
+    await setBehavior(page, { visitorsSignIn: true, latencyMs: 2000 });
+    await signIn(page);
+    const note = page.getByTestId('new-request-amounts-note');
+    await expect(note).toHaveText('Putting back the amounts you typed…');
+    await setBehavior(page, { visitorsSignIn: true, offline: true });
+    // Past the last retry.
+    await page.clock.runFor(30_000);
+    await expect(note).toContainText("We couldn't put back the amounts you typed.");
+    await expect(page.getByLabel('Preferred price (optional)')).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Publish request' })).toBeDisabled();
+    await setBehavior(page, { visitorsSignIn: true });
+    await note.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByLabel('Preferred price (optional)')).toHaveValue('1500.00');
+    await expect(note).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Publish request' })).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
+
   test('the typed address goes before a saved home, and an amount in another currency is dropped', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/requests/new`);
@@ -1937,6 +2207,9 @@ test.describe('customer: a visitor', () => {
     // Long enough for the saved home to have arrived too.
     await page.waitForTimeout(1000);
     await expect(price).toHaveValue('');
+    await expect(page.getByTestId('new-request-amounts-note')).toHaveText(
+      'The amounts you typed were in NGN. This account uses RWF, so type them again.',
+    );
     await expect(page.getByLabel('Pickup / service location')).toHaveValue('Shop 4, Computer Village');
     // Its pin is for the customer to set: at Keza's home it would send the provider there.
     await expect(page.getByTestId('map-fallback')).toContainText('Set your pickup point');
@@ -2444,6 +2717,48 @@ test.describe('customer: report or block on an errand', () => {
     await expect(job.getByLabel('Block this person')).toHaveCount(0);
     await worker.close();
   });
+
+  // The page goes by the business, which was blocked first: when the call for the worker failed, the
+  // switch was gone, sending again blocked nobody, and the page said they were blocked.
+  test("a worker's block that stops half way is still offered, and is done when sent again", async ({ page, context }) => {
+    await as(context, 'user-chidi');
+    await page.clock.install();
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/job-w1`);
+    await page.getByRole('button', { name: 'Report or block' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Report or block' });
+    const chidi = (behavior: object) => setBehavior(page, { currentUserId: 'user-chidi', ...behavior });
+    await sheet.getByLabel('Threats or violence').check();
+    // The report arrives and so does the first block. The connection is gone for the second.
+    await chidi({ latencyMs: 60_000 });
+    await sheet.getByRole('button', { name: 'Send report' }).click();
+    await page.clock.runFor(60_000);
+    await page.clock.runFor(60_000);
+    await chidi({ latencyMs: 60_000, offline: true });
+    await page.clock.runFor(60_000);
+    await expect(sheet.getByRole('alert')).toBeVisible();
+    await chidi({});
+    await page.clock.runFor(60_000);
+    await expect(sheet.getByLabel('Block this person')).toBeChecked();
+    await sheet.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByTestId('report-sent')).toHaveText(
+      'We got your report and blocked this person. Our team will check it.',
+    );
+
+    // Unblocking that stops half way leaves the business blocked and the worker not, as when the
+    // business sent somebody after it was blocked. The worker can still be blocked.
+    await chidi({ latencyMs: 60_000 });
+    await page.getByRole('button', { name: 'Unblock' }).click();
+    await page.clock.runFor(60_000);
+    await chidi({ latencyMs: 60_000, offline: true });
+    await page.clock.runFor(60_000);
+    await expect(page.getByTestId('report-blocked').getByRole('alert')).toBeVisible();
+    await chidi({});
+    await page.clock.runFor(60_000);
+    await page.getByRole('button', { name: 'Report or block' }).click();
+    await expect(sheet.getByLabel('Block this person')).toBeChecked();
+    expect(errors).toEqual([]);
+  });
 });
 
 // 2026-12-22: support may read an errand's chat only when a ticket names the errand, so the ticket is
@@ -2625,6 +2940,70 @@ test.describe('customer: a connection that goes', () => {
   }
 });
 
+// 2026-12-22: what was pressed without a connection was kept without a word, and went out by itself
+// once the connection was back, after a Cancel too.
+test.describe('customer: pressed without a connection', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const noConnection = 'No connection. Check your network and try again.';
+
+  /** The browser has no network, and what the page asks for fails for want of it. */
+  const setOffline = async (page: Page, offline: boolean) => {
+    await page.context().setOffline(offline);
+    await setBehavior(page, { offline });
+  };
+  const go = async (page: Page, path: string) => {
+    await page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await page.waitForURL(`**${path}`);
+  };
+  const signIn = async (page: Page) => {
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+  };
+  /** Longer than anything still waiting would take to go out. */
+  const reconnect = async (page: Page) => {
+    await setOffline(page, false);
+    await page.waitForTimeout(2000);
+  };
+
+  test('a withdrawal says so, and is not made later', async ({ page }) => {
+    await signIn(page);
+    await go(page, '/en/provider');
+    await page.getByTestId('dashboard-withdraw').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByRole('textbox').pressSequentially('5000');
+    await setOffline(page, true);
+    await sheet.getByRole('button', { name: 'Request withdrawal' }).click();
+    await expect(sheet.getByRole('alert')).toHaveText(noConnection);
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await reconnect(page);
+    await go(page, '/en/wallet');
+    await expect(page.getByText('Job payout', { exact: true })).toBeVisible();
+    await expect(page.getByText('Withdrawal', { exact: true })).toHaveCount(0);
+  });
+
+  test('a request says so, and is not posted later', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.455, longitude: 3.394 });
+    await signIn(page);
+    await go(page, '/en/requests/new?service=errands_delivery');
+    await page.getByLabel('What do you need done?').fill('Collect a parcel from the post office.');
+    await page.getByTestId('map-use-my-location').click();
+    await expect(page.getByTestId('map-fallback')).toContainText('Pickup point set');
+    await page.getByLabel('Pickup / service location').fill('Post office, Marina');
+    await setOffline(page, true);
+    const publish = page.getByRole('button', { name: 'Publish request' });
+    await publish.click();
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(noConnection);
+    await expect(publish).toBeEnabled();
+    await reconnect(page);
+    await expect(page).toHaveURL(/\/en\/requests\/new\?/);
+    await go(page, '/en/requests');
+    await expect(page.getByRole('heading', { name: 'My requests' })).toBeVisible();
+    await expect(page.getByText('Collect a parcel from the post office.')).toHaveCount(0);
+  });
+});
+
 // 2026-12-01: email and password replace phone sign in; the role question and the home address
 // from the browser's position follow. On the mock backend, which takes any password of 8 or more
 // characters and any six digit code.
@@ -2804,6 +3183,129 @@ test.describe('customer: email and password, role and address', () => {
     await expect(page.getByText('The blue gate, Aminu Kano Crescent')).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  // 2026-12-22: the search moved the pin and left what was typed before it, so the errand named one
+  // street and its pin stood in another.
+  test('an address searched for takes the place of one that was typed', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/new?service=errands_delivery`);
+    const pickup = page.getByLabel('Pickup / service location');
+    const destination = page.getByLabel('Destination (optional)');
+    await pickup.fill('12 Allen Avenue, Ikeja');
+    await page.getByTestId('map-search').fill('Bourdillon Road');
+    await page.getByTestId('map-search-go').click();
+    await expect(pickup).toHaveValue('3 Bourdillon Road, Ikoyi, Lagos');
+    await destination.fill('My sister in Surulere');
+    await page.getByTestId('create-destination-map-toggle').click();
+    const end = page.getByTestId('create-destination-map');
+    await end.getByTestId('map-search').fill('Admiralty Way, Lekki');
+    await end.getByTestId('map-search-go').click();
+    await expect(destination).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
+    expect(errors).toEqual([]);
+  });
+});
+
+// B2 (2026-12-22): the saved home address counted as typed, so it stayed beside a pin that had moved.
+// It could be sent in the moment before the pin's own address came, and stayed when none was found.
+test.describe('customer: an address goes with its pin', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const keza = { currentUserId: 'user-keza' };
+  const home = '14 KN 3 Avenue, Kigali';
+  const noStreet = "We couldn't find a street address for this spot. Type yours here.";
+
+  test.beforeEach(async ({ context }) => {
+    await context.addInitScript(
+      (b) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(b)),
+      keza,
+    );
+  });
+
+  test('the home address', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/address`);
+    const label = page.getByTestId('address-label');
+    const save = page.getByTestId('address-save');
+    const here = page.getByTestId('map-use-my-location');
+    await expect(label).toHaveValue(home);
+    await expect(save).toBeEnabled();
+
+    await setBehavior(page, { ...keza, latencyMs: 1500 });
+    await moveTo(page, -1.9441, 30.0819);
+    await here.click();
+    await expect(save).toBeDisabled();
+    await expect(label).toHaveValue('KN 3 Rd, Kigali');
+    await expect(save).toBeEnabled();
+
+    await setBehavior(page, { ...keza, offline: true });
+    await moveTo(page, -1.9341, 30.0619);
+    await here.click();
+    await expect(page.getByText(noStreet)).toBeVisible();
+    await expect(label).toHaveValue('');
+    await expect(save).toBeDisabled();
+
+    // What the person types is about the pin they see, so nothing waits for another address.
+    await label.fill('Blue gate, KN 5 Road');
+    await setBehavior(page, { ...keza, latencyMs: 60_000 });
+    await moveTo(page, -1.9241, 30.0619);
+    await here.click();
+    await expect(save).toBeEnabled({ timeout: 3000 });
+    await setBehavior(page, keza);
+    await save.click();
+    await page.waitForURL(`${base}/en`);
+    expect(errors).toEqual([]);
+  });
+
+  test("an errand's pickup and destination", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/new?service=errands_delivery`);
+    const pickup = page.getByLabel('Pickup / service location');
+    const destination = page.getByLabel('Destination (optional)');
+    const draft = page.getByRole('button', { name: 'Save draft' });
+    const publish = page.getByRole('button', { name: 'Publish request' });
+    await page.getByLabel('What do you need done?').fill('Water the plants at my place.');
+    await expect(pickup).toHaveValue(home);
+    await expect(publish).toBeEnabled();
+
+    await setBehavior(page, { ...keza, latencyMs: 1500 });
+    await moveTo(page, -1.9441, 30.0819);
+    await page.getByTestId('map-use-my-location').click();
+    await expect(draft).toBeDisabled();
+    await expect(publish).toBeDisabled();
+    await expect(pickup).toHaveValue('KN 3 Rd, Kigali');
+    await expect(publish).toBeEnabled();
+
+    await setBehavior(page, { ...keza, offline: true });
+    await moveTo(page, -1.9341, 30.0619);
+    await page.getByTestId('map-use-my-location').click();
+    await expect(page.getByText(noStreet)).toBeVisible();
+    await expect(pickup).toHaveValue('');
+    await expect(publish).toBeDisabled();
+    await pickup.fill('Blue gate, KN 5 Road');
+    await expect(publish).toBeEnabled();
+
+    await setBehavior(page, keza);
+    const toggle = page.getByTestId('create-destination-map-toggle');
+    const end = page.getByTestId('create-destination-map').getByTestId('map-use-my-location');
+    await toggle.click();
+    await end.click();
+    await expect(destination).toHaveValue('KN 3 Rd, Kigali');
+    await expect(publish).toBeEnabled();
+    // The map put away while an address is on its way leaves nothing to wait for.
+    await setBehavior(page, { ...keza, latencyMs: 60_000 });
+    await moveTo(page, -1.9241, 30.0619);
+    await end.click();
+    await expect(publish).toBeDisabled();
+    await toggle.click();
+    await expect(publish).toBeEnabled({ timeout: 3000 });
+
+    await setBehavior(page, { ...keza, offline: true });
+    await toggle.click();
+    await end.click();
+    await expect(destination).toHaveValue('');
+    await expect(destination).toHaveAccessibleDescription(/Write the address too/);
+    await expect(publish).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
 });
 
 // 2026-12-02: Ask Suskii's cards. The errand it gathered is posted by the customer's own tap, once,
@@ -2873,6 +3375,12 @@ test.describe('customer: Ask Suskii', () => {
     await expect(card.getByTestId('map-fallback')).toContainText('Pickup point set');
     await expect(card.getByTestId('concierge-publish')).toBeEnabled();
     await expect(card.getByTestId('concierge-pin-choose')).toHaveCount(0);
+    // Where no address is found, the card stops naming the one of the spot before.
+    await expect(card.getByTestId('concierge-pin-address')).toContainText('12 Admiralty Way');
+    await setBehavior(page, { offline: true });
+    await moveTo(page, 6.2204, 7.0741);
+    await card.getByTestId('map-use-my-location').click();
+    await expect(card.getByTestId('concierge-pin-address')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

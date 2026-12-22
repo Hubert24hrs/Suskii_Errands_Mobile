@@ -417,10 +417,14 @@ Duration? appRetry(int retryCount, Object error) =>
 /// Only the cold start: a refetch keeps its previous value, the router never
 /// leaves the current screen for it, and nothing would offer a Retry, so a
 /// refetch after sign-in that hits a blip must still recover on its own.
-Duration? _bootstrapRetry(int retryCount, Object error) =>
-    error is _ColdStartNetworkError
-    ? null
-    : ProviderContainer.defaultRetry(retryCount, error);
+///
+/// A closed country is the server's answer, not a blip: asking again only
+/// held the splash for over half a minute.
+Duration? _bootstrapRetry(int retryCount, Object error) => switch (error) {
+  _ColdStartNetworkError() ||
+  AppError(code: ErrorCodes.countryDisabled) => null,
+  _ => ProviderContainer.defaultRetry(retryCount, error),
+};
 
 /// Whether a bootstrap has ever loaded in this container. The retry policy
 /// sees only the error, so the provider marks the cold-start one instead.
@@ -636,11 +640,20 @@ final offersProvider = StreamProvider.family<List<Offer>, String>(
 
 /// Server-ranked live offers for the board (`rank_offers`). Rows are in
 /// server score order — displayed as-is, never re-sorted client-side (it is
-/// not a price sort).
-final rankedOffersProvider = FutureProvider.family<List<RankedOffer>, String>(
-  (ref, requestId) =>
-      ref.watch(offerRepositoryProvider).getRankedOffers(requestId),
-);
+/// not a price sort). It ranks the offers there are when it is asked, so it
+/// is asked again whenever one comes, is answered or lapses.
+final rankedOffersProvider = FutureProvider.autoDispose
+    .family<List<RankedOffer>, String>((ref, requestId) async {
+      final repository = ref.watch(offerRepositoryProvider);
+      await ref.watch(
+        offersProvider(requestId).selectAsync(
+          (offers) =>
+              <String>[for (final o in offers) '${o.id} ${o.status.name}']
+                  .join(','),
+        ),
+      );
+      return repository.getRankedOffers(requestId);
+    });
 
 /// Advisory price band per category — a hint next to the preferred-price
 /// field, never used to set a price. Keyed by (category, urgency); a null

@@ -210,6 +210,11 @@ void main() {
     await goTo(tester, app, AppRoutes.providerOnboarding);
     expect(find.text(l10n.errNetwork), findsOneWidget);
     expect(find.widgetWithText(SButton, l10n.actionContinue), findsNothing);
+    // Alone after sign up, a page that cannot load still has a way on.
+    expect(
+      find.byKey(const ValueKey<String>('onboarding.notNow')),
+      findsOneWidget,
+    );
 
     line.down = false;
     await tapOn(tester, find.text(l10n.actionRetry));

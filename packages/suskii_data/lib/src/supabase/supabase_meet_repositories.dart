@@ -694,6 +694,12 @@ class SupabaseMeetSafetyRepository implements MeetSafetyRepository {
   }
 
   @override
+  Future<List<MeetEndedChat>> endedChats() async => <MeetEndedChat>[
+    for (final row in _list(await _gw.rpc('meet_ended_chats')))
+      MeetEndedChat.fromJson(row),
+  ];
+
+  @override
   Future<void> block(String profileId, {required String idempotencyKey}) async {
     await _gw.rpc('meet_block', <String, Object?>{
       'p_idempotency_key': idempotencyKey,

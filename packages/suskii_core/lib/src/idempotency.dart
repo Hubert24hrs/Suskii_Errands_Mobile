@@ -81,9 +81,10 @@ class IntentKey {
 /// uniqueness behind it — `start_verification_session` is the example — that
 /// creates a second row rather than replaying the first (audit finding M3.14).
 ///
-/// A screen that already has State can hold an [IntentKey] instead;
-/// `WithdrawSheet` does. This exists for the ones that cannot, because
-/// the action lives on a `ConsumerWidget` or is fired from a dialog.
+/// A screen that already has State can hold an [IntentKey] instead. This
+/// exists for the ones that cannot, because the action lives on a
+/// `ConsumerWidget` or is fired from a dialog, and for a sheet that may be
+/// closed and opened again for the same thing, as `WithdrawSheet` is.
 ///
 /// Intents are named by the caller and must be specific enough to be one
 /// intent: `'org.invite'` is wrong if two invitations can be in flight, while

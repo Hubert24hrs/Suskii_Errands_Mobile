@@ -138,6 +138,8 @@ export interface UncheckedPayoutAccount {
   institutionName: string;
   accountMasked: string;
   nameCheck: PayoutNameCheck;
+  /** The person's finished jobs that are paid once one of their accounts is checked. */
+  waiting: Money;
 }
 
 /**
@@ -559,6 +561,9 @@ export interface MeetReportDetail extends MeetReportItem {
   /** Account ids. Missing when that account was deleted, or when nobody was named. */
   reporterId?: string;
   subjectId?: string;
+  /** Where each of the two has their account. */
+  reporterCountry?: string;
+  subjectCountry?: string;
   /** The reporter's own words. */
   details?: string;
   /** The staff note written when it was last decided. */
@@ -604,7 +609,7 @@ export interface MeetPersonSuspension {
   startsAt: Date;
   /** Missing on a permanent ban. */
   endsAt?: Date;
-  /** A permanent ban was asked for, and a second super admin has not confirmed it yet. */
+  /** A permanent ban was asked for, and no super admin has signed it yet. */
   banRequested: boolean;
   /** The request for a permanent ban, signed or not. Only a super admin lifts such a one. */
   approvalId?: string;
@@ -628,6 +633,7 @@ export interface MeetRefusedPhoto {
 /** `admin_meet_user_summary`: the person as they are now, not when they were reported. */
 export interface MeetPerson {
   accountId: string;
+  country?: string;
   eligibility?: { status: string; method?: string; age?: number };
   profile?: {
     status: string;
@@ -652,7 +658,7 @@ export interface MeetPerson {
   staff: Record<string, string | undefined>;
 }
 
-/** A row of `approvals`: somebody suspended whom a second super admin may ban for good. */
+/** A row of `approvals`: somebody suspended whom a super admin who did not ask for it may ban for good. */
 export interface MeetBanRequest {
   approvalId: string;
   accountId: string;
@@ -729,6 +735,7 @@ export interface MeetWaitingItem {
   sameFileAccounts: number;
   /** Missing when the account was deleted. */
   accountId?: string;
+  country?: string;
   /** `gone`: deleted or taken down since, so nobody can see it whatever is decided. */
   visibility: 'shown' | 'hidden' | 'gone';
   /** Missing when nothing of it is left. */
@@ -764,9 +771,13 @@ export interface UserReport {
   caseId?: string;
   reporterId?: string;
   reporterName?: string;
+  reporterCountry?: string;
   /** Who it is about. Empty when nobody was named, or their account is deleted. */
   subjectId?: string;
   subjectName?: string;
+  subjectCountry?: string;
+  /** They are hidden on Meet for as long as this report is open. */
+  hidesSubject: boolean;
   errand?: { id: string; text?: string; status: string };
   meetup?: { title: string };
 }
@@ -816,6 +827,8 @@ export interface FoundItem {
 
 /** One case with what it is about (`moderation_case_detail`). */
 export interface CaseDetail extends FoundItem {
+  /** Where whoever wrote it has their account. */
+  authorCountry?: string;
   /** Staff took it down before. Somebody who had been going may still report it. */
   takenDown: boolean;
   content: CaseContent;

@@ -96,6 +96,20 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('the safety centre is a tap away, and leads back to the '
+      'question', (tester) async {
+    final app = await open(tester, detail);
+    await tap(tester, 'meet.join');
+    await tap(tester, 'meet.gate.safety');
+    expect(byKey('meet.safety.childSafety'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    expect(step, findsOneWidget);
+    await giveAge(tester, 25);
+    expect(going(app), isTrue);
+    await app.dispose(tester);
+  });
+
   testWidgets('under 18 is told gently, and goes back to the meet-up', (
     tester,
   ) async {

@@ -18,6 +18,32 @@ bool hasBlockedOther(WidgetRef ref, ErrandOtherSide? other) =>
     other.canBlock &&
     (ref.watch(hasBlockedProvider(other.accountId)).value ?? false);
 
+/// Who a block on [other] is on, in the order they are blocked and unblocked:
+/// the worker who came, then the business that sent them. The pages go by the
+/// business ([hasBlockedOther]), so one that stops half way still reads as
+/// not done, and trying again does both.
+Set<String> _blockedWith(ErrandOtherSide other) => <String>{
+  other.personId,
+  other.accountId,
+};
+
+void _readBlocksAgain(ProviderContainer container, ErrandOtherSide other) {
+  for (final id in _blockedWith(other)) {
+    container.invalidate(hasBlockedProvider(id));
+  }
+}
+
+/// Whether the worker who came is blocked as well as their business, which
+/// may have sent them after it was blocked. Not known yet counts as blocked,
+/// so that the switch does not come and go while the sheet opens.
+bool _nobodyLeftToBlock(WidgetRef ref, ErrandOtherSide other) =>
+    hasBlockedOther(ref, other) &&
+    switch (ref.watch(hasBlockedProvider(other.personId))) {
+      AsyncValue<bool>(:final value?) => value,
+      AsyncError<bool>() => false,
+      _ => true,
+    };
+
 /// What the entry and its sheet are called.
 String reportOrBlockLabel(AppLocalizations l10n, ErrandOtherSide other) =>
     other.canBlock ? l10n.reportOrBlock : l10n.reportCustomer;
@@ -84,7 +110,7 @@ class _ReportOrBlockSheetState extends ConsumerState<_ReportOrBlockSheet> {
         idempotencyKey: _reportKey.of((reason, details)),
       );
       if (block) {
-        for (final id in <String>{other.accountId, other.personId}) {
+        for (final id in _blockedWith(other)) {
           await safety.blockUser(id, reason: reason);
         }
       }
@@ -95,7 +121,7 @@ class _ReportOrBlockSheetState extends ConsumerState<_ReportOrBlockSheet> {
     } on Object catch (error) {
       if (mounted) setState(() => _error = localizedError(l10n, error));
     } finally {
-      if (block) container.invalidate(hasBlockedProvider(other.accountId));
+      if (block) _readBlocksAgain(container, other);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -112,7 +138,7 @@ class _ReportOrBlockSheetState extends ConsumerState<_ReportOrBlockSheet> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final other = widget.other;
-    final offersBlock = other.canBlock && !hasBlockedOther(ref, other);
+    final offersBlock = other.canBlock && !_nobodyLeftToBlock(ref, other);
     final block = offersBlock && _block;
     return SafeArea(
       child: SingleChildScrollView(
@@ -248,7 +274,7 @@ class _BlockedNoticeState extends ConsumerState<BlockedNotice> {
     final other = widget.other;
     setState(() => _busy = true);
     try {
-      for (final id in <String>{other.personId, other.accountId}) {
+      for (final id in _blockedWith(other)) {
         await safety.unblockUser(id);
       }
       if (mounted) showSToast(context, l10n.blockedUndone);
@@ -257,7 +283,7 @@ class _BlockedNoticeState extends ConsumerState<BlockedNotice> {
         showSToast(context, localizedError(l10n, error), isError: true);
       }
     } finally {
-      container.invalidate(hasBlockedProvider(other.accountId));
+      _readBlocksAgain(container, other);
       if (mounted) setState(() => _busy = false);
     }
   }

@@ -116,6 +116,40 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('a counter is sent although another customer answered while it '
+      'was typed', (tester) async {
+    const second = 'req-feed-2';
+    final app = await provider(tester);
+    final theirs = mine(OfferStatus.pending)
+        .copyWith(authorSide: UserMode.customer, round: 2);
+    app.database.offers
+      ..clear()
+      ..[errand] = <Offer>[theirs];
+    await goTo(tester, app, AppRoutes.providerOffers);
+    await tapOn(tester, find.text(l10n.offersCounter));
+    await enterInto(tester, l10n.offersCounterAmountLabel, '2400');
+
+    // The newest goes to the top, and the card under the form moves down.
+    final other = theirs.copyWith(
+      id: 'offer-f2',
+      requestId: second,
+      createdAt: theirs.createdAt.add(const Duration(minutes: 1)),
+    );
+    app.database.offers[second] = <Offer>[other];
+    app.database.offerEvents.add(other);
+    await settle(tester);
+    expect(find.text(l10n.offersCounter), findsNWidgets(2));
+
+    await tapOn(tester, find.text(l10n.offersCounterSend));
+    expect(app.database.offers[errand], hasLength(2));
+    expect(
+      app.database.offers[errand]!.last.amount,
+      const Money(240000, 'NGN'),
+    );
+    expect(app.database.offers[second], hasLength(1));
+    await app.dispose(tester);
+  });
+
   testWidgets('an offer that comes while the page is open is named too', (
     tester,
   ) async {

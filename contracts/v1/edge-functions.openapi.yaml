@@ -803,9 +803,10 @@ paths:
         or (ADR-0057) while a payout has waited on the gateway for `ops.stuck_payout_hours` (24)
         and finance has not checked it, or (ADR-0058) while a dispute is still open or under review
         `ops.overdue_dispute_hours` (1) past the later of its SLA and either side's evidence window,
-        or while a payout the gateway refused is held for staff, a payout waits to be made by hand
-        longer than `payouts.by_hand_alarm_hours` (12), or a payout or a refund waits for the
-        platform's balance or for a setting to be put right; the keys of `checks` say which.
+        or while a payout the gateway refused is held for staff, the gateway has paid a payout that
+        had already ended, a payout waits to be made by hand, or for staff to check the account, longer
+        than `payouts.by_hand_alarm_hours` (12), or a payout or a refund waits for the platform's
+        balance or for a setting to be put right; the keys of `checks` say which.
         `scope=queues` (`get_queue_alarm`) is 503 while a support ticket, an ID or business check, a
         withdrawal to approve, a copy of somebody's data to send, or a report has waited for staff
         longer than `ops.queue_alarm_hours` (24; 0 turns it off). The copies follow

@@ -60,7 +60,7 @@ export function mayLift(
   );
 }
 
-/** A permanent ban takes two different super admins, and never the person it is about. */
+/** A super admin signs a permanent ban, never whoever asked for it and never the person it is about. */
 export function maySign(
   request: Pick<MeetBanRequest, 'accountId'> & { requestedBy?: string },
   viewer: MeetViewer,
@@ -70,6 +70,45 @@ export function maySign(
     request.requestedBy !== viewer.accountId &&
     request.accountId !== viewer.accountId
   );
+}
+
+/** Asked for and not signed yet, also when the suspension it came with has ended by now. */
+export function waitsForSignature(
+  suspension: Pick<MeetPersonSuspension, 'banRequested' | 'liftedAt'>,
+): boolean {
+  return suspension.banRequested && suspension.liftedAt === undefined;
+}
+
+/** Whether [reason] may be for good. One request is enough: while it waits, that one is signed. */
+export function mayAskForGood(
+  reason: string,
+  suspensions: ReadonlyArray<Pick<MeetPersonSuspension, 'banRequested' | 'liftedAt'>>,
+): boolean {
+  return BAN_REASONS.some((r) => r === reason) && !suspensions.some(waitsForSignature);
+}
+
+/** What the viewer can do about one suspension of [accountId]. */
+export function suspensionChoices(
+  accountId: string,
+  suspension: MeetPersonSuspension,
+  viewer: MeetViewer,
+  now: Date,
+): { sign: boolean; lift: boolean } {
+  return {
+    sign:
+      waitsForSignature(suspension) &&
+      maySign({ accountId, requestedBy: suspension.decidedBy }, viewer),
+    lift: mayLift(suspension, viewer, now),
+  };
+}
+
+/**
+ * Whether somebody a permanent ban was asked for is still suspended. The request does not say when
+ * that ends: 30 days after it when a moderator asked, 365 when a super admin did.
+ */
+export function stillSuspended(requestedAt: Date, now: Date): 'yes' | 'maybe' | 'no' {
+  const days = (now.getTime() - requestedAt.getTime()) / DAY;
+  return days < 30 ? 'yes' : days < 365 ? 'maybe' : 'no';
 }
 
 /** Where the length starts: the longest where RB-17 asks for it, a month for money, else a week. */

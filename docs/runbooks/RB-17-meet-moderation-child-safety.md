@@ -80,7 +80,7 @@ held words that are not about a child, page nobody.
 | `meet_child_safety_late` | One somebody took and left past its two hours | Resolving it, or escalating it |
 | `child_safety_reports_open` | A report with the same two reasons about a **meet-up or an errand**, not taken | Taking it |
 | `child_safety_reports_late` | One of those, taken and left past its two hours | Closing it, or escalating it |
-| `child_safety_cases_late` | A child-safety case older than two hours with no live child-safety report on it: a text the filter held, or content whose report was closed and the case left | Deciding the case |
+| `child_safety_cases_late` | A child-safety case older than two hours with no live child-safety report on it: a text the filter held, or content whose report about a child was upheld and the case left. It does not count when every report about a child was dismissed, even while a report for another reason keeps the case open | Deciding the case, under *Content waiting*. If it is not there, somebody reported the same content for another reason too, and that report is still open and not marked *Urgent*: decide that one first, then look there again |
 
 - **Taking a report starts a clock, it does not finish the work.** Two hours from when it was filed
   the alarm is back. Taking one asks for no new code; every decision does, on either kind of report.
@@ -103,6 +103,9 @@ held words that are not about a child, page nobody.
   they have taken the second. Each later report upheld about the same meet-up opens its own there,
   with the words of all of them, or goes onto the one you have taken if you uphold it yourself. The
   host stays on hold until every one is decided.
+- **One about an errand hides the person at Meet too**, when the customer and the provider or worker of
+  that errand report each other. Closing it, either way, shows them again, and nothing opens in the Meet
+  queue: suspend them first if they have to stay off (section 10).
 
 `meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
@@ -313,7 +316,9 @@ The system has already, at report time:
 **This is SEV1.** Wake the owner if it is not the owner reviewing.
 
 1. **If a child may be in immediate danger, call the police** through the national emergency number
-   (112 in Nigeria `[S]` and in Rwanda `[V: gov.rw]`), with what you know. Do not wait for anything below.
+   (112 in Nigeria `[S]` and in Rwanda `[V: gov.rw]`), with what you know. The console says which
+   country the person's account is in. A short number reaches the police of the country the phone is
+   in, so dial it from a phone in that country. Do not wait for anything below.
 2. **Do not download, copy, forward, screenshot or re-share** the material, not even to a colleague
    or to counsel. It stays in the console and in the evidence store, where access is logged.
 3. **Preserve.** The evidence snapshot is already copied. Make sure the report is not closed: an open
@@ -350,7 +355,7 @@ The system has already, at report time:
 |---|---|
 | `meet_moderator` | Suspend up to 30 days; lift their own suspensions of up to 30 days |
 | `super_admin` | Suspend up to 365 days; lift any suspension |
-| Two different people, each a `super_admin` | A **permanent** ban, only for `child_safety`, `underage` or `ban_evasion` |
+| Two different people: either role asks, and a **different** `super_admin` signs | A **permanent** ban, only for `child_safety`, `underage` or `ban_evasion` |
 
 A permanent ban is `admin_meet_suspend` with no end date. Either role can ask for one: it suspends
 the person at once for the longest that role allows, creates an `approvals` row (`meet_ban`), and
@@ -359,12 +364,12 @@ which no other role can call (design §4.3). The four-eyes rule refuses the same
 counts when the suspension has run out in the meantime: whatever they started to host since is called
 off with it.
 
-**Nobody can approve a permanent ban until a second `super_admin` exists.** A `meet_moderator`
-cannot approve one, and the M1 readiness item adds two `meet_moderator` accounts, not a second
-`super_admin`, so meeting readiness does not change this. Until there is one, suspend for the
-longest the role allows (365 days as `super_admin`) so the person is off Meet at once, leave the
-ban request pending, and have it approved once a second person holds a `super_admin` account. Do
-not create a second account for yourself to approve your own ban.
+**While there is only one `super_admin`, they can sign what a `meet_moderator` asked for, and nobody
+can sign what they asked for themselves.** A `meet_moderator` cannot approve a ban, and the M1
+readiness item adds two `meet_moderator` accounts, not a second `super_admin`, so meeting readiness
+does not change this. When the one `super_admin` has to ask, the person is off Meet at once for 365
+days: leave the ban request pending, and have it approved once a second person holds a `super_admin`
+account. Do not create a second account for yourself to approve your own ban.
 
 Every suspension is an explicit, bounded, audited decision by a person (OD-25). Nothing in the
 system suspends anyone automatically: strikes only rate-limit, and holds only hide.
@@ -469,7 +474,7 @@ on top and marked *Urgent*; the rest come by the time they are due. Taken and Es
 took each one. The list on the screen reads itself again every minute.
 
 **Review** opens when you press a report. It shows what was reported as it was saved at the time,
-the reporter's words, and the person as they are now: age, hold, earlier reports and what became of
+the reporter's words, and the person as they are now: country, age, hold, earlier reports and what became of
 them, pauses and suspensions. For child safety and under 18 it also shows their whole profile as it
 is now, because one message does not show how old somebody is. Pictures stay closed until
 **Show pictures**, and close by themselves after five minutes.
@@ -477,14 +482,14 @@ is now, because one message does not show how old somebody is. Pictures stay clo
 | To do this | Press | What happens to the report |
 |---|---|---|
 | Start on it | **Take it** | Moves to Taken. No code is asked for, so an alarm can be answered at once |
-| Section 3, an adult or a false report | **Dismiss**, with a note | Closed, and its hold ends: other people see the profile again |
-| Section 3, a probable minor, and section 4 step 4 | **Suspend**, with a note. It starts on the right reason and on the longest time your role allows | **Stays open**, so its evidence is kept |
+| Section 3, an adult or a false report | **Dismiss**, with a note | Closed, and its hold ends: other people see the profile again, unless they are suspended or something else still hides it |
+| Section 3, a probable minor, and section 4 step 4 | **Open them in Suspensions**, then **Suspend** there, as in *Ask for a permanent ban* below | **Stays open**, so its evidence is kept. **Suspend** on the report itself also takes them off Meet at once, but asks for no permanent ban |
 | Take the reported content down | **Remove the content** | An urgent one stays open. Any other is closed, unless you tick *Keep the report open* to warn, pause or suspend them as well |
 | Uphold any other report | **Warn**, **Pause messages for 72 hours** or **Suspend** | Closed. The content itself stays as it is, so remove it first if it should go. An urgent one never offers the first two: they would close it, and nobody warns the subject of a child-safety report |
 | Asking for money or gifts | **Suspend** for 30 days or more, **Dismiss** or **Escalate** | A super admin's suspension closes it. A moderator's 30 days are too short for that, so it goes to a super admin, who suspends them again for 31 days or more to close it |
 | Hand it to a super admin | **Escalate**, with a note | Only a super admin can decide it after that |
 | Section 4, when only the waiting is left | **Escalate**, with a note | Stays open, so its evidence is kept, but its alarm stops: speak to a super admin first |
-| Section 4, when every step is done | **Close the report** | Closed, and the reported content comes down if it is still up. Its evidence is deleted after 90 days, and its hold ends: a person who is not suspended can be seen again |
+| Section 4, when every step is done | **Close the report** | Closed, and the reported content comes down if it is still up. Its evidence is deleted after 90 days, and its hold ends: a person who is not suspended can be seen again, unless something else still hides them |
 | A report that names nobody | **Dismiss**, with a note that says what you did | Closed. There is no other way to end one |
 
 - Every decision except **Take it** asks for the six-digit code when the last one is older than five
@@ -511,10 +516,10 @@ from its report, which closes both.
 | To do this | Press | What happens |
 |---|---|---|
 | Look at a photo | **Show the picture** | It closes by itself after five minutes. The small copy may show what the large one does not, so look at both |
-| Let it through | **Allow** | Others see it from then on, or go on seeing it: the page says which |
+| Let it through | **Allow** | Others see it from then on, or go on seeing it: the page says which. After words that sounded like a child they can see the profile as it is now, so read that first |
 | Refuse it | **Remove**. A photo needs one of section 2's reasons | It comes down, or nobody else ever sees it. The person hears that it was not approved, and not why |
 | Somebody in a photo may be under 18 | **Remove**, with that reason | Their whole profile is hidden at once and an urgent report opens in Reports. Decide that one next (section 3) |
-| Words that sound like somebody under 18 | **Open them in Suspensions** and suspend them first, then **Remove** | Removing the words does not take the person off Meet |
+| Words that sound like somebody under 18 | **Open them in Suspensions** and suspend them first, as in *Ask for a permanent ban* below, then **Remove** | A bio or an answer hides the person until you decide it. **Allow** and **Remove** both end that, so only the suspension keeps them off Meet |
 | A person whom a count brought there | **Nothing is wrong** or **It is dealt with** | It only leaves the list. What should happen to them is done in Suspensions |
 
 ### Suspensions (sections 5 and 6)
@@ -527,8 +532,8 @@ their age. The account number stands above it, for everybody who may open the Di
 | To do this | Press | What happens |
 |---|---|---|
 | Suspend somebody there is no report about | **Suspend**, with a note | As from a report. An open report about them stays open |
-| Ask for a permanent ban | **Suspend**, for child safety, under 18 or coming back after a ban, and as the length *For good, once another super admin signs it* | They are off Meet at once, for the longest time there is. The ban waits for a different super admin |
-| Sign one | The tab says how many wait for you. Open it, read what happened, **Sign the permanent ban** | It has no end date any more |
+| Ask for a permanent ban, as either role | **Suspend**, for child safety, under 18 or coming back after a ban, and as the length *For good* | They are off Meet at once, for 365 days if a super admin asked and for 30 if a moderator did. The ban waits until a super admin other than the person who asked signs it |
+| Sign one (`super_admin`) | The tab says how many wait for you. Open it, read what happened, **Sign the permanent ban** | It has no end date any more. It can still be signed when the suspension has ended: Meet then closes for them again, and the meet-ups they host are cancelled |
 | Answer *"I was suspended"* | **Lift it**, with a note, or leave it | Meet opens for them again, unless another suspension still runs. Somebody other than who decided it reads the appeal |
 | Answer *"I was refused as under 18"* | **Correct the birth date** (`super_admin`), only after seeing the ID | The page says how old the date makes them, and what follows, before anything is saved. Write what kind of document it was, never its number |
 | Answer *"My photo was rejected"* | Read *Photos we refused* | Look at it once more. It cannot be allowed afterwards, so if it was a mistake ask them to add it again |
@@ -571,9 +576,11 @@ their age. The account number stands above it, for everybody who may open the Di
   urgent report about its host then opens in **Meet safety**, and its alarm rings until a super admin
   or a Meet moderator takes it. If one of them decided it here, it is theirs already and under Taken.
   Until that report is closed the host stays hidden, and can neither host nor join a meet-up.
-- **About a child, on an errand:** nothing opens by itself, so support tells a super admin at once, and
+- **About a child, on an errand:** if the two of them had that errand together, the person's Meet profile
+  is hidden already. Nothing opens in Meet safety by itself, so support tells a super admin at once, and
   presses **Escalate** when they have answered. The super admin suspends the person, reports it to
-  NCMEC, tells the owner, and then presses **Mark as dealt with**.
+  NCMEC, tells the owner, and only then presses **Mark as dealt with**: closing the report shows the
+  profile again unless the person is suspended.
 - If no super admin answers, leave the report taken and keep trying. Its alarm comes back when its two
   hours are over.
 - *"Another report about a child came in"* means that somebody reported the same meet-up while you were

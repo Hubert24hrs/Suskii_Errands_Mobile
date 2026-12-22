@@ -90,6 +90,9 @@ void main() {
       tester.widget<SwitchListTile>(byKey('meet.report.block')).value,
       isTrue,
     );
+    // On to begin with, so what comes with it is said beside it.
+    expect(find.text(l10n.meetupBlockNote), findsOneWidget);
+    expect(l10n.meetupBlockNote, contains('errands'));
 
     await tap(tester, byKey('meet.report.scam_or_money_request'));
     await tester.enterText(
@@ -119,6 +122,7 @@ void main() {
     await open(tester, entry: 'block');
     // They asked for the block, so it is not a choice; the reason is.
     expect(find.text(l10n.meetupBlockWhy), findsOneWidget);
+    expect(l10n.meetupBlockWhy, contains(l10n.meetupBlockNote));
     expect(byKey('meet.report.block'), findsNothing);
     await send(tester);
     expect(app.database.meetupHostBlocks, isEmpty);
@@ -129,6 +133,22 @@ void main() {
     });
     expect(path(app), AppRoutes.meet);
     expect(find.text(l10n.meetupReportSentBlocked), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  // The server lists there only hosts who have a Meet profile, so the page
+  // must not say that nobody is blocked.
+  testWidgets('with nobody to list, the Blocked page speaks of Meet profiles', (
+    tester,
+  ) async {
+    final app = await signedIn(tester);
+    app.database.meet.v5 = true;
+    await go(tester, app, AppRoutes.meetDetailPath('meet-1'));
+    await open(tester, entry: 'block');
+    await tap(tester, byKey('meet.report.harassment'));
+    await send(tester);
+    await go(tester, app, AppRoutes.meetMeBlocked);
+    expect(find.text("You haven't blocked any Meet profiles"), findsOneWidget);
     await app.dispose(tester);
   });
 

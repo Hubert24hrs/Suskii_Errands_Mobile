@@ -12,6 +12,8 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import {
+  ErrorCodes,
+  isAppError,
   meetAccessRepository,
   meetProfileRepository,
   meetSafetyRepository,
@@ -93,11 +95,21 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
     retry: false,
   });
   const v5 = state.data?.v5 === true;
+  // The server refuses this to somebody suspended, not yet on the changed guidelines, or whose
+  // account cannot use Meet. All of them may still delete their profile, so the answer is why.
   const me = useQuery({
     queryKey: ['meetV5', 'me'],
-    queryFn: () => meetProfileRepository.getMyProfile(),
+    queryFn: () =>
+      meetProfileRepository.getMyProfile().catch((error: unknown) => {
+        if (isAppError(error, ErrorCodes.meetSuspended)) return 'suspended' as const;
+        if (isAppError(error, ErrorCodes.meetGuidelinesOutdated)) return 'outdated' as const;
+        if (isAppError(error, ErrorCodes.meetUnavailable)) return 'unavailable' as const;
+        throw error;
+      }),
     enabled: v5,
   });
+  // The last of them is refused the blocked list too: left out, or it would say nobody is blocked.
+  const blocksClosed = me.data === 'unavailable';
   const blocked = useQuery({
     queryKey: ['meetV5', 'blocked'],
     queryFn: () => meetSafetyRepository.blockedProfiles(),
@@ -122,7 +134,7 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
     status === 'active' ? t.statusActive : status === 'pending_review' ? t.statusPending : t.statusDraft;
 
   let body: ReactNode;
-  if (state.isPending || (v5 && (me.isPending || blocked.isPending))) {
+  if (state.isPending || (v5 && (me.isPending || (blocked.isPending && !blocksClosed)))) {
     body = <StateBlock variant="loading" />;
   } else if (!v5) {
     body = (
@@ -143,8 +155,11 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
       />
     );
   } else {
-    const profile = me.data?.profile;
-    const privacy = me.data?.privacy;
+    const refused = typeof me.data === 'string' ? me.data : undefined;
+    const mine = typeof me.data === 'string' ? undefined : me.data;
+    const profile = mine?.profile;
+    const privacy = mine?.privacy;
+    const canDelete = refused ? state.data?.profile !== undefined : profile !== undefined;
     const setPrivacy = (patch: Partial<MeetPrivacy>) => {
       if (!privacy) return;
       const next = { ...privacy, ...patch };
@@ -161,10 +176,23 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
             {notice}
           </p>
         ) : null}
-        {profile ? (
+        {refused ? (
+          <div className={`${card} flex flex-col gap-sm`} data-testid="meet-account-refused">
+            <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+              {refused === 'suspended'
+                ? t.suspended
+                : refused === 'outdated'
+                  ? t.guidelinesChanged
+                  : dict.errors.ERR_MEET_UNAVAILABLE}
+            </p>
+            {canDelete && !blocksClosed ? (
+              <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{t.stillHere}</p>
+            ) : null}
+          </div>
+        ) : profile ? (
           <section className={card} data-testid="meet-account-profile">
             <p className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-              {fill(t.summary, { name: profile.firstName ?? '', photos: me.data?.approvedPhotos ?? 0 })}
+              {fill(t.summary, { name: profile.firstName ?? '', photos: mine?.approvedPhotos ?? 0 })}
             </p>
             <p className="mt-xs text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
               {statusLabel(profile.status)}
@@ -224,36 +252,38 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
           </section>
         ) : null}
 
-        <section className={card}>
-          <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.blockedTitle}</h2>
-          <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.unblockNote}</p>
-          {(blocked.data ?? []).length === 0 ? (
-            <p className="mt-lg text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{t.blockedEmpty}</p>
-          ) : (
-            <ul className="mt-lg flex flex-col gap-md">
-              {(blocked.data ?? []).map((b) => (
-                <li key={b.profileId} className="flex items-center justify-between gap-md">
-                  <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">
-                    {b.firstName ?? t.someone}
-                  </span>
-                  <button
-                    type="button"
-                    className={secondaryButton}
-                    disabled={busy}
-                    data-testid={`meet-unblock-${b.profileId}`}
-                    onClick={() =>
-                      void run(`meet.unblock:${b.profileId}`, (key) => meetSafetyRepository.unblock(b.profileId, key))
-                    }
-                  >
-                    {t.unblock}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {blocksClosed ? null : (
+          <section className={card}>
+            <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.blockedTitle}</h2>
+            <p className="mt-xs text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.unblockNote}</p>
+            {(blocked.data ?? []).length === 0 ? (
+              <p className="mt-lg text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{t.blockedEmpty}</p>
+            ) : (
+              <ul className="mt-lg flex flex-col gap-md">
+                {(blocked.data ?? []).map((b) => (
+                  <li key={b.profileId} className="flex items-center justify-between gap-md">
+                    <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+                      {b.firstName ?? t.someone}
+                    </span>
+                    <button
+                      type="button"
+                      className={secondaryButton}
+                      disabled={busy}
+                      data-testid={`meet-unblock-${b.profileId}`}
+                      onClick={() =>
+                        void run(`meet.unblock:${b.profileId}`, (key) => meetSafetyRepository.unblock(b.profileId, key))
+                      }
+                    >
+                      {t.unblock}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
 
-        {profile ? (
+        {canDelete ? (
           <section className={card}>
             <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.deleteTitle}</h2>
             <div className="mt-xs flex flex-col gap-sm">

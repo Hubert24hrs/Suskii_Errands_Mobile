@@ -36,12 +36,21 @@ test('a feed row without a point has none to link to', () => {
   });
 });
 
+// The box for an offer asks in this currency, and said naira for a franc errand without amounts.
+test('a feed row keeps its currency when it has no amounts', () => {
+  const row = { request_id: 'r-1', category_key: 'shopping', currency: 'RWF', preferred_price_minor: null };
+  const request = jobRequestFromFeedRow(row);
+  assert.equal(request.preferredPrice, undefined);
+  assert.equal(request.currency, 'RWF');
+});
+
 test('the mock tells a provider as little as the server does', () => {
   mockBehavior.currentUserId = 'user-ada';
   let feed = [];
   new MockProviderRepository(createMockDatabase(), mockBehavior).watchNearbyRequests((r) => (feed = r))();
   const request = feed.find((r) => r.id === 'req-feed-2');
   assert.equal(request.customerId, '');
+  assert.equal(request.currency, 'NGN');
   assert.deepEqual(request.pickup, { label: '', point: { latitude: 6.45, longitude: 3.47 } });
 });
 

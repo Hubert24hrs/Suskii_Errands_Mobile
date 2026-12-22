@@ -1861,7 +1861,14 @@ class MockMeetSafetyRepository extends _MockMeetRepo
     required String idempotencyKey,
   }) => idempotent('meet_report', idempotencyKey, () async {
     await gate();
-    _require(safety: true);
+    // A child-safety concern that names nobody needs no Meet of one's own,
+    // only Meet open here.
+    if (subjectKind == MeetSubjectKind.none &&
+        reason == MeetReportReason.childSafety) {
+      if (!meet.v5) throw const AppError(ErrorCodes.featureUnavailable);
+    } else {
+      _require(safety: true);
+    }
     if ((subjectKind == MeetSubjectKind.none) != (subjectId == null) ||
         (subjectKind == MeetSubjectKind.none &&
             reason != MeetReportReason.childSafety) ||
@@ -1885,6 +1892,11 @@ class MockMeetSafetyRepository extends _MockMeetRepo
             .firstOrNull
             ?.profileId;
       case MeetSubjectKind.message:
+        subject = meet.conversations.values
+            .expand((c) => c.messages)
+            .where((m) => '${m.id}' == subjectId)
+            .firstOrNull
+            ?.sender;
       case MeetSubjectKind.prompt:
       case MeetSubjectKind.gameAnswer:
         subject = null;
@@ -1902,6 +1914,7 @@ class MockMeetSafetyRepository extends _MockMeetRepo
       'subject_kind': subjectKind.wire,
       'subject_id': subjectId,
       'reason': reason.wire,
+      'details': details,
     });
     if (subject != null && reason.childSafetyPriority) {
       // An immediate discovery hold (D16): reversible, not a sanction.
@@ -1915,6 +1928,40 @@ class MockMeetSafetyRepository extends _MockMeetRepo
       blocked: block && subjectKind != MeetSubjectKind.none,
     );
   }, argsHash: '${subjectKind.wire}|$subjectId|${reason.wire}|$details|$block');
+
+  @override
+  Future<List<MeetEndedChat>> endedChats() async {
+    await gate();
+    _require(safety: true);
+    final me = _mine?.profileId;
+    if (me == null) return const <MeetEndedChat>[];
+    final ended = <MeetEndedChat>[];
+    for (final c in meet.conversations.values.where((c) => c.has(me))) {
+      final peer = c.other(me);
+      if (c.status == MeetConversationStatus.open && _reachable(me, peer)) {
+        continue;
+      }
+      final last = c.messages
+          .where((m) => m.sender == peer && !m.removed)
+          .lastOrNull;
+      // They never wrote: there is nothing of theirs in it to report.
+      if (last == null) continue;
+      ended.add(
+        MeetEndedChat(
+          conversationId: c.id,
+          profileId: peer,
+          firstName: meet.people[peer]?.firstName,
+          // The demo does not keep when a chat ended.
+          endedAt: last.at,
+          messageId: last.id,
+          preview: last.kind == MeetMessageKind.game
+              ? null
+              : MockMeetChatRepository._preview(last.body),
+        ),
+      );
+    }
+    return ended..sort((a, b) => b.endedAt.compareTo(a.endedAt));
+  }
 
   @override
   Future<void> block(String profileId, {required String idempotencyKey}) =>

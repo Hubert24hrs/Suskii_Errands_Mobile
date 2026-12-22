@@ -15,6 +15,11 @@ const meetEn = {
   accountBody: 'Your visibility, privacy and blocks. Everything else is in the app.',
   notOn: "Suskii Meet isn't available for your account right now. You can still look at meet-ups here.",
   noProfile: "You don't have a Meet profile. Create one in the Android app.",
+  // The server closes the profile to these two, and lets them undo a block and delete it.
+  suspended: 'Your Meet access is paused for now.',
+  guidelinesChanged:
+    'Our community guidelines have changed. To go on using Meet, read and accept them in the Android app.',
+  stillHere: 'Here you can still unblock people and delete your Meet profile.',
   summary: '{name} · {photos} approved photos',
   statusActive: 'Active',
   statusPending: 'Photos in review',
@@ -27,13 +32,13 @@ const meetEn = {
   showGender: 'Show my gender',
   readReceipts: 'Read receipts',
   blockedTitle: 'Blocked',
-  blockedEmpty: "You haven't blocked anyone.",
+  blockedEmpty: "You haven't blocked any Meet profiles.",
   unblock: 'Unblock',
   unblockNote: 'Unblocking never brings back a match or a chat.',
   someone: 'Someone',
   deleteTitle: 'Delete Meet profile',
   deleteBody:
-    'Your Meet profile, photos and matches are erased. Your chats close, and a copy is kept for 30 days so the other person can still report it. Your Suskii account stays.',
+    'Your Meet profile, photos and matches are erased. Your chats close, and a copy is kept for 30 days, then deleted for both of you. Your Suskii account stays.',
   // Only for somebody whose plan renews, here and where the whole account is deleted.
   deletePlan: 'This does not cancel your paid Meet plan. Cancel it in {store}.',
   storePlay: 'Google Play',

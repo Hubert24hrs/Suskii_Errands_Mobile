@@ -12,6 +12,7 @@ import {
   aboutThePerson,
   decidedHere,
   effectOf,
+  hidesTheirProfile,
   isUrgentItem,
   needsPhotoReason,
   opensUrgentReport,
@@ -53,7 +54,7 @@ import {
   strong,
   useServerNow,
 } from './parts';
-import { subjectWord } from './words';
+import { policeWord, subjectWord } from './words';
 
 const t = dict.meetSafety.content;
 
@@ -279,7 +280,7 @@ function Item({
         </div>
       </div>
 
-      {isUrgentItem(item) ? <Urgent /> : null}
+      {isUrgentItem(item) ? <Urgent item={item} /> : null}
 
       <Panel title={t.whyTitle}>
         <ul className={`flex list-disc flex-col gap-xs pl-xl text-body-large ${strong}`}>
@@ -313,7 +314,8 @@ function Item({
   );
 }
 
-function Urgent() {
+function Urgent({ item }: { item: MeetWaitingItem }) {
+  const hold = hidesTheirProfile(item) ? t.urgent.hidden : t.urgent.notHidden;
   return (
     <section
       aria-label={t.urgent.title}
@@ -321,8 +323,8 @@ function Urgent() {
     >
       <h3 className="text-title-large">{t.urgent.title}</h3>
       <ul className="flex list-disc flex-col gap-sm pl-xl text-body-large">
-        {t.urgent.list.map((line) => (
-          <li key={line}>{line}</li>
+        {[policeWord(item.country), ...t.urgent.list].map((line) => (
+          <li key={line}>{line.replace('{hold}', hold)}</li>
         ))}
       </ul>
     </section>

@@ -9,7 +9,13 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { suspensionEnd, type MeetViewer } from '@/lib/meetSafety';
-import { isRunning, mayLift, maySign } from '@/lib/meetSuspensions';
+import {
+  isRunning,
+  maySign,
+  stillSuspended,
+  suspensionChoices,
+  waitsForSignature,
+} from '@/lib/meetSuspensions';
 import { isAppError, meetSafetyRepository } from '@/lib/repositories';
 import type { MeetBanRequest, MeetPerson, MeetPersonSuspension } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
@@ -32,6 +38,7 @@ import {
   LiftSuspension,
   SignBan,
   SuspendPerson,
+  signerFor,
   type SuspendForm,
 } from './SuspensionQuestions';
 import {
@@ -52,7 +59,7 @@ export function useBanRequests(superAdmin: boolean) {
   return useQuery({
     queryKey: ['meet-safety', 'bans'],
     queryFn: () => meetSafetyRepository.listBanRequests(),
-    // Only a super admin signs one, and nothing else tells the second one that it waits.
+    // Only a super admin signs one, and nothing else tells them that it waits.
     enabled: superAdmin,
     gcTime: 0,
     retry: retryLost,
@@ -131,6 +138,7 @@ function BanRequests({
   viewer: MeetViewer;
   onOpen: (accountId: string) => void;
 }) {
+  const now = useServerNow();
   const columns: Column<MeetBanRequest>[] = [
     {
       key: 'reason',
@@ -165,7 +173,10 @@ function BanRequests({
     {
       key: 'next',
       label: t.bans.columns.next,
-      render: (ban) => (maySign(ban, viewer) ? t.bans.yours : t.bans.others),
+      render: (ban) =>
+        `${t.bans.still[stillSuspended(ban.requestedAt, now)]} ${
+          maySign(ban, viewer) ? t.bans.yours : t.bans.others
+        }`.trim(),
     },
   ];
   return (
@@ -309,7 +320,10 @@ function Decisions({ person, viewer }: { person: MeetPerson; viewer: MeetViewer 
           note,
           key,
         ),
-      () => (days === null ? t.suspend.doneForGood : t.suspend.done),
+      () =>
+        days === null
+          ? t.suspend.doneForGood.replace('{who}', signerFor(viewer))
+          : t.suspend.done,
     );
 
   const lift = (id: string, note: string) =>
@@ -366,7 +380,7 @@ function Decisions({ person, viewer }: { person: MeetPerson; viewer: MeetViewer 
               ? dict.meetSafety.review.suspendedUntil.replace('{date}', formatDateTime(until))
               : t.notSuspended}
         </h2>
-        {!banned && running.some((s) => s.banRequested) ? (
+        {!banned && person.suspensions.some(waitsForSignature) ? (
           <StatusChip label={dict.meetSafety.review.person.banRequested} tone="warning" />
         ) : null}
       </div>
@@ -401,7 +415,11 @@ function Decisions({ person, viewer }: { person: MeetPerson; viewer: MeetViewer 
                   />
                 ) : null}
                 {open?.kind === 'sign' && open.id === s.id && s.approvalId ? (
-                  <SignBan onConfirm={() => void sign(s.approvalId!)} {...asked} />
+                  <SignBan
+                    ended={!isRunning(s, now)}
+                    onConfirm={() => void sign(s.approvalId!)}
+                    {...asked}
+                  />
                 ) : null}
               </li>
             ))}
@@ -483,12 +501,12 @@ function Suspension({
   onSign: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const running = isRunning(s, now);
-  const waiting = running && s.banRequested;
-  const signs = maySign({ accountId: person.accountId, requestedBy: s.decidedBy }, viewer);
+  const waits = waitsForSignature(s);
+  const may = suspensionChoices(person.accountId, s, viewer, now);
   return (
     <>
       <div className="flex flex-col gap-xs">
-        <p className={`text-label-large ${running ? strong : quiet}`}>
+        <p className={`text-label-large ${running || waits ? strong : quiet}`}>
           {word(dict.meetSafety.review.person.suspensionReasons, s.reason)}, {ending(s)}
         </p>
         <p className={`text-body-medium ${quiet}`}>
@@ -504,15 +522,22 @@ function Suspension({
             {dict.meetSafety.review.staffNote}: {s.note}
           </p>
         ) : null}
-        {waiting ? (
+        {waits ? (
           <p className={`text-body-large ${strong}`}>
-            {signs ? t.sign.waiting : viewer.superAdmin ? t.sign.own : t.sign.superAdmin}
+            {running ? null : `${t.sign.ended} `}
+            {may.sign
+              ? running
+                ? t.sign.waiting
+                : t.sign.waitingEnded
+              : s.decidedBy === viewer.accountId
+                ? t.sign.own.replace('{who}', signerFor(viewer))
+                : t.sign.superAdmin}
           </p>
         ) : null}
       </div>
-      {running ? (
+      {running || may.sign ? (
         <div className="flex flex-wrap gap-sm">
-          {waiting && signs ? (
+          {may.sign ? (
             <button
               type="button"
               disabled={busy}
@@ -523,7 +548,7 @@ function Suspension({
               {t.sign.cta}
             </button>
           ) : null}
-          {mayLift(s, viewer, now) ? (
+          {may.lift ? (
             <button
               type="button"
               disabled={busy}
@@ -533,9 +558,9 @@ function Suspension({
             >
               {t.lift.cta}
             </button>
-          ) : (
+          ) : running ? (
             <p className={`text-body-medium ${quiet}`}>{t.lift.superAdmin}</p>
-          )}
+          ) : null}
         </div>
       ) : null}
     </>

@@ -72,7 +72,8 @@ PLATFORM.update({
         "saveProfile", "setArea", "setDiscoveryPrefs", "submitPhoto", "removePhoto",
         "reorderPhotos", "savePrompt", "removePrompt", "getProfile", "giveLocationConsent")},
     **{("meetSafety", m): _MEET_IN_APP for m in (
-        "report", "block", "verificationPose", "submitVerification", "accountNotices")},
+        "report", "block", "endedChats", "verificationPose", "submitVerification",
+        "accountNotices")},
     # Suskii Meet VIP and paid boosts (ADR-0047) are bought in the app through Play Billing or
     # Apple IAP (RevenueCat).
     **{("meetSubscription", m): _MEET_IN_APP for m in (

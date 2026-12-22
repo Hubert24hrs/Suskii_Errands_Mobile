@@ -188,13 +188,26 @@ class _ProviderOnboardingPageState
     }
   }
 
+  /// Straight after sign up this page is alone, with nothing to go back to.
+  Widget? _notNow(AppLocalizations l10n) => context.canPop()
+      ? null
+      : IconButton(
+          key: const ValueKey<String>('onboarding.notNow'),
+          tooltip: l10n.actionNotNow,
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => context.go(AppRoutes.customerHome),
+        );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     if (!_loaded) {
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.providerOnboardingTitle)),
+        appBar: AppBar(
+          leading: _notNow(l10n),
+          title: Text(l10n.providerOnboardingTitle),
+        ),
         body: SafeArea(
           child: switch (_loadError) {
             null => const Padding(
@@ -238,7 +251,10 @@ class _ProviderOnboardingPageState
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.providerOnboardingTitle)),
+      appBar: AppBar(
+        leading: _notNow(l10n),
+        title: Text(l10n.providerOnboardingTitle),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(SSpacing.xl),

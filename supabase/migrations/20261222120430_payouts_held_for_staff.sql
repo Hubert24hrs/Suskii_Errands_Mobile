@@ -499,6 +499,60 @@ BEGIN
   RETURN 'reversed'::public.payout_status;
 END $$;
 
+-- What the gateway paid on payouts that had ended here (`record_payout_result`), until finance has booked
+-- it. The person has that money while the books still say that it is owed to them, so it is not theirs to
+-- withdraw, and nothing pays it once more. Once it is booked the payout is `succeeded`.
+CREATE FUNCTION private.paid_after_end_minor(
+  p_user uuid, p_account ledger.account_type, p_currency char(3))
+RETURNS bigint
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT coalesce(sum(p.amount_minor), 0)::bigint
+  FROM public.payouts p
+  WHERE p.beneficiary_id = p_user AND p.source_account = p_account::text
+    AND p.currency = p_currency AND p.status = 'failed'
+    AND EXISTS (SELECT 1 FROM public.payment_exceptions e
+                WHERE e.reference = 'payout:' || p.id::text AND e.kind = 'payout_paid_after_end'
+                  AND e.resolved_at IS NULL);
+$$;
+REVOKE ALL ON FUNCTION private.paid_after_end_minor(uuid, ledger.account_type, char)
+  FROM PUBLIC, anon, authenticated;
+
+-- Replaced whole. Otherwise the 20261219190000 definition.
+CREATE OR REPLACE FUNCTION private.available_minor(
+  p_user uuid, p_account ledger.account_type, p_currency char(3))
+RETURNS bigint
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT coalesce((SELECT -b.balance_minor FROM ledger.balances b
+                   JOIN ledger.accounts a ON a.id = b.account_id
+                   WHERE a.owner_kind = 'user' AND a.owner_id = p_user
+                     AND a.account_type = p_account AND a.currency = p_currency), 0)
+       - coalesce((SELECT sum(w.amount_minor)::bigint FROM public.withdrawals w
+                   WHERE w.user_id = p_user AND w.source_account = p_account::text
+                     AND w.currency = p_currency
+                     AND w.status IN ('requested', 'awaiting_approval', 'approved',
+                                      'processing')), 0)
+       - coalesce((SELECT sum(p.amount_minor)::bigint FROM public.payouts p
+                   WHERE p.beneficiary_id = p_user AND p.source_account = p_account::text
+                     AND p.currency = p_currency AND p.withdrawal_id IS NULL
+                     AND p.status IN ('requested', 'submitted', 'pending')), 0)
+       - CASE WHEN p_account = 'referral_earnings' THEN
+           coalesce((SELECT sum(rc.amount_minor)::bigint
+                     FROM public.referral_commissions rc
+                     WHERE rc.referrer_id = p_user AND rc.currency = p_currency
+                       AND rc.status = 'holding'), 0)
+         ELSE 0 END
+       -- A job's earnings while its chargeback waits for finance (OD-78). This can take the
+       -- figure below zero, when the provider withdrew before the chargeback arrived: every gate
+       -- compares an amount with it, so a negative figure refuses everything.
+       - CASE WHEN p_account = 'provider_earnings'
+              THEN private.chargeback_reserve_minor(p_user, p_currency) ELSE 0 END
+       - private.paid_after_end_minor(p_user, p_account, p_currency);
+$$;
+
 -- Replaced whole. Otherwise the 20261219200000 definition.
 CREATE OR REPLACE FUNCTION private.pay_out_settled_jobs(p_limit integer DEFAULT 100)
 RETURNS integer
@@ -533,7 +587,9 @@ BEGIN
       -- the front of every run. With nothing left to pay it still comes through, to be settled.
       AND NOT (private.payout_waits_for_account(j.request_id, j.provider_id, j.currency)
                AND private.available_minor(j.provider_id, 'provider_earnings', j.currency) > 0)
-    ORDER BY j.confirmed_at
+    -- Jobs that can be paid come first. One whose provider has no checked account fails on every
+    -- run, and a hundred of them would leave no place for anybody else.
+    ORDER BY private.job_payout_account(j.provider_id, j.currency) IS NULL, j.confirmed_at
     LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)
   LOOP
     BEGIN
@@ -551,7 +607,8 @@ BEGIN
                      AND p.status IN ('requested', 'submitted', 'pending', 'succeeded'));
       PERFORM pg_advisory_xact_lock(hashtextextended(
         'available:' || v_row.provider_id::text || ':' || v_row.currency, 0));
-      v_held  := private.chargeback_reserve_minor(v_row.provider_id, v_row.currency);
+      v_held  := private.chargeback_reserve_minor(v_row.provider_id, v_row.currency)
+                 + private.paid_after_end_minor(v_row.provider_id, 'provider_earnings', v_row.currency);
       v_avail := private.available_minor(v_row.provider_id, 'provider_earnings', v_row.currency);
       v_owed  := least(v_share, v_avail);
       IF v_owed > 0
@@ -562,9 +619,9 @@ BEGIN
           v_row.currency, v_row.request_id, NULL);
         v_count := v_count + 1;
       ELSIF v_share > 0 AND v_held > 0 AND v_avail + v_held > 0 THEN
-        -- What is left is held for a chargeback on another of this provider's jobs (OD-78). The
-        -- money has not left, so this job waits for that review rather than being marked as paid
-        -- by a withdrawal. A job with no share, or a provider with nothing held, settles (A.2).
+        -- What is left is held for a chargeback on another of this provider's jobs (OD-78), or because
+        -- the gateway paid a payout that had ended. This job waits for finance rather than being marked
+        -- as paid by a withdrawal. A job with no share, or a provider with nothing held, settles (A.2).
         NULL;
       ELSE
         -- Already withdrawn by the provider, or nothing to pay: the job's money left by another

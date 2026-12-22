@@ -194,6 +194,9 @@ export function PublishCard({
             point={point}
             onChange={movePin}
             onAddress={setPinAddress}
+            onNoAddress={(left) => {
+              if (left) setPinAddress(undefined);
+            }}
             startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null}
           />
           {pinAddress !== undefined ? (

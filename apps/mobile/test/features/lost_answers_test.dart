@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
+import 'package:suskii_mobile/features/customer/wallet_page.dart';
 
 import '../support/drive.dart';
 import '../support/harness.dart';
@@ -19,8 +22,12 @@ final AppLocalizations l10n = lookupAppLocalizations(const Locale('en'));
 class _Line {
   bool dropNext = false;
 
+  /// Holds the answers back until it completes.
+  Completer<void>? slow;
+
   Future<T> call<T>(Future<T> Function() run) async {
     final answer = await run();
+    await slow?.future;
     if (dropNext) {
       dropNext = false;
       throw const AppError(ErrorCodes.network);
@@ -89,6 +96,20 @@ class _Support extends MockSupportRepository {
     required String idempotencyKey,
   }) => line(
     () => super.replyToTicket(ticketId, body, idempotencyKey: idempotencyKey),
+  );
+}
+
+class _Wallet extends MockWalletRepository {
+  _Wallet(super.db, super.behavior, this.line);
+
+  final _Line line;
+
+  @override
+  Future<WalletTransaction> requestWithdrawal(
+    Money amount, {
+    required String idempotencyKey,
+  }) => line(
+    () => super.requestWithdrawal(amount, idempotencyKey: idempotencyKey),
   );
 }
 
@@ -236,5 +257,114 @@ void main() {
       contains('It is still wrong, here is the reference'),
     );
     await app.dispose(tester);
+  });
+
+  // The key went with the sheet: opened again, it sent the money a second
+  // time, from a page that still showed the balance before the first.
+  group('a withdrawal', () {
+    const asked = Money(-500000, 'NGN');
+
+    Future<TestApp> wallet(WidgetTester tester) async {
+      final app = await signedIn(
+        tester,
+        overrides: <Override>[
+          walletRepositoryProvider.overrideWith(
+            (ref) => _Wallet(
+              ref.watch(mockDatabaseProvider),
+              ref.watch(mockBehaviorProvider),
+              line,
+            ),
+          ),
+        ],
+      );
+      await goTo(tester, app, AppRoutes.customerWallet);
+      return app;
+    }
+
+    int sent(TestApp app) => app
+        .database
+        .walletTransactions[app.behavior.currentUserId]!
+        .where((t) => t.amount == asked)
+        .length;
+
+    Future<void> withdraw(WidgetTester tester) async {
+      await tapOn(tester, find.text(l10n.walletWithdraw));
+      await enterInto(tester, '${l10n.walletWithdrawAmount} (NGN)', '5000');
+      await tapOn(tester, find.text(l10n.walletWithdrawCta));
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      Navigator.of(tester.element(find.byType(WithdrawSheet))).pop();
+      await settle(tester);
+    }
+
+    testWidgets('whose answer was lost shows on the page, and is not sent '
+        'again', (tester) async {
+      final app = await wallet(tester);
+      line.dropNext = true;
+      await withdraw(tester);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      await close(tester);
+      expect(find.text(asked.format()), findsOneWidget);
+
+      await withdraw(tester);
+      expect(find.text(l10n.walletWithdrawSent), findsOneWidget);
+      expect(sent(app), 1);
+
+      // Answered for now, so asking once more is another withdrawal.
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      await withdraw(tester);
+      expect(sent(app), 2);
+      await app.dispose(tester);
+    });
+
+    testWidgets('to another account since is refused once, not for good', (
+      tester,
+    ) async {
+      final app = await wallet(tester);
+      line.dropNext = true;
+      await withdraw(tester);
+      await close(tester);
+      final accounts = app.database.payoutAccounts[app.behavior.currentUserId]!;
+      final first = accounts.single;
+      accounts
+        ..[0] = first.copyWith(isDefault: false)
+        ..add(
+          PayoutAccount(
+            id: 'pa-ada-2',
+            countryCode: first.countryCode,
+            rail: first.rail,
+            institutionCode: first.institutionCode,
+            holderName: first.holderName,
+            isDefault: true,
+            verifiedAt: first.verifiedAt,
+            nameCheck: first.nameCheck,
+            createdAt: first.createdAt,
+          ),
+        );
+
+      await withdraw(tester);
+      expect(find.text(l10n.errIdempotencyKeyReused), findsOneWidget);
+      expect(sent(app), 1);
+      await tapOn(tester, find.text(l10n.walletWithdrawCta));
+      expect(find.text(l10n.walletWithdrawSent), findsOneWidget);
+      expect(sent(app), 2);
+      await app.dispose(tester);
+    });
+
+    testWidgets('answered after the sheet was pulled down shows on the page', (
+      tester,
+    ) async {
+      final app = await wallet(tester);
+      final answer = line.slow = Completer<void>();
+      await withdraw(tester);
+      await close(tester);
+      expect(find.text(asked.format()), findsNothing);
+      answer.complete();
+      await settle(tester);
+      expect(find.text(asked.format()), findsOneWidget);
+      await app.dispose(tester);
+    });
   });
 }

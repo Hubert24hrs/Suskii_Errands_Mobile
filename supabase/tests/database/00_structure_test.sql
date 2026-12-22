@@ -167,6 +167,8 @@ SELECT is(
        'public.meet_answer_daily_question', 'public.meet_report', 'public.meet_block',
        'public.meet_unblock', 'public.meet_blocked_profiles', 'public.meet_verification_pose',
        'public.meet_submit_verification',
+       -- Reporting from a chat that has ended (20261222150700).
+       'public.meet_ended_chats',
        -- Tier perks (20261206160000, ADR-0037); each checks the caller's perk inside.
        'public.meet_member_prefs', 'public.meet_set_member_prefs', 'public.meet_rewind',
        'public.meet_likes_received', 'public.meet_boost', 'public.meet_boost_status',

@@ -10,7 +10,7 @@ import {
   suspensionEnd,
   type MeetViewer,
 } from '@/lib/meetSafety';
-import { BAN_REASONS, ageFrom, startingDays } from '@/lib/meetSuspensions';
+import { ageFrom, mayAskForGood, startingDays } from '@/lib/meetSuspensions';
 import {
   MEET_SUSPENSION_REASONS,
   type MeetPerson,
@@ -44,6 +44,10 @@ export interface SuspendForm {
 
 const FOR_GOOD = 'for-good';
 
+/** Who signs a permanent ban this viewer asks for. */
+export const signerFor = (viewer: MeetViewer) =>
+  viewer.superAdmin ? t.suspend.signers.superAdmin : t.suspend.signers.moderator;
+
 export function SuspendPerson({
   person,
   viewer,
@@ -68,11 +72,9 @@ export function SuspendPerson({
 
   const lengths = suspensionDays('other', viewer.superAdmin);
   const longest = lengths[lengths.length - 1];
-  const mayAskForGood =
-    viewer.superAdmin &&
-    BAN_REASONS.some((r) => r === reason) &&
-    !person.suspensions.some((s) => s.banRequested && !s.liftedAt);
-  const forGood = length === FOR_GOOD && mayAskForGood;
+  const canBeForGood = mayAskForGood(reason, person.suspensions);
+  const forGood = length === FOR_GOOD && canBeForGood;
+  const signer = signerFor(viewer);
   const days =
     length === undefined || length === FOR_GOOD
       ? startingDays(reason, viewer.superAdmin)
@@ -124,7 +126,10 @@ export function SuspendPerson({
       </div>
       <Field
         label={words.lengthLabel}
-        hint={(forGood ? t.suspend.forGoodHint : words.hourNote).replace('{date}', ends)}
+        hint={(forGood ? t.suspend.forGoodHint.replace('{who}', signer) : words.hourNote).replace(
+          '{date}',
+          ends,
+        )}
       >
         <select
           value={forGood ? FOR_GOOD : days}
@@ -141,7 +146,9 @@ export function SuspendPerson({
                   : words.days.replace('{n}', String(n))}
             </option>
           ))}
-          {mayAskForGood ? <option value={FOR_GOOD}>{t.suspend.forGood}</option> : null}
+          {canBeForGood ? (
+            <option value={FOR_GOOD}>{t.suspend.forGood.replace('{who}', signer)}</option>
+          ) : null}
         </select>
       </Field>
       <NoteField
@@ -211,16 +218,21 @@ export function LiftSuspension({
 }
 
 export function SignBan({
+  ended,
   busy,
   problem,
   onConfirm,
   onCancel,
-}: Asked & { onConfirm: () => void }) {
+}: Asked & {
+  /** The suspension it was asked for with is over. */
+  ended: boolean;
+  onConfirm: () => void;
+}) {
   return (
     <ConfirmBox
       title={t.sign.confirm}
       rows={[
-        [words.whatTheySee, t.sign.sees],
+        [words.whatTheySee, ended ? t.sign.seesEnded : t.sign.sees],
         [t.alsoKnow, t.sign.know],
       ]}
       danger

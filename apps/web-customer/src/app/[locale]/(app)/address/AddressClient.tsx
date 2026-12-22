@@ -31,20 +31,20 @@ export function AddressClient({ locale, dict }: { locale: Locale; dict: Dictiona
   const router = useRouter();
   const queryClient = useQueryClient();
   const home = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
-  const [label, setLabel, fillLabel] = useAddressText();
+  const [label, setLabel, fillLabel, pin] = useAddressText();
   // Where the pin is, once somebody has put it anywhere: the map's opening view is not a choice,
   // and there is nothing to save until there is one.
   const [point, setPoint] = useState<GeoPoint>();
   const [saving, setSaving] = useState(false);
-  const [noStreet, setNoStreet] = useState(false);
   const [error, setError] = useState<string>();
   // One key per save intent: kept on failure so a retry replays it, dropped on a change.
   const saveKey = useRef<string | undefined>(undefined);
+  const canSave = point !== undefined && label.trim().length >= 2 && !saving && !pin.held;
 
   // An address already saved: start from it.
   useEffect(() => {
     if (home.data && point === undefined) {
-      setLabel(home.data.label);
+      fillLabel(home.data.label);
       setPoint(home.data.point);
     }
     // Only when the saved address first arrives.
@@ -53,7 +53,6 @@ export function AddressClient({ locale, dict }: { locale: Locale; dict: Dictiona
 
   function fill(found: string, how?: { overTyped: boolean }) {
     fillLabel(found, how);
-    setNoStreet(false);
     saveKey.current = undefined;
   }
 
@@ -63,7 +62,7 @@ export function AddressClient({ locale, dict }: { locale: Locale; dict: Dictiona
   }
 
   async function save() {
-    if (!point || label.trim().length < 2 || saving) return;
+    if (!canSave) return;
     setSaving(true);
     setError(undefined);
     saveKey.current ??= newIdempotencyKey();
@@ -95,7 +94,8 @@ export function AddressClient({ locale, dict }: { locale: Locale; dict: Dictiona
         // Searched for by name, so it is the address now, whatever the field said of the last pin.
         onFound={(found) => fill(found, { overTyped: true })}
         onAddress={(found) => fill(found)}
-        onNoAddress={() => setNoStreet(true)}
+        onWaiting={pin.onWaiting}
+        onNoAddress={pin.onNoAddress}
       />
       {point ? (
         <div className="flex flex-col gap-xs">
@@ -114,7 +114,7 @@ export function AddressClient({ locale, dict }: { locale: Locale; dict: Dictiona
               saveKey.current = undefined;
             }}
           />
-          {noStreet && label.trim() === '' ? (
+          {pin.missing ? (
             <p role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
               {t.noStreet}
             </p>
@@ -130,7 +130,7 @@ export function AddressClient({ locale, dict }: { locale: Locale; dict: Dictiona
         type="button"
         data-testid="address-save"
         className={btnPrimary}
-        disabled={!point || label.trim().length < 2 || saving}
+        disabled={!canSave}
         onClick={() => void save()}
       >
         {saving ? t.saving : t.save}

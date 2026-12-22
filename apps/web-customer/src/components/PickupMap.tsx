@@ -15,6 +15,7 @@ import { googleMapsApiKey, loadGoogleMaps } from '@/lib/maps';
 import { browserPosition, lastKnownIfGranted } from '@/lib/addressLookup';
 import { MAX_ADDRESS_SEARCH, MIN_ADDRESS_SEARCH, addressSearchText } from '@/lib/addressSearch';
 import { FALLBACK_COUNTRY } from '@/lib/deviceCountry';
+import { PinAddressLookup, metresBetween } from '@/lib/pinAddressLookup';
 import { ErrorCodes, bootstrapRepository, isAppError, placesRepository } from '@/lib/repositories';
 import type { FoundAddress, GeoPoint, NearbyArea } from '@/mocks/types';
 import { useIsVisitor } from './Session';
@@ -52,10 +53,6 @@ export function pinCountsAsChosen(chosen: boolean, startCentre: GeoPoint, target
   return chosen || metresBetween(startCentre, target) > toleranceMetres;
 }
 
-/** How long the map must rest before the pin's address is looked up. */
-export const ADDRESS_DEBOUNCE_MS = 1200;
-/** Smaller moves keep the address the pin already has. */
-export const ADDRESS_MIN_MOVE_METRES = 25;
 /**
  * As near as this, the pin keeps an address that was searched for while it is moved to the right
  * door: looking that spot up would put a neighbour's number over the one the customer typed.
@@ -63,14 +60,6 @@ export const ADDRESS_MIN_MOVE_METRES = 25;
 const FOUND_ADDRESS_METRES = 150;
 
 const NO_AREAS: NearbyArea[] = [];
-
-/** Metres between two points; equirectangular, exact enough for tens of metres. */
-export function metresBetween(a: GeoPoint, b: GeoPoint): number {
-  const rad = Math.PI / 180;
-  const x = (b.longitude - a.longitude) * rad * Math.cos(((a.latitude + b.latitude) / 2) * rad);
-  const y = (b.latitude - a.latitude) * rad;
-  return 6_371_000 * Math.sqrt(x * x + y * y);
-}
 
 export function PickupMap({
   dict,
@@ -80,6 +69,7 @@ export function PickupMap({
   onChange,
   onAddress,
   onFound,
+  onWaiting,
   onNoAddress,
   showSearch = false,
   offerMyLocation = true,
@@ -113,8 +103,16 @@ export function PickupMap({
   onAddress?: (label: string) => void;
   /** The address a search found. Without it, the address goes to `onAddress` like any other. */
   onFound?: (label: string) => void;
-  /** The pin is set and no address was found there. Only with `onAddress`. */
-  onNoAddress?: () => void;
+  /**
+   * Whether the pin's address is on its way, for a page that sends the two together: until then the
+   * one it has is about the spot before. Only with `onAddress`.
+   */
+  onWaiting?: (waiting: boolean) => void;
+  /**
+   * The pin is set and no address was found there; `left` when the pin is not where its last one
+   * was, which is then not its address any more. Only with `onAddress`.
+   */
+  onNoAddress?: (left: boolean) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
@@ -125,11 +123,22 @@ export function PickupMap({
   onChangeRef.current = onChange;
   const onAddressRef = useRef(onAddress);
   onAddressRef.current = onAddress;
-  // Where the address shown was last looked up (or given from outside), and how far the pin may
-  // move and keep it.
-  const addressedAt = useRef(point && { point, within: ADDRESS_MIN_MOVE_METRES });
-  const addressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const addressRequest = useRef(0);
+  const onWaitingRef = useRef(onWaiting);
+  onWaitingRef.current = onWaiting;
+  const onNoAddressRef = useRef(onNoAddress);
+  onNoAddressRef.current = onNoAddress;
+  const [address] = useState(
+    () =>
+      new PinAddressLookup({
+        lookUp: (p) => placesRepository.reverseGeocode(p, document.documentElement.lang || undefined),
+        onAddress: (label) => onAddressRef.current?.(label),
+        onNothing: (left) => onNoAddressRef.current?.(left),
+        onWaiting: (waiting) => onWaitingRef.current?.(waiting),
+      }),
+  );
+  // The point this map reported last. Any other was given from outside, and comes with its own
+  // address.
+  const reported = useRef<GeoPoint | undefined>(undefined);
   // Whether the pin is somewhere somebody chose: a point given from outside,
   // the browser's position, or the customer dragging the map. Until then the
   // map sits on the default centre and reports nothing.
@@ -160,53 +169,34 @@ export function PickupMap({
     return ++placing.current;
   };
 
-  /** Puts the pin where a search or the browser says. */
-  const place = (p: GeoPoint, addressWithin = ADDRESS_MIN_MOVE_METRES) => {
-    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-    addressRequest.current++;
-    addressedAt.current = { point: p, within: addressWithin };
+  const report = (p: GeoPoint) => {
     chosen.current = true;
+    reported.current = p;
     onChangeRef.current(p);
-    map.current?.panTo({ lat: p.latitude, lng: p.longitude });
-    map.current?.setZoom(16);
   };
 
-  const lookUpAddress = async (p: GeoPoint) => {
-    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-    const request = ++addressRequest.current;
-    addressedAt.current = { point: p, within: ADDRESS_MIN_MOVE_METRES };
-    let label: string | null = null;
-    try {
-      label = await placesRepository.reverseGeocode(p, document.documentElement.lang || undefined);
-    } catch {
-      // No geocoder, the allowance spent or no network: the customer types.
-    }
-    if (request !== addressRequest.current) return;
-    if (label) onAddressRef.current?.(label);
-    else onNoAddress?.();
+  /** Puts the pin where a search or the browser says. */
+  const place = (p: GeoPoint) => {
+    report(p);
+    map.current?.panTo({ lat: p.latitude, lng: p.longitude });
+    map.current?.setZoom(16);
   };
 
   const pinSettled = (p: GeoPoint) => {
     const start = startCentre.current;
     if (start && !pinCountsAsChosen(touched.current || startIsPin.current, start, p)) return;
-    chosen.current = true;
-    onChangeRef.current(p);
-    if (!onAddressRef.current) return;
-    const last = addressedAt.current;
-    if (last && metresBetween(last.point, p) < last.within) return;
-    if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-    addressTimer.current = setTimeout(() => void lookUpAddress(p), ADDRESS_DEBOUNCE_MS);
+    report(p);
+    if (onAddressRef.current) address.settled(p);
   };
   const pinSettledRef = useRef(pinSettled);
   pinSettledRef.current = pinSettled;
 
   useEffect(
     () => () => {
-      if (addressTimer.current !== undefined) clearTimeout(addressTimer.current);
-      addressRequest.current++;
+      address.mark(undefined);
       placing.current++;
     },
-    [],
+    [address],
   );
   const [locating, setLocating] = useState(false);
   const [failed, setFailed] = useState<'denied' | 'off' | 'unavailable' | false>(false);
@@ -272,16 +262,15 @@ export function PickupMap({
   }, [areas]);
 
   useEffect(() => {
-    if (point) chosen.current = true;
+    if (!point) return;
+    chosen.current = true;
     const m = map.current;
-    if (!m || !point) return;
-    const c = m.getCenter();
+    const c = m?.getCenter();
     if (c && Math.abs(c.lat() - point.latitude) < 1e-5 && Math.abs(c.lng() - point.longitude) < 1e-5) return;
-    // A point given from outside comes with its own address; one the pin was just put on is marked.
-    if (addressedAt.current?.point !== point) addressedAt.current = { point, within: ADDRESS_MIN_MOVE_METRES };
-    m.panTo({ lat: point.latitude, lng: point.longitude });
-    m.setZoom(16);
-  }, [point]);
+    if (point !== reported.current) address.mark(point);
+    m?.panTo({ lat: point.latitude, lng: point.longitude });
+    m?.setZoom(16);
+  }, [point, address]);
 
   // The browser's position, once, when nothing better is set and location is
   // already allowed. Never prompts.
@@ -291,11 +280,8 @@ export function PickupMap({
     let cancelled = false;
     void lastKnownIfGranted().then((p) => {
       if (cancelled || !p || pointRef.current !== undefined || chosen.current) return;
-      chosen.current = true;
-      onChangeRef.current(p);
-      map.current?.panTo({ lat: p.latitude, lng: p.longitude });
-      map.current?.setZoom(16);
-      if (onAddressRef.current) void lookUpAddress(p);
+      place(p);
+      if (onAddressRef.current) void address.now(p);
     });
     return () => {
       cancelled = true;
@@ -316,7 +302,7 @@ export function PickupMap({
       return;
     }
     place(p);
-    if (onAddressRef.current) await lookUpAddress(p);
+    if (onAddressRef.current) void address.now(p);
   }
 
   /** Finds the typed address and puts the pin there. When it finds nothing, or cannot look, it says
@@ -352,7 +338,8 @@ export function PickupMap({
     }
     const { label } = found;
     setSearchNote({ text: dict.map.searchFound.replace('{address}', () => label), failed: false });
-    place(found.point, FOUND_ADDRESS_METRES);
+    address.mark(found.point, FOUND_ADDRESS_METRES);
+    place(found.point);
     (onFound ?? onAddressRef.current)?.(label);
   }
 

@@ -200,6 +200,8 @@ export function mapReportDetail(row: Row): MeetReportDetail {
     ),
     reporterId: text(row['reporter_user_id']),
     subjectId: text(row['subject_user_id']),
+    reporterCountry: text(row['reporter_country_code']),
+    subjectCountry: text(row['subject_country_code']),
     details: text(row['details']),
     note: text(row['resolution_note']),
     resolvedBy: text(row['resolved_by']),
@@ -308,6 +310,7 @@ export function mapWaitingRow(row: Row): MeetWaitingItem {
     openReports: count(context['reports']),
     sameFileAccounts: count(context['same_picture_accounts']),
     accountId: text(context['author_user_id']),
+    country: text(context['author_country_code']),
     ...waitingContent(kind, row['content']),
     picturePaths: strings([content['media_path'], content['thumb_path']]),
     profileNow: mapProfileNow(context['profile_now']),
@@ -321,6 +324,7 @@ export function mapPerson(row: Row): MeetPerson {
   const status = text(eligibility['status']);
   return {
     accountId: String(row['user_id']),
+    country: text(row['country_code']),
     eligibility:
       status === undefined
         ? undefined

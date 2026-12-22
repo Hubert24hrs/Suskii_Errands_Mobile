@@ -87,6 +87,7 @@ class PickupMap extends ConsumerStatefulWidget {
     this.showSearch = false,
     this.countryCode,
     this.onFound,
+    this.onWaiting,
     this.onNoAddress,
     this.onAddress,
     this.startFromLastKnown = false,
@@ -123,9 +124,15 @@ class PickupMap extends ConsumerStatefulWidget {
   /// so what the field says is about the last pin.
   final ValueChanged<String>? onFound;
 
+  /// Whether the address of the pin is still on its way, for a page that
+  /// saves the two together: until then the one it was given is about the
+  /// spot before. Only when [onAddress] is set too.
+  final ValueChanged<bool>? onWaiting;
+
   /// The pin was set but no address was found there, for a page that asks
-  /// the customer to type it. Only when [onAddress] is set too.
-  final VoidCallback? onNoAddress;
+  /// the customer to type it: whether the pin has left the spot of the last
+  /// address too. Only when [onAddress] is set too.
+  final ValueChanged<bool>? onNoAddress;
 
   /// With no [point], start from the phone's last known position when
   /// location permission is already granted (never asks), and report it as
@@ -142,7 +149,8 @@ class PickupMap extends ConsumerStatefulWidget {
   ConsumerState<PickupMap> createState() => _PickupMapState();
 }
 
-class _PickupMapState extends ConsumerState<PickupMap> {
+class _PickupMapState extends ConsumerState<PickupMap>
+    with AutomaticKeepAliveClientMixin<PickupMap> {
   gm.GoogleMapController? _controller;
   GeoPoint? _target;
   bool _locating = false;
@@ -184,10 +192,20 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     onAddress: (String label) {
       if (mounted) widget.onAddress?.call(label);
     },
-    onNothing: () {
-      if (mounted) widget.onNoAddress?.call();
+    onNothing: (bool left) {
+      if (mounted) widget.onNoAddress?.call(left);
+    },
+    onWaiting: (bool waiting) {
+      if (!mounted) return;
+      updateKeepAlive();
+      widget.onWaiting?.call(waiting);
     },
   )..mark(widget.point);
+
+  /// A list drops what is scrolled away. Somebody who goes on down the form
+  /// still gets the phone's position they asked for, and its address.
+  @override
+  bool get wantKeepAlive => _locating || _address.waiting;
 
   @override
   void initState() {
@@ -481,6 +499,8 @@ class _PickupMapState extends ConsumerState<PickupMap> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    updateKeepAlive();
     final pin = _pinArea(context);
     if (!widget.showSearch) return pin;
     return Column(
@@ -690,28 +710,55 @@ double metresBetween(GeoPoint a, GeoPoint b) {
 /// is skipped when the pin is within [minMoveMetres] of the last address,
 /// so the camera settling where it already was costs nothing. Each lookup
 /// spends the customer's hourly geocode allowance (`geocode.hourly_per_user`).
-/// An answer that arrives after a later move is dropped.
+/// An answer that arrives after a later lookup is dropped, and one that takes
+/// longer than [limit] is not waited for.
 class PinAddressLookup {
   PinAddressLookup({
     required this.lookUp,
     required this.onAddress,
     this.onNothing,
+    this.onWaiting,
     this.debounce = const Duration(milliseconds: 1200),
+    this.limit = const Duration(seconds: 10),
     this.minMoveMetres = 25,
   });
 
   final Future<String?> Function(GeoPoint point) lookUp;
   final ValueChanged<String> onAddress;
 
-  /// The lookup came back without an address, whatever the reason.
-  final VoidCallback? onNothing;
+  /// The lookup came back without an address, whatever the reason: whether
+  /// the pin had left the spot of the last one, which is then not its
+  /// address any more.
+  final ValueChanged<bool>? onNothing;
+
+  /// Whether the pin is still waiting for its address: from the moment it
+  /// comes to rest on a new spot to the answer for that spot.
+  final ValueChanged<bool>? onWaiting;
   final Duration debounce;
+  final Duration limit;
   final double minMoveMetres;
 
   GeoPoint? _addressedAt;
   late double _keepWithin = minMoveMetres;
   Timer? _timer;
   int _request = 0;
+  bool _asking = false;
+  bool _waiting = false;
+
+  /// What [onWaiting] said last.
+  bool get waiting => _waiting;
+
+  bool _near(GeoPoint point) {
+    final last = _addressedAt;
+    return last != null && metresBetween(last, point) < _keepWithin;
+  }
+
+  void _tell() {
+    final waiting = _asking || (_timer?.isActive ?? false);
+    if (waiting == _waiting) return;
+    _waiting = waiting;
+    onWaiting?.call(waiting);
+  }
 
   /// [point] already has its address (the saved home address, or one that
   /// was searched for): settling there looks nothing up, and nor does
@@ -720,38 +767,45 @@ class PinAddressLookup {
   void mark(GeoPoint? point, {double? keepWithinMetres}) {
     _timer?.cancel();
     _request++;
+    _asking = false;
     _addressedAt = point;
     _keepWithin = keepWithinMetres ?? minMoveMetres;
+    _tell();
   }
 
   /// The pin came to rest on [point].
   void settled(GeoPoint point) {
     // Whatever was waiting was for a spot the pin has left.
     _timer?.cancel();
-    final last = _addressedAt;
-    if (last != null && metresBetween(last, point) < _keepWithin) return;
-    _timer = Timer(debounce, () => unawaited(now(point)));
+    if (!_near(point)) _timer = Timer(debounce, () => unawaited(now(point)));
+    _tell();
   }
 
   /// Looks up [point] straight away ("Use my location").
   Future<void> now(GeoPoint point) async {
     _timer?.cancel();
     final request = ++_request;
+    // Unanswered, the spot asked about last has no address to keep.
+    final left = _asking || !_near(point);
     _addressedAt = point;
     _keepWithin = minMoveMetres;
+    _asking = true;
+    _tell();
     String? label;
     try {
-      label = await lookUp(point);
+      label = await lookUp(point).timeout(limit);
     } on Object {
       // No geocoder, the allowance spent or no network: the customer types.
       label = null;
     }
     if (request != _request) return;
+    _asking = false;
     if (label != null && label.isNotEmpty) {
       onAddress(label);
     } else {
-      onNothing?.call();
+      onNothing?.call(left);
     }
+    _tell();
   }
 
   void dispose() {

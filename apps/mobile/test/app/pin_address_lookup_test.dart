@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/app/maps.dart';
@@ -120,10 +122,112 @@ void main() {
     final l = PinAddressLookup(
       lookUp: (_) => Future<String?>.error(StateError('no geocoder')),
       onAddress: filled.add,
-      onNothing: () => none++,
+      onNothing: (_) => none++,
     );
     await l.now(lekki);
     expect(filled, isEmpty);
+    expect(none, 1);
+    l.dispose();
+  });
+
+  group('says while an address is on its way', () {
+    late List<bool> said;
+    PinAddressLookup waiting({
+      Duration delay = Duration.zero,
+      bool found = true,
+    }) {
+      said = <bool>[];
+      return PinAddressLookup(
+        lookUp: (GeoPoint p) async {
+          await Future<void>.delayed(delay);
+          return found ? 'at ${p.latitude}' : null;
+        },
+        onAddress: (_) {},
+        onWaiting: said.add,
+      );
+    }
+
+    testWidgets('from the moment the pin has moved to the answer', (
+      tester,
+    ) async {
+      for (final found in <bool>[true, false]) {
+        final l = waiting(
+          delay: const Duration(milliseconds: 500),
+          found: found,
+        )..mark(lekki);
+        l.settled(nudged);
+        expect(said, isEmpty, reason: 'the same address');
+        l.settled(moved);
+        expect(said, <bool>[true]);
+        await tester.pump(const Duration(milliseconds: 1300));
+        expect(said, <bool>[true], reason: 'asked, not answered');
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(said, <bool>[true, false]);
+        l.dispose();
+      }
+    });
+
+    testWidgets('not once the pin is back, or was given an address', (
+      tester,
+    ) async {
+      final l = waiting()
+        ..mark(lekki)
+        ..settled(moved)
+        ..settled(nudged);
+      expect(said, <bool>[true, false]);
+      l
+        ..settled(moved)
+        ..mark(moved);
+      expect(said, <bool>[true, false, true, false]);
+      await tester.pump(const Duration(seconds: 2));
+      expect(said, hasLength(4));
+      l.dispose();
+    });
+
+    testWidgets('and still when the one that came was for the spot before', (
+      tester,
+    ) async {
+      final l = waiting(delay: const Duration(milliseconds: 500))
+        ..mark(lekki)
+        ..settled(moved);
+      await tester.pump(const Duration(milliseconds: 1300));
+      l.settled(lekki);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(said, <bool>[true]);
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(said, <bool>[true, false]);
+      l.dispose();
+    });
+  });
+
+  testWidgets('nothing found says whether the pin had left the last address, '
+      'which is no longer its own then', (tester) async {
+    final left = <bool>[];
+    final l = PinAddressLookup(
+      lookUp: (_) async => null,
+      onAddress: (_) {},
+      onNothing: left.add,
+    )..mark(lekki);
+    // "Use my location", at home.
+    await l.now(nudged);
+    expect(left, <bool>[false]);
+    await l.now(moved);
+    expect(left, <bool>[false, true]);
+    l.dispose();
+  });
+
+  testWidgets('a lookup that never comes back counts as nothing found', (
+    tester,
+  ) async {
+    var none = 0;
+    final l = PinAddressLookup(
+      lookUp: (_) => Completer<String?>().future,
+      onAddress: (_) {},
+      onNothing: (_) => none++,
+    )..settled(lekki);
+    await tester.pump(const Duration(seconds: 5));
+    expect(none, 0);
+    await tester.pump(const Duration(seconds: 7));
     expect(none, 1);
     l.dispose();
   });

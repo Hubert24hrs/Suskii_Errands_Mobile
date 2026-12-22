@@ -1411,6 +1411,23 @@ export class MockDatabase {
         providerId: 'provider-swift',
         workerId: 'provider-musa',
       },
+      // The same worker, already at it, with goods to buy.
+      'job-w2': {
+        id: 'job-w2',
+        customerId: 'user-chidi',
+        categoryId: 'errands_delivery',
+        isCustomCategory: false,
+        description: 'Buy printer paper in Computer Village and bring it to the front desk.',
+        mediaPaths: [],
+        pickup: { label: 'Computer Village, Ikeja', point: { latitude: 6.595, longitude: 3.342 } },
+        urgency: 'standard',
+        status: 'in_progress',
+        createdAt: hoursFrom(now, -4),
+        agreedPrice: ngn(600000),
+        itemFloat: ngn(1200000),
+        providerId: 'provider-swift',
+        workerId: 'provider-musa',
+      },
     };
     Object.assign(this.requests, feed, jobs);
 

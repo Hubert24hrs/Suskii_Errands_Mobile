@@ -121,7 +121,7 @@ class SupabaseProviderRepository implements ProviderRepository {
       _gateway.selectWhereAny(
         'jobs',
         'request_id, provider_id, agreed_amount_minor, currency, assigned_at, '
-            'confirmed_at, created_at',
+            'confirmed_at, settled_at, created_at',
         anyOf: const <String>['provider_id', 'worker_id'],
         value: _gateway.currentAuthUserId!,
         orderBy: 'created_at',
@@ -157,9 +157,12 @@ class SupabaseProviderRepository implements ProviderRepository {
 
   /// Whether a job can still be among the active ones, by its own row alone:
   /// one finished more than a week ago is not worth reading every few seconds.
+  /// Finished is confirmed and settled: until the money is released a dispute
+  /// can open the job again, for as long as staff need to decide it.
   static bool _mayBeActive(Map<String, dynamic> job, DateTime now) {
     final at = job['confirmed_at'];
     return at == null ||
+        job['settled_at'] == null ||
         now.difference(SupabaseGateway.asTimestamp(at)) <
             finishedJobStaysActive;
   }

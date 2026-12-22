@@ -360,6 +360,9 @@ answers the gateway, so it appears in the console's exceptions list instead of i
 
 ## Chargebacks and jobs the sweeps hold (2026-12-18, ADR-0055)
 
+The kinds `payout_held` and `payout_paid_after_end` are about payouts: RB-04, *Payout held for staff* and
+*A payout paid after it had ended*. Do not close the second one before the payout is booked.
+
 Four exception kinds, all in the console's payment exceptions list (finance and super admin):
 
 - **`chargeback_contest`**: one for every chargeback the books took, held or settled, job or tip,
@@ -375,8 +378,10 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
   that takes earnings back from the provider **against the job** (the request id), so the
   withdrawal hold below drops by what it takes back; one posted without it is held twice
   until the row is resolved (ADR-0060). Only a take-back lowers the hold: if you give money
-  back to the provider against the job, resolve the row at the same time. If the gateway
-  reports it again, the same row opens again. **If the job is still in a working state** (a job
+  back to the provider against the job, resolve the row at the same time. If you took the
+  earnings back and the job's payout still waits to be sent by hand, end that payout too (RB-04,
+  *A payout that stays on hold for good*). If the gateway reports the chargeback again, the same
+  row opens again. **If the job is still in a working state** (a job
   with goods money is the usual case), contact the provider first, before they buy anything: the
   customer's payment is gone, and the job has not stopped on its own. While the row is open,
   neither hourly run pays out on that job: no goods money is released and no earnings are

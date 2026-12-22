@@ -105,6 +105,7 @@ export class MockProviderRepository extends MockRepo {
       status: 'published',
       createdAt: request.createdAt,
       scheduledAt: request.scheduledAt,
+      currency: this.db.countryPacks[this.db.users[request.customerId]?.countryCode ?? '']?.currencyCode,
       preferredPrice: request.preferredPrice,
       itemFloat: request.itemFloat,
     };

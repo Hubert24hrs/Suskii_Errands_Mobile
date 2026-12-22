@@ -4,7 +4,8 @@
 // * Every read is written to the audit log by the function that answers it, the queue included.
 // * Pictures are named by path and signed with the staff member's own token against `meet-media`,
 //   whose read policy admits report evidence and profile photos to Meet moderators and super admins
-//   in scope, and evidence never to the person reported. Nothing here keeps a URL.
+//   in scope, and evidence never to the person reported. Nothing here keeps a URL, and the browser
+//   keeps no copy of a picture.
 // * Taking a report asks for no fresh code (admin_meet_take_report), so nothing stands between an
 //   alarm and somebody answering it. Every decision does.
 
@@ -60,10 +61,9 @@ export class SupabaseMeetSafetyRepository extends SupabaseAdminRepo {
   }
 
 
-  /** Links in the order asked for; null where the file is not copied yet or was deleted. */
-  async openPictures(paths: string[]): Promise<Array<string | null>> {
-    const signed = await this.gw.signedUrls('meet-media', paths, PICTURE_SECONDS);
-    return paths.map((path) => signed.get(path) ?? null);
+  /** In the order asked for; null where the file is not copied yet or was deleted. */
+  async openPictures(paths: string[]): Promise<Array<Blob | null>> {
+    return this.gw.privateFiles('meet-media', paths, PICTURE_SECONDS);
   }
 
   async takeReport(reportId: string, idempotencyKey: string): Promise<void> {
@@ -127,7 +127,7 @@ export class SupabaseMeetSafetyRepository extends SupabaseAdminRepo {
   /**
    * A report about them stays as it is: closing it is resolveReport. A retry must send the same
    * `until`. Without one it asks for a permanent ban: they are suspended for the longest the role
-   * allows, until a second super admin signs it with approveBan.
+   * allows, until a super admin who did not ask for it signs it with approveBan.
    */
   async suspend(
     accountId: string,

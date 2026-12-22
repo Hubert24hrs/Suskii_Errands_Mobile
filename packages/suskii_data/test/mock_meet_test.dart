@@ -575,6 +575,34 @@ void main() {
       );
     });
 
+    test('somebody who left the chat can still be reported', () async {
+      expect(await safety.endedChats(), isEmpty);
+      await matches.unmatch('meet-m-2', idempotencyKey: key());
+      // Chidi never wrote, so there is nothing of his to report.
+      await matches.unmatch('meet-m-1', idempotencyKey: key());
+      final ended = (await safety.endedChats()).single;
+      expect(ended.conversationId, 'meet-c-2');
+      expect(ended.firstName, 'Kofi');
+      expect(ended.preview, 'Haha, your turn on the game!');
+
+      await safety.report(
+        subjectKind: MeetSubjectKind.message,
+        subjectId: '${ended.messageId}',
+        reason: MeetReportReason.harassment,
+        idempotencyKey: key(),
+      );
+      expect(db.meet.reports.last['subject_id'], '${ended.messageId}');
+      expect(
+        (await safety.blockedProfiles()).map((b) => b.profileId),
+        contains(ended.profileId),
+      );
+
+      // Without a profile there is no name, and they can be reported all the
+      // same.
+      db.meet.people.remove(ended.profileId);
+      expect((await safety.endedChats()).single.firstName, isNull);
+    });
+
     test('a concern with no subject is child safety only', () async {
       await expectLater(
         safety.report(
@@ -590,6 +618,36 @@ void main() {
         idempotencyKey: key(),
       );
       expect(receipt.reportId, isNotEmpty);
+    });
+
+    test("that concern needs no Meet of one's own, a report about somebody "
+        'does', () async {
+      Future<void> report(MeetSubjectKind kind, MeetReportReason reason) =>
+          safety.report(
+            subjectKind: kind,
+            subjectId: kind == MeetSubjectKind.none ? null : 'meet-p-tobi',
+            reason: reason,
+            idempotencyKey: key(),
+          );
+      for (final (eligibility, code) in <(MeetEligibility, String)>[
+        (MeetEligibility.none, ErrorCodes.meetEligibilityRequired),
+        (MeetEligibility.refused, ErrorCodes.meetUnavailable),
+        (MeetEligibility.unavailable, ErrorCodes.meetUnavailable),
+      ]) {
+        db.meet.eligibility['user-ada'] = eligibility;
+        await report(MeetSubjectKind.none, MeetReportReason.childSafety);
+        await expectLater(
+          report(MeetSubjectKind.profile, MeetReportReason.childSafety),
+          throwsA(_code(code)),
+        );
+      }
+      expect(db.meet.reports, hasLength(3));
+      // Only where Meet is open at all.
+      db.meet.v5 = false;
+      await expectLater(
+        report(MeetSubjectKind.none, MeetReportReason.childSafety),
+        throwsA(_code(ErrorCodes.featureUnavailable)),
+      );
     });
 
     test('blocking closes the match; unblocking never restores it', () async {

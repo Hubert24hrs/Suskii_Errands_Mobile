@@ -15,7 +15,11 @@ export function Providers({ children }: { children: ReactNode }) {
 /** What the server told this page, kept for one person: a new one starts when they leave, so an
  * answer about them that comes late has nowhere to land. */
 function Answers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient());
+  // Something pressed without a connection fails at once and says so. Left to itself the library
+  // keeps it without a word and sends it when the connection is back, even after a Cancel.
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { mutations: { networkMode: 'always' } } }),
+  );
   const { status } = useSession();
   const before = useRef(status);
 

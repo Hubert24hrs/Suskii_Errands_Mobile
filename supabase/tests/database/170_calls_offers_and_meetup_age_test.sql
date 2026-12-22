@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(67);
+SELECT plan(68);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e7011111-1111-4111-8111-170170170170', '2348000017001'),   -- customer
@@ -154,6 +154,14 @@ SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*)::int FROM public.my_offer_requests()), 0, 'a customer who blocked them is gone from the list');
 RESET ROLE;
+INSERT INTO public.blocks (blocker_id, blocked_id)
+VALUES ('e7011111-1111-4111-8111-170170170170', 'e7022222-2222-4222-8222-170170170170');
+SELECT pg_temp.act('e7022222-2222-4222-8222-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT string_agg(request_status::text, ',') FROM public.my_offer_requests()), 'assigned',
+  'the provider who was chosen first still sees the errand they have to do');
+RESET ROLE;
+DELETE FROM public.blocks WHERE blocked_id = 'e7022222-2222-4222-8222-170170170170';
 SELECT ok(NOT has_function_privilege('anon', 'public.my_offer_requests()', 'EXECUTE'), 'a visitor cannot ask');
 
 -- ---------------------------------------------------------------------------

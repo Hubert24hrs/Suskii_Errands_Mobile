@@ -208,6 +208,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     if (current.isNotEmpty && current != _autoPickupLabel) return;
     if (current == label) return;
     setState(() {
+      _noPickupAddress = false;
       _pickupController.text = label;
       _autoPickupLabel = label;
     });
@@ -217,6 +218,20 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       showSToast(context, AppLocalizations.of(context).mapAddressFilled);
     }
   }
+
+  /// No address was found where the pin is, so it is for the customer to
+  /// type; the home address, or one found before, is about another spot.
+  bool _noPickupAddress = false;
+
+  /// The address of the spot the pin has moved to is still on its way.
+  bool _pickupWaiting = false;
+
+  void _pickupHasNoAddress(bool left) => setState(() {
+    if (left && _pickupController.text.trim() == _autoPickupLabel) {
+      _pickupController.clear();
+    }
+    _noPickupAddress = true;
+  });
 
   @override
   void dispose() {
@@ -245,6 +260,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       _descriptionController.text.trim().isNotEmpty &&
       _pickupController.text.trim().isNotEmpty &&
       _pickupPoint != null &&
+      !(_pickupWaiting && _pickupController.text.trim() == _autoPickupLabel) &&
       _categoryId != null &&
       (!_isCustom || _customCategoryController.text.trim().isNotEmpty) &&
       (!_forBusiness || _selectedBusiness != null);
@@ -302,7 +318,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     _businessKeys.done(signature);
   }
 
-  Money? _money(int? minor) => minor == null ? null : Money(minor, _currency);
+  /// A typed zero is no amount: the server refuses a budget, goods money or a
+  /// declared value of nothing.
+  Money? _money(int? minor) =>
+      minor == null || minor == 0 ? null : Money(minor, _currency);
 
   CreateRequestInput _input() {
     final landmark = _landmarkController.text.trim();
@@ -497,6 +516,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     );
   }
 
+  /// The text fields stop where the server does (the checks on `requests`):
+  /// its refusal names no field.
   Widget _buildForm(AppLocalizations l10n, List<ServiceCategory> cats) {
     final theme = Theme.of(context);
     return ListView(
@@ -537,6 +558,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           STextField(
             label: l10n.createCustomCategoryLabel,
             controller: _customCategoryController,
+            maxLength: 80,
             onChanged: (_) => setState(() {}),
           ),
         ],
@@ -546,6 +568,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           hint: l10n.createDescriptionHint,
           controller: _descriptionController,
           maxLines: 3,
+          maxLength: 2000,
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: SSpacing.md),
@@ -555,14 +578,25 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           label: l10n.createPickupLabel,
           hint: l10n.createPickupHint,
           controller: _pickupController,
+          maxLength: 200,
           onChanged: (_) => setState(() {}),
         ),
+        if (_noPickupAddress &&
+            _pickupController.text.trim().isEmpty) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Text(l10n.addressNoStreet, style: theme.textTheme.bodySmall),
+        ],
         const SizedBox(height: SSpacing.sm),
         Text(l10n.mapPickupTitle, style: theme.textTheme.titleSmall),
         const SizedBox(height: SSpacing.sm),
         _PickupWithNearby(
+          // What comes and goes above it in this list must not load the map
+          // again.
+          key: const ValueKey<String>('create.pickupMap'),
           point: _pickupPoint,
           categoryId: _isCustom ? null : _categoryId,
+          onWaiting: (bool waiting) => setState(() => _pickupWaiting = waiting),
+          onNoAddress: _pickupHasNoAddress,
           onAddress: _fillPickupLabel,
           onChanged: (GeoPoint p) => setState(() => _pickupPoint = p),
         ),
@@ -638,11 +672,13 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
               STextField(
                 label: l10n.createDestinationLabel,
                 controller: _destinationController,
+                maxLength: 200,
               ),
               const SizedBox(height: SSpacing.md),
               STextField(
                 label: l10n.createLandmarkLabel,
                 controller: _landmarkController,
+                maxLength: 300,
               ),
               const SizedBox(height: SSpacing.md),
               SMoneyField(
@@ -893,12 +929,17 @@ class _PickupWithNearby extends ConsumerWidget {
     required this.categoryId,
     required this.onChanged,
     required this.onAddress,
+    required this.onNoAddress,
+    required this.onWaiting,
+    super.key,
   });
 
   final GeoPoint? point;
   final String? categoryId;
   final ValueChanged<GeoPoint> onChanged;
   final ValueChanged<String> onAddress;
+  final ValueChanged<bool> onNoAddress;
+  final ValueChanged<bool> onWaiting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -925,6 +966,8 @@ class _PickupWithNearby extends ConsumerWidget {
           areas: summary?.areas ?? const <NearbyArea>[],
           onChanged: onChanged,
           onAddress: onAddress,
+          onNoAddress: onNoAddress,
+          onWaiting: onWaiting,
           // The saved home comes first; without one, the phone's position
           // when location is already allowed.
           startFromLastKnown: home.hasValue && home.value == null,

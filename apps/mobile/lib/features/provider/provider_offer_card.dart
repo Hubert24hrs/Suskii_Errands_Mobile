@@ -27,6 +27,7 @@ class ProviderOfferCard extends ConsumerStatefulWidget {
   const ProviderOfferCard({
     required this.offer,
     this.about,
+    this.errandStatus,
     this.onAccepted,
     super.key,
   });
@@ -36,8 +37,12 @@ class ProviderOfferCard extends ConsumerStatefulWidget {
   /// The errand the offer is on, said first where the page does not say it.
   final OfferRequest? about;
 
-  /// Called once the customer's counter is accepted. The bargaining is over
-  /// then, so a sheet about it closes instead of offering a new price.
+  /// Where the errand stands, on a page that says the rest of it itself.
+  final JobStatus? errandStatus;
+
+  /// Called once the customer's counter is accepted, and before the job of an
+  /// accepted offer opens. The bargaining is over then, so a sheet about it
+  /// closes.
   final VoidCallback? onAccepted;
 
   @override
@@ -50,8 +55,16 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
   bool _busy = false;
   String? _error;
 
-  String _keyFor(String intent) =>
-      _actionKeys.putIfAbsent('$intent:${widget.offer.id}', newIdempotencyKey);
+  /// Where an offer stands says more than why the last tap on it failed: an
+  /// accept whose answer was lost has gone through all the same.
+  bool _movedOnFrom(Offer before) =>
+      before.id != widget.offer.id || before.status != widget.offer.status;
+
+  @override
+  void didUpdateWidget(ProviderOfferCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_movedOnFrom(oldWidget.offer)) _error = null;
+  }
 
   Future<void> _run(
     String intent,
@@ -59,17 +72,19 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
     VoidCallback? onDone,
   }) async {
     if (_busy) return;
+    final asked = widget.offer;
+    final slot = '$intent:${asked.id}';
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await f(_keyFor(intent));
-      _actionKeys.remove('$intent:${widget.offer.id}');
+      await f(_actionKeys.putIfAbsent(slot, newIdempotencyKey));
+      _actionKeys.remove(slot);
       ref.invalidate(myOffersProvider);
       if (mounted) onDone?.call();
     } on Object catch (error) {
-      if (mounted) {
+      if (mounted && !_movedOnFrom(asked)) {
         setState(
           () => _error = localizedError(AppLocalizations.of(context), error),
         );
@@ -109,9 +124,17 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
         .declineOffer(widget.offer.id, idempotencyKey: key),
   );
 
+  void _openJob() {
+    final router = GoRouter.of(context);
+    final job = AppRoutes.providerJobExecutionPath(widget.offer.requestId);
+    widget.onAccepted?.call();
+    unawaited(router.push(job));
+  }
+
   Future<void> _openCounter() async {
     final l10n = AppLocalizations.of(context);
-    final currency = widget.offer.amount.currencyCode;
+    final answered = widget.offer;
+    final currency = answered.amount.currencyCode;
     final amountController = TextEditingController();
     final messageController = TextEditingController();
     int? minor;
@@ -159,11 +182,11 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
     final amount = Money(minor!, currency);
     final message = messageController.text.trim();
     await _run(
-      'counter:${amount.minorUnits}:$message',
+      'counter:${answered.id}:${amount.minorUnits}:$message',
       (String key) => ref
           .read(offerRepositoryProvider)
           .counterOffer(
-            offerId: widget.offer.id,
+            offerId: answered.id,
             amount: amount,
             idempotencyKey: key,
             message: message.isEmpty ? null : message,
@@ -241,7 +264,7 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
     final theirTurn = offer.awaitsAnswerFrom(UserMode.provider);
     final mine = offer.isOwnPendingFor(UserMode.provider);
     final accepted = offer.status == OfferStatus.accepted;
-    final errand = widget.about?.status;
+    final errand = widget.errandStatus ?? widget.about?.status;
     final cancelled = errand == JobStatus.cancelled;
     return Card(
       key: ValueKey<String>('provider.offer.${offer.id}'),
@@ -328,11 +351,7 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
               SButton(
                 label: l10n.offerOpenJob,
                 variant: SButtonVariant.secondary,
-                onPressed: () => unawaited(
-                  context.push(
-                    AppRoutes.providerJobExecutionPath(offer.requestId),
-                  ),
-                ),
+                onPressed: _openJob,
               ),
             ],
             if (mine) ...<Widget>[

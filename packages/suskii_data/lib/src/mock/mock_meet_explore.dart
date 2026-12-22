@@ -567,9 +567,10 @@ class MockMeetExploreRepository extends _MockMeetRepo
           createdAt: r.createdAt,
           expiresAt: r.expiresAt,
           conversationId: inbox ? null : r.conversationId,
-          profile: meet.people[inbox ? r.from : r.to] == null
-              ? null
-              : _explore(meet.people[inbox ? r.from : r.to]!, full: false),
+          // Nobody the caller may not see any more, as on the server.
+          profile: _reachable(me, inbox ? r.from : r.to)
+              ? _explore(meet.people[inbox ? r.from : r.to]!, full: false)
+              : null,
         ),
     ];
   }

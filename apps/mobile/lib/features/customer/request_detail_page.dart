@@ -670,8 +670,17 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
   HandoverPinKind? _asking;
   final Map<HandoverPinKind, String> _pins = <HandoverPinKind, String>{};
 
+  /// Asked for, and no answer came.
+  final Set<HandoverPinKind> _mayBeOld = <HandoverPinKind>{};
+
   Future<void> _reveal(HandoverPinKind kind) async {
-    setState(() => _asking = kind);
+    // The server replaces the PIN before it answers, so the one on screen is
+    // over even when the answer is lost.
+    setState(() {
+      _asking = kind;
+      _pins.remove(kind);
+      _mayBeOld.remove(kind);
+    });
     try {
       final pin = await ref
           .read(jobProgressRepositoryProvider)
@@ -679,6 +688,7 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
       if (mounted) setState(() => _pins[kind] = pin);
     } on Object catch (error) {
       if (mounted) {
+        setState(() => _mayBeOld.add(kind));
         final l10n = AppLocalizations.of(context);
         showSToast(context, localizedError(l10n, error), isError: true);
       }
@@ -748,6 +758,8 @@ class _HandoverPinCardState extends ConsumerState<_HandoverPinCard> {
             ),
           ),
         const SizedBox(height: SSpacing.xs),
+        if (_mayBeOld.contains(kind))
+          SInlineError(message: l10n.detailPinMayBeOld),
         SButton(
           label: pin == null ? l10n.detailRevealPin : l10n.detailNewPin,
           variant: SButtonVariant.secondary,

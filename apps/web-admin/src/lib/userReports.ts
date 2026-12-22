@@ -236,6 +236,19 @@ export function goesToMeetSafety(lead: UserReport, decision: ReportDecision): bo
 }
 
 /**
+ * While a report about a child is open, whoever it is about is hidden on Meet. Closing it ends that,
+ * except for a meet-up's that is upheld: the one it opens in Meet safety goes on hiding the host.
+ */
+export function showsAgain(lead: UserReport, decision: ReportDecision): boolean {
+  return (
+    lead.hidesSubject &&
+    decision !== 'take' &&
+    decision !== 'escalate' &&
+    !goesToMeetSafety(lead, decision)
+  );
+}
+
+/**
  * What a refusal says about the work itself: another report has to be read first, a super admin has
  * it, or somebody else was quicker. Undefined when it is about anything else.
  */

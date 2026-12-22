@@ -251,8 +251,11 @@ SELECT is((SELECT q - 'created_at' - 'due_at' - 'report_id' - 'case_id' - 'meetu
   jsonb_build_object('kind', 'meetup', 'status', 'open', 'reason_code', 'scam_or_money_request',
     'details', 'Asked for a deposit.', 'child_safety', false, 'overdue', false, 'reports_on_case', 2,
     'taken_by', NULL, 'taken_by_first_name', NULL, 'taken_at', NULL, 'escalated_at', NULL,
+    'held_subject', false,
     'reporter_user_id', 'e1533333-3333-4333-8333-150150150150', 'reporter_first_name', 'Chidi',
+    'reporter_country_code', 'NG',
     'subject_user_id', 'e1511111-1111-4111-8111-150150150150', 'subject_first_name', 'Adanna',
+    'subject_country_code', 'NG',
     'request_id', NULL, 'request_text', NULL, 'request_status', NULL,
     'meetup_id', pg_temp.v('m1'), 'meetup_title', 'Rooftop party', 'meetup_status', 'published'),
   'a meet-up report says what it is about, with the host named as the meet-up names them');
@@ -274,8 +277,10 @@ INSERT INTO mv VALUES ('detail', public.moderation_case_detail(pg_temp.v('case1'
 SELECT is((SELECT d #>> '{content,title}' || '|' || (d #>> '{content,description}') || '|' || (d #>> '{content,host_first_name}')
                   || '|' || jsonb_array_length(d -> 'reports') || '|'
                   || (SELECT string_agg(r ->> 'details', ', ') FROM jsonb_array_elements(d -> 'reports') r)
+                  || '|' || (d ->> 'author_country_code')
            FROM (SELECT val::jsonb AS d FROM mv WHERE name = 'detail') x),
-  'Rooftop party|Bring a friend.|Adanna|2|Asked for a deposit.', 'the case opens with the meet-up and both reports');
+  'Rooftop party|Bring a friend.|Adanna|2|Asked for a deposit.|NG',
+  'the case opens with the meet-up, both reports and its host''s country');
 RESET ROLE;
 SELECT is((SELECT count(*)::int FROM audit.log WHERE action = 'moderation.case.read' AND target_id = pg_temp.v('case1')), 1,
   'and opening it is on the record');

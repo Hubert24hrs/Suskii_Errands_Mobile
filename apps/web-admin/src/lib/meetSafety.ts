@@ -86,6 +86,48 @@ export function dueText(
 }
 
 // ---------------------------------------------------------------------------
+// A child who may be in danger
+// ---------------------------------------------------------------------------
+
+/** The countries whose police number we have checked. It is 112 in each (RB-17 section 4). */
+const POLICE_ON_112: readonly string[] = ['NG', 'RW'];
+
+export interface PoliceWords {
+  known: string;
+  other: string;
+  unknown: string;
+  subject: string;
+  reporter: string;
+  onlyReporter: string;
+  lookUp: string;
+  thatCountry: string;
+  shortCode: string;
+}
+
+/**
+ * Who to call first, and from where: 112 reaches the police of the country the phone is in, not of
+ * the country the child is in. The best sign of that one is the account a report is about. The
+ * reporter's comes next, and the step says that it is only theirs.
+ */
+export function policeStep(
+  subjectCountry: string | undefined,
+  reporterCountry: string | undefined,
+  words: PoliceWords,
+  nameOf: (country: string) => string,
+): string {
+  const code = subjectCountry ?? reporterCountry;
+  const on112 = code === undefined || POLICE_ON_112.includes(code);
+  return [
+    code === undefined ? words.unknown : on112 ? words.known : words.other,
+    ...(code !== undefined && subjectCountry === undefined ? [words.onlyReporter] : []),
+    on112 ? words.shortCode : words.lookUp,
+  ]
+    .join(' ')
+    .replace('{whose}', subjectCountry === undefined ? words.reporter : words.subject)
+    .replaceAll('{country}', () => (code === undefined ? words.thatCountry : nameOf(code)));
+}
+
+// ---------------------------------------------------------------------------
 // What may be done with a report
 // ---------------------------------------------------------------------------
 

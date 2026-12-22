@@ -152,7 +152,8 @@ BEGIN
   IF p_approve AND v_w.source_account = 'provider_earnings' THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(
       'available:' || v_w.user_id::text || ':' || v_w.currency, 0));
-    IF private.chargeback_reserve_minor(v_w.user_id, v_w.currency) > 0
+    IF private.chargeback_reserve_minor(v_w.user_id, v_w.currency)
+         + private.paid_after_end_minor(v_w.user_id, 'provider_earnings', v_w.currency) > 0
        AND private.available_minor(v_w.user_id, 'provider_earnings', v_w.currency) < 0 THEN
       RAISE EXCEPTION 'ERR_INSUFFICIENT_BALANCE' USING ERRCODE = 'P0001',
         DETAIL = 'part of this balance is held while finance reviews a chargeback';

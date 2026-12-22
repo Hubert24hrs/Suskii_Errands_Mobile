@@ -56,6 +56,10 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
     final peer = conversationId == null
         ? null
         : ref.watch(meetChatPeerProvider(conversationId));
+    final theyWrote = value.value?.answers
+        ?.where((a) => !a.fromMe)
+        .firstOrNull
+        ?.text;
     return Scaffold(
       backgroundColor: context.meetPageColor,
       appBar: AppBar(
@@ -66,12 +70,16 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
         ),
         // Report and block within two taps of a game answer (§8.4). The
         // report names the person: meet_get_round does not return an
-        // answer's id, which a `meet_game_answer` report needs.
+        // answer's id, which a `meet_game_answer` report needs. So it takes
+        // along what they wrote.
         actions: <Widget>[
           if (peer != null)
             MeetPersonMenu(
               profileId: peer.profileId,
               name: peer.firstName,
+              reportDetails: theyWrote == null
+                  ? null
+                  : l10n.meetReportTheyWrote(theyWrote),
               onBlocked: () => context.leave(AppRoutes.meetChats),
             ),
         ],

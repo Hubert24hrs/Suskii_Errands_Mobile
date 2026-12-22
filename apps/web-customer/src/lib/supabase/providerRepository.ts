@@ -82,11 +82,13 @@ export function providerHomeSummaryFromRow(row: Row): ProviderHomeSummary {
 
 /** A `provider_feed` row: an area label and an approximate point, never the exact pickup. */
 export function jobRequestFromFeedRow(row: Row): JobRequest {
-  const currency = (row['currency'] as string | null) ?? 'NGN';
+  const stated = (row['currency'] as string | null) ?? undefined;
+  const currency = stated ?? 'NGN';
   const isCustom = row['is_custom_category'] === true;
   return {
     id: SupabaseGateway.asId(row['request_id']),
     customerId: '',
+    currency: stated,
     categoryId: isCustom ? 'custom' : ((row['category_key'] as string | null) ?? 'custom'),
     isCustomCategory: isCustom,
     description: (row['description'] as string | null) ?? '',

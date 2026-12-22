@@ -82,7 +82,7 @@ const en = {
     ERR_DISPUTE_NOT_FOUND: 'This dispute does not exist or is outside your countries.',
     ERR_WITHDRAWAL_NOT_FOUND: 'This withdrawal does not exist or is outside your countries.',
     ERR_INSUFFICIENT_BALANCE:
-      'Part of this balance is held while finance reviews a chargeback, and what is left does not cover this withdrawal. Approve it once the review is closed, or reject it.',
+      'Part of this balance is held, because of a chargeback under review or a payout that may have been paid twice, and what is left does not cover this withdrawal. Settle that first, under the payment problems, or reject the withdrawal.',
     ERR_TICKET_NOT_FOUND: 'This ticket does not exist or is outside your countries.',
     ERR_SOS_NOT_FOUND: 'This SOS alert does not exist.',
     ERR_FRAUD_FLAG_NOT_FOUND: 'This risk case does not exist.',
@@ -637,6 +637,18 @@ const en = {
       suspended: 'Suspended',
       escalated: 'Escalated',
     },
+    // The first step wherever a child may be in danger.
+    police: {
+      known: 'If a child may be in danger now, call the police first: 112 in {country}, {whose}.',
+      other: 'If a child may be in danger now, call the police first, in {country}, {whose}.',
+      unknown:
+        'If a child may be in danger now, call the police first: 112 in Nigeria and in Rwanda. We do not know which country this is about.',
+      subject: 'where the person this is about has their account',
+      reporter: 'where the person who reported it has their account',
+      onlyReporter: 'We do not know the country of the person it is about.',
+      lookUp: 'Look up the number there, and dial it from a phone in {country}.',
+      thatCountry: 'that country',
+    },
     review: {
       nothingChosen: 'No report is open.',
       nothingChosenBody: 'Choose one from the Reports tab to read it here.',
@@ -651,13 +663,12 @@ const en = {
       steps: {
         title: 'Do these in order',
         underage:
-          'If they are clearly an adult, or the report is false, dismiss it with a note. If they may be under 18, suspend them for the longest time you can. If you see sexual content, grooming or a child in danger, do every step below.',
+          'If they are clearly an adult, or the report is false, dismiss it with a note. If they may be under 18, open them in Suspensions below and suspend them there: choose Under 18, and For good as the length. If you see sexual content, grooming or a child in danger, do every step below.',
         child_safety: 'If the report is clearly false, dismiss it with a note. If not, do every step below.',
         list: [
-          'If a child may be in danger now, call the police first: 112 in Nigeria and in Rwanda.',
           'Do not download, copy, forward or photograph anything here, not even for a colleague.',
           'Take the report, and keep it open until every step is done. While it is open, its evidence cannot be deleted.',
-          'Remove the content if there is any, and suspend the person if one is named, for the longest time you can. A super admin then asks for the permanent ban in Suspensions.',
+          'Remove the content if there is any. If a person is named, open them in Suspensions below and suspend them there: choose Child safety, and For good as the length. They are off Meet at once, and a super admin other than you signs the permanent ban.',
           'Report it to NCMEC with the report number. Attach nothing unless their form asks for it.',
           'Tell the owner the same day, with the report number only.',
         ],
@@ -766,6 +777,7 @@ const en = {
         nobody: 'The report does not name anybody.',
         deleted: 'Their account has been deleted.',
         gone: 'This account no longer exists, or it is outside your countries.',
+        country: 'Country',
         age: 'Age',
         ageUnknown: 'Not given',
         ageMethods: {
@@ -1012,11 +1024,12 @@ const en = {
       urgent: {
         title: 'They may be under 18',
         list: [
-          'If a child may be in danger now, call the police first: 112 in Nigeria and in Rwanda.',
           'Look at their whole profile below. If they are clearly an adult, allow this.',
-          'If they may be under 18, open them in Suspensions below and suspend them first, for the longest time you can. Removing this does not take them off Meet.',
-          'If you see sexual content or grooming, suspend them for Child safety as well, and tell the owner the same day, with the case number only.',
+          'If they may be under 18, open them in Suspensions below and suspend them first: choose Under 18, and For good as the length. {hold}',
+          'If you see sexual content or grooming, choose Child safety instead, and tell the owner the same day, with the case number only.',
         ],
+        hidden: 'Nobody else sees them until you decide this. Allow and Remove both end that.',
+        notHidden: 'Removing this does not take them off Meet.',
       },
       whyTitle: 'Why it is here',
       why: {
@@ -1080,7 +1093,9 @@ const en = {
         stays: 'It stays where it is.',
         shows: 'Other people can see it from now on.',
         showsNow:
-          'Other people can see their profile as it is now. They may have changed these words since, so read it below first.',
+          'Other people can see their profile again, as it is now, unless they are suspended or something else still hides it. They may have changed these words since, so read it below first.',
+        showsWithout:
+          'The bio or answer these words were in is taken off if it is still there, whatever it says now. Other people can then see their profile again, unless they are suspended or something else still hides it. Read it below first.',
         showsStatus: 'Other people can see it until 24 hours after it was posted. If that time is over, it stays hidden.',
         comesDown: 'It comes down at once.',
         neverShown: 'Nobody else gets to see it.',
@@ -1134,7 +1149,7 @@ const en = {
       bans: {
         title: 'Permanent bans to sign',
         intro:
-          'A permanent ban takes two super admins: one asks for it and another one signs it. Until then the person stays suspended.',
+          'A permanent ban takes two people: a super admin or a Meet moderator asks for it, and a different super admin signs it. Until then the person is only suspended, for 365 days if a super admin asked and for 30 days if a moderator did. After that they are back on Meet, and the ban can still be signed.',
         empty: 'No permanent ban is waiting.',
         columns: {
           reason: 'Reason',
@@ -1144,6 +1159,11 @@ const en = {
         },
         yours: 'Read it, then sign it',
         others: 'Another super admin has to sign it',
+        still: {
+          yes: '',
+          maybe: 'Their suspension may have ended, so they may be back on Meet.',
+          no: 'Their suspension has ended, so they are back on Meet unless something else keeps them off.',
+        },
       },
       toSign: '{n} to sign',
       notSuspended: 'Not suspended',
@@ -1155,11 +1175,11 @@ const en = {
         already:
           'They are suspended until {date} already. When two suspensions run at once, the one that ends last counts.',
         reports: 'An open report about them stays open. Close it from Reports.',
-        forGood: 'For good, once another super admin signs it',
-        forGoodHint:
-          'They are suspended now, until {date}. Once another super admin signs the ban, it has no end.',
+        signers: { superAdmin: 'another super admin', moderator: 'a super admin' },
+        forGood: 'For good, once {who} signs it',
+        forGoodHint: 'They are suspended now, until {date}. Once {who} signs the ban, it has no end.',
         done: 'They are suspended.',
-        doneForGood: 'They are suspended. The permanent ban waits here for another super admin to sign it.',
+        doneForGood: 'They are suspended. The permanent ban waits for {who} to sign it.',
       },
       lift: {
         cta: 'Lift it',
@@ -1181,10 +1201,14 @@ const en = {
         cta: 'Sign the permanent ban',
         confirm: 'Make the ban permanent',
         sees: 'No notification. Meet stays closed for them, and on the phones they use, with no end date.',
+        seesEnded:
+          'No notification. Meet closes for them again at once, and on the phones they use, with no end date. The meet-ups they host are cancelled.',
         know: 'Read what happened with them above first. A super admin can still lift the ban later.',
         waiting:
-          'Another super admin asked to make this permanent. It ends on the date above unless you sign it.',
-        own: 'You asked to make this permanent, so another super admin has to sign it.',
+          'Somebody else on the staff asked to make this permanent. It ends on the date above unless you sign it.',
+        ended: 'This suspension has ended, so they are back on Meet unless something else keeps them off.',
+        waitingEnded: 'Somebody else on the staff asked to make it permanent, and you can still sign that.',
+        own: 'You asked to make this permanent, so {who} has to sign it.',
         superAdmin: 'Somebody asked to make this permanent. A super admin has to sign it.',
         done: 'The ban is permanent now.',
         moved: 'This ban was signed or cancelled already. They have been loaded again.',
@@ -1566,10 +1590,7 @@ const en = {
         'This page cannot suspend anybody. A super admin can: from Meet in Meet safety, and a provider from errands in the Directory. Both find the person by this account number.',
     },
     steps: {
-      first: [
-        'If a child may be in danger now, call the police first: 112 in Nigeria and in Rwanda.',
-        'Do not download, copy, forward or photograph anything here, not even for a colleague.',
-      ],
+      noCopies: 'Do not download, copy, forward or photograph anything here, not even for a colleague.',
       take: 'Take it, so that nobody else starts on it. Its alarm comes back two hours after the report came in, until it is closed or with a super admin.',
       meetup: {
         support: [
@@ -1674,6 +1695,8 @@ const en = {
         'An urgent report about the host opens in Meet safety, and its alarm rings until a super admin or a Meet moderator takes it.',
       meetStaff: 'An urgent report about the host opens in Meet safety, under Taken. Finish it there.',
       hidden: 'Until that one is closed, the host stays hidden on Meet and cannot host or join a meet-up.',
+      shownAgain:
+        'The person it is about can be seen on Meet again, unless they are suspended or another report still hides them.',
       done: 'An urgent report about the host is open in Meet safety now.',
       doneOwn: 'The report about the host is in Meet safety now, under Taken. Finish it there.',
     },
@@ -1938,6 +1961,8 @@ const en = {
           body: '{amount} to {name} goes back on the list for anybody to pay. First make sure that no money left the account.',
           cta: 'Put it back on the list',
           done: 'Back on the list: {amount} to {name}.',
+          ended:
+            "Not on the list any more: {amount} to {name}. They have removed that account, or the customer's bank has taken the payment back. Do not send it.",
         },
         refused: {
           title: 'Wrong account, or another name',
@@ -1976,6 +2001,7 @@ const en = {
           'Nothing can be paid into these accounts yet. Type the number into your bank app as if you were sending money, read the name it shows, and stop there.',
         openCta: 'Check this account',
         belongsTo: 'Added by {person} as',
+        waiting: 'Finished jobs that wait for this check',
         nameSeen: 'Name your bank app shows',
         sameCta: 'It is the same person',
         otherCta: 'It is another name',

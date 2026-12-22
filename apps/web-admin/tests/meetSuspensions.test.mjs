@@ -12,9 +12,13 @@ import {
   ageFrom,
   hasMeet,
   isRunning,
+  mayAskForGood,
   mayLift,
   maySign,
   startingDays,
+  stillSuspended,
+  suspensionChoices,
+  waitsForSignature,
 } from '../src/lib/meetSuspensions.ts';
 import { suspensionDays, suspensionEnd } from '../src/lib/meetSafety.ts';
 import { MEET_SUSPENSION_REASONS } from '../src/mocks/types.ts';
@@ -74,12 +78,70 @@ test('the Directory leads to whoever Meet knows, somebody it refused for their a
   assert.equal(hasMeet({ ...never, eligibility: { status: 'refused_minor' } }), true);
 });
 
-test('a permanent ban is signed by another super admin, never by who asked or who it is about', () => {
+test('a permanent ban is signed by a super admin, never by who asked or who it is about', () => {
   const ban = { accountId: 'person-1', requestedBy: 'staff-9' };
   assert.equal(maySign(ban, superAdmin), true);
   assert.equal(maySign(ban, moderator), false);
   assert.equal(maySign({ ...ban, requestedBy: superAdmin.accountId }, superAdmin), false);
   assert.equal(maySign({ ...ban, accountId: superAdmin.accountId }, superAdmin), false);
+});
+
+test('a moderator asks for a permanent ban like a super admin, for three reasons and no other', () => {
+  const offered = MEET_SUSPENSION_REASONS.filter((reason) => mayAskForGood(reason, []));
+  assert.deepEqual(offered, ['underage', 'child_safety', 'ban_evasion']);
+  assert.equal(mayAskForGood('', []), false);
+
+  // One request is enough: while it waits, that is the one to sign, also after its suspension ended.
+  const asked = suspension({ banRequested: true });
+  assert.equal(mayAskForGood('underage', [asked]), false);
+  assert.equal(mayAskForGood('underage', [{ ...asked, endsAt: at(-3) }]), false);
+  assert.equal(mayAskForGood('underage', [{ ...asked, liftedAt: at(-3) }]), true);
+  assert.equal(mayAskForGood('underage', [suspension({ banRequested: false })]), true);
+
+  // The steps ask whoever suspends for it, and nobody else will.
+  const { review, content } = dict.meetSafety;
+  for (const step of [review.steps.underage, review.steps.list[2], content.urgent.list[1]]) {
+    assert.match(step, /open them in Suspensions below and suspend them .*For good as the length/);
+  }
+
+  // What each is told of who signs: a moderator's may be signed by the only super admin there is.
+  const { signers, forGood, forGoodHint, doneForGood } = dict.meetSafety.suspensions.suspend;
+  assert.equal(signers.moderator, 'a super admin');
+  assert.equal(signers.superAdmin, 'another super admin');
+  for (const text of [forGood, forGoodHint, doneForGood]) assert.ok(text.includes('{who}'), text);
+});
+
+test('a permanent ban is still signed after the suspension it came with has ended', () => {
+  const asked = suspension({ banRequested: true, approvalId: 'approval-1' });
+  const choices = (more, viewer = superAdmin) =>
+    suspensionChoices('person-1', { ...asked, ...more }, viewer, now);
+  assert.deepEqual(choices({}), { sign: true, lift: true });
+  const ended = { endsAt: at(-3) };
+  assert.equal(waitsForSignature({ ...asked, ...ended }), true);
+  assert.deepEqual(choices(ended), { sign: true, lift: false });
+  assert.deepEqual(choices({ ...ended, decidedBy: superAdmin.accountId }), { sign: false, lift: false });
+  assert.deepEqual(choices(ended, moderator), { sign: false, lift: false });
+  // Lifting the suspension cancelled the request with it, and a signed one has no end date.
+  assert.deepEqual(choices({ liftedAt: at(-1) }), { sign: false, lift: false });
+  assert.deepEqual(choices({ endsAt: undefined, banRequested: false }), { sign: false, lift: true });
+});
+
+test('the list of bans to sign says whether the person may be back on Meet', () => {
+  // A request does not say when its suspension ends: 30 days after it for a moderator's, 365 for a
+  // super admin's.
+  assert.equal(stillSuspended(at(-29.9), now), 'yes');
+  assert.equal(stillSuspended(at(-30), now), 'maybe');
+  assert.equal(stillSuspended(at(-364.9), now), 'maybe');
+  assert.equal(stillSuspended(at(-365), now), 'no');
+  // Another suspension, or a report about a child, may still keep them off.
+  const { still } = dict.meetSafety.suspensions.bans;
+  assert.match(still.no, /unless something else keeps them off/);
+  assert.match(still.maybe, /may be back on Meet/);
+  const sql = readFileSync(
+    new URL('../../../supabase/migrations/20261126120300_meet_v5_safety.sql', import.meta.url),
+    'utf8',
+  );
+  assert.match(sql, /THEN interval '365 days' ELSE interval '30 days' END/);
 });
 
 test('only the reasons the server takes for a permanent ban offer one', () => {

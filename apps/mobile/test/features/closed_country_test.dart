@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -203,6 +204,94 @@ void main() {
     await app.dispose(tester);
   });
 
+  // RB-08 lets a country be closed again. Somebody with an account there kept
+  // a start page with one button on it, which could only fail again.
+  group('somebody whose own country was closed', () {
+    const signOut = ValueKey<String>('startup.signOut');
+
+    /// A phone that kept their session. While they are signed in the server
+    /// answers for their own country, whichever one is asked for.
+    Future<TestApp> opened(
+      WidgetTester tester, {
+      String refusal = ErrorCodes.countryDisabled,
+      double textScale = 1,
+      ThemeMode themeMode = ThemeMode.dark,
+      Size size = kPhoneSize,
+    }) => TestApp.pump(
+      tester,
+      textScale: textScale,
+      themeMode: themeMode,
+      size: size,
+      overrides: <Override>[
+        deviceCountryProvider.overrideWithValue('GH'),
+        appConfigProvider.overrideWithValue(_withSupport),
+        authRepositoryProvider.overrideWith(
+          (Ref ref) => _Restored(
+            ref.watch(mockDatabaseProvider),
+            ref.watch(mockBehaviorProvider),
+          ),
+        ),
+        bootstrapRepositoryProvider.overrideWith(
+          (Ref ref) => _OwnCountryClosed(
+            ref.watch(mockDatabaseProvider),
+            ref.watch(mockBehaviorProvider),
+            ref.watch(authRepositoryProvider),
+            refusal,
+          ),
+        ),
+      ],
+    );
+
+    testWidgets('is told at once, and can sign out or write to support', (
+      tester,
+    ) async {
+      final app = await opened(tester);
+      expect(at(app), AppRoutes.startupError);
+      expect(find.text(l10n.errCountryDisabled), findsOneWidget);
+      expect(find.text(_withSupport.supportEmail), findsOneWidget);
+
+      await tester.tap(find.byKey(signOut));
+      await settle(tester);
+      expect(at(app), AppRoutes.closedCountry);
+      await goOn(tester);
+      expect(at(app), AppRoutes.auth);
+      await app.dispose(tester);
+    });
+
+    testWidgets('while somebody offline is offered only another try', (
+      tester,
+    ) async {
+      final app = await opened(tester, refusal: ErrorCodes.network);
+      expect(at(app), AppRoutes.startupError);
+      expect(find.text(l10n.errNetwork), findsOneWidget);
+      expect(find.text(l10n.actionRetry), findsOneWidget);
+      expect(find.byKey(signOut), findsNothing);
+      expect(find.text(_withSupport.supportEmail), findsNothing);
+      await app.dispose(tester);
+    });
+
+    testWidgets('and reaches both on a small phone at the largest text', (
+      tester,
+    ) async {
+      for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+        final app = await opened(
+          tester,
+          textScale: 2,
+          themeMode: mode,
+          size: const Size(320, 568),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text(_withSupport.supportEmail));
+        await tester.ensureVisible(find.byKey(signOut));
+        await settle(tester);
+        await tester.tap(find.byKey(signOut));
+        await settle(tester);
+        expect(at(app), AppRoutes.closedCountry);
+        await app.dispose(tester);
+      }
+    });
+  });
+
   testWidgets('the page reads on a small phone at the largest text, in light '
       'and dark', (tester) async {
     for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
@@ -243,6 +332,68 @@ class _Bootstrap extends MockBootstrapRepository {
     return session.user == null ? answer : answer.copyWith(closedCountry: null);
   }
 }
+
+/// Signed in from the start, as a phone that kept its session is, until they
+/// sign out.
+class _Restored extends MockAuthRepository {
+  _Restored(super.db, super.behavior);
+
+  bool _kept = true;
+
+  @override
+  Stream<AuthState> authStateChanges() async* {
+    if (_kept) {
+      yield AuthState(
+        status: AuthStatus.signedIn,
+        user: db.users[behavior.currentUserId],
+      );
+      yield* super.authStateChanges().skip(1);
+    } else {
+      yield* super.authStateChanges();
+    }
+  }
+
+  @override
+  Future<void> signOut() {
+    _kept = false;
+    return super.signOut();
+  }
+}
+
+/// No start data while somebody is signed in, for the reason given.
+class _OwnCountryClosed extends MockBootstrapRepository {
+  _OwnCountryClosed(super.db, super.behavior, this.auth, this.refusal);
+
+  final AuthRepository auth;
+  final String refusal;
+
+  @override
+  Future<AppBootstrap> getBootstrap({String? countryCode}) async {
+    final session = await auth.authStateChanges().first;
+    if (session.user != null) throw AppError(refusal);
+    return super.getBootstrap(countryCode: countryCode);
+  }
+}
+
+const AppConfig _withSupport = AppConfig(
+  flavor: AppFlavor.dev,
+  supabaseUrl: '',
+  supabaseAnonKey: '',
+  aiServiceBaseUrl: '',
+  sentryDsn: '',
+  privacyPolicyUrl: '',
+  termsUrl: '',
+  supportEmail: 'support@example.com',
+  googleWebClientId: '',
+  googleIosClientId: '',
+  googleMapsApiKey: '',
+  firebaseApiKey: '',
+  firebaseAppId: '',
+  firebaseMessagingSenderId: '',
+  firebaseProjectId: '',
+  revenueCatAndroidKey: '',
+  revenueCatIosKey: '',
+);
 
 /// Keeps the country each new account is made in.
 class _Auth extends MockAuthRepository {

@@ -28,8 +28,11 @@ const meetupRow = {
   reports_on_case: 2,
   reporter_user_id: 'reporter-1',
   reporter_first_name: 'Ife',
+  reporter_country_code: 'NG',
   subject_user_id: 'host-1',
   subject_first_name: 'Musa',
+  subject_country_code: 'RW',
+  held_subject: true,
   request_id: null,
   request_text: null,
   request_status: null,
@@ -54,8 +57,11 @@ test('maps a report about a meet-up', () => {
     caseId: 'case-1',
     reporterId: 'reporter-1',
     reporterName: 'Ife',
+    reporterCountry: 'NG',
     subjectId: 'host-1',
     subjectName: 'Musa',
+    subjectCountry: 'RW',
+    hidesSubject: true,
     errand: undefined,
     meetup: { title: 'Free lessons' },
   });
@@ -87,6 +93,7 @@ test('maps a report about an errand, which has no case', () => {
     kind: 'errand',
     status: 'reviewing',
     child_safety: false,
+    held_subject: false,
     case_id: null,
     request_id: 'request-1',
     request_text: 'Buy rice',
@@ -99,6 +106,7 @@ test('maps a report about an errand, which has no case', () => {
   assert.equal(mapped.urgent, false);
   assert.equal(mapped.caseId, undefined);
   assert.equal(mapped.meetup, undefined);
+  assert.equal(mapped.hidesSubject, false);
   assert.deepEqual(mapped.errand, { id: 'request-1', text: 'Buy rice', status: 'agreed' });
 });
 
@@ -108,13 +116,19 @@ test('what was deleted since is empty, and is still a report', () => {
     details: null,
     reporter_user_id: null,
     reporter_first_name: null,
+    reporter_country_code: null,
     subject_user_id: null,
     subject_first_name: null,
+    subject_country_code: null,
     meetup_id: null,
     meetup_title: null,
   });
   assert.equal(mapped.kind, 'meetup');
-  for (const key of ['details', 'reporterId', 'reporterName', 'subjectId', 'subjectName', 'meetup']) {
+  assert.equal(mapped.hidesSubject, false);
+  for (const key of [
+    'details', 'reporterId', 'reporterName', 'reporterCountry', 'subjectId', 'subjectName',
+    'subjectCountry', 'meetup',
+  ]) {
     assert.equal(mapped[key], undefined, key);
   }
 });
@@ -173,6 +187,7 @@ const detail = (subject_kind, content, status = 'open') =>
     source: 'rules',
     labels: caseRow.labels,
     author_user_id: 'author-9',
+    author_country_code: 'RW',
     created_at: caseRow.created_at,
     reviewed_at: null,
     content,
@@ -191,6 +206,7 @@ test('maps a case with an errand, under the names the detail function uses', () 
     }),
     {
       ...FOUND,
+      authorCountry: 'RW',
       takenDown: false,
       content: {
         kind: 'request',

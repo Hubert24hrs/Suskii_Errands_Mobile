@@ -100,6 +100,7 @@ export function ContactPhoneGate({ locale, dict }: { locale: Locale; dict: Dicti
           dict={dict}
           submitLabel={t.saveAndContinue}
           onSaved={saved}
+          newAccount
           onBusyChange={setSaving}
           asksFriendCode={featureOn(bootstrap.data, 'referrals')}
           onNumberSaved={() => setFinishing(userId)}

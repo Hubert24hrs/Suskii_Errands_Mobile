@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { FlutterwavePaymentProvider } from "../_shared/payments/flutterwave.ts";
 import {
   type AvailableBalance,
   ConsolePaymentProvider,
@@ -741,6 +742,40 @@ Deno.test("audit A.1: a transfer refused for a bad account fails the payout, so 
   await createPaymentsWorker(d)();
   assertEquals(seen, ["final:po-1:failed:console:0:gateway_account_invalid"]);
   assertEquals(calls, ["fail:2:gateway_account_invalid:false"]);
+});
+
+Deno.test("D1, V10: only a clear refusal of the account ends the payout; an error on their side is asked again", async () => {
+  const ended = ["final:po-1:failed:flutterwave:0:gateway_account_invalid", "fail:2:gateway_account_invalid:false"];
+  const askedAgain = ["fail:2:gateway_account_invalid:true"];
+  for (
+    const [status, message, expected] of [
+      [400, "Account resolve failed", ended],
+      // The transfer may have been made all the same, and a payout that is ended can be paid again.
+      [502, "Account resolve failed", askedAgain],
+      [500, "Invalid account", askedAgain],
+      [503, "Bank not found, please try again later", askedAgain],
+      [408, "Beneficiary bank could not resolve the request in time", askedAgain],
+    ] as const
+  ) {
+    const { deps: d, calls } = deps([payoutEvent], {
+      providers: new Map([[
+        "flutterwave",
+        new FlutterwavePaymentProvider({
+          secretKey: "FLWSECK_TEST-x",
+          secretHash: "h",
+          defaultRedirectUrl: "https://x",
+          fetch: () => Promise.resolve(Response.json({ status: "error", message }, { status })),
+        }),
+      ]]),
+      routes: () => Promise.resolve([{ ...ROUTES[0], payoutProviders: ["flutterwave"] }]),
+      recordPayoutFinal: (id, result, gateway, fee, reason) => {
+        calls.push(`final:${id}:${result}:${gateway}:${fee}:${reason}`);
+        return Promise.resolve();
+      },
+    });
+    await createPaymentsWorker(d)();
+    assertEquals(calls, expected);
+  }
 });
 
 Deno.test("D1: a refusal of the platform's own is handed back, never recorded as the payout's failure", async () => {

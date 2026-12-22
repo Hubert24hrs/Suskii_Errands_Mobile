@@ -10,6 +10,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/idempotency_keys.dart';
 import '../../app/providers.dart';
 import '../../app/reload_cached.dart';
 import '../../app/router.dart';
@@ -203,10 +204,6 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
   bool _busy = false;
   String? _error;
 
-  /// One key per amount asked for (M3.14): kept on failure so a retried
-  /// request replays instead of double-withdrawing.
-  final IntentKey _withdrawKey = IntentKey();
-
   Money? get _parsed {
     final major = double.tryParse(_amount.text.trim());
     if (major == null || major <= 0) return null;
@@ -216,6 +213,15 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
   Future<void> _submit() async {
     final amount = _parsed;
     if (amount == null) return;
+    // Kept apart from this sheet: pulled down while it sends, it must still
+    // leave the page behind it right.
+    final container = ProviderScope.containerOf(context, listen: false);
+    // One key per amount asked for (M3.14), and not this sheet's own: closed
+    // after a lost answer and opened again, it would send the money twice.
+    final keys = ref.read(idempotencyKeysProvider);
+    final intent =
+        'withdraw:${widget.onSubmit == null ? 'wallet' : 'referral'}'
+        ':${amount.minorUnits}:${amount.currencyCode}';
     setState(() {
       _busy = true;
       _error = null;
@@ -226,12 +232,8 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
           (Money a, String key) => ref
               .read(walletRepositoryProvider)
               .requestWithdrawal(a, idempotencyKey: key);
-      final sent = await submit(amount, _withdrawKey.of(amount));
-      _withdrawKey.done();
-      ref
-        ..invalidate(walletSummaryProvider)
-        ..invalidate(walletTransactionsProvider)
-        ..invalidate(referralSummaryProvider);
+      final sent = await submit(amount, keys.forIntent(intent));
+      keys.done(intent);
       if (mounted) {
         final l10n = AppLocalizations.of(context);
         Navigator.of(context).pop();
@@ -245,7 +247,12 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
       }
     } on Object catch (error) {
       if (error is AppError && error.code == ErrorCodes.payoutAccountNotFound) {
-        ref.invalidate(payoutAccountsProvider);
+        container.invalidate(payoutAccountsProvider);
+      }
+      // The first one went to another payout account. This says so once, and
+      // the next try is a new withdrawal rather than the same refusal.
+      if (error is AppError && error.code == ErrorCodes.idempotencyKeyReused) {
+        keys.done(intent);
       }
       if (mounted) {
         setState(
@@ -253,6 +260,12 @@ class _WithdrawSheetState extends ConsumerState<WithdrawSheet> {
         );
       }
     } finally {
+      // After a failure too: it may have gone through with only the answer
+      // lost, and then the page behind shows it.
+      container
+        ..invalidate(walletSummaryProvider)
+        ..invalidate(walletTransactionsProvider)
+        ..invalidate(referralSummaryProvider);
       if (mounted) setState(() => _busy = false);
     }
   }

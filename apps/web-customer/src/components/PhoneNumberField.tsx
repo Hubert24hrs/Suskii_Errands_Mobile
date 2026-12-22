@@ -2,13 +2,14 @@
 
 // A phone number as people write one, beside the calling code it belongs to (OD-79). It is read as
 // E.164 here, so a typo is caught before the server is asked: the server takes nothing else. The
-// code starts at the account's own country, and the example follows the code.
+// code starts at the account's own country (`newAccount`: see phoneCountry), and the example
+// follows the code.
 
 import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { dialCodeOptions, mobileNumberToE164, type DialCode } from '@/lib/contactPhone';
-import { FALLBACK_COUNTRY } from '@/lib/deviceCountry';
+import { FALLBACK_COUNTRY, browserCountry, phoneCountry } from '@/lib/deviceCountry';
 import { bootstrapRepository } from '@/lib/repositories';
 
 const fieldClass =
@@ -24,14 +25,15 @@ export interface PhoneNumber {
   e164: string | null;
 }
 
-export function usePhoneNumber(): PhoneNumber {
+export function usePhoneNumber({ newAccount = false } = {}): PhoneNumber {
   const bootstrap = useQuery({
     queryKey: ['bootstrap'],
     queryFn: () => bootstrapRepository.getBootstrap(),
     retry: false,
   });
-  const country =
+  const account =
     bootstrap.data?.user?.countryCode || bootstrap.data?.countryPack.countryCode || FALLBACK_COUNTRY;
+  const country = newAccount ? phoneCountry(account, browserCountry(), bootstrap.data?.openCountries) : account;
   const { options, selected } = useMemo(() => dialCodeOptions(country), [country]);
   // Until somebody picks a code, the account's own country's stands, even if it arrives late.
   const [picked, pickCode] = useState<string>();

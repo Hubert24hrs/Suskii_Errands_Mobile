@@ -54,7 +54,12 @@ test.describe('console: Reports', () => {
 
     // Support does what support can do. What follows for the host is decided in Meet safety.
     const steps = page.getByRole('region', { name: 'Do these in order' });
-    await expect(steps).toContainText('call the police first: 112 in Nigeria and in Rwanda');
+    await expect(steps).toContainText(
+      'call the police first: 112 in Nigeria, where the person this is about has their account',
+    );
+    await expect(
+      page.getByRole('region', { name: 'Who it is about' }).getByText('Nigeria', { exact: true }),
+    ).toBeVisible();
     await expect(steps).toContainText('An urgent report about the host then opens in Meet safety');
     await expect(steps.getByRole('link')).toHaveCount(0);
     const reported = page.getByRole('region', { name: 'What people reported' });
@@ -146,6 +151,8 @@ test.describe('console: Reports', () => {
     await expect(whatToDo(page).getByRole('button')).toHaveText(['Mark as dealt with', 'Dismiss']);
 
     await press(page, 'Mark as dealt with');
+    // The report hides them on Meet for as long as it is open, so nobody closes it before that is done.
+    await expect(whatToDo(page)).toContainText('can be seen on Meet again, unless they are suspended');
     await note(page).fill('Suspended for good, and NCMEC has it.');
     await press(page, 'Close it as dealt with');
     await enterCode(page);

@@ -13,17 +13,24 @@ void neverJoinedMeet(MockMeetDatabase meet) => meet
   ..acceptedGuidelines.remove('user-ada')
   ..profileOf.remove('user-ada');
 
-/// Picks 1 January of the year [age] years ago where Meet asks for the date
-/// of birth, so the age is [age] on whatever day this runs.
-Future<void> pickMeetAge(WidgetTester tester, int age) async {
+/// Picks a year where Meet asks for the date of birth, which gives
+/// 1 December of it: the one that makes somebody [age] on whatever day this
+/// runs. Returns the date.
+Future<DateTime> pickMeetAge(WidgetTester tester, int age) async {
+  final now = DateTime.now();
+  final date = DateTime(
+    now.year - age - (now.month == DateTime.december ? 0 : 1),
+    DateTime.december,
+  );
   await tester.tap(find.byKey(const ValueKey<String>('meet.gate.dob')));
   await settle(tester);
-  final year = find.text('${DateTime.now().year - age}');
+  final year = find.text('${date.year}');
   await tester.ensureVisible(year.last);
   await tester.tap(year.last);
   await settle(tester);
   await tester.tap(find.text('OK'));
   await settle(tester);
+  return date;
 }
 
 /// [n] more members of the Meet mock near Ada, "Person 1" the first. Their

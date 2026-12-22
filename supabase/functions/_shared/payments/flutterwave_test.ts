@@ -323,6 +323,40 @@ Deno.test("transfer: a refusal says why, as a key", async () => {
   assertEquals(r, { ok: false, reason: "gateway_insufficient_balance" });
 });
 
+Deno.test("D1, V10: an error on the gateway's side proves nothing, whatever its text says", async () => {
+  const transfer = (status: number, message: string) =>
+    provider(() => ({ status, body: { status: "error", message } })).p.createTransfer({
+      payoutId: "po9",
+      amountMinor: 450000,
+      currency: "NGN",
+      countryCode: "NG",
+      rail: "bank",
+      institutionCode: "058",
+      accountNumber: "0123456781",
+      holderName: "A PROVIDER",
+      reference: "suskii-payout-po9",
+    }, signal());
+  for (
+    const [status, message, reason] of [
+      [500, "Invalid account", "gateway_account_invalid"],
+      [502, "Account resolve failed", "gateway_account_invalid"],
+      [503, "Bank not found, please try again later", "gateway_account_invalid"],
+      [408, "Beneficiary bank could not resolve the request in time", "gateway_account_invalid"],
+      [500, "Insufficient funds", "gateway_insufficient_balance"],
+    ] as const
+  ) {
+    assertEquals(await transfer(status, message), { ok: false, reason, unclear: true });
+  }
+  // The same words with a refusal are a refusal, and a duplicate is still told by its reference.
+  assertEquals(await transfer(400, "Account resolve failed"), { ok: false, reason: "gateway_account_invalid" });
+  assertEquals(await transfer(500, "Duplicate reference"), {
+    ok: false,
+    reason: "gateway_duplicate_reference",
+    unclear: true,
+    gatewayReference: "suskii-payout-po9_PMCKDU_1",
+  });
+});
+
 Deno.test("D1: a transfer taken and then failed is ours only when our balance was short", async () => {
   const cases: [string | undefined, string, string | undefined][] = [
     [
@@ -456,6 +490,7 @@ Deno.test("resolveAccount: a refusal is a wrong account; an outage or a refusal 
       [403, "Forbidden", "gateway_http_403"],
       [429, "Too many requests", "gateway_http_429"],
       [502, "Bad gateway", "gateway_http_502"],
+      [502, "Account could not be resolved", "gateway_account_invalid"],
     ] as const
   ) {
     assertEquals(await answered(status, message), { ok: false, reason });

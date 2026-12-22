@@ -100,6 +100,7 @@ BEGIN
                             -- M1-PR6 (20261126120500), tested in 78.
                             'meet_conversations', 'meet_messages', 'meet_send_message',
                             'meet_mark_read', 'meet_react_to_message',
+                            'meet_ended_chats',          -- 20261222150700, tested in 178
                             -- M1-PR7 (20261126120600), tested in 79.
                             'meet_post_status', 'meet_delete_status', 'meet_status_ring',
                             'meet_view_status', 'meet_status_viewers', 'meet_game_catalogue',
@@ -212,7 +213,7 @@ SELECT set_eq(
     'meet_daily_set', 'meet_get_profile', 'meet_nearby', 'meet_swipe', 'meet_send_signal',
     'meet_likes_summary', 'meet_matches', 'meet_unmatch',
     'meet_conversations', 'meet_messages', 'meet_send_message', 'meet_mark_read',
-    'meet_react_to_message',
+    'meet_react_to_message', 'meet_ended_chats',
     'meet_post_status', 'meet_delete_status', 'meet_status_ring', 'meet_view_status',
     'meet_status_viewers', 'meet_game_catalogue', 'meet_start_game', 'meet_answer_game',
     'meet_get_round', 'meet_daily_question', 'meet_answer_daily_question',

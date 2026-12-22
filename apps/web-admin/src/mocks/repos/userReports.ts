@@ -125,6 +125,7 @@ export class MockUserReportsRepository extends MockRepo {
     this.audit('moderation.case.read', `moderation_cases/${caseId}`);
     return {
       ...this.found(found),
+      authorCountry: found.authorId && found.country,
       takenDown: found.status === 'upheld',
       content: { ...found.content },
     };
@@ -238,8 +239,11 @@ export class MockUserReportsRepository extends MockRepo {
       caseId: report.caseId,
       reporterId: report.reporterId,
       reporterName: people[report.reporterId ?? ''],
+      reporterCountry: report.reporterId && report.country,
       subjectId: report.subjectId,
       subjectName: people[report.subjectId ?? ''],
+      subjectCountry: report.subjectId && report.country,
+      hidesSubject: report.subjectId !== undefined && isAboutChild(report),
       errand: report.errand,
       meetup: content?.kind === 'meetup' ? { title: content.title } : undefined,
     };

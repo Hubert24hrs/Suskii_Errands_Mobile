@@ -169,6 +169,7 @@ function Found({
               title={t.person.writer}
               name={detail.content.kind === 'meetup' ? detail.content.hostName : undefined}
               accountId={item.authorId}
+              country={detail.authorCountry}
               nobody={shared.review.person.deleted}
             />
             <Decide detail={detail} onDecided={onDecided} />

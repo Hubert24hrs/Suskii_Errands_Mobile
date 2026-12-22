@@ -499,8 +499,21 @@ final meetDailyQuestionProvider = FutureProvider.autoDispose<DailyQuestion?>(
   (ref) => ref.watch(meetGameRepositoryProvider).dailyQuestion(),
 );
 
+final meetEndedChatsProvider = FutureProvider.autoDispose<List<MeetEndedChat>>(
+  (ref) => ref.watch(meetSafetyRepositoryProvider).endedChats(),
+);
+
 final meetBlockedProvider = FutureProvider.autoDispose<List<BlockedProfile>>(
   (ref) => ref.watch(meetSafetyRepositoryProvider).blockedProfiles(),
+);
+
+/// The same by profile id, for a page that keeps a list of its own.
+final meetBlockedIdsProvider = Provider.autoDispose<Set<String>>(
+  (ref) => <String>{
+    for (final b
+        in ref.watch(meetBlockedProvider).value ?? const <BlockedProfile>[])
+      b.profileId,
+  },
 );
 
 /// Nothing announces a new notice, so they are read again whenever Meet's

@@ -90,6 +90,29 @@ abstract class MeetConversation with _$MeetConversation {
       _$MeetConversationFromJson(json);
 }
 
+/// A row of `meet_ended_chats()`: a chat the member was in and can no longer
+/// open, with the other one's last message. A report from it names that
+/// message, as `meet_message`.
+@freezed
+abstract class MeetEndedChat with _$MeetEndedChat {
+  @JsonSerializable(fieldRename: FieldRename.snake)
+  const factory MeetEndedChat({
+    required String conversationId,
+    required String profileId,
+
+    /// Null once they have deleted their Meet profile.
+    String? firstName,
+    required DateTime endedAt,
+    required int messageId,
+
+    /// At most 80 characters; null for anything but words and an emoji.
+    String? preview,
+  }) = _MeetEndedChat;
+
+  factory MeetEndedChat.fromJson(Map<String, dynamic> json) =>
+      _$MeetEndedChatFromJson(json);
+}
+
 @freezed
 abstract class MeetReaction with _$MeetReaction {
   @JsonSerializable(fieldRename: FieldRename.snake)

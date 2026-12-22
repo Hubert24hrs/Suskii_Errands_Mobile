@@ -72,19 +72,21 @@ export class MockManualPayoutsRepository extends MockRepo {
     {
       accountId: 'hand-acc-1', createdAt: hoursAgo(6), country: 'NG', personId: 'mu-tunde',
       personName: 'Tunde Bakare', holderName: 'TUNDE BAKARE', rail: 'bank', institutionName: 'UBA',
-      accountMasked: '******3444', nameCheck: 'not_available',
+      accountMasked: '******3444', nameCheck: 'not_available', waiting: naira(315_000),
     },
     {
       // Staff who also work as a provider: a colleague has to look at this one.
       accountId: 'hand-acc-2', createdAt: hoursAgo(4), country: 'NG', personId: 'admin-zainab',
       personName: 'Zainab Bello', holderName: 'ZAINAB BELLO', rail: 'bank',
       institutionName: 'Fidelity Bank', accountMasked: '******7888', nameCheck: 'not_available',
+      waiting: naira(0),
     },
     {
       // The gateway saw another name, which can be its own mistake.
       accountId: 'hand-acc-3', createdAt: hoursAgo(2), country: 'RW', personId: 'mu-eric',
       personName: 'Eric Mugisha', holderName: 'Eric Mugisha', rail: 'bank',
       institutionName: 'Bank of Kigali', accountMasked: '**********8901', nameCheck: 'failed',
+      waiting: francs(9_000),
     },
   ];
 
@@ -162,7 +164,7 @@ export class MockManualPayoutsRepository extends MockRepo {
       note?: string;
     },
     idempotencyKey: string,
-  ): Promise<void> {
+  ): Promise<ManualPayout['status']> {
     await this.gate();
     const admin = this.requireSensitive('payments.approve');
     const { payoutId, outcome, note } = input;
@@ -205,6 +207,7 @@ export class MockManualPayoutsRepository extends MockRepo {
           break;
       }
       this.audit(`manual_payout.${outcome}`, `payout/${payoutId}`, note);
+      return payout.status;
     });
   }
 

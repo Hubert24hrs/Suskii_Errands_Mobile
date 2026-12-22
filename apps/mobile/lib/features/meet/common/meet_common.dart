@@ -242,9 +242,12 @@ class MeetPersonMenu extends ConsumerWidget {
     required this.name,
     this.subjectKind = MeetSubjectKind.profile,
     this.subjectId,
+    this.reportDetails,
     this.extra = const <PopupMenuEntry<String>>[],
     this.onExtra,
     this.onBlocked,
+    this.onOpened,
+    this.onClosed,
     this.photo,
     this.color,
     super.key,
@@ -260,11 +263,21 @@ class MeetPersonMenu extends ConsumerWidget {
   /// What a report is about: the profile, or one message, status or answer.
   final MeetSubjectKind subjectKind;
   final String? subjectId;
+
+  /// What the details of a report start with: their words on this page, where
+  /// the server would not send a copy of them to the team by itself.
+  final String? reportDetails;
   final List<PopupMenuEntry<String>> extra;
   final ValueChanged<String>? onExtra;
 
   /// After a block (or a report that also blocked) succeeded.
   final VoidCallback? onBlocked;
+
+  /// The menu opened, and [onClosed] once it and the sheet or the question
+  /// that came after it are gone again without a block. For a page that moves
+  /// on by itself, which has to stand still in between.
+  final VoidCallback? onOpened;
+  final VoidCallback? onClosed;
   final Color? color;
 
   @override
@@ -274,24 +287,27 @@ class MeetPersonMenu extends ConsumerWidget {
       key: ValueKey<String>('meet.menu.$profileId'),
       tooltip: l10n.meetMore,
       icon: Icon(Icons.more_vert_rounded, color: color),
+      onOpened: onOpened,
+      onCanceled: onClosed,
       onSelected: (String value) async {
+        var blocked = false;
         switch (value) {
           case 'photo' || 'report':
             final shown = value == 'photo' ? photo?.call() : null;
-            final blocked = await showMeetReportSheet(
+            blocked = await showMeetReportSheet(
               context,
               subjectKind: shown == null ? subjectKind : MeetSubjectKind.photo,
               subjectId: shown?.photoId ?? subjectId ?? profileId,
               profileId: profileId,
               name: name,
+              details: reportDetails,
             );
-            if (blocked) onBlocked?.call();
           case 'block':
-            final done = await blockMeetProfile(context, profileId, name);
-            if (done) onBlocked?.call();
+            blocked = await blockMeetProfile(context, profileId, name);
           default:
             onExtra?.call(value);
         }
+        (blocked ? onBlocked : onClosed)?.call();
       },
       itemBuilder: (_) => <PopupMenuEntry<String>>[
         ...extra,
@@ -425,9 +441,12 @@ void _afterBlock(ProviderContainer container) {
     ..invalidate(meetLikesReceivedProvider)
     ..invalidate(meetVisitorsProvider)
     ..invalidate(meetReachInboxProvider)
+    ..invalidate(meetReachSentProvider)
     ..invalidate(meetNearbyProvider)
+    ..invalidate(meetFeaturedProvider)
     ..invalidate(meetStackProvider)
     ..invalidate(meetStatusRingProvider)
+    // Explore keeps lists of its own, and leaves out whoever is in here.
     ..invalidate(meetBlockedProvider)
     ..invalidate(meetAccessProvider)
     ..invalidate(myMeetupsProvider)
@@ -442,6 +461,7 @@ Future<bool> showMeetReportSheet(
   required String? subjectId,
   String? profileId,
   String? name,
+  String? details,
 }) async {
   final l10n = AppLocalizations.of(context);
   final aboutNobody = subjectKind == MeetSubjectKind.none;
@@ -461,6 +481,7 @@ Future<bool> showMeetReportSheet(
             : l10n.meetReportTitle(name),
         about: aboutPhoto ? name : null,
         note: l10n.meetReportConfirm,
+        details: details,
         // A concern about nobody in particular is a child-safety one: the
         // server takes no other reason for it.
         onlyReason: aboutNobody ? MeetReportReason.childSafety : null,
@@ -515,6 +536,7 @@ Future<bool> showMeetupReportSheet(
           ? l10n.meetupReportFake
           : MeetLabels.reportReason(l10n, reason),
       blockLabel: toBlock ? null : l10n.meetupReportAlsoBlock,
+      blockNote: l10n.meetupBlockNote,
       alwaysBlock: toBlock,
       sendLabel: toBlock ? l10n.meetupBlockSend : null,
       sentAndBlocked: l10n.meetupReportSentBlocked,
@@ -547,9 +569,11 @@ class _ReportSheet extends ConsumerStatefulWidget {
     required this.send,
     this.about,
     this.why,
+    this.details,
     this.onlyReason,
     this.reasonLabel,
     this.blockLabel,
+    this.blockNote,
     this.alwaysBlock = false,
     this.sendLabel,
     this.sentAndBlocked,
@@ -561,6 +585,9 @@ class _ReportSheet extends ConsumerStatefulWidget {
   final String? about;
   final String? why;
 
+  /// What the box for details starts with.
+  final String? details;
+
   /// What happens with a report, beside the button that sends it.
   final String note;
 
@@ -568,8 +595,10 @@ class _ReportSheet extends ConsumerStatefulWidget {
   final MeetReportReason? onlyReason;
   final String Function(MeetReportReason reason)? reasonLabel;
 
-  /// The "Also block" switch, on to begin with. Null: no switch.
+  /// The "Also block" switch, on to begin with, and what to know about the
+  /// block. Null: no switch.
   final String? blockLabel;
+  final String? blockNote;
   final bool alwaysBlock;
   final String? sendLabel;
 
@@ -597,7 +626,9 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
   bool _block = true;
   bool _busy = false;
   String? _error;
-  final TextEditingController _details = TextEditingController();
+  late final TextEditingController _details = TextEditingController(
+    text: widget.details,
+  );
 
   @override
   void dispose() {
@@ -671,7 +702,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final (about, why, error) = (widget.about, widget.why, _error);
-    final blockLabel = widget.blockLabel;
+    final (blockLabel, blockNote) = (widget.blockLabel, widget.blockNote);
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -727,6 +758,7 @@ class _ReportSheetState extends ConsumerState<_ReportSheet> {
                 key: const ValueKey<String>('meet.report.block'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(blockLabel),
+                subtitle: blockNote == null ? null : Text(blockNote),
                 value: _block,
                 onChanged: (bool v) => setState(() => _block = v),
               ),

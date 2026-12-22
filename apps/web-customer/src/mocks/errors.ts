@@ -85,6 +85,7 @@ export const ErrorCodes = {
   meetupLimitReached: 'ERR_MEETUP_LIMIT_REACHED',
   meetupTimeInvalid: 'ERR_MEETUP_TIME_INVALID',
   meetUnavailable: 'ERR_MEET_UNAVAILABLE',
+  meetSuspended: 'ERR_MEET_SUSPENDED',
   meetEligibilityRequired: 'ERR_MEET_ELIGIBILITY_REQUIRED',
   meetGuidelinesOutdated: 'ERR_MEET_GUIDELINES_OUTDATED',
   meetAgeAlreadySet: 'ERR_MEET_AGE_ALREADY_SET',

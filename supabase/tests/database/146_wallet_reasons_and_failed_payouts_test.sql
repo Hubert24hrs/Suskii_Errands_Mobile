@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(20);
+SELECT plan(21);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -186,6 +186,14 @@ SELECT is((SELECT count(*)::int FROM public.my_wallet_transactions('provider_ear
 SELECT is((SELECT count(*)::int FROM public.payouts p
            WHERE p.id IN (pg_temp.id('ours1'), pg_temp.id('ours2')) AND p.status = 'failed'), 2,
   'though its payout is over');
+RESET ROLE;
+SELECT pg_temp.as_nobody();
+SELECT pg_temp.failed_payout('back1', 'job2', 'charged_back', interval '4 minutes');
+SELECT pg_temp.as_user('e1460000-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.my_wallet_transactions('provider_earnings') t
+           WHERE t.id LIKE 'payout:%'), 4,
+  'nor is one that ended with a chargeback: nothing is wrong with the account, and the money is not back');
 
 -- A withdrawal the bank failed is already a line, so its payout is not a second one.
 SELECT public.request_withdrawal('key-146-withdraw-000002', 'provider_earnings', 1000000,

@@ -49,4 +49,44 @@ void main() {
     expect(card().statusLine, isNull);
     await app.dispose(tester);
   });
+
+  testWidgets('a report from here takes along what they wrote', (tester) async {
+    final app = await TestApp.pump(
+      tester,
+      prefs: const <String, Object>{'welcome_seen': true},
+    );
+    final meet = app.database.meet..v5 = true;
+    final choice = meet.rounds['meet-r-1']!;
+    meet.rounds['meet-r-1'] =
+        MockMeetRound(
+            id: choice.id,
+            conversationId: choice.conversationId,
+            gameKey: choice.gameKey,
+            prompt: 'What made you smile today?',
+            options: null,
+            startedBy: choice.startedBy,
+            createdAt: choice.createdAt,
+          )
+          ..answers['meet-p-ada'] = const GameAnswerInput.text('My niece.')
+          ..answers['meet-p-kofi'] = const GameAnswerInput.text('You, stupid.');
+    await signInThroughUi(tester);
+    app.container.read(routerProvider).go(AppRoutes.meetGamePath('meet-r-1'));
+    await settle(tester);
+
+    for (final key in <String>[
+      'meet.menu.meet-p-kofi',
+      'meet.menu.report',
+      'meet.report.harassment',
+      'meet.report.send',
+    ]) {
+      await tester.tap(find.byKey(ValueKey<String>(key)));
+      await settle(tester);
+    }
+    expect(meet.reports.single['subject_id'], 'meet-p-kofi');
+    expect(
+      meet.reports.single['details'],
+      allOf(contains('You, stupid.'), isNot(contains('My niece.'))),
+    );
+    await app.dispose(tester);
+  });
 }

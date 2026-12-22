@@ -138,7 +138,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [customLabel, setCustomLabel] = useState('');
   const isCustom = categoryId === 'custom';
   const [description, setDescription] = useState('');
-  const [pickupLabel, setPickupLabel, fillPickupLabel] = useAddressText();
+  const [pickupLabel, setPickupLabel, fillPickupLabel, pickupPin] = useAddressText();
   // Where the pickup is on the map: matching finds the nearest providers to
   // this point, and without it a request reaches nobody (ADR-0022).
   const [pickupPoint, setPickupPoint] = useState<GeoPoint | undefined>();
@@ -161,7 +161,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeQuery.data]);
   const [landmark, setLandmark] = useState('');
-  const [destinationLabel, setDestinationLabel, fillDestinationLabel] = useAddressText();
+  const [destinationLabel, setDestinationLabel, fillDestinationLabel, destinationPin] = useAddressText();
   // Where the errand ends, when the customer shows it: the provider can then open the way there.
   const [destinationPoint, setDestinationPoint] = useState<GeoPoint | undefined>();
   const [destinationOnMap, setDestinationOnMap] = useState(false);
@@ -196,6 +196,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
 
   // A visitor fills in the form and signs in to post it: what they typed is kept as they leave for
   // the sign-in page, however they leave, and is here again when they come back.
+  const [keptAmounts, setKeptAmounts] = useState<RequestDraft>();
   const keepForm = useRef<() => void>(() => undefined);
   keepForm.current = () =>
     keepRequestDraft(thisPage(), {
@@ -211,13 +212,13 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       urgency,
       scheduleMode,
       scheduledAt,
-      currency,
-      preferredPriceMinor,
-      itemFloatMinor,
-      declaredValueMinor,
+      // Those not back yet go along again.
+      currency: keptAmounts?.currency ?? currency,
+      preferredPriceMinor: preferredPriceMinor ?? keptAmounts?.preferredPriceMinor ?? null,
+      itemFloatMinor: itemFloatMinor ?? keptAmounts?.itemFloatMinor ?? null,
+      declaredValueMinor: declaredValueMinor ?? keptAmounts?.declaredValueMinor ?? null,
     });
   useEffect(() => onLeavingToSignIn(() => keepForm.current()), []);
-  const keptAmounts = useRef<RequestDraft | undefined>(undefined);
   // After the two effects above, so what was typed goes before a saved home and the link's answers.
   useEffect(() => {
     const kept = keptRequestDraft(thisPage());
@@ -238,20 +239,36 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     setUrgency(kept.urgency);
     setScheduleMode(kept.scheduleMode);
     setScheduledAt(kept.scheduledAt);
-    keptAmounts.current = kept;
+    const amounts = [kept.preferredPriceMinor, kept.itemFloatMinor, kept.declaredValueMinor];
+    if (amounts.some((minor) => minor !== null)) setKeptAmounts(kept);
   }, []);
-  // The amounts wait for the currency of whoever signed in, and are dropped in another one.
+  // The amounts wait for the currency of whoever signed in, and are dropped in another one. Until
+  // then nothing is posted, which would be without them.
   const settledCurrency =
-    bootstrapQuery.isSuccess && !bootstrapQuery.isFetching ? currency : undefined;
+    bootstrapQuery.isSuccess && bootstrapQuery.fetchStatus === 'idle' ? currency : undefined;
+  const [droppedCurrency, setDroppedCurrency] = useState<string>();
   useEffect(() => {
-    const kept = keptAmounts.current;
-    if (!kept || settledCurrency === undefined) return;
-    keptAmounts.current = undefined;
-    if (kept.currency !== settledCurrency) return;
-    setPreferredPriceMinor((now) => now ?? kept.preferredPriceMinor);
-    setItemFloatMinor((now) => now ?? kept.itemFloatMinor);
-    setDeclaredValueMinor((now) => now ?? kept.declaredValueMinor);
-  }, [settledCurrency]);
+    if (!keptAmounts || settledCurrency === undefined) return;
+    setKeptAmounts(undefined);
+    if (keptAmounts.currency !== settledCurrency) {
+      setDroppedCurrency(keptAmounts.currency);
+      return;
+    }
+    setPreferredPriceMinor((now) => now ?? keptAmounts.preferredPriceMinor);
+    setItemFloatMinor((now) => now ?? keptAmounts.itemFloatMinor);
+    setDeclaredValueMinor((now) => now ?? keptAmounts.declaredValueMinor);
+  }, [keptAmounts, settledCurrency]);
+  const amountsFailed =
+    keptAmounts !== undefined && settledCurrency === undefined && !bootstrapQuery.isFetching;
+  const amountsNote = amountsFailed
+    ? dict.newRequest.amountsNotBack
+    : keptAmounts
+      ? dict.newRequest.amountsComingBack
+      : droppedCurrency && preferredPriceMinor === null && itemFloatMinor === null && declaredValueMinor === null
+        ? dict.newRequest.amountsInOtherCurrency
+            .replace('{typed}', droppedCurrency)
+            .replace('{currency}', currency)
+        : undefined;
   const signInToPost = () => {
     rememberThisPage(locale);
     router.push(`/${locale}/auth`);
@@ -378,6 +395,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const destinationNeedsAddress = destinationPoint !== undefined && destinationLabel.trim() === '';
 
   const canSubmit =
+    keptAmounts === undefined &&
     photosUploading === 0 &&
     !photosFailed &&
     categoryId !== '' &&
@@ -385,7 +403,9 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     description.trim() !== '' &&
     pickupLabel.trim() !== '' &&
     pickupPoint !== undefined &&
+    !pickupPin.held &&
     !destinationNeedsAddress &&
+    !destinationPin.held &&
     (!isBusiness || (selectedBusiness !== undefined && !selectedBusiness.suspended));
   const busy = saveDraft.isPending || publish.isPending;
   const actionError = saveDraft.error ?? publish.error;
@@ -701,6 +721,11 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             placeholder={dict.newRequest.pickupHint}
             className={inputClasses}
           />
+          {pickupPin.missing ? (
+            <p role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.address.noStreet}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-xs">
@@ -711,7 +736,11 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             point={pickupPoint}
             areas={nearbyQuery.data?.areas}
             onChange={setPickupPoint}
+            // Searched for by name, so it is the address now, whatever the field said of the last pin.
+            onFound={(found) => fillPickupLabel(found, { overTyped: true })}
             onAddress={fillPickupLabel}
+            onWaiting={pickupPin.onWaiting}
+            onNoAddress={pickupPin.onNoAddress}
             startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null && !keptPickup}
           />
           {nearbyQuery.data ? (
@@ -764,7 +793,10 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
                 showSearch
                 point={destinationPoint}
                 onChange={setDestinationPoint}
+                onFound={(found) => fillDestinationLabel(found, { overTyped: true })}
                 onAddress={fillDestinationLabel}
+                onWaiting={destinationPin.onWaiting}
+                onNoAddress={destinationPin.onNoAddress}
               />
             </div>
           ) : null}
@@ -970,6 +1002,25 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             <p className="text-body-small text-error dark:text-error-dark">{dict.newRequest.photosFix}</p>
           ) : null}
         </div>
+
+        {amountsNote ? (
+          <div
+            role={amountsFailed ? 'alert' : 'status'}
+            data-testid="new-request-amounts-note"
+            className="flex flex-wrap items-center gap-md text-body-medium text-ink-primary dark:text-ink-dark-primary"
+          >
+            <p>{amountsNote}</p>
+            {amountsFailed ? (
+              <button
+                type="button"
+                onClick={() => void bootstrapQuery.refetch()}
+                className="min-h-12 text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+              >
+                {dict.common.retry}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {verificationRequired ? (
           <div className="rounded-md border border-warning bg-warning/10 p-lg dark:border-warning-dark dark:bg-warning-dark/20">

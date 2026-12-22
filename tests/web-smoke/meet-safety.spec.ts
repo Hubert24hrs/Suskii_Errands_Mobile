@@ -28,6 +28,26 @@ async function openReport(page: Page, reason: string, about: string) {
   await expect(heading).toBeFocused();
 }
 
+/** Counts the pictures a page still has an address for. Call it before the first page is opened. */
+async function picturesHeld(page: Page) {
+  await page.addInitScript(() => {
+    const held = new Set<string>();
+    const make = URL.createObjectURL.bind(URL);
+    const drop = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (file) => {
+      const url = make(file);
+      held.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      held.delete(url);
+      drop(url);
+    };
+    Object.assign(window, { held });
+  });
+  return () => page.evaluate(() => (window as unknown as { held: Set<string> }).held.size);
+}
+
 async function lookUp(page: Page, accountId: string) {
   await page.getByRole('tab', { name: 'Suspensions' }).click();
   await page.getByLabel('Account number').fill(accountId);
@@ -234,6 +254,10 @@ test.describe('console: Meet safety', () => {
     await openMeetSafety(page);
     await openReport(page, 'Child safety', 'Nobody was named');
     await expect(page.getByText('The report does not name anybody.')).toBeVisible();
+    // Only the reporter's country is known, and the step says that it is theirs.
+    await expect(page.getByRole('region', { name: 'Do these in order' })).toContainText(
+      'call the police first: 112 in Nigeria, where the person who reported it has their account',
+    );
     await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toHaveCount(0);
     await expect(page.getByText('There is nobody to suspend.', { exact: false })).toBeVisible();
 
@@ -246,6 +270,7 @@ test.describe('console: Meet safety', () => {
 
   test('evidence pictures are shown on asking, and close after five minutes or with the report', async ({ page }) => {
     await page.clock.install();
+    const held = await picturesHeld(page);
     await openMeetSafety(page);
     await openReport(page, 'Sexual content', 'A photo');
     const picture = page.getByRole('img', { name: 'Picture 1 of 1' });
@@ -254,10 +279,24 @@ test.describe('console: Meet safety', () => {
     await page.getByRole('button', { name: 'Show pictures' }).click();
     await expect(picture).toBeVisible();
     await expect(page.locator('a[download]')).toHaveCount(0);
+    // It is held in the page's memory, never opened from its link, and really is a picture.
+    await expect(picture).toHaveAttribute('src', /^blob:/);
+    await expect
+      .poll(() => picture.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    expect(await held()).toBe(1);
 
     await page.clock.fastForward('05:01');
     await expect(picture).toHaveCount(0);
     await expect(page.getByText('The pictures have closed.', { exact: false })).toBeVisible();
+    expect(await held()).toBe(0);
+
+    await page.getByRole('button', { name: 'Show pictures' }).click();
+    await expect(picture).toBeVisible();
+    expect(await held()).toBe(1);
+    await page.getByRole('button', { name: 'Hide pictures' }).click();
+    await expect(picture).toHaveCount(0);
+    expect(await held()).toBe(0);
 
     await page.getByRole('button', { name: 'Show pictures' }).click();
     await expect(picture).toBeVisible();
@@ -265,6 +304,7 @@ test.describe('console: Meet safety', () => {
     await page.getByRole('tab', { name: 'Review' }).click();
     await expect(page.getByRole('button', { name: 'Show pictures' })).toBeVisible();
     await expect(picture).toHaveCount(0);
+    expect(await held()).toBe(0);
   });
 
   test('your own report is somebody else\'s to decide', async ({ page }) => {
@@ -352,7 +392,9 @@ test.describe('console: Meet safety', () => {
     await openMeetSafety(page);
     await page.getByRole('tab', { name: 'Content waiting' }).click();
     await page.getByRole('row').nth(1).getByRole('button').click();
-    await expect(page.getByRole('region', { name: 'They may be under 18' })).toContainText('suspend them first');
+    const urgent = page.getByRole('region', { name: 'They may be under 18' });
+    await expect(urgent).toContainText('call the police first: 112 in Rwanda');
+    await expect(urgent).toContainText('suspend them first');
     await expect(page.getByText('I finish Senior 5 next year.')).toBeVisible();
     await expect(page.getByText('It is in the chat already', { exact: false })).toBeVisible();
     await expect(page.getByText('Basketball and comics.')).toBeVisible();
@@ -431,9 +473,9 @@ test.describe('console: Meet safety', () => {
     page.on('pageerror', (e) => log.push(e.message));
 
     // Nothing else tells a super admin that a ban waits for them.
-    await page.getByRole('tab', { name: 'Suspensions (1 to sign)' }).click();
+    await page.getByRole('tab', { name: 'Suspensions (2 to sign)' }).click();
     const ban = row(page, 'Came back after a ban', 'another member of staff');
-    await expect(ban).toContainText('Read it, then sign it');
+    await expect(ban.getByRole('cell').last()).toHaveText('Read it, then sign it');
     await ban.getByRole('button').click();
     await expect(page.getByRole('heading', { level: 2 })).toBeFocused();
     await expect(page.getByRole('heading', { level: 2 })).toContainText('Suspended from Meet until');
@@ -446,7 +488,7 @@ test.describe('console: Meet safety', () => {
     await expect(page.getByText('The ban is permanent now.')).toBeFocused();
     await expect(page.getByRole('heading', { level: 2, name: 'Banned from Meet for good' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Suspend', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'Suspensions', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Suspensions (1 to sign)' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Lift it' }).click();
     await expect(page.getByText('This ends a permanent ban.', { exact: false })).toBeVisible();
@@ -459,6 +501,67 @@ test.describe('console: Meet safety', () => {
 
     expect(page.url()).toBe(`${base}/meet-safety`);
     expect(log).toEqual([]);
+  });
+
+  test('a permanent ban is still signed after the suspension it came with has ended', async ({ page }) => {
+    await openMeetSafety(page);
+    await page.getByRole('tab', { name: 'Suspensions (2 to sign)' }).click();
+    const ban = row(page, 'Under 18', 'Bisi Lawal');
+    await expect(ban).toContainText('they may be back on Meet. Read it, then sign it');
+    await ban.getByRole('button').click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Not suspended' })).toBeFocused();
+    await expect(
+      page.getByText('This suspension has ended, so they are back on Meet', { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Lift it' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Sign the permanent ban' }).click();
+    await expect(page.getByText('Meet closes for them again at once', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Make the ban permanent' }).click();
+    await enterCode(page);
+    await expect(page.getByText('The ban is permanent now.')).toBeFocused();
+    await expect(page.getByRole('heading', { level: 2, name: 'Banned from Meet for good' })).toBeVisible();
+  });
+
+  test('a Meet moderator asks for the permanent ban that an urgent report needs', async ({ page }) => {
+    await openMeetSafety(page, MEET_MODERATOR);
+    await openReport(page, 'Under 18', 'A profile');
+    // She has her account in Rwanda, and the moderator may be sitting in Nigeria.
+    const steps = page.getByRole('region', { name: 'Do these in order' });
+    await expect(steps).toContainText(
+      'call the police first: 112 in Rwanda, where the person this is about has their account',
+    );
+    await expect(steps).toContainText('dial it from a phone in Rwanda');
+    await expect(
+      page.getByRole('region', { name: 'The person now' }).getByText('Rwanda', { exact: true }),
+    ).toBeVisible();
+    await expect(steps).toContainText('choose Under 18, and For good as the length');
+    await page.getByRole('button', { name: 'Open them in Suspensions' }).click();
+    await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+    const length = page.getByLabel('How long');
+    await page.getByLabel('Reason').selectOption({ label: 'Harassment' });
+    await expect(length.getByRole('option', { name: 'For good', exact: false })).toHaveCount(0);
+    await page.getByLabel('Reason').selectOption({ label: 'Under 18' });
+    await expect(length).toHaveValue('30');
+    await length.selectOption({ label: 'For good, once a super admin signs it' });
+    await expect(
+      page.getByText('Once a super admin signs the ban, it has no end.', { exact: false }),
+    ).toBeVisible();
+    await page.getByLabel('Note for staff').fill('Says which school year they are in.');
+    await page.getByRole('button', { name: 'Suspend them' }).click();
+    await enterCode(page);
+    await expect(
+      page.getByText('The permanent ban waits for a super admin to sign it.', { exact: false }),
+    ).toBeFocused();
+    await expect(
+      page.getByText('You asked to make this permanent, so a super admin has to sign it.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign the permanent ban' })).toHaveCount(0);
+
+    // The report they came from says so too, and can be closed when every step is done.
+    await page.getByRole('tab', { name: 'Review' }).click();
+    await expect(page.getByText('Suspended from Meet until', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close the report' })).toBeVisible();
   });
 
   test('a super admin asks for a permanent ban and cannot sign it alone', async ({ page }) => {
@@ -483,7 +586,7 @@ test.describe('console: Meet safety', () => {
     await page.getByLabel('Note for staff').fill('Says which school year they are in.');
     await page.getByRole('button', { name: 'Suspend them' }).click();
     await enterCode(page);
-    await expect(page.getByText('waits here for another super admin', { exact: false })).toBeFocused();
+    await expect(page.getByText('waits for another super admin', { exact: false })).toBeFocused();
     await expect(page.getByText('You asked to make this permanent', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign the permanent ban' })).toHaveCount(0);
 

@@ -51,6 +51,7 @@ Depends on the failed step:
 1. Open the failed run and note the **failed step** and the **SHA**.
 2. If the failure is in *Configuration check*, *Link* or *Migrations — dry run*: nothing changed. Fix the configuration and re-run. Stop here.
 3. If production users are affected (smoke test or uptime alert): declare an incident per RB-01 and go to **Roll back functions** below. Do not wait for a diagnosis.
+   - **One exception.** In the smoke test's log, `payment_exceptions` is the only check that fails, with `refunds_failed` or `refunds_held` above 0: the release is good, and a customer is still owed money. Do not roll back. Follow RB-02 (*A refund the gateway refused*, *A refund whose outcome is unknown*), then re-run the job.
 4. If a migration **apply** failed in production: go to **Migration failed** below.
 
 **Stop conditions:**

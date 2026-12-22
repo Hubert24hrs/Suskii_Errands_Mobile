@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(74);
+SELECT plan(87);
 
 \set p1 '\'e14c0002-0000-4000-8000-000000000002\''
 \set p2 '\'e14c0003-0000-4000-8000-000000000003\''
@@ -131,6 +131,15 @@ $fn$;
 -- A quarter of an hour later.
 CREATE FUNCTION pg_temp.due(p_name text) RETURNS void LANGUAGE sql AS $fn$
   UPDATE private.outbox o SET not_before = now() - interval '1 minute'
+  WHERE o.aggregate_id = pg_temp.id(p_name)::text AND o.event_type = 'payout.requested';
+$fn$;
+-- The worker that has it was cut off six minutes ago.
+CREATE FUNCTION pg_temp.cut_off(p_name text) RETURNS void LANGUAGE sql AS $fn$
+  UPDATE private.outbox o SET claimed_at = now() - interval '6 minutes'
+  WHERE o.aggregate_id = pg_temp.id(p_name)::text AND o.event_type = 'payout.requested';
+$fn$;
+CREATE FUNCTION pg_temp.answer(p_name text, p_reason text) RETURNS boolean LANGUAGE sql AS $fn$
+  SELECT public.gateway_fail_outbox(o.id, p_reason, true) FROM private.outbox o
   WHERE o.aggregate_id = pg_temp.id(p_name)::text AND o.event_type = 'payout.requested';
 $fn$;
 CREATE FUNCTION pg_temp.older(p_name text, p_by interval) RETURNS void LANGUAGE sql AS $fn$
@@ -292,15 +301,26 @@ SELECT pg_temp.take('p_job3');
 SELECT is(private.hold_waiting_payout(pg_temp.id('p_job3')) || ' ' || pg_temp.payout('p_job3') || ', '
           || pg_temp.event('p_job3'), 'false requested, open taken 1 waiting_for_balance',
   'nor one that a worker has at this moment: it may be sending it');
--- A worker that found an older database gives it back this way, with the try used up.
-SELECT public.gateway_fail_outbox(o.id, 'waiting_for_balance', true) FROM private.outbox o
-WHERE o.aggregate_id = pg_temp.id('p_job3')::text AND o.event_type = 'payout.requested';
-SELECT is(pg_temp.event('p_job3') || ' ' || private.hold_waiting_payout(pg_temp.id('p_job3')),
-  'open 1 waiting_for_balance false', 'nor one with a try behind it, whatever its reason says');
+-- The worker opens the account, and a second one that still had the payout answers late.
+SELECT pg_temp.number('p_job3');
+SELECT pg_temp.answer('p_job3', 'waiting_for_balance');
+SELECT is(pg_temp.event('p_job3') || ' ' || private.hold_waiting_payout(pg_temp.id('p_job3')) || ', '
+          || pg_temp.waiting(), 'open 1 account_opened false, ok 0 {}',
+  'nor one whose account was opened: no late answer makes it wait again');
+SELECT pg_temp.answer('p_job3', 'gateway_timeout');
 SELECT pg_temp.take('p_job3');
-SELECT is(pg_temp.event('p_job3') || ', ' || pg_temp.waiting(), 'open taken 2 waiting_for_balance, ok 0 {}',
-  'and at a second try it is not counted among those that wait');
+SELECT is(pg_temp.event('p_job3'), 'open taken 2 gateway_timeout', 'and from there on each try counts');
 SELECT private.record_payout_result(pg_temp.id('p_job3'), 'succeeded', 'flutterwave', 'suskii-149w-3', 0);
+
+-- A worker that found an older database gives it back this way: a try was used up, and nothing says
+-- that the payout was put off.
+SELECT pg_temp.paid_out('job9', :p1);
+SELECT pg_temp.take('p_job9');
+SELECT pg_temp.answer('p_job9', 'waiting_for_balance');
+SELECT is(pg_temp.event('p_job9') || ' ' || private.hold_waiting_payout(pg_temp.id('p_job9')) || ', '
+          || pg_temp.waiting(), 'open 1 waiting_for_balance false, ok 0 {}',
+  'nor one that was never put off, whatever its reason says');
+SELECT private.record_payout_result(pg_temp.id('p_job9'), 'succeeded', 'flutterwave', 'suskii-149w-9', 0);
 
 SELECT pg_temp.paid_out('job4', :p1);
 SELECT pg_temp.put_off('p_job4');
@@ -451,6 +471,63 @@ SELECT is((SELECT right(p.payout_account_id::text, 2) FROM public.payouts p WHER
   'and the job is paid to the account that is left');
 SELECT is((SELECT count(*)::int FROM public.payouts p WHERE p.request_id = pg_temp.id('job7')
            AND p.status IN ('requested', 'submitted', 'pending', 'succeeded')), 1, 'once');
+
+-- ---------------------------------------------------------------------------------------------
+-- A worker that was cut off, or met an error, before it opened the account. Nothing was sent, so the
+-- payout still waits, and the next worker asks everything again.
+-- ---------------------------------------------------------------------------------------------
+SELECT pg_temp.paid_out('job10', :p1);
+SELECT pg_temp.put_off('p_job10');
+SELECT pg_temp.due('p_job10');
+SELECT pg_temp.take('p_job10');
+SELECT pg_temp.cut_off('p_job10');
+SELECT ok(pg_temp.take('p_job10') IS NOT NULL, 'the worker was cut off, so another one is given the payout');
+SELECT is(pg_temp.event('p_job10') || ', ' || split_part(pg_temp.waiting(), ' {', 1), 'open taken 1 waiting_for_balance, warn 1',
+  'as a first try, so that it looks at the balance, and the alarm still counts it');
+SELECT pg_temp.answer('p_job10', 'ERR_INTERNAL');
+SELECT is(pg_temp.event('p_job10') || ', ' || split_part(pg_temp.waiting(), ' {', 1), 'open 1 waiting_for_balance, warn 1',
+  'nor does an error before the account is opened change that');
+SELECT pg_temp.review('job10');
+SELECT pg_temp.take('p_job10');
+SELECT is(pg_temp.number('p_job10'), NULL, 'a chargeback that came under review meanwhile still stops it');
+SELECT is((SELECT h.note FROM private.payout_holds h WHERE h.payout_id = pg_temp.id('p_job10')),
+  'It waited for the balance and was never sent. Taken back: chargeback_review.', 'and it is taken back');
+UPDATE public.payment_exceptions SET resolved_at = now(), resolution = 'Won' WHERE payment_id = pg_temp.id('job10_pay');
+
+SELECT is(pg_temp.next_run('p_job10b', 'job10'), 1, 'the next one for that job');
+SELECT pg_temp.put_off('p_job10b');
+SELECT pg_temp.due('p_job10b');
+SELECT pg_temp.take('p_job10b');
+SELECT pg_temp.cut_off('p_job10b');
+SELECT pg_temp.earn(:p1, -900000, 'key-149w-taken-back-2');
+SELECT pg_temp.take('p_job10b');
+SELECT is(pg_temp.number('p_job10b'), NULL, 'neither is it sent when the provider''s balance is gone');
+SELECT is((SELECT h.note FROM private.payout_holds h WHERE h.payout_id = pg_temp.id('p_job10b')),
+  'It waited for the balance and was never sent. Taken back: balance_short.', 'for that reason');
+SELECT pg_temp.earn(:p1, 900000, 'key-149w-given-back-2');
+SELECT is(pg_temp.next_run('p_job10c', 'job10'), 1, 'the third one for that job');
+SELECT pg_temp.put_off('p_job10c');
+SELECT is(private.hold_waiting_payout(pg_temp.id('p_job10c')), true, 'one that was put off can be ended,');
+SELECT private.release_held_payout(pg_temp.id('p_job10c'), NULL, 'Sent again.');
+SELECT pg_temp.next_run('p_job10d', 'job10');
+SELECT pg_temp.put_off('p_job10d');
+SELECT pg_temp.due('p_job10d');
+SELECT pg_temp.take('p_job10d');
+SELECT pg_temp.answer('p_job10d', 'ERR_INTERNAL');
+SELECT is(private.hold_waiting_payout(pg_temp.id('p_job10d')), true, 'also after a try that met an error before the account was opened');
+
+SELECT pg_temp.paid_out('job11', :p3);
+SELECT pg_temp.put_off('p_job11');
+SELECT pg_temp.due('p_job11');
+SELECT pg_temp.take('p_job11');
+SELECT pg_temp.as_user(:p3);
+SET LOCAL ROLE authenticated;
+SELECT public.archive_payout_account('e14ca000-0000-4000-8000-000000000053');
+RESET ROLE;
+SELECT pg_temp.as_nobody();
+SELECT pg_temp.cut_off('p_job11');
+SELECT pg_temp.take('p_job11');
+SELECT is(pg_temp.number('p_job11'), NULL, 'nor does it go to an account its owner removed meanwhile');
 
 -- ---------------------------------------------------------------------------------------------
 -- Who may do what.

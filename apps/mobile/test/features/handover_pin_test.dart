@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -21,17 +22,26 @@ class _Pins extends MockJobProgressRepository {
 
   final List<HandoverPinKind> asked = <HandoverPinKind>[];
 
+  /// The server made the next one, and the phone is told "no connection".
+  bool loseAnswer = false;
+
   @override
   Future<String> revealHandoverPin(
     String jobId, {
     required HandoverPinKind kind,
   }) async {
     asked.add(kind);
+    if (loseAnswer) throw const AppError(ErrorCodes.network);
     return '10000${asked.length}';
   }
 }
 
 void main() {
+  Finder on(HandoverPinKind kind, String text) => find.descendant(
+    of: find.byKey(ValueKey<String>('handover-pin-${kind.name}')),
+    matching: find.text(text),
+  );
+
   Future<TestApp> start(
     WidgetTester tester, {
     List<Override> overrides = const <Override>[],
@@ -62,10 +72,6 @@ void main() {
         ),
       ],
     );
-    Finder on(HandoverPinKind kind, String text) => find.descendant(
-      of: find.byKey(ValueKey<String>('handover-pin-${kind.name}')),
-      matching: find.text(text),
-    );
     await goTo(tester, app, AppRoutes.customerRequestDetailPath('req-2'));
 
     await reveal(tester, find.text(l10n.detailPinChanges));
@@ -84,6 +90,45 @@ void main() {
     expect(on(delivery, '100001'), findsOneWidget);
     expect(pins.asked, <HandoverPinKind>[delivery, pickup, pickup]);
     expect(find.text(l10n.detailPinChanges), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  // The PIN is replaced before the answer comes back, so the one on screen is
+  // dead even when the phone is told that nothing happened.
+  testWidgets('a new PIN whose answer is lost takes the old one off the card', (
+    tester,
+  ) async {
+    late _Pins pins;
+    final app = await start(
+      tester,
+      overrides: <Override>[
+        jobProgressRepositoryProvider.overrideWith(
+          (ref) => pins = _Pins(
+            ref.watch(mockDatabaseProvider),
+            ref.watch(mockBehaviorProvider),
+          ),
+        ),
+      ],
+    );
+    await goTo(tester, app, AppRoutes.customerRequestDetailPath('req-2'));
+    await tapOn(tester, on(delivery, l10n.detailRevealPin));
+    await tapOn(tester, on(pickup, l10n.detailRevealPin));
+    expect(on(pickup, '100002'), findsOneWidget);
+
+    pins.loseAnswer = true;
+    await tapOn(tester, on(pickup, l10n.detailNewPin));
+    expect(on(pickup, '100002'), findsNothing);
+    expect(on(pickup, l10n.detailPinMayBeOld), findsOneWidget);
+    // The other one was not asked for, and is as good as before.
+    expect(on(delivery, '100001'), findsOneWidget);
+    expect(on(delivery, l10n.detailPinMayBeOld), findsNothing);
+
+    pins.loseAnswer = false;
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    await tapOn(tester, on(pickup, l10n.detailRevealPin));
+    expect(on(pickup, '100004'), findsOneWidget);
+    expect(find.text(l10n.detailPinMayBeOld), findsNothing);
     await app.dispose(tester);
   });
 

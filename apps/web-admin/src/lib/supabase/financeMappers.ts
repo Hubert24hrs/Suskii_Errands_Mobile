@@ -387,5 +387,6 @@ export function mapUncheckedAccount(row: Row): UncheckedPayoutAccount {
     institutionName: String(row['institution_name'] ?? ''),
     accountMasked: String(row['account_masked'] ?? ''),
     nameCheck: nameCheckOf(row['name_check']),
+    waiting: money(row['waiting_minor'], currencyOf(row)),
   };
 }

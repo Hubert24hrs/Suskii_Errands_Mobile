@@ -44,6 +44,13 @@ export function otherSideOf(job: JobPeople, userId: string | undefined): OtherSi
   return doesJob(job, userId) ? { personId: job.customerId, accountId: job.customerId } : undefined;
 }
 
+/** Who a block of the other side is on, in the order it is set and undone: the worker who came, then
+ * the business that sent them. The page goes by the business, so a block that stops half way reads
+ * as not done, and trying again does both. */
+export function blockedWith(other: OtherSide): string[] {
+  return [...new Set([other.personId, other.accountId])];
+}
+
 /** Whether this is an errand `userId` ordered. One a colleague placed for their business counts:
  * the server shows it to them for that reason alone. */
 export function isOwnErrand(job: JobPeople, userId: string): boolean {

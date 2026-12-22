@@ -13,6 +13,23 @@ interface SupabaseErrorLike {
   message?: unknown;
   code?: unknown;
   details?: unknown;
+  name?: unknown;
+  status?: unknown;
+  originalError?: unknown;
+}
+
+/**
+ * The request was never answered. The browser says so with a TypeError, and each part of
+ * supabase-js wraps it in its own way: the database client in a plain object with an empty code,
+ * Storage beside the error, Auth as an error with the status 0.
+ */
+function neverAnswered(error: unknown, e: SupabaseErrorLike, message: string): boolean {
+  return (
+    error instanceof TypeError ||
+    e.originalError instanceof TypeError ||
+    (e.code === '' && message.startsWith('TypeError:')) ||
+    (e.name === 'AuthRetryableFetchError' && e.status === 0)
+  );
 }
 
 export function mapSupabaseError(error: unknown): AppError {
@@ -27,6 +44,6 @@ export function mapSupabaseError(error: unknown): AppError {
   }
   const known = consoleCode(typeof e.code === 'string' ? e.code : '');
   if (known) return new AppError(known);
-  if (error instanceof TypeError) return new AppError(ErrorCodes.network);
+  if (neverAnswered(error, e, message)) return new AppError(ErrorCodes.network);
   return new AppError(ErrorCodes.unknown);
 }

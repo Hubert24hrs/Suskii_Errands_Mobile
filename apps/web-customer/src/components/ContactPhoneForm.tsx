@@ -19,6 +19,7 @@ export function ContactPhoneForm({
   dict,
   submitLabel,
   onSaved,
+  newAccount = false,
   onBusyChange,
   asksFriendCode = false,
   onNumberSaved,
@@ -26,6 +27,8 @@ export function ContactPhoneForm({
   dict: Dictionary;
   submitLabel: string;
   onSaved: (phone: ContactPhone) => void | Promise<void>;
+  /** The question after sign-up, and not the change in Settings. */
+  newAccount?: boolean;
   /** Told when a save starts and ends, so the question after sign-up holds its Sign out meanwhile. */
   onBusyChange?: (busy: boolean) => void;
   /** Also asks who invited this person, starting from the code of the link they came through. */
@@ -34,7 +37,7 @@ export function ContactPhoneForm({
   onNumberSaved?: () => void;
 }) {
   const t = dict.contactPhone;
-  const number = usePhoneNumber();
+  const number = usePhoneNumber({ newAccount });
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   // One key per number: a retry of the same number replays it, and a corrected number is a new

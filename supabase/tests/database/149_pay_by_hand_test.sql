@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(140);
+SELECT plan(177);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -31,7 +31,8 @@ INSERT INTO auth.users (id, phone, email) VALUES
   ('e14b0007-0000-4000-8000-000000000007', '2348000149507', 'support@example.test'),
   ('e14b0008-0000-4000-8000-000000000008', '2348000149508', 'owner@example.test'),  -- super admin and provider
   ('e14b0009-0000-4000-8000-000000000009', '2348000149509', NULL),   -- provider in Rwanda
-  ('e14b0010-0000-4000-8000-000000000010', '2348000149510', NULL);   -- provider, account not checked
+  ('e14b0010-0000-4000-8000-000000000010', '2348000149510', NULL),   -- provider, account not checked
+  ('e14b0011-0000-4000-8000-000000000011', '2348000149511', NULL);   -- the same, with finished jobs
 UPDATE public.profiles SET country_code = 'NG', customer_verification = 'verified'
 WHERE user_id::text LIKE 'e14b00%';
 UPDATE public.profiles SET country_code = 'RW' WHERE user_id = 'e14b0009-0000-4000-8000-000000000009';
@@ -41,7 +42,7 @@ UPDATE public.profiles SET display_name = '' WHERE user_id = 'e14b0005-0000-4000
 UPDATE public.profiles SET provider_verification = 'verified'
 WHERE user_id IN ('e14b0002-0000-4000-8000-000000000002', 'e14b0003-0000-4000-8000-000000000003',
                   'e14b0008-0000-4000-8000-000000000008', 'e14b0009-0000-4000-8000-000000000009',
-                  'e14b0010-0000-4000-8000-000000000010');
+                  'e14b0010-0000-4000-8000-000000000010', 'e14b0011-0000-4000-8000-000000000011');
 INSERT INTO public.provider_profiles (user_id)
 SELECT p.user_id FROM public.profiles p
 WHERE p.user_id::text LIKE 'e14b00%' AND p.provider_verification = 'verified';
@@ -212,6 +213,7 @@ END $fn$;
 \set owner '''e14b0008-0000-4000-8000-000000000008'''
 \set p1 '''e14b0002-0000-4000-8000-000000000002'''
 \set p2 '''e14b0003-0000-4000-8000-000000000003'''
+\set p4 '''e14b0011-0000-4000-8000-000000000011'''
 
 -- ---------------------------------------------------------------------------------------------
 -- The switch.
@@ -588,20 +590,73 @@ SELECT is((SELECT e.detail ->> 'why' LIKE '%no longer covered it%' FROM public.p
            WHERE e.reference = 'payout:' || pg_temp.id('p_hand5')), true, 'and finance is told');
 SELECT pg_temp.earn(:p1, -pg_temp.owed(:p1), 'key-149h-clear-p1b');
 
--- A chargeback recorded in full while the payout waits: the earnings are taken back.
+-- A chargeback recorded in full while two payouts wait: the earnings of that job are taken back, so its
+-- own payout ends and the other is not held up by it. Once for the older of the two, once for the newer.
+CREATE FUNCTION pg_temp.ended(p_name text) RETURNS text LANGUAGE sql STABLE AS $fn$
+  SELECT pg_temp.is_now(p_name) || ' ' || coalesce(p.failure_reason_key, '-') FROM public.payouts p
+  WHERE p.id = pg_temp.id(p_name);
+$fn$;
 SELECT pg_temp.paid_out('hand6');
+SELECT pg_temp.paid_out('hand10');
+UPDATE public.payouts SET created_at = created_at - interval '1 hour' WHERE id = pg_temp.id('p_hand6');
 SELECT ok(public.gateway_record_chargeback(pg_temp.id('hand6_pay'), 0, 'fraud') IS NOT NULL, 'the bank takes a payment back');
-SELECT is(pg_temp.listed(:f1, 'p_hand6') ->> 'blocked_reason', 'balance_short', 'so its payout is not paid any more');
-SELECT is(private.record_payout_result(pg_temp.id('p_hand6'), 'failed', 'manual', NULL, 0, 'charged_back'),
-  'failed'::public.payout_status, 'and the database owner ends it');
-SELECT is(private.pay_out_settled_jobs(), 0, 'the next run has nothing to pay for that job');
+SELECT is(pg_temp.ended('p_hand6'), 'failed settlement_pending charged_back', 'so its payout ends');
+SELECT is(pg_temp.listed(:f1, 'p_hand10') -> 'blocked_reason', 'null'::jsonb, 'and the other can be paid:');
+SELECT is(pg_temp.take(:f1, 'p_hand10', 'hand10-0001') ->> 'account_number', '0149500012', 'it is taken');
+SELECT is(pg_temp.record(:f1, 'p_hand10', 'hand10-paid', 'paid', 'GTB 0011'), 'succeeded', 'and paid');
+SELECT is(private.pay_out_settled_jobs(), 0, 'the next run has nothing to pay for the first job');
 SELECT is(pg_temp.is_now('p_hand6') || ' ' || pg_temp.owed(:p1), 'failed settled 0',
   'and closes it; the provider owes nothing and is owed nothing');
+SELECT pg_temp.paid_out('hand11');
+SELECT pg_temp.paid_out('hand12');
+UPDATE public.payouts SET created_at = created_at - interval '1 hour' WHERE id = pg_temp.id('p_hand11');
+SELECT public.gateway_record_chargeback(pg_temp.id('hand12_pay'), 0, 'fraud');
+SELECT is(pg_temp.ended('p_hand12') || ', ' || pg_temp.ended('p_hand11'),
+  'failed settlement_pending charged_back, requested settlement_pending -', 'the same when it is the newer one');
+SELECT is(pg_temp.take(:f1, 'p_hand11', 'hand11-0001') ->> 'account_number', '0149500012', 'the older one can be taken');
+SELECT pg_temp.record(:f1, 'p_hand11', 'hand11-paid', 'paid', 'GTB 0012');
+SELECT private.pay_out_settled_jobs();
 
--- The provider takes the account away while two payouts to it wait.
+-- Taken before the chargeback: the money may have left, so whoever took it says how it ended.
+SELECT pg_temp.paid_out('hand13');
+SELECT pg_temp.take(:f1, 'p_hand13', 'hand13-0001');
+SELECT public.gateway_record_chargeback(pg_temp.id('hand13_pay'), 0, 'fraud');
+SELECT is(pg_temp.ended('p_hand13'), 'submitted settlement_pending -', 'one that somebody has taken is theirs to answer for');
+SELECT is(pg_temp.record(:f1, 'p_hand13', 'hand13-notsent', 'not_sent', NULL, NULL, 'I saw the hold'), 'failed',
+  'and does not go back on the list when nothing was sent');
+SELECT is(pg_temp.ended('p_hand13'), 'failed settlement_pending charged_back', 'because its job was charged back');
+-- What the provider earned otherwise is theirs, also when the run pays it out for that job.
+SELECT pg_temp.earn(:p1, 300000, 'key-149h-other-earnings');
+SELECT private.pay_out_settled_jobs();
+INSERT INTO po SELECT 'p_hand13b', p.id FROM public.payouts p
+WHERE p.request_id = pg_temp.id('hand13') AND p.id <> pg_temp.id('p_hand13');
+UPDATE public.payouts SET created_at = now() + interval '1 minute' WHERE id = pg_temp.id('p_hand13b');
+SELECT is(pg_temp.take(:f1, 'p_hand13b', 'hand13b-001') ->> 'amount_minor', '300000', 'a payout made after the chargeback');
+SELECT is(pg_temp.record(:f1, 'p_hand13b', 'hand13b-back', 'not_sent', NULL, NULL, 'Called away'), 'requested',
+  'goes back on the list like any other');
+SELECT pg_temp.take(:f1, 'p_hand13b', 'hand13b-002');
+SELECT pg_temp.record(:f1, 'p_hand13b', 'hand13b-paid', 'paid', 'GTB 0013');
+
+-- A tip's chargeback takes back the tip and nothing of the job.
+INSERT INTO public.remote_config (key, value, client_visible) VALUES ('tip_window_days', '60', false)
+ON CONFLICT (key, country_code) DO UPDATE SET value = excluded.value;
+SELECT pg_temp.paid_out('hand14');
+SELECT pg_temp.as_user('e14b0001-0000-4000-8000-000000000001');
+INSERT INTO po SELECT 'hand14_tip', public.add_tip('key-149h-tip-hand14', pg_temp.id('hand14'), 100000);
+SELECT pg_temp.as_nobody();
+SELECT private.record_gateway_checkout(pg_temp.id('hand14_tip'), 'flutterwave', 'suskii-149h-tip1', NULL);
+SELECT private.capture_payment('flutterwave', 'suskii-149h-tip1', 100000, 'NGN', 1400, 'ch-149h-tip1');
+SELECT ok(public.gateway_record_chargeback(pg_temp.id('hand14_tip'), 0, 'fraud') IS NOT NULL, 'the bank takes a tip back');
+SELECT is(pg_temp.ended('p_hand14'), 'requested settlement_pending -', 'the payout for the job stays');
+SELECT pg_temp.take(:f1, 'p_hand14', 'hand14-0001');
+SELECT pg_temp.record(:f1, 'p_hand14', 'hand14-paid', 'paid', 'GTB 0014');
+
+-- The provider takes the account away while three payouts to it wait.
 SELECT pg_temp.paid_out('hand7');
 SELECT pg_temp.paid_out('hand8');
+SELECT pg_temp.paid_out('hand9');
 SELECT pg_temp.take(:f1, 'p_hand8', 'hand8-00001');
+SELECT pg_temp.take(:f1, 'p_hand9', 'hand9-00001');
 SELECT pg_temp.as_user(:p1);
 SET LOCAL ROLE authenticated;
 SELECT public.archive_payout_account('e14ba000-0000-4000-8000-000000000012');
@@ -617,7 +672,25 @@ WHERE p.request_id = pg_temp.id('hand7') AND p.id <> pg_temp.id('p_hand7');
 SELECT is(pg_temp.take(:f1, 'p_hand7b', 'hand7b-0001') ->> 'account_number', '0149500002',
   'the next run pays the job to the account they have left');
 SELECT pg_temp.record(:f1, 'p_hand7b', 'hand7b-paid', 'paid', 'GTB 0008');
-SELECT pg_temp.record(:f1, 'p_hand8', 'hand8-paid', 'paid', 'GTB 0009');
+SELECT is(pg_temp.record(:f1, 'p_hand9', 'hand9-paid', 'paid', 'GTB 0009'), 'succeeded',
+  'what that person had sent by then is written down');
+SELECT is(pg_temp.err(format('SELECT pg_temp.take(%L, ''p_hand8'', ''hand8-00002'')', :f1)), 'ERR_PAYOUT_ACCOUNT_NOT_FOUND',
+  'after a reload they are not given the removed account''s number again');
+UPDATE public.payout_accounts SET archived_at = NULL WHERE id = 'e14ba000-0000-4000-8000-000000000012';
+SELECT is(pg_temp.err(format('SELECT pg_temp.take(%L, ''p_hand8'', ''hand8-00003'')', :f1)), 'ERR_PAYOUT_ACCOUNT_NOT_FOUND',
+  'nor when its owner has added it again and nobody has checked it');
+UPDATE public.payout_accounts SET archived_at = now() WHERE id = 'e14ba000-0000-4000-8000-000000000012';
+SELECT is(pg_temp.record(:f1, 'p_hand8', 'hand8-notsent', 'not_sent', NULL, NULL, 'Called away'), 'failed',
+  'what they had not sent does not go back on the list for that account');
+SELECT is((SELECT p.failure_reason_key FROM public.payouts p WHERE p.id = pg_temp.id('p_hand8')) || ' ' || pg_temp.is_now('p_hand8'),
+  'gateway_account_invalid failed settlement_pending', 'but ends like the one that nobody had taken');
+UPDATE public.payouts SET created_at = created_at - interval '1 hour' WHERE id = pg_temp.id('p_hand8');
+SELECT private.pay_out_settled_jobs();
+INSERT INTO po SELECT 'p_hand8b', p.id FROM public.payouts p
+WHERE p.request_id = pg_temp.id('hand8') AND p.id <> pg_temp.id('p_hand8');
+SELECT is(pg_temp.take(:f1, 'p_hand8b', 'hand8b-0001') ->> 'account_number', '0149500002',
+  'and the next run pays the account they have now');
+SELECT pg_temp.record(:f1, 'p_hand8b', 'hand8b-paid', 'paid', 'GTB 0010');
 
 -- One's own.
 SELECT pg_temp.earn(:owner, 500000, 'key-149h-earnings-8');
@@ -797,14 +870,107 @@ BEGIN
   PERFORM pg_temp.as_nobody();
   RETURN v;
 END $fn$;
-SELECT is(pg_temp.alarm(), '{"status": "ok", "waiting": 0, "taken": 0, "blocked": 0, "sum_minor": {},
-  "oldest_hours": null, "after_hours": 12}'::jsonb, 'with nothing to pay the alarm is quiet');
+SELECT is(pg_temp.alarm(), '{"status": "ok", "waiting": 0, "taken": 0, "blocked": 0, "account_unchecked": 0,
+  "sum_minor": {}, "oldest_hours": null, "after_hours": 12}'::jsonb, 'with nothing to pay the alarm is quiet');
 SELECT is(pg_temp.waiting(:f1), '0', 'and so is the dashboard');
 SELECT pg_temp.switch('NG', 'true');
+
+-- Finished jobs of a provider whose only account nobody has checked. No payout can be made for them, so no
+-- list of payouts shows them.
+CREATE FUNCTION pg_temp.new_account(p_account text, p_age interval) RETURNS void LANGUAGE sql AS $fn$
+  UPDATE public.payout_accounts SET is_default = false WHERE user_id = 'e14b0011-0000-4000-8000-000000000011';
+  INSERT INTO public.payout_accounts (id, user_id, country_code, rail, account_ciphertext, account_blind_index,
+                                      account_masked, institution_code, holder_name, is_default, created_at)
+  SELECT a.id, 'e14b0011-0000-4000-8000-000000000011', 'NG', 'bank',
+         private.seal('payout_account', '01495000' || p_account, a.id::text),
+         private.blind_index('payout_account', '01495000' || p_account),
+         private.mask_tail('01495000' || p_account, 4), '058', 'Provider Four', true, now() - p_age
+  FROM (SELECT ('e14ba000-0000-4000-8000-0000000000' || p_account)::uuid AS id) a;
+$fn$;
+CREATE FUNCTION pg_temp.share(p_tag text) RETURNS bigint LANGUAGE sql STABLE AS $fn$
+  SELECT j.net_minor - coalesce(j.actual_gateway_fee_minor, 0) FROM public.jobs j WHERE j.request_id = pg_temp.id(p_tag);
+$fn$;
+-- What the alarm says about them: the status, how many, how much and since when.
+CREATE FUNCTION pg_temp.unpaid() RETURNS text LANGUAGE sql STABLE AS $fn$
+  SELECT concat_ws(' ', a ->> 'status', a ->> 'account_unchecked', a #>> '{sum_minor,NGN}', a ->> 'oldest_hours')
+  FROM pg_temp.alarm() a;
+$fn$;
+CREATE FUNCTION pg_temp.waits_for(p_account text) RETURNS text LANGUAGE plpgsql AS $fn$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.as_admin('e14b0004-0000-4000-8000-000000000004', '2 hours');
+  SET LOCAL ROLE authenticated;
+  SELECT concat_ws(' ', to_jsonb(a) ->> 'waiting_minor', to_jsonb(a) ->> 'currency') INTO v
+  FROM public.staff_unchecked_payout_accounts() a WHERE right(a.account_id::text, 2) = p_account;
+  RESET ROLE;
+  PERFORM pg_temp.as_nobody();
+  RETURN coalesce(v, 'not listed');
+END $fn$;
+SELECT pg_temp.new_account('40', '20 minutes');
+SELECT pg_temp.settled_job('wait1', :p4);
+SELECT pg_temp.settled_job('wait2', :p4);
+UPDATE public.jobs SET confirmed_at = now() - interval '31 days' WHERE request_id = pg_temp.id('wait1');
+SELECT is(private.pay_out_settled_jobs(), 0, 'no payout is made to an account nobody has checked');
+SELECT is(pg_temp.unpaid(), format('warn 2 %s 0', pg_temp.share('wait1') + pg_temp.share('wait2')),
+  'but the money that waits for the check is in the alarm');
+SELECT is(pg_temp.waiting(:f1) || ', ' || pg_temp.waiting(:owner) || ', ' || pg_temp.waiting(:support), '2, 2, not for them',
+  'and on the dashboard');
+SELECT is(pg_temp.waits_for('40'), format('%s NGN', pg_temp.share('wait1') + pg_temp.share('wait2')),
+  'and staff see how much waits for the account');
+-- Yesterday can be last month, which has no partition until something needs one.
+CREATE TABLE public.job_events_backdated PARTITION OF public.job_events DEFAULT;
+ALTER TABLE public.job_events DISABLE TRIGGER job_events_no_update_delete;
+UPDATE public.job_events SET created_at = now() - interval '13 hours' WHERE request_id = pg_temp.id('wait1');
+UPDATE public.payout_accounts SET created_at = now() - interval '5 hours'
+WHERE id = 'e14ba000-0000-4000-8000-000000000040';
+SELECT is(pg_temp.unpaid(), format('warn 2 %s 5', pg_temp.share('wait1') + pg_temp.share('wait2')),
+  'it waits from the day the account was added');
+UPDATE public.payout_accounts SET created_at = now() - interval '9 days'
+WHERE id = 'e14ba000-0000-4000-8000-000000000040';
+SELECT is(pg_temp.unpaid(), format('fail 2 %s 13', pg_temp.share('wait1') + pg_temp.share('wait2')),
+  'or from the release of the money, if that was later, and after twelve hours the alarm fails');
+SELECT pg_temp.new_account('50', '1 hour');
+SELECT is(pg_temp.unpaid() || ', ' || pg_temp.waiting(:f1),
+  format('fail 2 %s 13, 2', pg_temp.share('wait1') + pg_temp.share('wait2')), 'a second account does not count them twice');
+SELECT pg_temp.earn(:p4, -pg_temp.share('wait2') - 100, 'key-149h-taken-back-w1');
+SELECT is(pg_temp.unpaid(), format('fail 1 %s 13', pg_temp.share('wait1') - 100), 'nor does it say more than the balance holds');
+SELECT pg_temp.earn(:p4, pg_temp.share('wait2') + 100, 'key-149h-given-back-w1');
+SELECT pg_temp.review('wait1');
+SELECT is(pg_temp.unpaid(), format('warn 1 %s 0', pg_temp.share('wait2')), 'one with a chargeback under review waits for finance');
+UPDATE public.payment_exceptions SET resolved_at = now(), resolution = 'Won' WHERE payment_id = pg_temp.id('wait1_pay');
+SELECT pg_temp.confirm(:f1, '40', '40-00001', false, 'Somebody Else');
+SELECT pg_temp.confirm(:f1, '50', '50-00001', false, 'Somebody Else');
+SELECT is(pg_temp.unpaid() || ', ' || pg_temp.waiting(:f1), 'ok 0, 0', 'accounts in another name are the provider''s to change');
+UPDATE public.payout_accounts SET holder_name = 'Somebody Else' WHERE id = 'e14ba000-0000-4000-8000-000000000050';
+SELECT is(pg_temp.unpaid(), format('warn 2 %s 1', pg_temp.share('wait1') + pg_temp.share('wait2')),
+  'and once they have, the money waits for staff again');
+SELECT pg_temp.confirm(:f1, '50', '50-00002', true, 'Somebody Else');
+SELECT is(private.pay_out_settled_jobs(), 2, 'with the account checked, both are paid out');
+INSERT INTO po SELECT 'p_' || t.tag, p.id FROM public.payouts p
+JOIN (VALUES ('wait1'), ('wait2')) t (tag) ON p.request_id = pg_temp.id(t.tag);
+SELECT pg_temp.take(:f1, 'p_wait1', 'wait1-00001');
+SELECT pg_temp.record(:f1, 'p_wait1', 'wait1-paid', 'paid', 'GTB 0040');
+SELECT pg_temp.take(:f1, 'p_wait2', 'wait2-00001');
+-- The bank refuses that account after all, and the provider adds another.
+SELECT pg_temp.record(:f1, 'p_wait2', 'wait2-refused', 'refused', NULL, NULL, 'Account closed');
+SELECT is(pg_temp.unpaid(), 'ok 0', 'a job whose account the bank refused waits for the provider');
+SELECT pg_temp.new_account('60', '13 hours');
+UPDATE public.job_events SET created_at = now() - interval '14 hours' WHERE request_id = pg_temp.id('wait2');
+SELECT is(pg_temp.unpaid(), format('fail 1 %s 13', pg_temp.share('wait2')), 'until there is another account to check');
+SELECT pg_temp.confirm(:f1, '60', '60-00001', true, 'Provider Four');
+UPDATE public.payouts SET created_at = created_at - interval '1 hour' WHERE id = pg_temp.id('p_wait2');
+SELECT private.pay_out_settled_jobs();
+INSERT INTO po SELECT 'p_wait2b', p.id FROM public.payouts p
+WHERE p.request_id = pg_temp.id('wait2') AND p.id <> pg_temp.id('p_wait2');
+SELECT pg_temp.take(:f1, 'p_wait2b', 'wait2b-0001');
+SELECT pg_temp.record(:f1, 'p_wait2b', 'wait2b-paid', 'paid', 'GTB 0041');
+SELECT is(pg_temp.unpaid(), 'ok 0', 'checked and paid, it is off the alarm');
+
 SELECT pg_temp.paid_out('late1');
 SELECT pg_temp.paid_out('late2');
 SELECT is(pg_temp.alarm() - 'sum_minor' || jsonb_build_object('sum', pg_temp.alarm() #>> '{sum_minor,NGN}'),
-  jsonb_build_object('status', 'warn', 'waiting', 2, 'taken', 0, 'blocked', 0, 'oldest_hours', 0, 'after_hours', 12,
+  jsonb_build_object('status', 'warn', 'waiting', 2, 'taken', 0, 'blocked', 0, 'account_unchecked', 0,
+    'oldest_hours', 0, 'after_hours', 12,
     'sum', (SELECT sum(p.amount_minor)::text FROM public.payouts p WHERE p.gateway = 'manual' AND p.status = 'requested')),
   'the first one warns, and says how much is waiting');
 SELECT is(pg_temp.waiting(:f1) || ', ' || pg_temp.waiting(:owner) || ', ' || pg_temp.waiting(:support), '2, 2, not for them',
@@ -816,6 +982,21 @@ SELECT pg_temp.review('late1');
 SELECT is((SELECT (a ->> 'status') || ' ' || (a ->> 'blocked') || ' ' || (a ->> 'oldest_hours') FROM pg_temp.alarm() a), 'warn 1 0',
   'unless that one may not be paid now');
 UPDATE public.payment_exceptions SET resolved_at = now(), resolution = 'Won' WHERE payment_id = pg_temp.id('late1_pay');
+-- The provider may never earn back what the balance lacks, and until then neither is paid.
+CREATE FUNCTION pg_temp.short() RETURNS text LANGUAGE sql STABLE AS $fn$
+  SELECT concat_ws(' ', a ->> 'status', a ->> 'blocked', a ->> 'oldest_hours') FROM pg_temp.alarm() a;
+$fn$;
+SELECT pg_temp.earn(:p1, -100 - pg_temp.owed(:p1), 'key-149h-taken-back-3');
+UPDATE public.payouts SET created_at = now() - interval '71 hours' WHERE id = pg_temp.id('p_late1');
+SELECT is(pg_temp.short(), 'warn 2', 'nor one that the balance does not cover');
+UPDATE public.payouts SET created_at = now() - interval '73 hours' WHERE id = pg_temp.id('p_late1');
+SELECT is(pg_temp.short(), 'fail 2 73', 'but after three days a person has to end one of them');
+SELECT private.record_payout_result(pg_temp.id('p_late2'), 'failed', 'manual', NULL, 0, 'charged_back');
+SELECT is(pg_temp.listed(:f1, 'p_late1') -> 'blocked_reason', 'null'::jsonb, 'with the newer one ended, the older one can be paid');
+SELECT is(private.pay_out_settled_jobs(), 1, 'and the next run pays the other job');
+SELECT is((SELECT p.amount_minor FROM public.payouts p WHERE p.request_id = pg_temp.id('late2') AND p.status = 'requested'),
+  pg_temp.share('late2') - 100, 'what the balance still holds');
+UPDATE public.payouts SET created_at = now() - interval '13 hours' WHERE id = pg_temp.id('p_late1');
 SELECT pg_temp.take(:f1, 'p_late1', 'late1-0001');
 SELECT pg_temp.review('late1');
 SELECT is((SELECT (a ->> 'status') || ' ' || (a ->> 'taken') || ' ' || (a ->> 'oldest_hours') FROM pg_temp.alarm() a), 'fail 1 13',

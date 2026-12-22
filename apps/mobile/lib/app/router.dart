@@ -263,10 +263,19 @@ class BoolFlag extends Notifier<bool> {
   void set(bool value) => state = value;
 }
 
+/// One about the person signed in: a new session starts without it.
+class SessionFlag extends BoolFlag {
+  @override
+  bool build() {
+    ref.watch(sessionUserIdProvider);
+    return super.build();
+  }
+}
+
 /// The user chose to let a scheduled deletion proceed for this session, so
 /// the deletion-pending screen is not shown again until the next sign-in.
-final deletionPromptDismissedProvider = NotifierProvider<BoolFlag, bool>(
-  BoolFlag.new,
+final deletionPromptDismissedProvider = NotifierProvider<SessionFlag, bool>(
+  SessionFlag.new,
 );
 
 /// A reset code has been sent for checking and the new password is not saved
@@ -360,7 +369,7 @@ String? questionNext(String? next) {
 /// Goes on once one of the questions after sign in is answered: to `next`, or
 /// home when there is none. A question still to come takes over and holds
 /// `next` in turn. A page without tabs opens over home, because opened alone
-/// it would have no way back (M4).
+/// it would have no way back (M4), and one of Meet's over Meet's own home.
 ///
 /// A provider, so it can be taken before an answer is sent: the router may
 /// have left the page by the time the answer is saved. A tapped notification
@@ -375,8 +384,17 @@ final goOnProvider = Provider<void Function(String? next, {Object? extra})>((
     // The redirect is synchronous, so where `next` leads is known at once and
     // only the last of these is ever built.
     final router = ref.read(routerProvider)..go(next ?? home, extra: extra);
-    if (next == null || !_needsHomeBeneath(ref, router)) return;
-    router.go(home);
+    if (next == null || !_needsHomeBeneath(router)) return;
+    // The redirect moves people on by the page beneath, and somebody whose
+    // Meet is closed or whose profile there is gone must leave its pages.
+    final overMeet =
+        _basePath(router).startsWith('${AppRoutes.meet}/') &&
+        meetRedirect(
+              AppRoutes.meetDiscover,
+              ref.read(meetAccessProvider).value,
+            ) ==
+            null;
+    router.go(overMeet ? AppRoutes.meetDiscover : home);
     if (_questionRoutes.contains(_basePath(router))) {
       // Provider set up opens before the address is asked for; home does not.
       router.go(next, extra: extra);
@@ -390,17 +408,17 @@ final goOnProvider = Provider<void Function(String? next, {Object? extra})>((
 String _basePath(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.path;
 
-bool _needsHomeBeneath(Ref ref, GoRouter router) {
+bool _needsHomeBeneath(GoRouter router) {
   final at = router.routerDelegate.currentConfiguration;
   final path = _basePath(router);
   if (at.isError || at.matches.first is ShellRouteMatch) return false;
   if (_questionRoutes.contains(path) || _passThroughRoutes.contains(path)) {
     return false;
   }
-  // Meet, once known to be on, has its own way back to errands. Until then
-  // `/meet` waits over home, and moves on by itself when it is.
-  return !path.startsWith(AppRoutes.meet) ||
-      !(ref.read(meetAccessProvider).value?.v5 ?? false);
+  // Meet's gate and its profile form have a close of their own, and the
+  // redirect moves people on from the gate, which it does only for the page
+  // beneath the others.
+  return path != AppRoutes.meetWelcome && path != AppRoutes.meetOnboarding;
 }
 
 /// Pages of the account rather than of one side of the marketplace, whatever
@@ -903,7 +921,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.meetRequests,
-        builder: (context, state) => const MeetFrame(child: MeetRequestsPage()),
+        builder: (context, state) =>
+            const MeetFrame(secure: true, child: MeetRequestsPage()),
       ),
       GoRoute(
         path: AppRoutes.meetStack,
@@ -921,7 +940,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       // The People-by-band page Explore replaced; still reachable.
       GoRoute(
         path: AppRoutes.meetNearby,
-        builder: (context, state) => const MeetFrame(child: MeetNearbyPage()),
+        builder: (context, state) =>
+            const MeetFrame(secure: true, child: MeetNearbyPage()),
       ),
       // M5 routes — declared before the shells like the M3/M4 routes.
       GoRoute(
@@ -1033,7 +1053,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: AppRoutes.meetChats,
-                builder: (context, state) => const MeetChatsPage(),
+                builder: (context, state) =>
+                    const SecureScreen(child: MeetChatsPage()),
               ),
             ],
           ),
@@ -1050,7 +1071,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: AppRoutes.meetLikes,
-                builder: (context, state) => const MeetActivityPage(),
+                builder: (context, state) =>
+                    const SecureScreen(child: MeetActivityPage()),
               ),
             ],
           ),
@@ -1146,20 +1168,21 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 /// Where Meet sends somebody, from `meet_get_state` (design §6.2): the gate
-/// until they are in and on the current guidelines, onboarding until they
-/// have a profile, the safety centre while suspended, else Discover.
+/// until they are in and on the current guidelines, the safety centre while
+/// suspended (also once they have deleted their profile there), onboarding
+/// until they have a profile, else Discover.
 String meetLanding(MeetState state) {
   final guidelinesOk = !(state.guidelines?.outdated ?? true);
   if (state.eligibility != MeetEligibility.eligible || !guidelinesOk) {
     return AppRoutes.meetWelcome;
   }
+  if (state.suspended) return '${AppRoutes.meetSafety}?suspended=1';
   final profile = state.profile;
   if (profile == null ||
       profile.status == MeetProfileStatus.draft ||
       profile.status == MeetProfileStatus.removed) {
     return AppRoutes.meetOnboarding;
   }
-  if (state.suspended) return '${AppRoutes.meetSafety}?suspended=1';
   return AppRoutes.meetDiscover;
 }
 
@@ -1194,7 +1217,10 @@ String? meetRedirect(
         !target.hasScheme &&
         !target.hasAuthority &&
         target.path.startsWith('/meet/') &&
-        landing == AppRoutes.meetDiscover) {
+        // The safety centre does not wait for anybody to be in. Suspended,
+        // it is the landing page already.
+        (landing == AppRoutes.meetDiscover ||
+            (target.path == AppRoutes.meetSafety && !access.suspended))) {
       return meetRedirect(target.path, access) ?? target.toString();
     }
     return landing;

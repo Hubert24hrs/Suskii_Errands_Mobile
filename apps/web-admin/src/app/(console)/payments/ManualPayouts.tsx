@@ -230,13 +230,15 @@ function OutcomeDialog({
       feeMinor,
       note: needsNote ? note.trim() : undefined,
     };
-    const result = await run(() =>
-      manualPayoutsRepository.record(input, recordKey.of(JSON.stringify(input))),
-    );
+    const answer: { status?: ManualPayout['status'] } = {};
+    const result = await run(async () => {
+      answer.status = await manualPayoutsRepository.record(input, recordKey.of(JSON.stringify(input)));
+    });
     setBusy(false);
     if (result.ok) {
       recordKey.done();
-      onDone({ text: fill(words.done, values), bad: false });
+      const ended = outcome === 'not_sent' && answer.status === 'failed';
+      onDone({ text: fill(ended ? t.outcomes.not_sent.ended : words.done, values), bad: ended });
       return;
     }
     const { error: refusal } = result;
@@ -707,6 +709,11 @@ function UncheckedAccountCard({
           {account.accountMasked} · {account.institutionName} · {account.country}
         </Fact>
       )}
+      {account.waiting.amountMinor > 0 ? (
+        <Fact label={t.accounts.waiting}>
+          {formatMoney(account.waiting.amountMinor, account.waiting.currency)}
+        </Fact>
+      ) : null}
       {account.nameCheck === 'failed' ? <p className={bodyClass}>{t.accounts.refused}</p> : null}
       {own ? <p className={bodyClass}>{t.accounts.own}</p> : null}
       {error && !asking ? (

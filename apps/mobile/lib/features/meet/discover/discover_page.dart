@@ -172,9 +172,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final access = ref.watch(meetAccessProvider).value;
     final set = ref.watch(meetDailySetProvider);
     final rewoundIds = {for (final c in _rewound) c.profileId};
+    // The set read again after a block no longer has them, but the cards
+    // brought back are this page's own.
+    final blocked = _rewound.isEmpty
+        ? const <String>{}
+        : ref.watch(meetBlockedIdsProvider);
     final remaining = <DiscoveryCard>[
       for (final c in _rewound)
-        if (!_gone.contains(c.profileId)) c,
+        if (!_gone.contains(c.profileId) && !blocked.contains(c.profileId)) c,
       for (final c in set.value ?? const <DiscoveryCard>[])
         if (!_gone.contains(c.profileId) && !rewoundIds.contains(c.profileId))
           c,

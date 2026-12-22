@@ -19,7 +19,9 @@ class _Safety implements SafetyRepository {
   _Safety(this.inner);
 
   final SafetyRepository inner;
-  bool blockFails = false;
+
+  /// How many more blocks go through before one fails; null is all of them.
+  int? blocksLeft;
   final List<String> reportKeys = <String>[];
 
   @override
@@ -42,7 +44,9 @@ class _Safety implements SafetyRepository {
 
   @override
   Future<void> blockUser(String userId, {UserReportReason? reason}) async {
-    if (blockFails) throw const AppError(ErrorCodes.network);
+    final left = blocksLeft;
+    if (left == 0) throw const AppError(ErrorCodes.network);
+    if (left != null) blocksLeft = left - 1;
     return inner.blockUser(userId, reason: reason);
   }
 
@@ -170,14 +174,14 @@ void main() {
       ],
     );
     await goTo(tester, app, AppRoutes.customerRequestChatPath(job));
-    safety.blockFails = true;
+    safety.blocksLeft = 0;
     await tapOn(tester, flag);
     await choose(tester, UserReportReason.harassment);
     await send(tester);
     expect(find.text(l10n.errNetwork), findsOneWidget);
     expect(find.text(l10n.reportSend), findsOneWidget);
 
-    safety.blockFails = false;
+    safety.blocksLeft = null;
     await send(tester);
     expect(safety.reportKeys, hasLength(2));
     expect(safety.reportKeys.toSet(), hasLength(1));
@@ -230,6 +234,77 @@ void main() {
     });
     await tapOn(tester, find.text(l10n.blockedUndo));
     expect(app.database.blocks, isEmpty);
+    await app.dispose(tester);
+  });
+
+  // Two people are blocked then, the worker and the business account, and the
+  // pages go by the account. It was blocked first: when the other call failed
+  // the switch was gone, the retry blocked nobody and the errand said "you
+  // blocked this person" about a worker who could come again.
+  testWidgets('a block that stops half way is not said to be done, and trying '
+      'again finishes it', (tester) async {
+    late _Safety safety;
+    final app = await signedIn(
+      tester,
+      overrides: <Override>[
+        safetyRepositoryProvider.overrideWith(
+          (ref) => safety = _Safety(
+            MockSafetyRepository(
+              ref.watch(mockDatabaseProvider),
+              ref.watch(mockBehaviorProvider),
+            ),
+          ),
+        ),
+      ],
+    );
+    app.database.requests[job] = app.database.requests[job]!.copyWith(
+      workerId: 'user-tunde',
+    );
+    await goTo(tester, app, AppRoutes.customerRequestDetailPath(job));
+    await tapOn(tester, find.text(l10n.reportOrBlock));
+    await choose(tester, UserReportReason.unsafeBehaviour);
+
+    safety.blocksLeft = 1;
+    await send(tester);
+    expect(find.text(l10n.errNetwork), findsOneWidget);
+    expect(app.database.blocks, hasLength(1));
+    expect(find.byKey(const ValueKey<String>('report.block')), findsOneWidget);
+    // The page behind the sheet, at the entry that opened it.
+    expect(find.text(l10n.reportOrBlock), findsNWidgets(2));
+    expect(notice, findsNothing);
+
+    safety.blocksLeft = null;
+    await send(tester);
+    expect(app.database.blocks, <(String, String)>{
+      ('user-ada', 'user-tunde'),
+      ('user-ada', 'provider-musa'),
+    });
+    expect(app.database.userReports, hasLength(1));
+    expect(find.text(l10n.reportSentBlocked), findsOneWidget);
+    await reveal(tester, notice);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a worker sent after the business was blocked can be blocked '
+      'too', (tester) async {
+    final app = await signedIn(tester);
+    app.database.blocks.add(('user-ada', 'provider-musa'));
+    app.database.requests[job] = app.database.requests[job]!.copyWith(
+      workerId: 'user-tunde',
+    );
+    await goTo(tester, app, AppRoutes.customerRequestDetailPath(job));
+    await reveal(tester, notice);
+    final offered = find.byKey(const ValueKey<String>('report.block'));
+
+    await tapOn(tester, find.text(l10n.reportOrBlock));
+    expect(offered, findsOneWidget);
+    await choose(tester, UserReportReason.unsafeBehaviour);
+    await send(tester);
+    expect(app.database.blocks, contains(('user-ada', 'user-tunde')));
+
+    // Nobody is left to block.
+    await tapOn(tester, find.text(l10n.reportOrBlock));
+    expect(offered, findsNothing);
     await app.dispose(tester);
   });
 

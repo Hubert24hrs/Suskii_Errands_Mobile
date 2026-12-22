@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +89,55 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('OK without choosing gives no date of birth', (tester) async {
+    final app = await newcomer(tester);
+    await openMeet(tester, app);
+    Future<void> openAndSayOk() async {
+      await tester.tap(byKey('meet.gate.dob'));
+      await settle(tester);
+      // The years most people choose from are on screen.
+      expect(find.text('${DateTime.now().year - 25}'), findsWidgets);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+    }
+
+    await openAndSayOk();
+    expect(byKey('meet.gate.age'), findsNothing);
+    expect(canContinue(tester), isFalse);
+
+    // One that was chosen stays when the picker is opened again.
+    await pickMeetAge(tester, 24);
+    await openAndSayOk();
+    expect(find.text(l10n.meetGateAge(24)), findsOneWidget);
+    expect(canContinue(tester), isTrue);
+    await app.dispose(tester);
+  });
+
+  // 1 January would do that, to everybody who turns 18 in that year.
+  testWidgets(
+    'the year alone does not make somebody of 17 an adult',
+    (tester) => withClock(Clock.fixed(DateTime(2027, 1, 2, 12)), () async {
+      final app = await newcomer(tester);
+      await openMeet(tester, app);
+      await tester.tap(byKey('meet.gate.dob'));
+      await settle(tester);
+      final year = find.text('2009').last;
+      await tester.ensureVisible(year);
+      await tester.tap(year);
+      await settle(tester);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      expect(find.text(l10n.meetGateAge(17)), findsOneWidget);
+      await tester.tap(byKey('meet.gate.continue'));
+      await settle(tester);
+      expect(
+        app.database.meet.eligibility['user-ada'],
+        MeetEligibility.refused,
+      );
+      await app.dispose(tester);
+    }),
+  );
+
   testWidgets('the terms open in the browser, and coming back keeps the date', (
     tester,
   ) async {
@@ -108,10 +158,10 @@ void main() {
     );
     final app = await newcomer(tester);
     await openMeet(tester, app);
-    await pickMeetAge(tester, 25);
+    final picked = await pickMeetAge(tester, 25);
     final date = MaterialLocalizations.of(
       tester.element(byKey('meet.gate.dob')),
-    ).formatFullDate(DateTime(DateTime.now().year - 25));
+    ).formatFullDate(picked);
     expect(find.text(date), findsOneWidget);
 
     await tester.tapOnText(find.textRange.ofSubstring(l10n.meetGateTermsLink));
@@ -266,6 +316,89 @@ void main() {
       await app.dispose(tester);
     });
   }
+
+  // The public child-safety page: open Suskii Meet, then the safety centre.
+  // Nobody has to be let in first, a child least of all.
+  for (final eligibility in <MeetEligibility>[
+    MeetEligibility.none,
+    MeetEligibility.refused,
+    MeetEligibility.unavailable,
+  ]) {
+    testWidgets('${eligibility.name}: a child-safety concern can be raised '
+        'from the door', (tester) async {
+      final app = await newcomer(tester);
+      app.database.meet.eligibility['user-ada'] = eligibility;
+      app.container.invalidate(meetAccessProvider);
+      await openMeet(tester, app);
+      expect(path(app), AppRoutes.meetWelcome);
+
+      await tester.tap(find.text(l10n.meetSafetyCentre));
+      await settle(tester);
+      await tester.ensureVisible(byKey('meet.safety.childSafety'));
+      await settle(tester);
+      await tester.tap(byKey('meet.safety.childSafety'));
+      await settle(tester);
+      await tester.tap(byKey('meet.report.send'));
+      await settle(tester);
+      expect(find.text(l10n.meetReportSent), findsOneWidget);
+      expect(app.database.meet.reports.single['reason'], 'child_safety');
+
+      await tester.pageBack();
+      await settle(tester);
+      expect(path(app), AppRoutes.meetWelcome);
+      expect(byKey('meet.gate.close'), findsOneWidget);
+      await app.dispose(tester);
+    });
+  }
+
+  testWidgets('a link straight to the safety centre is followed', (
+    tester,
+  ) async {
+    final app = await newcomer(tester);
+    app.container.read(routerProvider).go(AppRoutes.meetSafety);
+    await settle(tester);
+    expect(byKey('meet.safety.childSafety'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    // To whatever lies underneath, and not round to the link again.
+    expect(byKey('meet.safety.childSafety'), findsNothing);
+    await app.dispose(tester);
+  });
+
+  testWidgets('nor does it wait for a finished profile', (tester) async {
+    final app = await newcomer(tester);
+    app.database.meet
+      ..eligibility['user-ada'] = MeetEligibility.eligible
+      ..acceptedGuidelines['user-ada'] = app.database.meet.guidelinesVersion;
+    app.container.invalidate(meetAccessProvider);
+    await openMeet(tester, app);
+    expect(path(app), AppRoutes.meetOnboarding);
+    await tester.tap(find.byTooltip(l10n.meetSafetyCentre));
+    await settle(tester);
+    expect(byKey('meet.safety.childSafety'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    expect(byKey('meet.onboarding.name'), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('the way to the safety centre fits a small phone in large text', (
+    tester,
+  ) async {
+    final app = await newcomer(tester);
+    await openMeet(tester, app);
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    final link = tester.getRect(byKey('meet.gate.safety'));
+    expect(
+      link.left,
+      greaterThan(tester.getRect(byKey('meet.gate.close')).right),
+    );
+    expect(link.right, lessThanOrEqualTo(320));
+    await app.dispose(tester);
+  });
 
   testWidgets('any other refusal keeps its neutral words', (tester) async {
     final app = await newcomer(tester);

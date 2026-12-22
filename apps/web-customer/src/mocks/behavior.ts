@@ -9,6 +9,10 @@ import type { CustomerCharge, JobEarnings, Money } from './types';
 export interface MockBehavior {
   latencyMs: number;
   offline: boolean;
+  /** What is sent under an idempotency key is done, and the answer is lost on the way back. */
+  answersLost: boolean;
+  /** Who is signed in cannot be read, while everything else can. */
+  profileUnread: boolean;
   failNextCalls: number;
   currentUserId: string;
   /** Liveness capture fails with a reason key — demos the failure path. */
@@ -51,6 +55,9 @@ export interface MockBehavior {
   meetAgeGiven: boolean;
   /** The store that charges the account for a Meet plan. */
   meetPlanStore: 'play_store' | 'app_store' | null;
+  /** What Meet refuses the account with. It may still delete its profile, and undo a block unless
+   * the account cannot use Meet at all. */
+  meetRefusal: 'ERR_MEET_SUSPENDED' | 'ERR_MEET_GUIDELINES_OUTDATED' | 'ERR_MEET_UNAVAILABLE' | null;
 }
 
 /**
@@ -72,6 +79,8 @@ function overrides(): Partial<MockBehavior> {
 const defaults: MockBehavior = {
   latencyMs: 450,
   offline: false,
+  answersLost: false,
+  profileUnread: false,
   failNextCalls: 0,
   currentUserId: 'user-ada',
   customerVerificationRequired: false,
@@ -79,6 +88,7 @@ const defaults: MockBehavior = {
   meetOn: false,
   meetAgeGiven: true,
   meetPlanStore: null,
+  meetRefusal: null,
   failLiveness: false,
   kycReviewDelayMs: 4000,
   serverClockSkewMs: 7000,

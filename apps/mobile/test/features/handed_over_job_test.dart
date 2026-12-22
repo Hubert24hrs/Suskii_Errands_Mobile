@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
@@ -69,6 +70,86 @@ void main() {
     expect(find.text(l10n.jobActionStartJourney), findsOneWidget);
     expect(find.text(l10n.jobHandedToYouNote), findsOneWidget);
     expect(find.text(l10n.jobEarningsNet), findsNothing);
+    await app.dispose(tester);
+  });
+
+  // The server reimburses the business (`release_item_float` credits the
+  // job's provider), and the card promised the worker the money.
+  testWidgets('the worker is told that the goods money goes to the business', (
+    tester,
+  ) async {
+    const job = 'req-org-1';
+    const float = Money(2000000, 'NGN');
+    const spent = Money(1800000, 'NGN');
+    const none = ItemFloat(jobId: job, float: float);
+    final filed = none.copyWith(
+      spent: spent,
+      submittedAt: DateTime.now().toUtc(),
+    );
+    final app = await provider(tester);
+    Future<void> shows(JobStatus status, ItemFloat goods, String words) async {
+      app.database.requests[job] = app.database.requests[job]!.copyWith(
+        status: status,
+        workerId: 'user-ada',
+        itemFloat: float,
+      );
+      app.database.itemFloats[job] = goods;
+      app.database.jobEvents.add(app.database.requests[job]!);
+      app.database.itemFloatEvents.add(job);
+      await settle(tester);
+      expect(find.text(words), findsOneWidget, reason: status.name);
+      for (final promise in <String>[
+        'You are reimbursed',
+        'you are reimbursed',
+        'you have not been reimbursed',
+        'get that money back',
+      ]) {
+        expect(find.textContaining(promise), findsNothing, reason: words);
+      }
+    }
+
+    await goTo(tester, app, AppRoutes.providerJobExecutionPath(job));
+    await shows(JobStatus.confirmed, none, l10n.goodsWorkerIntroConfirmed);
+    await shows(
+      JobStatus.completedByProvider,
+      filed,
+      l10n.goodsWorkerAwaitingApproval,
+    );
+    await shows(
+      JobStatus.completedByProvider,
+      filed.copyWith(
+        spent: float,
+        topUp: FloatTopUp(
+          id: 'top-up-1',
+          jobId: job,
+          float: float,
+          spent: const Money(2500000, 'NGN'),
+          amount: const Money(500000, 'NGN'),
+          status: FloatTopUpStatus.declined,
+          respondBy: DateTime.now().toUtc(),
+          createdAt: DateTime.now().toUtc(),
+        ),
+      ),
+      l10n.goodsWorkerTopUpUnpaid(
+        float.format(),
+        const Money(500000, 'NGN').format(),
+      ),
+    );
+    await shows(
+      JobStatus.confirmed,
+      filed.copyWith(approvedAt: DateTime.now().toUtc(), reimbursed: spent),
+      l10n.goodsWorkerReleased(spent.format()),
+    );
+    await shows(JobStatus.inProgress, none, l10n.goodsWorkerIntro);
+
+    // Before they ask the customer for more, too.
+    await tapOn(tester, find.byKey(const Key('goods-file-receipt')));
+    await enterInto(tester, l10n.goodsSpentLabel, '25000');
+    expect(
+      find.text(l10n.goodsWorkerOverFloatNote(float.format())),
+      findsOneWidget,
+    );
+    expect(find.textContaining('you are reimbursed'), findsNothing);
     await app.dispose(tester);
   });
 

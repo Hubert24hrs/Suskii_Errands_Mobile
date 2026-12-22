@@ -179,6 +179,20 @@ class _Door extends StatelessWidget {
         icon: const Icon(Icons.close_rounded),
         onPressed: onClose,
       ),
+      // Nobody has to come past here to raise a child-safety concern; the
+      // public child-safety page says so. Quiet, like the note for somebody
+      // under 18.
+      actions: <Widget>[
+        TextButton.icon(
+          key: const ValueKey<String>('meet.gate.safety'),
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          onPressed: () => context.push(AppRoutes.meetSafety),
+          icon: const Icon(Icons.shield_outlined),
+          label: Text(AppLocalizations.of(context).meetSafetyCentre),
+        ),
+      ],
     ),
     body: SafeArea(child: child),
   );
@@ -273,7 +287,14 @@ class _CheckInState extends ConsumerState<_CheckIn> {
     final now = clock.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _birthDate ?? DateTime(now.year - 25),
+      // Nothing is chosen until the person chooses: OK alone would give a
+      // date of birth that is nobody's, and it can't be changed later. The
+      // list of years still opens where most people's is.
+      initialDate: _birthDate,
+      // The year alone gives the first day of this month in it. Not
+      // January: somebody of 17 who stops there would be 18 from New
+      // Year's Day on.
+      currentDate: DateTime(now.year - 25, DateTime.december),
       firstDate: DateTime(now.year - 100),
       lastDate: now,
       initialEntryMode: DatePickerEntryMode.calendarOnly,

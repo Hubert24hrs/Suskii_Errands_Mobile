@@ -112,7 +112,9 @@ BEGIN
     UNION ALL
     -- Automatic payouts for a job that failed. The hourly run can try one again, so one line for
     -- each job, account and reason, and it is the first try, whose id and date never move. A refusal
-    -- of the platform's own is ours to fix and is not shown as the provider's failure.
+    -- of the platform's own is ours to fix and is not shown as the provider's failure. Nor is one that
+    -- ended because the job was charged back: that is a line of the ledger, and the apps would ask for
+    -- another account and say that the money is back.
     SELECT 'payout:' || d.id, 'payout', 'failed', -d.amount_minor, d.currency, d.request_id,
            CASE WHEN p_source = 'referral_earnings' THEN 'txnReferralWithdrawal'
                 ELSE 'txnWithdrawal' END,
@@ -124,6 +126,7 @@ BEGIN
       WHERE p.beneficiary_id = v_uid AND p.source_account = p_source
         AND p.withdrawal_id IS NULL AND p.status = 'failed'
         AND NOT private.payout_refusal_is_ours(p.failure_reason_key)
+        AND p.failure_reason_key IS DISTINCT FROM 'charged_back'
       ORDER BY p.request_id, p.payout_account_id, p.failure_reason_key, p.created_at, p.id
     ) d
   ) f

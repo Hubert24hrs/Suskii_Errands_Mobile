@@ -13,12 +13,12 @@ import {
   REPORT_NOTE_LIMIT,
   aboutText,
   goesToMeetSafety,
-  isAboutChild,
   needsNote,
   refusalOf,
   removalOf,
   reportDecisions,
   sentByThem,
+  showsAgain,
   toldOf,
   type Removal,
   type ReportDecision,
@@ -49,7 +49,7 @@ import {
   strong,
   useServerNow,
 } from '../meet-safety/parts';
-import { reasonWord, takenLine, takenWord } from '../meet-safety/words';
+import { policeWord, reasonWord, takenLine, takenWord } from '../meet-safety/words';
 import { Choices, effectText } from './Choices';
 import { Opener, Queue } from './Queue';
 import { What, Who, WithCase } from './What';
@@ -185,6 +185,7 @@ function Work({
         title={t.person.reported}
         name={lead.subjectName}
         accountId={lead.subjectId}
+        country={lead.subjectCountry}
         nobody={lead.kind === 'meetup' ? shared.review.person.deleted : t.person.nobody}
       />
       <Decide
@@ -238,7 +239,8 @@ function Work({
         <Steps
           intro={shared.review.steps.child_safety}
           steps={[
-            ...t.steps.first,
+            policeWord(lead.subjectCountry, lead.reporterCountry),
+            t.steps.noCopies,
             ...(escalatedAt ? [] : [t.steps.take]),
             ...(lead.kind === 'meetup'
               ? t.steps.meetup[viewer.meetStaff ? 'meetStaff' : 'support']
@@ -465,20 +467,19 @@ function confirmRows(
       [shared.content.whatHappens, effect],
     ];
   }
-  // While a report about a child is open on a meet-up, its host is hidden on Meet.
-  const hidesHost =
-    lead.kind === 'meetup' && isAboutChild(lead) && lead.subjectId !== undefined;
   const next = t.next[viewer.meetStaff ? 'meetStaff' : 'support'];
   return [
     [
       shared.content.whatHappens,
-      asked === 'dismiss' && hidesHost
-        ? `${effect} ${shared.review.actions.visibleAgain}`
-        : effect,
+      showsAgain(lead, asked) ? `${effect} ${t.next.shownAgain}` : effect,
     ],
     [
       t.next.title,
-      goesToMeetSafety(lead, asked) ? (hidesHost ? `${next} ${t.next.hidden}` : next) : null,
+      goesToMeetSafety(lead, asked)
+        ? lead.hidesSubject
+          ? `${next} ${t.next.hidden}`
+          : next
+        : null,
     ],
     [
       t.hears,

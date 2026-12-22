@@ -636,6 +636,7 @@ class _ProviderJobExecutionPageState
           GoodsReceiptCard(
             jobId: widget.jobId,
             status: request.status,
+            handedOver: request.isHandedTo(ref.watch(sessionUserIdProvider)),
             highlight: _goodsNudge,
             onFiled: () => setState(() => _goodsNudge = false),
           ),

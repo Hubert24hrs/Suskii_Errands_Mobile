@@ -96,8 +96,7 @@ AS $$
         UNION ALL
         SELECT r.subject_user_id, r.reason_code
         FROM public.reports r
-        WHERE r.kind = 'meetup' AND r.status IN ('open', 'reviewing')
-          AND r.reason_code IN ('underage', 'child_safety')
+        WHERE r.held_subject AND r.status IN ('open', 'reviewing')
         UNION ALL
         SELECT c.author_id, 'underage'
         FROM public.moderation_cases c
@@ -133,9 +132,8 @@ BEGIN
                      WHERE r.subject_user_id = NEW.user_id AND r.held_subject
                        AND r.status IN ('open', 'reviewing', 'escalated'))
          AND NOT EXISTS (SELECT 1 FROM public.reports r
-                         WHERE r.subject_user_id = NEW.user_id AND r.kind = 'meetup'
-                           AND r.status IN ('open', 'reviewing')
-                           AND r.reason_code IN ('underage', 'child_safety'))
+                         WHERE r.subject_user_id = NEW.user_id AND r.held_subject
+                           AND r.status IN ('open', 'reviewing'))
          AND NOT EXISTS (SELECT 1 FROM public.moderation_cases c
                          WHERE c.author_id = NEW.user_id AND c.status = 'open'
                            AND c.subject_kind IN ('meet_profile', 'meet_prompt')

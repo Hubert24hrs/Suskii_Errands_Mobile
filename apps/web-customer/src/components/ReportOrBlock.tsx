@@ -6,10 +6,10 @@
 // apps/mobile/lib/features/shared/report_or_block.dart.
 
 import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { errorText } from '@/lib/errorText';
-import { otherSideOf, wasGivenJob, type OtherSide } from '@/lib/jobPeople';
+import { blockedWith, otherSideOf, wasGivenJob, type OtherSide } from '@/lib/jobPeople';
 import { safetyRepository, userRepository } from '@/lib/repositories';
 import {
   ERRAND_REPORT_REASONS,
@@ -28,11 +28,17 @@ function isOver(job: JobRequest): boolean {
   return isTerminalJobStatus(job.status) || FINISHED.includes(job.status);
 }
 
-const blockKey = (other: OtherSide | undefined) => ['blocks', other?.accountId];
+const blockKey = (id: string | undefined) => ['blocks', id];
+
+/** Reads the blocks of `other` again, after a call that failed may have set or undone one. */
+function readBlocksAgain(queryClient: QueryClient, other: OtherSide) {
+  for (const id of blockedWith(other)) void queryClient.invalidateQueries({ queryKey: blockKey(id) });
+}
 
 /**
  * The other side of `job` for whoever is signed in, and whether they blocked them. Only their own
- * block: that somebody blocked them is not told, and shows as a refused message.
+ * block: that somebody blocked them is not told, and shows as a refused message. `offersBlock` until
+ * a worker is blocked as well as the business, which may have sent them after it was blocked.
  *
  * A worker a business sent can report the customer and not block them: the server closes a
  * conversation for a block between the customer and the provider who took the job, which is the
@@ -42,12 +48,17 @@ export function useOtherSide(job: JobRequest | undefined) {
   const me = useQuery({ queryKey: ['user', 'me'], queryFn: () => userRepository.getProfile() }).data?.id;
   const other = job && otherSideOf(job, me);
   const canBlock = other !== undefined && job !== undefined && !wasGivenJob(job, me);
-  const blocked = useQuery({
-    queryKey: blockKey(other),
-    queryFn: () => safetyRepository.hasBlocked(other?.accountId ?? ''),
+  const hasBlocked = (id: string | undefined) => ({
+    queryKey: blockKey(id),
+    queryFn: () => safetyRepository.hasBlocked(id ?? ''),
     enabled: canBlock,
-  }).data;
-  return { other, canBlock, blocked: canBlock && blocked === true };
+  });
+  const account = useQuery(hasBlocked(other?.accountId));
+  const person = useQuery(hasBlocked(other?.personId));
+  const blocked = canBlock && account.data === true;
+  // Not known yet counts as blocked, so that the switch does not come and go while the page opens.
+  const nobodyLeft = blocked && (person.data ?? !person.isError);
+  return { other, canBlock, blocked, offersBlock: canBlock && !nobodyLeft };
 }
 
 /** Under an errand or its chat: the way to report or block the other person, and once they are
@@ -66,14 +77,13 @@ export function ReportOrBlock({
 }) {
   const t = dict.report;
   const queryClient = useQueryClient();
-  const { other, canBlock, blocked } = useOtherSide(job);
+  const { other, canBlock, blocked, offersBlock } = useOtherSide(job);
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<'reported' | 'blocked'>();
   // What staff have already, when the block after it failed: a retry only blocks.
   const reported = useRef<string | undefined>(undefined);
 
   if (!other) return null;
-  const offersBlock = canBlock && !blocked;
 
   const send = async ({ reason, details, block }: Report<ErrandReportReason>, idempotencyKey: string) => {
     const words = JSON.stringify([reason, details]);
@@ -89,12 +99,12 @@ export function ReportOrBlock({
     }
     if (offersBlock && block) {
       try {
-        for (const id of new Set([other.accountId, other.personId])) await safetyRepository.blockUser(id, reason);
+        for (const id of blockedWith(other)) await safetyRepository.blockUser(id, reason);
       } catch (error) {
-        void queryClient.invalidateQueries({ queryKey: blockKey(other) });
+        readBlocksAgain(queryClient, other);
         throw error;
       }
-      queryClient.setQueryData(blockKey(other), true);
+      for (const id of blockedWith(other)) queryClient.setQueryData(blockKey(id), true);
     }
     reported.current = undefined;
     return offersBlock && block;
@@ -152,11 +162,11 @@ export function BlockedNotice({ job, other, dict }: { job: JobRequest; other: Ot
     setBusy(true);
     setError(undefined);
     try {
-      for (const id of new Set([other.personId, other.accountId])) await safetyRepository.unblockUser(id);
-      queryClient.setQueryData(blockKey(other), false);
+      for (const id of blockedWith(other)) await safetyRepository.unblockUser(id);
+      for (const id of blockedWith(other)) queryClient.setQueryData(blockKey(id), false);
     } catch (e) {
       setError(errorText(dict, e));
-      void queryClient.invalidateQueries({ queryKey: blockKey(other) });
+      readBlocksAgain(queryClient, other);
       setBusy(false);
     }
   };

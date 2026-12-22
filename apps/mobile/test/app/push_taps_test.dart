@@ -7,6 +7,7 @@ import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/error_l10n.dart';
+import 'package:suskii_mobile/app/meet_providers.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/push_notifications.dart';
 import 'package:suskii_mobile/app/router.dart';
@@ -56,8 +57,20 @@ void main() {
   Future<TestApp> open(
     WidgetTester tester, {
     VerificationStatus provider = VerificationStatus.verified,
+    Duration meetAnswersAfter = Duration.zero,
   }) async {
-    final app = await TestApp.pump(tester);
+    final app = await TestApp.pump(
+      tester,
+      overrides: <Override>[
+        meetAccessRepositoryProvider.overrideWith(
+          (Ref ref) => _SlowMeetAccess(
+            ref.watch(mockDatabaseProvider),
+            ref.watch(mockBehaviorProvider),
+            meetAnswersAfter,
+          ),
+        ),
+      ],
+    );
     withJob(app.database);
     standing(app, provider);
     await signInThroughUi(tester);
@@ -153,6 +166,93 @@ void main() {
         reason: '$link has a way back',
       );
     }
+    await app.dispose(tester);
+  });
+
+  // A chat opened alone had no back arrow and no tabs, and the phone's Back
+  // closed the app.
+  for (final known in <bool>[true, false]) {
+    testWidgets("a Meet alert has Meet's tabs behind it, whether Meet is "
+        '${known ? 'known to be on' : 'still being asked for'}', (
+      tester,
+    ) async {
+      const wait = Duration(seconds: 2);
+      for (final (String link, String page) in <(String, String)>[
+        ('/meet/chats/$_job', AppRoutes.meetChatPath(_job)),
+        ('/meet/matches/$_job', AppRoutes.meetMatchPath(_job)),
+        ('/meet/events/$_job', AppRoutes.meetDetailPath(_job)),
+        ('/meet/me/photos', AppRoutes.meetMePhotos),
+        ('/meet/me/verify', AppRoutes.meetMeVerify),
+      ]) {
+        final app = await open(
+          tester,
+          meetAnswersAfter: known ? Duration.zero : wait,
+        );
+        app.database.meet.v5 = true;
+        if (known) {
+          await app.run(
+            tester,
+            () => app.container.read(meetAccessProvider.future),
+          );
+        }
+        await tap(tester, app, link);
+        if (!known) {
+          await tester.pump(wait);
+          await settle(tester);
+        }
+        expect(path(app), page, reason: link);
+        final router = app.container.read(routerProvider);
+        expect(router.canPop(), isTrue, reason: '$link has a way back');
+        router.pop();
+        await settle(tester);
+        // A meet-up opens for everybody, so it does not wait for the answer.
+        final overHome = !known && link.startsWith('/meet/events/');
+        expect(
+          path(app),
+          overHome ? AppRoutes.customerHome : AppRoutes.meetDiscover,
+          reason: link,
+        );
+        await app.dispose(tester);
+      }
+    });
+  }
+
+  // The router moves people on only by the page beneath, which has to be one
+  // of Meet's for it to do that here.
+  testWidgets(
+    'and is left when Meet closes, or when the profile there is gone',
+    (tester) async {
+      for (final closed in <bool>[true, false]) {
+        final app = await open(tester);
+        final meet = app.database.meet..v5 = true;
+        await app.run(
+          tester,
+          () => app.container.read(meetAccessProvider.future),
+        );
+        await tap(tester, app, '/meet/chats/$_job');
+        expect(path(app), AppRoutes.meetChatPath(_job));
+        if (closed) {
+          meet.v5 = false;
+        } else {
+          meet.profileOf.remove(app.behavior.currentUserId);
+        }
+        // Meet's state is read again once a minute.
+        await tester.pump(const Duration(minutes: 1));
+        await settle(tester);
+        expect(path(app), closed ? AppRoutes.meet : AppRoutes.meetOnboarding);
+        await app.dispose(tester);
+      }
+    },
+  );
+
+  testWidgets('one of Meet itself opens its tabs, as the home does', (
+    tester,
+  ) async {
+    final app = await open(tester);
+    app.database.meet.v5 = true;
+    await tap(tester, app, '/meet/likes');
+    expect(path(app), AppRoutes.meetLikes);
+    expect(find.byType(NavigationBar), findsOneWidget);
     await app.dispose(tester);
   });
 
@@ -266,6 +366,19 @@ void main() {
     expect(find.text('On my way'), findsOneWidget);
     await app.dispose(tester);
   });
+}
+
+/// `meet_get_state` over a slow network.
+class _SlowMeetAccess extends MockMeetAccessRepository {
+  _SlowMeetAccess(super.db, super.behavior, this.after);
+
+  final Duration after;
+
+  @override
+  Future<MeetState> getState() async {
+    if (after > Duration.zero) await Future<void>.delayed(after);
+    return super.getState();
+  }
 }
 
 /// Signed in from the start, as a phone that kept its session is.

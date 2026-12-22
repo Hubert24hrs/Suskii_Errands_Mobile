@@ -2209,7 +2209,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "Deleting your Meet profile removes your Meet profile, photos, statuses and matches and closes all your Meet chats; your Suskii account stays. A copy of what you sent is kept for up to 30 days, so the people you were chatting with can still report it, and then it is deleted. Your Meet age check stays on record, so your date of birth can't be entered again if you come back.",
+      "Deleting your Meet profile removes your Meet profile, photos, statuses and matches and closes all your Meet chats; your Suskii account stays. A copy of the chats is kept for up to 30 days, and then it is deleted for both people. Your Meet age check stays on record, so your date of birth can't be entered again if you come back.",
     "w": "meet",
     "l": false,
   },
@@ -2589,7 +2589,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "If Suskii suspends Meet on your account (the app says 'Meet is paused on your account', for example while a report is looked into), the app opens the safety centre, which still works, and so does your block list. You can still report, block and leave: pause, hide or delete your Meet profile. The meet-ups you host are cancelled, the people going are told, and you lose your places at other people's.",
+      "If Suskii suspends Meet on your account (the app says 'Meet is paused on your account', for example while a report is looked into), the app opens the safety centre, where you can still report a concern, see your block list and delete your Meet profile. The meet-ups you host are cancelled, the people going are told, and you lose your places at other people's.",
     "w": "meet",
     "l": false,
   },
@@ -2613,7 +2613,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "On Android, Meet blocks screenshots and screen recording on Home, Explore and its card stacks, people's profiles, the match screen, chat conversations, viewing statuses, and games. Your own photos and verification screens are protected too. The Chats list, Activity, message requests and Account screens are not. On iPhone, screenshots can't be blocked; only the app-switcher preview is hidden.",
+      "On Android, Meet blocks screenshots and screen recording wherever other people's photos and messages show: Home, Explore and its card stacks, people's profiles, the match screen, the Chats list and conversations, message requests, Activity, statuses and games. Your own photos and verification screens are protected too. The meet-up pages, your Account page and the settings are not. On iPhone, screenshots can't be blocked; only the app-switcher preview is hidden.",
     "w": "meet",
     "l": false,
   },
@@ -2645,7 +2645,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "If Meet's community guidelines change, Meet says so the next time you open it, with a link to the new version. By tapping Continue you agree to it, and then you can go on using Meet. Until then you can still report, block and leave.",
+      "If Meet's community guidelines change, Meet says so the next time you open it, with a link to the new version. By tapping Continue you agree to it, and then you can go on using Meet. Until then the safety centre, at the top of that page, still works: you can report a child-safety concern there or delete your Meet profile.",
     "w": "customer",
     "l": true,
   },
@@ -2772,7 +2772,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "A report keeps a copy of what you reported, and for a message the ten messages before it, so the evidence survives even if the other person deletes their account.",
+      "You can still report somebody after a Meet chat has ended, also when they unmatched, blocked you or deleted their profile: in the app, open the safety centre, tap 'Report someone from a chat that has ended' and pick the chat. That works for 30 days. A report keeps a copy of the message and the ten before it.",
     "w": "customer",
     "l": false,
   },

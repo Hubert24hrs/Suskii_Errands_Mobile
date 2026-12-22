@@ -80,12 +80,76 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.lock_unchecked_account(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
--- Oldest first. The gateway gets ten minutes to answer by itself. One that staff found in another
--- name is the person's to put right, so it is not listed again until they add it again.
+-- The money alarm asks for these every few minutes, so it may not read every account there is.
+CREATE INDEX payout_accounts_unchecked ON public.payout_accounts (created_at)
+  WHERE archived_at IS NULL AND verified_at IS NULL;
+
+-- The accounts staff have to check. The gateway gets ten minutes to answer by itself. One that staff
+-- found in another name is the person's to put right, so it is not here again until they add it again.
+CREATE FUNCTION private.accounts_to_check()
+RETURNS TABLE (account_id uuid, person_id uuid, currency char(3), created_at timestamptz)
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT pa.id, pa.user_id, c.currency_code, pa.created_at
+  FROM public.payout_accounts pa
+  JOIN public.countries c ON c.code = pa.country_code
+  WHERE pa.archived_at IS NULL AND pa.verified_at IS NULL
+    AND pa.created_at < now() - interval '10 minutes'
+    AND private.payouts_by_hand(pa.country_code)
+    AND NOT (pa.name_check IS NOT DISTINCT FROM 'failed'
+             AND EXISTS (SELECT 1 FROM private.payout_account_checks k
+                         WHERE k.account_id = pa.id AND NOT k.matches
+                           AND k.holder_name = pa.holder_name));
+$$;
+
+-- The finished jobs that wait for one of those checks. No payout can be made for them before it, so
+-- nothing else counts them. Their provider has no checked account, or the bank refused the one they have.
+-- A job is here once, however many accounts wait, with what the provider's balance holds for it.
+CREATE FUNCTION private.jobs_waiting_for_account_check()
+RETURNS TABLE (request_id uuid, provider_id uuid, currency char(3), amount_minor bigint,
+               waiting_since timestamptz)
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT w.request_id, w.provider_id, w.currency, least(w.share, w.left_over)::bigint, w.waiting_since
+  FROM (
+    SELECT j.request_id, j.provider_id, j.currency, s.share,
+           -- What the jobs before it leave, in the order the hourly run pays them.
+           private.available_minor(j.provider_id, 'provider_earnings', j.currency)
+             - coalesce(sum(s.share) OVER (
+                 PARTITION BY j.provider_id, j.currency ORDER BY j.confirmed_at, j.request_id
+                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS left_over,
+           greatest(e.created_at, a.added_at) AS waiting_since
+    FROM (SELECT u.person_id, u.currency, min(u.created_at) AS added_at
+          FROM private.accounts_to_check() u GROUP BY u.person_id, u.currency) a
+    JOIN public.jobs j ON j.provider_id = a.person_id AND j.currency = a.currency
+    JOIN public.requests r ON r.id = j.request_id AND r.status = 'settlement_pending'
+    CROSS JOIN LATERAL (SELECT j.net_minor - coalesce(j.actual_gateway_fee_minor, 0) AS share) s
+    -- Its last change of status, which is when its earnings were released.
+    LEFT JOIN LATERAL (SELECT je.created_at FROM public.job_events je
+                       WHERE je.request_id = j.request_id AND je.to_status IS DISTINCT FROM je.from_status
+                       ORDER BY je.id DESC LIMIT 1) e ON true
+    WHERE NOT EXISTS (SELECT 1 FROM public.payouts o
+                      WHERE o.beneficiary_id = j.provider_id AND o.request_id = j.request_id
+                        AND o.status IN ('requested', 'submitted', 'pending', 'succeeded'))
+      AND NOT private.chargeback_review_open(j.request_id)
+      AND (private.payout_waits_for_account(j.request_id, j.provider_id, j.currency)
+           OR NOT EXISTS (SELECT 1 FROM public.payout_accounts pa
+                          JOIN public.countries c ON c.code = pa.country_code
+                          WHERE pa.user_id = j.provider_id AND pa.verified_at IS NOT NULL
+                            AND c.currency_code = j.currency))) w
+  WHERE least(w.share, w.left_over) > 0;
+$$;
+REVOKE ALL ON FUNCTION private.accounts_to_check(), private.jobs_waiting_for_account_check()
+  FROM PUBLIC, anon, authenticated;
+
+-- Oldest first. `waiting_minor` is what waits for the person: checking one of their accounts releases it,
+-- so it is the same on each of them.
 CREATE FUNCTION public.staff_unchecked_payout_accounts(p_limit integer DEFAULT 100)
 RETURNS TABLE (account_id uuid, created_at timestamptz, country_code char(2), person_id uuid,
                person_name text, holder_name text, rail text, institution_name text,
-               account_masked text, name_check text)
+               account_masked text, name_check text, currency char(3), waiting_minor bigint)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
@@ -97,17 +161,16 @@ BEGIN
   END IF;
   RETURN QUERY
   SELECT pa.id, pa.created_at, pa.country_code, pa.user_id, pr.display_name, pa.holder_name,
-         pa.rail::text, pa.institution_name, pa.account_masked, pa.name_check
-  FROM public.payout_accounts pa
+         pa.rail::text, pa.institution_name, pa.account_masked, pa.name_check, a.currency,
+         coalesce(w.waiting, 0)
+  FROM private.accounts_to_check() a
+  JOIN public.payout_accounts pa ON pa.id = a.account_id
   LEFT JOIN public.profiles pr ON pr.user_id = pa.user_id
-  WHERE pa.archived_at IS NULL AND pa.verified_at IS NULL
-    AND pa.created_at < now() - interval '10 minutes'
-    AND private.payouts_by_hand(pa.country_code)
-    AND NOT (pa.name_check IS NOT DISTINCT FROM 'failed'
-             AND EXISTS (SELECT 1 FROM private.payout_account_checks c
-                         WHERE c.account_id = pa.id AND NOT c.matches
-                           AND c.holder_name = pa.holder_name))
-    AND private.admin_may_read_user(pa.user_id, ARRAY['finance_officer']::public.admin_role[])
+  LEFT JOIN (SELECT j.provider_id, j.currency, sum(j.amount_minor)::bigint AS waiting
+             FROM private.jobs_waiting_for_account_check() j
+             GROUP BY j.provider_id, j.currency) w
+    ON w.provider_id = a.person_id AND w.currency = a.currency
+  WHERE private.admin_may_read_user(pa.user_id, ARRAY['finance_officer']::public.admin_role[])
   ORDER BY pa.created_at, pa.id
   LIMIT least(greatest(coalesce(p_limit, 100), 1), 200);
 END $$;
