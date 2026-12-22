@@ -173,6 +173,10 @@ version at 1.2, so the release-day `web-deploy` will not fail that way.
 Since build 38 talks to production, item 10's small real payment can run from internal testing before the
 promotion; its payout follows 24 hours after the customer confirms the job.
 
+**2026-12-22:** the customer website's sign-in and sign-up page carries the app's line, *By continuing you
+agree to the Terms of Service and the Privacy Policy*, with links to both pages (OD-80). It reaches people
+with release day's `web-deploy` (item 9).
+
 **2026-12-15: direct (cash) payment is removed** (owner; ADR-0051, migration
 `20261215130000_remove_direct_payment`, on branch `feat/remove-direct-payment` for `main`). Errands
 are paid only in the app, and no country may run direct. That turns this list from "before in-app

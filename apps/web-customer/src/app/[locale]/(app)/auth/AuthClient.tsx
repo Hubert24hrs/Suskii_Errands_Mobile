@@ -5,7 +5,8 @@
 // persona otherwise (the demo hint shows only then). There is no sign in with
 // a phone number. Google leaves the page and comes back here signed in. A new
 // account takes the country the browser is in, once. Every message about an
-// email is worded so it never says whether the email has an account. Mirrors
+// email is worded so it never says whether the email has an account. Every step
+// says what continuing accepts (OD-80). Mirrors
 // apps/mobile/lib/features/auth/auth_page.dart.
 
 import { useEffect, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { resolveSignUpCountry } from '@/lib/deviceCountry';
 import { addressPromptSeen } from '@/lib/addressLookup';
+import { PUBLIC_SITE_ORIGIN } from '@/lib/referralLink';
 import { authRepository, supabaseGateway } from '@/lib/repositories';
 import { useTurnstile } from '@/lib/turnstile';
 import { isAppError, ErrorCodes } from '@/mocks/errors';
@@ -31,6 +33,10 @@ const secondaryButton =
 
 const linkButton = 'text-label-large text-brand-primary hover:underline disabled:opacity-50 dark:text-brand-secondary';
 
+// The pages the app's TERMS_URL and PRIVACY_POLICY_URL name (apps/mobile/config/env/prod.json).
+const TERMS_URL = `${PUBLIC_SITE_ORIGIN}/en/legal/terms`;
+const PRIVACY_POLICY_URL = `${PUBLIC_SITE_ORIGIN}/en/legal/privacy`;
+
 type Step = 'signIn' | 'create' | 'confirm' | 'resetRequest' | 'resetVerify';
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -38,6 +44,31 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** The rule the server enforces (supabase/config.toml), checked here only to say so sooner. */
 export function isStrongPassword(value: string): boolean {
   return value.length >= 8 && /[A-Za-z]/.test(value) && /[0-9]/.test(value);
+}
+
+/**
+ * What continuing accepts. On every step, because the first one creates accounts too: Google's
+ * first sign in does. New tabs, so reading either page does not lose a half-filled form.
+ */
+function LegalNotice({ t }: { t: Dictionary['auth'] }) {
+  const link = (href: string, label: string) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="font-semibold text-brand-primary underline dark:text-brand-secondary"
+    >
+      {label}
+    </a>
+  );
+  return (
+    <p
+      data-testid="auth-legal"
+      className="mt-lg text-center text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+    >
+      {t.legalPrefix} {link(TERMS_URL, t.legalTerms)} {t.legalAnd} {link(PRIVACY_POLICY_URL, t.legalPrivacy)}.
+    </p>
+  );
 }
 
 export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
@@ -411,6 +442,8 @@ export function AuthClient({ locale, dict }: { locale: Locale; dict: Dictionary 
       {!supabaseGateway ? (
         <p className="mt-lg text-body-small text-ink-secondary dark:text-ink-dark-secondary">{t.demoHint}</p>
       ) : null}
+
+      <LegalNotice t={t} />
     </div>
   );
 }

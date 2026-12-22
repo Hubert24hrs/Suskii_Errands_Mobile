@@ -7955,3 +7955,17 @@ re-running it would only redeploy the same pages.
 3. Before referrals or promo codes are switched on: declare *Rewards* and retake IARC with cash
    rewards Yes. Before Meet opens on production: answer partial deletion Yes in Data safety.
 4. Upload native debug symbols with the next build (the release's one warning).
+
+## 2026-12-22 — the website's sign-in page carries the app's terms line (Claude)
+
+**Done, on the owner's go-ahead.** `/en/auth` on `apps/web-customer` ends with *By continuing you agree to
+the Terms of Service and the Privacy Policy*, worded and placed as on the app's `auth_page.dart` (OD-80).
+
+- It is on every step, not only *Create account*: Google's first sign in creates an account, and it starts
+  from the first step.
+- Both links go to the public site's pages, the ones `apps/mobile/config/env/prod.json` names, and open in a
+  new tab, so reading them does not lose a half-filled form.
+- One new web-smoke test walks the steps and checks the words, both links, and that each is a page the suite
+  opens on the marketing site.
+
+**Open.** It reaches people with release day's `web-deploy` of `web-customer`.

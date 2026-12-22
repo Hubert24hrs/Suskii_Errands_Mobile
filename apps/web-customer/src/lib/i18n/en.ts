@@ -262,6 +262,10 @@ const en = {
     signOut: 'Sign out',
     orContinueWith: 'or continue with',
     continueWithGoogle: 'Continue with Google',
+    legalPrefix: 'By continuing you agree to the',
+    legalAnd: 'and the',
+    legalTerms: 'Terms of Service',
+    legalPrivacy: 'Privacy Policy',
   },
   address: {
     title: 'Where should providers come to you?',

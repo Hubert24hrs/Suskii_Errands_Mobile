@@ -901,6 +901,45 @@ test.describe('customer: email and password, role and address', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-22 (OD-80): accounts are made here by an email sign up and by Google's first sign in,
+  // which starts from the first step, so every step says what continuing accepts, as the app does.
+  test('every step says that continuing accepts the terms and the privacy policy', async ({ page }) => {
+    const errors = watchErrors(page);
+    const expectNotice = async () => {
+      const notice = page.getByTestId('auth-legal');
+      await expect(notice).toBeVisible();
+      await expect(notice).toHaveText(
+        'By continuing you agree to the Terms of Service and the Privacy Policy.',
+      );
+      for (const [name, path] of [
+        ['Terms of Service', '/en/legal/terms'],
+        ['Privacy Policy', '/en/legal/privacy'],
+      ] as const) {
+        const link = notice.getByRole('link', { name });
+        await expect(link).toHaveAttribute('href', `https://suskiierrand.com${path}`);
+        // A new tab: the form behind it keeps what was typed.
+        await expect(link).toHaveAttribute('target', '_blank');
+        // A page this suite opens on the marketing site, so the link cannot rot unnoticed.
+        expect(routes.marketing).toContain(path);
+      }
+    };
+
+    await page.goto(`${base}/en/auth`);
+    await expectNotice();
+    await page.getByTestId('auth-forgot').click();
+    await expectNotice();
+    await page.getByTestId('auth-back').click();
+    await page.getByTestId('auth-to-create').click();
+    await expectNotice();
+    await page.getByTestId('auth-email').fill('new.person@example.com');
+    await page.getByTestId('auth-password').fill('errands2026');
+    await page.getByTestId('auth-password-again').fill('errands2026');
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-code')).toBeVisible();
+    await expectNotice();
+    expect(errors).toEqual([]);
+  });
+
   test('the address comes from the browser, is confirmed, and prefills a request', async ({ page, context }) => {
     await context.grantPermissions(['geolocation']);
     await context.setGeolocation({ latitude: 6.4459, longitude: 3.475 });
