@@ -59,7 +59,8 @@ same round no longer call it. Everything else adds, or refuses something that wa
   that person's Meet profile on hold until the report is closed. Neither of them is told.
   `meet_reports.subject_kind` can be `meetup`. A member reads nine columns of their own errand reports and no meet-up report.
 - **Suskii Meet.** `meet_report` with subject `none` and reason `child_safety` is taken from everybody Meet is open to, with
-  or without a Meet account of their own. `meet_check_in` answers `refused` to a retry within 30 days, and `meet_get_state` answers `none` after them
+  or without a Meet account of their own. New: `meet_ended_chats`, the chats a member can no longer open, each with the other
+  one's last message, which `meet_report('meet_message', ...)` takes until the 30-day purge. `meet_check_in` answers `refused` to a retry within 30 days, and `meet_get_state` answers `none` after them
   (ADR-0064). `list_meetups` can answer `ERR_MEET_UNAVAILABLE`. `meet_get_state().unread.requests` counts message requests. A
   cancelled meet-up that staff took down has no description and no host name. `pending_review` can be returned for a photo in
   countries where photos are approved automatically (ADR-0065); `gateway_meet_media_ingested`, service role only, takes a

@@ -159,6 +159,7 @@
     "meet_block",
     "meet_unblock",
     "meet_blocked_profiles",
+    "meet_ended_chats",
     "meet_verification_pose",
     "meet_submit_verification",
     "admin_meet_readiness",

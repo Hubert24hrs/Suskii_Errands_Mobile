@@ -2772,7 +2772,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "A report keeps a copy of what you reported, and for a message the ten messages before it, so the evidence survives even if the other person deletes their account.",
+      "You can still report somebody after a Meet chat has ended, also when they unmatched, blocked you or deleted their profile: in the app, open the safety centre, tap 'Report someone from a chat that has ended' and pick the chat. That works for 30 days. A report keeps a copy of the message and the ten before it.",
     "w": "customer",
     "l": false,
   },

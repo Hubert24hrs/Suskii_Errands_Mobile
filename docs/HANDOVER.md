@@ -262,7 +262,7 @@ together with the store forms.
 | 3, *Meet-ups*, and the first paragraph of 7 | Somebody who hosts or joins a meet-up gives their date of birth first | Row, added: "If you have not given Suskii Meet your date of birth, we ask for it before you host or join one (section 7)". Paragraph: "Nothing in this section is collected until you open Suskii Meet, or host or join a meet-up." |
 | 6, *Suskii Meet holds* | A bio or an answer that says its author is under 18 holds the profile, as a report does | "If three different members in good standing report you within 30 days, if anyone reports you as under 18 or for a child safety reason, or if your bio or one of your answers says that you are under 18, you are held automatically and at once, before a person has looked." Later in it: "It lasts until a moderator has reviewed everything behind it" |
 | 10, *Evidence copied with a Suskii Meet report* | The words such a hold is about are kept for the moderator, also when the profile is deleted | "Evidence copied with a Suskii Meet report, and the words of a bio or an answer that says its author is under 18"; "The report or the review being closed" |
-| 7, *The other person's copy* | A chat closes for both people when one of them deletes their Meet profile, so nobody can open or report it afterwards | "The other person's copy. When you delete your Meet profile or your account, your chats close for both of you. We keep a copy for 30 days and then delete it for both of you.", for the first two sentences |
+| 7, *The other person's copy* | A chat closes for both people when one of them deletes their Meet profile. Nobody can read it afterwards, and it can still be reported from the safety centre | "The other person's copy. When you delete your Meet profile or your account, your chats close for both of you. We keep a copy for 30 days, so that what was said can still be reported, and then delete it for both of you.", for the first two sentences |
 | 3, *Business accounts* | A business invites people by email address | Added: ", and the email address of somebody the business invites, of which we keep only a scrambled and a masked form" |
 | 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
 
@@ -287,7 +287,14 @@ together with the store forms.
 
 **One question.** Section 15 of the policy says that we delete the account when we learn that somebody is
 under 18. Meet refuses them for 30 days and leaves the rest of their account as it is (OD-83). Either the
-team closes the account as well (RB-01, *Stopping an account*), or the sentence changes.
+team closes the account as well (RB-01, *Stopping an account*), or the sentence changes. Suggested words:
+"Suskii is for adults: you must be 18 or older to use it, as a customer, a provider or a Suskii Meet
+member. We do not knowingly collect personal data from anyone under 18. If our staff learn that an account
+belongs to someone under 18, we close it and delete its data. A date of birth typed into Suskii Meet that
+shows under 18 only closes Suskii Meet for that account for 30 days."
+
+All of these words are also in the second tab of the owner's go-live guide, numbered, so that the owner can
+answer by number.
 
 **Later, at line g, and only if trip sharing is to go on** (RB-08, *Trip sharing*). Sections 5 and 8 say
 that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you

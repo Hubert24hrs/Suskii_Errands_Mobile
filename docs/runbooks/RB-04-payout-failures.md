@@ -573,7 +573,17 @@ cannot withdraw it, no run pays it again, and a second payout that is paid by ha
    where f.id = '<payout id>' and s.created_at > f.created_at and s.status <> 'failed'
    order by s.created_at;
    ```
+   A withdrawal that still waits for approval has no payout, so look for one of those as well:
+   ```sql
+   select w.id, w.amount_minor, w.currency, w.created_at
+   from public.payouts f join public.withdrawals w on w.user_id = f.beneficiary_id
+   where f.id = '<payout id>' and w.created_at > f.created_at and w.status = 'awaiting_approval'
+   order by w.created_at;
+   ```
 3. Stop the second one if it has not gone:
+   - A withdrawal that waits for approval: reject it in the console, with *Other* as the reason, **before
+     step 4**. The provider can ask again for what is left. Once the first payout is written down, the
+     console lets it be approved even if the balance does not cover it.
    - `manual` and `requested`: nobody has taken it. End it. The reason is one of the platform's own, so the
      wallet does not ask the provider for another account.
      ```sql
