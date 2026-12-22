@@ -512,7 +512,7 @@ void main() {
     });
 
     test(
-      'a business registers, invites by phone, and dispatches to its worker',
+      'a business registers, invites by email, and dispatches to its worker',
       () async {
         Future<SupabaseGateway> signedIn(String email) async {
           final c = client(anonKey);
@@ -529,9 +529,8 @@ void main() {
           provider: true,
           phone: workerPhone,
         );
-        final owner = SupabaseOrganizationRepository(
-          await signedIn('e2e-owner-$run@suskii.test'),
-        );
+        final inviterGateway = await signedIn('e2e-owner-$run@suskii.test');
+        final owner = SupabaseOrganizationRepository(inviterGateway);
         final worker = SupabaseOrganizationRepository(
           await signedIn('e2e-worker-$run@suskii.test'),
         );
@@ -560,30 +559,50 @@ void main() {
           ),
         );
 
-        final invited = await owner.inviteMember(
-          phoneE164: workerPhone,
-          role: BusinessRole.worker,
-          idempotencyKey: newIdempotencyKey(),
+        // An invitation by phone reached nobody, because accounts sign in with
+        // an email address. The server refuses it (20261222130500), and the
+        // app invites by email from its next version on.
+        await expectLater(
+          owner.inviteMember(
+            phoneE164: workerPhone,
+            role: BusinessRole.worker,
+            idempotencyKey: newIdempotencyKey(),
+          ),
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              'ERR_FEATURE_UNAVAILABLE',
+            ),
+          ),
         );
-        // Not a member yet: the owner sees the number masked, not a name, and
+        Future<OrgMember> inviteByEmail(String email) async {
+          final id = SupabaseGateway.asId(
+            await inviterGateway.rpc(
+              'invite_member_by_email',
+              <String, Object?>{
+                'p_idempotency_key': newIdempotencyKey(),
+                'p_organization_id': org.id,
+                'p_email': email,
+                'p_role': BusinessRole.worker.name,
+              },
+            ),
+          );
+          return (await owner.getMembers()).firstWhere((m) => m.userId == id);
+        }
+
+        final invited = await inviteByEmail('e2e-worker-$run@suskii.test');
+        // Not a member yet: the owner sees the address masked, not a name, and
         // an invitation id rather than the account's (Z.20).
         expect(invited.userId, isNot(workerId));
-        expect(invited.displayName, isNot(contains(digits)));
-        // A number with no account gets the same answer, in the same shape.
-        final strangerDigits = ((run + 7) % 100000000).toString().padLeft(
-          8,
-          '0',
-        );
-        final stranger = await owner.inviteMember(
-          phoneE164: '+23481$strangerDigits',
-          role: BusinessRole.worker,
-          idempotencyKey: newIdempotencyKey(),
-        );
+        expect(invited.displayName, isNot(contains('$run')));
+        // An address with no account gets the same answer, in the same shape.
+        final stranger = await inviteByEmail('e2e-stranger-$run@suskii.test');
         expect(stranger.role, invited.role);
         expect(stranger.verificationStatus, invited.verificationStatus);
         expect(stranger.jobsCompleted, invited.jobsCompleted);
         expect(stranger.earningsToDate, invited.earningsToDate);
-        expect(stranger.displayName, isNot(contains(strangerDigits)));
+        expect(stranger.displayName, isNot(contains('$run')));
         await owner.removeMember(
           stranger.userId,
           idempotencyKey: newIdempotencyKey(),
@@ -867,7 +886,11 @@ void main() {
 
         await kyc.submitStep(
           KycStepKind.governmentId,
-          IdDocumentInput(idType: 'nin', idNumber: '9${run % 10000000000}'),
+          IdDocumentInput(
+            idType: 'nin',
+            // Eleven digits whatever the clock says, or the server refuses it.
+            idNumber: '9${(run % 10000000000).toString().padLeft(10, '0')}',
+          ),
           idempotencyKey: newIdempotencyKey(),
         );
         await provider.rpc('record_consent', <String, Object?>{

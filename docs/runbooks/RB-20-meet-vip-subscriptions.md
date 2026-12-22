@@ -82,6 +82,64 @@ RENEWAL and EXPIRATION events quickly.
 `private.meet_readiness_missing('vip_testers')` lists what is still open. Never tick an item that
 has not happened: the trigger is the control and the console's audit row is the record.
 
+### On production, the same day as Meet (OD-87)
+
+Two steps, each with the owner's yes in writing. With one super admin nobody can sign a proposal, so
+each runs in production's SQL editor; `audit.log` keeps it. The readiness trigger refuses a step whose
+items are not ticked.
+
+1. **For the testers, before release day** (RB-08, line d). Check first that Google Play has a price
+   for every plan and boost in each open country (Monetize, then each product): one without a price
+   there cannot be bought there. The buyer is on Play's *License testing* list, so the store charges
+   nothing, is on `private.meet_testers`, and has the build that Play delivers.
+
+   ```sql
+   DO $$
+   BEGIN
+     INSERT INTO public.feature_flags (key, country_code, enabled, rollout_pct, payload, client_visible)
+     VALUES ('meet.vip', NULL, true, 100, '{"testers_only": true}'::jsonb, true)
+     ON CONFLICT (key, country_code) DO UPDATE
+       SET enabled = true, rollout_pct = 100, payload = EXCLUDED.payload;
+     UPDATE public.remote_config SET value = 'true'::jsonb
+     WHERE key = 'meet.vip.accept_sandbox' AND country_code IS NULL;
+     IF NOT FOUND THEN
+       RAISE EXCEPTION 'meet.vip.accept_sandbox has no row';
+     END IF;
+   END $$;
+   ```
+
+   Buy Premium, change it to Gold (one subscription is left in Google Play, not two), buy VIP and a
+   boost, look each one up on the server (*Triage* above), then cancel the plans. After that
+   `license_tests_passed` can be ticked.
+2. **For everybody, after Meet itself is open** (RB-08, line f). Test purchases stop counting in the
+   same statement:
+
+   ```sql
+   DO $$
+   DECLARE
+     v_missing text[] := private.meet_readiness_missing('vip');
+   BEGIN
+     IF cardinality(v_missing) > 0 THEN
+       RAISE EXCEPTION 'Paid plans stay closed. Not ticked yet: %', array_to_string(v_missing, ', ');
+     END IF;
+     IF NOT EXISTS (SELECT 1 FROM public.feature_flags f
+                    WHERE f.key = 'meet.v5' AND f.country_code IS NULL AND f.enabled AND f.rollout_pct = 100
+                      AND NOT coalesce(f.payload ->> 'testers_only' = 'true', false)) THEN
+       RAISE EXCEPTION 'Paid plans stay closed. Meet itself is not open yet';
+     END IF;
+     UPDATE public.remote_config SET value = 'false'::jsonb
+     WHERE key = 'meet.vip.accept_sandbox' AND country_code IS NULL;
+     UPDATE public.feature_flags SET enabled = true, rollout_pct = 100, payload = payload - 'testers_only'
+     WHERE key = 'meet.vip' AND country_code IS NULL;
+     IF NOT FOUND THEN
+       RAISE EXCEPTION 'Paid plans stay closed. The switch has no row: run step 1 first';
+     END IF;
+   END $$;
+   ```
+
+**To stop selling at once:** `UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.vip';`.
+Plans people already have go on, and renew, in Google Play.
+
 ## Staging state (2026-12-06)
 
 Both functions are deployed to suskii-staging and `REVENUECAT_WEBHOOK_AUTH` is set there. The test

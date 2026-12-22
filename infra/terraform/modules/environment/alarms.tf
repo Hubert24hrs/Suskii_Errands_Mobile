@@ -1,9 +1,10 @@
-# health?scope=cost and health?scope=security (security pass 2026-12-18; RL.12, AI.8, FINDINGS §12).
+# health?scope=cost and health?scope=security (security pass 2026-12-18; RL.12, AI.8, FINDINGS §12),
+# and below them the money and queue alarms.
 # Built like the SOS alarm in main.tf, for the same reasons: each has its own check and policy, so
 # neither can block the deploy smoke test, which reads the default scope; three regions, and two of
 # three failing pages, so one flaky checker does not. What each check means and what to do about it
-# is RB-01, "Cost and security alarms". Apply this only after migration 20261218180000 and the
-# health function that answers these scopes have reached the project it probes, or both alerts
+# is RB-01, "Cost and security alarms". Apply this only after migration 20261222120510 and the
+# health function that answers these scopes have reached the project it probes, or the alerts
 # open on their first probe. Where an environment has to be applied before that, `scoped_alarms`
 # must be false there (`SCOPED_ALARMS` on `infra-<env>`; unset, it is true): production while it
 # still probes the testers' backend, which is never migrated and answers 400 to these scopes
@@ -213,7 +214,7 @@ resource "google_monitoring_alert_policy" "money_alarm" {
   notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
 
   conditions {
-    display_name = "A paid job or a payout has stopped moving"
+    display_name = "A paid job, a payout, a refund or a dispute has stopped moving"
     condition_threshold {
       filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.money_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
       duration        = "0s"
@@ -234,6 +235,82 @@ resource "google_monitoring_alert_policy" "money_alarm" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "**A paid job has made no progress for 48 hours, a payout has waited 24 hours on the gateway, or a dispute is past its deadline.** `GET /functions/v1/health?scope=money` with the `monitoring` key says which: `checks.stalled_paid_jobs`, `checks.stuck_payouts` and `checks.overdue_disputes`, each with how many, `by_status` and `oldest_hours`. A stalled job has the customer's money held and nothing moving: support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides. A stuck payout has left the provider's balance and not reached their bank: finance looks each transfer up on the gateway's dashboard and records what it said (RB-04, *Payout stuck at the gateway*). Never fail a stuck payout by hand: a transfer the gateway has accepted can still complete. An overdue dispute has the job's money held until an officer decides: dispute officers work the queue, oldest deadline first (RB-02, *Disputes*). The alarm clears when each one has had its decision. Counts only: nothing is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+    content   = "**Money is not moving.** `GET /functions/v1/health?scope=money` with the `monitoring` key says what, under `checks`, each with how many and `oldest_hours`. `stalled_paid_jobs`: a paid job has made no progress for 48 hours, so the customer's money is held and nothing moves. Support deals with each one (RB-02, *Stalled paid jobs*): call both sides, then either record that the job is in fact moving or open a review, which a dispute officer decides. `stuck_payouts`: a payout has waited 24 hours on the gateway. Finance looks each transfer up on the gateway's dashboard and records what it said (RB-04, *Payout stuck at the gateway*). Never fail a stuck payout by hand: a transfer the gateway has accepted can still complete. `held_payouts`: the gateway refused a payout, and staff decide what happens to it (RB-04, *Payout held for staff*). `payouts_paid_after_end`: the gateway paid a payout that had ended here, so a provider may be paid twice: deal with it today (RB-04, *A payout paid after it had ended*). `payouts_by_hand`: a payout that a person has to make, or an account that a person has to check before one can be made, has waited 12 hours (RB-04, *Paying providers by hand*). `payouts_waiting_for_balance`: a payout has waited 24 hours for our balance (RB-04, *The balance is too low*). `refunds_waiting`: a refund waits for our balance or for something of ours to be put right, and goes by itself after that (RB-02, *A refund the gateway refused*). `overdue_disputes`: a dispute is past its deadline, with the job's money held until an officer decides: work the queue, oldest deadline first (RB-02, *Disputes*). The alarm clears when each one has had its decision. Counts only: nothing is named, so look in the admin console. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
+  }
+}
+
+# The queue alarm. Fails while something has waited for staff longer than `ops.queue_alarm_hours` (24):
+# an unanswered ticket, an ID or business check, a withdrawal to approve, a copy of somebody's data to
+# send, or a report. Apart from the money alarm on purpose: an alert that is open cannot page again, and
+# a ticket left over a weekend must not keep a held payout quiet.
+resource "google_monitoring_uptime_check_config" "queue_alarm" {
+  count            = local.scoped_alarms ? 1 : 0
+  project          = var.project_id
+  display_name     = "suskii-${var.environment}-queue-alarm"
+  timeout          = "10s"
+  period           = var.queue_alarm_period
+  selected_regions = ["EUROPE", "SOUTH_AMERICA", "USA_VIRGINIA"]
+
+  http_check {
+    path           = "/functions/v1/health?scope=queues"
+    port           = 443
+    use_ssl        = true
+    validate_ssl   = true
+    request_method = "GET"
+    mask_headers   = true
+    headers = {
+      apikey = var.health_check_api_key
+    }
+    accepted_response_status_codes {
+      status_class = "STATUS_CLASS_2XX"
+    }
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project_id
+      host       = "${var.supabase_project_ref}.supabase.co"
+    }
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_monitoring_alert_policy" "queue_alarm" {
+  count                 = local.scoped_alarms ? 1 : 0
+  project               = var.project_id
+  display_name          = "suskii-${var.environment}: work waiting for staff"
+  combiner              = "OR"
+  severity              = "WARNING"
+  notification_channels = [for c in google_monitoring_notification_channel.email : c.id]
+
+  conditions {
+    display_name = "A ticket, a check, a withdrawal, a report or a copy of data has waited too long"
+    condition_threshold {
+      filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"${google_monitoring_uptime_check_config.queue_alarm[0].uptime_check_id}\" AND resource.type=\"uptime_url\""
+      duration        = "0s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = 1
+      aggregations {
+        alignment_period     = var.queue_alarm_period
+        per_series_aligner   = "ALIGN_NEXT_OLDER"
+        cross_series_reducer = "REDUCE_COUNT_FALSE"
+        group_by_fields      = ["resource.label.*"]
+      }
+    }
+  }
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "**Something has waited for staff for more than a day.** `GET /functions/v1/health?scope=queues` with the `monitoring` key says what, under `checks`: `tickets` (support tickets nobody has answered), `id_checks` (ID documents and businesses to check), `withdrawals` (to approve), `exports` (copies of personal data to send), `reports` (about people) and `meet_reports`. Each says how many wait (`waiting`), how many have waited too long (`late`) and for how long the oldest has (`oldest_hours`). Open the console's Dashboard: each queue has a card there and opens its page, except the copies of personal data, which RB-01 explains. The oldest first. The alarm clears when nothing is late, and while it is open it cannot page again, so do not leave one behind. Not an outage. Counts only: nobody is named. A body of `{\"status\":\"fail\",\"reason\":\"unreachable\"}` means the alarm itself could not run (RB-01). An HTTP 400 means the health function there predates this scope: deploy the backend before applying this (RB-14)."
   }
 }

@@ -44,6 +44,20 @@
 // staff, asked at sign-up and, for an account without one, at the next launch of an updated app.
 // The SOS call-back fact says the team can call once a number has been given, not that an account
 // made with email or Google has none. Fold this into the source too; help_test.ts guards it.
+// 2026-12-22, for build 39 of 1.6.0: the app opens on sign-in, with no welcome pages; the home
+// address and a meet-up's place are chosen on a map; and Suskii Meet is open to everyone 18 and
+// over in Nigeria and Rwanda, with one sentence of terms on joining, photos checked by machine
+// first and no phone block for an under-18 date of birth, and whoever hosts or joins a meet-up
+// gives theirs. The referral page, called Invite friends, is on the page list again and no reward
+// is paid; a business invites by email address, which sends no email; people can be reported and
+// blocked on an errand and a meet-up; the customer solves five wrong PINs by showing the PIN again;
+// a scheduled errand stays open until its own time; and Help & support, Wallet and Settings open in
+// provider mode. Signing out ends one sign-in only and a new password is not said to end the
+// others, so the lost-phone fact sends people to support. How fast a payout arrives is said as
+// "usually within one working day". Facts that spoke of our papers, vendors or code say the same in
+// words a member can use. A block ends both people's places at each other's meet-ups, and Meet being
+// suspended calls off the ones a person hosts. Fold these into the source too; help_test.ts fails if
+// the old wording returns.
 // a: area, t: topic, s: statement, w: who it is for, l: a value the platform can change.
 
 export interface Fact {
@@ -111,7 +125,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "In the app the Resend code button unlocks after 30 seconds (the website has no timer), but a new email can be sent only about once a minute, so if you are asked to wait, try again shortly; after several requests sending can pause for longer. Use the newest code: each code works for 10 minutes.",
+      "In the app the Resend code button unlocks after one minute (the website has no timer), and a new email can be sent only about once a minute, so if you are asked to wait, try again shortly; after several requests sending can pause for longer. Use the newest code: each code works for 10 minutes.",
     "w": "everyone",
     "l": true,
   },
@@ -149,7 +163,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "account",
-    "s": "On first launch the app shows a welcome screen and three intro slides you can skip, then the sign-in screen.",
+    "s": "The app opens straight on the sign-in page: sign in there, or tap Create account if you are new.",
     "w": "everyone",
     "l": false,
   },
@@ -165,15 +179,15 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Nobody picks a country: a new account takes the country your phone is in, worked out from its mobile network, SIM, time zone or region without location permission. If Suskii is not open in that country yet, or the country cannot be told, the account starts in Nigeria.",
+      "In the app you do not pick a country: a new account takes the country your phone is in, worked out from its mobile network, SIM, time zone or region without location permission. If Suskii is not open in that country yet (Ghana, Kenya, South Africa or Uganda, for example), the app tells you so and lets you go on in a country where it is open. If the country cannot be told, the account starts in Nigeria.",
     "w": "everyone",
-    "l": false,
+    "l": true,
   },
   {
     "a": "account",
     "t": "account",
     "s":
-      "On the website your country comes from your browser's time zone or language, and falls back to Nigeria if that country is not open.",
+      "When you sign up on the website, the form shows your country, worked out from your browser's time zone or language. If it is wrong, tap Change and choose the right one: it lists the countries where Suskii is open. If your browser does not say which country you are in, or Suskii is not open there yet, the form asks where you will use Suskii.",
     "w": "everyone",
     "l": false,
   },
@@ -188,7 +202,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "When your phone is in another country Suskii knows (Nigeria, Rwanda, Kenya, Ghana, South Africa or Uganda), the app offers to switch Suskii there when the home screen opens or the app comes back to the front. A switch only works to a country where Suskii is open (Nigeria and Rwanda today); for any other the app says Suskii is not live there yet. After Not now, or for a country that is not open, the app does not offer that country again until it restarts or you sign out. If the switch is refused because of an errand in progress or a business, the app offers it again after six hours.",
+      "When your phone is in another country where Suskii is open (Nigeria and Rwanda today), the app offers to switch Suskii there when the home screen opens or the app comes back to the front. It never offers a country where Suskii is not open. After Not now, the app does not offer that country again until it restarts or you sign out. If the switch is refused because of an errand in progress or a business, the app offers it again after six hours.",
     "w": "everyone",
     "l": false,
   },
@@ -212,7 +226,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "After your first sign-in the app asks once how you will use Suskii: Customer or Service Provider, and in the newest version also Suskii Meet. You can add the others later.",
+      "After your first sign-in the app asks once how you will use Suskii: Customer, Service Provider or Suskii Meet. The website asks too, with Customer and Service Provider only. You can add the others later.",
     "w": "everyone",
     "l": false,
   },
@@ -226,7 +240,8 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "account",
-    "s": "Choosing Suskii Meet still gives you a normal Suskii account, which opens into Meet.",
+    "s":
+      "If you choose Suskii Meet at sign-up you still get a normal Suskii account: after the last sign-up steps (your mobile number, and your home address, which you can skip) the app opens Meet.",
     "w": "meet",
     "l": false,
   },
@@ -273,7 +288,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "After sign-in the app asks once on each phone for your home address: use your location (permission is optional) or type it, check the pin and save, or tap Not now.",
+      "After sign-in the app asks once on each phone for your home address, on a map: search for the address, use your location (permission is optional) or move the pin, then save, or tap Not now.",
     "w": "customer",
     "l": false,
   },
@@ -296,7 +311,8 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "account",
-    "s": "Sign out in Profile signs you out of that phone only, not your other devices.",
+    "s":
+      "Signing out, in the app or on the website, signs you out on that phone or in that browser only. Your other devices stay signed in.",
     "w": "everyone",
     "l": false,
   },
@@ -304,7 +320,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Suskii Meet is for adults only: the first time you open it you enter your date of birth once (others only ever see your age), confirm you are 18 or older and accept the community guidelines.",
+      "Suskii Meet is for adults only: the first time you open it you enter your date of birth once (others only ever see your age) and tap Continue. By joining you agree to the Suskii Meet terms and community guidelines, which are linked there.",
     "w": "meet",
     "l": true,
   },
@@ -319,7 +335,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Anyone who gives a date of birth under 18 is turned away from Meet: that date of birth is not kept, the account cannot enter Meet again, and for a year no other account can enter Meet from a phone that account used. If you think this is a mistake, contact support.",
+      "If the date of birth you give when you join Meet is under 18, the app says 'You're not 18 yet' and Meet stays closed to that account. That date is not kept, other accounts on the same phone are not affected, and you can give your date of birth again after 30 days. If you typed the wrong date, contact support.",
     "w": "meet",
     "l": true,
   },
@@ -342,7 +358,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Settings has switches for push notifications, SMS, email and Offers & marketing, plus quiet hours. Today notifications reach you only as push notifications on Android phones: nothing is sent by SMS or email yet, and no marketing messages are sent.",
+      "Settings has switches for push notifications and for Offers & marketing, plus quiet hours. Today notifications reach you only as push notifications on Android phones: nothing is sent by SMS or email yet, and no marketing messages are sent.",
     "w": "everyone",
     "l": false,
   },
@@ -366,7 +382,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "In the app quiet hours are set in whole hours; on the website they start at 22:00 to 07:00 when switched on and can be set to the minute.",
+      "Quiet hours need a start and an end: one alone is not saved. In the app they are set in whole hours; on the website they start at 22:00 to 07:00 when switched on and can be set to the minute.",
     "w": "everyone",
     "l": false,
   },
@@ -413,7 +429,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Settings (notifications, quiet hours, trusted contacts, data export and account deletion) opens from Profile in Customer mode; in Provider mode the app currently takes you to the job feed instead, so switch to Customer mode first.",
+      "Settings (notifications, quiet hours, trusted contacts, data export and account deletion), Help & support, Wallet and Invite friends (your referral code) open from Profile in Provider mode too, the same as in Customer mode.",
     "w": "provider",
     "l": false,
   },
@@ -437,7 +453,15 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "privacy_data",
     "s":
-      "To keep your account, sign in before the date and tap Keep my account; tapping Continue with deletion signs you out again until then.",
+      "If you have changed your mind about deleting your account, sign in before the date and tap Keep my account. Signing in alone does not stop the deletion, and tapping Continue with deletion signs you out again until then.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "account",
+    "t": "privacy_data",
+    "s":
+      "When you ask to delete your account, the meet-ups you host that have not taken place yet are cancelled at once and the people going are told. Keeping the account afterwards does not bring them back.",
     "w": "everyone",
     "l": false,
   },
@@ -524,9 +548,9 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "account",
     "s":
-      "Signing out on the website (app.suskiierrand.com) ends your sign-in on every device, including the app on your phone, which is signed out once its current session expires. Signing out in the app only signs out that phone, and the app has no list of signed-in devices, so the website is the way to sign out a lost phone.",
+      "If your phone is lost or stolen, signing out on the website or on another phone does not sign it out. Write to support@suskiierrand.com from your account's email address and ask Suskii to sign your account out everywhere; an app that is open on that phone can keep working for up to about an hour after that. Set a new password with Forgot password as well, so that nobody can sign in with the old one.",
     "w": "everyone",
-    "l": false,
+    "l": true,
   },
   {
     "a": "account",
@@ -540,7 +564,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Push notifications never say what happened: they show only the app's name and 'You have a new update. Open the app to see it.', and tapping one opens the right screen. They currently reach Android phones only, and a push that cannot be delivered within an hour is dropped, so open the app to catch up.",
+      "Push notifications never say what happened: they show only the app's name and 'You have a new update. Open the app to see it.', and tapping one opens the right screen. While the app is open, a short message inside it says what the update is about instead. They currently reach Android phones only, and a push that cannot be delivered within an hour is dropped, so open the app to catch up.",
     "w": "everyone",
     "l": false,
   },
@@ -556,7 +580,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "privacy_data",
     "s":
-      "Suskii Meet never stores your exact location: when you set your area, your position is rounded to an approximate area with the nearest town or city, and the exact point is thrown away. Other members see an area name and a distance, never your position. You can change your area at most once every 6 hours.",
+      "Suskii Meet never stores your exact location: when you set your area, your position is rounded to an approximate area with the nearest town or city, and the exact point is thrown away. Other members see an area name and a distance, never your position. Once your Meet profile is live you can change your area once every 6 hours.",
     "w": "meet",
     "l": true,
   },
@@ -616,7 +640,8 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: Picking a country by hand, or changing country on the website.",
+    "s":
+      "Not available yet: Picking a country by hand in the app, or changing your country on the website once you have signed up.",
     "w": "everyone",
     "l": false,
   },
@@ -630,7 +655,8 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s": "Not available yet: A list of active sessions, or 'sign out of other devices'.",
+    "s":
+      "Not available yet: A list of the devices you are signed in on, or a button that signs out your other devices. Support can sign your account out everywhere if you ask.",
     "w": "everyone",
     "l": false,
   },
@@ -666,8 +692,7 @@ export const FACTS: Fact[] = [
   {
     "a": "account",
     "t": "not_available",
-    "s":
-      "Not available yet: SMS, email and WhatsApp notifications are not actually delivered (console sender only), and iPhone push is not sent.",
+    "s": "Not available yet: Notifications by SMS, email or WhatsApp, and push notifications on iPhone.",
     "w": "everyone",
     "l": false,
   },
@@ -675,7 +700,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "not_available",
     "s":
-      "Not available yet: Confirming deletion with a code, an up-front warning about what blocks deletion, or a notice when deletion is held: none is built, although the legal pages say the app tells you.",
+      "Not available yet: Confirming the deletion of your account with a code, a warning beforehand about what can hold it up, or a notice while it waits.",
     "w": "everyone",
     "l": false,
   },
@@ -713,7 +738,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "To post an errand you pick a service, describe the job (3 to 2,000 characters), and give a pickup address with its point on the map. If you have saved a home address, it is filled in as the pickup when you haven't set one. For 'Something else' you also type the service's name.",
+      "To post an errand you pick a service, describe the job (3 to 2,000 characters), and give a pickup address with its point on the map: search for the address, use your location or move the pin. If you have saved a home address, it is filled in as the pickup when you haven't set one. For 'Something else' you also type the service's name.",
     "w": "customer",
     "l": false,
   },
@@ -721,7 +746,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "Everything else is optional. That includes a budget (your preferred price) and, under 'More details': a destination typed as an address (2 to 200 characters, no map pin), landmark notes for the pickup (up to 300 characters), a goods amount, and the declared value of the items. The goods amount is goods money you prepay.",
+      "Everything else is optional. That includes a budget (your preferred price) and, under 'More details': a destination typed as an address (2 to 200 characters), landmark notes for the pickup (up to 300 characters), a goods amount, and the declared value of the items. The goods amount is goods money you prepay.",
     "w": "customer",
     "l": false,
   },
@@ -752,7 +777,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "Tapping Publish posts your request at once even if you chose a time, while a scheduled request saved as a draft publishes itself 60 minutes before that time.",
+      "Tapping Publish posts your request at once even if you chose a time for later: offers can then come in until that time. A scheduled request saved with Save draft publishes itself 60 minutes before the time you chose.",
     "w": "customer",
     "l": true,
   },
@@ -760,7 +785,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "A published request stays open for 24 hours, and if you have not accepted an offer by then it expires with nothing charged.",
+      "A request stays open for 24 hours after you publish it, and a scheduled errand stays open until the time you chose if that is later. If you have not accepted an offer by then, the request closes and nothing is charged.",
     "w": "customer",
     "l": false,
   },
@@ -784,7 +809,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "You can accept or decline an offer, or counter it with your own price and an optional message of up to 500 characters. You and the provider take turns, and one negotiation can hold up to 5 offers in total, counting both sides. Each counter gives the other side a fresh countdown, but it does not extend your request's 24-hour window.",
+      "You can accept or decline an offer, or counter it with your own price and an optional message of up to 500 characters. You and the provider take turns, and one negotiation can hold up to 5 offers in total, counting both sides. Each counter gives the other side a fresh countdown, but it does not make your request stay open any longer.",
     "w": "customer",
     "l": true,
   },
@@ -839,7 +864,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "offers",
     "s":
-      "Each offer shows the provider's name (with their initial, not a photo), the price, their star rating and number of ratings, the share of jobs they complete, and their trust level. It also shows how far away they are in half-kilometre steps when their location is recent, the offer's countdown, any message, and the negotiation round. It never shows their phone number, address or email.",
+      "Each offer shows the provider's name (with their initial, not a photo), the price and their trust level. A provider without jobs yet is shown as new on Suskii. For the others you see how many jobs they have done, the share of jobs they complete and, once they have ratings, their stars. It also shows how far away they are in half-kilometre steps when their location is recent, the offer's countdown, any message, and the negotiation round. It never shows their phone number, address or email.",
     "w": "customer",
     "l": false,
   },
@@ -893,7 +918,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "payment",
     "s":
-      "You have 30 minutes to finish paying in the app, and if time runs out or the payment fails you can pay again at the same price.",
+      "You have 30 minutes to finish paying in the app, and if time runs out or the payment fails you can pay again at the same price. If your bank shows that the money has left, do not pay again: contact support.",
     "w": "customer",
     "l": true,
   },
@@ -917,7 +942,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "Once a provider is assigned, tap Reveal PIN on the job screen to see a 6-digit pickup PIN, plus a delivery PIN if the job has a destination. The provider enters the pickup PIN when they arrive, which starts the job, and the delivery PIN at drop-off, so share each one only at that moment. Each reveal replaces the PIN with a new one. After 5 wrong entries a PIN stops working until you reveal a new one.",
+      "Once a provider is assigned, tap Show PIN on the job screen (Reveal PIN on the website) to see a 6-digit pickup PIN, plus a delivery PIN if the job has a destination. The provider enters the pickup PIN when they arrive, which starts the job, and the delivery PIN at drop-off, so share each one only at that moment. Showing a PIN again gives a new one, and the old one stops working. After 5 wrong tries a PIN stops working too: show it again to get a new one.",
     "w": "customer",
     "l": true,
   },
@@ -1123,9 +1148,25 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "referrals_promos",
     "s":
-      "Referral rewards are not paid at the moment in Nigeria or Rwanda, and the app has no Referrals page for now: Suskii has no referral programme running, so the app has no referral code or invite link to share either.",
+      "Referral rewards are not paid at the moment in Nigeria or Rwanda: you earn nothing for referring or inviting a friend, and your friend gets no discount for joining with your code. The code only shows who invited whom.",
     "w": "everyone",
     "l": true,
+  },
+  {
+    "a": "errands",
+    "t": "referrals_promos",
+    "s":
+      "To invite a friend to Suskii, share your own referral code or link: both are on the Invite friends page, which opens from your Profile in the app and from the home page on the website. It also shows how many friends have joined with your code.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "referrals_promos",
+    "s":
+      "If a friend invited you, you can enter their referral code when you sign up, on the page that asks for your mobile number, or later on the Invite friends page under 'Have a friend's code?', as long as you have not posted your first errand or, as a provider, taken your first job. You can use one code, and never your own.",
+    "w": "everyone",
+    "l": false,
   },
   {
     "a": "errands",
@@ -1155,7 +1196,15 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "request_create",
     "s":
-      "If a scheduled draft can't publish itself when its time comes, you get a notification and the request stays a draft.",
+      "You can add photos to a request while you fill in the form, on the Suskii website and in the app if the form there shows a button for photos. If it does not, describe in words what you need. Providers see the photos before they make an offer.",
+    "w": "customer",
+    "l": false,
+  },
+  {
+    "a": "errands",
+    "t": "request_create",
+    "s":
+      "If a scheduled draft can't publish itself, you get one notification and Suskii keeps trying until the time you chose. After that it stays a draft, which you can change or publish yourself.",
     "w": "customer",
     "l": false,
   },
@@ -1194,8 +1243,7 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "offers",
-    "s":
-      "Once your request expires (24 hours after publishing), offers on it can no longer be made, countered or accepted.",
+    "s": "Once your request expires, offers on it can no longer be made, countered or accepted.",
     "w": "customer",
     "l": false,
   },
@@ -1225,8 +1273,7 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "job_progress",
-    "s":
-      "Chat and calls with the provider start working once the provider is assigned, after your payment goes through. Before that, the buttons can appear on the job screen but won't connect.",
+    "s": "Chat and calls with the provider start once the provider is assigned, after your payment goes through.",
     "w": "customer",
     "l": false,
   },
@@ -1242,7 +1289,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "disputes",
     "s":
-      "After a dispute is opened, each side has 48 hours to add evidence on the dispute's page, which opens from the job screen or from Disputes in your Profile: up to 10 photos (JPEG, PNG or WebP, up to 10 MB each) and notes for the dispute officer. The officer can ask either side for more, and that side then has at least 24 hours from the request to answer.",
+      "After a dispute is opened, each side has 48 hours to add evidence on the dispute's page, which opens from the job screen, from Disputes in your Profile in the app, or from Disputes in the website's menu: up to 10 photos (JPEG, PNG or WebP, up to 10 MB each) and notes for the dispute officer. The officer can ask either side for more, and that side then has at least 24 hours from the request to answer.",
     "w": "everyone",
     "l": true,
   },
@@ -1293,13 +1340,6 @@ export const FACTS: Fact[] = [
   },
   {
     "a": "errands",
-    "t": "not_available",
-    "s": "Not available yet: Photos on a request.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "errands",
     "t": "job_progress",
     "s":
       "In an errand chat you can send a photo, taken with the camera or picked from your gallery, and share where your phone is right now with Share location. Location details stored inside a photo are removed before it is sent.",
@@ -1312,13 +1352,6 @@ export const FACTS: Fact[] = [
     "s":
       "Once the provider marks the job done, the job screen shows their proof of completion (photos, receipts or a signature), each with the time Suskii received it, so you can check the work before you confirm.",
     "w": "customer",
-    "l": false,
-  },
-  {
-    "a": "errands",
-    "t": "not_available",
-    "s": "Not available yet: Entering someone's referral code.",
-    "w": "everyone",
     "l": false,
   },
   {
@@ -1338,7 +1371,7 @@ export const FACTS: Fact[] = [
   {
     "a": "errands",
     "t": "not_available",
-    "s": "Not available yet: Talking to Ask Suskii by voice, and a ringing screen or VoIP push for incoming calls.",
+    "s": "Not available yet: Talking to Ask Suskii by voice, and a ringing screen for incoming calls.",
     "w": "everyone",
     "l": false,
   },
@@ -1424,7 +1457,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_start",
     "s":
-      "Providers in Nigeria do not need a Police Character Certificate from the Nigeria Police Force: Suskii checks your ID number and a photo of that ID, which can be your NIN, BVN, voter's card, driver's licence or international passport.",
+      "Providers in Nigeria do not need a Police Character Certificate from the Nigeria Police Force: Suskii checks your ID number and a photo of that ID, which can be your NIN, BVN, voter's card, driver's licence or international passport. A NIN or a BVN has exactly 11 digits.",
     "w": "provider",
     "l": true,
   },
@@ -1504,6 +1537,22 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
+      "Before you make an offer you see where the errand is: a link on the request opens the area on a map, about one kilometre around the pickup. You get the exact pickup address once the customer has paid, with a link on the job screen that opens the directions in Google Maps.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
+      "Before you make an offer, the request also shows the service, what the customer wrote and any photos, when they want it done, and the goods money if there is any.",
+    "w": "provider",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "provider_work",
+    "s":
       "An offer expires if the customer does not answer within 10 to 30 minutes depending on the service, for example 10 minutes for a delivery and 30 for a repair.",
     "w": "provider",
     "l": true,
@@ -1520,7 +1569,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "In My offers you can withdraw an offer that is still waiting, or accept, counter or decline a counter-offer from the customer.",
+      "Each offer in My offers starts with the errand it is for. There you can withdraw an offer that is still waiting, or accept, counter or decline a counter-offer from the customer. When an offer is accepted the customer pays next: you see the address as soon as they have paid.",
     "w": "provider",
     "l": false,
   },
@@ -1544,7 +1593,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "To start the work you enter the customer's 6-digit pickup PIN, and a job with a drop-off address also needs the customer's delivery PIN before you can mark it done. After 5 wrong tries that PIN is locked and the app tells you to contact support; a new PIN the customer reveals (every reveal makes a new one) starts a fresh count.",
+      "To start the work you enter the customer's 6-digit pickup PIN, and a job with a drop-off address also needs the customer's delivery PIN before you can mark it done. After 5 wrong tries that PIN stops working: ask the customer to open the job and show you a new PIN, which starts a fresh count.",
     "w": "provider",
     "l": true,
   },
@@ -1607,7 +1656,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "Provider tools, opened from your Profile in provider mode, let you set weekly availability hours and an earnings goal and see your performance stats. Availability hours are for planning only and don't change which requests reach you.",
+      "Provider tools, opened from your Profile in provider mode, let you set an earnings goal and see your performance stats and a demand map. There are no working hours to set; quiet hours in Settings keep notifications off your phone at the times you choose.",
     "w": "provider",
     "l": false,
   },
@@ -1653,7 +1702,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "Your earnings are held until the customer confirms the job, a 24-hour dispute window has passed and, on a job with goods money, the goods receipt has been approved; then each job's share is sent automatically to your default verified payout account unless you have already withdrawn it.",
+      "Your earnings are held until the customer confirms the job, a 24-hour dispute window has passed and, on a job with goods money, the goods receipt has been approved. Then you get paid: each job's share is sent to your default verified payout account, unless you have already withdrawn it.",
     "w": "provider",
     "l": true,
   },
@@ -1685,7 +1734,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "A new payout account can't receive money until the gateway has checked it: a Nigerian bank account's name is checked, while a Rwandan account's name can't be, so double-check the number; only the last 4 digits are ever shown back to you.",
+      "A new payout account says Checking until it has been checked, and can't receive money before that. For a Nigerian bank account the check includes the name on it, while a Rwandan account's name can't be checked, so double-check the number. Only the last 4 digits are ever shown back to you.",
     "w": "provider",
     "l": false,
   },
@@ -1701,7 +1750,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "In Nigeria, the minimum withdrawal is NGN 1,000; a withdrawal under NGN 500,000 leaves at once, from NGN 500,000 it needs one staff approval, and from NGN 2,000,000 two.",
+      "In Nigeria, the minimum withdrawal is NGN 1,000. A withdrawal under NGN 500,000 needs no staff approval, from NGN 500,000 it needs one, and from NGN 2,000,000 two.",
     "w": "provider",
     "l": true,
   },
@@ -1709,7 +1758,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "In Rwanda, the minimum withdrawal is RWF 1,000; under RWF 500,000 it leaves at once, from RWF 500,000 it needs one staff approval and from RWF 2,000,000 two.",
+      "In Rwanda, the minimum withdrawal is RWF 1,000. A withdrawal under RWF 500,000 needs no staff approval, from RWF 500,000 it needs one, and from RWF 2,000,000 two.",
     "w": "provider",
     "l": true,
   },
@@ -1717,15 +1766,15 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "An approved withdrawal is sent immediately and usually arrives within minutes, and Suskii pays the transfer fee so you receive the full amount.",
+      "Withdrawals and payouts take a little time: Suskii sends each one to your payout account, usually within one working day, and pays the transfer fee, so you receive the full amount.",
     "w": "provider",
-    "l": false,
+    "l": true,
   },
   {
     "a": "provider",
     "t": "provider_money",
     "s":
-      "If a payout fails nothing is taken from your balance; if the bank reverses it later the full amount goes back to your balance and you are told; and you are notified if staff reject a withdrawal.",
+      "If a payout or a withdrawal does not go through, the money is back in your balance, and the line under Earnings says Failed, with the reason when there is one. You are also told if staff refuse a withdrawal, or if the bank sends a payout back later.",
     "w": "provider",
     "l": false,
   },
@@ -1741,7 +1790,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, it opens Earnings, and it isn't shown if the app is open at the time, so check which payout accounts you have from the bank icon on the Earnings tab.",
+      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, and it opens Earnings. If the app is open at the time, a short message inside it says so instead. The bank icon on the Earnings tab shows which payout accounts you have.",
     "w": "provider",
     "l": false,
   },
@@ -1757,7 +1806,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "business",
     "s":
-      "A business request names one of your businesses, or lets you register one on the spot. You can add a purchase order (PO) reference, a cost centre, an on-site contact with their phone number, and switch on I need an invoice. All of these are optional.",
+      "A business request names one of your businesses, or lets you register one on the spot. You can add a purchase order (PO) reference, a cost centre and an on-site contact with their phone number. All of these are optional.",
     "w": "customer",
     "l": false,
   },
@@ -1773,15 +1822,14 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "business",
     "s":
-      "The provider who takes a business request sees its PO reference, cost centre, on-site contact and whether an invoice is needed, so they know who to meet and what to quote.",
+      "Once a business request is paid for, its provider sees the PO reference, the cost centre and the on-site contact on the job screen, so they know who to ask for.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "errands",
     "t": "not_available",
-    "s":
-      "Not available yet: Suskii producing invoices. The I need an invoice switch tells the provider that the business needs one.",
+    "s": "Not available yet: Invoices from Suskii, for a business or for anybody else.",
     "w": "everyone",
     "l": false,
   },
@@ -1826,6 +1874,22 @@ export const FACTS: Fact[] = [
     "l": false,
   },
   {
+    "a": "provider",
+    "t": "business",
+    "s":
+      "To add staff to your business, open the business page as its owner, type the person's email address and invite them as a dispatcher or a worker. Suskii does not send them an email, and does not say whether the address has an account, so tell them yourself to look for the invitation.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "provider",
+    "t": "business",
+    "s":
+      "To accept an invitation to a business, sign in to Suskii with the email address that was invited and tap Accept under Invitations. In the app that is Business console in your Profile, which opens in provider mode, so you must be an approved provider first; on the website it is the Business tab under Work as a provider.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
     "a": "account",
     "t": "account",
     "s":
@@ -1851,7 +1915,8 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "business",
-    "s": "A job can be passed to a different worker until someone sets off, and every reassignment is logged.",
+    "s":
+      "A job can be passed to a different worker until someone sets off, and every reassignment is logged. The worker who is given a job gets a notification, and the job is on their Jobs tab.",
     "w": "provider",
     "l": false,
   },
@@ -1921,7 +1986,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration on the 'Job alerts' notification channel. It plays once, not on repeat, and it rings again when a request you made an offer on, and the customer did not decline, comes back after their negotiation ends without a deal. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
+      "On Android, a new job reaching you rings as a job alert: three short beeps with a vibration. It plays once, not on repeat, and it rings again when a request you made an offer on, and the customer did not decline, comes back after their negotiation ends without a deal. If the app is open, it shows the alert itself, and tapping the alert opens your feed.",
     "w": "provider",
     "l": false,
   },
@@ -1929,8 +1994,8 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "A job alert follows your phone's settings: in silent mode it only vibrates, Do Not Disturb holds it like any notification, and you can change or silence the 'Job alerts' channel in your phone's notification settings for Suskii. On the lock screen a job alert never shows what the job is or where: you see that in the app.",
-    "w": "provider",
+      "The sound for new jobs and calls follows your phone's settings: in silent mode it only vibrates, and Do Not Disturb holds it like any notification. If you hear nothing, or want another sound or no beeping at all, open Suskii's notifications in your phone's settings and look at the channel 'Job alerts and calls' (just 'Job alerts' in older versions of the app). On the lock screen an alert never shows what the job is, where it is or who is calling: you see that in the app.",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -1990,7 +2055,7 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "not_available",
-    "s": "Not available yet: In-app face (selfie or liveness) check: no identity vendor is contracted.",
+    "s": "Not available yet: A face check (selfie or liveness) for providers in the app.",
     "w": "everyone",
     "l": false,
   },
@@ -2006,15 +2071,14 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "not_available",
     "s":
-      "Not available yet: Adding a payout account inside the verification checklist, and its account-name lookup: both throw 'feature unavailable'.",
+      "Not available yet: Adding a payout account from the verification checklist. Once you are approved, add it from the bank icon on the Earnings tab.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "provider",
     "t": "not_available",
-    "s":
-      "Not available yet: The 'Instant payout' card in Provider tools still shows, but it has no backend and answers 'This feature is not available yet'.",
+    "s": "Not available yet: Instant payouts. Payouts and withdrawals are usually sent within one working day.",
     "w": "everyone",
     "l": false,
   },
@@ -2029,15 +2093,14 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "not_available",
     "s":
-      "Not available yet: A payout estimate while writing an offer (PRD PR-12): the offer form has only price and message.",
+      "Not available yet: A payout estimate while writing an offer: the offer form has only your price and a message.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "provider",
     "t": "not_available",
-    "s":
-      "Not available yet: Daily selfie check before going online (PRD PR-09): not built, and the online guard notes it waits for the KYC vendor.",
+    "s": "Not available yet: A daily selfie check before going online.",
     "w": "everyone",
     "l": false,
   },
@@ -2051,8 +2114,7 @@ export const FACTS: Fact[] = [
   {
     "a": "provider",
     "t": "not_available",
-    "s":
-      "Not available yet: Workers claiming a business job themselves: the backend has a self-accept switch and a claim function, but no app screen calls them.",
+    "s": "Not available yet: Workers claiming a business job themselves. The owner or a dispatcher hands it to them.",
     "w": "everyone",
     "l": false,
   },
@@ -2060,7 +2122,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "not_available",
     "s":
-      "Not available yet: Choosing a different payout account for a single withdrawal: the server supports it, but the app always sends the default account.",
+      "Not available yet: Choosing a different payout account for a single withdrawal. It always goes to your default account.",
     "w": "everyone",
     "l": false,
   },
@@ -2084,7 +2146,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "You open Suskii Meet from the Suskii Meet banner on the Errands home screen, or by choosing Suskii Meet when you first pick how to use Suskii, which sets up a customer account and opens Meet straight away.",
+      "You open Suskii Meet from the Suskii Meet banner on the Errands home screen, or by choosing Suskii Meet when you first pick how to use Suskii: that sets up a customer account, and Meet opens after the last sign-up steps.",
     "w": "everyone",
     "l": false,
   },
@@ -2100,7 +2162,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "Meet is for adults only: to join you enter your date of birth, which can be set only once and then corrected only by Suskii support, confirm you are 18 or older, and accept the community guidelines.",
+      "Meet is for adults only: to join you enter your date of birth, which can be set only once and then corrected only by Suskii support, and tap Continue. By joining you agree to the Suskii Meet terms and community guidelines.",
     "w": "everyone",
     "l": true,
   },
@@ -2108,7 +2170,22 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "If the date of birth shows someone is under 18, Meet is refused and that phone cannot be used to try again for a year.",
+      "Suskii Meet is only for people aged 18 and over: you have to be at least 18 years old to use it, and nobody aged 17 or younger can join. Somebody whose date of birth is under 18 gets a short note that they are not 18 yet, and Meet does not open for that account. The phone is not blocked, and the account can try again after 30 days.",
+    "w": "everyone",
+    "l": true,
+  },
+  {
+    "a": "meet",
+    "t": "meet_overview",
+    "s": "If the app says 'Meet isn't available on this account' and you think that is a mistake, contact support.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "meet",
+    "t": "meet_overview",
+    "s":
+      "Suskii Meet is open to everyone aged 18 and over in Nigeria and Rwanda. You only see and meet people in your own Suskii country; seeing people in other countries isn't available.",
     "w": "everyone",
     "l": true,
   },
@@ -2116,23 +2193,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "Meet may be unavailable on an account where one of its phones has failed the Google or Apple phone security check.",
-    "w": "everyone",
-    "l": true,
-  },
-  {
-    "a": "meet",
-    "t": "meet_overview",
-    "s":
-      "Suskii Meet is for Nigeria and Rwanda. It is being switched on in stages, so it may not be open to you yet. You only see and meet people in your own Suskii country; seeing people in other countries isn't available.",
-    "w": "everyone",
-    "l": true,
-  },
-  {
-    "a": "meet",
-    "t": "meet_overview",
-    "s":
-      "Meet is being switched on in stages, so it may be open only to testers or show 'This part of Meet isn't on yet', and while the full Meet is off for you the Suskii Meet button opens the meet-ups and events page instead.",
+      "If the app says 'This part of Meet is switched off right now', Suskii has that part switched off for now. Nothing is wrong with your account.",
     "w": "everyone",
     "l": true,
   },
@@ -2148,7 +2209,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "Deleting your Meet profile removes your Meet profile, photos, statuses and matches and closes all your Meet chats; your Suskii account stays. The people you were chatting with can still read (and report) what you sent them for up to 30 days, and then it is deleted. Your Meet age check stays on record, so your date of birth can't be entered again if you come back.",
+      "Deleting your Meet profile removes your Meet profile, photos, statuses and matches and closes all your Meet chats; your Suskii account stays. A copy of the chats is kept for up to 30 days, and then it is deleted for both people. Your Meet age check stays on record, so your date of birth can't be entered again if you come back.",
     "w": "meet",
     "l": false,
   },
@@ -2179,7 +2240,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_profile",
     "s":
-      "In Nigeria and Rwanda, your photos are approved automatically as soon as they are processed rather than waiting for a person to check them.",
+      "Your Meet photos are checked before anybody else sees them: automatic checks look for nudity and violence. A photo that passes appears at once. If a check finds a possible problem, or cannot run, somebody on Suskii's team looks at the photo first, and you see 'In review' until then.",
     "w": "meet",
     "l": true,
   },
@@ -2219,7 +2280,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_profile",
     "s":
-      "Meet uses your general area, about 5 km across and never your exact location, which must be in your Suskii country and can be changed once every 6 hours.",
+      "Meet uses your general area, about 5 km across and never your exact location. It must be in your Suskii country, and once your profile is live you can change it in Edit profile, once every 6 hours.",
     "w": "meet",
     "l": true,
   },
@@ -2235,7 +2296,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_profile",
     "s":
-      "You can hide from Discover and Nearby, pause your profile, browse privately or turn off your read receipts at any time, free of charge.",
+      "You can hide from Discover and Nearby, pause your profile, browse privately or turn off your read receipts at any time, free of charge. While you are paused your matches and chats stay.",
     "w": "meet",
     "l": false,
   },
@@ -2425,7 +2486,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_events",
     "s":
-      "Events shows meet-ups in your city by topic, what is trending and what is near you, with a map view and a button to host your own.",
+      "Events shows meet-ups in your city by topic, what is trending and what is near you, with a map view and a button to host your own. My meet-ups lists the ones you host and the ones you are going to.",
     "w": "everyone",
     "l": false,
   },
@@ -2433,7 +2494,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_events",
     "s":
-      "A host can have up to 3 upcoming meet-ups, each starting at least 30 minutes and at most 90 days ahead, lasting up to 24 hours, with 2 to 500 places, at a named public venue.",
+      "A host can have up to 3 upcoming meet-ups, each starting at least 30 minutes and at most 90 days ahead, lasting up to 24 hours, with 2 to 500 places. The host names the venue, a public place, and marks it with a pin on the map: everyone who can see the meet-up sees that place, so never use your home.",
     "w": "everyone",
     "l": true,
   },
@@ -2449,7 +2510,15 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_events",
     "s":
-      "Events are free, need no Meet profile or ID check, stay open even when the rest of Meet is not, and if a host cancels everyone going is told. Someone Meet has refused or suspended can't host or join a meet-up.",
+      "Events are free and need no Meet profile or ID check. Anybody signed in can look at them; to host or join one you give your date of birth first, only once, because meet-ups are for people aged 18 and over. If a host cancels, everyone going is told. An account that Meet has turned away because of its date of birth can't see, host or join meet-ups, and a suspended one can't host or join them.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "meet",
+    "t": "meet_events",
+    "s":
+      "If Suskii takes a meet-up down, or its host asks to delete their account, everyone going is told and the meet-up shows as cancelled to them.",
     "w": "everyone",
     "l": false,
   },
@@ -2464,7 +2533,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "Blocking someone hides the two of you from each other everywhere in Suskii, errands included, without telling them, and unblocking never brings back a match or chat.",
+      "Blocking someone hides the two of you from each other everywhere in Suskii, errands included, without telling them. If somebody you blocked was coming to your meet-up, they lose their place, and you lose yours at theirs. Unblocking never brings back a match, a chat or a place at a meet-up.",
     "w": "meet",
     "l": false,
   },
@@ -2472,16 +2541,33 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "In the app you can report a person's profile, a chat message or a status. You can also raise a child-safety concern from the safety centre without naming anyone. Reasons include under 18, child safety, fake profile, scam, asking for money or gifts, sexual content, harassment, hate, threats, sharing contacts, spam, an unsafe meeting, or other. The person is never told who reported them, and 'Also block' is on by default.",
+      "In the app you can report a person's profile, one photo on it, a chat message or a status. You can also raise a child-safety concern from the safety centre without naming anyone. Reasons include under 18, child safety, fake profile, scam, asking for money or gifts, sexual content, harassment, hate, threats, sharing contacts, spam, an unsafe meeting, or other. The person is never told who reported them, and 'Also block' is on by default.",
     "w": "meet",
     "l": false,
   },
   {
     "a": "meet",
     "t": "meet_safety",
-    "s": "The app says reports are reviewed within 24 hours, or within 2 hours for child safety.",
+    "s":
+      "You can report a meet-up or event, or block its host, on its own page in the app or on the website: tap 'Report this meet-up' or 'Block the host'. 'Also block the host' is on by default, the host is not told who reported them, and you don't need a Meet profile for it. Blocking the host also takes you off the list for every meet-up they host, and takes them off the list for yours.",
+    "w": "everyone",
+    "l": false,
+  },
+  {
+    "a": "meet",
+    "t": "meet_safety",
+    "s":
+      "Suskii's team looks at every report in Meet, and child-safety reports come first. Suskii does not promise how long a report takes, so if somebody is in danger call the police or the emergency services first.",
     "w": "meet",
-    "l": true,
+    "l": false,
+  },
+  {
+    "a": "meet",
+    "t": "meet_safety",
+    "s":
+      "If Suskii's safety team gives you a warning, does not approve a photo or something else you shared, or refuses your verification selfie, the top of the Account tab in Meet says so in words, in the app. If your selfie was refused or rejected, tap Try again there: use good light, show your whole face and copy the pose.",
+    "w": "meet",
+    "l": false,
   },
   {
     "a": "meet",
@@ -2503,7 +2589,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "If Suskii suspends Meet on your account (the app says 'Meet is paused on your account', for example while a report is looked into), the app opens the safety centre, which still works, and so does your block list. You can still report, block and leave: pause, hide or delete your Meet profile.",
+      "If Suskii suspends Meet on your account (the app says 'Meet is paused on your account', for example while a report is looked into), the app opens the safety centre, which still works, and so does your block list. You can still report, block and leave: pause, hide or delete your Meet profile. The meet-ups you host are cancelled, the people going are told, and you lose your places at other people's.",
     "w": "meet",
     "l": false,
   },
@@ -2511,7 +2597,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "Breaking Meet's guidelines can mean content being removed, limits on what you can do for a while, a suspension, or a ban from Meet. Anything involving a child or anyone under 18, or coming back after a ban, means a suspension from Meet and a block on the phones used. If you think Suskii got it wrong, write to support@suskiierrand.com with the email address on your account.",
+      "Breaking Meet's guidelines can mean content being removed, limits on what you can do for a while, a suspension, or a ban from Meet. Anything involving a child or anyone under 18, or coming back after a ban, means a suspension from Meet and a block on the phones used. Suskii's team decides that: giving an under-18 date of birth when you join does not block your phone. If you think Suskii got it wrong, write to support@suskiierrand.com with the email address on your account.",
     "w": "meet",
     "l": false,
   },
@@ -2535,7 +2621,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "You accept Meet's community guidelines when you join. In short: be respectful, and Meet is for adults 18 and over only. Use your real first name and recent photos of you, with no nudity and no photos of children. Never ask for or send money, gifts or airtime, and no paid dating. Don't share contact details in chat until you trust someone, and never share what someone sent you on Meet anywhere else. The full text is at suskiierrand.com/en/legal/meet-guidelines.",
+      "By joining Meet you agree to its community guidelines. In short: be respectful, and Meet is for adults 18 and over only. Use your real first name and recent photos of you, with no nudity and no photos of children. Never ask for or send money, gifts or airtime, and no paid dating. Don't share contact details in chat until you trust someone, and never share what someone sent you on Meet anywhere else. The full text is at suskiierrand.com/en/legal/meet-guidelines.",
     "w": "everyone",
     "l": false,
   },
@@ -2559,7 +2645,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "If Meet's community guidelines change, you must read and accept the new version before you can keep using Meet. In the meantime you can still report, block and leave.",
+      "If Meet's community guidelines change, Meet says so the next time you open it, with a link to the new version. By tapping Continue you agree to it, and then you can go on using Meet. Until then you can still report, block and leave.",
     "w": "customer",
     "l": true,
   },
@@ -2710,7 +2796,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_statuses",
     "s":
-      "In Nigeria and Rwanda a photo status goes live after automatic checks, without waiting for a person, unless its caption is held for review. A photo status still needs the blue verified tick.",
+      "A photo status is checked for nudity and violence before anybody else sees it, like a profile photo. It appears at once when the checks pass; if a check finds a possible problem or cannot run, or its caption is held for review, somebody on Suskii's team looks at it first. A photo status still needs the blue verified tick.",
     "w": "customer",
     "l": true,
   },
@@ -2747,8 +2833,7 @@ export const FACTS: Fact[] = [
   {
     "a": "meet",
     "t": "not_available",
-    "s":
-      "Not available yet: Meet-ups v2 is planned for later: an 18+ gate for events, host approval of guests and Captain-hosted events.",
+    "s": "Not available yet: Hosts approving their guests, and events hosted by Captains.",
     "w": "everyone",
     "l": false,
   },
@@ -2940,7 +3025,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Memberships appear only where Suskii has switched them on, and they can be limited to testers. Where they are off, the Membership section is hidden and the membership screen cannot be opened.",
+      "Memberships appear only where Suskii has switched them on. Where they are off, the Membership section is hidden and the membership screen cannot be opened.",
     "w": "meet",
     "l": true,
   },
@@ -3209,7 +3294,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "If subscriptions aren't set up for your version of the app or your phone's platform, or the store has no plans to offer, the membership screen says 'Subscriptions aren't available yet' (the same message appears if the store can't sell the plan when you try to buy). If the store blocks purchases on the device or store account, it says 'Purchases aren't allowed on this device or store account.' If the plans can't be loaded, for example because there is no connection, it shows an error with a Retry button.",
+      "If subscriptions aren't set up for your version of the app or your phone's platform, or the store has no plans to offer, the membership screen says 'Purchases aren't available right now. Please try again later.' (the same message appears if the store can't sell the plan when you try to buy). If the store blocks purchases on the device or store account, it says 'Purchases aren't allowed on this device or store account.' If the plans can't be loaded, for example because there is no connection, it shows an error with a Retry button.",
     "w": "meet",
     "l": false,
   },
@@ -3225,7 +3310,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Deleting your Suskii account does not cancel a store subscription, so cancel it in Google Play or the App Store first.",
+      "Deleting your Suskii account, or only your Meet profile, does not cancel a store subscription, so cancel it in Google Play or the App Store first.",
     "w": "meet",
     "l": false,
   },
@@ -3304,7 +3389,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Some membership messages say 'VIP' whichever plan you bought or restored: 'Your VIP is active' on the Account tab, 'Your payment is pending. VIP starts as soon as the store confirms it.', 'Your purchase went through. VIP turns on in a moment.', 'Your VIP is restored.' and 'No active VIP subscription was found on this store account.' They refer to whichever membership (Premium, Gold or VIP) you have or bought.",
+      "After you buy a membership, the app names the plan you bought. With Gold, for example, it says 'Your payment is pending. Gold starts as soon as the store confirms it.', 'Your purchase went through. Gold turns on in a moment.' or, after a restore, 'Your Gold plan is restored.'",
     "w": "meet",
     "l": false,
   },
@@ -3418,14 +3503,14 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "An SOS alerts Suskii's safety team and includes your errand. Pressing SOS again while your alert is still open joins the same alert instead of starting a new one.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "safety",
     "s":
-      "When you press SOS, only you and Suskii's safety team can see the alert. The provider on your errand is not told about it, so they will not know from Suskii that you sent one.",
+      "When you press SOS, only you and Suskii's safety team can see the alert. The other person on the errand, customer or provider, is not told about it, so they will not know from Suskii that you sent one.",
     "w": "everyone",
     "l": false,
   },
@@ -3434,7 +3519,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Suskii's safety team can call you after an SOS only once you have given Suskii a phone number to reach you on. Updated versions of the app ask everyone for one, when they sign up or the next time they open the app, and until you have given one the team has no number to call. Either way, do not wait for a call: call the emergency services yourself first. The team sees your number only while your SOS is open, each look is recorded, and providers and other members never see it.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3450,7 +3535,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "You can't cancel an SOS yourself in the app. If you pressed it by mistake, tell Suskii (for example at support@suskiierrand.com) so the team can close it. A closed alert can't be reopened: if you need help again later, press SOS again and a new alert starts.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3458,7 +3543,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "The SOS screen lists your country's local emergency numbers: depending on your app version, before you send the alert or once it is sent.",
-    "w": "customer",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -3473,8 +3558,8 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "On the Suskii website, sending an SOS also asks your browser for your location and includes it if you allow it.",
-    "w": "customer",
+      "On the Suskii website, sending an SOS also asks your browser for your location and includes it if you allow it. The alert does not wait for your answer: after about 5 seconds it goes without your location.",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3496,7 +3581,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Each trusted contact needs a name and a phone number in international format with the country code, such as +234…. The same number cannot be saved twice.",
+      "Each trusted contact needs a name and a phone number. The country code is already set to your own country's and can be changed; type the rest of the number the way you usually write it. The same number cannot be saved twice.",
     "w": "everyone",
     "l": false,
   },
@@ -3544,7 +3629,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "A block you make in Suskii Meet also applies to errands: you are not matched with that person, they cannot make offers on your requests, and neither of you can message the other in an errand chat. They are not told.",
+      "A block applies everywhere in Suskii, whether you made it in Meet or on an errand: you are not matched with that person, they cannot make offers on your requests, and neither of you can message the other in an errand chat. They are not told.",
     "w": "everyone",
     "l": false,
   },
@@ -3552,7 +3637,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Errands has no separate report button. To report a person or unsafe behaviour on an errand, email support@suskiierrand.com or open a ticket in Help & support. At the moment a ticket is only created when its Subject is one of the words payment, job, account, verification, safety, provider or other, so type safety as the subject for a report.",
+      "To report or block a provider or a customer, tap 'Report or block' on the errand or in its chat, in the app or on the website: choose a reason and add details if you like. 'Block this person' is on unless you switch it off; you can still finish the errand you have together and use Help & support. You can also email support@suskiierrand.com.",
     "w": "everyone",
     "l": false,
   },
@@ -3615,7 +3700,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Once the provider is assigned (after your payment goes through), tap Reveal PIN on your errand screen to get a 6-digit pickup PIN, plus a destination PIN when there is a drop-off. The provider must enter the pickup PIN after arriving before the job can start, and the destination PIN before they can mark a drop-off job done.",
+      "Once the provider is assigned (after your payment goes through), tap Show PIN on your errand screen (Reveal PIN on the website) to get a 6-digit pickup PIN, plus a delivery PIN when there is a drop-off. The provider must enter the pickup PIN after arriving before the job can start, and the delivery PIN before they can mark a drop-off job done.",
     "w": "customer",
     "l": false,
   },
@@ -3623,7 +3708,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Share a PIN only at the handover. Every time you tap Reveal PIN, new PINs are issued and the old ones stop working. After 5 wrong entries a PIN locks until you reveal a new one.",
+      "Share a PIN only at the handover. Every time you show a PIN again you get a new one, and the old one stops working. After 5 wrong tries a PIN stops working until you show a new one.",
     "w": "customer",
     "l": true,
   },
@@ -3693,7 +3778,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "When the other person calls you about an errand, you get an ordinary notification rather than a ringing call screen; like every Suskii notification it just says 'You have a new update. Open the app to see it.' Tapping it while the call is still ringing opens the call screen and answers the call.",
+      "When somebody calls you about an errand, the customer or the provider, your Android phone rings once with a notification that says 'Someone is calling you about an errand. Tap to answer.' There is no full-screen ringing page. Tapping it while the call is still ringing opens the call screen and answers the call. A call has the same sound as a new job.",
     "w": "everyone",
     "l": false,
   },
@@ -3724,15 +3809,16 @@ export const FACTS: Fact[] = [
   {
     "a": "safety",
     "t": "support",
-    "s": "Help & support is on your Profile page.",
-    "w": "customer",
+    "s":
+      "Help & support is on your Profile page in the app, in customer mode and in provider mode, and on the home page of the website.",
+    "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "support",
     "s":
-      "Help & support and Settings only open in customer mode. If you are in provider mode, switch to customer mode on your Profile first.",
+      "In provider mode, Help & support, Settings, Wallet and Invite friends open from your Profile, the same as in customer mode.",
     "w": "provider",
     "l": false,
   },
@@ -3740,7 +3826,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "support",
     "s":
-      "To open a ticket, go to Profile, Help & support, tap New ticket, fill in Subject and 'Tell us what happened' (up to 4,000 characters), then tap Create ticket. At the moment a ticket is only created when the Subject is exactly one of these words, in lower case: payment, job, account, verification, safety, provider or other (the same applies on the website). Any other subject fails; if that happens, use one of those words or email support@suskiierrand.com.",
+      "To open a ticket, go to Profile, Help & support, tap New ticket, fill in Subject (in your own words, up to 120 characters) and 'Tell us what happened' (up to 4,000 characters), then tap Create ticket.",
     "w": "everyone",
     "l": false,
   },
@@ -3763,7 +3849,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "support",
     "s":
-      "When you reply in a ticket it moves to Awaiting support. When Suskii replies it moves to Awaiting you and you get a notification; tapping it opens the ticket when you are in customer mode (in provider mode it opens your provider home, so switch to customer mode and open Help & support).",
+      "When you reply in a ticket it moves to Awaiting support. When Suskii replies it moves to Awaiting you and you get a notification; tapping it opens the ticket.",
     "w": "everyone",
     "l": false,
   },
@@ -3845,7 +3931,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "support",
     "s":
-      "To delete your account, in customer mode go to Profile, Settings, Delete account, or follow the web steps at suskiierrand.com/en/delete-account. You are signed out on every device straight away and the account is erased 30 days later. To keep it, sign back in before then and choose Keep my account. Erasure waits while you still have an open request or unfinished job, an open dispute or money left in your wallet.",
+      "To delete your account, go to Profile, Settings, Delete account, or follow the web steps at suskiierrand.com/en/delete-account. That phone is signed out straight away and your other devices within about an hour, and the account is erased 30 days later. To keep it, sign back in before then and tap Keep my account: signing in alone does not stop the deletion. Erasure waits while you still have an open request or unfinished job, an open dispute or money left in your wallet.",
     "w": "everyone",
     "l": false,
   },
@@ -3854,7 +3940,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Saving trusted contacts does not, at the moment, make Suskii message them: pressing SOS sends them nothing, even if your app's SOS screen says they are alerted, so call or message them yourself if you want them to know.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3862,7 +3948,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Suskii does not currently work with an outside security or response partner: an SOS goes only to Suskii's own team, who cannot send help themselves, even if your app's SOS screen mentions a local security partner. If you are in danger, call the emergency services first.",
-    "w": "customer",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -3870,14 +3956,14 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "An SOS never shares your live location, even if your app's SOS screen says it does. Depending on your app version, an SOS from the Suskii app includes no location, or one location from your phone, sent once with the alert if the app already has permission to use your location; that one can be a few minutes old or only approximate. An SOS from the Suskii website can include your location only if you let your browser share it. Either way, tell the emergency services where you are.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "safety",
     "s":
-      "There is no SOS button for providers: SOS is only on the customer's errand and tracking screens. A provider in danger should call the emergency services first, then contact Suskii support.",
+      "Providers have the red SOS button too, on the job's screen while the job is active. It alerts Suskii's safety team, not the emergency services, so if you are in danger call the emergency services first.",
     "w": "provider",
     "l": false,
   },
@@ -3886,7 +3972,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "In Nigeria the SOS screen and Ask Suskii's safety card list 112, the national emergency number, which is free to call.",
-    "w": "customer",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -3901,7 +3987,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "If a provider gets 'Too many wrong PIN attempts', the customer can tap Reveal PIN again: that issues a fresh PIN and resets the attempt count, so the handover can carry on without waiting for support.",
+      "If the provider has entered 5 wrong PINs and sees 'Too many wrong tries', the customer opens the job again and shows the PIN (New PIN in the app does the same). That gives a new PIN and a fresh count, so the handover can carry on, and support is not needed.",
     "w": "everyone",
     "l": true,
   },
@@ -3909,9 +3995,9 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "support",
     "s":
-      "Support tickets are answered by Suskii staff. Despite the 'Our assistant will reply shortly' message after you create one, no automatic reply is sent, and the app gives no reply time.",
+      "Suskii's support staff answer tickets themselves and aim to reply within one business day. No automatic reply is sent.",
     "w": "customer",
-    "l": false,
+    "l": true,
   },
   {
     "a": "safety",
@@ -3924,8 +4010,7 @@ export const FACTS: Fact[] = [
   {
     "a": "safety",
     "t": "support",
-    "s":
-      "Suskii's support email is support@suskiierrand.com. The Contact page on the Suskii website currently shows a placeholder address (support@suskii.example) that cannot receive email, and its 'chat with the team' in the app means the Help & support tickets.",
+    "s": "Suskii's support email is support@suskiierrand.com.",
     "w": "everyone",
     "l": false,
   },
@@ -3956,7 +4041,8 @@ export const FACTS: Fact[] = [
   {
     "a": "safety",
     "t": "not_available",
-    "s": "Not available yet: SOS does not message trusted contacts or anyone else outside the safety console.",
+    "s":
+      "Not available yet: An SOS that messages your trusted contacts or anybody else. It reaches Suskii's safety team only.",
     "w": "everyone",
     "l": false,
   },
@@ -3964,7 +4050,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s":
-      "Not available yet: No security or emergency-response partner is contracted, so Suskii cannot send responders.",
+      "Not available yet: Sending security or emergency responders. Suskii works with no outside response partner, so call the emergency services first.",
     "w": "everyone",
     "l": false,
   },
@@ -3978,17 +4064,9 @@ export const FACTS: Fact[] = [
   },
   {
     "a": "safety",
-    "t": "not_available",
-    "s":
-      "Not available yet: Providers have no SOS button in the app or on the website, although the terms promise SOS on every active job.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
     "t": "safety",
     "s":
-      "Depending on your app version, tapping an emergency number on the SOS screen or on Ask Suskii's safety card opens your phone's dialler with the number filled in, for you to press call, or does nothing. If nothing happens, dial the number yourself. On the Suskii website, dial the numbers on the SOS screen yourself.",
+      "Depending on your app version, tapping an emergency number on the SOS screen or on Ask Suskii's safety card opens your phone's dialler with the number filled in, for you to press call, or does nothing. If nothing happens, dial the number yourself. On the Suskii website the numbers on the SOS screen can be tapped on a phone; on a computer, dial them yourself.",
     "w": "everyone",
     "l": false,
   },
@@ -4002,45 +4080,21 @@ export const FACTS: Fact[] = [
   {
     "a": "safety",
     "t": "not_available",
-    "s": "Not available yet: Errands has no report or block buttons; blocking is only available inside Suskii Meet.",
+    "s": "Not available yet: Calls over the ordinary phone network. Only calls inside the app work.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "not_available",
-    "s":
-      "Not available yet: Ending a trip link before it expires. No app can do it, and trip sharing itself is not switched on yet.",
+    "s": "Not available yet: A ringing screen for an incoming call.",
     "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "not_available",
-    "s":
-      "Not available yet: The page a shared trip link would open has not been built, and trip sharing is not switched on yet.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s":
-      "Not available yet: Masked phone-network (PSTN) calls are switched off and no telephony provider is contracted; only in-app calls work.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s": "Not available yet: There is no ringing call screen or VoIP push.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s": "Not available yet: No automated assistant replies to support tickets, although the app says 'Ticket created.",
+    "s": "Not available yet: Automatic replies to support tickets. Suskii's staff answer them.",
     "w": "everyone",
     "l": false,
   },
@@ -4048,13 +4102,6 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "not_available",
     "s": "Not available yet: Support tickets have no category picker, no way to link an errand and no attachments.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s": "Not available yet: Provider mode has no working Help & support or Settings.",
     "w": "everyone",
     "l": false,
   },
@@ -4112,7 +4159,13 @@ export const PAGES: Page[] = [
   {
     "key": "wallet",
     "title": "Wallet",
-    "about": "Customer wallet: balances worked out by the server, transaction history and a withdrawal request",
+    "about": "Wallet: balances worked out by the server, transaction history and a withdrawal request",
+  },
+  {
+    "key": "referrals",
+    "title": "Invite friends",
+    "about":
+      "The person's own referral code and link to share, a place to enter a friend's code, and the friends who joined with theirs. No reward is paid for it",
   },
   {
     "key": "disputes",
@@ -4166,7 +4219,7 @@ export const PAGES: Page[] = [
   {
     "key": "provider_tools",
     "title": "Provider tools",
-    "about": "Availability schedule, earnings goal, demand heatmap, performance insights and instant payout",
+    "about": "Earnings goal, demand heatmap and performance insights",
   },
   {
     "key": "meet",
@@ -4277,7 +4330,8 @@ export const PAGES: Page[] = [
   {
     "key": "meet_events",
     "title": "Events",
-    "about": "Meet-ups in the person's city: topic chips, Trending, Near you, a Map button and '+ Host'",
+    "about":
+      "Meet-ups in the person's city: topic chips, Trending, Near you, a Map button, '+ Host' and a card to invite friends with a referral code",
   },
   {
     "key": "meet_events_map",
@@ -4287,6 +4341,6 @@ export const PAGES: Page[] = [
   {
     "key": "meet_event_new",
     "title": "Host a meet-up",
-    "about": "Host a meet-up in a public place",
+    "about": "Host a meet-up in a public place, marked with a pin on the map",
   },
 ];

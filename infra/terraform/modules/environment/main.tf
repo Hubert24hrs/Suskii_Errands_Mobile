@@ -26,6 +26,8 @@ locals {
     "secretmanager.googleapis.com",
     "sts.googleapis.com",
     "storage.googleapis.com",
+    # Cloud Vision looks at every Meet photo before anybody else does (ADR-0065).
+    "vision.googleapis.com",
   ]
 }
 
@@ -272,7 +274,9 @@ resource "google_project_iam_member" "fcm_sender" {
 
 # Ask Suskii: the concierge Edge Function calls Vertex AI as this account (ADR-0024). It may call
 # models and nothing else. Like FCM's, its key goes straight to the `vertex-service-account` secret
-# by `supabase/tools/set_vertex_key.py` and never through Terraform state.
+# by `supabase/tools/set_vertex_key.py` and never through Terraform state. The Meet photo worker asks
+# Cloud Vision as the same account (ADR-0065): Google's pages name no role for that, so none is
+# granted here, and RB-17 says how a missing one would show.
 resource "google_service_account" "concierge_vertex" {
   project      = var.project_id
   account_id   = "concierge-vertex"

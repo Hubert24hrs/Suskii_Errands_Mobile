@@ -193,7 +193,7 @@
       "http_status": 429,
       "retryable": true,
       "description": "A per-account allowance is spent for this window. From an Edge Function: `geocode`, whose calls spend the project's paid Google Geocoding quota: geocode.hourly_per_user calls per account per clock hour (default 30, consume_geocode_quota). From the database (P0001, since 20261218160300): a person's write past its window's limit, set in remote_config `limits.*` — requests created (create_request; 10 an hour, 30 a day), offers and counter-offers (60 an hour), errand chat messages (20 a minute), support tickets (open_ticket; 5 a day), reports (20 a day), calls started (20 a day) and integrity nonces (20 a day, never for an SOS); also add_payout_account (5 live, 3 new a day). A refused write is not counted. A storage upload past `limits.uploads_per_day.<bucket>` is refused by the bucket's policy instead, as a 403 from Storage.",
-      "client_action": "Carry on without it: for geocode, let the customer type the address. For a database write, tell the person they have done that too often and to try again later; do not retry automatically."
+      "client_action": "Carry on without it: for geocode, let the customer type the address or move the pin. For a database write, tell the person they have done that too often and to try again later; do not retry automatically."
     },
     {
       "code": "ERR_PROFILE_NOT_FOUND",
@@ -654,8 +654,41 @@
       "sqlstate": null,
       "http_status": null,
       "retryable": false,
-      "description": "Mapped from Supabase Auth weak_password and same_password.",
+      "description": "Mapped from Supabase Auth weak_password.",
       "client_action": "Show the password rule: 8 or more characters with letters and numbers."
+    },
+    {
+      "code": "ERR_SAME_PASSWORD",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": false,
+      "description": "Mapped from Supabase Auth same_password: the new password is the one the account already has.",
+      "client_action": "Say so, and offer another password or the way back to sign in."
+    },
+    {
+      "code": "ERR_EMAIL_NOT_SENT",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": true,
+      "description": "Recognised by its words, because Supabase Auth gives it no code: a 500 saying 'Error sending ... email', when the mail service refuses an email (the day's emails are used up).",
+      "client_action": "Say that emails cannot be sent right now, and offer Google sign-in or another try later. Not a lost connection."
+    },
+    {
+      "code": "ERR_SECOND_FACTOR_REQUIRED",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": false,
+      "description": "Mapped from Supabase Auth insufficient_aal: the account has an authenticator, which only the console sets up, and the apps do not ask for its code, so a password cannot be changed from them.",
+      "client_action": "Say that the Suskii team resets the password of a staff account."
     },
     {
       "code": "ERR_UNKNOWN",
@@ -955,6 +988,17 @@
       "client_action": "Refresh the moderation queue."
     },
     {
+      "code": "ERR_REPORT_NOT_FOUND",
+      "status": "implemented",
+      "category": "moderation",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "No errand or meet-up report with that id is in the caller's countries, or it is about the caller. Admin surfaces only.",
+      "client_action": "Refresh the report queue."
+    },
+    {
       "code": "ERR_FRAUD_FLAG_NOT_FOUND",
       "status": "implemented",
       "category": "moderation",
@@ -1229,7 +1273,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No payout account with that id for this user, or it has not been verified with the bank yet. An unverified account is not somewhere money may be sent.",
+      "description": "No payout account with that id for this user, or it has not been verified with the bank yet. An unverified account is not somewhere money may be sent. In the finance console: no such account, or one outside the caller's countries.",
       "client_action": "Send them to add or re-verify a payout account. Show `verified_at` on the account list so the state is never a surprise."
     },
     {
@@ -1251,8 +1295,41 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "No payout with that id, or, from the finance console's staff_check_stuck_payout, one outside the caller's countries: the same code for both, so a payout id cannot be probed. Also raised inside the gateway seam.",
-      "client_action": "Refresh the stuck payouts list."
+      "description": "No payout with that id, or, from the finance console's staff_check_stuck_payout, one outside the caller's countries: the same code for both, so a payout id cannot be probed. The functions for paying by hand answer the same, also for a payout that a gateway sends. Also raised inside the gateway seam.",
+      "client_action": "Refresh the list."
+    },
+    {
+      "code": "ERR_PAYOUT_TAKEN",
+      "status": "implemented",
+      "category": "money",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "Paying by hand: another member of staff has taken this payout and is paying it.",
+      "client_action": "Refresh the list, which shows who took it and when. Never offer to pay it as well."
+    },
+    {
+      "code": "ERR_PAYOUT_BLOCKED",
+      "status": "implemented",
+      "category": "money",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "Paying by hand: this payout may not be paid now, because a chargeback on its job is under review or the person's balance no longer covers it.",
+      "client_action": "Refresh the list: `blocked_reason` says which. There is nothing to retry until finance has settled it."
+    },
+    {
+      "code": "ERR_BANK_REFERENCE_USED",
+      "status": "implemented",
+      "category": "money",
+      "surface": "client",
+      "sqlstate": "P0001",
+      "http_status": 400,
+      "retryable": false,
+      "description": "Paying by hand: the bank reference given is already on another payout, and one reference proves one payment.",
+      "client_action": "Keep what was typed and ask for the reference of this transfer. The payout is still taken by the caller."
     },
     {
       "code": "ERR_WITHDRAWAL_NOT_FOUND",
@@ -1307,7 +1384,7 @@
       "http_status": 409,
       "retryable": false,
       "description": "This account already has a referrer. One referrer per account, for ever — the attribution is what makes the programme single-level.",
-      "client_action": "Show who introduced them and hide the code field."
+      "client_action": "Say that a code was already used, and hide the code field. The server never says whose it was."
     },
     {
       "code": "ERR_REFERRAL_SELF",
@@ -1328,8 +1405,8 @@
       "sqlstate": "P0001",
       "http_status": 409,
       "retryable": false,
-      "description": "A referral code may only be entered before the account's first errand (spec referral_program).",
-      "client_action": "Explain that codes are entered at sign-up, and hide the field."
+      "description": "A referral code may only be entered before the account posts its first errand or, as a provider, takes its first job (spec referral_program). A draft errand does not count.",
+      "client_action": "Explain that a code is entered at sign-up or before the first errand, and hide the field."
     },
     {
       "code": "ERR_CONFIG_CHANGE_NOT_FOUND",
@@ -1702,7 +1779,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Meet is not available on this account or device: an earlier under-18 refusal on the account, a device barred after an under-18 refusal on any account (meet_age_refusal_devices, 365 days) or, from M1-PR4, a ban, or failed device integrity at check-in. Indistinguishable on purpose. Raised by private.meet_require_access, the check at the top of every Meet v5 client RPC (so not in the per-RPC lists); meet_check_in returns {status: 'unavailable'} instead of raising, because it records a safety event, and it gives that answer for every date on a barred or failing phone, an under-18 one included (which it still records). The ways out are not refused with it: meet_pause(true), meet_set_discoverable(false), meet_set_privacy, meet_remove_photo, meet_remove_prompt and meet_delete_profile. Somebody refused this way is shown to nobody and reads nobody's photos.",
+      "description": "Meet is not available on this account or device: an earlier under-18 refusal on the account, a device staff barred with an under-18 correction (meet_age_refusal_devices, 365 days) or, from M1-PR4, a ban, or failed device integrity at check-in. Indistinguishable on purpose. Raised by private.meet_require_access, the check at the top of every Meet v5 client RPC (so not in the per-RPC lists), and by list_meetups, create_meetup and join_meetup. meet_check_in returns a status instead of raising, because it records a safety event: 'refused' for an under-18 date and for any date from that account in the 30 days after it (meet.retention.age_refusal_retry_days; then meet_get_state says 'none' and the person may try once more, and until they pass every other function still raises this), 'unavailable' for every other refusal and for every date on a barred or failing phone, an under-18 one included (which it still records). The ways out are not refused with it: meet_pause(true), meet_set_discoverable(false), meet_set_privacy, meet_remove_photo, meet_remove_prompt, meet_delete_profile, and for a meet-up the person already had a part in, get_meetup, my_meetups, leave_meetup and cancel_meetup. Somebody refused this way is shown to nobody and reads nobody's photos.",
       "client_action": "Show that Meet is not available and point to support; never say why."
     },
     {
@@ -1757,7 +1834,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": true,
-      "description": "Too many of one action in a short window: messages per minute (meet.limits.messages_per_minute, from M1-PR6; a message the filter blocks counts too), reports per day, or moving the Meet area more often than every 6 hours.",
+      "description": "Too many of one action in a short window: messages per minute (meet.limits.messages_per_minute, from M1-PR6; a message the filter blocks counts too), reports per day, or moving the Meet area more often than every 6 hours once the profile has been live (before that a wrong area is corrected at once).",
       "client_action": "Ask the person to wait and try again later."
     },
     {
@@ -1955,7 +2032,7 @@
       "sqlstate": "P0001",
       "http_status": 400,
       "retryable": false,
-      "description": "Staff: no Meet report with that id is in the caller's scope (admin_meet_report_detail, admin_meet_resolve_report; M1-PR4).",
+      "description": "Staff: no Meet report with that id is in the caller's scope (admin_meet_report_detail, admin_meet_take_report, admin_meet_resolve_report).",
       "client_action": "Refresh the report queue."
     },
     {

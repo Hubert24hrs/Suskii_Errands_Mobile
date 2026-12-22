@@ -27,7 +27,7 @@ gate the rest.
 | **Google Cloud** | Projects `suskii-ops`, `suskii-dev`, `suskii-staging`, `suskii-prod` under the builder's Google account, **no organisation**; billing account "Suskii Errands" on the builder's card (its id: the Cloud console's Billing page, and `BILLING_ACCOUNT_ID` on each `infra-<env>` environment, `infra/terraform/README.md`) | Add the client as Owner on all four projects, link them to a client billing account, then remove the builder. Better: the client creates a Cloud Identity organisation and the projects move into it. Firebase (push) lives in `suskii-prod` and moves with it | Everything server-side outside Supabase |
 | **Supabase** | Organisation "Suskii Errands" (**Free**) in the builder's account: `suskii-dev` (paused), `suskii-staging`, `suskii-prod` (the testers' sandbox) | Invite the client as Owner, transfer ownership, and put the plan on the client's card (Pro for production) | The database |
 | **Cloudflare** | The builder's account: the zone, three Workers sites, the admin console's Access policy (the owner's email only), Email Routing for `privacy@` and `support@` | Moves with the domain (above) | |
-| **Resend** (email) | The builder's existing Resend account; the domain is verified there | The client opens their own account, verifies the domain again (new DKIM records), and the sandbox's SMTP setting gets the new key | Sign-in emails |
+| **Resend** (email) | The builder's existing Resend account; the domain is verified there | The client opens their own account, verifies the domain again (new DKIM records), and the sandbox's SMTP setting gets the new key. **Free plan by the owner's decision (OD-88): 100 emails a day, staging included**; above that sign-up emails are refused until midnight UTC. Change it to Pro on Resend's billing page, no deploy needed | Sign-in emails |
 | **LiveKit Cloud** (calls) | Created by the owner for go-live item 6 (free Build plan) | The client opens their own project, creates a key, and runs `infra/tools/set_livekit_credentials.py` | In-app calls |
 | **Termii** (SMS) | Signed up 2026-10-26 under the workspace name "Tech Tribe Institute", **paused** by the owner; wallet empty | The sender ID "Suskii" needs the client's CAC certificate, business licence and network letters, 2–4 weeks [S: Termii]. Open it in the client's name | Phone sign-in |
 | **Android signing** | Upload key at `C:\Users\HP\suskii-signing\upload.jks` on the builder's machine; the password is the builder's. Play App Signing holds the real app key | Hand the keystore and password over through a password manager, never in chat or email. If it is lost, Play can reset the upload key | Every Android release |
@@ -82,13 +82,15 @@ personal data goes), `money-flows.md` (every posting), `rls-policy-matrix.md` (w
 | Ship the Android app | `mobile-release` workflow (approve the `prod` environment), then promote in Play | RB-15 |
 | Ship a website | `web-deploy` workflow with `app=` the site (approve `web-production`) | `infra/web/README.md` |
 | Change infrastructure | `infra-deploy` workflow, `plan` then `apply` (approve `infra-<env>`) | RB-14 |
-| Turn a feature off | Upsert the flag (RB-13). **No app reads flags yet** (HANDOFF part 19, X.1): today this changes the server and nothing on a phone | RB-13 |
+| Turn a feature off | Upsert the flag (RB-13). From 1.6.0 on, the app and the website follow `promos`, `referrals`, `trip_share`, `concierge.text` and Meet's switches; RB-13 says what each of the others does | RB-13 |
 | Anything on fire | RB-01 first, always | RB-01 |
 
-All sixteen runbooks are written. Staging rehearsals so far: RB-03, RB-05 (queue half), RB-06, RB-08
-(database half), RB-13 and RB-14. **Not rehearsed**: RB-01 and RB-07 (tabletops; they need people),
-RB-02 and RB-04 (a payment gateway), RB-09 on staging (waits on the backup secrets), RB-10 and
-RB-16 on staging (secret writes the owner runs), RB-11 and RB-12 (blocked; each says why).
+All eighteen runbooks are written, RB-01 to RB-17 and RB-20. Staging rehearsals so far: RB-03, RB-05
+(queue half), RB-06 (before it was rewritten on 2026-12-20), RB-08 (database half), RB-11 (Ask
+Suskii's test cases), RB-13, RB-14 and RB-16 (the escrow). **Not rehearsed**: RB-01 and RB-07
+(tabletops; they need people), RB-02 and RB-04, RB-09 on staging (waits on the backup secrets), RB-10
+(secret writes the owner runs), RB-12 (blocked; it says why), RB-17 and RB-20 (before Meet and its
+plans open to everyone).
 
 ## 5. Secrets: names and places, never values
 
@@ -220,16 +222,130 @@ whitelists that IP on the Flutterwave dashboard.
 | 1 | Prove payouts on staging: the relay live, the IP whitelisted, the stuck RWF 4,500 payout (`4d446898…`) paid, and a Nigerian withdrawal paid | Claude Code; the owner whitelists the IP | **Done 2026-12-14/15** for Nigeria (RB-04; see *Where staging stands*). Left: confirm the Rwandan payout `4d446898…` settled. Was: **Blocked on Flutterwave**: the relay is live, but on 2026-12-09 the dashboard's Settings → Whitelist IP page answered "Not approved to use this feature" for SUSKII.COM LTD (test mode; the Home page still asks for profile details to fully verify the account). The owner asks Flutterwave support to enable whitelisting and add 35.246.102.218 |
 | 2 | **Create the production Supabase project from the migrations alone.** The public app still talks to the sandbox `slfbtdwzoijgzqszfufp`, which holds dev seed data and has a field-encryption key generated in place (§2, RB-15 §3.4) | Owner pays and creates; Claude Code migrates | **Done 2026-12-20/21.** `deploy-production` built it from the migrations on 2026-12-20 and redeployed `main` at `5f49633f` on 2026-12-21 (run 50692097115: 192 migrations, all sixteen Edge Functions). The field-encryption key is escrowed (RB-16) and `check_production_reference.sql` passes. It holds no accounts, no staff and no jobs, and every country is `disabled`. GitHub's `prod` environment (the app) has built against it since 2026-12-20; `infra-prod` and `web-production` still name the testers' backend on purpose until release day (RB-08 Phase B) |
 | 3 | Paid Supabase plan and **daily backups** on that project; rehearse RB-09 restore once | Owner pays; Claude Code rehearses | **Pro paid 2026-12-20** in Faberon's organisation and the production project created; daily backups are automatic on Pro (ADR-0061). The restore is not rehearsed yet (RB-09) |
-| 4 | **Flutterwave live mode**: the business approved for live, live keys loaded by the owner, and the live webhook secret. **Never switched without the owner's explicit go-ahead** | Owner; **Claude Code builds the live-key path** | **Done 2026-12-21, on the owner's go-ahead.** The owner ran `set_flutterwave_live_keys.py` against production: Flutterwave accepted the key, and `FLW_SECRET_KEY`, `FLW_SECRET_HASH` and `FLW_ALLOW_LIVE` are set (checked by name; `FLW_ALLOW_TEST_IN_PRODUCTION` is absent). The live webhook URL and secret hash are saved in the live dashboard's settings, and the dashboard shows the business with no notice asking for verification. A live key that was shown on screen during setup was never loaded: the owner generated new live keys first, which retires the old ones |
+| 4 | **Flutterwave live mode**: the business approved for live, live keys loaded by the owner, and the live webhook secret. **Never switched without the owner's explicit go-ahead** | Owner; **Claude Code builds the live-key path** | **Done 2026-12-21, on the owner's go-ahead.** The owner ran `set_flutterwave_live_keys.py` against production: Flutterwave accepted the key, and `FLW_SECRET_KEY`, `FLW_SECRET_HASH` and `FLW_ALLOW_LIVE` are set (checked by name; `FLW_ALLOW_TEST_IN_PRODUCTION` is absent). The live webhook URL and secret hash are saved in the live dashboard's settings, and the dashboard shows the business with no notice asking for verification. A live key that was shown on screen during setup was never loaded: the owner generated new live keys first, which retires the old ones. **Live settings read and corrected 2026-12-22** (each change approved by the owner, read again after a reload): transfers were *Disable all transfers*, now **via API only** (07:20Z); preferred payment methods were on, now **off** (07:17Z, so the checkout shows every enabled method); earnings were *Settle to my bank account*, now **to my payout balance** (07:31Z: one balance per currency, and transfers are taken from it); **partial refunds allowed** (the owner accepted Flutterwave's agreement); every fee is charged to the business, as ADR-0034 wants; collections via API and Checkout; no payout rules. Flutterwave shows the account as activated and every onboarding step as approved. **Still open**: adding money by bank transfer answers *Not approved to use this feature*, and the Balances and Transfers pages *Compliance approval required to use this feature*. Support was asked by chat at 08:12Z whether transfers by API work in naira and Rwandan francs; the answer comes by email. Until then provider payouts on production are unproven, and the balance is ₦0 |
 | 5 | The production relay: `services-flw-relay` for `prod` (its publish job runs in the GitHub environment `production` and is approved there, since 2026-12-20), `FLW_RELAY_IMAGE` on `infra-prod`, `infra-deploy` prod apply, the secret in Secret Manager and on the production functions, and the production IP **whitelisted on the live dashboard** (RB-04) | Claude Code; the owner approves the apply and whitelists | **Done 2026-12-21**, each step approved by the owner: `services-flw-relay` published the image from `main` (run 50723789281) and its digest is `FLW_RELAY_IMAGE` on `infra-prod`; `infra-deploy` plan (run 50730035465: 12 to add, 3 to change, nothing destroyed, and no alarms because `SCOPED_ALARMS=false`) and apply (run 50730604684). `flw-relay-secret` has its first version, and `FLW_RELAY_URL` and `FLW_RELAY_SECRET` are set on production's functions; a call without the secret is refused (401). The egress IP **35.234.128.192** is whitelisted on Flutterwave's live dashboard. No production country lists a payout provider yet: that is item 9 (RB-04) |
-| 6 | **Counsel signs off holding customers' money** (OD-12: gateway merchant balance with payment-collection-agent terms) for Nigeria and Rwanda; tax treatment of payouts (OD-18) | Owner and counsel | **OD-12 answered 2026-12-21** (owner: counsel approved; `docs/OPEN-DECISIONS.md`). **OD-18 open**: referrals are off on production, so it holds nothing back while they stay off |
-| 7 | Play: the Faberon organisation account invites the owner and the CI service account (`PLAY_SERVICE_ACCOUNT_JSON`). The financial-features declaration (today "none") is changed for in-app payments and the IARC questionnaire retaken, **before the in-app build ships** (RB-15 §3.4, `docs/store/`) | Owner | **Saved 2026-12-21, not sent yet.** The owner and the CI service account work in the Faberon account (builds 36 to 38 came from CI). With the owner's approval: Financial features (*Mobile payments and digital wallets*), the IARC retake (cash rewards No while referrals are off; digital purchases Yes), Data safety, the full description, and build 38 promoted to production for Nigeria and Rwanda at 100%. Managed publishing is on, so all of it waits in Publishing overview. Left: the owner puts an email review account on production into *Sign-in details*; then everything is sent for review together, and published only when item 10 has passed **and** RB-08 Phase B's same-day steps are ready (the users' notice, `web-production` and `infra-prod` repointed, `web-deploy` of all three sites, and the testers' backend checked for open errands and paused once the update is out, with the owner's OK). Publishing moves every 1.5.0 user onto production the day it happens |
+| 6 | **Counsel signs off holding customers' money** (OD-12: gateway merchant balance with payment-collection-agent terms) for Nigeria and Rwanda; tax treatment of payouts (OD-18) | Owner and counsel | **OD-12 answered 2026-12-21** (owner: counsel approved; `docs/OPEN-DECISIONS.md`). **OD-18 open**: no referral reward is paid (the rate is 0), so it holds nothing back until one is |
+| 7 | Play: the Faberon organisation account invites the owner and the CI service account (`PLAY_SERVICE_ACCOUNT_JSON`). The financial-features declaration (today "none") is changed for in-app payments and the IARC questionnaire retaken, **before the in-app build ships** (RB-15 §3.4, `docs/store/`) | Owner | **Saved 2026-12-21, not sent yet.** The owner and the CI service account work in the Faberon account (builds 36 to 38 came from CI). With the owner's approval: Financial features (*Mobile payments and digital wallets*), the IARC retake (cash rewards No while no cash reward is paid; digital purchases Yes), Data safety, the full description, and build 38 promoted to production for Nigeria and Rwanda at 100%. Managed publishing is on, so all of it waits in Publishing overview. Left: the owner puts an email review account on production into *Sign-in details*; then everything is sent for review together, and published only when item 10 has passed **and** RB-08 Phase B's same-day steps are ready (the users' notice, `web-production` and `infra-prod` repointed, `web-deploy` of all three sites, and the testers' backend checked for open errands and, once the update is out, made to ask for it instead of being paused, with the owner's OK). Publishing moves every 1.5.0 user onto production the day it happens |
 | 8 | Meet subscriptions as real Play products (Premium, Gold, VIP). RevenueCat's Test Store works in debug builds only (RB-20) | Owner in Play Console; Claude Code wires the IDs | **Done 2026-12-20**: Premium, Gold and VIP and the three boosts are active in Play at the owner's prices, and RevenueCat's production project maps them (entitlements `premium`, `gold`, `vip`; offerings `premium`, `gold`, `vip`, `boosts`) with its webhook on production's `revenuecat-webhook` (`HANDOFF.md` 2026-12-20, *go-live*). Nothing has been bought with real money on production |
 | 9 | Release in order, each step approved on GitHub: `deploy-production` (migrations, then functions), country packs `in_app` with Flutterwave (the owner runs the SQL), `mobile-release` to internal, then the owner promotes it, then `web-deploy`. **Together with RB-08 *Cut-over from direct to in-app***: Phase A drains the testers' backend at least 48 hours ahead (a hiring pause there). Phase B is release day: production built from the migrations, the concierge after its eval gate, the app, `min_supported_app_version`, the website, then the testers' backend retired. Neither app has a forced-update screen yet (RB-13), so build 35's users must be told to update. The rewritten terms (OD-34) are published with it | Claude Code; the owner approves | **Under way 2026-12-21**: production deployed (`c636375d`), Nigeria and Rwanda `beta` with Flutterwave, build 38 in internal testing, the version 2 legal pages on the website. Left: build 38's production release goes out with item 7 (saved 2026-12-21; the gate is in item 7), `infra-prod` and `web-production` repointed, `web-deploy` of all three sites |
-| 10 | One supervised real low-value payment and payout in each country before anything is announced | Owner and Claude Code | Can start now: build 38 in internal testing talks to production. The provider must be a second account, verified by the staff account (nobody reviews their own KYC). The payout can be asked for 24 hours after the customer confirms the job (`settlement_hold_hours`), at least ₦1,000 or RWF 1,000 (`min_withdrawal_minor`), and needs no approver below ₦500,000 or RWF 500,000. Run it while Google reviews item 7. It is half of item 7's Publish gate (2026-12-21) |
+| 10 | One supervised real low-value payment and payout in each country before anything is announced | Owner and Claude Code | Can start now: build 38 in internal testing talks to production. The provider must be a second account, verified by the staff account (nobody reviews their own KYC). The payout can be asked for 24 hours after the customer confirms the job (`settlement_hold_hours`), at least ₦1,000 or RWF 1,000 (`min_withdrawal_minor`), and needs no approver below ₦500,000 or RWF 500,000. Run it while Google reviews item 7. It is half of item 7's Publish gate (2026-12-21). **It runs on build 39, not 38** (2026-12-22). Flutterwave releases a customer's money to the payout balance on the next business day, and weekends and public holidays do not count [V: [settlement schedule](https://flutterwave.com/ng/support/payments/settlement-schedule), read 2026-12-22], so the first payout needs either money already in the balance or a wait over the holiday. The phone must be signed in with a customer account that is not staff |
 | 11 | After the cut-over: find float jobs left with no receipt (OD-72, query in RB-08). Later, the contract migration that drops `jobs.direct_payment`, `goods_spent_minor`, `goods_receipt_path` and `goods_recorded_at`, once `min_supported_app_version` has passed every build that selects them (ADR-0051 D1) | Claude Code | After 9 |
 
 **Still untested and not blocking money:** the Meet Verify selfie (needs a real face), paid boosts
 (no store products yet), and Ghana, Kenya, Uganda and South Africa, which stay `disabled` until each
 goes through RB-08.
+
+### Words for the owner to approve before line b (added 2026-12-22)
+
+This release changes how a few things work, and some sentences of the privacy policy and the terms
+change with it. The owner reads the words below, with counsel where they want to, and agrees or gives
+others. **Nobody changes the pages before that.** Then all of them go in together, in one commit that
+also sets the *published* dates in `privacy-policy.ts` and `terms-of-service.ts`
+(`apps/web-marketing/src/content`), before the public site is deployed at line *b* of
+[RB-08's order](runbooks/RB-08-country-go-live.md#phase-b-release-day). Google reads the policy there,
+together with the store forms.
+
+**The privacy policy:**
+
+| Section | What the release does | Words to approve |
+|---|---|---|
+| 5, *You ask the app to fill in an address* | The map has a search box, so an address somebody types is looked up too | "Your current position, the place where you put the pin on the map, or the address you type goes through our server to Google's address lookup, which returns an address or its place on the map for you to confirm or correct. We do not store what you looked up" |
+| 8, *Google Cloud* | The same | "the position or the address you look up", for "your position when you ask for an address" |
+| 14, the steps | The meet-ups somebody hosts are called off when they ask for the deletion, not after 30 days | First step, added: "The meet-ups you host that have not ended yet are cancelled at once and the people going are told. They stay cancelled if you keep your account." Third step: "the meet-ups you hosted and those you joined", for "the meet-ups you host (people going are told) and those you joined" |
+| 3, *Payouts and wallet* | Finance pays providers by hand for now (OD-89), so one person sees the account number | "(stored encrypted and shown masked, except to the member of our finance staff who pays you or checks the account)" |
+| 3, *To pay a provider* | The same | After the first sentence: "When a payout cannot go through Flutterwave, a member of our finance staff sends it by bank transfer or mobile money, and the bank or operator that carries it receives the same details. For Nigerian bank accounts we first check the name on the account." |
+| 8, *Finance officers* | The same | "Payments, payouts and withdrawals, and your full payout account number while they pay you by hand or check the account" |
+| 8, companies, a new row | The same | "The bank or mobile money operator that carries a payout we send by hand"; "Pays the provider"; "The provider's account number, bank or operator, account name and the amount" |
+| 11, payment notices | The same | "We check that payment notices really come from Flutterwave before acting on them. Payouts through Flutterwave are sent only from one fixed server, and one we send by hand is recorded with who sent it." |
+| 8, *Support agents* | Support can call both sides of a paid errand that has stopped, and decides reports about errands and meet-ups | After "while an SOS alert you raised is open": ", or while a paid errand of yours has stopped moving or its payment is being disputed at the bank". After "the chat of a job your ticket names": ", reports about an errand or a meet-up with what they are about" |
+| 8, *Meet moderators* | New photos, and some texts, wait for a person | "Reported Meet content and the evidence copied with each report, photos and texts that wait for a check, and verification selfies" |
+| 3, *Meet-ups*, and the first paragraph of 7 | Somebody who hosts or joins a meet-up gives their date of birth first | Row, added: "If you have not given Suskii Meet your date of birth, we ask for it before you host or join one (section 7)". Paragraph: "Nothing in this section is collected until you open Suskii Meet, or host or join a meet-up." |
+| 6, *Suskii Meet holds* | A bio or an answer that says its author is under 18 holds the profile, as a report does | "If three different members in good standing report you within 30 days, if anyone reports you as under 18 or for a child safety reason, or if your bio or one of your answers says that you are under 18, you are held automatically and at once, before a person has looked." Later in it: "It lasts until a moderator has reviewed everything behind it" |
+| 10, *Evidence copied with a Suskii Meet report* | The words such a hold is about are kept for the moderator, also when the profile is deleted | "Evidence copied with a Suskii Meet report, and the words of a bio or an answer that says its author is under 18"; "The report or the review being closed" |
+| 7, *The other person's copy* | A chat closes for both people when one of them deletes their Meet profile, so nobody can open or report it afterwards | "The other person's copy. When you delete your Meet profile or your account, your chats close for both of you. We keep a copy for 30 days and then delete it for both of you.", for the first two sentences |
+| 3, *Business accounts* | A business invites people by email address | Added: ", and the email address of somebody the business invites, of which we keep only a scrambled and a masked form" |
+| 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
+
+**The terms:**
+
+| Section | What the release does | Words to approve |
+|---|---|---|
+| 17.1 | People can share a code and use a friend's. No reward is paid (OD-85) | "17.1 You can share your referral code and use a friend's. A code only shows who invited you. It earns no money. If we start to pay rewards, we will publish the terms first." |
+| 7.7 | Finance pays providers by hand for now (OD-89) | "We send them to the provider's payout account, usually within one working day, or add them to the provider's balance if the payout cannot be made (section 16)." |
+| 16.6, and the line under its table | The same | "When your earnings from a job are released, we send them to your payout account, usually within one working day." Later in it: "earnings that could not be sent to your account". Under the table: "Smaller withdrawals are usually paid within one working day, and larger ones within one working day of being approved." |
+| 16.5, Nigeria | Finance may compare the name | "The name on the account is checked before we use it." |
+| 20.2 | The provider has the SOS button too | "20.2 SOS. On a job, as the customer or the provider, you can press SOS in the app." |
+| 22.6 | A meet-up can be reported, and somebody's own words can hold their profile | "You can report a profile, photo, status or message in the app, and a meet-up in the app or on the website, and you can block anyone. A report that someone may be under 18, a child safety report, or a profile that says its owner is under 18 takes that profile out of discovery straight away." |
+| 25.2 | The same hold | "A Meet profile is held out of discovery after an under-18 or child safety report, when its own words say that its owner is under 18, or after reports from three different members, until a person reviews it." |
+
+**The Meet guidelines:**
+
+| Section | What the release does | Words to approve |
+|---|---|---|
+| *Reports, blocks and automatic holds*, first line | A game answer cannot be reported by itself, only the person who gave it | "You can report any profile, photo, status, message or meet-up. The person is never told who reported them." |
+| The same, the line about under 18 | Somebody's own words can hold their profile | "A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically." |
+
+**One question.** Section 15 of the policy says that we delete the account when we learn that somebody is
+under 18. Meet refuses them for 30 days and leaves the rest of their account as it is (OD-83). Either the
+team closes the account as well (RB-01, *Stopping an account*), or the sentence changes.
+
+**Later, at line g, and only if trip sharing is to go on** (RB-08, *Trip sharing*). Sections 5 and 8 say
+that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you
+give a trip link to sees the status of the errand, where it is going and the provider's position while
+they are on the way, have arrived or are working. No names, numbers or amounts. A link works for four
+hours at most, and stops when the job ends or when you stop sharing."
+
+### To check before *Publish* (added 2026-12-22)
+
+[RB-08](runbooks/RB-08-country-go-live.md), *Phase B*, has the order of release day and replaces row
+9's: the public site and the console come before the app. None of these needs a deploy.
+
+1. **Flutterwave's live settings, read again on the day** (row 4). Transfers *via API only*, earnings
+   *to the payout balance*, every fee charged to the business, preferred payment methods off, partial
+   refunds allowed. They live in Flutterwave's dashboard, so no test of ours notices a change.
+2. **Money in the right places, in naira and in francs.** Refunds come out of the Flutterwave balance
+   of the payment's currency, which gets a payment on the next business day (row 10). Until then a
+   refund may be refused for lack of money. Providers are paid by hand for now (OD-89), from the
+   company's own money: its bank account in Nigeria, and the mobile money account of the person who
+   pays in Rwanda. When Flutterwave pays providers itself, its balance needs enough for a few days of
+   payouts in both currencies.
+3. **Three amounts are the same.** During the real payment (row 10) compare the total in the app, the
+   amount on Flutterwave's page, and what left the bank or mobile money account. Do it once in naira
+   and once in francs. Then this returns no row (SQL editor):
+
+   ```sql
+   SELECT reference, currency, amount_minor, detail, created_at
+   FROM public.payment_exceptions WHERE kind = 'customer_overcharged';
+   ```
+
+   A row means the customer was charged more than our total, most likely because Flutterwave added its
+   fee. Look at *Fee settings* in its dashboard, and stop until it is the business that pays the fee.
+4. **One real payout in each open country, sent by hand** and recorded in the production console
+   (RB-04).
+5. **One real cancellation, with its refund.** Pay for a small errand and have it cancelled before the
+   provider sets off. There is no cancel button after payment, so the customer opens a dispute from the
+   job and says they want to cancel. A dispute officer who had no part in the errand decides it with
+   the finding *customer*: the whole price goes back and the service charge stays (ADR-0054). Wait
+   until the money is back on the card, in the bank or in the wallet it came from. The status in the
+   console is not enough, and a mobile money refund can take up to 7 days.
+6. **Emails.** The free Resend plan sends 100 a day, from 00:00 to 24:00 UTC, staging included, and
+   refuses the next one (OD-88). Everybody on 1.5.0 makes a new account that day. So staging sends
+   none, the notice to those people does not go through Resend, and somebody looks at Resend's usage
+   page during the day. If it passes 80, change the plan to Pro on its billing page. Signing in with
+   Google needs no email.
+7. **Play's Data safety form says Yes to partial deletion**, because Meet opens with this release
+   (`docs/store/play-data-safety.md`). Change it before the release is sent for review.
+8. **Meet**: RB-08, *Opening Suskii Meet to everyone*.
+9. **The production release that waits in Play Console is build 39**, for Nigeria and Rwanda, at 100%.
+   The one saved on 2026-12-21 (row 7) holds build 38 (RB-15 §4).
+
+**Not needed for *Publish*, and not to be forgotten:**
+
+- **Ask Suskii is off** until the steps in [RB-11](runbooks/RB-11-model-swap-and-rollback.md),
+  *Switching Ask Suskii on*, are done.
+- **Airtel Money in Rwanda.** Flutterwave's own pages give two different codes for it, and ours
+  (`MPS`, in `config.server.mobile_money_operators`) has not been used with real money. Before
+  Flutterwave itself pays providers there, make one supervised payout to an Airtel number and one to
+  an MTN number (RB-04). If the Airtel one fails, correct the code, or take Airtel out of that list
+  until it is right. No deploy is needed for either. Paying by hand does not use the code.
 

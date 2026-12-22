@@ -1,6 +1,7 @@
 -- The business console and the provider tools (audit 2026-10-13, Z.9 and Z.15): an owner invites
--- by phone, sees who works for the business, gives a vehicle to a worker and dispatches a funded
--- job; a provider keeps a week of availability, an earnings goal and their own insights.
+-- by email address (by phone until 20261222130500), sees who works for the business, gives a vehicle
+-- to a worker and dispatches a funded job; a provider keeps a week of availability, an earnings goal
+-- and their own insights.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
@@ -14,6 +15,10 @@ INSERT INTO auth.users (id, phone) VALUES
   ('c3333333-3333-4333-8333-545454545454', '2348000005403'),   -- worker
   ('c4444444-4444-4444-8444-545454545454', '2348000005404'),   -- dispatcher
   ('c5555555-5555-4555-8555-545454545454', '2348000005405');   -- a stranger provider
+UPDATE auth.users SET email = 'worker54@example.test', email_confirmed_at = now()
+WHERE id = 'c3333333-3333-4333-8333-545454545454';
+UPDATE auth.users SET email = 'dispatcher54@example.test', email_confirmed_at = now()
+WHERE id = 'c4444444-4444-4444-8444-545454545454';
 UPDATE public.profiles SET country_code = 'NG', customer_verification = 'verified',
        display_name = 'Ada Customer'
 WHERE user_id = 'c1111111-1111-4111-8111-545454545454';
@@ -36,7 +41,7 @@ INSERT INTO public.provider_profiles (user_id, kind) VALUES
 CREATE TEMP TABLE bc (name text PRIMARY KEY, val text);
 GRANT ALL ON bc TO authenticated, service_role;
 -- What the owner should see for a member who has not accepted yet.
-INSERT INTO bc VALUES ('masked', private.mask_phone('+2348000005403'));
+INSERT INTO bc VALUES ('masked', private.mask_email('worker54@example.test'));
 
 CREATE FUNCTION pg_temp.act(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -55,13 +60,13 @@ SELECT is((SELECT name || ':' || my_role::text || ':' || member_count::text
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Inviting by phone.
+-- Inviting by email address.
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.act('c5555555-5555-4555-8555-545454545454');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
-  format($$SELECT public.invite_member_by_phone('key-bc-inv-x-0000001', %L, '+2348000005403',
-           'worker')$$, (SELECT val FROM bc WHERE name = 'org')),
+  format($$SELECT public.invite_member_by_email('key-bc-inv-x-0000001', %L,
+           'worker54@example.test', 'worker')$$, (SELECT val FROM bc WHERE name = 'org')),
   'P0001', 'ERR_ORG_ROLE_REQUIRED', 'a stranger cannot invite into somebody else''s business');
 SELECT is((SELECT count(*)::int FROM public.my_organization()), 0,
   'and has no business to show');
@@ -76,30 +81,30 @@ RESET ROLE;
 SELECT pg_temp.act('c2222222-2222-4222-8222-545454545454');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
-  format($$SELECT public.invite_member_by_phone('key-bc-inv-bad-000001', %L, '0803 not a phone',
+  format($$SELECT public.invite_member_by_email('key-bc-inv-bad-000001', %L, '+2348000005403',
            'worker')$$, (SELECT val FROM bc WHERE name = 'org')),
-  '22023', 'ERR_INVALID_ARGUMENT', 'a number is E.164');
+  '22023', 'ERR_INVALID_ARGUMENT', 'a phone number is not an address');
 SELECT throws_ok(
-  format($$SELECT public.invite_member_by_phone('key-bc-inv-own-000001', %L, '+2348000005403',
-           'owner')$$, (SELECT val FROM bc WHERE name = 'org')),
+  format($$SELECT public.invite_member_by_email('key-bc-inv-own-000001', %L,
+           'worker54@example.test', 'owner')$$, (SELECT val FROM bc WHERE name = 'org')),
   '22023', 'ERR_INVALID_ARGUMENT', 'a business has one owner');
-SELECT ok(public.invite_member_by_phone('key-bc-inv-none-00001',
-  (SELECT val FROM bc WHERE name = 'org')::uuid, '+2348000009999', 'worker') IS NOT NULL,
-  'a number with no account is invited all the same (Z.20: the answer says nothing about it)');
-INSERT INTO bc VALUES ('inv_wrk', public.invite_member_by_phone('key-bc-inv-wrk-000001',
-  (SELECT val FROM bc WHERE name = 'org')::uuid, '+234 800 000 5403', 'worker')::text);
+SELECT ok(public.invite_member_by_email('key-bc-inv-none-00001',
+  (SELECT val FROM bc WHERE name = 'org')::uuid, 'nobody54@example.test', 'worker') IS NOT NULL,
+  'an address with no account is invited all the same (Z.20: the answer says nothing about it)');
+INSERT INTO bc VALUES ('inv_wrk', public.invite_member_by_email('key-bc-inv-wrk-000001',
+  (SELECT val FROM bc WHERE name = 'org')::uuid, 'Worker54@example.test', 'worker')::text);
 SELECT isnt((SELECT val FROM bc WHERE name = 'inv_wrk'), 'c3333333-3333-4333-8333-545454545454',
-  'the owner invites a worker by the number they have, and gets an invitation id, not theirs');
-SELECT is(public.invite_member_by_phone('key-bc-inv-wrk-000001',
-  (SELECT val FROM bc WHERE name = 'org')::uuid, '+234 800 000 5403', 'worker')::text,
+  'the owner invites a worker by the address they have, and gets an invitation id, not theirs');
+SELECT is(public.invite_member_by_email('key-bc-inv-wrk-000001',
+  (SELECT val FROM bc WHERE name = 'org')::uuid, 'Worker54@example.test', 'worker')::text,
   (SELECT val FROM bc WHERE name = 'inv_wrk'), 'and a retry is the same invitation');
-SELECT ok(public.invite_member_by_phone('key-bc-inv-dsp-000001',
-  (SELECT val FROM bc WHERE name = 'org')::uuid, '+2348000005404', 'dispatcher') IS NOT NULL,
+SELECT ok(public.invite_member_by_email('key-bc-inv-dsp-000001',
+  (SELECT val FROM bc WHERE name = 'org')::uuid, 'dispatcher54@example.test', 'dispatcher') IS NOT NULL,
   'and a dispatcher');
 SELECT is((SELECT display_name FROM public.my_organization_members()
            WHERE user_id = (SELECT val FROM bc WHERE name = 'inv_wrk')::uuid),
   (SELECT val FROM bc WHERE name = 'masked'),
-  'before accepting, the worker shows as the masked number, not their name');
+  'before accepting, the worker shows as the masked address, not their name');
 RESET ROLE;
 
 SELECT pg_temp.act('c3333333-3333-4333-8333-545454545454');
@@ -127,7 +132,7 @@ SELECT is((SELECT display_name FROM public.my_organization_members()
            WHERE user_id = 'c3333333-3333-4333-8333-545454545454'), 'Wale Worker',
   'once a member, the owner sees their name: profiles alone never showed it');
 SELECT is((SELECT count(*)::int FROM public.my_organization_members()), 4,
-  'three people in the business and the invitation still waiting for a number to sign up');
+  'three people in the business and the invitation still waiting for an address to sign up');
 SELECT ok((SELECT bool_and(earnings_minor IS NOT NULL) FROM public.my_organization_members()),
   'the owner sees earnings to date');
 RESET ROLE;

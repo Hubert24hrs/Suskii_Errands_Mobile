@@ -111,7 +111,9 @@ The currency here is ${ctx.currencyCode}.`;
 // v3.2 (2026-12-20): the page list the prompt prints (PAGES in knowledge.ts) lost the hidden Promos
 // page and the customer identity check, and its referrals and support lines changed. The template
 // is v3.1's word for word; the list is part of what the model is given, so it moves the version.
-export const PROMPT_VERSION_V3 = "concierge/v3.2";
+// v3.3 (2026-12-22): the page list has the Referrals page again, and the lines on the wallet, the
+// provider's tools and Meet's events changed. The template is still v3.1's.
+export const PROMPT_VERSION_V3 = "concierge/v3.3";
 
 // How paying works, among the answering rules, because "can I pay cash?" is a question about the
 // app; the payment rule in the rules below says what to flag. When the provider is paid is left to

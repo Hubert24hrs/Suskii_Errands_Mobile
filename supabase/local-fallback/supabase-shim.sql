@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS auth.users (
   -- When GoTrue confirmed the phone; the contact-number backfill keeps it (20261221120000).
   phone_confirmed_at timestamptz,
   email              text UNIQUE,
+  -- When GoTrue confirmed the address; an invitation to a business is matched on it (20261222130500).
+  email_confirmed_at timestamptz,
   encrypted_password text,
   raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb,
   raw_app_meta_data  jsonb NOT NULL DEFAULT '{}'::jsonb,

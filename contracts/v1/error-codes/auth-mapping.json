@@ -7,7 +7,7 @@
     "invalid_credentials": "ERR_INVALID_CREDENTIALS",
     "email_not_confirmed": "ERR_EMAIL_NOT_CONFIRMED",
     "weak_password": "ERR_WEAK_PASSWORD",
-    "same_password": "ERR_WEAK_PASSWORD",
+    "same_password": "ERR_SAME_PASSWORD",
     "over_email_send_rate_limit": "ERR_OTP_RATE_LIMITED",
     "over_sms_send_rate_limit": "ERR_OTP_RATE_LIMITED",
     "sms_send_failed": "ERR_NETWORK",
@@ -18,7 +18,7 @@
     "phone_provider_disabled": "ERR_FEATURE_UNAVAILABLE",
     "session_expired": "ERR_UNAUTHENTICATED",
     "session_not_found": "ERR_UNAUTHENTICATED",
-    "insufficient_aal": "ERR_PERMISSION_DENIED",
+    "insufficient_aal": "ERR_SECOND_FACTOR_REQUIRED",
     "mfa_verification_failed": "ERR_OTP_INVALID",
     "mfa_verification_rejected": "ERR_PERMISSION_DENIED",
     "user_banned": "ERR_PERMISSION_DENIED"

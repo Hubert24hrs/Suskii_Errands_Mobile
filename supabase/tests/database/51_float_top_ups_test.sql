@@ -8,7 +8,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(52);
+SELECT plan(54);
 -- Written for OD-04's surcharge, which applies while the provider bears the gateway's fees, and
 -- before the customer service charge (ADR-0040). 100_service_charge_test covers both under the
 -- platform's terms, where the surcharge is zero.
@@ -168,6 +168,11 @@ SELECT is(private.confirm_payment('flutterwave', 'FLW-TU-TOPUP-1', 515, 15),
   'in_progress'::public.job_status, 'the gateway confirms it, and the job does not move');
 SELECT is((SELECT status FROM public.float_top_ups WHERE id = (SELECT id FROM tu WHERE name = 't1')),
   'paid', 'the top-up is paid');
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = 'f2222222-2222-4222-8222-555555555501'
+             AND title_key = 'notification.float.top_up.paid.title'),
+  '/provider/jobs/' || (SELECT id FROM tu WHERE name = 'r1')::text,
+  'the provider''s alert opens the job as they see it, whatever mode the app is in');
 SELECT is((SELECT item_float_spent_minor FROM public.jobs WHERE request_id = (SELECT id FROM tu WHERE name = 'r1')),
   3500::bigint, 'and its receipt becomes the job''s receipt');
 SELECT is(pg_temp.float_balance((SELECT id FROM tu WHERE name = 'r1')), -3500::bigint,
@@ -227,6 +232,10 @@ SELECT is((SELECT (params ->> 'disputable_minor')::bigint FROM public.notificati
            WHERE user_id = 'f2222222-2222-4222-8222-555555555502'
              AND params ->> 'top_up_id' = (SELECT id::text FROM tu WHERE name = 't2')), 1000::bigint,
   'and they are told the 10.00 beyond it is theirs to dispute');
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = 'f2222222-2222-4222-8222-555555555502'
+             AND title_key = 'notification.float.top_up.unpaid.title'),
+  '/provider/jobs/' || (SELECT id FROM tu WHERE name = 'r2')::text, 'on their own page of the job');
 SELECT is((SELECT count(*)::int FROM public.payments
            WHERE request_id = (SELECT id FROM tu WHERE name = 'r2') AND kind = 'float_top_up'), 0,
   'nothing was charged');

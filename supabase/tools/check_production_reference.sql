@@ -149,6 +149,11 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.meet_photos) THEN
     RAISE EXCEPTION 'the migrations create Meet people';
   END IF;
+  -- An under-18 refusal may be tried again after 30 days (20261222130000).
+  IF (SELECT value -> 'age_refusal_retry_days' FROM public.remote_config
+      WHERE key = 'meet.retention' AND country_code IS NULL) IS DISTINCT FROM '30'::jsonb THEN
+    RAISE EXCEPTION 'the wait before an under-18 refusal may be tried again is not 30 days';
+  END IF;
   -- The Meet guidelines and the CSAE standards page are published for Nigeria and Rwanda
   -- (20261202120100, M1-PR13) and the wave-1 countries (20261210130000); the Cowrie terms and the daily reward rules are M2's and must not
   -- appear before their pages do.
@@ -179,11 +184,12 @@ BEGIN
     RAISE EXCEPTION 'the migrations create Meet reports, sanctions or strikes';
   END IF;
 
-  -- The safety screens and the 1.6.0 switches (20261220140000, 20261220170000). The dev seed sets
-  -- each country's pack whole, so only a database built from the migrations proves these: both
-  -- launch countries list an emergency number and Nigeria's is the national 112; the switches the
-  -- app reads ship present and off, in every country, since a country's row overrides the global
-  -- one in the bootstrap; no language has voice Ask Suskii.
+  -- The safety screens and the 1.6.0 switches (20261220140000, 20261220170000, 20261222130600).
+  -- The dev seed sets each country's pack whole, so only a database built from the migrations
+  -- proves these: both launch countries list an emergency number and Nigeria's is the national
+  -- 112; the switches the app reads ship present, promos and trip_share off and referrals on, in
+  -- every country, since a country's row overrides the global one in the bootstrap; a referral
+  -- earns nothing; no language has voice Ask Suskii.
   IF NOT coalesce((SELECT config #> '{client,emergency_numbers}'
                           @> '[{"label_key": "emergencyGeneral", "number": "112"}]'::jsonb
                    FROM public.countries WHERE code = 'NG'), false) THEN
@@ -195,11 +201,22 @@ BEGIN
     RAISE EXCEPTION 'a launch country lists no emergency number';
   END IF;
   IF (SELECT count(*) FROM public.feature_flags
-      WHERE key IN ('promos', 'referrals', 'trip_share') AND country_code IS NULL
-        AND NOT enabled AND client_visible) <> 3
+      WHERE key IN ('promos', 'trip_share') AND country_code IS NULL
+        AND NOT enabled AND client_visible) <> 2
      OR EXISTS (SELECT 1 FROM public.feature_flags
-                WHERE key IN ('promos', 'referrals', 'trip_share') AND enabled) THEN
-    RAISE EXCEPTION 'the promos, referrals and trip_share switches must ship present, off and client-visible, in every country';
+                WHERE key IN ('promos', 'trip_share') AND enabled) THEN
+    RAISE EXCEPTION 'the promos and trip_share switches must ship present, off and client-visible, in every country';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.feature_flags
+                 WHERE key = 'referrals' AND country_code IS NULL)
+     OR EXISTS (SELECT 1 FROM public.feature_flags
+                WHERE key = 'referrals'
+                  AND NOT (enabled AND client_visible AND rollout_pct = 100)) THEN
+    RAISE EXCEPTION 'the referrals switch must ship present, on and client-visible, in every country';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.countries WHERE referral_rate_bps <> 0)
+     OR EXISTS (SELECT 1 FROM public.referral_campaigns) THEN
+    RAISE EXCEPTION 'the migrations ship a referral reward; the page says there is none';
   END IF;
   IF EXISTS (SELECT 1 FROM public.remote_config
              WHERE key = 'voice_languages' AND value::text LIKE '%true%') THEN

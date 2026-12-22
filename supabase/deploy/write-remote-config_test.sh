@@ -47,6 +47,24 @@ check "no CAPTCHA, Google or Apple unless configured" \
   "'captcha' not in r['auth'] and 'external' not in r['auth']"
 check "email codes last ten minutes and verification attempts are limited" \
   "r['auth']['email'] == {'max_frequency': '1m0s', 'otp_expiry': 600} and r['auth']['rate_limit'] == {'token_verifications': 15}"
+# The emails say in words how long the code in them works. They said an hour while deployed projects
+# stopped taking it after ten minutes, and an expired code reads as a wrong one (S4, D10).
+if python3 - "$TMP/config.toml" "$HERE/../templates" <<'PY'
+import pathlib, sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    config = tomllib.load(f)
+seconds = config["remotes"]["deploy"]["auth"]["email"]["otp_expiry"]
+sentence = "The code works for " + {600: "ten minutes", 900: "fifteen minutes", 3600: "one hour"}[seconds] + "."
+texts = {p.name: p.read_text(encoding="utf-8") for p in pathlib.Path(sys.argv[2]).glob("*.html")}
+with_code = {name for name, text in texts.items() if "{{ .Token }}" in text}
+wrong = sorted(name for name in with_code if sentence not in texts[name])
+if config["auth"]["email"]["otp_expiry"] != seconds:
+    wrong.append("config.toml (the local stack)")
+if wrong:
+    print("  not", repr(sentence), "in:", ", ".join(wrong))
+sys.exit(0 if with_code == {"confirmation.html", "magic_link.html", "recovery.html"} and not wrong else 1)
+PY
+then echo "ok   the emails say how long their code works"; else echo "FAIL the emails say how long their code works"; failures=$((failures + 1)); fi
 check "phone sign-up and sign-in are off (enable_signup is the phone provider switch), nothing else in SMS changes" \
   "r['auth']['sms'] == {'enable_signup': False}"
 check "the SMS hook block is unchanged" \

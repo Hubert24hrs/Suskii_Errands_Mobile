@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(33);
+SELECT plan(36);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -31,7 +31,8 @@ $fn$;
 INSERT INTO auth.users (id, phone) VALUES
   ('d1310001-0000-4000-8000-000000000001', '2348000131001'),   -- customer
   ('d1310002-0000-4000-8000-000000000002', '2348000131002'),   -- provider
-  ('d1310003-0000-4000-8000-000000000003', '2348000131003');   -- dispute officer, Nigeria
+  ('d1310003-0000-4000-8000-000000000003', '2348000131003'),   -- dispute officer, Nigeria
+  ('d1310004-0000-4000-8000-000000000004', '2348000131004');   -- the worker a business sent
 UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'd13100%';
 UPDATE public.profiles SET customer_verification = 'verified'
 WHERE user_id = 'd1310001-0000-4000-8000-000000000001';
@@ -160,6 +161,19 @@ SELECT ok(NOT (public.get_my_dispute((SELECT id FROM dr WHERE name = 'd_a0000001
   'and nothing of the customer''s service charge');
 SELECT is(public.my_disputes() -> 0 -> 'outcome' ->> 'resolution_key', 'partial_refund',
   'my_disputes carries the outcome too');
+RESET ROLE;
+
+-- Somebody a business sent reads the decision, and none of the business's money (20261222150200).
+UPDATE public.jobs SET worker_id = 'd1310004-0000-4000-8000-000000000004'
+WHERE request_id = (SELECT id FROM dr WHERE name = 'a');
+SELECT pg_temp.as_user('d1310004-0000-4000-8000-000000000004');
+SET LOCAL ROLE authenticated;
+SELECT is(public.my_disputes() -> 0 -> 'outcome' ->> 'party_reason',
+  'Half the work was done, so half the price comes back.', 'a worker reads what was decided and why');
+SELECT ok(NOT (public.my_disputes() -> 0 -> 'outcome'
+                 ?| ARRAY['provider_received_minor', 'refund_on_job_minor']), 'without an amount');
+SELECT ok(NOT (public.get_my_dispute((SELECT id FROM dr WHERE name = 'd_a0000001')) -> 'outcome'
+                 ?| ARRAY['provider_received_minor', 'refund_on_job_minor']), 'on the page as well');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------

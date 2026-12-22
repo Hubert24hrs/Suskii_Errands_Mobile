@@ -7,7 +7,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(30);
+SELECT plan(31);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('d8111111-1111-4111-8111-121812181218', '2348000121801'),   -- customer
@@ -119,6 +119,12 @@ SELECT is((SELECT provider_lat FROM public.get_shared_trip((SELECT val FROM ex W
 RESET ROLE;
 
 UPDATE public.requests SET status = 'en_route' WHERE id = pg_temp.v('r');
+UPDATE public.jobs SET en_route_at = now() + interval '1 second' WHERE request_id = pg_temp.v('r');
+SET LOCAL ROLE anon;
+SELECT is((SELECT provider_lat FROM public.get_shared_trip((SELECT val FROM ex WHERE name = 't'))),
+  NULL::double precision, 'nor then the place they were at before');
+RESET ROLE;
+UPDATE public.jobs SET en_route_at = now() WHERE request_id = pg_temp.v('r');
 SET LOCAL ROLE anon;
 SELECT is((SELECT round(provider_lat::numeric, 4)
            FROM public.get_shared_trip((SELECT val FROM ex WHERE name = 't'))),

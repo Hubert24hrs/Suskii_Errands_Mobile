@@ -2,7 +2,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(35);
+SELECT plan(40);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb', '2348000000121'),   -- customer
@@ -223,6 +223,40 @@ SELECT is((SELECT worker_id FROM public.jobs WHERE request_id = (SELECT id FROM 
 SELECT ok((SELECT count(*) FROM public.job_events
            WHERE request_id = (SELECT id FROM bz WHERE name = 'r')
              AND reason_code = 'reassigned') >= 1, 'reassignment is logged, as BU-06 asks');
+
+-- V4: payment has already assigned the job to whoever accepted it, so a hand-over changes no
+-- status and the status trigger says nothing. The worker has to be told by the hand-over.
+CREATE FUNCTION pg_temp.told_assigned(p_user uuid) RETURNS integer LANGUAGE sql AS $fn$
+  SELECT count(*)::int FROM public.notifications n
+  WHERE n.user_id = p_user AND n.kind = 'job_assigned'
+    AND n.title_key = 'notifJobAssignedProviderTitle' AND n.body_key = 'notifJobAssignedProviderBody'
+    AND n.params ->> 'request_id' = (SELECT b.id::text FROM bz b WHERE b.name = 'r')
+    AND n.deep_link = '/provider/jobs/' || (SELECT b.id::text FROM bz b WHERE b.name = 'r');
+$fn$;
+SELECT is(pg_temp.told_assigned('aaaaaaaa-4444-4444-8444-bbbbbbbbbbbb'), 1,
+  'the worker who was chosen is told, with a link to the job');
+SET LOCAL ROLE authenticated;
+SELECT public.dispatch_job('key-bz-dispatch-0000001', (SELECT id FROM bz WHERE name = 'r'),
+  'aaaaaaaa-4444-4444-8444-bbbbbbbbbbbb');
+SELECT public.dispatch_job('key-bz-dispatch-0000002', (SELECT id FROM bz WHERE name = 'r'),
+  'aaaaaaaa-4444-4444-8444-bbbbbbbbbbbb');
+RESET ROLE;
+SELECT is(pg_temp.told_assigned('aaaaaaaa-4444-4444-8444-bbbbbbbbbbbb'), 1,
+  'a repeated tap, or choosing the same worker again, does not tell them twice');
+SELECT is(pg_temp.told_assigned('aaaaaaaa-2222-4222-8222-bbbbbbbbbbbb'), 1,
+  'the owner heard once, when the job was paid for');
+SET LOCAL ROLE authenticated;
+SELECT public.dispatch_job('key-bz-dispatch-0000003', (SELECT id FROM bz WHERE name = 'r'),
+  'aaaaaaaa-2222-4222-8222-bbbbbbbbbbbb');
+RESET ROLE;
+SELECT is(pg_temp.told_assigned('aaaaaaaa-2222-4222-8222-bbbbbbbbbbbb'), 2,
+  'and hears again when the job is given back to them');
+SET LOCAL ROLE authenticated;
+SELECT public.dispatch_job('key-bz-dispatch-0000004', (SELECT id FROM bz WHERE name = 'r'),
+  'aaaaaaaa-4444-4444-8444-bbbbbbbbbbbb');
+RESET ROLE;
+SELECT is(pg_temp.told_assigned('aaaaaaaa-4444-4444-8444-bbbbbbbbbbbb'), 2,
+  'as does the worker who gets it a second time');
 
 -- ---------------------------------------------------------------------------
 -- BU-07: self-accept, and BU-03's rule that removal ends access at once.
