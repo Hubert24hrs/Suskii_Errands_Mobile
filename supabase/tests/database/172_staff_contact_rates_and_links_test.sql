@@ -251,7 +251,7 @@ CREATE FUNCTION pg_temp.accepted(p_user text) RETURNS text LANGUAGE sql AS $fn$
 $fn$;
 SELECT pg_temp.as_user('5b172001-0000-4000-8000-000000000001');
 SET LOCAL ROLE authenticated;
-INSERT INTO sj VALUES ('bargain', public.create_request(p_idempotency_key => 'key-172-bargain-req-01',
+INSERT INTO sj VALUES ('bargain', public.create_request(p_idempotency_key => 'key-172-req-0000000001',
   p_category_key => 'personal_assistance', p_description => 'Queue at the bank',
   p_pickup_label => 'Ikeja', p_pickup_lat => 6.6018, p_pickup_lng => 3.3515));
 SELECT public.publish_request(pg_temp.job('bargain'), 'key-172-bargain-pub-01');

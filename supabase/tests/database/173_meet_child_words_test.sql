@@ -7,14 +7,15 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(48);
+SELECT plan(52);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('c1731111-1111-4111-8111-173173173173', '2348000017301'),   -- T: says 16 in the bio
   ('c1732222-2222-4222-8222-173173173173', '2348000017302'),   -- U: asks for money in the bio
   ('c1733333-3333-4333-8333-173173173173', '2348000017303'),   -- V: says 15 in an answer
   ('c1734444-4444-4444-8444-173173173173', '2348000017304'),   -- M: meet moderator
-  ('c1735555-5555-4555-8555-173173173173', '2348000017305');   -- W: says 17 in the bio, starts again
+  ('c1735555-5555-4555-8555-173173173173', '2348000017305'),   -- W: says 17 in the bio, starts again
+  ('c1736666-6666-4666-8666-173173173173', '2348000017306');   -- X: shares a phone with V
 UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'c173%-173173173173';
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   ('c1734444-4444-4444-8444-173173173173', ARRAY['meet_moderator']::public.admin_role[], ARRAY['NG']::char(2)[]);
@@ -268,6 +269,29 @@ SELECT is((SELECT string_agg(pg_temp.decide('key-173-m-decide-005', 'meet_prompt
            FROM public.admin_meet_moderation_queue('meet_prompt') c), 'upheld', 'the other one is decided');
 RESET ROLE;
 SELECT is(pg_temp.standing('w'), 'no hold, reached', 'and the new profile is free');
+
+-- ---------------------------------------------------------------------------
+-- A second account on the same phone waits too, and no longer than the first
+-- ---------------------------------------------------------------------------
+INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
+SELECT id, 'android', 'handset-of-vera-173' FROM auth.users
+WHERE id IN ('c1733333-3333-4333-8333-173173173173', 'c1736666-6666-4666-8666-173173173173');
+UPDATE public.meet_profiles SET bio = 'I am 16 years old' WHERE id = (SELECT id FROM ids WHERE name = 'v');
+INSERT INTO ids VALUES ('x', pg_temp.member('c1736666-6666-4666-8666-173173173173', 'Xena'));
+SELECT is((SELECT string_agg(mp.first_name || ' ' || coalesce(mp.hold_reason, 'no hold'), ', ' ORDER BY mp.first_name)
+           FROM public.meet_profiles mp WHERE mp.id IN (SELECT id FROM ids WHERE name IN ('v', 'x'))),
+  'Vera underage_report, Xena underage_report', 'a new account on the phone of somebody who waits, waits as well');
+SELECT is((SELECT count(*)::int FROM public.fraud_flags f
+           WHERE f.subject_id = 'c1736666-6666-4666-8666-173173173173' AND f.rule_key = 'meet_hold_evasion'), 1,
+  'and staff are told, because it may be the same person');
+SELECT pg_temp.act('c1734444-4444-4444-8444-173173173173', 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(pg_temp.decide('key-173-m-decide-006', 'meet_profile', (SELECT id FROM ids WHERE name = 'v'), false),
+  'overturned', 'one decision');
+RESET ROLE;
+SELECT is((SELECT string_agg(mp.first_name || ' ' || coalesce(mp.hold_reason, 'no hold'), ', ' ORDER BY mp.first_name)
+           FROM public.meet_profiles mp WHERE mp.id IN (SELECT id FROM ids WHERE name IN ('v', 'x'))),
+  'Vera no hold, Xena no hold', 'frees them both');
 
 -- ---------------------------------------------------------------------------
 -- Kept as long as the other evidence and no longer; nobody else's to call
