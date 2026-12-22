@@ -14,6 +14,7 @@ import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { meetupRepository } from '@/lib/repositories';
 import { MEETUP_TOPICS, type GeoPoint, type Meetup, type MeetupTopic } from '@/mocks/types';
+import { useMeetAge } from '@/components/MeetAge';
 import { PickupMap, metresBetween } from '@/components/PickupMap';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -80,7 +81,26 @@ function defaultStart(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** The form, and beside it the date of birth Meet asks for before somebody hosts. */
 export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+  const age = useMeetAge(locale, dict);
+  return (
+    <>
+      <MeetupForm locale={locale} dict={dict} afterAge={age.after} />
+      {age.dialog}
+    </>
+  );
+}
+
+function MeetupForm({
+  locale,
+  dict,
+  afterAge,
+}: {
+  locale: Locale;
+  dict: Dictionary;
+  afterAge: ReturnType<typeof useMeetAge>['after'];
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
@@ -103,21 +123,20 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
     mutationFn: () => {
       if (!venue) throw new Error('venue');
       const startsAt = new Date(start);
-      return meetupRepository.createMeetup(
-        {
-          title: title.trim(),
-          description: description.trim(),
-          topic,
-          venueName: venueName.trim(),
-          venue,
-          startsAt: startsAt.toISOString(),
-          endsAt: new Date(startsAt.getTime() + hours * 3_600_000).toISOString(),
-          capacity,
-        },
-        key,
-      );
+      const draft = {
+        title: title.trim(),
+        description: description.trim(),
+        topic,
+        venueName: venueName.trim(),
+        venue,
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + hours * 3_600_000).toISOString(),
+        capacity,
+      };
+      return afterAge(() => meetupRepository.createMeetup(draft, key));
     },
     onSuccess: (id) => {
+      if (id === undefined) return;
       void queryClient.invalidateQueries({ queryKey: ['meetups'] });
       router.push(`/${locale}/meet/events/${id}`);
     },
@@ -277,6 +296,7 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
 export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const [tab, setTab] = useState<Tab>('discover');
   const [creating, setCreating] = useState(false);
+  const age = useMeetAge(locale, dict);
 
   const near = useQuery({ queryKey: ['meetups', 'near'], queryFn: currentPosition, staleTime: 300_000 });
   const discover = useQuery({
@@ -300,10 +320,17 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
             {dict.meet.subtitle}
           </p>
         </div>
-        <button type="button" className={primaryButton} onClick={() => setCreating((c) => !c)} data-testid="meet-create">
+        <button
+          type="button"
+          className={primaryButton}
+          // Before the form, not after it has been filled in.
+          onClick={() => (creating ? setCreating(false) : void age.after(async () => setCreating(true)))}
+          data-testid="meet-create"
+        >
           {dict.meet.create}
         </button>
       </div>
+      {age.dialog}
 
       {creating ? (
         <div className="mt-xl">

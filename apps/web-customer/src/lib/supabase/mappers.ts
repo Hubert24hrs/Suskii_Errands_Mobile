@@ -701,6 +701,8 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
     providerRating:
       (typeof ratingMilli === 'number' ? Math.trunc(ratingMilli) : 0) / 1000,
+    providerRatingCount: (card?.['rating_count'] as number | null | undefined) ?? undefined,
+    providerJobsCompleted: (card?.['jobs_completed'] as number | null | undefined) ?? undefined,
     providerTrustLevel: trustLevelFromWire(card?.['trust_level']),
     amount: {
       amountMinor: SupabaseGateway.asMinorUnits(row['amount_minor']),

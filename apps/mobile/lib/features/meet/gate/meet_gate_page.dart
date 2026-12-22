@@ -28,6 +28,7 @@ class MeetGatePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
     final access = ref.watch(meetAccessProvider);
     final state = access.value;
     final Widget body;
@@ -37,31 +38,180 @@ class MeetGatePage extends ConsumerWidget {
         onRetry: () => ref.invalidate(meetAccessProvider),
         data: (_) => const SizedBox.shrink(),
       );
-    } else if (state.eligibility == MeetEligibility.refused) {
-      body = const _NotYet();
-    } else if (state.eligibility == MeetEligibility.unavailable) {
-      body = const _Unavailable();
     } else if (state.eligibility == MeetEligibility.eligible) {
       body = _Guidelines(guidelines: state.guidelines);
     } else {
-      body = _CheckIn(guidelines: state.guidelines);
+      body = _Eligibility(
+        state: state,
+        title: l10n.meetGateTitle,
+        intro: l10n.meetGateIntro,
+        onBack: () => context.go(meetErrandsHome(ref)),
+      );
     }
-    return Scaffold(
-      backgroundColor: context.meetPageColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        leading: IconButton(
-          key: const ValueKey<String>('meet.gate.close'),
-          // Not "Back to Errands": somebody under 18 is here too, and errands
-          // are for adults as well.
-          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-          icon: const Icon(Icons.close_rounded),
-          onPressed: () => context.go(meetErrandsHome(ref)),
+    return _Door(onClose: () => context.go(meetErrandsHome(ref)), child: body);
+  }
+}
+
+/// Whether hosting or joining a meet-up stops at [MeetAgePage]: Meet is on
+/// for the account, and it never gave a date of birth or was told no. An
+/// unknown state asks nothing here; the server does, if it has to.
+bool meetAsksAge(MeetState? state) =>
+    state != null && state.v5 && state.eligibility != MeetEligibility.eligible;
+
+/// The gate's own step for somebody about to host or join a meet-up, who may
+/// have come past Meet's door: looking at meet-ups asks for nothing.
+class MeetAgePage extends ConsumerStatefulWidget {
+  const MeetAgePage({required this.onGiven, required this.onBack, super.key});
+
+  /// The account may go on: the date was given now, or on another device, or
+  /// is not asked for after all.
+  final VoidCallback onGiven;
+
+  /// Left without one.
+  final VoidCallback onBack;
+
+  @override
+  ConsumerState<MeetAgePage> createState() => _MeetAgePageState();
+}
+
+class _MeetAgePageState extends ConsumerState<MeetAgePage> {
+  bool _given = false;
+
+  void _goOn() {
+    if (_given || !mounted) return;
+    _given = true;
+    widget.onGiven();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final access = ref.watch(meetAccessProvider);
+    final state = access.value;
+    if (state != null && meetAsksAge(state)) {
+      return _Door(
+        onClose: widget.onBack,
+        child: _Eligibility(
+          state: state,
+          title: l10n.meetupAgeTitle,
+          intro: l10n.meetupAgeIntro,
+          onBack: widget.onBack,
+          onEligible: _goOn,
         ),
+      );
+    }
+    // What was read before the server asked may be behind; the answer to a
+    // new read is not. Under a date picker still open, it waits.
+    if (state != null &&
+        (!access.isLoading || access.hasError) &&
+        (ModalRoute.isCurrentOf(context) ?? true)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _goOn());
+    }
+    return _Door(
+      onClose: widget.onBack,
+      child: MeetAsync<MeetState>(
+        value: state == null ? access : const AsyncLoading<MeetState>(),
+        onRetry: () => ref.invalidate(meetAccessProvider),
+        data: (_) => const SizedBox.shrink(),
       ),
-      body: SafeArea(child: body),
     );
   }
+}
+
+/// Runs [action], which hosts or joins a meet-up, once the account has given
+/// the date of birth that takes. Null when the person went back instead, or
+/// may not.
+///
+/// The server has the last word. It asks as well when the state read here is
+/// behind, before it uses up the key, so [action] is then simply run again.
+Future<T?> afterMeetAge<T extends Object>(
+  BuildContext context,
+  WidgetRef ref,
+  Future<T> Function() action,
+) async {
+  if (meetAsksAge(ref.read(meetAccessProvider).value) &&
+      !await _askAge(context)) {
+    return null;
+  }
+  try {
+    return await action();
+  } on AppError catch (error) {
+    if (error.code != ErrorCodes.meetEligibilityRequired || !context.mounted) {
+      rethrow;
+    }
+    ref.invalidate(meetAccessProvider);
+    return await _askAge(context) ? await action() : null;
+  }
+}
+
+/// [MeetAgePage] over what is open, which keeps everything typed in it.
+Future<bool> _askAge(BuildContext context) async {
+  final given = await Navigator.of(context).push(
+    MaterialPageRoute<bool>(
+      builder: (context) => MeetFrame(
+        child: MeetAgePage(
+          onGiven: () => Navigator.of(context).pop(true),
+          onBack: () => Navigator.of(context).pop(false),
+        ),
+      ),
+    ),
+  );
+  return (given ?? false) && context.mounted;
+}
+
+/// The page around every step here, with a way out of it.
+class _Door extends StatelessWidget {
+  const _Door({required this.onClose, required this.child});
+
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: context.meetPageColor,
+    appBar: AppBar(
+      backgroundColor: Colors.transparent,
+      leading: IconButton(
+        key: const ValueKey<String>('meet.gate.close'),
+        // Not "Back to Errands": somebody under 18 is here too, and errands
+        // are for adults as well.
+        tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+        icon: const Icon(Icons.close_rounded),
+        onPressed: onClose,
+      ),
+    ),
+    body: SafeArea(child: child),
+  );
+}
+
+/// What an account that isn't eligible sees: the date of birth, or why Meet
+/// can't open for it.
+class _Eligibility extends StatelessWidget {
+  const _Eligibility({
+    required this.state,
+    required this.title,
+    required this.intro,
+    required this.onBack,
+    this.onEligible,
+  });
+
+  final MeetState state;
+  final String title;
+  final String intro;
+  final VoidCallback onBack;
+  final VoidCallback? onEligible;
+
+  @override
+  Widget build(BuildContext context) => switch (state.eligibility) {
+    MeetEligibility.refused => _NotYet(onBack: onBack),
+    MeetEligibility.unavailable => const _Unavailable(),
+    MeetEligibility.none || MeetEligibility.eligible || null => _CheckIn(
+      guidelines: state.guidelines,
+      title: title,
+      intro: intro,
+      onEligible: onEligible,
+    ),
+  };
 }
 
 class _Hero extends StatelessWidget {
@@ -87,9 +237,19 @@ class _Hero extends StatelessWidget {
 }
 
 class _CheckIn extends ConsumerStatefulWidget {
-  const _CheckIn({required this.guidelines});
+  const _CheckIn({
+    required this.guidelines,
+    required this.title,
+    required this.intro,
+    this.onEligible,
+  });
 
   final MeetGuidelines? guidelines;
+  final String title;
+  final String intro;
+
+  /// Runs at once, before the state has been read again.
+  final VoidCallback? onEligible;
 
   @override
   ConsumerState<_CheckIn> createState() => _CheckInState();
@@ -131,19 +291,30 @@ class _CheckInState extends ConsumerState<_CheckIn> {
       context,
       ref,
       MeetIntents.checkIn(date),
-      (key) => ref
-          .read(meetAccessRepositoryProvider)
-          .checkIn(
-            birthDate: date,
-            guidelinesVersion: version,
-            idempotencyKey: key,
-          ),
+      (key) async {
+        try {
+          return await ref
+              .read(meetAccessRepositoryProvider)
+              .checkIn(
+                birthDate: date,
+                guidelinesVersion: version,
+                idempotencyKey: key,
+              );
+        } on AppError catch (error) {
+          // Given on another device since the state was read. The first date
+          // stays, and this account is in.
+          if (error.code != ErrorCodes.meetAgeAlreadySet) rethrow;
+          return const MeetCheckInResult(status: MeetCheckInStatus.eligible);
+        }
+      },
     );
     if (!mounted) return;
     setState(() => _busy = false);
+    if (result == null) return;
     // Eligible or not, the server's answer is in the state; the router
     // moves on (or this page shows the refusal).
-    if (result != null) ref.invalidate(meetAccessProvider);
+    ref.invalidate(meetAccessProvider);
+    if (result.status == MeetCheckInStatus.eligible) widget.onEligible?.call();
   }
 
   @override
@@ -157,12 +328,12 @@ class _CheckInState extends ConsumerState<_CheckIn> {
         const _Hero(icon: Icons.favorite_rounded),
         const SizedBox(height: SSpacing.xl),
         Text(
-          l10n.meetGateTitle,
+          widget.title,
           textAlign: TextAlign.center,
           style: theme.textTheme.headlineSmall,
         ),
         const SizedBox(height: SSpacing.sm),
-        Text(l10n.meetGateIntro, textAlign: TextAlign.center),
+        Text(widget.intro, textAlign: TextAlign.center),
         const SizedBox(height: SSpacing.xxl),
         Wrap(
           alignment: WrapAlignment.center,
@@ -172,7 +343,7 @@ class _CheckInState extends ConsumerState<_CheckIn> {
           children: <Widget>[
             OutlinedButton.icon(
               key: const ValueKey<String>('meet.gate.dob'),
-              onPressed: _pickDate,
+              onPressed: _busy ? null : _pickDate,
               icon: const Icon(Icons.cake_outlined),
               label: Text(
                 date == null
@@ -341,11 +512,13 @@ class _GuidelinesState extends ConsumerState<_Guidelines> {
 /// Under 18 (owner, 2026-12-22): a gentle note, not a punishment. The server
 /// answers this for 30 days and then lets the account try again, so nothing
 /// here says never, and a mistyped year has support to go to.
-class _NotYet extends ConsumerWidget {
-  const _NotYet();
+class _NotYet extends StatelessWidget {
+  const _NotYet({required this.onBack});
+
+  final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -382,7 +555,7 @@ class _NotYet extends ConsumerWidget {
               label: l10n.meetNotYetBack,
               variant: SButtonVariant.secondary,
               expand: false,
-              onPressed: () => context.go(meetErrandsHome(ref)),
+              onPressed: onBack,
             ),
             const SizedBox(height: SSpacing.sm),
             TextButton(

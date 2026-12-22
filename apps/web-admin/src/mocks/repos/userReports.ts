@@ -1,8 +1,17 @@
 // The Reports page: errand and meet-up reports, what the filter found, and what staff do about
 // them. Refuses what resolve_user_report and decide_moderation_case refuse, with the same codes and
-// details, and settles a case and its reports together as they do.
+// details, and settles a case and its reports together as they do. What goes on to Meet safety does
+// not show up there: the two pages have demo data of their own, and that one starts with a report
+// that came from here.
 
-import { REPORTS_LIMIT, REPORT_NOTE_LIMIT, sentByThem } from '../../lib/userReports';
+import {
+  CHILD_WAITS,
+  REPORTS_LIMIT,
+  REPORT_NOTE_LIMIT,
+  SENT_UP,
+  isAboutChild,
+  sentByThem,
+} from '../../lib/userReports';
 import { AppError } from '../errors';
 import type { AdminUser, CaseDetail, FoundItem, UserReport } from '../types';
 import {
@@ -18,8 +27,9 @@ const NOT_AGREED = ['draft', 'published', 'offers_received', 'negotiating'];
 
 const waits = (report: MockUserReport) =>
   report.status === 'open' || report.status === 'reviewing';
-const isChildSafety = (report: MockUserReport) =>
-  report.reason === 'child_safety' || report.reason === 'underage';
+/** It only waits for a super admin, until another report about a child comes in. */
+const isSentUp = (reports: MockUserReport[]) =>
+  reports.some((r) => r.escalatedAt) && !reports.some((r) => isAboutChild(r) && !r.escalatedAt);
 
 export class MockUserReportsRepository extends MockRepo {
   private readonly data: MockUserReportsData = createUserReportsData(new Date());
@@ -30,14 +40,16 @@ export class MockUserReportsRepository extends MockRepo {
     this.audit('report.queue.read', 'reports');
     return Object.values(this.data.reports)
       .filter((r) => waits(r) && r.subjectId !== admin.id && this.inScope(admin, r.country))
-      .map((r) => this.item(r))
+      .map((r) => ({ ...this.item(r), sentUp: isSentUp(this.live(r)) }))
       .sort(
         (a, b) =>
+          Number(a.sentUp) - Number(b.sentUp) ||
           Number(b.urgent) - Number(a.urgent) ||
           a.dueAt.getTime() - b.dueAt.getTime() ||
           a.createdAt.getTime() - b.createdAt.getTime(),
       )
-      .slice(0, REPORTS_LIMIT);
+      .slice(0, REPORTS_LIMIT)
+      .map(({ sentUp: _, ...item }) => item);
   }
 
   async takeReport(reportId: string, idempotencyKey: string): Promise<void> {
@@ -46,8 +58,9 @@ export class MockUserReportsRepository extends MockRepo {
     await this.idempotent('resolve_user_report', idempotencyKey, `${reportId}:reviewing`, () => {
       const report = this.findReport(admin, reportId);
       if (report.status !== 'open') throw new AppError('ERR_ILLEGAL_TRANSITION');
-      for (const r of this.about(report)) if (r.status === 'open') r.status = 'reviewing';
-      this.audit('report.resolve', `reports/${reportId}`);
+      for (const r of this.live(report)) {
+        if (r === report || (r.status === 'open' && !isAboutChild(r))) this.take(r, admin);
+      }
     });
   }
 
@@ -58,17 +71,38 @@ export class MockUserReportsRepository extends MockRepo {
     idempotencyKey: string,
   ): Promise<void> {
     await this.gate();
-    const admin = this.requirePermission('reports.act');
+    const admin = this.requireSensitive('reports.act');
     if ((note ?? '').trim().length > REPORT_NOTE_LIMIT) throw new AppError('ERR_INVALID_ARGUMENT');
     const args = `${reportId}:${outcome}:${note ?? ''}`;
     await this.idempotent('resolve_user_report', idempotencyKey, args, () => {
       const report = this.findReport(admin, reportId);
-      const about = this.about(report);
-      for (const r of about) if (note) r.note = note;
+      this.refuseWhileChildWaits(report);
+      this.refuseSentUp(admin, this.live(report));
+      if (outcome === 'dismissed' && !note && isAboutChild(report)) {
+        throw new AppError('ERR_INVALID_ARGUMENT', { details: 'note' });
+      }
+      for (const r of this.live(report)) {
+        r.note = note ?? r.note;
+        r.status = outcome;
+        this.audit('report.resolve', `reports/${r.id}`);
+      }
       const found = this.data.cases[report.caseId ?? ''];
       if (found?.status === 'open') this.settle(found, outcome === 'actioned');
-      else for (const r of about) if (waits(r)) r.status = outcome;
-      this.audit('report.resolve', `reports/${reportId}`);
+    });
+  }
+
+  async escalateReport(reportId: string, idempotencyKey: string): Promise<void> {
+    await this.gate();
+    const admin = this.requireSensitive('reports.act');
+    await this.idempotent('resolve_user_report', idempotencyKey, `${reportId}:escalated`, () => {
+      const report = this.findReport(admin, reportId);
+      if (report.escalatedAt) throw new AppError('ERR_ILLEGAL_TRANSITION');
+      this.refuseWhileChildWaits(report);
+      for (const r of this.live(report)) {
+        if (r.escalatedAt) continue;
+        this.take(r, admin);
+        r.escalatedAt = this.now();
+      }
     });
   }
 
@@ -89,20 +123,29 @@ export class MockUserReportsRepository extends MockRepo {
     const admin = this.requirePermission('reports.read');
     const found = this.findCase(admin, caseId);
     this.audit('moderation.case.read', `moderation_cases/${caseId}`);
-    return { ...this.found(found), content: { ...found.content } };
+    return {
+      ...this.found(found),
+      takenDown: found.status === 'upheld',
+      content: { ...found.content },
+    };
   }
 
   async decideCase(caseId: string, takeDown: boolean, idempotencyKey: string): Promise<void> {
     await this.gate();
-    const admin = this.requirePermission('reports.act');
+    const admin = this.requireSensitive('reports.act');
     await this.idempotent('decide_moderation_case', idempotencyKey, `${caseId}:${takeDown}`, () => {
       const found = this.findCase(admin, caseId);
+      const live = this.reportsOn(caseId).filter(waits);
       if (sentByThem(this.reportsOn(caseId), admin.id)) {
         throw new AppError('ERR_PERMISSION_DENIED', { details: 'your own report' });
       }
+      this.refuseSentUp(admin, live);
       if (found.status !== 'open') throw new AppError('ERR_ILLEGAL_TRANSITION');
+      if (live.some(isAboutChild)) {
+        throw new AppError('ERR_ILLEGAL_TRANSITION', { details: CHILD_WAITS });
+      }
+      for (const r of live) r.status = takeDown ? 'actioned' : 'dismissed';
       this.settle(found, takeDown);
-      this.audit('moderation.decide', `moderation_cases/${caseId}`);
     });
   }
 
@@ -112,6 +155,30 @@ export class MockUserReportsRepository extends MockRepo {
 
   private about(report: MockUserReport): MockUserReport[] {
     return report.caseId ? this.reportsOn(report.caseId) : [report];
+  }
+
+  private live(report: MockUserReport): MockUserReport[] {
+    return this.about(report).filter(waits);
+  }
+
+  private take(report: MockUserReport, admin: AdminUser): void {
+    report.status = 'reviewing';
+    report.taken ??= { accountId: admin.id, name: admin.name.split(' ')[0], at: this.now() };
+    this.audit('report.resolve', `reports/${report.id}`);
+  }
+
+  /** Nothing is decided over the head of a report about a child nobody has read. */
+  private refuseWhileChildWaits(report: MockUserReport): void {
+    const waiting = this.live(report).some(
+      (r) => r !== report && isAboutChild(r) && (r.status === 'open' || !isAboutChild(report)),
+    );
+    if (waiting) throw new AppError('ERR_ILLEGAL_TRANSITION', { details: CHILD_WAITS });
+  }
+
+  private refuseSentUp(admin: AdminUser, live: MockUserReport[]): void {
+    if (admin.role !== 'super_admin' && live.some((r) => r.escalatedAt)) {
+      throw new AppError('ERR_PERMISSION_DENIED', { details: SENT_UP });
+    }
   }
 
   private findReport(admin: AdminUser, reportId: string): MockUserReport {
@@ -136,9 +203,7 @@ export class MockUserReportsRepository extends MockRepo {
 
   private settle(found: MockUserCase, takeDown: boolean): void {
     found.status = takeDown ? 'upheld' : 'overturned';
-    for (const report of this.reportsOn(found.id)) {
-      if (waits(report)) report.status = takeDown ? 'actioned' : 'dismissed';
-    }
+    this.audit('moderation.decide', `moderation_cases/${found.id}`);
     const { content } = found;
     if (!takeDown) return;
     if (content.kind === 'meetup') content.status = 'cancelled';
@@ -149,8 +214,9 @@ export class MockUserReportsRepository extends MockRepo {
 
   private item(report: MockUserReport): UserReport {
     const { people, cases } = this.data;
-    const about = this.about(report).filter(waits);
-    const hoursFor = (r: MockUserReport) => (isChildSafety(r) ? 2 : 24);
+    const live = this.live(report);
+    const hoursFor = (r: MockUserReport) => (isAboutChild(r) ? 2 : 24);
+    const working = live.filter((r) => !r.escalatedAt);
     const content = cases[report.caseId ?? '']?.content;
     return {
       id: report.id,
@@ -159,10 +225,16 @@ export class MockUserReportsRepository extends MockRepo {
       reason: report.reason,
       details: report.details,
       createdAt: report.createdAt,
-      urgent: about.some(isChildSafety),
+      urgent: live.some(isAboutChild),
       dueAt: new Date(
-        Math.min(...about.map((r) => r.createdAt.getTime() + hoursFor(r) * HOUR)),
+        Math.min(
+          ...(working.length > 0 ? working : live).map(
+            (r) => r.createdAt.getTime() + hoursFor(r) * HOUR,
+          ),
+        ),
       ),
+      taken: report.taken,
+      escalatedAt: report.escalatedAt,
       caseId: report.caseId,
       reporterId: report.reporterId,
       reporterName: people[report.reporterId ?? ''],

@@ -387,6 +387,91 @@ test.describe('customer: Meet on the website', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-22: with Meet on, hosting and joining need a date of birth. Looking does not.
+  test('the date of birth is asked once, before hosting', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ meetOn: true, meetAgeGiven: false })),
+    );
+    await signIn(page);
+    await go(page, '/en/meet/events');
+    await expect(page.getByTestId('meet-card-meet-1')).toBeVisible();
+    await page.getByTestId('meet-create').click();
+    const ask = page.getByRole('dialog', { name: 'Your date of birth' });
+    await expect(ask).toContainText(
+      'Only people of 18 and over can host or join a meet-up. We never show the date.',
+    );
+    await expect(ask).toContainText(
+      'By continuing you agree to the Suskii Meet terms and community guidelines.',
+    );
+    await expect(ask.getByRole('link', { name: 'Suskii Meet terms and community guidelines' })).toHaveAttribute(
+      'href',
+      'https://suskiierrand.com/en/legal/meet-guidelines',
+    );
+    await expect(ask.getByRole('checkbox')).toHaveCount(0);
+    await expect(ask.getByTestId('meet-age-continue')).toBeDisabled();
+    await expect(page.getByTestId('meet-title')).toHaveCount(0);
+    await ask.getByLabel('Date of birth').fill('1995-05-17');
+    await expect(ask.getByTestId('meet-age-is')).toHaveText(/^You are \d\d$/);
+    await ask.getByTestId('meet-age-continue').click();
+    await expect(page.getByTestId('meet-title')).toBeVisible();
+    await expect(ask).toHaveCount(0);
+    // Closed and opened again: not a second time.
+    await page.getByTestId('meet-create').click();
+    await expect(page.getByTestId('meet-title')).toHaveCount(0);
+    await page.getByTestId('meet-create').click();
+    await expect(page.getByTestId('meet-title')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('somebody who goes back has not joined, and goes through once they answer', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ meetOn: true, meetAgeGiven: false })),
+    );
+    await signIn(page);
+    await go(page, '/en/meet/events/meet-1');
+    await page.getByTestId('meet-join').click();
+    const ask = page.getByRole('dialog', { name: 'Your date of birth' });
+    await expect(ask).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByTestId('meet-join')).toBeEnabled();
+    await page.getByTestId('meet-join').click();
+    await ask.getByLabel('Date of birth').fill('1995-05-17');
+    await ask.getByTestId('meet-age-continue').click();
+    await expect(page.getByTestId('meet-leave')).toBeVisible();
+    await expect(page.getByText('7 going')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('somebody under 18 gets a gentle no, and can still look', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ meetOn: true, meetAgeGiven: false })),
+    );
+    await signIn(page);
+    await go(page, '/en/meet/events/meet-1');
+    await page.getByTestId('meet-join').click();
+    await page.getByLabel('Date of birth').fill(`${new Date().getFullYear() - 15}-01-01`);
+    await page.getByTestId('meet-age-continue').click();
+    const no = page.getByRole('dialog', { name: "You're not 18 yet" });
+    await expect(no).toContainText('Meet-ups are only for people aged 18 and over.');
+    await expect(no).not.toContainText(/errand|ban/i);
+    await expect(no.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/en/support');
+    await no.getByRole('button', { name: 'Go back' }).click();
+    await expect(no).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Saturday book club' })).toBeVisible();
+    // Not asked again: the answer stands.
+    await page.getByTestId('meet-join').click();
+    await expect(no).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: 'All meet-ups' }).click();
+    await expect(page.getByTestId('meet-card-meet-3')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test('one our team took down reads as cancelled to the people going', async ({ page }) => {
     const errors = watchErrors(page);
     await signIn(page);
@@ -809,6 +894,11 @@ test.describe('customer: nearest providers', () => {
     expect([...km].sort((a, b) => a - b)).toEqual(km);
     await page.getByTestId('offers-sort-best').click();
     await expect(page.getByText('Ranked by price and reputation together')).toBeVisible();
+    // 2026-12-22: the level was the server's own word, and somebody without jobs had 0.00 stars.
+    await expect(page.getByTestId('offer-record-offer-1a')).toHaveText(
+      'Verified · ★ 4.7 · 89 ratings · 312 jobs done',
+    );
+    await expect(page.getByTestId('offer-record-offer-1c')).toHaveText('New on Suskii, no jobs yet');
     expect(errors).toEqual([]);
   });
 });
@@ -840,6 +930,58 @@ test.describe('provider mode', () => {
     await page.getByTestId('offer-send').click();
     await expect(page.getByText('Offer sent.')).toBeVisible();
     await expect(page.getByTestId('feed-my-offer')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-22: the line for the area was empty, as the server names no place before the payment,
+  // and nothing said when an errand was wanted.
+  test('an open request says about where it is and when, before an offer', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider');
+    const area = 'https://www.google.com/maps/search/?api=1&query=6.450000,3.470000';
+    const request = page.getByRole('listitem').filter({ has: page.getByTestId('feed-req-feed-2') });
+    await expect(request).toContainText('Scheduled for');
+    await expect(request).not.toContainText('Lekki');
+    await expect(request.getByRole('link', { name: 'See the area on a map' })).toHaveAttribute('href', area);
+    await page.getByTestId('feed-req-feed-2').click();
+    const sheet = page.getByTestId('feed-request-modal');
+    await expect(sheet.getByRole('link', { name: /^Pickup.*: See the area on a map$/ })).toHaveAttribute('href', area);
+    await expect(sheet).toContainText('Scheduled for');
+    await expect(sheet).toContainText(
+      'About one kilometre around the pickup. You get the exact address once the customer has paid.',
+    );
+    await expect(sheet).toContainText(
+      'Goods to buy: up to ₦25,000.00. You pay for them first and get that money back once the receipt is approved.',
+    );
+    await expect(sheet.getByTestId('request-photo-0')).toHaveText('list.jpg');
+    expect(errors).toEqual([]);
+  });
+
+  test('a paid job shows the way there, the photos and who to ask for', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p1');
+    const directions = 'https://www.google.com/maps/dir/?api=1&destination=';
+    await expect(page.getByRole('link', { name: 'Pickup: Open in Google Maps' })).toHaveAttribute(
+      'href',
+      `${directions}6.453100,3.395800`,
+    );
+    await expect(page.getByRole('link', { name: 'Destination: Open in Google Maps' })).toHaveAttribute(
+      'href',
+      `${directions}6.430200,3.418700`,
+    );
+    await expect(page.getByTestId('request-photo-0')).toHaveText('envelope.jpg');
+    await expect(page.getByText('Ask for Mrs Okafor')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Call +2347012345678' })).toHaveAttribute('href', 'tel:+2347012345678');
+    await expect(page.getByText('PO-1182')).toBeVisible();
+    await expect(page.getByText('Cost centre')).toBeVisible();
+
+    // An errand nobody placed for a business has none of those lines.
+    await go(page, '/en/provider/jobs/job-p2');
+    await expect(page.getByRole('link', { name: 'Pickup: Open in Google Maps' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Destination: Open in Google Maps' })).toHaveCount(0);
+    await expect(page.getByText('On site contact')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -1206,6 +1348,107 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-22: nothing led a provider to a dispute, so their 48 hours to answer passed unseen.
+  test('a dispute is on the job, says until when to answer, and opens', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-swift' })),
+    );
+    await page.goto(`${base}/en/provider/jobs/req-3`);
+    const dispute = page.getByTestId('request-dispute-card');
+    await expect(dispute).toContainText('This job is in dispute. Payment waits for the decision.');
+    await expect(dispute).toContainText('You can add evidence until');
+    await dispute.click();
+    await page.waitForURL(`${base}/en/disputes/disp-1`);
+    await expect(page.getByRole('button', { name: 'Add a photo' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  /** Another person at the same browser. The mock keeps its data until the page is loaded again. */
+  async function signInAs(page: Page, currentUserId: string) {
+    await page.evaluate(
+      (value) => window.localStorage.setItem('suskii.mock.behavior', value),
+      JSON.stringify({ currentUserId }),
+    );
+    await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+    await go(page, '/en/auth');
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL((url) => !url.pathname.endsWith('/auth'));
+  }
+
+  // 2026-12-22: the server closes an errand to its provider until the customer has paid, so an
+  // accepted offer led to a page that loaded for ever. And no offer said what it was for.
+  test('an accepted offer says what it is for, and that the customer pays next', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/offers');
+    const offer = page.getByTestId('my-offer-offer-p1');
+    await expect(offer).toContainText('Deliver a birthday cake to Ikeja GRA before 4pm.');
+    await expect(offer).toContainText('Urgency: Standard');
+    await page.getByTestId('offer-accept-offer-p1').click();
+    const waits = 'Accepted. The customer pays next. You see the address as soon as they have paid.';
+    await expect(offer).toContainText(waits);
+    await expect(page.getByTestId('my-offers').getByText('birthday cake')).toHaveCount(1);
+    await offer.getByRole('link', { name: 'Open job' }).click();
+    await page.waitForURL(`${base}/en/provider/jobs/req-feed-3`);
+    const job = page.getByTestId('job-unpaid');
+    await expect(job).toContainText(waits);
+    await expect(job).toContainText('₦5,500.00');
+    await expect(page.getByText('Ikoyi')).toHaveCount(0);
+    await go(page, '/en/provider/jobs');
+    await expect(page.getByTestId('provider-job-req-feed-3')).toContainText(waits);
+
+    await signInAs(page, 'user-chidi');
+    await go(page, '/en/requests/req-feed-3');
+    await page.getByRole('button', { name: 'Cancel request' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Yes, cancel it' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await signInAs(page, 'user-ada');
+    await go(page, '/en/provider/jobs');
+    await expect(page.getByTestId('provider-job-job-p1')).toBeVisible();
+    await expect(page.getByTestId('provider-job-req-feed-3')).toHaveCount(0);
+    await go(page, '/en/provider/jobs/req-feed-3');
+    await expect(job).toContainText('This errand is not going ahead, so there is nothing left for you to do.');
+    expect(errors).toEqual([]);
+  });
+
+  test('a provider can dispute goods the customer would not pay for, once the job is done', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p2');
+    await page.getByTestId('pin-input-pickup').fill('428135');
+    await page.getByTestId('pin-verify-pickup').click();
+    await page.getByLabel('Amount spent on goods').fill('18000');
+    await page
+      .getByTestId('float-receipt-photo-input')
+      .setInputFiles({ name: 'receipt.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+    await page.getByTestId('float-topup-request').click();
+    await page.getByTestId('job-complete').click();
+    await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
+    // Nothing to argue about while the customer may still pay.
+    await expect(page.getByRole('button', { name: 'Open a dispute' })).toHaveCount(0);
+
+    await signInAs(page, 'user-chidi');
+    await go(page, '/en/requests/job-p2');
+    await page.getByTestId('float-topup-decline').click();
+    await page.getByTestId('float-topup-decline-confirm').click();
+    await expect(page.getByTestId('float-topup-status')).toContainText('You declined the extra ₦3,000.00.');
+
+    await signInAs(page, 'user-ada');
+    await go(page, '/en/provider/jobs/job-p2');
+    await expect(page.getByTestId('float-receipt-status').first()).toContainText(
+      'the rest can only be recovered through a dispute',
+    );
+    await page.getByRole('button', { name: 'Open a dispute' }).click();
+    await page.getByRole('dialog').getByLabel('Something else').check();
+    await page.getByRole('button', { name: 'Submit dispute' }).click();
+    await page.waitForURL(/\/en\/disputes\/disp-/);
+    await expect(page.getByText('Opened by you')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test('a top-up above the limit is explained before anything is sent', async ({ page }) => {
     const errors = watchErrors(page);
     await signIn(page);
@@ -1382,6 +1625,56 @@ test.describe('customer: what reaches somebody with only the website', () => {
     await expect(section.getByRole('switch', { name: /email|sms/i })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+
+  // 2026-12-22: an emptied time was kept as midnight.
+  test('quiet hours are kept with both times, or not at all', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/settings`);
+    const section = page.locator('section', { has: page.getByRole('heading', { name: 'Notifications', exact: true }) });
+    const save = section.getByRole('button', { name: 'Save' });
+    const from = section.getByLabel('From', { exact: true });
+    await section.getByRole('switch', { name: 'Quiet hours' }).check();
+    await expect(from).toHaveValue('22:00');
+    await from.fill('');
+    await expect(section.getByText('Choose both times, or turn quiet hours off.')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(section.getByLabel('To', { exact: true })).toHaveValue('07:00');
+    await from.fill('21:30');
+    await save.click();
+    await expect(save).toBeEnabled();
+    const push = (path: string) =>
+      page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await push('/en/support');
+    await page.waitForURL(`${base}/en/support`);
+    await push('/en/settings');
+    await expect(from).toHaveValue('21:30');
+    expect(errors).toEqual([]);
+  });
+});
+
+// 2026-12-22: a tick for an invoice, a week of working hours and a voice button. Nothing read the
+// first two, and the third could only say "not available yet".
+test('customer: nothing asks for what Suskii does not act on', async ({ page }) => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const errors = watchErrors(page);
+  await page.addInitScript(() =>
+    window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-swift' })),
+  );
+  await page.goto(`${base}/en/requests/new`);
+  await page.getByTestId('new-request-account-business').click();
+  const business = page.getByTestId('new-request-business');
+  await expect(business.getByTestId('new-request-business-org')).toContainText('SwiftErrands Ltd');
+  await expect(business.getByTestId('new-request-business-po')).toBeVisible();
+  await expect(business).not.toContainText(/invoice/i);
+
+  await page.goto(`${base}/en/provider/tools`);
+  await expect(page.getByTestId('tools-goal')).toBeVisible();
+  await expect(page.getByText('Your hours')).toHaveCount(0);
+
+  await page.goto(`${base}/en/concierge`);
+  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /voice/i })).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 // C18 (2026-12-22): the server gives out a handover PIN from the assignment to the end of the work.
@@ -1971,6 +2264,71 @@ test.describe('customer: an empty chat', () => {
     await page.waitForURL(`${base}/en/messages`);
     await expect(page.getByText('Which gate will you use?')).toBeVisible();
     expect(errors).toEqual([]);
+  });
+});
+
+// 2026-12-22: below 1024 pixels the header had no links at all, so on a phone Messages could be
+// reached only from inside an errand, and Disputes from nowhere.
+test.describe('customer: the links in the header', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('a phone has them in a menu', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`${base}/en`);
+    const button = page.getByRole('button', { name: 'Menu' });
+    const menu = page.getByRole('navigation', { name: 'Menu' });
+    await button.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu.getByRole('link')).toHaveText([
+      'My requests',
+      'Messages',
+      'Suskii Meet',
+      'Wallet',
+      'Disputes',
+      'Settings',
+      'Help & support',
+    ]);
+    await page.keyboard.press('Tab');
+    await expect(menu.getByRole('link', { name: 'My requests' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+
+    await button.click();
+    await page.mouse.click(180, 700);
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect(page).toHaveURL(`${base}/en`);
+
+    await button.click();
+    await menu.getByRole('link', { name: 'Disputes' }).click();
+    await page.waitForURL(`${base}/en/disputes`);
+    await expect(page.getByRole('heading', { name: 'Disputes', level: 1 })).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+
+    await button.click();
+    await page.getByTestId('mode-switch-menu').click();
+    await page.waitForURL(`${base}/en/provider`);
+    await expect(menu).toHaveCount(0);
+    await button.click();
+    await expect(menu.getByRole('link', { name: 'Disputes' })).toBeVisible();
+    await expect(page.getByTestId('mode-switch-menu')).toHaveText('Back to customer mode');
+    expect(errors).toEqual([]);
+  });
+
+  test('a computer has them in a row that fits, and no menu button', async ({ page }) => {
+    await page.goto(`${base}/en`);
+    for (const width of [1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const header = page.getByRole('banner');
+      await expect(header.getByRole('link', { name: 'Disputes' })).toBeVisible();
+      await expect(header.getByTestId('mode-switch')).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Menu' })).toBeHidden();
+      const row = await header.locator('> div').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+      expect(row[0]).toBeLessThanOrEqual(row[1]);
+    }
   });
 });
 

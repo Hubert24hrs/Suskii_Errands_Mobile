@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../../app/meet_labels.dart';
+import '../common/meet_common.dart';
 
 /// The profile fields shared by onboarding and Edit profile.
 
@@ -33,6 +37,40 @@ class MeetIntentPicker extends StatelessWidget {
             selected: value == i,
             onSelected: (_) => onChanged(i),
           ),
+      ],
+    );
+  }
+}
+
+/// The area people are found by, with the button that sets or changes it.
+class MeetAreaField extends ConsumerWidget {
+  const MeetAreaField({required this.area, required this.keyPrefix, super.key});
+
+  /// Null before it was ever set, and after a change of country.
+  final String? area;
+  final String keyPrefix;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final area = this.area;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (area != null)
+          ListTile(
+            key: ValueKey<String>('$keyPrefix.areaSet'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.place_outlined),
+            title: Text(area),
+          ),
+        SButton(
+          key: ValueKey<String>('$keyPrefix.area'),
+          label: area == null ? l10n.meetAreaUseMine : l10n.meetEdit,
+          icon: Icons.my_location_rounded,
+          variant: SButtonVariant.secondary,
+          onPressed: () => unawaited(updateMeetArea(context, ref)),
+        ),
       ],
     );
   }

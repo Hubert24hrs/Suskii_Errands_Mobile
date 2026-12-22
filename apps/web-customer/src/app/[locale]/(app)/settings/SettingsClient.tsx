@@ -32,10 +32,10 @@ function formatDate(date: Date): string {
   return new Intl.DateTimeFormat('en-NG', { dateStyle: 'long' }).format(date);
 }
 
-/** 'HH:MM' → minutes since midnight (quiet hours wire format). */
-function toMinutes(hhmm: string): number {
+/** 'HH:MM' → minutes since midnight (quiet hours wire format). Undefined for an emptied field. */
+function toMinutes(hhmm: string): number | undefined {
   const [h, m] = hhmm.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
+  return hhmm === '' ? undefined : h * 60 + m;
 }
 
 function toHhmm(minutes: number | undefined): string {
@@ -89,8 +89,12 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
     queryFn: () => settingsRepository.getNotificationPreferences(),
   });
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  // Its own state: while somebody picks another time the field is empty, and quiet hours still on.
+  const [quietOn, setQuietOn] = useState(false);
   useEffect(() => {
-    if (query.data) setPrefs(query.data);
+    if (!query.data) return;
+    setPrefs(query.data);
+    setQuietOn(query.data.quietStartMinutes !== undefined);
   }, [query.data]);
 
   const [busy, setBusy] = useState(false);
@@ -98,7 +102,8 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
   // One key per save intent; reset after success or when the prefs change.
   const [intent, setIntent] = useState<{ key: string; fingerprint: string } | null>(null);
 
-  const quietEnabled = prefs?.quietStartMinutes !== undefined;
+  const quietIncomplete =
+    quietOn && (prefs?.quietStartMinutes === undefined || prefs.quietEndMinutes === undefined);
   // Meet's categories, shown only to accounts Meet v5 is on for (as in the app's
   // Meet notification settings). Until set they follow the push setting.
   const meet = useQuery({
@@ -192,21 +197,22 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
             <Toggle
               id="prefs-quiet-enabled"
               label={dict.settings.quietHours}
-              checked={quietEnabled}
-              onChange={(enabled) =>
+              checked={quietOn}
+              onChange={(enabled) => {
+                setQuietOn(enabled);
                 update(
                   enabled
                     ? { quietStartMinutes: 22 * 60, quietEndMinutes: 7 * 60 }
                     : { quietStartMinutes: undefined, quietEndMinutes: undefined },
-                )
-              }
+                );
+              }}
             />
-            {!quietEnabled ? (
-              <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                {dict.settings.quietOff}
+            {!quietOn || quietIncomplete ? (
+              <span role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                {quietOn ? dict.settings.quietBoth : dict.settings.quietOff}
               </span>
             ) : null}
-            {quietEnabled ? (
+            {quietOn ? (
               <div className="flex flex-wrap items-center gap-lg">
                 <label htmlFor="quiet-from" className="flex items-center gap-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
                   {dict.settings.quietFrom}
@@ -240,7 +246,7 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
           <div>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || quietIncomplete}
               onClick={() => void save()}
               className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
             >

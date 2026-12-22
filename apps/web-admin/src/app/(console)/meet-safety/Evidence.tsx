@@ -16,8 +16,16 @@ import { word } from './words';
 
 const t = dict.meetSafety.review.evidence;
 const p = dict.meetSafety.review.pictures;
+const meetup = dict.userReports.what;
 
 export function Evidence({ report }: { report: MeetReportDetail }) {
+  const dates = [
+    // A meet-up was saved when it was reported, which is before this report of it was made.
+    report.evidence.kind !== 'meetup' && report.capturedAt
+      ? t.savedOn.replace('{date}', formatDateTime(report.capturedAt))
+      : '',
+    report.keptUntil ? t.keptUntil.replace('{date}', formatDateTime(report.keptUntil)) : '',
+  ].filter(Boolean);
   return (
     <Panel title={t.title}>
       <Content evidence={report.evidence} />
@@ -30,13 +38,8 @@ export function Evidence({ report }: { report: MeetReportDetail }) {
           <p className={`text-body-medium ${quiet}`}>{t.noWords}</p>
         )}
       </div>
-      {report.capturedAt ? (
-        <p className={`text-body-small ${quiet}`}>
-          {t.savedOn.replace('{date}', formatDateTime(report.capturedAt))}
-          {report.keptUntil
-            ? ` ${t.keptUntil.replace('{date}', formatDateTime(report.keptUntil))}`
-            : ''}
-        </p>
+      {dates.length > 0 ? (
+        <p className={`text-body-small ${quiet}`}>{dates.join(' ')}</p>
       ) : null}
     </Panel>
   );
@@ -140,6 +143,26 @@ export function Content({
             <Fact name={t.firstName}>{evidence.firstName}</Fact>
           </dl>
           <p className={`text-body-large ${strong}`}>{t.verification}</p>
+        </div>
+      );
+    case 'meetup':
+      return (
+        <div className="flex flex-col gap-md">
+          <p className={`text-body-large ${strong}`}>{t.meetupDown}</p>
+          <dl className="flex flex-col gap-md">
+            <Fact name={meetup.meetup}>{evidence.title}</Fact>
+            <Fact name={meetup.words}>{evidence.text}</Fact>
+            <Fact name={meetup.venue}>{evidence.venue}</Fact>
+            <Fact name={meetup.when}>
+              {evidence.startsAt && evidence.endsAt
+                ? meetup.fromTo
+                    .replace('{start}', formatDateTime(evidence.startsAt))
+                    .replace('{end}', formatDateTime(evidence.endsAt))
+                : undefined}
+            </Fact>
+            <Fact name={meetup.going}>{String(evidence.going)}</Fact>
+            <Fact name={meetup.host}>{evidence.firstName}</Fact>
+          </dl>
         </div>
       );
     default:

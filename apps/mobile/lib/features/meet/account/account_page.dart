@@ -36,7 +36,8 @@ class MeetAccountPage extends ConsumerWidget {
     final me = ref.watch(meetMyProfileProvider);
     final mood = ref.watch(meetMyDetailsProvider).value?.mood;
     final verifyOn = access?.has(MeetFeature.photoVerification) ?? false;
-    final vipOn = access?.has(MeetFeature.vip) ?? false;
+    final vipOn = ref.watch(meetPlansOnProvider);
+    final boostOn = ref.watch(meetPerkInReachProvider(MeetPerks.weeklyBoost));
     return Scaffold(
       backgroundColor: m.background,
       appBar: AppBar(
@@ -194,12 +195,13 @@ class MeetAccountPage extends ConsumerWidget {
                   crossAxisSpacing: SSpacing.sm,
                   childAspectRatio: 2.3,
                   children: <Widget>[
-                    _Tile(
-                      keyName: 'boost',
-                      icon: Icons.rocket_launch_rounded,
-                      label: l10n.meetBoostShort,
-                      onTap: () => unawaited(showMeetBoostSheet(context)),
-                    ),
+                    if (boostOn)
+                      _Tile(
+                        keyName: 'boost',
+                        icon: Icons.rocket_launch_rounded,
+                        label: l10n.meetBoostShort,
+                        onTap: () => unawaited(showMeetBoostSheet(context)),
+                      ),
                     if (verifyOn)
                       _Tile(
                         keyName: 'verify',

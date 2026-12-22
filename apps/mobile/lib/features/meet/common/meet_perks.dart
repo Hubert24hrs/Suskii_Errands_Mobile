@@ -8,18 +8,25 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import '../../../app/error_l10n.dart';
 import '../../../app/idempotency_keys.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
 import 'meet_common.dart';
 import 'meet_explore_labels.dart';
 
-/// Opens the three-tab paywall on [tier].
+/// Opens the three-tab paywall on [tier]. With no plans on sale it would only
+/// lead back to Discover, so that is said instead.
 Future<void> openMeetPaywall(
   BuildContext context, {
   MeetTier tier = MeetTier.gold,
-}) => GoRouter.of(context).push(AppRoutes.meetPaywallPath(tier));
+}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (!container.read(meetPlansOnProvider)) {
+    showMeetMessage(context, AppLocalizations.of(context).meetFeatureOff);
+    return;
+  }
+  await GoRouter.of(context).push(AppRoutes.meetPaywallPath(tier));
+}
 
 /// The tier a refusal asks for: ERR_MEET_PERK_REQUIRED names the perk in
 /// its details. Null for any other error.
@@ -37,11 +44,8 @@ MeetTier? meetGoldForLimit(WidgetRef ref, Object error) {
   if (error is! AppError || error.code != ErrorCodes.meetDailyLimit) {
     return null;
   }
-  // With no plans on sale (`meet.vip` off) the router sends the paywall back
-  // to Discover, so the refusal would vanish unsaid: say it instead.
-  final plans =
-      ref.read(meetAccessProvider).value?.has(MeetFeature.vip) ?? false;
-  if (!plans) return null;
+  // With no plans on sale there is none to offer: the refusal is said.
+  if (!ref.read(meetPlansOnProvider)) return null;
   final gold = ref.read(meetEntitlementsProvider).value?.holds(MeetTier.gold);
   return gold ?? false ? null : MeetTier.gold;
 }
@@ -50,14 +54,15 @@ MeetTier? meetGoldForLimit(WidgetRef ref, Object error) {
 /// succeeds, so a retry is the same operation to the server; without one the
 /// action takes no key (a setting). A perk refusal opens the paywall on the
 /// tier that carries it, and so does a like or wink over today's allowance
-/// when [goldForDailyLimit]; any other failure is shown, localised. Returns
-/// null on failure.
+/// when [goldForDailyLimit]; any other failure is shown, in the words of [say]
+/// or else localised. Returns null on failure.
 Future<T?> runMeetAction<T>(
   BuildContext context,
   WidgetRef ref,
   String? intent,
   Future<T> Function(String key) action, {
   bool goldForDailyLimit = false,
+  Map<String, String> say = const <String, String>{},
 }) async {
   final keys = ref.read(idempotencyKeysProvider);
   final l10n = AppLocalizations.of(context);
@@ -77,7 +82,7 @@ Future<T?> runMeetAction<T>(
       ref.invalidate(meetEntitlementsProvider);
       unawaited(openMeetPaywall(context, tier: tier));
     } else {
-      showMeetMessage(context, localizedError(l10n, error));
+      showMeetMessage(context, meetErrorText(l10n, error, say));
     }
     return null;
   }
@@ -229,12 +234,14 @@ class MeetRocketGlow extends StatelessWidget {
 }
 
 /// "Do you want to get **more messages**?" with a body and a "Get
-/// discovered" button: the empty Chats and Likes.
-class MeetGetDiscovered extends StatelessWidget {
+/// discovered" button: the empty Chats, Likes and Views. Where there is no
+/// boost to be had it is [plain] and nothing more.
+class MeetGetDiscovered extends ConsumerWidget {
   const MeetGetDiscovered({
     required this.lead,
     required this.emphasis,
     required this.body,
+    required this.plain,
     required this.onPressed,
     super.key,
   });
@@ -242,12 +249,19 @@ class MeetGetDiscovered extends StatelessWidget {
   final String lead;
   final String emphasis;
   final String body;
+  final String plain;
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    if (!ref.watch(meetPerkInReachProvider(MeetPerks.weeklyBoost))) {
+      return Padding(
+        padding: const EdgeInsets.all(SSpacing.xl),
+        child: SEmptyState(icon: Icons.favorite_border_rounded, title: plain),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.all(SSpacing.xl),
       child: Column(

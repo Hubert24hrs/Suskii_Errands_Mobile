@@ -233,34 +233,35 @@ void main() {
     await app.dispose(tester);
   });
 
-  // The server closes a chat for a block between the customer and the business,
-  // so a worker's own would promise what does not happen.
-  testWidgets(
-    'a worker a business sent reports the customer, without a block',
-    (tester) async {
-      final app = await signedIn(tester);
-      app.database.requests['req-org-1'] = app.database.requests['req-org-1']!
-          .copyWith(status: JobStatus.assigned, workerId: 'user-ada');
-      final customer = app.database.requests['req-org-1']!.customerId;
-      await app.run(
-        tester,
-        () => app.container
-            .read(modeControllerProvider.notifier)
-            .switchMode(UserMode.provider),
-      );
-      await goTo(tester, app, AppRoutes.providerJobExecutionPath('req-org-1'));
-      await reveal(tester, find.text(l10n.reportThisCustomer));
-      expect(find.text(l10n.reportOrBlock), findsNothing);
-      await tapOn(tester, find.text(l10n.reportThisCustomer));
-      expect(find.text(l10n.reportBlockPerson), findsNothing);
-      await choose(tester, UserReportReason.harassment);
-      await send(tester);
-      expect(app.database.userReports.single.userId, customer);
-      expect(app.database.blocks, isEmpty);
-      expect(find.text(l10n.reportSent), findsOneWidget);
-      await app.dispose(tester);
-    },
-  );
+  testWidgets('a worker a business sent can report the customer, and is not '
+      'offered a block that would do nothing', (tester) async {
+    final app = await signedIn(tester);
+    await app.run(
+      tester,
+      () => app.container
+          .read(modeControllerProvider.notifier)
+          .switchMode(UserMode.provider),
+    );
+    const handed = 'req-org-1';
+    final customer = app.database.requests[handed]!.customerId;
+    app.database.requests[handed] = app.database.requests[handed]!.copyWith(
+      status: JobStatus.assigned,
+      workerId: 'user-ada',
+    );
+    await goTo(tester, app, AppRoutes.providerJobChatPath(handed));
+    expect(find.byTooltip(l10n.reportCustomer), findsOneWidget);
+    expect(flag, findsNothing);
+
+    await goTo(tester, app, AppRoutes.providerJobExecutionPath(handed));
+    await tapOn(tester, find.text(l10n.reportCustomer));
+    expect(find.byKey(const ValueKey<String>('report.block')), findsNothing);
+    await choose(tester, UserReportReason.harassment);
+    await send(tester);
+    expect(app.database.userReports.single.userId, customer);
+    expect(app.database.blocks, isEmpty);
+    expect(find.text(l10n.reportSent), findsOneWidget);
+    await app.dispose(tester);
+  });
 
   testWidgets('a provider reports the customer from the job', (tester) async {
     final app = await signedIn(tester, textScale: 2);

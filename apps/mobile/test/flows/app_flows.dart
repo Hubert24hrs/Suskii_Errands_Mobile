@@ -1323,14 +1323,10 @@ Future<void> _createBusinessRequest(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey<String>('home.newRequest')));
   await settle(tester);
   // Individual is the default and asks nothing about a business.
-  expect(find.text(l10n.createBusinessInvoice), findsNothing);
+  expect(find.text(l10n.createBusinessReference), findsNothing);
   await _tapText(tester, l10n.createAccountBusiness);
   // The only business is chosen already.
   expect(find.text(l10n.createBusinessRequired), findsNothing);
-  await _tap(
-    tester,
-    find.byKey(const ValueKey<String>('create.business.invoice')),
-  );
   await _tap(
     tester,
     find.byKey(const ValueKey<String>('create.business.more')),
@@ -1353,7 +1349,8 @@ Future<void> _createBusinessRequest(WidgetTester tester) async {
   final details = db.requestBusinessDetails[created.id]!;
   expect(details.organizationId, 'org-ada');
   expect(details.poReference, 'PO-2041');
-  expect(details.invoiceRequired, isTrue);
+  // Nothing makes invoices, so the form does not offer one.
+  expect(details.invoiceRequired, isFalse);
   await app.dispose(tester);
 }
 

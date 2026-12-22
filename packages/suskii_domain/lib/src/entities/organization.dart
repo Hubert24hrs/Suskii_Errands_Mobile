@@ -19,10 +19,23 @@ abstract class Organization with _$Organization {
     required bool payoutAccountSet,
     required int memberCount,
     required int activeVehicleCount,
+
+    /// What the person looking is in it; null when the server did not say.
+    BusinessRole? myRole,
   }) = _Organization;
+
+  const Organization._();
 
   factory Organization.fromJson(Map<String, dynamic> json) =>
       _$OrganizationFromJson(json);
+
+  /// Only the owner decides who is on the team.
+  bool get canManageTeam => myRole == BusinessRole.owner;
+
+  /// Owners and dispatchers add vehicles and hand out vehicles and jobs. The
+  /// server refuses a worker all of it.
+  bool get canDispatch =>
+      myRole == BusinessRole.owner || myRole == BusinessRole.dispatcher;
 }
 
 /// An invitation waiting for the signed-in user: the business and the role

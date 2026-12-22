@@ -45,6 +45,19 @@ function topUpCarriesReceipt(job: JobRequest): boolean {
   return status === 'requested' || status === 'approved' || status === 'paid';
 }
 
+/**
+ * The one case in which a provider is offered a dispute, as in the app (goods_receipt_card.dart):
+ * the goods cost more than was prepaid, the customer never paid the difference, and the work is
+ * done.
+ */
+export function canDisputeGoods(job: JobRequest): boolean {
+  const status = job.floatTopUp?.status;
+  return (
+    (status === 'declined' || status === 'expired') &&
+    (job.status === 'completed_by_provider' || job.status === 'confirmed')
+  );
+}
+
 /** The job has goods money and nothing yet says what it bought: completion waits for that
  * (requests_require_float_receipt). */
 export function floatReceiptOutstanding(job: JobRequest): boolean {

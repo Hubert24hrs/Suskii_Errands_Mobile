@@ -20,6 +20,13 @@ export async function signIn(page: Page, email: string) {
   await page.getByRole('button', { name: 'Verify and continue' }).click();
 }
 
+/** The authenticator code, asked for before the first decision and good for five minutes. */
+export async function enterCode(page: Page) {
+  const prompt = page.getByRole('dialog', { name: 'Confirm it is you' });
+  await prompt.getByLabel('6-digit code').fill('123456');
+  await prompt.getByRole('button', { name: 'Confirm and continue' }).click();
+}
+
 /** The first row of a table that has all of these texts in it. */
 export const row = (page: Page, ...texts: string[]) =>
   texts.reduce((rows, text) => rows.filter({ hasText: text }), page.getByRole('row')).first();

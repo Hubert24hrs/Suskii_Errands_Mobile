@@ -12,8 +12,7 @@ import { StateBlock } from './StateBlock';
 
 /**
  * `mockOnly` is for what a switch opens that no real backend can serve yet. A real backend
- * keeps it off whatever the server sends, the way Ask Suskii's voice button is kept off there
- * (ConciergeClient); on the mock it follows the switch like anything else.
+ * keeps it off whatever the server sends; on the mock it follows the switch like anything else.
  */
 function useFeature(feature: FeatureSwitch, mockOnly = false): { on: boolean; pending: boolean } {
   const bootstrap = useQuery({

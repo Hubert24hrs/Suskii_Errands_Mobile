@@ -26,6 +26,7 @@ import type {
   ProviderProfile,
   Rating,
   ReferralSummary,
+  RequestBusinessDetailsInput,
   ServiceCategory,
   SosAlert,
   SupportTicket,
@@ -34,7 +35,6 @@ import type {
   VerificationSession,
   WalletSummary,
   WalletTransaction,
-  AvailabilitySlot,
   EarningsGoal,
   OrgInvitation,
   OrgMember,
@@ -155,10 +155,11 @@ export class MockDatabase {
   // Provider mode (the same signed-in person, switched to provider).
   kycProfiles: Record<string, ProviderKycProfile> = {};
   proofs: Record<string, Proof[]> = {};
-  availability: Record<string, AvailabilitySlot[]> = {};
   earningsGoals: Record<string, EarningsGoal> = {};
   organizations: Record<string, Omit<Organization, 'myRole'>> = {};
   orgMembers: Record<string, OrgMember[]> = {};
+  /** `public.request_business_details`: the errands placed for a business. */
+  requestBusiness: Record<string, RequestBusinessDetailsInput> = {};
   /** Invitations waiting for each user. */
   orgInvitations: Record<string, OrgInvitation[]> = {};
   vehicles: Record<string, Vehicle[]> = {};
@@ -305,9 +306,10 @@ export class MockDatabase {
         kind: 'individual',
         serviceCategoryIds: ['errands_delivery'],
         serviceAreaIds: ['lagos-ikeja'],
-        rating: 3.8,
-        completedJobs: 44,
-        cancellationRate: 0.18,
+        // Nobody has rated him and he has finished nothing yet.
+        rating: 0,
+        completedJobs: 0,
+        cancellationRate: 0,
         avgResponseTimeSeconds: 420,
         online: false,
         verificationStatus: 'suspended',
@@ -806,7 +808,7 @@ export class MockDatabase {
           requestId: 'req-1',
           providerId: 'provider-tunde',
           providerName: 'Tunde Bakare',
-          providerRating: 3.8,
+          providerRating: 0,
           providerTrustLevel: 'new',
           amount: { amountMinor: 500000, currency: 'NGN' },
           status: 'expired',
@@ -1315,11 +1317,12 @@ export class MockDatabase {
         categoryId: 'shopping',
         isCustomCategory: false,
         description: 'Buy a carton of noodles and two crates of eggs from Shoprite.',
-        mediaPaths: [],
+        mediaPaths: ['user-chidi/list.jpg'],
         pickup: { label: 'Lekki Phase 1', point: { latitude: 6.448, longitude: 3.472 } },
         urgency: 'urgent',
         status: 'published',
         createdAt: minutesFrom(now, -14),
+        scheduledAt: hoursFrom(now, 26),
         preferredPrice: ngn(500000),
         itemFloat: ngn(2500000),
       },
@@ -1346,7 +1349,7 @@ export class MockDatabase {
         categoryId: 'errands_delivery',
         isCustomCategory: false,
         description: 'Collect documents from a law firm on Broad Street and deliver to Victoria Island.',
-        mediaPaths: [],
+        mediaPaths: ['user-chidi/envelope.jpg'],
         pickup: {
           label: 'Broad Street, Lagos Island',
           point: { latitude: 6.4531, longitude: 3.3958 },
@@ -1493,11 +1496,6 @@ export class MockDatabase {
       ).map((kind) => step(kind, 'not_started')),
     };
 
-    this.availability['user-ada'] = [
-      { dayOfWeek: 1, startMinutes: 8 * 60, endMinutes: 18 * 60 },
-      { dayOfWeek: 3, startMinutes: 8 * 60, endMinutes: 18 * 60 },
-      { dayOfWeek: 5, startMinutes: 10 * 60, endMinutes: 20 * 60 },
-    ];
     this.earningsGoals['user-ada'] = { target: ngn(15000000), period: 'weekly', progress: ngn(9200000) };
 
     this.organizations['org-swift'] = {
@@ -1512,8 +1510,29 @@ export class MockDatabase {
     this.orgMembers['org-swift'] = [
       { userId: 'provider-swift', displayName: 'SwiftErrands Ltd', role: 'owner', verificationStatus: 'verified', jobsCompleted: 1820 },
       { userId: 'provider-musa', displayName: 'Musa Bello', role: 'worker', verificationStatus: 'verified', jobsCompleted: 312 },
-      { userId: 'provider-tunde', displayName: 'Tunde Bakare', role: 'worker', verificationStatus: 'suspended', jobsCompleted: 44 },
+      { userId: 'provider-tunde', displayName: 'Tunde Bakare', role: 'worker', verificationStatus: 'suspended', jobsCompleted: 0 },
     ];
+    // The business `job-p1` is for.
+    this.organizations['org-marina'] = {
+      id: 'org-marina',
+      name: 'Marina Supplies Ltd',
+      ownerId: 'user-chidi',
+      verificationStatus: 'unverified',
+      payoutAccountSet: false,
+      memberCount: 1,
+      activeVehicleCount: 0,
+    };
+    this.orgMembers['org-marina'] = [
+      { userId: 'user-chidi', displayName: 'Chidi Eze', role: 'owner', verificationStatus: 'unverified', jobsCompleted: 0 },
+    ];
+    this.requestBusiness['job-p1'] = {
+      requestId: 'job-p1',
+      organizationId: 'org-marina',
+      poReference: 'PO-1182',
+      costCenter: 'Legal',
+      onsiteContactName: 'Mrs Okafor',
+      onsiteContactPhone: '+2347012345678',
+    };
     this.vehicles['org-swift'] = [
       { id: 'veh-1', organizationId: 'org-swift', type: 'motorcycle', plate: 'LND •••• 4KJ', assignedWorkerId: 'provider-musa', documentExpiry: daysFrom(now, 120) },
       { id: 'veh-2', organizationId: 'org-swift', type: 'car', plate: 'KJA •••• 7AB', documentExpiry: daysFrom(now, 20) },

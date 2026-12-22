@@ -320,8 +320,14 @@ abstract interface class ProviderRepository {
   /// screen that is already open.
   Stream<List<Offer>> watchMyOffers();
 
-  /// Jobs assigned to the signed-in provider (from PAID_HELD onward, until
-  /// terminal), newest activity first. Re-emits on every job event.
+  /// What the signed-in provider's offers are about, newest first: the
+  /// errand as the feed showed it to them, and where it stands. The request
+  /// itself is closed to them until the customer has paid.
+  Future<List<OfferRequest>> getMyOfferRequests();
+
+  /// Jobs of the signed-in provider from the accepted offer on, until
+  /// terminal, newest activity first. Re-emits on every job event. One whose
+  /// customer has not paid is there as [AcceptedErrand.asUnpaidJob] tells it.
   Stream<List<JobRequest>> watchMyJobs();
 
   /// Terminal jobs of the signed-in provider, newest first. Cursor is the

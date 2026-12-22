@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
@@ -518,7 +519,22 @@ final myOffersProvider = StreamProvider.autoDispose<List<Offer>>(
   (ref) => ref.watch(providerRepositoryProvider).watchMyOffers(),
 );
 
-/// Active jobs assigned to the signed-in provider (M8.6).
+/// What those offers are about, by request.
+final myOfferRequestsProvider =
+    FutureProvider.autoDispose<Map<String, OfferRequest>>((ref) async {
+      final rows = await ref
+          .watch(providerRepositoryProvider)
+          .getMyOfferRequests();
+      // A payment moves the errand on and changes nothing about the offer, so
+      // while one is waited for this looks again by itself.
+      if (ref.mounted && rows.any((r) => r.status.awaitsPayment)) {
+        final again = Timer(const Duration(seconds: 15), ref.invalidateSelf);
+        ref.onDispose(again.cancel);
+      }
+      return <String, OfferRequest>{for (final r in rows) r.requestId: r};
+    });
+
+/// Active jobs of the signed-in provider (M8.6), from the accepted offer on.
 final providerJobsProvider = StreamProvider<List<JobRequest>>(
   (ref) => ref.watch(providerRepositoryProvider).watchMyJobs(),
 );
@@ -826,10 +842,6 @@ final organizationRepositoryProvider = Provider<OrganizationRepository>((ref) {
     ref.watch(mockBehaviorProvider),
   );
 });
-
-final availabilityProvider = FutureProvider<List<AvailabilitySlot>>(
-  (ref) => ref.watch(providerToolsRepositoryProvider).getAvailability(),
-);
 
 final earningsGoalProvider = FutureProvider<EarningsGoal?>(
   (ref) => ref.watch(providerToolsRepositoryProvider).getEarningsGoal(),

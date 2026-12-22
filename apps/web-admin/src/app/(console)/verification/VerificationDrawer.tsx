@@ -7,11 +7,7 @@ import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { idTypeLabel } from '@/lib/idTypes';
 import { serverClockOffsetMs } from '@/lib/serverClock';
-import {
-  isAppError,
-  sessionRepository,
-  verificationRepository,
-} from '@/lib/repositories';
+import { isAppError, verificationRepository } from '@/lib/repositories';
 import { grantIsCurrent, stepHasTypedDetails } from '@/lib/supabase/verificationMappers';
 import type {
   BusinessProfile,
@@ -22,7 +18,6 @@ import type {
 import { CopyButton } from '@/components/CopyButton';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
-import { ReauthModal } from '@/components/ReauthModal';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -34,6 +29,9 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { useCodePrompt } from '../useCodePrompt';
+
+const CODE_PURPOSE = 'verification.view_document';
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
@@ -140,8 +138,7 @@ export function VerificationDrawer({
   const [grant, setGrant] = useState<DocumentViewGrant | null>(null);
   const [viewBusy, setViewBusy] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [reauthError, setReauthError] = useState<string | null>(null);
+  const { askForCode, codePrompt } = useCodePrompt();
   // One key per document-view intent; kept across the reauth retry, dropped after success so a
   // later "view again" is a fresh intent. A step keeps its id when it is sent again, so what was
   // sent is part of the name.
@@ -156,13 +153,6 @@ export function VerificationDrawer({
   } | null>(null);
   const [detailsBusy, setDetailsBusy] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
-  // What the reauth modal retries once the code is accepted.
-  const retryAfterReauth = useRef<(() => Promise<void>) | null>(null);
-  const askForCode = (retry: () => Promise<void>) => {
-    retryAfterReauth.current = retry;
-    setReauthError(null);
-    setReauthOpen(true);
-  };
 
   /** Without `uploadRef` the newest document opens, even when this drawer is behind the queue. */
   const requestView = async (target: VerificationQueueItem, uploadRef?: string) => {
@@ -181,7 +171,7 @@ export function VerificationDrawer({
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // Sensitive action: re-authenticate, then retry with the SAME key.
-        askForCode(() => requestView(target, uploadRef));
+        if (await askForCode(CODE_PURPOSE)) await requestView(target, uploadRef);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else {
@@ -203,7 +193,7 @@ export function VerificationDrawer({
       setDetails({ itemId: target.id, submittedAt: target.submittedAt.getTime(), fields });
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
-        askForCode(() => requestDetails(target));
+        if (await askForCode(CODE_PURPOSE)) await requestDetails(target);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else {
@@ -211,22 +201,6 @@ export function VerificationDrawer({
       }
     } finally {
       setDetailsBusy(false);
-    }
-  };
-
-  const confirmReauth = async (code: string) => {
-    // The real backend verifies the authenticator code (a fresh TOTP
-    // challenge); the mock accepts any code and records the purpose.
-    try {
-      await sessionRepository.reauth('verification.view_document', code);
-      setReauthOpen(false);
-      await retryAfterReauth.current?.();
-    } catch (e) {
-      if (isSessionError(e)) {
-        router.replace('/sign-in');
-      } else {
-        setReauthError(errorText(e));
-      }
     }
   };
 
@@ -451,17 +425,7 @@ export function VerificationDrawer({
         </div>
       ) : null}
 
-      <ReauthModal
-        open={reauthOpen}
-        onClose={() => setReauthOpen(false)}
-        onConfirm={(code) => void confirmReauth(code)}
-        title={dict.auth.reauth.title}
-        body={dict.auth.reauth.body}
-        codeLabel={dict.auth.mfaCodeLabel}
-        confirmLabel={dict.auth.reauth.confirmCta}
-        cancelLabel={dict.common.cancel}
-        error={reauthError ?? undefined}
-      />
+      {codePrompt}
     </Drawer>
   );
 }

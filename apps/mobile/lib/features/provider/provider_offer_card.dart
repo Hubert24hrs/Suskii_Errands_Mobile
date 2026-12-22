@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -8,6 +11,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 
 /// The current row of one of the provider's negotiation threads, with the
 /// actions the server allows on it. Shared by My offers and the feed sheet so
@@ -20,9 +24,17 @@ import '../../app/providers.dart';
 /// row's id) and can only withdraw a row they wrote themselves. Pass only
 /// current rows ([currentOffers]); a `countered` row renders read-only.
 class ProviderOfferCard extends ConsumerStatefulWidget {
-  const ProviderOfferCard({required this.offer, this.onAccepted, super.key});
+  const ProviderOfferCard({
+    required this.offer,
+    this.about,
+    this.onAccepted,
+    super.key,
+  });
 
   final Offer offer;
+
+  /// The errand the offer is on, said first where the page does not say it.
+  final OfferRequest? about;
 
   /// Called once the customer's counter is accepted. The bargaining is over
   /// then, so a sheet about it closes instead of offering a new price.
@@ -159,6 +171,66 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
     );
   }
 
+  Widget _errand(AppLocalizations l10n, OfferRequest about) {
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final words = about.description?.trim().split('\n').first.trim() ?? '';
+    final goods = about.itemFloat;
+    Widget fact(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(top: SSpacing.xs),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: SSpacing.xs),
+          Expanded(child: Text(text, style: quiet)),
+        ],
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          about.customCategoryLabel ??
+              serviceNameById(
+                l10n,
+                ref.watch(categoriesProvider).value ??
+                    const <ServiceCategory>[],
+                about.categoryId,
+              ),
+          style: theme.textTheme.titleSmall,
+        ),
+        if (words.isNotEmpty)
+          Text(
+            words,
+            style: theme.textTheme.bodyMedium,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        fact(
+          Icons.schedule_rounded,
+          about.scheduledAt == null
+              ? '${l10n.detailUrgencyLabel}: '
+                    '${urgencyLabel(l10n, about.urgency)}'
+              : l10n.jobScheduledFor(
+                  localDateTime(context, about.scheduledAt!),
+                ),
+        ),
+        if (goods != null && goods.minorUnits > 0)
+          fact(
+            Icons.shopping_bag_outlined,
+            l10n.offerGoodsMoney(
+              goods.format(
+                locale: Localizations.localeOf(context).languageCode,
+              ),
+            ),
+          ),
+        const Divider(height: SSpacing.xl),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -168,6 +240,9 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
     final offer = widget.offer;
     final theirTurn = offer.awaitsAnswerFrom(UserMode.provider);
     final mine = offer.isOwnPendingFor(UserMode.provider);
+    final accepted = offer.status == OfferStatus.accepted;
+    final errand = widget.about?.status;
+    final cancelled = errand == JobStatus.cancelled;
     return Card(
       key: ValueKey<String>('provider.offer.${offer.id}'),
       child: Padding(
@@ -175,6 +250,8 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            if (widget.about case final OfferRequest about)
+              _errand(l10n, about),
             Row(
               children: <Widget>[
                 Expanded(
@@ -206,6 +283,17 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
                   l10n.offerWaitingForCustomer,
                   style: theme.textTheme.bodyMedium,
                 ),
+              )
+            else if (accepted &&
+                (cancelled || (errand?.awaitsPayment ?? false)))
+              Padding(
+                padding: const EdgeInsets.only(top: SSpacing.xs),
+                child: Text(
+                  cancelled
+                      ? l10n.jobErrandCancelled
+                      : l10n.jobAcceptedCustomerPays,
+                  style: theme.textTheme.bodyMedium,
+                ),
               ),
             const SizedBox(height: SSpacing.xs),
             Text(
@@ -235,6 +323,18 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
               ),
             if (_error != null) const SizedBox(height: SSpacing.sm),
             SInlineError(message: _error),
+            if (accepted && !cancelled) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              SButton(
+                label: l10n.offerOpenJob,
+                variant: SButtonVariant.secondary,
+                onPressed: () => unawaited(
+                  context.push(
+                    AppRoutes.providerJobExecutionPath(offer.requestId),
+                  ),
+                ),
+              ),
+            ],
             if (mine) ...<Widget>[
               const SizedBox(height: SSpacing.sm),
               SButton(

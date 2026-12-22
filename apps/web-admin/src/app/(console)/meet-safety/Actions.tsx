@@ -62,7 +62,6 @@ const NOTE_LIMIT = 490;
 function problemText(error: unknown, money: boolean): string {
   if (isAppError(error)) {
     const why = typeof error.details === 'string' ? error.details : '';
-    if (why === 'escalated') return problems.escalated;
     if (why.includes('repeat')) return problems.repeat;
     if (why.includes('suspend first')) return money ? problems.tooShort : problems.notSuspended;
     if (error.code === 'ERR_PROFILE_NOT_FOUND') return dict.meetSafety.review.person.gone;

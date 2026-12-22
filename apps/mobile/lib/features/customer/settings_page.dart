@@ -94,31 +94,48 @@ class SettingsPage extends ConsumerWidget {
             );
           }
 
+          // The server takes both times or none.
+          final oneAlone = (startHour == null) != (endHour == null);
           return AlertDialog(
             title: Text(l10n.settingsQuietHours),
-            content: Row(
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(l10n.settingsQuietFrom),
-                      hourDropdown(
-                        startHour,
-                        (int? v) => set(() => startHour = v),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(l10n.settingsQuietFrom),
+                          hourDropdown(
+                            startHour,
+                            (int? v) => set(() => startHour = v),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(l10n.settingsQuietTo),
+                          hourDropdown(
+                            endHour,
+                            (int? v) => set(() => endHour = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(l10n.settingsQuietTo),
-                      hourDropdown(endHour, (int? v) => set(() => endHour = v)),
-                    ],
+                if (oneAlone) ...<Widget>[
+                  const SizedBox(height: SSpacing.sm),
+                  Text(
+                    l10n.settingsQuietBoth,
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                ),
+                ],
               ],
             ),
             actions: <Widget>[
@@ -127,8 +144,10 @@ class SettingsPage extends ConsumerWidget {
                 child: Text(l10n.actionCancel),
               ),
               FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(l10n.settingsSaved),
+                onPressed: oneAlone
+                    ? null
+                    : () => Navigator.of(context).pop(true),
+                child: Text(l10n.actionSave),
               ),
             ],
           );
@@ -259,20 +278,6 @@ class SettingsPage extends ConsumerWidget {
                     ),
                   ),
                   const PhoneAlertsOffTile(),
-                  SwitchListTile(
-                    title: Text(l10n.settingsSms),
-                    value: data.sms,
-                    onChanged: (bool v) => unawaited(
-                      _updatePrefs(context, ref, data.copyWith(sms: v)),
-                    ),
-                  ),
-                  SwitchListTile(
-                    title: Text(l10n.settingsEmail),
-                    value: data.email,
-                    onChanged: (bool v) => unawaited(
-                      _updatePrefs(context, ref, data.copyWith(email: v)),
-                    ),
-                  ),
                   SwitchListTile(
                     title: Text(l10n.settingsMarketing),
                     value: data.marketing,

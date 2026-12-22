@@ -8,7 +8,6 @@ import type { MockBehavior } from '../behavior';
 import type { MockDatabase } from '../fixtures';
 import {
   isTerminalJobStatus,
-  type AvailabilitySlot,
   type BusinessAccount,
   type RegisterBusinessInput,
   type BusinessRole,
@@ -24,22 +23,25 @@ import {
   type KycStepKind,
   type Money,
   type Offer,
+  type OfferRequest,
   type OrgInvitation,
   type OrgMember,
   type Organization,
   type PayoutAccountResult,
   type PinVerificationResult,
+  type PlaceRef,
   type Proof,
   type ProofKind,
   type ProviderHomeSummary,
   type ProviderInsights,
   type ProviderKycProfile,
   type ProviderOnboardingInput,
+  type UnpaidJob,
   type UploadBucket,
   type Vehicle,
 } from '../types';
 import { doesJob } from '../../lib/jobPeople';
-import { MockRepo, type Unsubscribe } from './base';
+import { MockRepo, isPaidFor, type Unsubscribe } from './base';
 
 /** Open for offers: what the provider feed lists. */
 const OPEN_FOR_OFFERS: ReadonlySet<JobStatus> = new Set([
@@ -80,6 +82,34 @@ export class MockProviderRepository extends MockRepo {
     super(db, behavior);
   }
 
+  /** What `provider_feed` tells before the payment: no customer, no address, and points rounded to
+   * two decimals, about a kilometre. */
+  private asFeedRow(request: JobRequest): JobRequest {
+    const about = ({ point }: PlaceRef): PlaceRef => ({
+      label: '',
+      point: point && {
+        latitude: Math.round(point.latitude * 100) / 100,
+        longitude: Math.round(point.longitude * 100) / 100,
+      },
+    });
+    return {
+      id: request.id,
+      customerId: '',
+      categoryId: request.categoryId,
+      isCustomCategory: request.isCustomCategory,
+      description: request.description,
+      mediaPaths: request.mediaPaths,
+      pickup: about(request.pickup),
+      destination: request.destination && about(request.destination),
+      urgency: request.urgency,
+      status: 'published',
+      createdAt: request.createdAt,
+      scheduledAt: request.scheduledAt,
+      preferredPrice: request.preferredPrice,
+      itemFloat: request.itemFloat,
+    };
+  }
+
   /** The real feed is country-scoped server-side; never the caller's own requests, nor one of
    * somebody who blocked them or whom they blocked. */
   private inFeed(request: JobRequest): boolean {
@@ -111,7 +141,8 @@ export class MockProviderRepository extends MockRepo {
       onChange(
         Object.values(this.db.requests)
           .filter((r) => this.inFeed(r))
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((r) => this.asFeedRow(r)),
       );
     emit();
     return this.db.jobEvents.subscribe(emit);
@@ -126,25 +157,50 @@ export class MockProviderRepository extends MockRepo {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  private myActiveJobs(): JobRequest[] {
+  async getMyOfferRequests(): Promise<OfferRequest[]> {
+    const offers = await this.getMyOffers();
+    const me = this.currentUser.id;
+    return [...new Set(offers.map((o) => o.requestId))].flatMap((id) => {
+      const request = this.db.requests[id];
+      if (!request || this.isBlockedPair(request.customerId, me)) return [];
+      return {
+        threadId: `${id}:${me}`,
+        requestId: id,
+        categoryId: request.categoryId,
+        isCustomCategory: request.isCustomCategory,
+        description: request.description,
+        urgency: request.urgency,
+        status: request.status,
+        hasDestination: request.destination !== undefined,
+        area: this.asFeedRow(request).pickup.point,
+        scheduledAt: request.scheduledAt,
+        itemFloat: request.itemFloat,
+      };
+    });
+  }
+
+  private myJobs(): JobRequest[] {
     const me = this.currentUser.id;
     return Object.values(this.db.requests)
-      .filter((r) => doesJob(r, me) && !isTerminalJobStatus(r.status))
+      .filter((r) => doesJob(r, me))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  watchMyJobs(onChange: (jobs: JobRequest[]) => void): Unsubscribe {
-    const emit = () => onChange(this.myActiveJobs());
+  watchMyJobs(onChange: (jobs: JobRequest[], unpaid: UnpaidJob[]) => void): Unsubscribe {
+    const emit = () => {
+      const jobs = this.myJobs();
+      onChange(
+        jobs.filter((r) => isPaidFor(r) && !isTerminalJobStatus(r.status)),
+        jobs.flatMap((r) => (r.agreedPrice && !isPaidFor(r) ? { requestId: r.id, agreedPrice: r.agreedPrice } : [])),
+      );
+    };
     emit();
     return this.db.jobEvents.subscribe(emit);
   }
 
   async getMyJobsHistory(): Promise<JobRequest[]> {
     await this.gate();
-    const me = this.currentUser.id;
-    return Object.values(this.db.requests)
-      .filter((r) => doesJob(r, me) && isTerminalJobStatus(r.status))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return this.myJobs().filter((r) => isPaidFor(r) && isTerminalJobStatus(r.status));
   }
 
   /**
@@ -542,29 +598,6 @@ export class MockProviderToolsRepository extends MockRepo {
     super(db, behavior);
   }
 
-  async getAvailability(): Promise<AvailabilitySlot[]> {
-    await this.gate();
-    return [...(this.db.availability[this.currentUser.id] ?? [])];
-  }
-
-  async setAvailability(slots: AvailabilitySlot[], idempotencyKey: string): Promise<AvailabilitySlot[]> {
-    await this.gate();
-    return this.idempotent('setAvailability', idempotencyKey, JSON.stringify(slots), () => {
-      for (const slot of slots) {
-        const valid =
-          slot.dayOfWeek >= 1 &&
-          slot.dayOfWeek <= 7 &&
-          slot.startMinutes >= 0 &&
-          slot.endMinutes <= 1440 &&
-          slot.startMinutes < slot.endMinutes;
-        if (!valid) throw new AppError(ErrorCodes.invalidArgument);
-      }
-      const sorted = [...slots].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinutes - b.startMinutes);
-      this.db.availability[this.currentUser.id] = sorted;
-      return sorted;
-    });
-  }
-
   async getEarningsGoal(): Promise<EarningsGoal | undefined> {
     await this.gate();
     return this.db.earningsGoals[this.currentUser.id];
@@ -603,6 +636,7 @@ export class MockProviderToolsRepository extends MockRepo {
       acceptanceRate: 0.82,
       completionRate: 0.97,
       avgRating: 4.8,
+      ratingCount: 41,
       fiveStarShare: 0.86,
       avgResponseTimeSeconds: 80,
       periodDays: 30,

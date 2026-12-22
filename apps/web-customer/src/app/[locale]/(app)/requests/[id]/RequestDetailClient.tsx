@@ -16,12 +16,11 @@ import {
   requestRepository,
   userRepository,
 } from '@/lib/repositories';
-import { REQUEST_MEDIA_BUCKETS } from '@/lib/privateObjects';
 import type { JobRequest, JobStatus } from '@/mocks/types';
 import { HelpWithErrand } from '@/components/HelpWithErrand';
 import { MoneyText } from '@/components/MoneyText';
-import { PrivateImage } from '@/components/PrivateImage';
 import { ReportOrBlock } from '@/components/ReportOrBlock';
+import { RequestPhotos } from '@/components/RequestPhotos';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { Timeline } from '@/components/Timeline';
@@ -29,7 +28,6 @@ import {
   categoryLabel,
   errorText,
   formatDateTime,
-  mediaName,
   openPins,
   customerStatusLabel,
   statusTone,
@@ -416,9 +414,6 @@ export function RequestDetailClient({
               value={[business.onsiteContactName, business.onsiteContactPhone].filter(Boolean).join(' · ')}
             />
           ) : null}
-          {business?.invoiceRequired ? (
-            <SummaryRow label={dict.requests.detail.invoice} value={dict.requests.detail.invoiceRequested} />
-          ) : null}
           <SummaryRow
             label={dict.newRequest.categoryLabel}
             value={categoryLabel(dict, categories, job.categoryId)}
@@ -505,26 +500,7 @@ export function RequestDetailClient({
           </p>
         </div>
 
-        {job.mediaPaths.length > 0 ? (
-          <div className="mt-lg">
-            <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.requests.detail.photos}
-            </p>
-            <ul className="mt-xs flex flex-wrap gap-sm">
-              {job.mediaPaths.map((path, index) => (
-                <li key={`${path}-${index}`}>
-                  <PrivateImage
-                    buckets={REQUEST_MEDIA_BUCKETS}
-                    path={path}
-                    alt={mediaName(path)}
-                    label={mediaName(path)}
-                    testId={`request-photo-${index}`}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <RequestPhotos paths={job.mediaPaths} dict={dict} className="mt-lg" />
       </section>
 
       {job.status === 'draft' ? (

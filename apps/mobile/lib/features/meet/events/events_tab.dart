@@ -10,6 +10,7 @@ import '../../../app/router.dart';
 import '../common/meet_common.dart';
 import '../common/meetups_near.dart';
 import '../meet_labels.dart';
+import '../meet_page.dart';
 
 /// Today's meet-ups, moved into Meet's Nearby tab as ticket cards (design
 /// §6.3 item 11). Same data, same join and host flows as the 1.4.0 page,
@@ -83,6 +84,8 @@ class _Mine extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     return _List(
       value: ref.watch(myMeetupsProvider),
+      // Which says what each one is to them, and what became of it.
+      card: (m) => MeetupCard(meetup: m),
       empty: SEmptyState(
         icon: Icons.event_available_outlined,
         title: l10n.meetMineEmpty,
@@ -108,9 +111,13 @@ class _List extends StatelessWidget {
     required this.empty,
     required this.onRetry,
     this.header,
+    this.card,
   });
 
   final AsyncValue<List<Meetup>> value;
+
+  /// Draws one meet-up; a ticket when not given.
+  final Widget Function(Meetup meetup)? card;
 
   /// Above the meet-ups, when there are any.
   final Widget? header;
@@ -137,7 +144,7 @@ class _List extends StatelessWidget {
           for (final m in meetups)
             Padding(
               padding: const EdgeInsets.only(bottom: SSpacing.lg),
-              child: MeetTicket(meetup: m),
+              child: card?.call(m) ?? MeetTicket(meetup: m),
             ),
         ],
       ],

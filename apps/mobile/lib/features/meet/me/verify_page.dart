@@ -32,6 +32,7 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
   String? _selfiePath;
 
   Future<void> _start() async {
+    final l10n = AppLocalizations.of(context);
     setState(() => _busy = true);
     final consented = await runMeetIntent<bool>(
       context,
@@ -55,6 +56,7 @@ class _MeetVerifyPageState extends ConsumerState<MeetVerifyPage> {
       (key) => ref
           .read(meetSafetyRepositoryProvider)
           .verificationPose(idempotencyKey: key),
+      say: <String, String>{ErrorCodes.meetRateLimited: l10n.meetVerifyOften},
     );
     if (!mounted) return;
     setState(() {

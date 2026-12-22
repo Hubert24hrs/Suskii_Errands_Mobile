@@ -245,6 +245,33 @@ void main() {
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });
 
+  // Finding 30: the server writes a missed call down without words, and the
+  // chat showed an empty line.
+  testWidgets('a missed call is named', (tester) async {
+    await pump(
+      tester,
+      messages: <ChatMessage>[
+        ChatMessage(
+          id: 'msg-1',
+          jobId: 'job-1',
+          senderId: 'provider-1',
+          type: ChatMessageType.system,
+          createdAt: DateTime.utc(2026, 12, 20),
+        ),
+        ChatMessage(
+          id: 'msg-2',
+          jobId: 'job-1',
+          senderId: 'provider-1',
+          type: ChatMessageType.system,
+          text: 'The errand has started.',
+          createdAt: DateTime.utc(2026, 12, 20, 0, 1),
+        ),
+      ],
+    );
+    expect(find.text(l10n.chatMissedCall), findsOneWidget);
+    expect(find.text('The errand has started.'), findsOneWidget);
+  });
+
   // Finding 26: it was two bare numbers, which nobody can walk to.
   testWidgets('a shared location opens the way there, on either side', (
     tester,

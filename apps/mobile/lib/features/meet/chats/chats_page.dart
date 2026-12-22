@@ -16,9 +16,9 @@ import '../common/meet_perks.dart';
 
 /// Chats: statuses on top (your own "+" first), then Featured (a Boost
 /// button and whoever is boosted nearby), new matches with their 24 h
-/// timers, the direct-requests inbox, then conversations. With no
-/// conversations, "Get discovered" opens the boost sheet. A long press
-/// reaches report and block.
+/// timers, the direct-requests inbox, then conversations, which go on as
+/// they are scrolled. With no conversations, "Get discovered" opens the
+/// boost sheet. A long press reaches report and block.
 class MeetChatsPage extends ConsumerWidget {
   const MeetChatsPage({super.key});
 
@@ -28,6 +28,14 @@ class MeetChatsPage extends ConsumerWidget {
     final access = ref.watch(meetAccessProvider).value;
     final statusesOn = access?.has(MeetFeature.statuses) ?? false;
     final conversations = ref.watch(meetConversationsProvider);
+    final chats = conversations.value ?? const <MeetConversation>[];
+    final shown = ref.watch(meetChatsShownProvider);
+    // As many as were asked for: there may be more. Less a step, they are on
+    // their way or did not come.
+    final goesOn =
+        chats.length >= shown ||
+        (chats.length == shown - MeetChatsShown.step &&
+            (conversations.isLoading || conversations.hasError));
     final matches = ref.watch(meetMatchesProvider).value ?? const <MeetMatch>[];
     final fresh = <MeetMatch>[
       for (final m in matches)
@@ -99,33 +107,37 @@ class MeetChatsPage extends ConsumerWidget {
               ),
             ],
             _Heading(l10n.meetTabChats),
-            MeetAsync<List<MeetConversation>>(
-              value: conversations,
-              onRetry: () => ref.invalidate(meetConversationsProvider),
-              loading: const Column(
-                children: <Widget>[
-                  SSkeletonListTile(),
-                  SSkeletonListTile(),
-                  SSkeletonListTile(),
-                ],
-              ),
-              data: (list) {
-                if (list.isEmpty) {
-                  return MeetGetDiscovered(
-                    key: const ValueKey<String>('meet.chats.empty'),
-                    lead: l10n.meetActivityEmptyLead,
-                    emphasis: l10n.meetChatsEmptyEmphasis,
-                    body: l10n.meetChatsEmpty,
-                    onPressed: () => unawaited(showMeetBoostSheet(context)),
-                  );
-                }
-                return Column(
+            if (chats.isEmpty)
+              MeetAsync<List<MeetConversation>>(
+                value: conversations,
+                onRetry: () => ref.invalidate(meetConversationsProvider),
+                loading: const Column(
                   children: <Widget>[
-                    for (final c in list) _Tile(conversation: c),
+                    SSkeletonListTile(),
+                    SSkeletonListTile(),
+                    SSkeletonListTile(),
                   ],
-                );
-              },
-            ),
+                ),
+                data: (_) => MeetGetDiscovered(
+                  key: const ValueKey<String>('meet.chats.empty'),
+                  lead: l10n.meetActivityEmptyLead,
+                  emphasis: l10n.meetChatsEmptyEmphasis,
+                  body: l10n.meetChatsEmpty,
+                  plain: l10n.meetChatsEmpty,
+                  onPressed: () => unawaited(showMeetBoostSheet(context)),
+                ),
+              )
+            else ...<Widget>[
+              for (final c in chats) _Tile(conversation: c),
+              if (goesOn)
+                MeetLoadMore(
+                  key: ValueKey<int>(chats.length),
+                  error: chats.length < shown ? conversations.error : null,
+                  onLoad: () => chats.length < shown
+                      ? ref.invalidate(meetConversationsProvider)
+                      : ref.read(meetChatsShownProvider.notifier).more(),
+                ),
+            ],
           ],
         ),
       ),
@@ -155,15 +167,24 @@ class _Tile extends StatelessWidget {
 
   final MeetConversation conversation;
 
+  /// The time of a message from today, and the day of an older one.
+  static String _when(BuildContext context, DateTime at) {
+    final m = MaterialLocalizations.of(context);
+    final local = at.toLocal();
+    final now = clock.now();
+    if (DateUtils.isSameDay(local, now)) {
+      return m.formatTimeOfDay(TimeOfDay.fromDateTime(local));
+    }
+    return local.year == now.year
+        ? m.formatShortMonthDay(local)
+        : m.formatShortDate(local);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final c = conversation;
     final last = c.lastMessage;
-    final time = last == null
-        ? null
-        : MaterialLocalizations.of(context)
-              .formatTimeOfDay(TimeOfDay.fromDateTime(last.at.toLocal()));
     final expires = c.matchExpiresAt;
     return SChatTile(
       key: ValueKey<String>('meet.chat.${c.conversationId}'),
@@ -172,7 +193,7 @@ class _Tile extends StatelessWidget {
       verified: c.profile.verified,
       verifiedLabel: l10n.meetVerified,
       preview: last?.preview,
-      timeLabel: time,
+      timeLabel: last == null ? null : _when(context, last.at),
       unread: c.unread,
       unreadLabel: l10n.meetUnreadCount(c.unread),
       remaining: expires?.difference(clock.now()),
@@ -241,8 +262,8 @@ class _StatusRow extends ConsumerWidget {
   }
 }
 
-/// Featured: a Boost button first, then whoever is boosted in the caller's
-/// pool.
+/// Featured: a Boost button first, where there is a boost to be had, then
+/// whoever is boosted in the caller's pool.
 class _Featured extends ConsumerWidget {
   const _Featured();
 
@@ -252,6 +273,8 @@ class _Featured extends ConsumerWidget {
     final m = context.meetColors;
     final featured =
         ref.watch(meetFeaturedProvider).value ?? const <ExploreCard>[];
+    final boostOn = ref.watch(meetPerkInReachProvider(MeetPerks.weeklyBoost));
+    if (!boostOn && featured.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -263,40 +286,43 @@ class _Featured extends ConsumerWidget {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: SSpacing.gutter),
             children: <Widget>[
-              Semantics(
-                button: true,
-                label: l10n.meetBoostOpen,
-                excludeSemantics: true,
-                child: InkWell(
-                  key: const ValueKey<String>('meet.chats.boost'),
-                  customBorder: const CircleBorder(),
-                  onTap: () => unawaited(showMeetBoostSheet(context)),
-                  child: Column(
-                    children: <Widget>[
-                      Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(colors: m.loveGradient),
+              if (boostOn)
+                Semantics(
+                  button: true,
+                  label: l10n.meetBoostOpen,
+                  excludeSemantics: true,
+                  child: InkWell(
+                    key: const ValueKey<String>('meet.chats.boost'),
+                    customBorder: const CircleBorder(),
+                    onTap: () => unawaited(showMeetBoostSheet(context)),
+                    child: Column(
+                      children: <Widget>[
+                        Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(colors: m.loveGradient),
+                          ),
+                          child: Icon(
+                            Icons.rocket_launch_rounded,
+                            color: m.onLove,
+                          ),
                         ),
-                        child: Icon(
-                          Icons.rocket_launch_rounded,
-                          color: m.onLove,
+                        const SizedBox(height: SSpacing.xs),
+                        Text(
+                          l10n.meetBoostShort,
+                          style: const TextStyle(fontSize: 12),
                         ),
-                      ),
-                      const SizedBox(height: SSpacing.xs),
-                      Text(
-                        l10n.meetBoostShort,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              for (final c in featured)
+              for (final (i, c) in featured.indexed)
                 Padding(
-                  padding: const EdgeInsets.only(left: SSpacing.md),
+                  padding: EdgeInsets.only(
+                    left: boostOn || i > 0 ? SSpacing.md : 0,
+                  ),
                   child: InkWell(
                     key: ValueKey<String>('meet.featured.${c.profileId}'),
                     customBorder: const CircleBorder(),

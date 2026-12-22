@@ -6,6 +6,7 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
 import '../media_object_names.dart';
+import '../meet_conversation_pages.dart';
 import 'fixtures.dart';
 import 'fixtures_meet.dart';
 import 'mock_behavior.dart';
@@ -513,9 +514,17 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
   @override
   Stream<JobRequest> watchJob(String jobId) async* {
     final current = db.requests[jobId];
-    if (current != null) yield current;
-    yield* db.jobEvents.stream.where((JobRequest r) => r.id == jobId);
+    if (current != null && _mayRead(current)) yield current;
+    yield* db.jobEvents.stream.where(
+      (JobRequest r) => r.id == jobId && _mayRead(r),
+    );
   }
+
+  /// A provider reads the request only once the customer has paid (R-05).
+  bool _mayRead(JobRequest r) =>
+      !r.status.awaitsPayment ||
+      r.customerId == currentUser.id ||
+      !r.isRunBy(currentUser.id);
 
   @override
   Future<JobRequest> createRequest(
@@ -703,7 +712,13 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
     controller = StreamController<List<Offer>>(
       onListen: () {
         void emit() => controller.add(
-          List<Offer>.unmodifiable(db.offers[requestId] ?? const <Offer>[]),
+          List<Offer>.unmodifiable(<Offer>[
+            for (final o in db.offers[requestId] ?? const <Offer>[])
+              o.copyWith(
+                providerJobsCompleted:
+                    db.providers[o.providerId]?.completedJobs,
+              ),
+          ]),
         );
         emit();
         final request = db.requests[requestId];
@@ -1225,11 +1240,53 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     return controller.stream;
   }
 
+  @override
+  Future<List<OfferRequest>> getMyOfferRequests() async {
+    await gate();
+    final me = currentUser.id;
+    final offers =
+        db.offers.values
+            .expand((list) => list)
+            .where((o) => o.providerId == me)
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return <OfferRequest>[
+      for (final requestId in <String>{for (final o in offers) o.requestId})
+        if (db.requests[requestId] case final JobRequest r
+            when !db.areBlocked(r.customerId, me))
+          _errandOf(r),
+    ];
+  }
+
+  /// A row of `my_offer_requests`: the errand as the feed told it.
+  OfferRequest _errandOf(JobRequest r) => OfferRequest(
+    threadId: '${r.id}:${currentUser.id}',
+    requestId: r.id,
+    categoryId: r.categoryId,
+    isCustomCategory: r.isCustomCategory,
+    description: r.description,
+    urgency: r.urgency,
+    status: r.status,
+    hasDestination: r.destination != null,
+    area: _asFeedCard(r).pickup.point,
+    scheduledAt: r.scheduledAt,
+    itemFloat: r.itemFloat,
+  );
+
   List<JobRequest> _myActiveJobs() =>
       db.requests.values
           .where(
             (JobRequest r) =>
                 r.isRunBy(currentUser.id) && r.showsAmongActive(clock.now()),
+          )
+          .map(
+            (JobRequest r) => r.status.awaitsPayment
+                ? _errandOf(r).asUnpaidJob(
+                    providerId: currentUser.id,
+                    createdAt: r.createdAt,
+                    agreedPrice: r.agreedPrice,
+                  )
+                : r,
           )
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -4770,7 +4827,8 @@ class MockOrganizationRepository extends _MockRepo
   @override
   Future<Organization?> getMyOrganization() async {
     await gate();
-    return _myOrg();
+    final org = _myOrg();
+    return org?.copyWith(myRole: _myRole(org.id));
   }
 
   @override
@@ -5086,7 +5144,7 @@ class MockOrganizationRepository extends _MockRepo
   @override
   Future<List<JobRequest>> getAssignableJobs() async {
     await gate();
-    _requireOrg();
+    _requireManager(_requireOrg().id);
     final orgProfileIds = db.providers.values
         .where((ProviderProfile p) => p.kind == ProviderKind.business)
         .map((ProviderProfile p) => p.userId)
@@ -5268,8 +5326,27 @@ double _metersBetween(GeoPoint a, GeoPoint b) {
 /// Suskii Meet
 /// ---------------------------------------------------------------------------
 
-class MockMeetupRepository extends _MockRepo implements MeetupRepository {
+class MockMeetupRepository extends _MockMeetRepo implements MeetupRepository {
   MockMeetupRepository(super.db, super.behavior);
+
+  /// `private.meet_account_refused`: until a new date of birth passes, an
+  /// account Meet refused sees only the meet-ups it is already part of.
+  bool get _refused => switch (meet.eligibility[_uid]) {
+    MeetEligibility.refused || MeetEligibility.unavailable => true,
+    MeetEligibility.none || MeetEligibility.eligible || null => false,
+  };
+
+  /// `private.meet_meetup_refusal_raise`, before a key is used: who can't
+  /// host or join, and who is asked for a date of birth first. Nobody is
+  /// asked while Meet is off for them.
+  void _requireAge() {
+    final ask = meet.v5 && _eligibility == MeetEligibility.none;
+    if ((_refused && !ask) || (_mine?.held ?? false)) {
+      throw const AppError(ErrorCodes.meetUnavailable);
+    }
+    if (_suspended) throw const AppError(ErrorCodes.meetSuspended);
+    if (ask) throw const AppError(ErrorCodes.meetEligibilityRequired);
+  }
 
   /// The stored row seen by the current user: who hosts, who is going and
   /// how many, as `private.meetup_rows` computes them. One staff took down
@@ -5341,6 +5418,7 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     MeetupTopic? topic,
   }) async {
     await gate();
+    if (_refused) throw const AppError(ErrorCodes.meetUnavailable);
     final now = serverNow();
     final list =
         <Meetup>[
@@ -5373,7 +5451,11 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
   @override
   Future<Meetup> getMeetup(String meetupId) async {
     await gate();
-    return _view(_find(meetupId));
+    final m = _view(_find(meetupId));
+    if (_refused && !m.isHost && !m.isAttending) {
+      throw const AppError(ErrorCodes.meetupNotFound);
+    }
+    return m;
   }
 
   @override
@@ -5382,6 +5464,7 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     required String idempotencyKey,
   }) async {
     await gate();
+    _requireAge();
     return idempotent('createMeetup', idempotencyKey, () async {
       final now = serverNow();
       final title = draft.title.trim();
@@ -5440,6 +5523,7 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     required String idempotencyKey,
   }) async {
     await gate();
+    _requireAge();
     return idempotent('joinMeetup', idempotencyKey, () async {
       final m = _view(_find(meetupId));
       if (m.isHost) throw const AppError(ErrorCodes.invalidState);

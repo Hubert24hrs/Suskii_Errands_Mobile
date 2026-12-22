@@ -1,4 +1,4 @@
--- Four things the console and an alert promised and did not do (fix round 2026-12-22).
+-- Five things the console, an alert and a dispute said and did not hold (fix round 2026-12-22).
 --
 --   staff_job_contact    B4. The money alarm and RB-02 tell support to ask both sides of a paid job
 --                        that stopped moving, and no page had a number to call.
@@ -6,6 +6,7 @@
 --                        `start_payment` reads another row, which stayed as it was (ADR-0040).
 --   accepted offer       The alert opened the job before its provider may read it.
 --   pre-registered SIMs  D13. The Nigerian rule the terms name was only in the development seed.
+--   a worker's dispute   V4. Somebody a business sent read "You received ...", the business's money.
 
 -- ---------------------------------------------------------------------------
 -- 1. The two phone numbers of a paid job that needs a call
@@ -19,12 +20,12 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_uid    uuid := private.require_user();
   v_person uuid;
   v_status public.job_status;
   v_reason text;
   v_phone  text;
 BEGIN
+  PERFORM private.require_user();
   IF NOT private.has_admin_role(ARRAY['super_admin', 'support_agent']::public.admin_role[]) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
   END IF;
@@ -312,3 +313,36 @@ INSERT INTO public.prohibited_items (country_code, key, kind, match_terms, actio
    ARRAY['pre-registered sim', 'preregistered sim', 'registered sim card',
          'already registered sim'], 'block')
 ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- 5. What a worker reads about a decided dispute
+-- ---------------------------------------------------------------------------
+-- From 20261219150000, with one change: the amounts are the business's, so a worker it sent reads
+-- the decision without them, as they do on the job itself.
+CREATE OR REPLACE FUNCTION private.dispute_summary(p_dispute_id uuid, p_role text, p_user uuid)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+  SELECT jsonb_build_object(
+    'id', d.id,
+    'request_id', d.request_id,
+    'reason_code', d.reason_code,
+    'status', d.status,
+    'created_at', d.created_at,
+    'sla_due_at', d.sla_due_at,
+    'currency', coalesce(j.currency, r.currency),
+    'my_role', p_role,
+    'opened_by_me', d.opened_by = p_user,
+    -- Support opened it (a stalled-job review), not either side: neither party opened it.
+    'opened_by_staff', private.dispute_party(d.id, d.opened_by) IS NULL,
+    'evidence_purged_at', d.evidence_purged_at,
+    'outcome', private.dispute_outcome(d.id, p_role)
+      - CASE WHEN p_role = 'provider' AND p_user IS DISTINCT FROM j.provider_id
+             THEN ARRAY['provider_received_minor', 'refund_on_job_minor'] ELSE '{}'::text[] END)
+  FROM public.disputes d
+  JOIN public.requests r ON r.id = d.request_id
+  LEFT JOIN public.jobs j ON j.request_id = d.request_id
+  WHERE d.id = p_dispute_id;
+$$;

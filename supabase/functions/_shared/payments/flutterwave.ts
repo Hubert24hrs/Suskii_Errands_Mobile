@@ -11,6 +11,7 @@ import { fromMajor, toMajor } from "./money.ts";
 import {
   type AccountResolveRequest,
   type AccountResolveResult,
+  type AvailableBalance,
   type ChargeVerification,
   type CheckoutRequest,
   type CheckoutResult,
@@ -44,6 +45,18 @@ export interface FlutterwaveConfig {
 }
 
 const DEFAULT_BASE = "https://api.flutterwave.com/v3";
+
+/**
+ * The most one transfer takes from the balance on top of its amount, in minor units: the highest fee
+ * on the price page ([V], read 2026-12-22: NGN 50 and RWF 2,000) and its VAT, which Nigeria's fees
+ * carry (the API reports 26.875 for a fee of 25 [V]) and Rwanda's may [A]. In naira also the 50 of
+ * stamp duty, in case it is ours to pay [A]. Too much only makes a payout wait a little longer; too
+ * little lets one be refused. A currency that is not here is not asked about.
+ */
+const HIGHEST_TRANSFER_COST_MINOR: ReadonlyMap<string, number> = new Map([
+  ["NGN", 10_375],
+  ["RWF", 2_360],
+]);
 
 /** The calls Flutterwave checks against the IP whitelist; the relay forwards these and no others. */
 export function needsRelay(method: "GET" | "POST", path: string): boolean {
@@ -345,6 +358,30 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     };
   }
 
+  async availableBalance(currency: string, signal: AbortSignal): Promise<AvailableBalance> {
+    const highestFeeMinor = HIGHEST_TRANSFER_COST_MINOR.get(currency);
+    if (highestFeeMinor === undefined) return { ok: false, reason: "unsupported_currency" };
+    const result = await this.call<{ currency?: string; available_balance?: number }>(
+      "GET",
+      `/balances/${currency}`,
+      undefined,
+      signal,
+    );
+    if (!result.ok) {
+      // There is no wallet for a currency before its first payment, so there is nothing to pay from.
+      return result.reason === "gateway_no_wallet" && !result.unclear
+        ? { ok: true, availableMinor: 0, highestFeeMinor }
+        : { ok: false, reason: result.reason };
+    }
+    // Not `ledger_balance`: that has been collected and not settled, and transfers cannot use it.
+    const availableMinor = result.data.currency === currency
+      ? balanceMinor(result.data.available_balance, currency)
+      : undefined;
+    return availableMinor === undefined
+      ? { ok: false, reason: "gateway_balance_unreadable" }
+      : { ok: true, availableMinor, highestFeeMinor };
+  }
+
   async resolveAccount(request: AccountResolveRequest, signal: AbortSignal): Promise<AccountResolveResult> {
     // The documented name enquiry is for bank accounts, and every example is Nigerian. Elsewhere
     // there is nothing to ask, which is an answer of its own rather than a failure.
@@ -446,6 +483,19 @@ function safeFromMajor(value: unknown, currency: string): number | undefined {
   }
 }
 
+/** Rounded down, because fees leave fractions of a kobo that pay for nothing. */
+function balanceMinor(value: unknown, currency: string): number | undefined {
+  // A number and nothing else: `fromMajor` reads an empty string as 0, which would stop every payout.
+  if (typeof value !== "number") return undefined;
+  try {
+    const minor = fromMajor(value, currency);
+    if (minor === undefined) return undefined;
+    return toMajor(minor, currency) > value ? minor - 1 : minor;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The documented checks: our reference, `successful`, and the amount and currency reported. */
 export function chargeVerification(data: FlwCharge, expectedReference: string): ChargeVerification {
   if (data.tx_ref !== expectedReference) return { ok: false, settled: false, reason: "reference_mismatch" };
@@ -495,6 +545,7 @@ export function withTestDetail(reason: string, message: unknown): string {
 export function failureReason(status: number, message: unknown): string {
   const text = refusedByStatus(status) || typeof message !== "string" ? "" : message.toLowerCase();
   if (/insufficient/.test(text)) return "gateway_insufficient_balance";
+  if (/no wallet found/.test(text)) return "gateway_no_wallet";
   if (/whitelist|ip address/.test(text)) return "gateway_ip_not_allowed";
   if (/duplicate|already (exists|been used)/.test(text)) return "gateway_duplicate_reference";
   if (/(account|bank)[^.]*(invalid|not found|resolve|incorrect)|invalid[^.]*(account|bank)/.test(text)) {

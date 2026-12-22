@@ -7,6 +7,7 @@ import { providerRepository } from '@/lib/repositories';
 import { currentOffers } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { ProviderPage, errorText, pageTitle } from '../_shared';
+import { useOfferErrands } from './OfferErrand';
 import { ProviderOfferCard } from './ProviderOfferCard';
 
 /**
@@ -17,6 +18,7 @@ export function MyOffersClient({ locale, dict }: { locale: Locale; dict: Diction
   const t = dict.provider;
   const offers = useQuery({ queryKey: ['provider', 'offers'], queryFn: () => providerRepository.getMyOffers() });
   const current = offers.data ? currentOffers(offers.data) : [];
+  const errands = useOfferErrands().data;
 
   return (
     <ProviderPage locale={locale} dict={dict}>
@@ -36,7 +38,12 @@ export function MyOffersClient({ locale, dict }: { locale: Locale; dict: Diction
         <ul className="flex flex-col gap-md" data-testid="my-offers">
           {current.map((offer) => (
             <li key={offer.id}>
-              <ProviderOfferCard offer={offer} dict={dict} />
+              <ProviderOfferCard
+                offer={offer}
+                dict={dict}
+                errand={errands?.find((e) => e.requestId === offer.requestId)}
+                jobHref={`/${locale}/provider/jobs/${offer.requestId}`}
+              />
             </li>
           ))}
         </ul>

@@ -222,6 +222,7 @@ class MockMeetExploreRepository extends _MockMeetRepo
     await gate();
     _require(feature: MeetFeature.discovery, needProfile: true);
     _requirePerk(MeetPerks.seeLikes);
+    _checkLimit(limit);
     final me = _me.profileId;
     return <ExploreCard>[
       for (final id in _likers(me))
@@ -239,6 +240,7 @@ class MockMeetExploreRepository extends _MockMeetRepo
     await gate();
     _require(feature: MeetFeature.discovery, needProfile: true);
     _requirePerk(MeetPerks.profileVisitors);
+    _checkLimit(limit);
     final me = _me.profileId;
     final visits =
         (meet.visits[me] ?? const <String, DateTime>{}).entries
@@ -515,6 +517,14 @@ class MockMeetExploreRepository extends _MockMeetRepo
         _openConversation(me, profileId) != null) {
       throw const AppError(ErrorCodes.meetProfileNotFound);
     }
+    // Any 24 hours, not the day: the one limit that has no midnight.
+    final dayAgo = _now.subtract(const Duration(hours: 24));
+    if (meet.reach
+            .where((r) => r.from == me && r.createdAt.isAfter(dayAgo))
+            .length >=
+        10) {
+      throw const AppError(ErrorCodes.meetDailyLimit);
+    }
     final verdict = meet.filter.screen(body, surface: 'reach_note');
     if (verdict.action != 'allow') {
       return MeetReachSendResult(status: 'blocked', reason: verdict.category);
@@ -539,14 +549,9 @@ class MockMeetExploreRepository extends _MockMeetRepo
     _require(feature: MeetFeature.chat);
     final me = _me.profileId;
     final now = _now;
-    final rows = meet.reach.where(
-      (r) => inbox
-          ? r.to == me &&
-                r.status == 'pending' &&
-                r.expiresAt.isAfter(now) &&
-                _reachable(me, r.from)
-          : r.from == me,
-    );
+    final rows = inbox
+        ? _pendingRequestsTo(me)
+        : meet.reach.where((r) => r.from == me);
     return <MeetReachRequest>[
       for (final r in rows.toList().reversed)
         MeetReachRequest(

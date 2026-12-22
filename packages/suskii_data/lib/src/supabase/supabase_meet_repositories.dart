@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
+import '../meet_conversation_pages.dart';
 import 'supabase_gateway.dart';
 import 'supabase_mappers.dart';
 
@@ -393,14 +394,14 @@ class SupabaseMeetChatRepository implements MeetChatRepository {
   ];
 
   @override
-  Stream<List<MeetConversation>> watchConversations() {
+  Stream<List<MeetConversation>> watchConversations({int limit = 30}) {
     final uid = _gw.currentAuthUserId;
     return _distinct(
       _gw.refreshes(
         topics: <String>[if (uid != null) 'user:$uid'],
         every: every,
       ),
-      () => conversations(),
+      () => newestMeetConversations(this, limit),
       (list) => jsonEncode(<Object?>[for (final c in list) c.toJson()]),
     );
   }
@@ -409,7 +410,7 @@ class SupabaseMeetChatRepository implements MeetChatRepository {
   Future<MeetMessagePage> messages(
     String conversationId, {
     int? beforeId,
-    int limit = 50,
+    int limit = kMeetMessagePage,
   }) async {
     final rows = _list(
       await _gw.rpc('meet_messages', <String, Object?>{

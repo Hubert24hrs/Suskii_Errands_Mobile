@@ -174,6 +174,22 @@ abstract class _MockMeetRepo extends _MockRepo {
 
   void _changed(String what) => meet.changes.add(what);
 
+  /// What the inbox of requests holds, which is also what the badge counts.
+  Iterable<MockMeetReach> _pendingRequestsTo(String me) => meet.reach.where(
+    (r) =>
+        r.to == me &&
+        r.status == 'pending' &&
+        r.expiresAt.isAfter(_now) &&
+        _reachable(me, r.from),
+  );
+
+  /// The server's page size: more than a hundred is refused, not cut short.
+  void _checkLimit(int limit) {
+    if (limit < 1 || limit > 100) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+  }
+
   /// [read] at once and again on every Meet change: the mock's stand-in for
   /// a stream that re-reads on a broadcast.
   Stream<T> _watch<T>(Future<T> Function() read) {
@@ -275,6 +291,7 @@ class MockMeetAccessRepository extends _MockMeetRepo
                         m.liveAt(_now),
                   )
                   .length,
+              requests: _pendingRequestsTo(me).length,
             ),
     );
   }
@@ -565,11 +582,19 @@ class MockMeetProfileRepository extends _MockMeetRepo
     if (!meet.locationConsent.contains(_uid)) {
       throw const AppError(ErrorCodes.consentRequired);
     }
+    // Free to correct until the profile is live, then once every 6 hours.
+    final setAt = p.areaSetAt;
+    if (p.status == MeetProfileStatus.active &&
+        setAt != null &&
+        setAt.isAfter(_now.subtract(const Duration(hours: 6)))) {
+      throw const AppError(ErrorCodes.meetRateLimited);
+    }
     p
       ..areaLabel = lat > 6.3 && lat < 6.8 && lng > 3.0 && lng < 3.7
           ? 'Lekki, Lagos'
           : 'Abuja, FCT'
-      ..cityCode = 'LOS';
+      ..cityCode = 'LOS'
+      ..areaSetAt = _now;
     return MeetAreaResult(areaLabel: p.areaLabel, cityCode: p.cityCode);
   }, argsHash: '${lat.toStringAsFixed(1)}|${lng.toStringAsFixed(1)}');
 
@@ -1094,6 +1119,7 @@ class MockMeetChatRepository extends _MockMeetRepo
   }) async {
     await gate();
     _require(feature: MeetFeature.chat);
+    _checkLimit(limit);
     final me = _mine?.profileId;
     if (me == null) return const <MeetConversation>[];
     DateTime activity(MockMeetConversation c) =>
@@ -1148,17 +1174,18 @@ class MockMeetChatRepository extends _MockMeetRepo
       body == null ? null : (body.length > 80 ? body.substring(0, 80) : body);
 
   @override
-  Stream<List<MeetConversation>> watchConversations() =>
-      _watch(() => conversations());
+  Stream<List<MeetConversation>> watchConversations({int limit = 30}) =>
+      _watch(() => newestMeetConversations(this, limit));
 
   @override
   Future<MeetMessagePage> messages(
     String conversationId, {
     int? beforeId,
-    int limit = 50,
+    int limit = kMeetMessagePage,
   }) async {
     await gate();
     _require(feature: MeetFeature.chat);
+    _checkLimit(limit);
     final me = _me.profileId;
     final c = _conversation(conversationId);
     final peer = meet.people[c.other(me)];
@@ -1944,6 +1971,12 @@ class MockMeetSafetyRepository extends _MockMeetRepo
             waiting.status == VerificationPoseStatus.submitted) {
           return waiting.copyWith(expiresAt: null);
         }
+        final times = meet.poseTimes.putIfAbsent(_uid, () => <DateTime>[]);
+        final dayAgo = _now.subtract(const Duration(hours: 24));
+        if (times.where((t) => t.isAfter(dayAgo)).length >= 5) {
+          throw const AppError(ErrorCodes.meetRateLimited);
+        }
+        times.add(_now);
         final pose = VerificationPose(
           verificationId: randomUuidV4(math.Random()),
           poseKey: 'thumb_up',

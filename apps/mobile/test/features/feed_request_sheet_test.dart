@@ -123,10 +123,7 @@ void main() {
         says ? findsOneWidget : findsNothing,
       );
       if (goods != null && says) {
-        expect(
-          find.text(l10n.feedGoodsMoney(goods.format())),
-          findsOneWidget,
-        );
+        expect(find.text(l10n.feedGoodsMoney(goods.format())), findsOneWidget);
       }
       await app.dispose(tester);
     });

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gm;
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
+import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
@@ -179,6 +180,57 @@ void main() {
     final [first, retry, moved] = keys;
     expect(retry, first);
     expect(moved, isNot(first));
+    await app.dispose(tester);
+  });
+
+  testWidgets('the words fit what the server takes, and the places too', (
+    tester,
+  ) async {
+    final app = await filledForm(tester, location: _HostAtHome());
+    Finder box(String key) =>
+        find.descendant(of: byKey(key), matching: find.byType(TextField));
+    String typed(String key) =>
+        tester.widget<TextField>(box(key)).controller!.text;
+    for (final (key, most) in <(String, int)>[
+      ('meet.title', 80),
+      ('meet.description', 1000),
+      ('meet.venue', 120),
+    ]) {
+      await tester.enterText(box(key), 'a' * (most + 5));
+      await settle(tester);
+      expect(typed(key), hasLength(most), reason: key);
+    }
+    await pin(tester, park);
+    await scroll(tester, toEnd: true);
+
+    // Nothing goes until the places are right, and the field says so.
+    for (final (places, fits) in <(String, bool)>[
+      ('', false),
+      ('1', false),
+      ('501', false),
+      ('2', true),
+      ('500', true),
+    ]) {
+      await tester.enterText(box('meet.capacity'), places);
+      await settle(tester);
+      expect(
+        find.text(l10n.meetFormCapacityNeeded),
+        fits ? findsNothing : findsOneWidget,
+        reason: 'places "$places"',
+      );
+      expect(
+        tester.widget<SButton>(byKey('meet.publish')).onPressed,
+        fits ? isNotNull : isNull,
+        reason: 'places "$places"',
+      );
+    }
+    await publish(tester);
+    final hosted = app.database.meetups.values.singleWhere(
+      (Meetup m) => m.capacity == 500,
+    );
+    expect(hosted.title, hasLength(80));
+    expect(hosted.venueName, hasLength(120));
+    expect(hosted.description, hasLength(1000));
     await app.dispose(tester);
   });
 }

@@ -106,13 +106,22 @@ class SupabaseProviderRepository implements ProviderRepository {
     return rows.map((row) => offerFromRow(row)).toList(growable: false);
   }, every: const Duration(seconds: 10));
 
+  @override
+  Future<List<OfferRequest>> getMyOfferRequests() async {
+    final rows = await _gateway.rpc('my_offer_requests');
+    return List<Map<String, dynamic>>.from(rows as List<dynamic>)
+        .map(offerRequestFromRow)
+        .toList(growable: false);
+  }
+
   /// The jobs this person runs, newest first: the ones whose offer was
   /// theirs, and the ones a business handed them (V4). Asked for in one read,
   /// because from the payment on an ordinary job names the same person twice.
   Future<List<Map<String, dynamic>>> _myJobRows({int? limit}) =>
       _gateway.selectWhereAny(
         'jobs',
-        'request_id, confirmed_at',
+        'request_id, provider_id, agreed_amount_minor, currency, assigned_at, '
+            'confirmed_at, created_at',
         anyOf: const <String>['provider_id', 'worker_id'],
         value: _gateway.currentAuthUserId!,
         orderBy: 'created_at',
@@ -158,15 +167,70 @@ class SupabaseProviderRepository implements ProviderRepository {
   @override
   Stream<List<JobRequest>> watchMyJobs() => _gateway.streamRead(() async {
     final now = clock.now();
-    final jobs = await _myJobRows(limit: 200);
-    final requests = await _requestsOf(
-      jobs.where((job) => _mayBeActive(job, now)),
-    );
+    final jobs = (await _myJobRows(limit: 200))
+        .where((job) => _mayBeActive(job, now))
+        .toList(growable: false);
+    final requests = await _requestsOf(jobs);
+    final read = <String>{for (final request in requests) request.id};
+    requests
+      ..addAll(
+        await _unpaidJobs(
+          jobs.where(
+            (job) =>
+                job['assigned_at'] == null &&
+                job['provider_id'] == _gateway.currentAuthUserId &&
+                !read.contains(SupabaseGateway.asId(job['request_id'])),
+          ),
+        ),
+      )
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     // Under way, or finished within the week (owner, 2026-12-08).
     return List<JobRequest>.unmodifiable(
       requests.where((request) => request.showsAmongActive(now)),
     );
   }, topics: <String>['user:${_gateway.currentAuthUserId}']);
+
+  /// Accepted errands that were cancelled before the payment. Their `jobs`
+  /// rows stay as they are for good, so without this they would be asked
+  /// about every few seconds.
+  final Set<String> _cancelledUnpaid = <String>{};
+
+  /// The jobs whose customer has not paid. Row security keeps the request
+  /// from the provider until then (R-05), so they are told from the job's own
+  /// row and `my_offer_requests`. Without that answer they are left out, and
+  /// the paid jobs still show.
+  Future<List<JobRequest>> _unpaidJobs(
+    Iterable<Map<String, dynamic>> rows,
+  ) async {
+    final jobs = <String, Map<String, dynamic>>{
+      for (final row in rows) SupabaseGateway.asId(row['request_id']): row,
+    }..removeWhere((id, _) => _cancelledUnpaid.contains(id));
+    if (jobs.isEmpty) return const <JobRequest>[];
+    final List<OfferRequest> errands;
+    try {
+      errands = await getMyOfferRequests();
+    } on AppError {
+      return const <JobRequest>[];
+    }
+    final unpaid = <JobRequest>[];
+    for (final errand in errands) {
+      final job = jobs[errand.requestId];
+      if (job == null) continue;
+      if (errand.status.isTerminal) _cancelledUnpaid.add(errand.requestId);
+      if (!errand.status.awaitsPayment) continue;
+      unpaid.add(
+        errand.asUnpaidJob(
+          providerId: SupabaseGateway.asId(job['provider_id']),
+          createdAt: SupabaseGateway.asTimestamp(job['created_at']),
+          agreedPrice: moneyOrNull(
+            job['agreed_amount_minor'],
+            job['currency'] as String? ?? 'NGN',
+          ),
+        ),
+      );
+    }
+    return unpaid;
+  }
 
   @override
   Future<List<JobRequest>> getMyJobsHistory({

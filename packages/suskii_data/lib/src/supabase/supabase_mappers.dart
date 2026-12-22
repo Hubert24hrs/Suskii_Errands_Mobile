@@ -513,6 +513,7 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     providerName: _cardName(card),
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
     providerRating: ((card?['rating_avg_milli'] as num?)?.toInt() ?? 0) / 1000,
+    providerJobsCompleted: (card?['jobs_completed'] as num?)?.toInt(),
     providerTrustLevel: trustLevelFromWire(card?['trust_level']),
     amount: Money(SupabaseGateway.asMinorUnits(row['amount_minor']), currency),
     status: offerStatusFromWire(row['status']),
@@ -1101,13 +1102,6 @@ WalletTransaction withdrawalTransactionFromRow(
 JobRequest jobRequestFromFeedRow(Map<String, dynamic> row) {
   final currency = row['currency'] as String? ?? 'NGN';
   final isCustom = row['is_custom_category'] as bool? ?? false;
-  GeoPoint? approxPoint(Object? lat, Object? lng) {
-    final la = (lat as num?)?.toDouble();
-    final lo = (lng as num?)?.toDouble();
-    if (la == null || lo == null) return null;
-    return GeoPoint(latitude: la, longitude: lo);
-  }
-
   final hasDestination = row['has_destination'] as bool? ?? false;
   return JobRequest(
     id: SupabaseGateway.asId(row['request_id']),
@@ -1121,12 +1115,12 @@ JobRequest jobRequestFromFeedRow(Map<String, dynamic> row) {
         .cast<String>(),
     pickup: PlaceRef(
       label: row['pickup_area'] as String? ?? '',
-      point: approxPoint(row['pickup_approx_lat'], row['pickup_approx_lng']),
+      point: _approxPoint(row['pickup_approx_lat'], row['pickup_approx_lng']),
     ),
     destination: hasDestination
         ? PlaceRef(
             label: '',
-            point: approxPoint(
+            point: _approxPoint(
               row['destination_approx_lat'],
               row['destination_approx_lng'],
             ),
@@ -1143,6 +1137,37 @@ JobRequest jobRequestFromFeedRow(Map<String, dynamic> row) {
     expiresAt: row['expires_at'] == null
         ? null
         : SupabaseGateway.asTimestamp(row['expires_at']),
+  );
+}
+
+GeoPoint? _approxPoint(Object? lat, Object? lng) {
+  if (lat is! num || lng is! num) return null;
+  return GeoPoint(latitude: lat.toDouble(), longitude: lng.toDouble());
+}
+
+/// A `my_offer_requests` row.
+OfferRequest offerRequestFromRow(Map<String, dynamic> row) {
+  final isCustom = row['is_custom_category'] as bool? ?? false;
+  return OfferRequest(
+    threadId: SupabaseGateway.asId(row['thread_id']),
+    requestId: SupabaseGateway.asId(row['request_id']),
+    categoryId: isCustom
+        ? 'custom'
+        : (row['category_key'] as String? ?? 'custom'),
+    isCustomCategory: isCustom,
+    customCategoryLabel: row['custom_category_label'] as String?,
+    description: row['description'] as String?,
+    urgency: urgencyFromWire(row['urgency']),
+    status: jobStatusFromWire(row['request_status']),
+    hasDestination: row['has_destination'] as bool? ?? false,
+    area: _approxPoint(row['pickup_approx_lat'], row['pickup_approx_lng']),
+    scheduledAt: row['scheduled_at'] == null
+        ? null
+        : SupabaseGateway.asTimestamp(row['scheduled_at']),
+    itemFloat: moneyOrNull(
+      row['item_float_minor'],
+      row['currency'] as String? ?? 'NGN',
+    ),
   );
 }
 

@@ -737,3 +737,102 @@ Deno.test("relay: an upstream timeout was forwarded, so it is ambiguous, not a r
     assertEquals(r, { ok: false, reason, unclear: true });
   }
 });
+
+Deno.test("D16: what transfers can be paid from, in minor units and never rounded up", async () => {
+  for (
+    const [available, currency, expected] of [
+      [2168880, "NGN", 216888000],
+      [12500.5, "NGN", 1250050],
+      [0.29, "NGN", 29],
+      [100.005, "NGN", 10000],
+      [100.0099, "NGN", 10000],
+      [0, "NGN", 0],
+      [-5.505, "NGN", -551],
+      [5000, "RWF", 5000],
+      [4999.99, "RWF", 4999],
+    ] as const
+  ) {
+    const { p, seen } = provider(() => ({
+      body: {
+        status: "success",
+        message: "Wallet balance fetched",
+        data: { currency, available_balance: available, ledger_balance: 99999999.99 },
+      },
+    }));
+    assertEquals(await p.availableBalance(currency, signal()), {
+      ok: true,
+      availableMinor: expected,
+      highestFeeMinor: currency === "NGN" ? 10375 : 2360,
+    });
+    assertEquals(seen.map((s) => [s.method, s.url, s.body]), [
+      ["GET", `https://api.flutterwave.com/v3/balances/${currency}`, null],
+    ]);
+  }
+});
+
+Deno.test("D16: the balance is asked for directly, not through the relay", async () => {
+  const seen: Array<[string, string | null]> = [];
+  const p = new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK-abc-X",
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    relay: { url: "https://relay.example/", secret: "relay-secret" },
+    fetch: (input, init) => {
+      seen.push([String(input), new Headers(init?.headers).get("x-relay-secret")]);
+      const body = { status: "success", data: { currency: "RWF", available_balance: 7360 } };
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    },
+  });
+  assertEquals(await p.availableBalance("RWF", signal()), { ok: true, availableMinor: 7360, highestFeeMinor: 2360 });
+  assertEquals(seen, [["https://api.flutterwave.com/v3/balances/RWF", null]]);
+});
+
+Deno.test("D16: no wallet for the currency yet means that there is nothing to pay from", async () => {
+  const body = { status: "error", message: "No wallet found for specified currency", data: null };
+  for (const status of [200, 400, 404]) {
+    const { p } = provider(() => ({ status, body }));
+    assertEquals(await p.availableBalance("RWF", signal()), { ok: true, availableMinor: 0, highestFeeMinor: 2360 });
+  }
+  // The same words with an error of theirs, a rejected key or too many requests prove nothing.
+  for (const [status, reason] of [[500, "gateway_no_wallet"], [401, "gateway_http_401"], [429, "gateway_http_429"]]) {
+    const { p } = provider(() => ({ status: Number(status), body }));
+    assertEquals(await p.availableBalance("RWF", signal()), { ok: false, reason: String(reason) });
+  }
+});
+
+Deno.test("D16: a balance that cannot be read is unknown, never empty", async () => {
+  const success = (data: unknown) => ({ body: { status: "success", data } });
+  for (
+    const [reply, reason] of [
+      [success({ currency: "USD", available_balance: 5 }), "gateway_balance_unreadable"],
+      [success({ available_balance: 5 }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", ledger_balance: 5 }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", available_balance: "" }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", available_balance: null }), "gateway_balance_unreadable"],
+      [success({ currency: "NGN", available_balance: 1e30 }), "gateway_balance_unreadable"],
+      [success([{ currency: "NGN", available_balance: 5 }]), "gateway_balance_unreadable"],
+      [success(null), "gateway_http_200"],
+      [{ status: 503, body: { status: "error", message: "Try again later" } }, "gateway_http_503"],
+      // Only sounds like an empty balance.
+      [{ status: 403, body: { status: "error", message: "Insufficient permission" } }, "gateway_insufficient_balance"],
+    ] as Array<[{ status?: number; body: unknown }, string]>
+  ) {
+    const { p } = provider(() => reply);
+    assertEquals(await p.availableBalance("NGN", signal()), { ok: false, reason });
+  }
+  const failing = (error: Error) =>
+    new FlutterwavePaymentProvider({
+      secretKey: "FLWSECK-abc-X",
+      secretHash: "hash",
+      defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+      fetch: () => Promise.reject(error),
+    });
+  assertEquals(await failing(new DOMException("late", "TimeoutError")).availableBalance("NGN", signal()), {
+    ok: false,
+    reason: "gateway_timeout",
+  });
+  // No price known for a transfer in that currency, so no telling what is enough.
+  const { p, seen } = provider(() => success({ currency: "KES", available_balance: 5 }));
+  assertEquals(await p.availableBalance("KES", signal()), { ok: false, reason: "unsupported_currency" });
+  assertEquals(seen, []);
+});

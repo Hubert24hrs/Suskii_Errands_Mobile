@@ -463,6 +463,10 @@ export interface Offer {
   providerId: string;
   providerName: string;
   providerRating: number;
+  /** Undefined when their card could not be read, which is not the same as none. */
+  providerRatingCount?: number;
+  /** Jobs that customers confirmed. Undefined when their card could not be read. */
+  providerJobsCompleted?: number;
   providerTrustLevel: TrustLevel;
   amount: Money;
   status: OfferStatus;
@@ -485,6 +489,32 @@ export interface Offer {
   expiresAt?: Date;
   /** The negotiation thread (one per provider per request). */
   threadId?: string;
+}
+
+/** What one of a provider's own offers is about, as the feed showed it to them
+ * (`my_offer_requests`). The request itself is closed to them until the customer has paid. */
+export interface OfferRequest {
+  threadId: string;
+  requestId: string;
+  categoryId: string;
+  isCustomCategory: boolean;
+  customCategoryLabel?: string;
+  /** Undefined when staff took the words down. */
+  description?: string;
+  urgency: Urgency;
+  /** Where the errand stands: agreed, waiting for the payment, cancelled. */
+  status: JobStatus;
+  hasDestination: boolean;
+  /** The pickup, rounded to about a kilometre. */
+  area?: GeoPoint;
+  scheduledAt?: Date;
+  itemFloat?: Money;
+}
+
+/** A job the customer has not paid for: its provider may read what was agreed, not the errand. */
+export interface UnpaidJob {
+  requestId: string;
+  agreedPrice: Money;
 }
 
 export type OfferSide = 'customer' | 'provider';
@@ -1392,13 +1422,6 @@ export interface PayoutAccountResult {
   nameMatch: boolean;
 }
 
-/** Minutes since local midnight; dayOfWeek 1 = Monday … 7 = Sunday. */
-export interface AvailabilitySlot {
-  dayOfWeek: number;
-  startMinutes: number;
-  endMinutes: number;
-}
-
 export type GoalPeriod = 'weekly' | 'monthly';
 
 export interface EarningsGoal {
@@ -1419,6 +1442,8 @@ export interface ProviderInsights {
   acceptanceRate: number;
   completionRate: number;
   avgRating: number;
+  /** Zero makes the two beside it numbers about nothing. */
+  ratingCount: number;
   fiveStarShare: number;
   avgResponseTimeSeconds: number;
   periodDays: number;
@@ -1510,7 +1535,6 @@ export interface RequestBusinessDetailsInput {
   costCenter?: string;
   onsiteContactName?: string;
   onsiteContactPhone?: string;
-  invoiceRequired?: boolean;
 }
 
 /** What a request page shows about the business it was placed for. */
@@ -1521,7 +1545,6 @@ export interface RequestBusinessDetails {
   costCenter: string | null;
   onsiteContactName: string | null;
   onsiteContactPhone: string | null;
-  invoiceRequired: boolean;
 }
 
 export interface OrgMember {
@@ -1562,10 +1585,17 @@ export interface MeetProfileSummary {
   verified: boolean;
 }
 
+/** The Meet terms and community guidelines somebody agrees to when they give their date of birth. */
+export interface MeetGuidelines {
+  requiredVersion: number;
+  url?: string;
+}
+
 export interface MeetState {
   /** Meet v5 on for this account; false means today's meet-ups page. */
   v5: boolean;
   eligibility?: MeetEligibility;
+  guidelines?: MeetGuidelines;
   profile?: MeetProfileSummary;
   suspended: boolean;
 }

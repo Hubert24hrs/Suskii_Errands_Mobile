@@ -1,7 +1,8 @@
 'use client';
 
 // What people reported about errands, meet-ups and each other. Every report about the same meet-up
-// is one piece of work, because the server decides them together.
+// is one piece of work, because the server closes them together, but one about a child is always
+// taken by itself, so that somebody has read it.
 
 import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -11,11 +12,15 @@ import { isAppError, userReportsRepository } from '@/lib/repositories';
 import {
   REPORT_NOTE_LIMIT,
   aboutText,
+  goesToMeetSafety,
+  isAboutChild,
   needsNote,
+  refusalOf,
   removalOf,
   reportDecisions,
   sentByThem,
   toldOf,
+  type Removal,
   type ReportDecision,
   type ReportWork,
 } from '@/lib/userReports';
@@ -44,7 +49,7 @@ import {
   strong,
   useServerNow,
 } from '../meet-safety/parts';
-import { reasonWord } from '../meet-safety/words';
+import { reasonWord, takenLine, takenWord } from '../meet-safety/words';
 import { Choices, effectText } from './Choices';
 import { Opener, Queue } from './Queue';
 import { What, Who, WithCase } from './What';
@@ -55,6 +60,8 @@ const shared = dict.meetSafety;
 export interface Viewer {
   accountId: string;
   superAdmin: boolean;
+  /** Decides in Meet safety as well, so what goes on there from here is theirs already. */
+  meetStaff: boolean;
 }
 
 export function ReportedTab({
@@ -70,7 +77,8 @@ export function ReportedTab({
   work: ReportWork | undefined;
   viewer: Viewer;
   onOpen: (key: string | null) => void;
-  onTaken: () => void;
+  /** Reads the lists again. */
+  onChanged: () => Promise<unknown>;
   onDecided: (notice: Notice) => void;
 }) {
   const now = useServerNow();
@@ -81,7 +89,10 @@ export function ReportedTab({
       key: 'reason',
       label: shared.columns.reason,
       render: (row) => (
-        <Opener onOpen={() => onOpen(row.key)} chips={<Chips work={row} />}>
+        <Opener
+          onOpen={() => onOpen(row.key)}
+          chips={<Chips work={row} viewerId={rest.viewer.accountId} />}
+        >
           {reasonWord(row.lead.reason)}
         </Opener>
       ),
@@ -98,7 +109,8 @@ export function ReportedTab({
     {
       key: 'due',
       label: shared.columns.due,
-      render: ({ lead }) => {
+      render: ({ lead, escalatedAt }) => {
+        if (escalatedAt) return t.reports.sentOn.replace('{date}', formatDateTime(escalatedAt));
         const due = dueText(lead.dueAt, now, shared.due);
         return <span className={due.overdue ? alertText : undefined}>{due.text}</span>;
       },
@@ -123,11 +135,21 @@ export function ReportedTab({
   );
 }
 
-function Chips({ work: { lead, reports, takeId } }: { work: ReportWork }) {
+function Chips({
+  work: { lead, reports, takeId, escalatedAt },
+  viewerId,
+}: {
+  work: ReportWork;
+  viewerId: string;
+}) {
   return (
     <>
       {lead.urgent ? <StatusChip label={shared.urgent} tone="error" /> : null}
-      {takeId ? null : <StatusChip label={t.reports.taken} tone="info" />}
+      {escalatedAt ? (
+        <StatusChip label={shared.statuses.escalated} tone="info" />
+      ) : takeId ? null : (
+        <StatusChip label={takenWord(lead.taken, viewerId)} tone="info" />
+      )}
       {reports.length > 1 ? (
         <StatusChip
           label={t.reports.many.replace('{n}', String(reports.length))}
@@ -142,23 +164,23 @@ function Work({
   work,
   viewer,
   onBack,
-  onTaken,
+  onChanged,
   onDecided,
 }: {
   work: ReportWork;
   viewer: Viewer;
   onBack: () => void;
-  onTaken: () => void;
+  onChanged: () => Promise<unknown>;
   onDecided: (notice: Notice) => void;
 }) {
   const now = useServerNow();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
-  const { lead, reports } = work;
+  const { lead, reports, escalatedAt } = work;
   const due = dueText(lead.dueAt, now, shared.due);
   const rest = (content: CaseContent | undefined, detail?: CaseDetail) => (
     <>
-      <What content={content} />
+      <What content={content} takenDown={detail?.takenDown} />
       <Who
         title={t.person.reported}
         name={lead.subjectName}
@@ -169,7 +191,7 @@ function Work({
         work={work}
         detail={detail}
         viewer={viewer}
-        onTaken={onTaken}
+        onChanged={onChanged}
         onDecided={onDecided}
       />
     </>
@@ -192,11 +214,12 @@ function Work({
           >
             {reasonWord(lead.reason)}
           </h2>
-          <Chips work={work} />
+          <Chips work={work} viewerId={viewer.accountId} />
         </div>
-        <p className={`text-body-medium ${quiet}`}>
-          <span className={due.overdue ? alertText : undefined}>{due.text}.</span>
-          {work.takeId ? null : ` ${t.reports.isTaken}`}
+        <p className={`text-body-medium ${!escalatedAt && due.overdue ? alertText : quiet}`}>
+          {escalatedAt
+            ? t.reports.sentUp.replace('{date}', formatDateTime(escalatedAt))
+            : `${due.text}.`}
         </p>
         <div className="flex flex-wrap items-center gap-md">
           <dl className="min-w-0">
@@ -211,15 +234,17 @@ function Work({
         </div>
       </div>
 
-      {lead.urgent ? (
+      {lead.urgent && (viewer.superAdmin || !escalatedAt) ? (
         <Steps
           intro={shared.review.steps.child_safety}
           steps={[
             ...t.steps.first,
-            t.steps.take,
-            ...(viewer.superAdmin ? t.steps.superAdmin : t.steps.support),
+            ...(escalatedAt ? [] : [t.steps.take]),
+            ...(lead.kind === 'meetup'
+              ? t.steps.meetup[viewer.meetStaff ? 'meetStaff' : 'support']
+              : t.steps.errand[viewer.superAdmin ? 'superAdmin' : 'support']),
           ]}
-          ncmec={viewer.superAdmin}
+          ncmec={viewer.superAdmin && lead.kind === 'errand'}
         />
       ) : null}
 
@@ -229,6 +254,13 @@ function Work({
             <li key={report.id} className="flex flex-col gap-xs">
               <p className={`text-label-large ${strong}`}>{reasonWord(report.reason)}</p>
               <p className={`text-body-small ${quiet}`}>{reportedBy(report)}</p>
+              {report.taken ? (
+                <p className={`text-body-small ${quiet}`}>
+                  {takenLine(report.taken, viewer.accountId)}
+                </p>
+              ) : reports.length > 1 && report.status === 'open' ? (
+                <p className={`text-body-small ${strong}`}>{t.reports.notTaken}</p>
+              ) : null}
               {report.details ? (
                 <Quote>{report.details}</Quote>
               ) : (
@@ -242,7 +274,13 @@ function Work({
       {lead.caseId ? (
         <WithCase caseId={lead.caseId}>{(detail) => rest(detail.content, detail)}</WithCase>
       ) : (
-        rest(lead.errand && { kind: 'request', ...lead.errand })
+        rest(
+          lead.errand
+            ? { kind: 'request', ...lead.errand }
+            : lead.kind === 'meetup'
+              ? { kind: 'gone' }
+              : undefined,
+        )
       )}
     </div>
   );
@@ -262,14 +300,14 @@ function Decide({
   work,
   detail,
   viewer,
-  onTaken,
+  onChanged,
   onDecided,
 }: {
   work: ReportWork;
   /** Undefined when there is no case, so nothing the server could take down. */
   detail: CaseDetail | undefined;
   viewer: Viewer;
-  onTaken: () => void;
+  onChanged: () => Promise<unknown>;
   onDecided: (notice: Notice) => void;
 }) {
   const now = useServerNow();
@@ -278,22 +316,31 @@ function Decide({
   const [note, setNote] = useState('');
   const [missing, setMissing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  // The list says so too, once it has been read again.
-  const [takenId, setTakenId] = useState<string>();
-  const { lead, reports } = work;
-  const takeId = work.takeId === takenId ? undefined : work.takeId;
-  const removal = detail && removalOf(detail.content, now);
-  const choices = reportDecisions(removal, takeId !== undefined);
-  // Somebody else may take it while it is being asked about.
+  const { lead, reports, takeId } = work;
+  const removal = detail && removalOf(detail, now);
+  const choices = reportDecisions(work, removal, viewer.superAdmin);
+  // The list is read again while somebody is being asked, and may no longer offer this one.
   const asked = open !== null && choices.includes(open) ? open : null;
 
-  if (sentByThem(reports, viewer.accountId)) {
+  const blocked = sentByThem(reports, viewer.accountId)
+    ? shared.review.problems.own
+    : choices.length === 0
+      ? shared.review.actions.escalatedAway
+      : null;
+  if (blocked) {
     return (
       <Panel title={shared.review.actions.title}>
-        <p className={`text-body-large ${strong}`}>{shared.review.problems.own}</p>
+        <p className={`text-body-large ${strong}`}>{blocked}</p>
       </Panel>
     );
   }
+
+  /** Says what came of it once the page shows it too, so what is offered next is right. */
+  const stay = async (came: Notice) => {
+    close();
+    await onChanged();
+    setNotice(came);
+  };
 
   const send = async (decision: ReportDecision) => {
     const words = note.trim();
@@ -303,42 +350,55 @@ function Decide({
     }
     setNotice(null);
     const id = decision === 'take' ? takeId! : lead.id;
-    const result = await decide(`${decision}:${id}:${words}`, (key) =>
-      decision === 'take'
-        ? userReportsRepository.takeReport(id, key)
-        : userReportsRepository.closeReport(
+    const result = await decide(`${decision}:${id}:${words}`, (key) => {
+      switch (decision) {
+        case 'take':
+          return userReportsRepository.takeReport(id, key);
+        case 'escalate':
+          return userReportsRepository.escalateReport(id, key);
+        default:
+          return userReportsRepository.closeReport(
             id,
             decision === 'dismiss' ? 'dismissed' : 'actioned',
             words || null,
             key,
-          ),
-    );
-    const moved = !result.ok && isAppError(result.error, 'ERR_ILLEGAL_TRANSITION');
-    if (decision === 'take' && (result.ok || moved)) {
-      const { done, moved: alreadyTaken } = t.decisions.take;
-      close();
-      setTakenId(id);
-      setNotice({ ok: result.ok, text: result.ok ? done : alreadyTaken });
-      onTaken();
-    } else if (result.ok) {
-      onDecided({ ok: true, text: decision === 'take' ? '' : doneText(decision, lead) });
-    } else if (moved) {
+          );
+      }
+    });
+    if (result.ok) {
+      if (decision === 'take') await stay({ ok: true, text: t.decisions.take.done });
+      else onDecided({ ok: true, text: doneText(decision, lead, viewer) });
+      return;
+    }
+    const { error } = result;
+    const refusal = isAppError(error) ? refusalOf(error) : undefined;
+    if (refusal === 'childWaits') {
+      await stay({ ok: false, text: t.childWaits });
+    } else if (refusal === 'moved' && decision === 'take') {
+      await stay({ ok: false, text: t.decisions.take.moved });
+    } else if (refusal === 'moved' && decision === 'escalate') {
+      await stay({ ok: false, text: shared.review.problems.moved });
+    } else if (refusal === 'moved') {
       onDecided({ ok: false, text: t.moved });
-    } else if (isAppError(result.error, 'ERR_REPORT_NOT_FOUND')) {
-      onDecided({ ok: false, text: refusalText(result.error) });
+    } else if (refusal === 'sentUp' || isAppError(error, 'ERR_REPORT_NOT_FOUND')) {
+      onDecided({ ok: false, text: refusalText(error) });
     } else {
-      setNotice({ ok: false, text: refusalText(result.error) });
+      setNotice({ ok: false, text: refusalText(error) });
     }
   };
+
+  const hint = work.takeFirst
+    ? t.decisions.takeEach
+    : work.sentUp && !work.escalatedAt && !viewer.superAdmin
+      ? t.decisions.partSentUp
+      : reports.length > 1
+        ? t.decisions.together.replace('{n}', String(reports.length))
+        : null;
 
   return (
     <Panel title={shared.review.actions.title}>
       <NoticeLine notice={notice} />
-      {reports.length > 1 ? (
-        <p className={`text-body-large ${strong}`}>
-          {t.decisions.together.replace('{n}', String(reports.length))}
-        </p>
-      ) : null}
+      {hint ? <p className={`text-body-large ${strong}`}>{hint}</p> : null}
       <Choices
         choices={choices}
         removal={removal}
@@ -354,22 +414,13 @@ function Decide({
         <ConfirmBox
           key={asked}
           title={t.decisions[asked].confirm}
-          rows={[
-            [shared.content.whatHappens, effectText(asked, removal, lead.urgent)],
-            [
-              t.hears,
-              asked === 'take'
-                ? null
-                : t.told[detail ? toldOf(detail, asked !== 'dismiss') : 'noCase'],
-            ],
-            [t.reporters, asked === 'take' ? null : t.reportersHear],
-          ]}
+          rows={confirmRows(asked, work, detail, removal, viewer)}
           danger={asked === 'remove'}
           busy={busy}
           onConfirm={() => void send(asked)}
           onCancel={cancel}
         >
-          {asked === 'take' ? null : (
+          {asked === 'take' || asked === 'escalate' ? null : (
             <NoteField
               hint={
                 asked === 'remove'
@@ -393,7 +444,65 @@ function Decide({
   );
 }
 
-function doneText(decision: 'remove' | 'dealtWith' | 'dismiss', { id, urgent }: UserReport): string {
-  if (!urgent || decision === 'dismiss') return t.decisions[decision].done;
-  return t.decisions[decision].doneUrgent.replace('{number}', id);
+function confirmRows(
+  asked: ReportDecision,
+  { lead, reports, takeId }: ReportWork,
+  detail: CaseDetail | undefined,
+  removal: Removal | undefined,
+  viewer: Viewer,
+): Array<[name: string, text: string | null]> {
+  const effect = effectText(asked, removal, {
+    urgent: lead.urgent,
+    superAdmin: viewer.superAdmin,
+  });
+  const taking = reports.length > 1 ? reports.find(({ id }) => id === takeId) : undefined;
+  if (asked === 'take') {
+    return [
+      [t.decisions.which, taking ? whichText(taking) : null],
+      [shared.content.whatHappens, effect],
+    ];
+  }
+  // While a report about a child is open on a meet-up, its host is hidden on Meet.
+  const hidesHost =
+    lead.kind === 'meetup' && isAboutChild(lead) && lead.subjectId !== undefined;
+  const next = t.next[viewer.meetStaff ? 'meetStaff' : 'support'];
+  return [
+    [
+      shared.content.whatHappens,
+      asked === 'dismiss' && hidesHost
+        ? `${effect} ${shared.review.actions.visibleAgain}`
+        : effect,
+    ],
+    [
+      t.next.title,
+      goesToMeetSafety(lead, asked) ? (hidesHost ? `${next} ${t.next.hidden}` : next) : null,
+    ],
+    [
+      t.hears,
+      asked === 'escalate'
+        ? t.told.nobody
+        : t.told[detail ? toldOf(detail, asked !== 'dismiss') : 'noCase'],
+    ],
+    [t.reporters, asked === 'escalate' ? null : t.reportersHear],
+  ];
+}
+
+function whichText({ reason, createdAt }: UserReport): string {
+  return t.decisions.whichOne
+    .replace('{reason}', reasonWord(reason))
+    .replace('{date}', formatDateTime(createdAt));
+}
+
+function doneText(
+  decision: Exclude<ReportDecision, 'take'>,
+  lead: UserReport,
+  viewer: Viewer,
+): string {
+  const { done } = t.decisions[decision];
+  if (goesToMeetSafety(lead, decision)) {
+    return `${done} ${viewer.meetStaff ? t.next.doneOwn : t.next.done}`;
+  }
+  return decision === 'dealtWith' && lead.urgent
+    ? t.decisions.dealtWith.doneUrgent.replace('{number}', lead.id)
+    : done;
 }

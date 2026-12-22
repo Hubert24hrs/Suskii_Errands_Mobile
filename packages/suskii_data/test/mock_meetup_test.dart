@@ -183,6 +183,84 @@ void main() {
     });
   });
 
+  group('once Meet is open for the account', () {
+    // Kofi as somebody who has never joined it.
+    setUp(
+      () => db.meet
+        ..v5 = true
+        ..eligibility.remove('user-kofi')
+        ..profileOf.remove('user-kofi'),
+    );
+
+    Future<int> join(String key) =>
+        repo.joinMeetup('meet-1', idempotencyKey: key);
+
+    test(
+      'hosting and joining ask for a date of birth, looking does not',
+      () async {
+        expect(await repo.listMeetups(), isNotEmpty);
+        expect((await repo.getMeetup('meet-1')).title, isNotEmpty);
+        final d = draft();
+        final missing = throwsA(_code(ErrorCodes.meetEligibilityRequired));
+        await expectLater(repo.createMeetup(d, idempotencyKey: 'k-c'), missing);
+        await expectLater(join('k-j'), missing);
+
+        await MockMeetAccessRepository(db, behavior).checkIn(
+          birthDate: DateTime(clock.now().year - 25),
+          guidelinesVersion: db.meet.guidelinesVersion,
+          idempotencyKey: 'k-age',
+        );
+        // Asked before the key was used, so the same one is still good.
+        expect(await repo.createMeetup(d, idempotencyKey: 'k-c'), isNotEmpty);
+        expect(await join('k-j'), greaterThan(0));
+      },
+    );
+
+    test('an account Meet refused keeps only its own meet-ups', () async {
+      await expectLater(
+        MockMeetAccessRepository(db, behavior).checkIn(
+          birthDate: DateTime(clock.now().year - 15),
+          guidelinesVersion: db.meet.guidelinesVersion,
+          idempotencyKey: 'k-age',
+        ),
+        completion(
+          isA<MeetCheckInResult>().having(
+            (r) => r.status,
+            'status',
+            MeetCheckInStatus.refused,
+          ),
+        ),
+      );
+      db.meetupAttendees['meet-3']!['user-kofi'] = clock.now();
+      final refused = throwsA(_code(ErrorCodes.meetUnavailable));
+      await expectLater(join('k-j'), refused);
+      await expectLater(
+        repo.createMeetup(draft(), idempotencyKey: 'k-c'),
+        refused,
+      );
+      await expectLater(repo.listMeetups(), refused);
+      await expectLater(
+        repo.getMeetup('meet-1'),
+        throwsA(_code(ErrorCodes.meetupNotFound)),
+      );
+      expect((await repo.getMeetup('meet-3')).isAttending, isTrue);
+
+      // After 30 days the date may be tried again, here as at the door.
+      db.meet.refusedAt['user-kofi'] = clock.now().subtract(
+        const Duration(days: 30),
+      );
+      await expectLater(
+        join('k-j2'),
+        throwsA(_code(ErrorCodes.meetEligibilityRequired)),
+      );
+    });
+
+    test('a paused account is told that, not asked for a date', () async {
+      db.meet.suspensions['user-kofi'] = null;
+      await expectLater(join('k-j'), throwsA(_code(ErrorCodes.meetSuspended)));
+    });
+  });
+
   test(
     'one staff took down is cancelled to those going, gone to others (M3)',
     () async {

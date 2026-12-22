@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_data/suskii_data.dart';
@@ -173,7 +175,7 @@ void main() {
     await go(tester, app, AppRoutes.meetMeVip);
     await tapKey(tester, 'meet.vip.subscribe');
 
-    expect(find.text(l10n.meetVipPending), findsOneWidget);
+    expect(find.text(l10n.meetVipPending(l10n.meetTierGold)), findsOneWidget);
     expect(app.database.meet.lastSubscriptionSync, isEmpty);
     await app.dispose(tester);
   });
@@ -189,9 +191,103 @@ void main() {
     await tapKey(tester, 'meet.vip.restore');
 
     expect(fakeStore(app).restores, 1);
-    expect(find.text(l10n.meetVipRestored), findsOneWidget);
+    expect(find.text(l10n.meetVipRestored(l10n.meetTierGold)), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('meet.vip.active')),
+      findsOneWidget,
+    );
+    await app.dispose(tester);
+  });
+
+  // VIP is a plan of its own: somebody who paid for Premium or Gold must not
+  // read that they bought it (finding M13).
+  for (final (MeetTier tier, String name) in <(MeetTier, String)>[
+    (MeetTier.premium, 'Premium'),
+    (MeetTier.gold, 'Gold'),
+    (MeetTier.vip, 'VIP'),
+  ]) {
+    testWidgets('buying $name, the store and the server name $name', (
+      tester,
+    ) async {
+      final app = await open(tester);
+      final store = fakeStore(app);
+      final uid = app.behavior.currentUserId;
+      await go(tester, app, AppRoutes.meetPaywallPath(tier));
+
+      store.nextOutcome = const StorePurchasePending();
+      await tapKey(tester, 'meet.vip.subscribe');
+      expect(
+        find.text(
+          'Your payment is pending. '
+          '$name starts as soon as the store confirms it.',
+        ),
+        findsOneWidget,
+      );
+
+      store.nextOutcome = const StorePurchaseFailed(
+        StoreErrorCodes.alreadyOwned,
+      );
+      await tapKey(tester, 'meet.vip.subscribe');
+      expect(
+        find.text(
+          'This store account already has $name. Tap Restore purchases.',
+        ),
+        findsOneWidget,
+      );
+
+      // Synced a moment ago, so the server is not asked again yet.
+      app.database.meet.lastSubscriptionSync[uid] = DateTime.now().toUtc();
+      await tapKey(tester, 'meet.vip.subscribe');
+      expect(
+        find.text('Your purchase went through. $name turns on in a moment.'),
+        findsOneWidget,
+      );
+      await app.dispose(tester);
+    });
+  }
+
+  testWidgets('a restore names the plan that is held, not the open tab', (
+    tester,
+  ) async {
+    final app = await open(tester);
+    final uid = app.behavior.currentUserId;
+    final ref = app.database.meet.billingRefs[uid]!;
+    await go(tester, app, AppRoutes.meetPaywallPath(MeetTier.vip));
+
+    await tapKey(tester, 'meet.vip.restore');
+    expect(
+      find.text('No active plan was found on this store account.'),
+      findsOneWidget,
+    );
+
+    app.database.meet.storeTiers[ref] = <String, DateTime>{
+      'premium': DateTime.now().toUtc().add(const Duration(days: 20)),
+    };
+    app.database.meet.lastSubscriptionSync[uid] = DateTime.now().toUtc();
+    await tapKey(tester, 'meet.vip.restore');
+    expect(
+      find.text('We found your plan in the store. It turns on in a moment.'),
+      findsOneWidget,
+    );
+
+    app.database.meet.lastSubscriptionSync.clear();
+    await tapKey(tester, 'meet.vip.restore');
+    expect(find.text('Your Premium plan is restored.'), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('another tab opened while the store answers changes nothing', (
+    tester,
+  ) async {
+    final store = _SlowStore();
+    final app = await open(tester, store: store);
+    await go(tester, app, AppRoutes.meetPaywallPath(MeetTier.premium));
+    await tapKey(tester, 'meet.vip.subscribe');
+    await tapKey(tester, 'meet.vip.tab.vip');
+    store.answer.complete(const StorePurchasePending());
+    await settle(tester);
+    expect(
+      find.text(l10n.meetVipPending(l10n.meetTierPremium)),
       findsOneWidget,
     );
     await app.dispose(tester);
@@ -271,4 +367,15 @@ void main() {
       );
     });
   });
+}
+
+/// A store that takes its time over a purchase.
+class _SlowStore extends MockSubscriptionStore {
+  _SlowStore() : super(MockDatabase());
+
+  final Completer<StorePurchaseOutcome> answer =
+      Completer<StorePurchaseOutcome>();
+
+  @override
+  Future<StorePurchaseOutcome> purchase(String packageId) => answer.future;
 }

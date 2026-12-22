@@ -13,6 +13,7 @@ import type {
   MeetReportItem,
   MeetReportStatus,
   MeetWaitingItem,
+  TakenBy,
 } from '@/mocks/types';
 
 type Row = Record<string, unknown>;
@@ -61,6 +62,12 @@ function statusFromWire(value: unknown): MeetReportStatus {
     : 'open';
 }
 
+function mapTaken(row: Row): TakenBy | undefined {
+  const accountId = text(row['taken_by']);
+  const at = date(row['taken_at']);
+  return accountId && at ? { accountId, name: text(row['taken_by_first_name']), at } : undefined;
+}
+
 export function mapReportRow(row: Row): MeetReportItem {
   return {
     id: String(row['report_id']),
@@ -74,6 +81,7 @@ export function mapReportRow(row: Row): MeetReportItem {
     resolvedAt: date(row['resolved_at']),
     caseId: text(row['case_id']),
     held: row['held'] === true,
+    taken: mapTaken(row),
   };
 }
 
@@ -88,7 +96,10 @@ function mapMessage(row: Row, kindKey: string, atKey: string): MeetEvidenceMessa
   };
 }
 
-/** The snapshot as `meet_report_subject` and the two under-18 decisions build it. */
+/**
+ * The snapshot as `meet_report_subject`, the two under-18 decisions and `meetup_report_to_meet`
+ * build it.
+ */
 export function mapEvidence(value: unknown, subjectKind: string): MeetEvidence {
   if (value === null || value === undefined) {
     return subjectKind === 'none' ? { kind: 'none' } : { kind: 'erased' };
@@ -148,6 +159,17 @@ export function mapEvidence(value: unknown, subjectKind: string): MeetEvidence {
       };
     case 'verification':
       return { kind: 'verification', firstName: text(snapshot['first_name']) };
+    case 'meetup':
+      return {
+        kind: 'meetup',
+        title: text(snapshot['title']),
+        text: text(snapshot['description']),
+        venue: text(snapshot['venue_name']),
+        startsAt: date(snapshot['starts_at']),
+        endsAt: date(snapshot['ends_at']),
+        going: count(snapshot['going']),
+        firstName: text(snapshot['first_name']),
+      };
     case 'none':
       return { kind: 'none' };
     default:

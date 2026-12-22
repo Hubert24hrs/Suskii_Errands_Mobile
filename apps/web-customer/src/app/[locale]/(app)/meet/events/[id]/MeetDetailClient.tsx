@@ -12,6 +12,7 @@ import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { ErrorCodes, isAppError, meetupRepository } from '@/lib/repositories';
 import { MEETUP_REPORT_REASONS } from '@/mocks/types';
+import { useMeetAge } from '@/components/MeetAge';
 import { ReportSheet } from '@/components/ReportSheet';
 import { StateBlock } from '@/components/StateBlock';
 import { errorText } from '../../../requests/_shared';
@@ -55,12 +56,14 @@ export function MeetDetailClient({
     enabled: canSee,
   });
 
+  const age = useMeetAge(locale, dict);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['meetups'] });
   const onError = (e: unknown) => setError(errorText(dict, e));
 
   const join = useMutation({
-    mutationFn: () => meetupRepository.joinMeetup(meetupId, joinKey),
-    onSuccess: () => {
+    mutationFn: () => age.after(() => meetupRepository.joinMeetup(meetupId, joinKey)),
+    onSuccess: (going) => {
+      if (going === undefined) return;
       setJoinKey(newIdempotencyKey());
       setError(null);
       refresh();
@@ -298,6 +301,7 @@ export function MeetDetailClient({
           })()
         )}
       </div>
+      {age.dialog}
     </div>
   );
 }

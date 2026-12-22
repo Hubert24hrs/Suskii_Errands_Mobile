@@ -1,7 +1,14 @@
 // Backend rows <-> the Reports page. Pure and import-free at runtime (type imports only), so
 // `node --test` can load it.
 
-import type { CaseContent, CaseDetail, CaseFinding, FoundItem, UserReport } from '../../mocks/types';
+import type {
+  CaseContent,
+  CaseDetail,
+  CaseFinding,
+  FoundItem,
+  TakenBy,
+  UserReport,
+} from '../../mocks/types';
 
 type Row = Record<string, unknown>;
 
@@ -10,7 +17,16 @@ const text = (value: unknown): string | undefined =>
 
 const date = (value: unknown): Date => new Date(typeof value === 'string' ? value : 0);
 
+const dateOrNone = (value: unknown): Date | undefined => (text(value) ? date(value) : undefined);
+
 const rows = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : []);
+
+function mapTaken(row: Row): TakenBy | undefined {
+  const accountId = text(row['taken_by']);
+  return accountId
+    ? { accountId, name: text(row['taken_by_first_name']), at: date(row['taken_at']) }
+    : undefined;
+}
 
 /** One entry of user_report_queue. */
 export function mapUserReport(row: Row): UserReport {
@@ -25,6 +41,8 @@ export function mapUserReport(row: Row): UserReport {
     createdAt: date(row['created_at']),
     urgent: row['child_safety'] === true,
     dueAt: date(row['due_at']),
+    taken: mapTaken(row),
+    escalatedAt: dateOrNone(row['escalated_at']),
     caseId: text(row['case_id']),
     reporterId: text(row['reporter_user_id']),
     reporterName: text(row['reporter_first_name']),
@@ -92,6 +110,7 @@ function mapContent(kind: string, value: unknown): CaseContent {
         status: String(row['status']),
         going: Number(row['going'] ?? 0),
         hostName: text(row['host_first_name']),
+        erased: row['erased'] === true,
       };
     case 'profile':
       return { kind, name: text(row['display_name']) };
@@ -110,6 +129,7 @@ export function mapCaseDetail(row: Row): CaseDetail {
     createdAt: date(row['created_at']),
     source: String(row['source']),
     findings: mapFindings(row['labels']),
+    takenDown: row['status'] === 'upheld',
     content: mapContent(kind, row['content']),
   };
 }

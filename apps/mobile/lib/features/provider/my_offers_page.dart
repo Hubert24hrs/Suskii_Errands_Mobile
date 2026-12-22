@@ -15,10 +15,25 @@ import 'provider_offer_card.dart';
 class MyOffersPage extends ConsumerWidget {
   const MyOffersPage({super.key});
 
+  /// Changes when an offer is added or answered: that moves the errand on
+  /// too, so what is known about it is read again.
+  static String? _answers(List<Offer>? offers) =>
+      offers?.map((o) => '${o.id} ${o.status.name}').join(',');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final offers = ref.watch(myOffersProvider);
+    // The offers show without it when it cannot be read.
+    final about =
+        ref.watch(myOfferRequestsProvider).value ??
+        const <String, OfferRequest>{};
+    ref.listen<String?>(myOffersProvider.select((o) => _answers(o.value)), (
+      before,
+      now,
+    ) {
+      if (before != null) ref.invalidate(myOfferRequestsProvider);
+    });
     return Scaffold(
       appBar: AppBar(title: Text(l10n.myOffersTitle)),
       body: SafeArea(
@@ -39,7 +54,9 @@ class MyOffersPage extends ConsumerWidget {
             final current = currentOffers(data);
             return RefreshIndicator(
               onRefresh: () async {
-                ref.invalidate(myOffersProvider);
+                ref
+                  ..invalidate(myOffersProvider)
+                  ..invalidate(myOfferRequestsProvider);
                 await ref.read(myOffersProvider.future);
               },
               child: current.isEmpty
@@ -59,6 +76,7 @@ class MyOffersPage extends ConsumerWidget {
                           ProviderOfferCard(
                             key: ValueKey<String>(current[index].id),
                             offer: current[index],
+                            about: about[current[index].requestId],
                           ),
                     ),
             );

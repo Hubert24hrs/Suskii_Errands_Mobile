@@ -4,8 +4,11 @@
 // and the clock the deadlines are read against.
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { dict } from '@/lib/i18n';
 import { serverNow } from '@/lib/serverClock';
 import { isAppError } from '@/lib/repositories';
+import type { MeetReportItem } from '@/mocks/types';
+import { StatusChip } from '@/components/StatusChip';
 import { panelClass } from '../_form';
 
 const tall = 'inline-flex min-h-12 items-center justify-center';
@@ -47,6 +50,13 @@ export function Quote({ children }: { children: string }) {
       {children}
     </blockquote>
   );
+}
+
+/** Where a report came from when nobody on Meet sent it. */
+export function OriginChip({ report: { origin, subjectKind } }: { report: MeetReportItem }) {
+  if (origin !== 'system') return null;
+  const { fromReports, ourCheck } = dict.meetSafety;
+  return <StatusChip label={subjectKind === 'meetup' ? fromReports : ourCheck} tone="neutral" />;
 }
 
 /** The server's time, again every [everyMs], so "Due in 1 h 20 min" keeps moving. */

@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(73);
+SELECT plan(76);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e3111111-1111-4111-8111-157157157157', '2348000015701'),   -- h: host, with a Meet profile
@@ -286,6 +286,29 @@ SELECT is((SELECT count(*)::int FROM public.meet_reports r WHERE r.subject_user_
 SELECT is(pg_temp.ask('t', format('SELECT public.admin_meet_resolve_report(%L, %L, ''dismissed'', ''Spoke to both families.'') ->> ''status''', pg_temp.key(),
             (SELECT r.id FROM public.meet_reports r WHERE r.subject_user_id = pg_temp.uid('n')))) || '|' || pg_temp.hold('n'),
   'dismissed|none', 'dismissed there, the hold comes off');
+-- Later ones about a meet-up that is down already: what is handed on is what was upheld, and only that.
+UPDATE public.reports SET created_at = now() - interval '1 minute' WHERE id::text = pg_temp.v('r9');
+SELECT pg_temp.report('r10', 'a', 'quiz', 'child_safety', 'Nothing really.');
+SELECT is(pg_temp.resolve('u', 'r10', 'reviewing') || '|' || pg_temp.resolve('u', 'r10', 'dismissed', 'They say so themselves.')
+          || '|' || (SELECT count(*) FROM public.meet_reports r WHERE r.subject_user_id = pg_temp.uid('n')), 'reviewing|dismissed|1',
+  'one more is put aside, and hands nothing on');
+CREATE FUNCTION pg_temp.handed(p_who text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT string_agg(r.reason_code || ': ' || coalesce(r.details, 'no words'), ' + ') FROM public.meet_reports r
+  WHERE r.subject_user_id = pg_temp.uid(p_who) AND r.subject_kind = 'meetup' AND r.status IN ('open', 'reviewing');
+$fn$;
+SELECT pg_temp.report('r11', 'a', 'quiz', 'underage', 'She looks fourteen.');
+SELECT is(pg_temp.resolve('u', 'r11', 'reviewing') || '|' || pg_temp.resolve('u', 'r11', 'actioned') || '|' || pg_temp.handed('n'),
+  E'reviewing|actioned|child_safety: She messaged my daughter.\n\nShe looks fourteen.', 'the next is upheld, and goes with the other upheld one');
+SELECT pg_temp.ask('u', format('SELECT public.admin_meet_resolve_report(%L, %L, ''dismissed'', ''Spoke to them again.'')', pg_temp.key(),
+  (SELECT r.id FROM public.meet_reports r WHERE r.subject_user_id = pg_temp.uid('n') AND r.status = 'reviewing')));
+-- And one whose case is gone still says what it said.
+DELETE FROM public.moderation_cases WHERE subject_kind = 'meetup' AND subject_id = pg_temp.v('quiz');
+SELECT pg_temp.report('r12', 'a', 'quiz', 'child_safety', 'She came to the school.');
+SELECT is((SELECT coalesce(r.case_id::text, 'no case') FROM public.reports r WHERE r.id::text = pg_temp.v('r12')) || '|'
+          || pg_temp.resolve('u', 'r12', 'reviewing') || '|' || pg_temp.resolve('u', 'r12', 'actioned') || '|' || pg_temp.handed('n'),
+  'no case|reviewing|actioned|child_safety: She came to the school.', 'a report without a case is handed on with its own words');
+SELECT pg_temp.ask('u', format('SELECT public.admin_meet_resolve_report(%L, %L, ''dismissed'', ''And again.'')', pg_temp.key(),
+  (SELECT r.id FROM public.meet_reports r WHERE r.subject_user_id = pg_temp.uid('n') AND r.status = 'reviewing')));
 
 -- ---------------------------------------------------------------------------
 -- Refused as under 18, by their own date.

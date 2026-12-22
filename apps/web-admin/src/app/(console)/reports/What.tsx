@@ -63,9 +63,16 @@ export function WithCase({
 }
 
 /** [content] is undefined when a report names a person and nothing else. */
-export function What({ content }: { content: CaseContent | undefined }) {
+export function What({
+  content,
+  takenDown = false,
+}: {
+  content: CaseContent | undefined;
+  takenDown?: boolean;
+}) {
   return (
     <Panel title={t.title}>
+      {takenDown ? <p className={`text-label-large ${strong}`}>{t.takenDown}</p> : null}
       {content ? (
         <Content content={content} />
       ) : (
@@ -79,13 +86,17 @@ function Content({ content }: { content: CaseContent }) {
   const now = useServerNow();
   switch (content.kind) {
     case 'meetup': {
-      const off = content.status !== 'published';
       const over = content.endsAt.getTime() <= now.getTime();
+      const state = content.erased
+        ? t.erased
+        : content.status !== 'published'
+          ? t.off
+          : over
+            ? t.over
+            : null;
       return (
         <>
-          {off || over ? (
-            <p className={`text-label-large ${strong}`}>{off ? t.off : t.over}</p>
-          ) : null}
+          {state ? <p className={`text-label-large ${strong}`}>{state}</p> : null}
           <Words title={t.meetup} text={content.title} />
           {content.text ? <Words title={t.words} text={content.text} /> : null}
           <dl className="grid gap-md md:grid-cols-2">

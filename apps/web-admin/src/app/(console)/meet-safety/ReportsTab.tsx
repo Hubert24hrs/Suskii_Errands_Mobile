@@ -11,8 +11,16 @@ import { DataTable, type Column } from '@/components/DataTable';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { errorText, formatDateTime, isSessionError } from '../_shared';
-import { alertText, plainButton, quiet, retryLost, strong, useServerNow } from './parts';
-import { outcomeWord, reasonWord, subjectWord } from './words';
+import {
+  OriginChip,
+  alertText,
+  plainButton,
+  quiet,
+  retryLost,
+  strong,
+  useServerNow,
+} from './parts';
+import { outcomeWord, reasonWord, staffWord, subjectWord } from './words';
 
 const t = dict.meetSafety;
 
@@ -49,10 +57,12 @@ function useReports(filter: ReportFilter, shown: boolean) {
 
 export function ReportsTab({
   filter,
+  viewerId,
   onFilter,
   onOpen,
 }: {
   filter: ReportFilter;
+  viewerId: string;
   onFilter: (filter: ReportFilter) => void;
   onOpen: (reportId: string) => void;
 }) {
@@ -90,7 +100,7 @@ export function ReportsTab({
           </button>
           {isUrgent(report.reason) ? <StatusChip label={t.urgent} tone="error" /> : null}
           {report.held && !closed ? <StatusChip label={t.held} tone="info" /> : null}
-          {report.origin === 'system' ? <StatusChip label={t.ourCheck} tone="neutral" /> : null}
+          <OriginChip report={report} />
         </span>
       ),
     },
@@ -127,6 +137,16 @@ export function ReportsTab({
             label: t.columns.received,
             render: (report: MeetReportItem) => formatDateTime(report.createdAt),
           },
+          ...(filter === 'open'
+            ? []
+            : [
+                {
+                  key: 'taken',
+                  label: t.columns.taken,
+                  render: ({ taken }: MeetReportItem) =>
+                    taken ? staffWord(taken.accountId, taken.name, viewerId) : '',
+                },
+              ]),
         ]),
   ];
 

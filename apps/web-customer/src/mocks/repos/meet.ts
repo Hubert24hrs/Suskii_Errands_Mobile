@@ -5,6 +5,7 @@
 import { AppError, ErrorCodes } from '../errors';
 import type { GeoPoint, Meetup, MeetupAttendee, MeetupDraft, MeetupReport, MeetupTopic } from '../types';
 import { MockRepo } from './base';
+import { meetEligibility } from './meetV5';
 
 interface StoredMeetup {
   meetup: Meetup;
@@ -120,6 +121,17 @@ export class MockMeetupRepository extends MockRepo {
     return s;
   }
 
+  /** `private.meet_meetup_refusal_raise`, before the key is used: the same one goes through later. */
+  private requireAge(): void {
+    const eligibility = meetEligibility(this.behavior, this.currentUser.id);
+    if (eligibility === 'refused' || eligibility === 'unavailable') {
+      throw new AppError(ErrorCodes.meetUnavailable);
+    }
+    if (eligibility === 'none' && this.behavior.meetOn) {
+      throw new AppError(ErrorCodes.meetEligibilityRequired);
+    }
+  }
+
   async listMeetups(options: { near?: GeoPoint; radiusKm?: number; topic?: MeetupTopic } = {}): Promise<Meetup[]> {
     await this.gate();
     this.seed();
@@ -156,6 +168,7 @@ export class MockMeetupRepository extends MockRepo {
   async createMeetup(draft: MeetupDraft, idempotencyKey: string): Promise<string> {
     await this.gate();
     this.seed();
+    this.requireAge();
     return this.idempotent('createMeetup', idempotencyKey, `${draft.title}|${draft.startsAt}`, () => {
       const now = this.now().getTime();
       const title = draft.title.trim();
@@ -204,6 +217,7 @@ export class MockMeetupRepository extends MockRepo {
 
   async joinMeetup(id: string, idempotencyKey: string): Promise<number> {
     await this.gate();
+    this.requireAge();
     return this.idempotent('joinMeetup', idempotencyKey, id, () => {
       const s = this.find(id);
       const m = this.view(s);

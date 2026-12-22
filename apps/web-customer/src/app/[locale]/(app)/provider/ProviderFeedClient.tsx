@@ -11,10 +11,13 @@ import {
   providerRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { currentOffers, type JobRequest, type Offer, type ServiceCategory } from '@/mocks/types';
+import { mapPlaceUrl } from '@/lib/mapLinks';
+import { currentOffers, type JobRequest, type Offer, type PlaceRef, type ServiceCategory } from '@/mocks/types';
+import { MapLink } from '@/components/MapLink';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
-import { MoneyText } from '@/components/MoneyText';
+import { MoneyText, formatMoney } from '@/components/MoneyText';
+import { RequestPhotos } from '@/components/RequestPhotos';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { DashboardHeader } from './DashboardHeader';
@@ -153,12 +156,16 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
         ) : (
           <ul className="flex flex-col gap-md" data-testid="provider-feed">
             {nearby.map((request) => (
-              <li key={request.id}>
+              <li
+                key={request.id}
+                className={`${card} relative flex flex-col gap-sm transition-colors hover:border-brand-primary dark:hover:border-brand-secondary`}
+              >
+                {/* All of the card opens the errand; the link to the map lies over it. */}
                 <button
                   type="button"
                   data-testid={`feed-${request.id}`}
                   onClick={() => setSelected(request)}
-                  className={`${card} w-full text-left transition-colors hover:border-brand-primary dark:hover:border-brand-secondary`}
+                  className="w-full text-left after:absolute after:inset-0"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-sm">
                     <span className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
@@ -168,7 +175,11 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
                   </div>
                   <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">{request.description}</p>
                   <div className="mt-sm flex flex-wrap gap-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                    <span>{request.pickup.label}</span>
+                    {request.pickup.label ? <span>{request.pickup.label}</span> : null}
+                    {request.destination ? <span>{t.feed.hasDestination}</span> : null}
+                    {request.scheduledAt ? (
+                      <span>{fill(t.feed.scheduledFor, { when: formatDateTime(request.scheduledAt) })}</span>
+                    ) : null}
                     {request.preferredPrice ? (
                       <span>
                         {t.feed.budget}:{' '}
@@ -180,6 +191,9 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
                     </span>
                   </div>
                 </button>
+                {request.pickup.point ? (
+                  <MapLink href={mapPlaceUrl(request.pickup.point)} label={t.feed.seeArea} className="relative" />
+                ) : null}
               </li>
             ))}
           </ul>
@@ -198,6 +212,22 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
   );
 }
 
+/** One end of the errand as far as the server tells before the payment: about where it is, and
+ * seldom a name. */
+function FeedPlace({ name, place, dict }: { name: string; place: PlaceRef; dict: Dictionary }) {
+  return (
+    <>
+      <dt className={mutedText}>{name}</dt>
+      <dd className="flex flex-col text-ink-primary dark:text-ink-dark-primary">
+        {place.label ? <span>{place.label}</span> : null}
+        {place.point ? (
+          <MapLink href={mapPlaceUrl(place.point)} label={dict.provider.feed.seeArea} place={name} />
+        ) : null}
+      </dd>
+    </>
+  );
+}
+
 function FeedRequestModal({
   request,
   categories,
@@ -210,6 +240,7 @@ function FeedRequestModal({
   onClose: () => void;
 }) {
   const t = dict.provider;
+  const { pickup, destination, itemFloat } = request;
   const queryClient = useQueryClient();
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
   const myOffers = useQuery({ queryKey: ['provider', 'offers'], queryFn: () => providerRepository.getMyOffers() });
@@ -255,14 +286,23 @@ function FeedRequestModal({
       <div className="flex flex-col gap-md" data-testid="feed-request-modal">
         <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">{request.description}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-lg gap-y-xs text-body-medium">
-          <dt className={mutedText}>{dict.requests.detail.pickup}</dt>
-          <dd className="text-ink-primary dark:text-ink-dark-primary">{request.pickup.label}</dd>
-          <dt className={mutedText}>{dict.requests.detail.urgency}</dt>
-          <dd className="text-ink-primary dark:text-ink-dark-primary">{urgencyLabel(dict, request.urgency)}</dd>
-          {request.destination ? (
+          {pickup.label || pickup.point ? (
+            <FeedPlace name={dict.requests.detail.pickup} place={pickup} dict={dict} />
+          ) : null}
+          {destination?.label || destination?.point ? (
+            <FeedPlace name={dict.requests.detail.destination} place={destination} dict={dict} />
+          ) : destination ? (
             <>
               <dt className={mutedText}>{dict.requests.detail.destination}</dt>
-              <dd className="text-ink-primary dark:text-ink-dark-primary">{request.destination.label || t.feed.hasDestination}</dd>
+              <dd className="text-ink-primary dark:text-ink-dark-primary">{t.feed.hasDestination}</dd>
+            </>
+          ) : null}
+          <dt className={mutedText}>{dict.requests.detail.urgency}</dt>
+          <dd className="text-ink-primary dark:text-ink-dark-primary">{urgencyLabel(dict, request.urgency)}</dd>
+          {request.scheduledAt ? (
+            <>
+              <dt className={mutedText}>{dict.requests.detail.schedule}</dt>
+              <dd className="text-ink-primary dark:text-ink-dark-primary">{formatDateTime(request.scheduledAt)}</dd>
             </>
           ) : null}
           {request.preferredPrice ? (
@@ -273,16 +313,14 @@ function FeedRequestModal({
               </dd>
             </>
           ) : null}
-          {request.itemFloat ? (
-            <>
-              <dt className={mutedText}>{t.feed.itemFloat}</dt>
-              <dd>
-                <MoneyText amountMinor={request.itemFloat.amountMinor} currency={request.itemFloat.currency} />
-              </dd>
-            </>
-          ) : null}
         </dl>
-        <p className={mutedText}>{t.feed.approxArea}</p>
+        {pickup.point ? <p className={mutedText}>{t.feed.areaNote}</p> : null}
+        {itemFloat && itemFloat.amountMinor > 0 ? (
+          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {fill(t.feed.goodsMoney, { amount: formatMoney(itemFloat.amountMinor, itemFloat.currency) })}
+          </p>
+        ) : null}
+        <RequestPhotos paths={request.mediaPaths} dict={dict} />
 
         {mine ? (
           <div className="flex flex-col gap-xs">

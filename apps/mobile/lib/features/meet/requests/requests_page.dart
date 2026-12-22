@@ -97,6 +97,8 @@ class _ListState extends ConsumerState<_List> {
     ref
       ..invalidate(meetReachInboxProvider)
       ..invalidate(meetConversationsProvider)
+      // An accepted one is a match too, which the chat needs to end it.
+      ..invalidate(meetMatchesProvider)
       ..invalidate(meetAccessProvider);
     final conversation = result.conversationId;
     if (accept && conversation != null) {

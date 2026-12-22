@@ -494,18 +494,6 @@ String goalPeriodLabel(AppLocalizations l10n, GoalPeriod period) =>
       GoalPeriod.monthly => l10n.toolsGoalMonthly,
     };
 
-/// Weekday short labels; [dayOfWeek] is 1 = Monday … 7 = Sunday.
-String weekdayLabel(AppLocalizations l10n, int dayOfWeek) =>
-    switch (dayOfWeek) {
-      1 => l10n.toolsDayMon,
-      2 => l10n.toolsDayTue,
-      3 => l10n.toolsDayWed,
-      4 => l10n.toolsDayThu,
-      5 => l10n.toolsDayFri,
-      6 => l10n.toolsDaySat,
-      _ => l10n.toolsDaySun,
-    };
-
 String trustLevelLabel(AppLocalizations l10n, TrustLevel level) =>
     switch (level) {
       TrustLevel.new_ => l10n.trustLevelNew,

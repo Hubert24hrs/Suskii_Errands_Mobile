@@ -577,12 +577,16 @@ const en = {
       subject: 'What was reported',
       due: 'Due',
       received: 'Received',
+      taken: 'Taken by',
       outcome: 'What we did',
       closed: 'Closed',
     },
     urgent: 'Urgent',
     held: 'Profile hidden for now',
     ourCheck: 'From our own check',
+    fromReports: 'From the Reports page',
+    takenBy: 'Taken by {who}',
+    takenByOn: 'Taken by {who} on {date}.',
     due: {
       dueIn: 'Due in {time}',
       overdueBy: 'Overdue by {time}',
@@ -613,6 +617,7 @@ const en = {
       meet_message: 'A message',
       meet_status: 'A status',
       meet_game_answer: 'An answer in a game',
+      meetup: 'A meet-up',
       none: 'Nobody was named',
       unknown: 'Something else on Meet',
     },
@@ -671,6 +676,7 @@ const en = {
         verification:
           'A reviewer refused their selfie because they look under 18. The selfie is not part of this report.',
         photoRefused: 'A reviewer refused this photo because the person looks under 18.',
+        meetupDown: 'Staff took it down on the Reports page. What is left to decide is about its host.',
         photo: 'Photo {n} on their profile.',
         photoOnly: 'A photo from their profile.',
         message: 'The message',
@@ -925,7 +931,7 @@ const en = {
         suspend: {
           cta: 'Suspend',
           confirm: 'Suspend them',
-          sees: 'A notification: "Your Meet access is paused. Open Meet to see why and for how long." Meet stays closed for them, and on the phones they use, until the date below. Their matches end for good. Errands still work.',
+          sees: 'A notification: "Your Meet access is paused. Open Meet to see why and for how long." Meet stays closed for them, and on the phones they use, until the date below. Their matches end for good, and the meet-ups they host are cancelled. Errands still work.',
           report: 'It is closed as Suspended, and its evidence is deleted after 90 days.',
           reportUrgent: 'It stays open, so its evidence is kept. Close it when every step above is done.',
           reportMoney:
@@ -1155,7 +1161,7 @@ const en = {
       lift: {
         cta: 'Lift it',
         confirm: 'Lift the suspension',
-        sees: 'A notification: "Your Meet access is back. Welcome back. Please keep Meet kind and safe." Meet opens for them again, and on the phones they use. The matches that ended do not come back.',
+        sees: 'A notification: "Your Meet access is back. Welcome back. Please keep Meet kind and safe." Meet opens for them again, and on the phones they use. The matches that ended and the meet-ups that were cancelled do not come back.',
         seesOther:
           'The notification "Your Meet access is back", but another suspension is still running, so Meet stays closed for them until that one ends. Lift it as well, or leave both.',
         forGood: 'This ends a permanent ban. One super admin is enough to lift it.',
@@ -1201,7 +1207,7 @@ const en = {
         adult:
           'Meet takes them as an adult from now on. If their phones were refused because of their age, they work again.',
         under18:
-          'Meet closes for them at once, and for a year on the phones they use. The date itself is not kept. Only another correction here can undo it.',
+          'Meet closes for them at once, and for a year on the phones they use, and the meet-ups they host are cancelled. The date itself is not kept. Only another correction here can undo it.',
         sees: 'No notification. They find out when they open Meet.',
         stillSuspended:
           'They stay suspended after this. If that was about their age, lift the suspension as well and dismiss the report.',
@@ -1432,12 +1438,13 @@ const en = {
     },
     reports: {
       intro:
-        'Child safety comes first, then what is due soonest. Reports about the same meet-up are decided together, so they are one line here.',
+        'Child safety comes first, then what is due soonest. What waits for a super admin is at the end. Reports about the same meet-up are decided together, so they are one line here.',
       empty: 'No report is waiting.',
       back: 'Back to the reports',
       many: '{n} reports',
-      taken: 'Taken',
-      isTaken: 'Somebody on the staff has taken it.',
+      sentOn: 'Sent on {date}',
+      sentUp: 'It has been with a super admin since {date}.',
+      notTaken: 'Nobody has taken this one yet.',
       columnAbout: 'What it is about',
       about: {
         meetup: 'Meet-up: {title}',
@@ -1526,6 +1533,9 @@ const en = {
       host: 'Host',
       off: 'It is cancelled already.',
       over: 'It is over already.',
+      takenDown: 'Staff took it down before.',
+      erased:
+        'The host deleted their account, and the meet-up went with it. This is the copy we saved when it was reported.',
       errand: 'Errand',
       status: 'Status',
       openErrand: 'Open the errand in Jobs',
@@ -1557,21 +1567,39 @@ const en = {
         'If a child may be in danger now, call the police first: 112 in Nigeria and in Rwanda.',
         'Do not download, copy, forward or photograph anything here, not even for a colleague.',
       ],
-      take: 'Take it, so that nobody else starts on it. Its alarm comes back two hours after the report came in, until it is closed.',
-      support: [
-        'Tell a super admin at once, with the report number only. They read it here, suspend the person and report it to NCMEC.',
-        'If you cannot reach one straight away, copy the report number and the account number, then close it yourself: remove what was reported, or mark it as dealt with. It leaves this page, and they find the person by the account number.',
-      ],
-      superAdmin: [
-        'Suspend the person for the longest time you can: from Meet in Meet safety, where you also ask for the permanent ban, and a provider from errands in the Directory.',
-        'Remove what was reported, or mark it as dealt with. It leaves this page, so read everything first.',
-        'Report it to NCMEC with the report number. Attach nothing unless their form asks for it.',
-        'Tell the owner the same day, with the report number only.',
-      ],
+      take: 'Take it, so that nobody else starts on it. Its alarm comes back two hours after the report came in, until it is closed or with a super admin.',
+      meetup: {
+        support: [
+          'Remove it, or mark it as dealt with if there is nothing left to remove. An urgent report about the host then opens in Meet safety, and its alarm rings until a super admin or a Meet moderator takes it.',
+          'If you are not sure, tell a super admin at once, with the report number only. Escalate it when they have answered.',
+        ],
+        meetStaff: [
+          'Remove it, or mark it as dealt with if there is nothing left to remove. An urgent report about the host then opens in Meet safety, and it is yours.',
+          'Finish it there, under Taken. The steps on that page say how.',
+        ],
+      },
+      errand: {
+        support: [
+          'Tell a super admin at once, with the report number only. They suspend the person and report it to NCMEC.',
+          'Escalate it when they have answered. Until then leave it open and keep trying, because escalating stops its alarm.',
+        ],
+        superAdmin: [
+          'Suspend the person for the longest time you can: from Meet in Meet safety, where you also ask for the permanent ban, and a provider from errands in the Directory.',
+          'Report it to NCMEC with the report number. Attach nothing unless their form asks for it.',
+          'Tell the owner the same day, with the report number only.',
+          'When all of this is done, mark it as dealt with. If you are only waiting for an answer, escalate it: it stays open, and its alarm stops.',
+        ],
+      },
     },
     decisions: {
       removeDoes: 'What removing it does',
       together: 'All {n} reports about it are decided together.',
+      takeEach:
+        'More than one report here is about a child. Read each of them and take it. Nothing can be decided before that.',
+      partSentUp:
+        'Part of this is with a super admin already, so only they can close it. Send the new report up as well.',
+      which: 'Which report',
+      whichOne: '{reason}, reported on {date}',
       take: {
         cta: 'Take it',
         confirm: 'Take this report',
@@ -1585,7 +1613,6 @@ const en = {
         cta: 'Remove',
         confirm: 'Remove it',
         done: 'Removed, and the report is closed.',
-        doneUrgent: 'Removed, and the report is closed. Its number is {number}. NCMEC and the owner need it.',
         doneFound: 'Removed. It is off the list.',
       },
       dealtWith: {
@@ -1603,6 +1630,16 @@ const en = {
         does: 'Nothing is taken down. The report is closed and leaves this page.',
         done: 'Dismissed. The report is closed.',
         noteHint: 'Only staff can read it. Say why there was nothing to do.',
+      },
+      escalate: {
+        cta: 'Escalate',
+        confirm: 'Send it to a super admin',
+        does: 'Only a super admin can close it after this. It stays here, at the end of the list.',
+        doesUrgent:
+          'Only a super admin can close it after this. It stays here, at the end of the list, but its alarm stops, so speak to a super admin first.',
+        doesUrgentOwn:
+          'It stays here, at the end of the list, but its alarm stops. Do this when every step is done and you are only waiting for an answer.',
+        done: 'The report is with a super admin now.',
       },
       allow: {
         cta: 'Allow',
@@ -1626,6 +1663,16 @@ const en = {
       rating: 'Only the person who wrote it can still see it, and its stars no longer count.',
       onlyMarked: 'Nothing comes down by itself. It is only marked as removed.',
       gone: 'Nothing. It is deleted already.',
+      takenDown: 'Nothing. It is down already.',
+    },
+    next: {
+      title: 'What comes next',
+      support:
+        'An urgent report about the host opens in Meet safety, and its alarm rings until a super admin or a Meet moderator takes it.',
+      meetStaff: 'An urgent report about the host opens in Meet safety, under Taken. Finish it there.',
+      hidden: 'Until that one is closed, the host stays hidden on Meet and cannot host or join a meet-up.',
+      done: 'An urgent report about the host is open in Meet safety now.',
+      doneOwn: 'The report about the host is in Meet safety now, under Taken. Finish it there.',
     },
     hears: 'Who hears of it',
     told: {
@@ -1640,6 +1687,9 @@ const en = {
     reporters: 'The people who reported it',
     reportersHear: 'They are not told what you decided.',
     moved: 'This one has been decided already, so it is off the list.',
+    childWaits:
+      'Another report about a child came in about this, so nothing is decided yet. Read that one and take it first.',
+    nowReported: 'Somebody reported it in the meantime. Decide it under Reported by people.',
   },
   meetVerification: {
     title: 'Meet selfie checks',

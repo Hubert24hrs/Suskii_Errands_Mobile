@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -200,6 +201,8 @@ class MeetupCard extends StatelessWidget {
     final String badge;
     if (m.isCancelled) {
       badge = l10n.meetCancelled;
+    } else if (!m.endsAt.isAfter(clock.now())) {
+      badge = l10n.meetFinished;
     } else if (m.isHost) {
       badge = l10n.meetYouHost;
     } else if (m.isAttending) {
@@ -252,10 +255,11 @@ class MeetupCard extends StatelessWidget {
                       spacing: SSpacing.sm,
                       runSpacing: SSpacing.xs,
                       children: <Widget>[
-                        Chip(
-                          label: Text(l10n.meetGoing(m.attendeeCount)),
-                          visualDensity: VisualDensity.compact,
-                        ),
+                        if (!m.isCancelled)
+                          Chip(
+                            label: Text(l10n.meetGoing(m.attendeeCount)),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         Chip(
                           label: Text(badge),
                           visualDensity: VisualDensity.compact,

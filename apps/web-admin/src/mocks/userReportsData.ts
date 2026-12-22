@@ -1,7 +1,7 @@
 // Demo data for the Reports page: a report and a found text in every state the page can show. All
 // people and places here are invented.
 
-import type { CaseContent, CaseFinding } from './types';
+import type { CaseContent, CaseFinding, TakenBy } from './types';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -19,6 +19,8 @@ export interface MockUserReport {
   subjectId?: string;
   errand?: { id: string; text: string; status: string };
   country: string;
+  taken?: TakenBy;
+  escalatedAt?: Date;
   note?: string;
 }
 
@@ -58,6 +60,9 @@ export function createUserReportsData(now: Date): MockUserReportsData {
     'mu-5': 'Ngozi',
     'mu-7': 'Tunde',
     'mp-6': 'Chiamaka',
+    'mu-1': 'Ada',
+    'mp-1': 'Emeka',
+    'rep-ada': 'Ada',
     'rep-ife': 'Ife',
     'rep-sade': 'Sade',
     'rep-musa': 'Musa',
@@ -74,7 +79,7 @@ export function createUserReportsData(now: Date): MockUserReportsData {
       kind: 'meetup',
       authorId: 'rep-musa',
       createdAt: ago(3 * HOUR),
-      findings: [reported('spam'), reported('child_safety')],
+      findings: [reported('spam'), reported('child_safety'), reported('underage')],
       content: {
         kind: 'meetup',
         title: 'Free holiday lessons',
@@ -85,6 +90,7 @@ export function createUserReportsData(now: Date): MockUserReportsData {
         status: 'published',
         going: 6,
         hostName: 'Musa',
+        erased: false,
       },
       country: 'NG',
     },
@@ -106,19 +112,53 @@ export function createUserReportsData(now: Date): MockUserReportsData {
         status: 'cancelled',
         going: 9,
         hostName: 'Tunde',
+        erased: false,
       },
       country: 'NG',
     },
     {
-      // Its host has deleted their account since.
+      // Its host has deleted their account since, and the meet-up went with it.
       id: 'ucase-deleted',
       source: 'report',
       status: 'open',
       kind: 'meetup',
       createdAt: ago(8 * HOUR),
       findings: [reported('spam')],
-      content: { kind: 'gone' },
+      content: {
+        kind: 'meetup',
+        title: 'Coins for everybody',
+        text: 'Learn how to double your money in one evening.',
+        venue: 'Lake View Hotel, Kigali',
+        startsAt: ahead(DAY),
+        endsAt: ahead(DAY + 3 * HOUR),
+        status: 'cancelled',
+        going: 3,
+        erased: true,
+      },
       country: 'RW',
+    },
+    {
+      // Staff took it down, and somebody who had been going reported it after that.
+      id: 'ucase-removed',
+      source: 'report',
+      status: 'upheld',
+      kind: 'meetup',
+      authorId: 'mu-7',
+      createdAt: ago(3 * DAY),
+      findings: [reported('hate')],
+      content: {
+        kind: 'meetup',
+        title: 'Street football',
+        text: 'Only for people from our side of town.',
+        venue: 'Community field, Surulere',
+        startsAt: ago(DAY),
+        endsAt: ago(22 * HOUR),
+        status: 'cancelled',
+        going: 5,
+        hostName: 'Tunde',
+        erased: false,
+      },
+      country: 'NG',
     },
     {
       id: 'ucase-cash',
@@ -219,6 +259,7 @@ export function createUserReportsData(now: Date): MockUserReportsData {
         status: 'published',
         going: 11,
         hostName: 'Chidi',
+        erased: false,
       },
       country: 'NG',
     },
@@ -260,6 +301,18 @@ export function createUserReportsData(now: Date): MockUserReportsData {
       country: 'NG',
     },
     {
+      id: 'urep-lesson-3',
+      kind: 'meetup',
+      status: 'open',
+      reason: 'underage',
+      details: 'My sister is twelve and he wrote to her about this.',
+      createdAt: ago(15 * MINUTE),
+      caseId: 'ucase-lesson',
+      reporterId: 'rep-ada',
+      subjectId: 'rep-musa',
+      country: 'NG',
+    },
+    {
       id: 'urep-party',
       kind: 'meetup',
       status: 'open',
@@ -279,7 +332,38 @@ export function createUserReportsData(now: Date): MockUserReportsData {
       createdAt: ago(8 * HOUR),
       caseId: 'ucase-deleted',
       reporterId: 'rep-aline',
+      taken: { accountId: 'admin-kojo', name: 'Kojo', at: ago(2 * HOUR) },
       country: 'RW',
+    },
+    {
+      id: 'urep-removed',
+      kind: 'meetup',
+      status: 'open',
+      reason: 'hate',
+      details: 'He told us to stay away because of where we live.',
+      createdAt: ago(4 * HOUR),
+      caseId: 'ucase-removed',
+      reporterId: 'rep-eric',
+      subjectId: 'mu-7',
+      country: 'NG',
+    },
+    {
+      id: 'urep-laundry',
+      kind: 'errand',
+      status: 'reviewing',
+      reason: 'underage',
+      details: 'A boy came for the laundry. He says he is fourteen.',
+      createdAt: ago(5 * HOUR),
+      reporterId: 'mu-2',
+      subjectId: 'mp-1',
+      errand: {
+        id: 'job-9',
+        text: 'Collect my laundry in Surulere and bring it back ironed.',
+        status: 'arrived',
+      },
+      taken: { accountId: 'admin-kojo', name: 'Kojo', at: ago(4.5 * HOUR) },
+      escalatedAt: ago(4 * HOUR),
+      country: 'NG',
     },
     {
       id: 'urep-errand',

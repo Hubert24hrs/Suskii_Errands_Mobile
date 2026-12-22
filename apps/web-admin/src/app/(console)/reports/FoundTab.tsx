@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { isAppError, userReportsRepository } from '@/lib/repositories';
-import { findingTexts, isUrgentFound, removalOf, toldOf } from '@/lib/userReports';
+import { findingTexts, isUrgentFound, refusalOf, removalOf, toldOf } from '@/lib/userReports';
 import type { CaseDetail, FoundItem } from '@/mocks/types';
 import { CopyButton } from '@/components/CopyButton';
 import type { Column } from '@/components/DataTable';
@@ -164,7 +164,7 @@ function Found({
       <WithCase caseId={item.caseId}>
         {(detail) => (
           <>
-            <What content={detail.content} />
+            <What content={detail.content} takenDown={detail.takenDown} />
             <Who
               title={t.person.writer}
               name={detail.content.kind === 'meetup' ? detail.content.hostName : undefined}
@@ -192,7 +192,7 @@ function Decide({
   const { decide, busy, codePrompt } = useDecision('reports.act');
   const { open, ask, cancel } = useQuestion<Decision>();
   const [notice, setNotice] = useState<Notice | null>(null);
-  const removal = removalOf(detail.content, now);
+  const removal = removalOf(detail, now);
 
   const send = async (decision: Decision) => {
     setNotice(null);
@@ -201,10 +201,12 @@ function Decide({
     );
     if (result.ok) {
       onDecided({ ok: true, text: t.decisions[decision].doneFound });
-    } else if (
-      isAppError(result.error, 'ERR_ILLEGAL_TRANSITION') ||
-      isAppError(result.error, 'ERR_MODERATION_CASE_NOT_FOUND')
-    ) {
+      return;
+    }
+    const refusal = isAppError(result.error) ? refusalOf(result.error) : undefined;
+    if (refusal === 'childWaits' || refusal === 'sentUp') {
+      onDecided({ ok: false, text: t.nowReported });
+    } else if (refusal === 'moved' || isAppError(result.error, 'ERR_MODERATION_CASE_NOT_FOUND')) {
       onDecided({ ok: false, text: t.moved });
     } else {
       setNotice({ ok: false, text: refusalText(result.error) });
@@ -230,7 +232,7 @@ function Decide({
           key={open}
           title={t.decisions[open].confirm}
           rows={[
-            [shared.content.whatHappens, effectText(open, removal, false)],
+            [shared.content.whatHappens, effectText(open, removal)],
             [t.hears, t.told[toldOf(detail, open === 'remove')]],
           ]}
           danger={open === 'remove'}

@@ -23,6 +23,8 @@ class ProviderJobsPage extends ConsumerWidget {
   /// nothing is actionable right now.
   static String? nextActionLabel(AppLocalizations l10n, JobStatus status) =>
       switch (status) {
+        JobStatus.agreed ||
+        JobStatus.paymentPending => l10n.jobAcceptedCustomerPays,
         JobStatus.assigned => l10n.jobActionStartJourney,
         JobStatus.enRoute => l10n.jobActionArrived,
         JobStatus.arrived => l10n.jobActionVerifyPickupPin,

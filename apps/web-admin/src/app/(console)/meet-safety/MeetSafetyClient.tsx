@@ -121,7 +121,12 @@ export function MeetSafetyClient() {
 
       <TabPanel page={PAGE} current={tab}>
         {tab === 'reports' ? (
-          <ReportsTab filter={filter} onFilter={setFilter} onOpen={openReport} />
+          <ReportsTab
+            filter={filter}
+            viewerId={viewer.accountId}
+            onFilter={setFilter}
+            onOpen={openReport}
+          />
         ) : tab === 'review' ? (
           <ReviewTab
             reportId={reportId}

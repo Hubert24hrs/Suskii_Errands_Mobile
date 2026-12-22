@@ -47,6 +47,8 @@ export interface MockBehavior {
   visitorsSignIn: boolean;
   /** Suskii Meet is on for the account (`meet.v5`). Off, /meet is the list of meet-ups. */
   meetOn: boolean;
+  /** Off, the account has never given Meet a date of birth. */
+  meetAgeGiven: boolean;
   /** The store that charges the account for a Meet plan. */
   meetPlanStore: 'play_store' | 'app_store' | null;
 }
@@ -75,6 +77,7 @@ const defaults: MockBehavior = {
   customerVerificationRequired: false,
   visitorsSignIn: false,
   meetOn: false,
+  meetAgeGiven: true,
   meetPlanStore: null,
   failLiveness: false,
   kycReviewDelayMs: 4000,

@@ -24,11 +24,8 @@ import {
   type TrustLevel,
   type UpdateRequestInput,
 } from '../types';
-import { doesJob } from '../../lib/jobPeople';
 import { MockRepo, type Unsubscribe } from './base';
 import type { RequestBusinessDetails, RequestBusinessDetailsInput } from '../types';
-
-const businessDetails: Record<string, RequestBusinessDetailsInput> = {};
 
 /** As `cancel_request` on the server: an open checkout (`payment_pending`) cannot be cancelled. */
 const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
@@ -37,15 +34,6 @@ const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
   'offers_received',
   'negotiating',
   'agreed',
-]);
-
-/** Until the payment the server shows an errand to the person who placed it, not to its provider
- * (`requests_read_own`). */
-const BEFORE_PAYMENT: ReadonlySet<JobStatus> = new Set([
-  ...CANCELLABLE,
-  'payment_pending',
-  'cancelled',
-  'expired',
 ]);
 
 /** A small stable hash for deterministic mock values. */
@@ -81,16 +69,20 @@ export class MockRequestRepository extends MockRepo {
       ) {
         throw new AppError(ErrorCodes.invalidArgument);
       }
-      if (input.organizationId === null) delete businessDetails[input.requestId];
-      else businessDetails[input.requestId] = input;
+      if (input.organizationId === null) delete this.db.requestBusiness[input.requestId];
+      else this.db.requestBusiness[input.requestId] = input;
       return input.requestId;
     });
   }
 
   async getRequestBusinessDetails(jobId: string): Promise<RequestBusinessDetails | null> {
     await this.gate();
-    const d = businessDetails[jobId];
-    if (!d || d.organizationId === null) return null;
+    const d = this.db.requestBusiness[jobId];
+    const request = this.db.requests[jobId];
+    if (!d || d.organizationId === null || !request) return null;
+    // As the policy: the customer, whoever does the paid errand, and the people who order for the business.
+    const role = this.db.orgMembers[d.organizationId]?.find((m) => m.userId === this.currentUser.id)?.role;
+    if (!this.mayRead(request) && role !== 'owner' && role !== 'dispatcher') return null;
     return {
       organizationId: d.organizationId,
       organizationName: this.db.organizations[d.organizationId]?.name ?? null,
@@ -98,20 +90,14 @@ export class MockRequestRepository extends MockRepo {
       costCenter: d.costCenter ?? null,
       onsiteContactName: d.onsiteContactName ?? null,
       onsiteContactPhone: d.onsiteContactPhone ?? null,
-      invoiceRequired: d.invoiceRequired ?? false,
     };
   }
 
   /** As the server: also the paid errands this person does for others. */
-  private isShown(r: JobRequest): boolean {
-    const me = this.currentUser.id;
-    return r.customerId === me || (doesJob(r, me) && !BEFORE_PAYMENT.has(r.status));
-  }
-
   async getMyActiveJobs(): Promise<JobRequest[]> {
     await this.gate();
     return Object.values(this.db.requests)
-      .filter((r) => this.isShown(r) && !isTerminalJobStatus(r.status))
+      .filter((r) => this.mayRead(r) && !isTerminalJobStatus(r.status))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
@@ -122,18 +108,22 @@ export class MockRequestRepository extends MockRepo {
     await this.gate();
     const cursor = options?.cursor;
     return Object.values(this.db.requests)
-      .filter((r) => this.isShown(r) && isTerminalJobStatus(r.status))
+      .filter((r) => this.mayRead(r) && isTerminalJobStatus(r.status))
       .filter((r) => cursor === undefined || r.createdAt.toISOString() < cursor)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, options?.limit ?? 20);
   }
 
   /** Emits the current job (if any) immediately, then every change. */
-  watchJob(jobId: string, onChange: (job: JobRequest) => void): Unsubscribe {
-    const current = this.db.requests[jobId];
-    if (current) onChange(current);
+  watchJob(jobId: string, onChange: (job: JobRequest) => void, onMissing?: () => void): Unsubscribe {
+    const tell = () => {
+      const job = this.db.requests[jobId];
+      if (job && !this.isVisitor && this.mayRead(job)) onChange(job);
+      else onMissing?.();
+    };
+    tell();
     return this.db.jobEvents.subscribe((r) => {
-      if (r.id === jobId) onChange(r);
+      if (r.id === jobId) tell();
     });
   }
 
@@ -274,7 +264,6 @@ const PROVIDER_REPUTATION: Readonly<
   'provider-kwame': { ratingCount: 47, completionRateBps: 9400 },
   'provider-musa': { ratingCount: 89, completionRateBps: 9600 },
   'provider-swift': { ratingCount: 340, completionRateBps: 9900 },
-  'provider-tunde': { ratingCount: 1, completionRateBps: 10000 },
 };
 
 export class MockOfferRepository extends MockRepo {
@@ -310,7 +299,13 @@ export class MockOfferRepository extends MockRepo {
   watchOffers(requestId: string, onChange: (offers: Offer[]) => void): Unsubscribe {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const emit = () =>
-      onChange([...(this.db.offers[requestId] ?? [])].map((o) => ({ ...o })));
+      onChange(
+        (this.db.offers[requestId] ?? []).map((o) => ({
+          ...o,
+          providerRatingCount: PROVIDER_REPUTATION[o.providerId]?.ratingCount ?? 0,
+          providerJobsCompleted: this.db.providers[o.providerId]?.completedJobs ?? 0,
+        })),
+      );
     emit();
 
     const request = this.db.requests[requestId];
@@ -423,7 +418,7 @@ export class MockOfferRepository extends MockRepo {
         completionRate: reputation.completionRateBps / 10000,
         factors: {
           cheapest: offer.amount.amountMinor === minAmount,
-          newProvider: offer.providerTrustLevel === 'new',
+          newProvider: reputation.ratingCount === 0,
           offersCompared: live.length,
         },
         // A stable stand-in in the server's half-kilometre steps.
@@ -513,7 +508,7 @@ export class MockOfferRepository extends MockRepo {
       const accepted: Offer = { ...offer, status: 'accepted' };
       list[index] = accepted;
       for (let i = 0; i < list.length; i++) {
-        if (i !== index && (list[i].status === 'pending' || list[i].status === 'countered')) {
+        if (i !== index && list[i].status === 'pending') {
           list[i] = { ...list[i], status: 'expired' };
         }
       }
@@ -615,7 +610,7 @@ export class MockOfferRepository extends MockRepo {
         const accepted: Offer = { ...offer, status: 'accepted' };
         list[index] = accepted;
         for (let i = 0; i < list.length; i++) {
-          if (i !== index && (list[i].status === 'pending' || list[i].status === 'countered')) {
+          if (i !== index && list[i].status === 'pending') {
             list[i] = { ...list[i], status: 'expired' };
           }
         }

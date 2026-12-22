@@ -58,8 +58,9 @@ void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
   final add = find.byKey(const ValueKey<String>('create.photo.add'));
 
+  // Scrolled out of view as well, so that a removed one is really gone.
   Finder photo(int number) =>
-      find.byKey(ValueKey<String>('create.photo.$number'));
+      find.byKey(ValueKey<String>('create.photo.$number'), skipOffstage: false);
 
   Future<(TestApp, _Uploads)> openForm(WidgetTester tester) async {
     final previous = ImagePickerPlatform.instance;
@@ -126,6 +127,9 @@ void main() {
       await beat(tester);
     }
     expect(photo(3), findsOneWidget);
+    // [pick] scrolled the button to the top, and the photos stand above it.
+    await tester.ensureVisible(photo(3));
+    await beat(tester);
     expect(add, findsNothing, reason: 'three is the most');
 
     await tester.tap(find.byTooltip(l10n.createPhotoRemove(2)));

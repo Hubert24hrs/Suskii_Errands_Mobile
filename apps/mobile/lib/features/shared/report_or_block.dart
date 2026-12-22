@@ -11,25 +11,16 @@ import '../../app/providers.dart';
 
 bool _isOver(JobRequest job) => job.status.isFinished || job.status.isTerminal;
 
-/// A worker a business sent can report the customer and not block them: the
-/// server closes a chat for a block between the customer and the provider who
-/// took the errand, which is the business.
-bool _canBlock(WidgetRef ref, JobRequest job) =>
-    !job.isHandedTo(ref.watch(sessionUserIdProvider));
-
-/// What the way in to the sheet is called.
-String reportOrBlockLabel(
-  WidgetRef ref,
-  AppLocalizations l10n,
-  JobRequest job,
-) => _canBlock(ref, job) ? l10n.reportOrBlock : l10n.reportThisCustomer;
-
-/// Whether the signed-in person's block ends the messages of [job], as far as
-/// is known: the server refuses them whatever this says.
-bool hasBlockedOther(WidgetRef ref, JobRequest job, ErrandOtherSide? other) =>
+/// Whether the signed-in person has blocked [other], as far as is known: the
+/// server refuses the messages whatever this says.
+bool hasBlockedOther(WidgetRef ref, ErrandOtherSide? other) =>
     other != null &&
-    _canBlock(ref, job) &&
+    other.canBlock &&
     (ref.watch(hasBlockedProvider(other.accountId)).value ?? false);
+
+/// What the entry and its sheet are called.
+String reportOrBlockLabel(AppLocalizations l10n, ErrandOtherSide other) =>
+    other.canBlock ? l10n.reportOrBlock : l10n.reportCustomer;
 
 /// The sheet behind "Report or block" on an errand (B15): what is wrong, more
 /// words if wanted, and whether to block as well.
@@ -121,8 +112,7 @@ class _ReportOrBlockSheetState extends ConsumerState<_ReportOrBlockSheet> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final other = widget.other;
-    final offersBlock =
-        _canBlock(ref, widget.job) && !hasBlockedOther(ref, widget.job, other);
+    final offersBlock = other.canBlock && !hasBlockedOther(ref, other);
     final block = offersBlock && _block;
     return SafeArea(
       child: SingleChildScrollView(
@@ -136,7 +126,7 @@ class _ReportOrBlockSheetState extends ConsumerState<_ReportOrBlockSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              reportOrBlockLabel(ref, l10n, widget.job),
+              reportOrBlockLabel(l10n, other),
               style: theme.textTheme.titleLarge,
             ),
             const SizedBox(height: SSpacing.sm),
@@ -221,13 +211,12 @@ class ReportOrBlockSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const SizedBox(height: SSpacing.lg),
-        if (hasBlockedOther(ref, job, other))
-          BlockedNotice(job: job, other: other),
+        if (hasBlockedOther(ref, other)) BlockedNotice(job: job, other: other),
         Align(
           child: TextButton.icon(
             key: const ValueKey<String>('report.open'),
             icon: const Icon(Icons.flag_outlined),
-            label: Text(reportOrBlockLabel(ref, l10n, job)),
+            label: Text(reportOrBlockLabel(l10n, other)),
             onPressed: () =>
                 showReportOrBlockSheet(context, job: job, other: other),
           ),

@@ -68,16 +68,18 @@ export function UserReportsClient() {
     setTab(next);
   }, []);
 
-  const reload = useCallback(() => {
-    for (const id of TABS) void queryClient.invalidateQueries({ queryKey: [PAGE, id] });
-  }, [queryClient]);
+  const reload = useCallback(
+    () =>
+      Promise.all(TABS.map((id) => queryClient.invalidateQueries({ queryKey: [PAGE, id] }))),
+    [queryClient],
+  );
 
   const onDecided = useCallback(
     (came: Notice) => {
       setWorkKey(null);
       setItem(null);
       setNotice(came);
-      reload();
+      void reload();
     },
     [reload],
   );
@@ -96,6 +98,7 @@ export function UserReportsClient() {
   const viewer = {
     accountId: sessionQuery.data!.admin.id,
     superAdmin: roles.includes('super_admin'),
+    meetStaff: can(roles, 'meetSafety.act'),
   };
   const counts = { reports: works?.length, found: found.data?.length };
 
@@ -128,7 +131,7 @@ export function UserReportsClient() {
               setNotice(null);
               setWorkKey(key);
             }}
-            onTaken={reload}
+            onChanged={reload}
             onDecided={onDecided}
           />
         ) : (

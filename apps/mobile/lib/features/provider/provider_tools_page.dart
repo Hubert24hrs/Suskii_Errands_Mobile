@@ -11,9 +11,9 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 
-/// Provider tools (M6): availability schedule, earnings goal, demand heatmap,
-/// and performance insights. Stats, progress and zone intensity are all
-/// server-computed — the page only renders them.
+/// Provider tools (M6): earnings goal, demand heatmap, and performance
+/// insights. Stats, progress and zone intensity are all server-computed — the
+/// page only renders them.
 class ProviderToolsPage extends ConsumerWidget {
   const ProviderToolsPage({super.key});
 
@@ -25,8 +25,6 @@ class ProviderToolsPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(SSpacing.lg),
         children: const <Widget>[
-          _AvailabilityCard(),
-          SizedBox(height: SSpacing.lg),
           _EarningsGoalCard(),
           SizedBox(height: SSpacing.lg),
           _HeatmapCard(),
@@ -34,172 +32,6 @@ class ProviderToolsPage extends ConsumerWidget {
           _InsightsCard(),
         ],
       ),
-    );
-  }
-}
-
-/// Weekly availability editor: one row per weekday with an on/off switch and
-/// from/to hour dropdowns. Saved in one idempotent setAvailability call.
-class _AvailabilityCard extends ConsumerStatefulWidget {
-  const _AvailabilityCard();
-
-  @override
-  ConsumerState<_AvailabilityCard> createState() => _AvailabilityCardState();
-}
-
-class _AvailabilityCardState extends ConsumerState<_AvailabilityCard> {
-  /// Per-day selection: null = off, otherwise (startHour, endHour).
-  final Map<int, (int, int)?> _days = <int, (int, int)?>{};
-  bool _seeded = false;
-  bool _busy = false;
-  final IntentKey _saveKey = IntentKey();
-
-  void _seedFrom(List<AvailabilitySlot> slots) {
-    if (_seeded) return;
-    _seeded = true;
-    for (final slot in slots) {
-      _days[slot.dayOfWeek] = (slot.startMinutes ~/ 60, slot.endMinutes ~/ 60);
-    }
-  }
-
-  Future<void> _save() async {
-    setState(() => _busy = true);
-    try {
-      final slots = <AvailabilitySlot>[
-        for (final entry in _days.entries)
-          if (entry.value != null)
-            AvailabilitySlot(
-              dayOfWeek: entry.key,
-              startMinutes: entry.value!.$1 * 60,
-              endMinutes: entry.value!.$2 * 60,
-            ),
-      ];
-      await ref
-          .read(providerToolsRepositoryProvider)
-          .setAvailability(
-            slots,
-            // Spelled out, because two equal lists are not equal.
-            idempotencyKey: _saveKey.of('$slots'),
-          );
-      _saveKey.done();
-      ref.invalidate(availabilityProvider);
-      if (mounted) {
-        showSToast(
-          context,
-          AppLocalizations.of(context).toolsAvailabilitySaved,
-        );
-      }
-    } on Object catch (error) {
-      if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final availability = ref.watch(availabilityProvider);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(SSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(l10n.toolsAvailability, style: theme.textTheme.titleMedium),
-            const SizedBox(height: SSpacing.sm),
-            availability.when(
-              loading: () => const SSkeletonListTile(),
-              error: (Object error, _) => SErrorState(
-                title: l10n.stateErrorGeneric,
-                message: localizedError(l10n, error),
-                retryLabel: l10n.actionRetry,
-                onRetry: () => ref.invalidate(availabilityProvider),
-              ),
-              data: (List<AvailabilitySlot> slots) {
-                _seedFrom(slots);
-                return Column(
-                  children: <Widget>[
-                    if (slots.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: SSpacing.sm),
-                        child: Text(
-                          l10n.toolsAvailabilityEmpty,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    for (var day = 1; day <= 7; day++) _dayRow(day, l10n),
-                    const SizedBox(height: SSpacing.md),
-                    SButton(
-                      label: l10n.toolsAvailabilitySave,
-                      loading: _busy,
-                      onPressed: _busy ? null : _save,
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _dayRow(int day, AppLocalizations l10n) {
-    final value = _days[day];
-    DropdownButton<int> hourDropdown(
-      int hour,
-      ValueChanged<int> onChanged, {
-      required int max,
-    }) {
-      return DropdownButton<int>(
-        value: hour,
-        items: <DropdownMenuItem<int>>[
-          for (var h = 0; h <= max; h++)
-            DropdownMenuItem<int>(
-              value: h,
-              child: Text('${h.toString().padLeft(2, '0')}:00'),
-            ),
-        ],
-        onChanged: (int? v) {
-          if (v != null) onChanged(v);
-        },
-      );
-    }
-
-    // Wraps at large text sizes instead of overflowing (spec: 200% text).
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: SSpacing.xs,
-      children: <Widget>[
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48),
-          child: Text(weekdayLabel(l10n, day)),
-        ),
-        Switch(
-          value: value != null,
-          onChanged: (bool on) =>
-              setState(() => _days[day] = on ? (8, 18) : null),
-        ),
-        if (value != null) ...<Widget>[
-          hourDropdown(value.$1, (int v) {
-            setState(() => _days[day] = (v, v < value.$2 ? value.$2 : v + 1));
-          }, max: 23),
-          const Text(' to '),
-          hourDropdown(value.$2, (int v) {
-            setState(() => _days[day] = (v > value.$1 ? value.$1 : v - 1, v));
-          }, max: 24),
-        ],
-      ],
     );
   }
 }
@@ -551,7 +383,10 @@ class _InsightsCard extends ConsumerWidget {
                       _tile(
                         theme,
                         l10n.toolsInsightsRating,
-                        data.avgRating.toStringAsFixed(1),
+                        // Nobody rates with 0: it means not rated yet.
+                        data.avgRating > 0
+                            ? data.avgRating.toStringAsFixed(1)
+                            : l10n.toolsInsightsNoRatings,
                       ),
                     ],
                   ),
@@ -562,7 +397,9 @@ class _InsightsCard extends ConsumerWidget {
                       _tile(
                         theme,
                         l10n.toolsInsightsFiveStar,
-                        '${(data.fiveStarShare * 100).round()}%',
+                        data.avgRating > 0
+                            ? '${(data.fiveStarShare * 100).round()}%'
+                            : l10n.toolsInsightsNoRatings,
                       ),
                       _tile(
                         theme,

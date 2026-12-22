@@ -143,9 +143,9 @@ No role has table privileges on `kyc.*`. The matrix is expressed as **functions*
 | `jobs` | — | R:part | R:part | R:part — **except `pickup_pin_hash`/`delivery_pin_hash`, which no role selects** | R:scope | R:scope | R |
 | `proofs` | — | R:part | F (`submit_proof`) | R:part (display path only) | R:scope | R:scope | R |
 | `ratings` | — | R:own-given, and published ratings about them; a provider's published reviews via F (`provider_reviews`: stars, tags, comment, date, no ids); F (`rate_job`, `my_rating`) (2026-12-18) | R:own-given, and published ratings about them; F | R:own-given | R:scope | R:scope | R |
-| `reports` (rev. 2026-12-22, `20261222130100`) | — | I:own via F (`report_user()`, `report_meetup()`); R:own for an errand report, without the staff's note, who decided or its case; a meet-up report is never read back (it holds the host's account id) | same | — | R:scope + F (`user_report_queue()`, `resolve_user_report()`), never one about themselves, and never deciding their own | R:scope, never one about themselves | R + F (as support) |
-| `moderation_cases` of errand and meet-up content (rev. 2026-12-22) | — | R:own (their own message, request, rating or profile); a case about their meet-up never | same | — | R:scope + F (`moderation_queue()`, `moderation_case_detail()`, `decide_moderation_case()`), never about their own meet-up, and never deciding their own content or a case their own report is on | — | R + F (as support) |
-| `meetups`, `meetup_attendees` (rev. 2026-12-22, `20261222130200`) | — | F only (`list_meetups()`, `get_meetup()`, `my_meetups()`): in the caller's own country, never across a block; first names of who is going (`meetup_attendees()`) for the host and the people going. One staff took down is read by the people going alone, as cancelled, without its description or its host's name | same | — | F: the text of a case or report (`moderation_case_detail()`), in scope | — | F (as support) |
+| `reports` (rev. 2026-12-22, `20261222130100`) | — | I:own via F (`report_user()`, `report_meetup()`); R:own for an errand report, without the staff's note, who took or decided it or its case; a meet-up report is never read back (it holds the host's account id) | same | — | R:scope for an errand report; both kinds through F (`user_report_queue()`, `resolve_user_report()`), in scope, never one about themselves, and never deciding their own or an escalated one. Closing one needs a TOTP code within 5 min; taking it does not | R:scope for an errand report, never one about themselves; a meet-up report never | R for an errand report + F (as support, and an escalated one is theirs to close) |
+| `moderation_cases` of errand and meet-up content (rev. 2026-12-22) | — | R:own (their own message, request, rating or profile); a case about their meet-up never | same | — | R:scope + F (`moderation_queue()`, `moderation_case_detail()`, `decide_moderation_case()`), never about their own meet-up, and never deciding their own content, a case their own report is on, one with an escalated report on it, or one while a report about a child on it waits to be taken. Every decision needs a TOTP code within 5 min | — | R + F (as support, escalated ones too) |
+| `meetups`, `meetup_attendees` (rev. 2026-12-22, `20261222130200`) | — | F only (`list_meetups()`, `get_meetup()`, `my_meetups()`): in the caller's own country, never across a block; first names of who is going (`meetup_attendees()`) for the host and the people going. One staff took down is read by the people going alone, as cancelled, without its description or its host's name. While its host is on hold, it is shown to the host and the people going alone. Somebody Meet turned away still opens what they hosted, and reads nobody's name | same | — | F: the text of a case or report (`moderation_case_detail()`), in scope | — | F (as support) |
 
 **What an offer was for (2026-12-22, `20261222150000`).** A provider reads their own offer threads, and the
 errand behind one is closed to them once it leaves the feed, so their list could only show an amount.
@@ -169,10 +169,14 @@ Participants, super admin and ticket- or case-scoped staff are unchanged. Branch
 of work: resolving the report decides the case, deciding the case closes every report on it, and
 `moderation_queue()` leaves out a case whose report is still open, because `user_report_queue()`
 shows it. `user_report_queue()` and `moderation_case_detail()` hand back private words, so each
-writes an audit row before it answers. The person reported learns nothing: not the report, not the
-case, not a dismissal. If staff take the meet-up down its host is told that it came down, as for
-any content, and not that somebody reported it. A reason of `underage` or `child_safety` fails the
-safety alarm at once (RB-17 section 1).
+writes an audit row before it answers, and nobody reads a meet-up report from the table. The person
+reported learns nothing: not the report, not the case, not a dismissal, not a hold. If staff take the
+meet-up down its host is told that it came down, as for any content, and not that somebody reported
+it. A reason of `underage` or `child_safety` fails the safety alarm at once (RB-17 section 1). Such a
+report is taken by itself, never along with another: a decision on its case is refused until every
+one on it has been taken, and then closes them all. Upheld, it opens a report about the host in
+Meet's own queue (`meet_reports`, subject `meetup`), which a meet moderator or super admin decides,
+because support cannot suspend anybody on Meet.
 
 ## 6. Money
 
@@ -182,7 +186,7 @@ safety alarm at once (RB-17 section 1).
 |---|---|---|---|---|---|---|
 | `payments` | R:own (the payer) | — (rev. 2026-12-07, ADR-0040: the row carries the customer's service charge, which the provider never sees; the provider's figures come from `get_job_earnings`) | R:scope | R + F (`reconcile`) | R:scope | R |
 | `refunds` | R:own (the payer) | — (rev. 2026-12-07, ADR-0040: a refund's amount includes the service charge it returns; `cancel_job` and the dispute notification tell the provider in the job's own terms) | R:scope | R + F (`approve_refund`) | R + F (`resolve_dispute` creates) | R |
-| `gateway_defer_outbox()`, which puts off an event nothing was sent for, without using up one of its tries (rev. 2026-12-22) | — | — | — | — | — | — (`service_role` only: the `payments-worker`; sending a refused refund again is the database owner's, RB-02) |
+| `gateway_defer_outbox()`, which puts off an event nothing was sent for, without using up one of its tries (rev. 2026-12-22) | — | — | — | — | — | — (`service_role` only: the `payments-worker`; sending a refused refund again is the database owner's, RB-02, and so is taking away a payout that waits for the balance, RB-04) |
 | `payouts` | R:own (beneficiary) | — | R:scope | R + F (`approve_payout`, four-eyes above threshold) | — | R |
 | payouts the gateway has not answered or has refused for the platform's own reason: `staff_stuck_payouts()`, `staff_check_stuck_payout()`, `staff_release_payout()` (rev. 2026-12-22; the holds are in `private.payout_holds`, so the person paid sees only that the payout is delayed) | — | — | — | scope, never one's own | — | yes, never one's own |
 | paying by hand (ADR-0066, 2026-12-22): `staff_manual_payouts()`, `staff_manual_payout_totals()`, `staff_take_manual_payout()`, `staff_record_manual_payout()`. The two that act need a fresh code; taking a payout returns its account number, audited each time. Who did what, and the notes, are in `private.manual_payout_steps`, which no client role reads | — | — | — | scope; never pays one's own | — | yes; never pays one's own |
@@ -282,7 +286,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_verification_pose()`, `meet_submit_verification()` (rev. 2026-11-30, built in `20261126120800_meet_v5_verification`) | — | F, own: a pose for one's own attempt, and a submission only with one's biometric consent (`record_consent('biometric')`), for one's own issued pose, of the one file that pose waits for | — | — | — | — |
 | `meet_verifications` (rev. 2026-11-30, M1-PR9) | — | — (F, own: the functions above. The selfie is never readable by its owner) | — | — (F: the queue, the decision and the selfie through `kyc-document-url`, in scope, never their own) | — (the same) | — (the same) |
 | `meet_purge_verifications()`, `meet_verification_held()`, `meet_may_review_verification()`, `meet_erase_selfie()` (schema `private`; rev. 2026-11-30, M1-PR9) | — | — | — | — | — | — (cron `meet-verify-purge`: selfies erased 30 days after the decision through `storage.erase_object` on `meet-verify`, later only while an open under-18 or child-safety report names the person) |
-| `admin_meet_moderation_queue()`, `admin_meet_decide_case()`, `admin_meet_decide_photo()`, `admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_take_report()`, `admin_meet_resolve_report()`, `admin_meet_suspend()`, `admin_meet_lift_suspension()` (rev. 2026-12-22, `20261222130400`) | — | — | — | — | R:scope + F, suspensions up to 30 days, lifting only their own; never a case or report about themselves (rev. 2026-11-30: nor a case or photo their own report is about, nor an escalated report, which is a super admin's; rev. 2026-12-22: nor taking a report they filed). A child-safety case or report comes with the whole profile as it is now. Every decision needs a TOTP code within 5 min; taking a report does not | R + F, suspensions up to 365 days (the rest the same) |
+| `admin_meet_moderation_queue()`, `admin_meet_decide_case()`, `admin_meet_decide_photo()`, `admin_meet_report_queue()`, `admin_meet_report_detail()`, `admin_meet_take_report()`, `admin_meet_resolve_report()`, `admin_meet_suspend()`, `admin_meet_lift_suspension()` (rev. 2026-12-22, `20261222130400`) | — | — | — | — | R:scope + F, suspensions up to 30 days, lifting only their own; never a case or report about themselves (rev. 2026-11-30: nor a case or photo their own report is about, nor an escalated report, which is a super admin's; rev. 2026-12-22: nor taking a report they filed). A child-safety case or report comes with the whole profile as it is now. The queue and the report say who took it. Every decision needs a TOTP code within 5 min; taking a report does not | R + F, suspensions up to 365 days (the rest the same) |
 | `admin_meet_approve_ban()`, `admin_meet_correct_birth_date()` (rev. 2026-11-27, built) | — | — | — | — | — | F, the ban as the second person (`meet_suspensions_check_signed` refuses a permanent row without it) |
 | `admin_meet_user_summary()` (rev. 2026-12-22, `20261222130400`) | — | — | R:scope, three fields only | — | R:scope (age and method; photos refused or taken down and why, the latest reports by id, the note on each suspension; never the birth date, "show me" or anything the person wrote) | R |
 | `meet_text_rules`, `meet_number_words` (rev. 2026-11-27, M1-PR4) | — | — (read by `private.meet_screen_text` alone: a readable filter teaches evasion) | — | — | — | — (reference data `[A]`, changed by migration) |
@@ -358,14 +362,16 @@ For each table: one **allow** test per non-`—` cell and one **deny** test per 
 **2026-12-22** (`20261222130000`, owner). An under-18 date at `meet_check_in()` shuts Meet and the
 meet-up list to that account and bars no phone: `meet_age_refusal_devices` is written by a staff
 correction only. After 30 days the account may check in again.
-(M2, `20261222130100`) §5: `reports` is read by column, a meet-up report not at all by its
-reporter, and none by the person it is about, staff included; `moderation_cases` gets its own row,
+(M2, `20261222130100`) §5: `reports` is read by column, a meet-up report not from the table by
+anybody, staff included, and none by the person it is about; `moderation_cases` gets its own row,
 and a case about a meet-up is no longer read by its host. New functions: `report_meetup()` for
-anybody who can see the meet-up, and `user_report_queue()`, `resolve_user_report()` and
-`moderation_case_detail()` for support and super admin in scope.
+anybody who can reach the meet-up, and `user_report_queue()`, `resolve_user_report()` and
+`moderation_case_detail()` for support and super admin in scope. Every decision on a report or a case
+now needs a TOTP code within 5 min, and an escalated one is a super admin's.
 (M3, `20261222130200`) §5 gets a row for meet-ups. The people going still open one that staff took
 down, as cancelled and without its description or its host's name; its host and everybody else do
-not, as before.
+not, as before. The meet-ups of a host on hold are shown to the people going and the host alone, and
+somebody refused or suspended reads nobody's name.
 (Item 10, `20261222130400`) §11: Meet staff gain `admin_meet_take_report()`, and read more where
 RB-17 asks them to look: the profile as it is now beside a child-safety report or case, whose
 content a case is about, and in a person's summary what an appeal needs. Nobody new reads any of it.

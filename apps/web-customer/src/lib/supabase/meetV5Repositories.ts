@@ -1,6 +1,7 @@
 // Suskii Meet v5 account controls over Supabase (design §7.1, OD-39). The
 // website reads the state, the caller's own profile summary and blocked list,
-// and changes visibility, pause, privacy, deletion and unblocking. Every call
+// and changes visibility, pause, privacy, deletion and unblocking. It also
+// takes the date of birth that hosting and joining a meet-up need. Every call
 // is a function; mirrors the same methods in
 // packages/suskii_data/lib/src/supabase/supabase_meet_repositories.dart.
 
@@ -38,10 +39,18 @@ function summary(row: Row): MeetProfileSummary {
 export function meetStateFromWire(value: unknown): MeetState {
   const row = object(value);
   const eligibility = row['eligibility'] as MeetEligibility;
+  const guidelines = object(row['guidelines']);
   const profile = row['profile'];
   return {
     v5: row['v5'] === true,
     eligibility: ELIGIBILITIES.includes(eligibility) ? eligibility : undefined,
+    guidelines:
+      typeof guidelines['required_version'] === 'number'
+        ? {
+            requiredVersion: guidelines['required_version'],
+            url: (guidelines['url'] as string | null) ?? undefined,
+          }
+        : undefined,
     profile: profile ? summary(object(profile)) : undefined,
     suspended: row['suspension'] !== null && row['suspension'] !== undefined,
   };
@@ -62,6 +71,22 @@ export class SupabaseMeetAccessRepository {
   /** Works with Meet off: `{v5: false}` means today's meet-ups page. */
   async getState(): Promise<MeetState> {
     return meetStateFromWire(await this.gateway.rpc('meet_get_state'));
+  }
+
+  /** `birthDate` is the day itself, YYYY-MM-DD: no time and no time zone comes near it. */
+  async checkIn(
+    birthDate: string,
+    guidelinesVersion: number,
+    idempotencyKey: string,
+  ): Promise<MeetEligibility> {
+    const status = object(
+      await this.gateway.rpc('meet_check_in', {
+        p_idempotency_key: idempotencyKey,
+        p_birth_date: birthDate,
+        p_guidelines_version: guidelinesVersion,
+      }),
+    )['status'] as MeetEligibility;
+    return ELIGIBILITIES.includes(status) ? status : 'unavailable';
   }
 }
 

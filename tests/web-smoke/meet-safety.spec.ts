@@ -1,6 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { MEET_MODERATOR, SUPER_ADMIN, SUPPORT_AGENT, base, row, signIn } from './console';
+import {
+  MEET_MODERATOR,
+  SUPER_ADMIN,
+  SUPPORT_AGENT,
+  base,
+  enterCode,
+  row,
+  signIn,
+} from './console';
 
 // The console's Meet safety page on its demo data (apps/web-admin/src/mocks/meetSafetyData.ts):
 // somebody reads a report, takes it and decides it.
@@ -24,13 +32,6 @@ async function lookUp(page: Page, accountId: string) {
   await page.getByRole('tab', { name: 'Suspensions' }).click();
   await page.getByLabel('Account number').fill(accountId);
   await page.getByRole('button', { name: 'Find them' }).click();
-}
-
-/** The authenticator code, asked for before the first decision and good for five minutes. */
-async function enterCode(page: Page) {
-  const prompt = page.getByRole('dialog', { name: 'Confirm it is you' });
-  await prompt.getByLabel('6-digit code').fill('123456');
-  await prompt.getByRole('button', { name: 'Confirm and continue' }).click();
 }
 
 test.describe('console: Meet safety', () => {
@@ -175,6 +176,39 @@ test.describe('console: Meet safety', () => {
     await expect(page.getByText('The report is closed.')).toBeFocused();
     await page.getByRole('button', { name: 'Closed' }).click();
     await expect(row(page, 'Child safety', 'Suspended')).toBeVisible();
+  });
+
+  test('a meet-up support took down is finished here, and the list says who has which report', async ({ page }) => {
+    await openMeetSafety(page);
+    const report = row(page, 'Child safety', 'A meet-up');
+    await expect(report).toContainText('From the Reports page');
+    await expect(report).toContainText('Profile hidden for now');
+    await openReport(page, 'Child safety', 'A meet-up');
+
+    const evidence = page.getByRole('region', { name: 'What was reported' });
+    await expect(evidence).toContainText('Staff took it down on the Reports page.');
+    await expect(evidence).toContainText('Swimming for children');
+    await expect(evidence).toContainText('Community pool, Yaba');
+    // Everybody who reported it for a child, in their own words.
+    await expect(evidence).toContainText('He asked which school the children go to.');
+    await expect(evidence).toContainText('No parents allowed, it says.');
+    // It is down already, so what is left to decide is about its host.
+    await expect(page.getByRole('button', { name: 'Remove the content' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(page.getByText('the meet-ups they host are cancelled', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    await page.getByRole('button', { name: 'Take it' }).click();
+    await page.getByRole('button', { name: 'Take this report' }).click();
+    await expect(page.getByText('You have taken this report.')).toBeFocused();
+    await expect(page.getByText('Taken by you on', { exact: false })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back to reports' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Taken by' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Taken', exact: true }).click();
+    await expect(page.getByRole('columnheader', { name: 'Taken by' })).toBeVisible();
+    await expect(report.getByRole('cell', { name: 'you', exact: true })).toBeVisible();
+    await expect(row(page, 'Threats').getByRole('cell', { name: 'Bisi', exact: true })).toBeVisible();
   });
 
   test('content comes down first, and the person is warned after it', async ({ page }) => {

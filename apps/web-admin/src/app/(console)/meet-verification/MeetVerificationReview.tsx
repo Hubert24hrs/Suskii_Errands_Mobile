@@ -5,11 +5,7 @@ import { useRouter } from 'next/navigation';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { serverClockOffsetMs } from '@/lib/serverClock';
-import {
-  isAppError,
-  meetVerificationRepository,
-  sessionRepository,
-} from '@/lib/repositories';
+import { isAppError, meetVerificationRepository } from '@/lib/repositories';
 import {
   MEET_VERIFICATION_REJECT_REASONS,
   type MeetVerificationImages,
@@ -18,7 +14,6 @@ import {
 } from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
-import { ReauthModal } from '@/components/ReauthModal';
 import { StatusChip } from '@/components/StatusChip';
 import {
   adminRoles,
@@ -28,6 +23,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { useCodePrompt } from '../useCodePrompt';
 
 /** The words the person saw in the app for their pose (packages/suskii_l10n, meetPose*). */
 export function poseLabel(poseKey: string): string {
@@ -37,7 +33,7 @@ export function poseLabel(poseKey: string): string {
 /** Errors that mean the attempt is no longer this person's to decide. */
 const GONE = ['ERR_MEET_VERIFICATION_NOT_FOUND', 'ERR_ILLEGAL_TRANSITION'] as const;
 
-type Pending =
+type Step =
   | { kind: 'open' }
   | { kind: 'decide'; approve: true }
   | { kind: 'decide'; approve: false; reason: MeetVerificationRejectReason };
@@ -70,8 +66,7 @@ export function MeetVerificationReview({
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState<MeetVerificationRejectReason>('pose_mismatch');
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [reauthError, setReauthError] = useState<string | null>(null);
+  const { askForCode, codePrompt } = useCodePrompt();
 
   // One idempotency key per decision intent, kept across a step-up retry, dropped on success.
   const intentKeys = useRef<Record<string, string>>({});
@@ -91,7 +86,7 @@ export function MeetVerificationReview({
     return () => clearTimeout(timer);
   }, [images, clockOffsetMs]);
 
-  const run = async (action: Pending) => {
+  const run = async (action: Step) => {
     setBusy(true);
     setError(null);
     const intent =
@@ -118,8 +113,8 @@ export function MeetVerificationReview({
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // A fresh authenticator code first, then the same action with the same key.
-        setPending(action);
-        setReauthError(null);
+        const purpose = action.kind === 'decide' ? 'meetVerification.review' : 'meetVerification.view';
+        if (await askForCode(purpose)) await run(action);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else if (GONE.some((code) => isAppError(e, code))) {
@@ -130,21 +125,6 @@ export function MeetVerificationReview({
       }
     } finally {
       setBusy(false);
-    }
-  };
-
-  const confirmReauth = async (code: string) => {
-    const action = pending;
-    try {
-      await sessionRepository.reauth(
-        action?.kind === 'decide' ? 'meetVerification.review' : 'meetVerification.view',
-        code,
-      );
-      setPending(null);
-      if (action) await run(action);
-    } catch (e) {
-      if (isSessionError(e)) router.replace('/sign-in');
-      else setReauthError(errorText(e));
     }
   };
 
@@ -354,17 +334,7 @@ export function MeetVerificationReview({
         ) : null}
       </div>
 
-      <ReauthModal
-        open={pending !== null}
-        onClose={() => setPending(null)}
-        onConfirm={(code) => void confirmReauth(code)}
-        title={dict.auth.reauth.title}
-        body={dict.auth.reauth.body}
-        codeLabel={dict.auth.mfaCodeLabel}
-        confirmLabel={dict.auth.reauth.confirmCta}
-        cancelLabel={dict.common.cancel}
-        error={reauthError ?? undefined}
-      />
+      {codePrompt}
     </Drawer>
   );
 }

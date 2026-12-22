@@ -1,5 +1,10 @@
 import { assertEquals } from "@std/assert";
-import { ConsolePaymentProvider } from "../_shared/payments/provider.ts";
+import {
+  type AvailableBalance,
+  ConsolePaymentProvider,
+  type TransferRequest,
+  type TransferResult,
+} from "../_shared/payments/provider.ts";
 import {
   type ClaimedEvent,
   createPaymentsWorker,
@@ -981,4 +986,217 @@ Deno.test("a refund our relay refused is retried, never recorded as failed", asy
   const { deps: d, calls } = deps([refundEvent], { providers: new Map([["console", provider]]) });
   await createPaymentsWorker(d)();
   assertEquals(calls, ["fail:20:gateway_relay_path_not_allowed:true"]);
+});
+
+const payoutOf = (id: string, amountMinor: number, currency = "NGN", attempts = 1): ClaimedEvent => ({
+  id: Number(id),
+  aggregate: "payout",
+  aggregate_id: `po-${id}`,
+  event_type: "payout.requested",
+  payload: {
+    payout_id: `po-${id}`,
+    amount_minor: amountMinor,
+    currency,
+    country_code: currency === "RWF" ? "RW" : "NG",
+  },
+  attempts,
+});
+
+const has = (availableMinor: number, highestFeeMinor = 10375): AvailableBalance => ({
+  ok: true,
+  availableMinor,
+  highestFeeMinor,
+});
+
+/** One run against a gateway that answers for its balance, and everything that it led to, in order. */
+async function runWithBalance(
+  events: ClaimedEvent[],
+  balance: (currency: string) => Promise<AvailableBalance>,
+  overrides: Partial<WorkerDeps> = {},
+  transfer?: (request: TransferRequest) => Promise<TransferResult>,
+) {
+  const trail: string[] = [];
+  const logged: string[] = [];
+  const provider = Object.assign(new ConsolePaymentProvider("development"), {
+    availableBalance: (currency: string) => {
+      trail.push(`balance:${currency}`);
+      return balance(currency);
+    },
+  });
+  const send = provider.createTransfer.bind(provider);
+  provider.createTransfer = (request) => {
+    trail.push(`send:${request.payoutId}`);
+    return (transfer ?? send)(request);
+  };
+  const { deps: d, calls } = deps(events, {
+    providers: new Map([["console", provider]]),
+    routes: () => Promise.resolve([ROUTES[0], { ...ROUTES[0], countryCode: "RW" }]),
+    resolvePayoutTarget: (id) => {
+      trail.push(`open:${id}`);
+      return Promise.resolve(TARGET);
+    },
+    defer: (id, reason, minutes) => {
+      trail.push(`wait:${id}:${reason}:${minutes}`);
+      return Promise.resolve();
+    },
+    log: (_level, event, fields) => {
+      logged.push(`${event} ${JSON.stringify(fields)}`);
+    },
+    ...overrides,
+  });
+  const result = await createPaymentsWorker(d)();
+  return { trail, calls, logged, result };
+}
+
+Deno.test("D16: a payout the balance covers is sent, and the balance is asked for once in a run", async () => {
+  const { trail, calls } = await runWithBalance(
+    [payoutOf("1", 1_000_000), payoutOf("2", 1_000_000)],
+    () => Promise.resolve(has(5_000_000)),
+  );
+  assertEquals(trail, ["balance:NGN", "open:po-1", "send:po-1", "open:po-2", "send:po-2"]);
+  assertEquals(calls, ["payout:po-1:pending", "complete:1", "payout:po-2:pending", "complete:2"]);
+});
+
+Deno.test("D16: with too little in the balance a payout waits: no account opened, nothing sent", async () => {
+  // Amount and dearest fee together: one kobo short waits, the exact sum is sent.
+  for (const available of [1_010_374, 0, -500]) {
+    const { trail, calls, logged, result } = await runWithBalance(
+      [payoutOf("1", 1_000_000)],
+      () => Promise.resolve(has(available)),
+    );
+    assertEquals(trail, ["balance:NGN", "wait:1:waiting_for_balance:15"]);
+    assertEquals(calls, []);
+    assertEquals(logged, ['payments.worker.payout_waits {"payout_id":"po-1","currency":"NGN"}']);
+    assertEquals(result, { claimed: 1, completed: 0, failed: 1, reconciled: 0 });
+  }
+  const { trail } = await runWithBalance([payoutOf("1", 1_000_000)], () => Promise.resolve(has(1_010_375)));
+  assertEquals(trail, ["balance:NGN", "open:po-1", "send:po-1"]);
+});
+
+Deno.test("D16: each payout has what the ones before it left, and a large one stops no small one", async () => {
+  const { trail } = await runWithBalance(
+    // 3,000,000: the first cannot be paid, the second leaves 989,625, the third needs more than that.
+    [payoutOf("1", 9_000_000), payoutOf("2", 2_000_000), payoutOf("3", 1_000_000), payoutOf("4", 500_000)],
+    () => Promise.resolve(has(3_000_000)),
+  );
+  assertEquals(trail, [
+    "balance:NGN",
+    "wait:1:waiting_for_balance:15",
+    "open:po-2",
+    "send:po-2",
+    "wait:3:waiting_for_balance:15",
+    "open:po-4",
+    "send:po-4",
+  ]);
+});
+
+Deno.test("D16: a transfer with no answer may have taken the money, so it counts for the rest of the run", async () => {
+  const { trail, calls } = await runWithBalance(
+    [payoutOf("1", 1_000_000), payoutOf("2", 1_000_000)],
+    () => Promise.resolve(has(1_500_000)),
+    {},
+    () => Promise.resolve({ ok: false, reason: "gateway_timeout" }),
+  );
+  assertEquals(trail, ["balance:NGN", "open:po-1", "send:po-1", "wait:2:waiting_for_balance:15"]);
+  assertEquals(calls, ["fail:1:gateway_timeout:true"]);
+});
+
+Deno.test("D16: every currency has its own balance, and francs have no decimals", async () => {
+  const { trail } = await runWithBalance(
+    [payoutOf("1", 5_000, "RWF"), payoutOf("2", 1_000_000), payoutOf("3", 5_001, "RWF")],
+    (currency) => Promise.resolve(currency === "RWF" ? has(14_720, 2_360) : has(0)),
+  );
+  assertEquals(trail, [
+    "balance:RWF",
+    "open:po-1",
+    "send:po-1",
+    "balance:NGN",
+    "wait:2:waiting_for_balance:15",
+    "wait:3:waiting_for_balance:15",
+  ]);
+});
+
+Deno.test("D16: a balance that nobody knows stops nothing, and is asked for once", async () => {
+  const two = [payoutOf("1", 1_000_000), payoutOf("2", 1_000_000)];
+  const sent = ["open:po-1", "send:po-1", "open:po-2", "send:po-2"];
+  for (
+    const [answer, reason] of [
+      [() => Promise.resolve({ ok: false, reason: "gateway_timeout" }), "gateway_timeout"],
+      [() => Promise.reject(new Error("socket closed")), "socket closed"],
+    ] as Array<[() => Promise<AvailableBalance>, string]>
+  ) {
+    const { trail, calls, logged } = await runWithBalance(two, answer);
+    assertEquals(trail, ["balance:NGN", ...sent]);
+    assertEquals(calls, ["payout:po-1:pending", "complete:1", "payout:po-2:pending", "complete:2"]);
+    assertEquals(logged, [
+      `payments.worker.balance_unknown {"gateway":"console","currency":"NGN","reason":"${reason}"}`,
+    ]);
+  }
+  // An older instruction without a country: nobody knows yet which gateway will be asked to pay it.
+  const { country_code: _, ...payload } = payoutOf("1", 1_000_000).payload;
+  const old = await runWithBalance([{ ...payoutOf("1", 1_000_000), payload }], () => Promise.resolve(has(0)));
+  assertEquals(old.trail, ["open:po-1", "send:po-1"]);
+  // A gateway without the question.
+  const plain = await runWithBalance(two, () => Promise.resolve(has(0)), {
+    providers: new Map([["console", new ConsolePaymentProvider("development")]]),
+  });
+  assertEquals(plain.calls, ["payout:po-1:pending", "complete:1", "payout:po-2:pending", "complete:2"]);
+});
+
+Deno.test("D16: only a first try waits; a later one may be for a transfer the gateway already has", async () => {
+  const { trail, calls } = await runWithBalance(
+    [payoutOf("1", 1_000_000, "NGN", 2)],
+    () => Promise.resolve(has(0)),
+  );
+  assertEquals(trail, ["balance:NGN", "open:po-1", "send:po-1"]);
+  assertEquals(calls, ["payout:po-1:pending", "complete:1"]);
+});
+
+Deno.test("D16: with nothing to put an event off, a payout is sent as before", async () => {
+  const { trail } = await runWithBalance([payoutOf("1", 1_000_000)], () => Promise.resolve(has(0)), {
+    defer: undefined,
+  });
+  assertEquals(trail, ["balance:NGN", "open:po-1", "send:po-1"]);
+});
+
+Deno.test("D16: a payout the database will not let wait is not sent in that run either", async () => {
+  const { trail, calls } = await runWithBalance([payoutOf("1", 1_000_000)], () => Promise.resolve(has(0)), {
+    defer: () => Promise.reject(new Error("ERR_ILLEGAL_TRANSITION")),
+  });
+  assertEquals(trail, ["balance:NGN"]);
+  assertEquals(calls, ["fail:1:ERR_INTERNAL:true"]);
+});
+
+Deno.test("D16: a payout the database took back has no account, so nothing is sent", async () => {
+  const ended: string[] = [];
+  const { trail, calls } = await runWithBalance([payoutOf("1", 1_000_000)], () => Promise.resolve(has(5_000_000)), {
+    resolvePayoutTarget: () => Promise.resolve(null),
+    recordPayoutFinal: (id, status, gateway, _fee, reason) => {
+      ended.push(`${id}:${status}:${gateway}:${reason}`);
+      return Promise.resolve();
+    },
+  });
+  assertEquals(trail, ["balance:NGN"]);
+  assertEquals(ended, ["po-1:failed::ERR_PAYOUT_ACCOUNT_NOT_FOUND"]);
+  assertEquals(calls, ["fail:1:ERR_PAYOUT_ACCOUNT_NOT_FOUND:false"]);
+});
+
+Deno.test("D16: the next run asks again", async () => {
+  let asked = 0;
+  const provider = Object.assign(new ConsolePaymentProvider("development"), {
+    availableBalance: () => Promise.resolve(has(asked++ === 0 ? 0 : 5_000_000)),
+  });
+  const waits: number[] = [];
+  const { deps: d, calls } = deps([payoutOf("1", 1_000_000)], {
+    providers: new Map([["console", provider]]),
+    defer: (id) => {
+      waits.push(id);
+      return Promise.resolve();
+    },
+  });
+  const run = createPaymentsWorker(d);
+  await run();
+  assertEquals([waits, calls], [[1], []]);
+  await run();
+  assertEquals([waits, calls], [[1], ["payout:po-1:pending", "complete:1"]]);
 });

@@ -186,6 +186,33 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
     return send ?? false;
   }
 
+  /// What the provider has done so far, and nothing where there is nothing
+  /// to go by: everybody starts at 0.0 stars and 100% completed. An offer the
+  /// customer countered is not ranked, and still has a provider with a record.
+  List<String> _record(
+    AppLocalizations l10n,
+    Offer offer,
+    RankedOffer? ranking,
+  ) {
+    final jobs = offer.providerJobsCompleted;
+    return <String>[
+      if (ranking != null && ranking.ratingCount > 0)
+        l10n.offersRatingWithCount(
+          ranking.ratingAvg.toStringAsFixed(1),
+          ranking.ratingCount,
+        ),
+      if (jobs == 0) l10n.offersNoJobsYet,
+      if (jobs != null && jobs > 0) ...<String>[
+        l10n.offersJobsDone(jobs),
+        if (ranking != null)
+          l10n.offersCompletionRate((ranking.completionRate * 100).round()),
+      ],
+      // The server counts this offer among those it compared.
+      if (ranking != null && ranking.factors.offersCompared > 1)
+        l10n.offersCompared(ranking.factors.offersCompared - 1),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -339,7 +366,11 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                 etaLabel: offer.etaMinutes == null
                     ? ''
                     : l10n.offersEta(offer.etaMinutes!),
-                trustLabel: trustLevelLabel(l10n, offer.providerTrustLevel),
+                // Nothing on the server raises the first level yet, so "New"
+                // would stand beside somebody with a hundred jobs.
+                trustLabel: offer.providerTrustLevel == TrustLevel.new_
+                    ? null
+                    : trustLevelLabel(l10n, offer.providerTrustLevel),
                 clockOffset: clock.offset,
                 onAccept: _actionable(offer, pickedThreadId)
                     ? () => _accept(offer)
@@ -351,48 +382,31 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                     ? () => _decline(offer)
                     : null,
               ),
-              if (rankedById[offer.id] case final RankedOffer ranking?)
-                Padding(
-                  padding: const EdgeInsets.only(
-                    left: SSpacing.md,
-                    right: SSpacing.md,
-                    bottom: SSpacing.xs,
-                  ),
-                  child: Wrap(
-                    spacing: SSpacing.sm,
-                    runSpacing: SSpacing.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      if (ranking.factors.cheapest)
-                        Chip(
-                          label: Text(l10n.offersFactorBestPrice),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      if (ranking.factors.newProvider)
-                        Chip(
-                          label: Text(l10n.offersFactorNewProvider),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      Text(
-                        l10n.offersRatingWithCount(
-                          ranking.ratingAvg.toStringAsFixed(1),
-                          ranking.ratingCount,
-                        ),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      Text(
-                        l10n.offersCompletionRate(
-                          (ranking.completionRate * 100).round(),
-                        ),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      Text(
-                        l10n.offersCompared(ranking.factors.offersCompared),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: SSpacing.md,
+                  right: SSpacing.md,
+                  bottom: SSpacing.xs,
                 ),
+                child: Wrap(
+                  spacing: SSpacing.sm,
+                  runSpacing: SSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    if (rankedById[offer.id]?.factors.cheapest ?? false)
+                      Chip(
+                        label: Text(l10n.offersFactorBestPrice),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    for (final fact in _record(
+                      l10n,
+                      offer,
+                      rankedById[offer.id],
+                    ))
+                      Text(fact, style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
               Padding(
                 padding: const EdgeInsets.only(
                   left: SSpacing.md,

@@ -2,6 +2,8 @@
 // without words of its own reads as "Something else", never as the code.
 
 import { dict } from '@/lib/i18n';
+import type { TakenBy } from '@/mocks/types';
+import { formatDateTime } from '../_shared';
 
 const t = dict.meetSafety;
 
@@ -20,3 +22,11 @@ export const outcomeWord = (code: string) => word(t.outcomes, code, t.statuses.a
 /** Who on the staff did something, by name where the reader may know it. */
 export const staffWord = (id: string | undefined, name: string | undefined, readerId: string) =>
   id === readerId ? t.suspensions.you : (name ?? t.suspensions.someStaff);
+
+/** Who has a report, short enough for a chip, and with the date as a sentence. */
+export const takenWord = (taken: TakenBy | undefined, readerId: string) =>
+  t.takenBy.replace('{who}', () => staffWord(taken?.accountId, taken?.name, readerId));
+export const takenLine = (taken: TakenBy, readerId: string) =>
+  t.takenByOn
+    .replace('{date}', formatDateTime(taken.at))
+    .replace('{who}', () => staffWord(taken.accountId, taken.name, readerId));

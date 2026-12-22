@@ -242,6 +242,20 @@ final meetEntitlementsProvider = FutureProvider.autoDispose<MeetEntitlements>(
   (ref) => ref.watch(meetSubscriptionRepositoryProvider).getMyEntitlements(),
 );
 
+/// Whether plans are on sale to this account (`meet.vip`). Without them the
+/// router sends the paywall back to Discover, so nothing may lead there.
+final meetPlansOnProvider = Provider.autoDispose<bool>(
+  (ref) => ref.watch(meetAccessProvider).value?.has(MeetFeature.vip) ?? false,
+);
+
+/// Whether a button for one of the [MeetPerks] is worth drawing: there is a
+/// plan to get it with, or this person holds it already.
+final meetPerkInReachProvider = Provider.autoDispose.family<bool, String>(
+  (ref, perk) =>
+      ref.watch(meetPlansOnProvider) ||
+      (ref.watch(meetEntitlementsProvider).value?.hasPerk(perk) ?? false),
+);
+
 /// One tier's offering (`premium`, `gold`, `vip`) or the `boosts` one.
 /// Empty, without a store call, when this build has no store key.
 final meetOfferingProvider = FutureProvider.autoDispose
@@ -261,12 +275,20 @@ final meetFeaturedProvider = FutureProvider.autoDispose<List<ExploreCard>>(
   (ref) => ref.watch(meetExploreRepositoryProvider).featured(),
 );
 
+/// The most the server answers in one go. It cannot go on from there, so
+/// these two lists end with the hundredth person.
+const int _meetMostPeople = 100;
+
 final meetLikesReceivedProvider = FutureProvider.autoDispose<List<ExploreCard>>(
-  (ref) => ref.watch(meetExploreRepositoryProvider).likesReceived(),
+  (ref) => ref
+      .watch(meetExploreRepositoryProvider)
+      .likesReceived(limit: _meetMostPeople),
 );
 
 final meetVisitorsProvider = FutureProvider.autoDispose<List<ExploreCard>>(
-  (ref) => ref.watch(meetExploreRepositoryProvider).profileVisitors(),
+  (ref) => ref
+      .watch(meetExploreRepositoryProvider)
+      .profileVisitors(limit: _meetMostPeople),
 );
 
 final meetBoostStatusProvider = FutureProvider.autoDispose<MeetBoostStatus>(
@@ -286,6 +308,13 @@ final meetReachSentProvider =
     FutureProvider.autoDispose<List<MeetReachRequest>>(
       (ref) =>
           ref.watch(meetExploreRepositoryProvider).reachRequests(inbox: false),
+    );
+
+/// The people of an Explore tab, for the card stacks behind Home's chips.
+final meetStackProvider = FutureProvider.autoDispose
+    .family<ExplorePage, ExploreTab>(
+      (ref, tab) =>
+          ref.watch(meetExploreRepositoryProvider).explore(tab: tab, limit: 40),
     );
 
 final meetAreaMapProvider = FutureProvider.autoDispose<List<MeetAreaCount>>(
@@ -407,10 +436,45 @@ final meetMatchesProvider = FutureProvider.autoDispose<List<MeetMatch>>(
   (ref) => ref.watch(meetMatchRepositoryProvider).matches(),
 );
 
+/// How many chats the list reads. It asks for more as its end comes near.
+class MeetChatsShown extends Notifier<int> {
+  static const int step = 30;
+
+  @override
+  int build() => step;
+
+  void more() => state += step;
+}
+
+final meetChatsShownProvider =
+    NotifierProvider.autoDispose<MeetChatsShown, int>(MeetChatsShown.new);
+
 final meetConversationsProvider =
     StreamProvider.autoDispose<List<MeetConversation>>(
-      (ref) => ref.watch(meetChatRepositoryProvider).watchConversations(),
+      (ref) => ref
+          .watch(meetChatRepositoryProvider)
+          .watchConversations(limit: ref.watch(meetChatsShownProvider)),
     );
+
+/// Who the chat [id] is with: from the list, or from the matches when the
+/// list has not come that far. Every open chat has a match, one that began
+/// as a message request too.
+final meetChatPeerProvider = Provider.autoDispose.family<MeetCardLite?, String>(
+  (ref, id) {
+    final listed = ref
+        .watch(meetConversationsProvider)
+        .value
+        ?.where((c) => c.conversationId == id)
+        .firstOrNull;
+    if (listed != null) return listed.profile;
+    return ref
+        .watch(meetMatchesProvider)
+        .value
+        ?.where((m) => m.conversationId == id)
+        .firstOrNull
+        ?.profile;
+  },
+);
 
 final meetMessagesProvider = StreamProvider.autoDispose
     .family<MeetMessagePage, String>(

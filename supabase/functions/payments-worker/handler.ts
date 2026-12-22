@@ -44,7 +44,8 @@ export interface WorkerDeps {
   fail(id: number, reasonKey: string, retry: boolean): Promise<void>;
   /**
    * Puts an event off without using up one of its tries: nothing was sent, and it comes back after
-   * that many minutes. The database gives a refund up after five days.
+   * that many minutes. The database gives a refund up after five days, and refuses a payout that an
+   * earlier try may have sent.
    */
   defer?(id: number, reasonKey: string, waitMinutes: number): Promise<void>;
   recordCheckout(
@@ -165,12 +166,13 @@ export function createPaymentsWorker(deps: WorkerDeps) {
   return async function run(limit = 25): Promise<WorkerResult> {
     const events = await deps.claim(["payment", "payout"], limit);
     const routes = await deps.routes();
+    const balances: Balances = new Map();
     let completed = 0;
     let failed = 0;
 
     for (const event of events) {
       try {
-        const handled = await dispatch(deps, routes, event);
+        const handled = await dispatch(deps, routes, event, balances);
         if (handled === "done") {
           await deps.complete(event.id);
           completed++;
@@ -309,12 +311,13 @@ async function dispatch(
   deps: WorkerDeps,
   routes: CountryPaymentRoute[],
   event: ClaimedEvent,
+  balances: Balances,
 ): Promise<Outcome> {
   switch (event.event_type) {
     case "payment.requested":
       return await doCheckout(deps, routes, event);
     case "payout.requested":
-      return await doTransfer(deps, routes, event);
+      return await doTransfer(deps, routes, event, balances);
     case "payout_account.registered":
       return await doNameEnquiry(deps, routes, event);
     case "refund.requested":
@@ -419,19 +422,70 @@ async function failPayout(deps: WorkerDeps, payoutId: string, gateway: string, r
   return { reason, retry: false };
 }
 
+/** What is left to pay with in this run, by gateway and currency. Null: the gateway did not say. */
+type Balances = Map<string, { leftMinor: number; feeMinor: number } | null>;
+
+/** How long a payout waits before the balance is looked at again. */
+const BALANCE_WAIT_MINUTES = 15;
+
+/** What a payout would be paid from, asked for once in a run. Not knowing it (null) stops no payout. */
+async function balanceFor(
+  deps: WorkerDeps,
+  routes: CountryPaymentRoute[],
+  balances: Balances,
+  countryCode: string,
+  currency: string,
+): Promise<{ leftMinor: number; feeMinor: number } | null> {
+  const chosen = pickProvider(deps, routes, countryCode, { payout: true });
+  if ("reason" in chosen || !chosen.availableBalance) return null;
+  const key = `${chosen.name}:${currency}`;
+  const asked = balances.get(key);
+  if (asked !== undefined) return asked;
+  let reason: string;
+  try {
+    const answer = await chosen.availableBalance(currency, AbortSignal.timeout(TIMEOUT_MS));
+    if (answer.ok) {
+      const balance = { leftMinor: answer.availableMinor, feeMinor: answer.highestFeeMinor };
+      balances.set(key, balance);
+      return balance;
+    }
+    reason = answer.reason;
+  } catch (error) {
+    reason = error instanceof Error ? error.message : "unknown";
+  }
+  deps.log("warn", "payments.worker.balance_unknown", { gateway: chosen.name, currency, reason });
+  balances.set(key, null);
+  return null;
+}
+
 async function doTransfer(
   deps: WorkerDeps,
   routes: CountryPaymentRoute[],
   event: ClaimedEvent,
+  balances: Balances,
 ): Promise<Outcome> {
   const p = event.payload;
   const payoutId = String(p.payout_id ?? event.aggregate_id);
+  const amountMinor = Number(p.amount_minor ?? 0);
+  const currency = String(p.currency ?? "");
 
   if (!deps.resolvePayoutTarget) {
     // No way to open the account number, so no transfer. Retryable: it is a deployment concern,
     // and the event should still be waiting when it is fixed.
     return { reason: "ERR_PAYOUT_KEY_UNAVAILABLE", retry: true };
   }
+
+  // With too little to pay it, the payout waits instead of being refused. Before the account is opened,
+  // which is written down each time. Only at the first try: after that an earlier one may have been
+  // sent, and only sending the same reference again finds out.
+  const balance = await balanceFor(deps, routes, balances, String(p.country_code ?? ""), currency);
+  if (
+    balance && event.attempts === 1 && deps.defer && balance.leftMinor < amountMinor + balance.feeMinor
+  ) {
+    deps.log("info", "payments.worker.payout_waits", { payout_id: payoutId, currency });
+    return { reason: "waiting_for_balance", retry: true, waitMinutes: BALANCE_WAIT_MINUTES };
+  }
+
   let target: PayoutTarget | null;
   try {
     target = await deps.resolvePayoutTarget(payoutId);
@@ -449,10 +503,12 @@ async function doTransfer(
   const chosen = pickProvider(deps, routes, target.countryCode, { payout: true });
   if ("reason" in chosen) return { reason: chosen.reason, retry: false };
 
+  // Whatever the answer is: one that never comes may still have moved the money.
+  if (balance) balance.leftMinor -= amountMinor + balance.feeMinor;
   const result = await chosen.createTransfer({
     payoutId,
-    amountMinor: Number(p.amount_minor ?? 0),
-    currency: String(p.currency ?? ""),
+    amountMinor,
+    currency,
     countryCode: target.countryCode,
     rail: target.rail,
     institutionCode: target.institutionCode,

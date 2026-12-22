@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_explore_labels.dart';
 import '../common/meet_perks.dart';
@@ -213,8 +216,9 @@ class MeetTileGrid extends StatelessWidget {
 }
 
 /// What a perk would give, and the way to the tier that carries it. Shown
-/// where the server refused with ERR_MEET_PERK_REQUIRED.
-class MeetPerkUpsell extends StatelessWidget {
+/// where the server refused with ERR_MEET_PERK_REQUIRED. With no plans on
+/// sale there is no way to it, and that is what it says.
+class MeetPerkUpsell extends ConsumerWidget {
   const MeetPerkUpsell({
     required this.tier,
     required this.title,
@@ -229,8 +233,9 @@ class MeetPerkUpsell extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final plans = ref.watch(meetPlansOnProvider);
     final theme = Theme.of(context);
     final m = context.meetColors;
     return Container(
@@ -261,21 +266,68 @@ class MeetPerkUpsell extends StatelessWidget {
           ),
           const SizedBox(height: SSpacing.xs),
           Text(
-            body,
+            plans ? body : l10n.meetFeatureOff,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: SSpacing.md),
-          SButton(
-            key: const ValueKey<String>('meet.upsell.open'),
-            label: l10n.meetUpsellGet(MeetExLabels.tier(l10n, tier)),
-            expand: false,
-            onPressed: () => unawaited(openMeetPaywall(context, tier: tier)),
-          ),
+          if (plans) ...<Widget>[
+            const SizedBox(height: SSpacing.md),
+            SButton(
+              key: const ValueKey<String>('meet.upsell.open'),
+              label: l10n.meetUpsellGet(MeetExLabels.tier(l10n, tier)),
+              expand: false,
+              onPressed: () => unawaited(openMeetPaywall(context, tier: tier)),
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// "New people at 18:00", with Gold as the way to more now.
+class MeetRefreshNotice extends ConsumerWidget {
+  const MeetRefreshNotice({required this.at, super.key});
+
+  final DateTime at;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final gold =
+        ref.watch(meetEntitlementsProvider).value?.holds(MeetTier.gold) ??
+        false;
+    final plans = ref.watch(meetPlansOnProvider);
+    final local = at.toLocal();
+    final now = clock.now();
+    final time = TimeOfDay.fromDateTime(local).format(context);
+    final when = local.day == now.day ? time : l10n.meetExploreTomorrow(time);
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            SSpacing.gutter,
+            SSpacing.xl,
+            SSpacing.gutter,
+            0,
+          ),
+          child: Text(
+            l10n.meetExploreRefreshes(when),
+            key: const ValueKey<String>('meet.explore.refreshes'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+        if (!gold && plans)
+          MeetPerkUpsell(
+            tier: MeetTier.gold,
+            title: l10n.meetExploreMoreTitle,
+            body: l10n.meetExploreMoreBody,
+            icon: Icons.all_inclusive_rounded,
+          ),
+      ],
     );
   }
 }

@@ -3932,7 +3932,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261222120450_payouts_by_hand.sql"
+      "defined_in": "20261222120500_payouts_wait_for_balance.sql"
     },
     {
       "name": "assign_dispute",

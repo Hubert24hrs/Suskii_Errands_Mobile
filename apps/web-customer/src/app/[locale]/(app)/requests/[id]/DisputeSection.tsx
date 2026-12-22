@@ -27,12 +27,14 @@ function DisputeCard({
   dispute,
   locale,
   dict,
+  showMoney,
 }: {
   dispute: Dispute;
   locale: Locale;
   dict: Dictionary;
+  showMoney: boolean;
 }) {
-  const line = moneyLine(dict, dispute);
+  const line = showMoney ? moneyLine(dict, dispute) : undefined;
   return (
     <Link
       href={`/${locale}/disputes/${dispute.id}`}
@@ -60,6 +62,11 @@ function DisputeCard({
           {dict.disputes.jobCardInDispute}
         </p>
       ) : null}
+      {dispute.canSubmitEvidence && dispute.evidenceDueAt ? (
+        <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
+          {fill(dict.disputes.evidenceDue, { date: formatDateTime(dispute.evidenceDueAt) })}
+        </p>
+      ) : null}
       {line ? (
         <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">{line}</p>
       ) : null}
@@ -75,12 +82,17 @@ export function DisputeSection({
   locale,
   dict,
   canOpen,
+  showMoney = true,
+  className = 'mt-xxl',
 }: {
   jobId: string;
   locale: Locale;
   dict: Dictionary;
   /** False once the job is past disputing: only an existing dispute is shown. */
   canOpen: boolean;
+  /** Off for a worker: what a decision left is the money of the business that sent them. */
+  showMoney?: boolean;
+  className?: string;
 }) {
   const router = useRouter();
   const [dispute, setDispute] = useState<Dispute | undefined>(undefined);
@@ -123,12 +135,12 @@ export function DisputeSection({
 
   if (dispute) {
     return (
-      <section className="mt-xxl">
+      <section className={className}>
         <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
           {dict.disputes.title}
         </h2>
         <div className="mt-lg">
-          <DisputeCard dispute={dispute} locale={locale} dict={dict} />
+          <DisputeCard dispute={dispute} locale={locale} dict={dict} showMoney={showMoney} />
         </div>
       </section>
     );
@@ -137,7 +149,7 @@ export function DisputeSection({
   if (!canOpen) return null;
 
   return (
-    <section className="mt-xxl">
+    <section className={className}>
       <button
         type="button"
         onClick={() => {

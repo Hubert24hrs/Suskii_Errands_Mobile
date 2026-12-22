@@ -223,7 +223,8 @@ SET search_path = ''
 AS $$
 DECLARE
   v_closes boolean := p_outcome IN ('actioned', 'dismissed');
-  v_status public.report_status := CASE WHEN v_closes THEN p_outcome ELSE 'reviewing' END;
+  v_status public.report_status :=
+    (CASE WHEN v_closes THEN p_outcome ELSE 'reviewing' END)::public.report_status;
 BEGIN
   UPDATE public.reports r
   SET status = v_status,
@@ -810,7 +811,7 @@ BEGIN
                         (SELECT r.evidence || '{"status": "cancelled", "erased": true}'
                          FROM public.reports r
                          WHERE r.case_id = v_case.id AND r.evidence IS NOT NULL
-                         ORDER BY r.created_at LIMIT 1)),
+                         ORDER BY r.created_at, r.id LIMIT 1)),
     'reports', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                          'report_id', r.id, 'reporter_user_id', r.reporter_id,
                          'reason_code', r.reason_code, 'details', r.details,
@@ -818,7 +819,7 @@ BEGIN
                          'taken_by_first_name', nullif(private.first_name(tp.display_name), ''),
                          'taken_at', r.taken_at, 'escalated_at', r.escalated_at,
                          'created_at', r.created_at)
-                       ORDER BY r.created_at), '[]'::jsonb)
+                       ORDER BY r.created_at, r.id), '[]'::jsonb)
                 FROM public.reports r
                 LEFT JOIN public.profiles tp ON tp.user_id = r.taken_by
                 WHERE r.case_id = v_case.id));
@@ -893,7 +894,8 @@ END $$;
 -- is still at Meet. What follows for them is decided from Meet's own queue, by somebody who can
 -- suspend, so it becomes a report there. It keeps the host on hold and has the usual two hours; one
 -- nobody has taken pages (RB-17), and somebody who can suspend and upheld it themselves has taken it.
--- One is enough for a meet-up, however often it is upheld.
+-- It carries the words of the reports that were upheld, never of one that was put aside. One is enough
+-- for a meet-up while it waits, however often it is upheld.
 ALTER TABLE public.meet_reports DROP CONSTRAINT meet_reports_subject_kind_check;
 ALTER TABLE public.meet_reports
   ADD CONSTRAINT meet_reports_subject_kind_check
@@ -932,7 +934,8 @@ BEGIN
          CASE WHEN v_taken THEN p_by END, CASE WHEN v_taken THEN now() END,
          true, private.meet_sla_due(1::smallint, now())
   FROM public.reports r
-  WHERE r.case_id = p_report.case_id AND r.reason_code IN ('underage', 'child_safety')
+  WHERE (r.id = p_report.id OR r.case_id = p_report.case_id) AND r.status = 'actioned'
+    AND r.reason_code IN ('underage', 'child_safety')
   RETURNING id INTO v_report;
   -- `first_name` is the key `meet_erase_account` takes out.
   INSERT INTO public.meet_report_evidence (report_id, snapshot)

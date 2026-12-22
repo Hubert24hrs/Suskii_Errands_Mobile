@@ -106,9 +106,3 @@ export function openPins(job: Pick<JobRequest, 'status' | 'destination'>): Hando
   if (job.destination && (before || job.status === 'in_progress')) kinds.push('delivery');
   return kinds;
 }
-
-/** A photo chip label from a stored mock path (file name only). */
-export function mediaName(path: string): string {
-  const segments = path.split('/');
-  return segments[segments.length - 1] || path;
-}

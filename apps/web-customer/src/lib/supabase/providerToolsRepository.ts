@@ -1,14 +1,12 @@
 // Provider tools over Supabase, as the mobile app reads them
 // (packages/suskii_data/lib/src/supabase/supabase_provider_tools_repository.dart):
-// the week of availability (`availability_schedules`, saved whole by
-// `set_availability`), the earnings goal (`my_earnings_goal` /
+// the earnings goal (`my_earnings_goal` /
 // `set_earnings_goal`, progress computed server-side), insights
 // (`my_provider_insights`) and the demand heatmap (`provider_demand_heatmap`:
 // coarse cells, never pickups, none below the k-anonymity floor).
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type {
-  AvailabilitySlot,
   DemandZone,
   EarningsGoal,
   GoalPeriod,
@@ -17,21 +15,6 @@ import type {
 } from '@/mocks/types';
 
 import { SupabaseGateway, type Row } from './gateway';
-
-function minutes(time: string): number {
-  const [h, m, s] = time.split(':').map(Number);
-  const total = h * 60 + m;
-  // The last minute of the day is stored as 23:59:59: "until midnight".
-  return s === 59 && total === 1439 ? 1440 : total;
-}
-
-export function availabilitySlotFromRow(row: Row): AvailabilitySlot {
-  return {
-    dayOfWeek: Number(row['weekday']),
-    startMinutes: minutes(row['start_time'] as string),
-    endMinutes: minutes(row['end_time'] as string),
-  };
-}
 
 export function earningsGoalFromRow(row: Row): EarningsGoal {
   const currency = row['currency'] as string;
@@ -61,6 +44,7 @@ export function providerInsightsFromRow(row: Row): ProviderInsights {
     acceptanceRate: SupabaseGateway.asDecimal(row['acceptance_rate']),
     completionRate: SupabaseGateway.asDecimal(row['completion_rate']),
     avgRating: SupabaseGateway.asDecimal(row['avg_rating']),
+    ratingCount: Number(row['rating_count'] ?? 0),
     fiveStarShare: SupabaseGateway.asDecimal(row['five_star_share']),
     avgResponseTimeSeconds: Number(row['avg_response_time_seconds'] ?? 0),
     periodDays: Number(row['period_days'] ?? 30),
@@ -69,29 +53,6 @@ export function providerInsightsFromRow(row: Row): ProviderInsights {
 
 export class SupabaseProviderToolsRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
-
-  async getAvailability(): Promise<AvailabilitySlot[]> {
-    const me = await this.gateway.currentAuthUserId();
-    if (!me) throw new AppError(ErrorCodes.unauthenticated);
-    const rows = await this.gateway.selectList('availability_schedules', 'weekday, start_time, end_time', {
-      column: 'provider_id',
-      value: me,
-      orderBy: 'weekday',
-    });
-    return rows.map(availabilitySlotFromRow);
-  }
-
-  async setAvailability(slots: AvailabilitySlot[], idempotencyKey: string): Promise<AvailabilitySlot[]> {
-    await this.gateway.rpc('set_availability', {
-      p_idempotency_key: idempotencyKey,
-      p_slots: slots.map((slot) => ({
-        weekday: slot.dayOfWeek,
-        start_minutes: slot.startMinutes,
-        end_minutes: slot.endMinutes,
-      })),
-    });
-    return this.getAvailability();
-  }
 
   async getEarningsGoal(): Promise<EarningsGoal | undefined> {
     const rows = (await this.gateway.rpc('my_earnings_goal')) as Row[];

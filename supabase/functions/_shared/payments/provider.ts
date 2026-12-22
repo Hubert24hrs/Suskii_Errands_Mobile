@@ -186,6 +186,11 @@ export interface PayoutInstitution {
   rail: "bank" | "mobile_money";
 }
 
+/** What transfers in one currency can be paid from now, and the most one of them costs on top. */
+export type AvailableBalance =
+  | { ok: true; availableMinor: number; highestFeeMinor: number }
+  | { ok: false; reason: string };
+
 export interface PaymentProvider {
   readonly name: string;
   createCheckout(request: CheckoutRequest, signal: AbortSignal): Promise<CheckoutResult>;
@@ -206,6 +211,11 @@ export interface PaymentProvider {
   verifyCharge(gatewayReference: string, signal: AbortSignal, chargeId?: string): Promise<ChargeVerification>;
   verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification>;
   listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]>;
+  /**
+   * Whether there is enough to pay with, asked before a transfer is sent. An answer that is not `ok`,
+   * and a gateway that has no such question, mean that nobody knows; never that there is nothing.
+   */
+  availableBalance?(currency: string, signal: AbortSignal): Promise<AvailableBalance>;
 }
 
 /**

@@ -193,7 +193,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (job != null && other != null)
             IconButton(
               icon: const Icon(Icons.flag_outlined),
-              tooltip: reportOrBlockLabel(ref, l10n, job),
+              tooltip: reportOrBlockLabel(l10n, other),
               onPressed: () =>
                   showReportOrBlockSheet(context, job: job, other: other),
             ),
@@ -235,10 +235,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.all(SSpacing.sm),
-              child:
-                  job != null &&
-                      other != null &&
-                      hasBlockedOther(ref, job, other)
+              child: job != null && other != null && hasBlockedOther(ref, other)
                   ? BlockedNotice(job: job, other: other)
                   : _messageBox(l10n),
             ),
@@ -299,7 +296,9 @@ class _MessageTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: SSpacing.sm),
         child: Center(
           child: Text(
-            message.text ?? '',
+            // The server leaves a missed call without words, so that each
+            // app can say it in its own language (`record_missed_call`).
+            message.text ?? AppLocalizations.of(context).chatMissedCall,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),

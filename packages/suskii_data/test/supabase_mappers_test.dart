@@ -434,8 +434,10 @@ void requestMapperTests() {
           'display_name': 'Musa K.',
           'trust_level': 'trusted',
           'rating_avg_milli': 4250,
+          'jobs_completed': 12,
         },
       );
+      expect(offer.providerJobsCompleted, 12);
       expect(offer.id, 'offer-uuid-1');
       expect(offer.requestId, 'req-uuid-1');
       expect(offer.providerName, 'Musa K.');
@@ -452,6 +454,8 @@ void requestMapperTests() {
       expect(offer.providerName, '');
       expect(offer.providerRating, 0);
       expect(offer.providerTrustLevel, TrustLevel.new_);
+      // Unknown, which is not the same as none.
+      expect(offer.providerJobsCompleted, isNull);
     });
 
     test('author_side says whose turn it is', () {
@@ -1478,6 +1482,19 @@ void chatMapperTests() {
       expect(org.verificationStatus, VerificationStatus.inReview);
       expect(org.memberCount, 3);
       expect(org.activeVehicleCount, 1);
+      expect(org.myRole, BusinessRole.owner);
+    });
+
+    test('a role this app does not know may do nothing', () {
+      final org = organizationFromRow(<String, dynamic>{
+        'id': '3f2a91c4-0000-4000-8000-0000000000c1',
+        'owner_id': '3f2a91c4-0000-4000-8000-0000000000c2',
+        'verification_status': 'verified',
+        'my_role': 'some_future_role',
+      });
+      expect(org.myRole, isNull);
+      expect(org.canManageTeam, isFalse);
+      expect(org.canDispatch, isFalse);
     });
 
     test('orgMemberFromRow has earnings for the owner only', () {

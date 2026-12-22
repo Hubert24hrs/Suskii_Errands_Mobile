@@ -187,6 +187,7 @@ export class MockMeetSafetyRepository extends MockRepo {
       this.refuseOwn(admin, report);
       if (report.status !== 'open') throw new AppError('ERR_ILLEGAL_TRANSITION');
       report.status = 'reviewing';
+      report.taken = { accountId: admin.id, name: admin.name.split(' ')[0], at: this.now() };
       this.audit('meet.report.take', `meet_reports/${reportId}`);
     });
   }
@@ -532,7 +533,7 @@ export class MockMeetSafetyRepository extends MockRepo {
 
   private item(report: MockMeetReport): MeetReportItem {
     const { id, origin, reason, subjectKind, status, outcome, dueAt, createdAt } = report;
-    const { resolvedAt, caseId, held } = report;
+    const { resolvedAt, caseId, held, taken } = report;
     return {
       id,
       origin,
@@ -545,6 +546,7 @@ export class MockMeetSafetyRepository extends MockRepo {
       resolvedAt,
       caseId,
       held,
+      taken,
     };
   }
 

@@ -7,6 +7,7 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { authRepository } from '@/lib/repositories';
 import { rememberThisPage } from '@/lib/signInReturn';
+import { HeaderMenu } from './HeaderMenu';
 import { ModeSwitchButton } from './ModeSwitch';
 import type { AuthState } from '@/mocks/types';
 import Image from 'next/image';
@@ -24,8 +25,17 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
     router.refresh();
   }
 
+  const links = [
+    [dict.requests.listTitle, '/requests'],
+    [dict.messages.title, '/messages'],
+    [dict.meet.title, '/meet'],
+    [dict.wallet.title, '/wallet'],
+    [dict.disputes.title, '/disputes'],
+    [dict.settings.title, '/settings'],
+  ] as const;
+
   return (
-    <header className="border-b border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">
+    <header className="relative z-40 border-b border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">
       <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-sm px-md sm:px-lg">
         <Link
           href={`/${locale}`}
@@ -40,15 +50,7 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
           <span className="hidden sm:inline">{dict.header.appName}</span>
         </Link>
         <nav className="hidden items-center gap-lg lg:flex">
-          {(
-            [
-              [dict.requests.listTitle, '/requests'],
-              [dict.messages.title, '/messages'],
-              [dict.meet.title, '/meet'],
-              [dict.wallet.title, '/wallet'],
-              [dict.settings.title, '/settings'],
-            ] as const
-          ).map(([label, href]) => (
+          {links.map(([label, href]) => (
             <Link
               key={href}
               href={`/${locale}${href}`}
@@ -86,6 +88,12 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
               {dict.header.signIn}
             </Link>
           )}
+          <HeaderMenu
+            locale={locale}
+            dict={dict}
+            links={[...links, [dict.support.title, '/support']]}
+            canSwitchMode={auth.status === 'signed_in'}
+          />
         </div>
       </div>
     </header>

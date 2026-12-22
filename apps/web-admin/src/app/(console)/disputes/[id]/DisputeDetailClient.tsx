@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { disputeRepository, isAppError, sessionRepository } from '@/lib/repositories';
+import { disputeRepository, isAppError } from '@/lib/repositories';
 import type {
   DisputeCase,
   DisputeFault,
@@ -15,7 +15,6 @@ import type {
   Money,
 } from '@/mocks/types';
 import { MoneyText } from '@/components/MoneyText';
-import { ReauthModal } from '@/components/ReauthModal';
 import { StateBlock } from '@/components/StateBlock';
 import {
   adminRoles,
@@ -25,6 +24,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../../_shared';
+import { useCodePrompt } from '../../useCodePrompt';
 import {
   disputeOpenerLabel,
   disputeReasonLabel,
@@ -193,9 +193,7 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
   const intentKeys = useRef<Record<string, string>>({});
   const keyFor = (name: string) => (intentKeys.current[name] ??= newIdempotencyKey());
 
-  const [reauthOpen, setReauthOpen] = useState(false);
-  const [reauthError, setReauthError] = useState<string | null>(null);
-  const pendingAction = useRef<(() => Promise<void>) | null>(null);
+  const { askForCode, codePrompt } = useCodePrompt();
 
   const runAction = async (fn: () => Promise<unknown>, options?: { onSuccess?: () => void }) => {
     setBusy(true);
@@ -207,9 +205,7 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // Sensitive action: re-authenticate, then retry with the SAME key.
-        pendingAction.current = () => runAction(fn, options);
-        setReauthError(null);
-        setReauthOpen(true);
+        if (await askForCode('disputes.resolve')) await runAction(fn, options);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else {
@@ -217,24 +213,6 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
       }
     } finally {
       setBusy(false);
-    }
-  };
-
-  const confirmReauth = async (code: string) => {
-    // The real backend verifies the authenticator code (a fresh TOTP
-    // challenge); the mock accepts any code and records the purpose.
-    try {
-      await sessionRepository.reauth('disputes.resolve', code);
-      setReauthOpen(false);
-      const next = pendingAction.current;
-      pendingAction.current = null;
-      if (next) await next();
-    } catch (e) {
-      if (isSessionError(e)) {
-        router.replace('/sign-in');
-      } else {
-        setReauthError(errorText(e));
-      }
     }
   };
 
@@ -467,17 +445,7 @@ function ResolutionSection({ dispute }: { dispute: DisputeCase }) {
         </button>
       </div>
 
-      <ReauthModal
-        open={reauthOpen}
-        onClose={() => setReauthOpen(false)}
-        onConfirm={(code) => void confirmReauth(code)}
-        title={dict.auth.reauth.title}
-        body={dict.auth.reauth.body}
-        codeLabel={dict.auth.mfaCodeLabel}
-        confirmLabel={dict.auth.reauth.confirmCta}
-        cancelLabel={dict.common.cancel}
-        error={reauthError ?? undefined}
-      />
+      {codePrompt}
     </section>
   );
 }

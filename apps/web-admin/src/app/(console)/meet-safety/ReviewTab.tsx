@@ -15,8 +15,17 @@ import { Actions } from './Actions';
 import { Evidence } from './Evidence';
 import { PersonNow } from './PersonNow';
 import { Steps } from './Steps';
-import { Fact, alertText, plainButton, quiet, retryLost, strong, useServerNow } from './parts';
-import { outcomeWord, reasonWord, subjectWord } from './words';
+import {
+  Fact,
+  OriginChip,
+  alertText,
+  plainButton,
+  quiet,
+  retryLost,
+  strong,
+  useServerNow,
+} from './parts';
+import { outcomeWord, reasonWord, subjectWord, takenLine } from './words';
 
 const t = dict.meetSafety.review;
 
@@ -156,9 +165,7 @@ function Heading({
           label={dict.meetSafety.statuses[report.status]}
           tone={open ? 'warning' : 'neutral'}
         />
-        {report.origin === 'system' ? (
-          <StatusChip label={dict.meetSafety.ourCheck} tone="neutral" />
-        ) : null}
+        <OriginChip report={report} />
       </div>
       <p className={`text-body-medium ${quiet}`}>
         {subjectWord(report.subjectKind)}.{' '}
@@ -168,6 +175,7 @@ function Heading({
         ) : report.resolvedAt ? (
           `${t.closedOn.replace('{date}', formatDateTime(report.resolvedAt))}.`
         ) : null}
+        {open && report.taken ? ` ${takenLine(report.taken, viewer.accountId)}` : null}
       </p>
       {report.suspendedUntil ? (
         <p className={`text-body-large ${strong}`}>

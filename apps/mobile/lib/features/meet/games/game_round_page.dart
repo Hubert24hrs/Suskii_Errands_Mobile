@@ -55,12 +55,7 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
     final conversationId = value.value?.conversationId;
     final peer = conversationId == null
         ? null
-        : ref
-              .watch(meetConversationsProvider)
-              .value
-              ?.where((c) => c.conversationId == conversationId)
-              .firstOrNull
-              ?.profile;
+        : ref.watch(meetChatPeerProvider(conversationId));
     return Scaffold(
       backgroundColor: context.meetPageColor,
       appBar: AppBar(
@@ -129,7 +124,7 @@ class _MeetGameRoundPageState extends ConsumerState<MeetGameRoundPage> {
                 TextField(
                   key: const ValueKey<String>('meet.round.text'),
                   controller: _text,
-                  maxLength: 280,
+                  maxLength: 150,
                   decoration: InputDecoration(
                     hintText: l10n.meetGameYourAnswer,
                   ),

@@ -32,6 +32,8 @@ once, by a trigger on `withdrawals`, and `payments-worker` is woken to start the
 - Withdrawals sitting in `awaiting_approval` past the SLA because nobody approved them.
 - The money alarm (`health?scope=money`) with `checks.held_payouts` failing: Flutterwave refused a
   payout for a reason of ours, and it waits for staff. See *Payout held for staff* below.
+- The same alarm with `checks.payouts_waiting_for_balance` failing: a payout has waited 24 hours for
+  money to arrive in the Flutterwave balance. See *The balance is too low* below.
 - The same alarm with `checks.stuck_payouts` failing: a payout has waited 24 hours on the gateway. See
   *Payout stuck at the gateway* below.
 - The same alarm with `checks.payouts_by_hand` failing: a payout that a person has to send has waited
@@ -217,7 +219,7 @@ successful controlled batch.
   `relay_unauthorised`: that proves it is up and refusing strangers. Renaming the path is a code
   change and a new image (a `services-flw-relay` publish and a `gcloud run services update`, both
   approved by the owner), so it waits for the next change to the relay.
-  **Staging, 2026-12-11: moved to Faberon Group Technologies (merchant 100879343, test mode).** The
+  **Staging, 2026-12-11: moved to Faberon Group Technologies (its own merchant account, test mode).** The
   whitelist page works on that account and `35.246.102.218` is whitelisted; staging Nigeria's
   `payout_providers` is `["flutterwave"]`. Re-driving outbox 5630 (Chidi, ₦11,700) no longer gets
   `gateway_ip_not_allowed`; Flutterwave answers **`gateway_not_enabled`**, meaning transfers are
@@ -266,13 +268,18 @@ successful controlled batch.
   `gateway_insufficient_balance` (top up the Flutterwave balance in that currency),
   `gateway_account_invalid` (the provider's account number or bank is wrong),
   `gateway_amount_limit`, `gateway_duplicate_reference`, `gateway_not_enabled` (transfers are not
-  switched on for the account), and `gateway_http_<status>` for anything else. A wrong account fails
+  switched on for the account), `gateway_no_wallet` (no balance in that currency yet), and
+  `gateway_http_<status>` for anything else. Two are not refusals: `waiting_for_balance` (never sent,
+  *The balance is too low* below) and `account_opened` (the worker has the account number and has not
+  said how it went; after five minutes it is tried again, under the same reference). A wrong account fails
   the payout at once. The platform's own four (`gateway_insufficient_balance`, `gateway_not_enabled`,
   `gateway_ip_not_allowed`, `gateway_http_401`) hold it for staff at once (*Payout held for staff*
   below). Everything else is retried, up to eight attempts, and then counts in `outbox_stuck`, which
   fails the health check. That is deliberate: the money stays reserved and a person decides.
 - **Returning the money when a payout cannot go** (a refusal that will not clear by itself and has
-  used its eight tries). A held payout is not one of these: release it instead. Look the payout up on
+  used its eight tries). A held payout is not one of these: release it instead. Nor is one with
+  `last_error` `waiting_for_balance`: the worker may be sending it at this moment, so use the statement
+  under *The balance is too low* below. Never set `attempts` back on a payout. Look the payout up on
   Flutterwave first, as for a held one. Then find the event and the payout, stop the retries and fail
   the payout; failing posts nothing, so the amount is available to the provider again and they are
   told:
@@ -473,7 +480,7 @@ least one payout for a reason that is the platform's to fix. The alarm fails at 
 
 | Reason (`by_reason`, and the reason of the problem in the console) | What to fix |
 |---|---|
-| `gateway_insufficient_balance` | The Flutterwave balance in that currency is too low. Top it up |
+| `gateway_insufficient_balance` | The Flutterwave balance in that currency is too low (*The balance is too low* below) |
 | `gateway_not_enabled` | Settings, Business preferences, Security, Transfer preferences must be "Enable Transfers via API only", and the account approved for transfers |
 | `gateway_ip_not_allowed` | The relay's address is missing from the whitelist (*Flutterwave* above) |
 | `gateway_http_401` | The secret key is wrong or was changed |
@@ -518,6 +525,75 @@ where h.ended_at is null order by h.held_at;
 Closing the `payout_held` problem in the console without releasing the payout changes nothing: the
 payout stays held and the alarm keeps failing. An earlier try that got no clear answer is written on the
 problem ("What happened"), and then step 2 matters most.
+
+## The balance is too low (2026-12-22)
+
+What customers pay reaches the balance that transfers are taken from on the **next business day**.
+Weekends and public holidays do not count, and an international card takes five business days. A job's
+payout is due 24 hours after the customer confirms, so after a weekend the money is often not there yet.
+
+**What happens by itself.** Before it sends, the worker asks Flutterwave for the available balance. If
+that does not cover the payout and the dearest transfer fee, the payout waits, unsent, and is looked at
+again every 15 minutes until the money is there. A large payout does not hold up smaller ones. The amount
+stays set aside and nothing makes a second payout. When Flutterwave does not say what the balance is, the
+payout is sent, and if there was too little after all it is held for staff (above).
+
+**The alarm.** `health?scope=money`, `checks.payouts_waiting_for_balance`: how many wait (`waiting`), how
+much in each currency (`sum_minor`, in kobo and whole francs) and how long the oldest has waited. It warns
+from the first one. After 24 hours it fails, and the provider is told that the payout is delayed. The hours
+are `payout_balance_wait_alarm_hours` in `remote_config`; 0 means at once. Refunds that wait for the
+balance use the same number (RB-02).
+
+**What to do.**
+
+1. Compare the sum with the available balance on the dashboard, under Balances. The collected balance
+   beside it cannot be used for transfers yet. On a weekend or a holiday the rest usually arrives on the
+   next business day, and nothing has to be done.
+2. If it cannot wait, top the balance up:
+   - **Naira**: a bank transfer to the account under Balances, *Fund balance*. Flutterwave has to approve
+     that first: on 2026-12-22 it answered "Not approved to use this feature".
+   - **Rwandan francs**: only a transfer between the currency balances on the dashboard. For that moment
+     Transfers has to be set to "via API and Dashboard" (Settings, Business preferences, Security). **Set it
+     back to "via API only" straight afterwards.**
+3. Or pay by hand meanwhile: turn the switch on (*Paying providers by hand* above), then take the payouts
+   that wait away from the worker as below.
+
+Keep about three days of payouts in each balance, so that nobody waits over a weekend.
+
+**The live account, 2026-12-22**: payments are settled to the balance that transfers use, one for each
+currency, and transfers are allowed via the API only.
+
+**Who waits**, for the database owner:
+
+```sql
+select w.payout_id, w.currency, w.amount_minor, w.waiting_since, p.request_id, p.withdrawal_id
+from private.waiting_payouts() w join public.payouts p on p.id = w.payout_id
+order by w.waiting_since;
+```
+
+**Taking one away from the worker**, to pay it by hand or to give the amount back:
+
+```sql
+select private.hold_waiting_payout('<payout id>');
+```
+
+*True*: it is held for staff now. It was never sent, so there is nothing to look up on Flutterwave.
+Release it like any other held payout; the one that replaces it is paid by hand if the switch is on, and
+waits for the balance again if it is not. *False*: it does not wait any more, or the worker has it at this
+moment. Look at the list again a minute later. For everything that waits:
+
+```sql
+select w.payout_id, private.hold_waiting_payout(w.payout_id) from private.waiting_payouts() w;
+```
+
+**Never** end one that waits with `fail_outbox` and `record_payout_result`, and never set `attempts` back
+on its instruction. The worker may be sending it, and the provider would be paid twice.
+
+**It ended without being sent.** A payout that waited is looked at once more before it goes. If the account
+was removed or is no longer checked, a chargeback on the job is under review, or the provider's balance no
+longer covers it, it ends as failed with `gateway_insufficient_balance`, and the next hourly run (or the
+withdrawal) decides afresh. `private.payout_holds.note` says which it was. A payout whose account the
+provider removes while it waits ends at once.
 
 ## Payout stuck at the gateway (2026-12-19, ADR-0057)
 

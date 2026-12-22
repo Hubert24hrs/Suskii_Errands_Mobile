@@ -67,7 +67,7 @@ de-duplicate; nothing in it is trusted, the handler still verifies by reference.
 
 **Withdrawal: blocked by Flutterwave, not by us.** Chidi's ₦11,700 payout (outbox 5630) re-driven
 twice per RB-04: the IP refusal is gone and Flutterwave now answers `gateway_not_enabled`, meaning
-transfers are not switched on for merchant 100879343. Emailed Flutterwave support from the owner's
+transfers are not switched on for that merchant account. Emailed Flutterwave support from the owner's
 Gmail (cc the company address, ref FLW-643187). The dashboard's "Two-Factor Authentication
 Indemnity Clause" is **not** it (it waives 2FA for dashboard transfers; accepting returned
 `NO_SETTING`) and was cancelled. When Flutterwave confirms, reset event 5630 again. Payouts of

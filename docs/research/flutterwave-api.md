@@ -203,6 +203,10 @@ Short URL aliases used below:
 ## 9. Balances
 
 - [V] `GET /v3/balances/{currency}` → `{"status":"success","message":"Wallet balance fetched","data":{"currency":"NGN","available_balance":2168880,"ledger_balance":253125.82}}` — `NODE/documentation/misc.md` "Get balances per currency". All balances: `GET /v3/balances`.
+- [V] `available_balance` is what transfers are taken from; `ledger_balance` is collected and not settled yet. Before the first payment in a currency the answer is `status: "error"`, "No wallet found for specified currency" (API description, read 2026-12-22). With which HTTP status: **VERIFY-IN-RESEARCH**; the adapter reads the words on any answer that is a clear refusal.
+- [V] A payment reaches the available balance on the **next business day**; weekends and public holidays do not count, and international cards take five business days (help centre, settlement schedule and settlement in different currencies, read 2026-12-22). There is one balance for each currency.
+- [V] The highest transfer fees are NGN 50 and RWF 2,000 (price page, read 2026-12-22). The adapter allows for 7.5% VAT, which the sample fee of 26.875 in §7 carries, and NGN 50 of stamp duty; and for 18% VAT in Rwanda. Whether the stamp duty and Rwanda's VAT are taken from the balance is [A].
+- What the endpoint answers in test mode: **VERIFY-IN-RESEARCH**. If a test account has no balance, its payouts wait like real ones.
 
 ## 10. Test mode
 

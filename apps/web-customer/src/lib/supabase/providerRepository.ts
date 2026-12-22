@@ -19,10 +19,12 @@ import {
   type JobStatus,
   type Money,
   type Offer,
+  type OfferRequest,
   type PinVerificationResult,
   type Proof,
   type ProofKind,
   type ProviderHomeSummary,
+  type UnpaidJob,
   type UploadBucket,
 } from '@/mocks/types';
 
@@ -49,6 +51,10 @@ const proofColumns =
 function moneyOrUndefined(value: unknown, currency: string): Money | undefined {
   return value == null ? undefined : { amountMinor: SupabaseGateway.asMinorUnits(value), currency };
 }
+
+/** A point the server rounded to two decimals. */
+const approx = (lat: unknown, lng: unknown): GeoPoint | undefined =>
+  typeof lat === 'number' && typeof lng === 'number' ? { latitude: lat, longitude: lng } : undefined;
 
 /** A `provider_home_summary` row (contracts 2.0.0). */
 export function providerHomeSummaryFromRow(row: Row): ProviderHomeSummary {
@@ -78,8 +84,6 @@ export function providerHomeSummaryFromRow(row: Row): ProviderHomeSummary {
 export function jobRequestFromFeedRow(row: Row): JobRequest {
   const currency = (row['currency'] as string | null) ?? 'NGN';
   const isCustom = row['is_custom_category'] === true;
-  const approx = (lat: unknown, lng: unknown): GeoPoint | undefined =>
-    typeof lat === 'number' && typeof lng === 'number' ? { latitude: lat, longitude: lng } : undefined;
   return {
     id: SupabaseGateway.asId(row['request_id']),
     customerId: '',
@@ -104,6 +108,25 @@ export function jobRequestFromFeedRow(row: Row): JobRequest {
   };
 }
 
+/** A `my_offer_requests` row. */
+export function offerRequestFromRow(row: Row): OfferRequest {
+  const isCustom = row['is_custom_category'] === true;
+  return {
+    threadId: SupabaseGateway.asId(row['thread_id']),
+    requestId: SupabaseGateway.asId(row['request_id']),
+    categoryId: isCustom ? 'custom' : ((row['category_key'] as string | null) ?? 'custom'),
+    isCustomCategory: isCustom,
+    customCategoryLabel: (row['custom_category_label'] as string | null) ?? undefined,
+    description: (row['description'] as string | null) ?? undefined,
+    urgency: urgencyFromWire(row['urgency']),
+    status: jobStatusFromWire(row['request_status']),
+    hasDestination: row['has_destination'] === true,
+    area: approx(row['pickup_approx_lat'], row['pickup_approx_lng']),
+    scheduledAt: row['scheduled_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['scheduled_at']),
+    itemFloat: moneyOrUndefined(row['item_float_minor'], (row['currency'] as string | null) ?? 'NGN'),
+  };
+}
+
 /** A `proofs` row. */
 export function proofFromRow(row: Row): Proof {
   const kind = row['kind'];
@@ -123,6 +146,19 @@ export function proofFromRow(row: Row): Proof {
 const IDS_PER_READ = 100;
 
 const newestFirst = (a: JobRequest, b: JobRequest) => b.createdAt.getTime() - a.createdAt.getTime();
+
+/** The payment assigns the job in the same transaction (`mark_paid_held`). */
+const isPaid = (job: Row) => job['assigned_at'] != null;
+
+function unpaidJobFromRow(row: Row): UnpaidJob {
+  return {
+    requestId: SupabaseGateway.asId(row['request_id']),
+    agreedPrice: {
+      amountMinor: SupabaseGateway.asMinorUnits(row['agreed_amount_minor']),
+      currency: String(row['currency']),
+    },
+  };
+}
 
 export class SupabaseProviderRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
@@ -183,10 +219,15 @@ export class SupabaseProviderRepository {
     return rows.map((row) => offerFromRow(row));
   }
 
+  /** What the provider's offers are about, newest first. */
+  async getMyOfferRequests(): Promise<OfferRequest[]> {
+    return ((await this.gateway.rpc('my_offer_requests')) as Row[]).map(offerRequestFromRow);
+  }
+
   /** The jobs this person does, newest first: the ones whose offer was theirs, and the ones a
    * business gave them (V4). One read, because an ordinary job names the same person twice. */
   private myJobRows(me: string, limit?: number): Promise<Row[]> {
-    return this.gateway.selectList('jobs', 'request_id', {
+    return this.gateway.selectList('jobs', 'request_id, assigned_at, agreed_amount_minor, currency', {
       anyOf: ['provider_id', 'worker_id'],
       anyValue: me,
       orderBy: 'created_at',
@@ -195,8 +236,9 @@ export class SupabaseProviderRepository {
     });
   }
 
+  /** The errands of these jobs. One the customer has not paid for cannot be read (`requests_read_own`). */
   private async requestsOf(jobs: Row[]): Promise<JobRequest[]> {
-    const ids = jobs.map((row) => SupabaseGateway.asId(row['request_id']));
+    const ids = jobs.filter(isPaid).map((row) => SupabaseGateway.asId(row['request_id']));
     const requests: JobRequest[] = [];
     for (let i = 0; i < ids.length; i += IDS_PER_READ) {
       const rows = await this.gateway.selectList('requests', requestRowColumns, {
@@ -208,7 +250,7 @@ export class SupabaseProviderRepository {
     return requests;
   }
 
-  watchMyJobs(onChange: (jobs: JobRequest[]) => void): Unsubscribe {
+  watchMyJobs(onChange: (jobs: JobRequest[], unpaid: UnpaidJob[]) => void): Unsubscribe {
     let active = true;
     let unsubscribe: Unsubscribe = () => {};
     void this.gateway.currentAuthUserId().then((me) => {
@@ -216,8 +258,13 @@ export class SupabaseProviderRepository {
       unsubscribe = this.gateway.refreshes(
         // A job's status lives on its request, so every look reads those.
         async () => {
-          const requests = await this.requestsOf(await this.myJobRows(me, 200));
-          if (active) onChange(requests.filter((job) => !isTerminalJobStatus(job.status)).sort(newestFirst));
+          const rows = await this.myJobRows(me, 200);
+          const requests = await this.requestsOf(rows);
+          if (!active) return;
+          onChange(
+            requests.filter((job) => !isTerminalJobStatus(job.status)).sort(newestFirst),
+            rows.filter((row) => !isPaid(row)).map(unpaidJobFromRow),
+          );
         },
         { topics: [`user:${me}`] },
       );

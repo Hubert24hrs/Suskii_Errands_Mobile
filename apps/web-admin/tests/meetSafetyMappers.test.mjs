@@ -27,6 +27,9 @@ const queueRow = {
   overdue: false,
   case_id: '5a1c9a40-3333-4c1d-8b3e-5f0a9e0c0003',
   held: true,
+  taken_by: null,
+  taken_by_first_name: null,
+  taken_at: null,
   created_at: '2026-12-22T09:00:00+00:00',
   resolved_at: null,
 };
@@ -44,7 +47,56 @@ test('maps a queue row', () => {
     resolvedAt: undefined,
     caseId: queueRow.case_id,
     held: true,
+    taken: undefined,
   });
+});
+
+test('says who has a report, and since when', () => {
+  const taken = {
+    status: 'reviewing',
+    taken_by: 'staff-1',
+    taken_by_first_name: 'Bisi',
+    taken_at: '2026-12-22T09:20:00+00:00',
+  };
+  const has = { accountId: 'staff-1', name: 'Bisi', at: new Date('2026-12-22T09:20:00Z') };
+  assert.deepEqual(mapReportRow({ ...queueRow, ...taken }).taken, has);
+  assert.deepEqual(mapReportDetail({ ...detailRow, ...taken }).taken, has);
+  assert.deepEqual(mapReportRow({ ...queueRow, ...taken, taken_by_first_name: null }).taken, {
+    ...has, name: undefined,
+  });
+});
+
+test('a meet-up handed over by the Reports page keeps what was reported', () => {
+  // As `meetup_report_to_meet` builds it: the copy the report kept, and what was decided about it.
+  const snapshot = {
+    kind: 'meetup',
+    first_name: 'Musa',
+    decision: 'upheld',
+    decided_by: 'staff-1',
+    report_id: 'report-1',
+    meetup_id: 'meetup-1',
+    title: 'Free lessons',
+    description: 'Any class is welcome.',
+    topic: 'study',
+    venue_name: 'Unity Hostel',
+    starts_at: '2026-12-24T09:00:00+00:00',
+    ends_at: '2026-12-24T12:00:00+00:00',
+    status: 'published',
+    going: 6,
+  };
+  assert.deepEqual(mapEvidence(snapshot, 'meetup'), {
+    kind: 'meetup',
+    title: 'Free lessons',
+    text: 'Any class is welcome.',
+    venue: 'Unity Hostel',
+    startsAt: new Date('2026-12-24T09:00:00Z'),
+    endsAt: new Date('2026-12-24T12:00:00Z'),
+    going: 6,
+    firstName: 'Musa',
+  });
+  // Its host closed their account since.
+  const { first_name: _, ...erased } = snapshot;
+  assert.equal(mapEvidence(erased, 'meetup').firstName, undefined);
 });
 
 test('a status the console does not know stays in the open work instead of vanishing', () => {

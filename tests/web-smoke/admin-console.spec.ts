@@ -116,6 +116,26 @@ test.describe('console: what staff read and can press', () => {
     await expect(drawer.getByRole('button', { name: 'Reject' })).toHaveCount(0);
   });
 
+  test('a withdrawal is not refused once the code window was cancelled', async ({ page }) => {
+    await signIn(page, FINANCE);
+    await open(page, 'Payments', 'Payments');
+    await page.getByRole('tab', { name: 'Withdrawals' }).click();
+    await page.getByRole('row', { name: /Emeka Obi/ }).click();
+    const drawer = page.getByRole('dialog', { name: 'pay-wd-1' });
+    await drawer.getByRole('button', { name: 'Reject' }).click();
+    await drawer.getByRole('button', { name: 'Confirm' }).click();
+    const prompt = page.getByRole('dialog', { name: 'Confirm it is you' });
+    await prompt.getByLabel('6-digit code').fill('123456');
+    await prompt.getByRole('button', { name: 'Confirm and continue' }).click();
+    // The code is still on its way to the server.
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(drawer.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    await page.waitForTimeout(1_500);
+    await expect(drawer.getByText('Awaiting second approver')).toBeVisible();
+    await expect(drawer.getByText('Failed')).toHaveCount(0);
+  });
+
   test('nobody is offered to approve their own proposal', async ({ page }) => {
     await signIn(page, SUPER_ADMIN);
     await open(page, 'Countries & config', 'Configuration');

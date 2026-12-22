@@ -89,8 +89,10 @@ const Duration contactAfterConfirm = Duration(hours: 24);
 /// `personId` is who they deal with: the customer, or whoever comes to the
 /// door. `accountId` is whose block closes the conversation on the server:
 /// the customer, or the provider who took the job, which is the business when
-/// one sent a worker.
-typedef ErrandOtherSide = ({String personId, String accountId});
+/// one sent a worker. `canBlock` is false for that worker: the conversation is
+/// closed for a block between the customer and the business, so a block of the
+/// worker's own would change nothing in it.
+typedef ErrandOtherSide = ({String personId, String accountId, bool canBlock});
 
 extension JobRequestPeople on JobRequest {
   /// Who the customer meets: the worker a business sent, or the provider.
@@ -118,11 +120,47 @@ extension JobRequestPeople on JobRequest {
     final provider = providerId;
     if (userId == null || provider == null) return null;
     if (userId == customerId) {
-      return (personId: workerId ?? provider, accountId: provider);
+      return (
+        personId: workerId ?? provider,
+        accountId: provider,
+        canBlock: true,
+      );
     }
-    if (!isRunBy(userId)) return null;
-    return (personId: customerId, accountId: customerId);
+    // Before the payment the provider is not told who the customer is.
+    if (!isRunBy(userId) || customerId.isEmpty) return null;
+    return (
+      personId: customerId,
+      accountId: customerId,
+      canBlock: !isHandedTo(userId),
+    );
   }
+}
+
+extension AcceptedErrand on OfferRequest {
+  /// The errand as its provider's job before the customer has paid: the price
+  /// from the job itself, the rest as the feed told it. No address, no
+  /// photos, and not whose it is.
+  JobRequest asUnpaidJob({
+    required String providerId,
+    required DateTime createdAt,
+    Money? agreedPrice,
+  }) => JobRequest(
+    id: requestId,
+    customerId: '',
+    categoryId: categoryId,
+    isCustomCategory: isCustomCategory,
+    description: description ?? '',
+    mediaPaths: const <String>[],
+    pickup: PlaceRef(label: '', point: area),
+    destination: hasDestination ? const PlaceRef(label: '') : null,
+    urgency: urgency,
+    status: status,
+    createdAt: createdAt,
+    scheduledAt: scheduledAt,
+    itemFloat: itemFloat,
+    agreedPrice: agreedPrice,
+    providerId: providerId,
+  );
 }
 
 extension JobRequestContact on JobRequest {

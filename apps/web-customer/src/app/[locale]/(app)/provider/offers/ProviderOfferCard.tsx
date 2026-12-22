@@ -1,12 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { offerRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { serverClockOffsetMs } from '@/lib/serverClock';
-import { awaitsAnswerFrom, isOwnPending, type Offer, type OfferStatus } from '@/mocks/types';
+import { awaitsAnswerFrom, isOwnPending, type Offer, type OfferRequest, type OfferStatus } from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Modal } from '@/components/Modal';
 import { MoneyField } from '@/components/MoneyField';
@@ -22,6 +23,7 @@ import {
   fill,
   formatDateTime,
 } from '../_shared';
+import { OfferErrand, acceptedLine } from './OfferErrand';
 
 function tone(status: OfferStatus, theirTurn: boolean) {
   if (theirTurn) return 'warning' as const;
@@ -49,10 +51,16 @@ function tone(status: OfferStatus, theirTurn: boolean) {
 export function ProviderOfferCard({
   offer,
   dict,
+  errand,
+  jobHref,
   testId,
 }: {
   offer: Offer;
   dict: Dictionary;
+  /** What the offer is on, where the page does not say it already. */
+  errand?: OfferRequest;
+  /** Where an accepted offer goes on. */
+  jobHref?: string;
   testId?: string;
 }) {
   const t = dict.provider;
@@ -86,8 +94,15 @@ export function ProviderOfferCard({
   const statusLabel = theirTurn
     ? t.offers.statuses.countered
     : ((t.offers.statuses as Record<string, string>)[offer.status] ?? offer.status);
+  const accepted = offer.status === 'accepted';
+  const next = accepted && errand ? acceptedLine(dict, errand.status) : undefined;
   return (
     <div className={`${card} flex flex-col gap-sm`} data-testid={testId ?? `my-offer-${offer.id}`}>
+      {errand ? (
+        <div className="border-b border-outline pb-md dark:border-outline-dark">
+          <OfferErrand errand={errand} dict={dict} />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <MoneyText
           amountMinor={offer.amount.amountMinor}
@@ -161,7 +176,17 @@ export function ProviderOfferCard({
           </button>
         </div>
       ) : null}
-      <Notice text={notice?.text} tone={notice?.tone} />
+      {next ? <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{next}</p> : null}
+      {accepted && jobHref ? (
+        <Link
+          href={jobHref}
+          data-testid={`offer-job-${offer.id}`}
+          className="w-fit text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+        >
+          {t.jobs.open}
+        </Link>
+      ) : null}
+      <Notice text={next && notice?.tone === 'success' ? undefined : notice?.text} tone={notice?.tone} />
       <Modal open={counterOpen} onClose={() => setCounterOpen(false)} title={t.offers.counterTitle} closeLabel={dict.common.close}>
         <div className="flex flex-col gap-md">
           <MoneyField

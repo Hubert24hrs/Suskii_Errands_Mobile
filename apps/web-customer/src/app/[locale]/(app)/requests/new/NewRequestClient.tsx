@@ -106,7 +106,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [costCenter, setCostCenter] = useState('');
   const [onsiteName, setOnsiteName] = useState('');
   const [onsitePhone, setOnsitePhone] = useState('');
-  const [invoiceRequired, setInvoiceRequired] = useState(false);
   const [businessFields, setBusinessFields] = useState<BusinessFieldValues>(emptyBusinessFields);
   const registerIntent = useIntentKey();
   const register = useMutation({
@@ -318,7 +317,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     costCenter,
     onsiteContactName: onsiteName,
     onsiteContactPhone: onsitePhone,
-    invoiceRequired,
   });
   const draftBusinessIntent = useIntentKey();
   const publishBusinessIntent = useIntentKey();
@@ -619,15 +617,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
                     </label>
                   ))}
                 </div>
-                <label className="flex items-center gap-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
-                  <input
-                    type="checkbox"
-                    data-testid="new-request-business-invoice"
-                    checked={invoiceRequired}
-                    onChange={(e) => setInvoiceRequired(e.target.checked)}
-                  />
-                  {dict.newRequest.invoiceRequired}
-                </label>
               </>
             )}
           </section>

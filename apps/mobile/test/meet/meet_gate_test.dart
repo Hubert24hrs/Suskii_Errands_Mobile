@@ -10,6 +10,7 @@ import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
 import '../support/harness.dart';
+import '../support/meet_world.dart';
 
 /// url_launcher's default platform in a test: its method channel.
 const MethodChannel _launcher = MethodChannel(
@@ -38,30 +39,13 @@ void main() {
           meetAccessRepositoryProvider.overrideWithValue(access),
       ],
     );
-    app.database.meet
-      ..v5 = true
-      ..eligibility.remove('user-ada')
-      ..acceptedGuidelines.remove('user-ada')
-      ..profileOf.remove('user-ada');
+    neverJoinedMeet(app.database.meet);
     await signInThroughUi(tester);
     return app;
   }
 
   Future<void> openMeet(WidgetTester tester, TestApp app) async {
     app.container.read(routerProvider).go(AppRoutes.meet);
-    await settle(tester);
-  }
-
-  /// Picks 1 January of the year [age] years ago, so the age is [age] on
-  /// whatever day this runs.
-  Future<void> pickAge(WidgetTester tester, int age) async {
-    await tester.tap(byKey('meet.gate.dob'));
-    await settle(tester);
-    final year = find.text('${DateTime.now().year - age}');
-    await tester.ensureVisible(year.last);
-    await tester.tap(year.last);
-    await settle(tester);
-    await tester.tap(find.text('OK'));
     await settle(tester);
   }
 
@@ -92,7 +76,7 @@ void main() {
     expect(find.text(l10n.meetGuidelines), findsNothing);
     expect(canContinue(tester), isFalse);
 
-    await pickAge(tester, 25);
+    await pickMeetAge(tester, 25);
     expect(canContinue(tester), isTrue);
     await tester.tap(byKey('meet.gate.continue'));
     await settle(tester);
@@ -124,7 +108,7 @@ void main() {
     );
     final app = await newcomer(tester);
     await openMeet(tester, app);
-    await pickAge(tester, 25);
+    await pickMeetAge(tester, 25);
     final date = MaterialLocalizations.of(
       tester.element(byKey('meet.gate.dob')),
     ).formatFullDate(DateTime(DateTime.now().year - 25));
@@ -166,10 +150,10 @@ void main() {
       await settle(tester);
     }
 
-    await pickAge(tester, 25);
+    await pickMeetAge(tester, 25);
     await submit();
     await submit();
-    await pickAge(tester, 24);
+    await pickMeetAge(tester, 24);
     await submit();
 
     final [first, retry, corrected] = access.keys;
@@ -209,10 +193,10 @@ void main() {
     final app = await newcomer(tester);
     await openMeet(tester, app);
     expect(byKey('meet.gate.age'), findsNothing);
-    await pickAge(tester, 24);
+    await pickMeetAge(tester, 24);
     expect(find.text(l10n.meetGateAge(24)), findsOneWidget);
     // Under 18 is said too, and the server decides: Continue still works.
-    await pickAge(tester, 16);
+    await pickMeetAge(tester, 16);
     expect(find.text(l10n.meetGateAge(16)), findsOneWidget);
     await tester.tap(byKey('meet.gate.continue'));
     await settle(tester);
@@ -247,7 +231,7 @@ void main() {
     await settle(tester);
     await openMeet(tester, app);
     expect(find.text(l10n.meetNotYetTitle), findsNothing);
-    await pickAge(tester, 24);
+    await pickMeetAge(tester, 24);
     await tester.tap(byKey('meet.gate.continue'));
     await settle(tester);
     expect(app.database.meet.eligibility['user-ada'], MeetEligibility.eligible);

@@ -249,6 +249,7 @@ Organization organizationFromRow(Map<String, dynamic> row) => Organization(
   payoutAccountSet: row['payout_account_set'] as bool? ?? false,
   memberCount: (row['member_count'] as num?)?.toInt() ?? 0,
   activeVehicleCount: (row['active_vehicle_count'] as num?)?.toInt() ?? 0,
+  myRole: BusinessRole.values.asNameMap()[row['my_role']],
 );
 
 /// A `my_organization_invitations` row.

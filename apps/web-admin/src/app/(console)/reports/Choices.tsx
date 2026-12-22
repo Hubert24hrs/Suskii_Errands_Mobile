@@ -51,8 +51,16 @@ export function Choices<T extends Choice>({
   );
 }
 
-export function effectText(choice: Choice, removal: Removal | undefined, urgent: boolean): string {
+export function effectText(
+  choice: Choice,
+  removal: Removal | undefined,
+  { urgent = false, superAdmin = false } = {},
+): string {
+  const { take, escalate } = t.decisions;
   if (choice === 'remove') return t.removal[removal ?? 'onlyMarked'];
-  if (choice === 'take' && urgent) return t.decisions.take.doesUrgent;
+  if (choice === 'take' && urgent) return take.doesUrgent;
+  if (choice === 'escalate' && urgent) {
+    return superAdmin ? escalate.doesUrgentOwn : escalate.doesUrgent;
+  }
   return t.decisions[choice].does;
 }

@@ -11,6 +11,7 @@ import '../../../app/meet_labels.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_common.dart';
+import '../meet_labels.dart';
 
 /// "It's a Match!": both photos, a quick reply that sends at once, the 24 h
 /// window, an icebreaker, and back to browsing (design §6.3 item 5).
@@ -122,10 +123,11 @@ class _BodyState extends ConsumerState<_Body> {
         .map((p) => p.thumbPath ?? p.mediaPath)
         .firstOrNull;
     final conversationId = match.conversationId;
-    final restrictedUntil = ref
-        .watch(meetAccessProvider)
-        .value
-        ?.restrictedUntil(MeetRestrictionScope.messages, clock.now());
+    final access = ref.watch(meetAccessProvider).value;
+    final restrictedUntil = access?.restrictedUntil(
+      MeetRestrictionScope.messages,
+      clock.now(),
+    );
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(SSpacing.gutter),
@@ -167,16 +169,15 @@ class _BodyState extends ConsumerState<_Body> {
             disabledText: restrictedUntil == null
                 ? null
                 : l10n.meetComposerRestricted(
-                    MaterialLocalizations.of(context).formatTimeOfDay(
-                      TimeOfDay.fromDateTime(restrictedUntil.toLocal()),
-                    ),
+                    meetupWhen(context, restrictedUntil),
                   ),
             quickReplies: const <String>['👋', '😉', '❤️', '😍'],
             onQuickReply: (e) => _send(e, emoji: true),
             onSend: _send,
           ),
           const SizedBox(height: SSpacing.lg),
-          if (conversationId != null)
+          if (conversationId != null &&
+              (access?.has(MeetFeature.games) ?? false))
             SButton(
               key: const ValueKey<String>('meet.match.icebreaker'),
               label: l10n.meetPlayIcebreaker,

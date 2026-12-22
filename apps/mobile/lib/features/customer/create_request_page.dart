@@ -83,7 +83,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   /// The business picked; null means "the only one there is", if exactly
   /// one can order.
   String? _orgId;
-  bool _invoiceRequired = false;
 
   /// One key per set of business details on one draft: a different business,
   /// PO or draft is a new intent.
@@ -279,7 +278,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           costCenter: _text(_costCenterController),
           onsiteContactName: _text(_contactNameController),
           onsiteContactPhone: _text(_contactPhoneController),
-          invoiceRequired: _invoiceRequired,
         )
       : const RequestBusinessDetails();
 
@@ -772,13 +770,6 @@ extension on _CreateRequestPageState {
                 ),
               ),
             ],
-            SwitchListTile(
-              key: const ValueKey<String>('create.business.invoice'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.createBusinessInvoice),
-              value: _invoiceRequired,
-              onChanged: (bool value) => _edit(() => _invoiceRequired = value),
-            ),
             Theme(
               data: theme.copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(

@@ -164,18 +164,19 @@ abstract interface class MeetChatRepository {
     int limit = 30,
   });
 
-  /// The list, re-read on `user` inbox changes and a timer.
-  Stream<List<MeetConversation>> watchConversations();
+  /// The newest [limit] of the list, re-read on `user` inbox changes and a
+  /// timer. [limit] may be more than one page of [conversations] holds.
+  Stream<List<MeetConversation>> watchConversations({int limit = 30});
 
   /// Newest first. [beforeId] pages back.
   Future<MeetMessagePage> messages(
     String conversationId, {
     int? beforeId,
-    int limit = 50,
+    int limit = kMeetMessagePage,
   });
 
-  /// Re-read on every `meet:{conversation_id}` event and a timer. Stays open
-  /// when the conversation is empty.
+  /// The newest [kMeetMessagePage], re-read on every `meet:{conversation_id}`
+  /// event and a timer. Stays open when the conversation is empty.
   Stream<MeetMessagePage> watchMessages(String conversationId);
 
   /// A block by the contact filter is [MeetSendStatus.blocked], not an error.

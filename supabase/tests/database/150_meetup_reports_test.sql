@@ -213,6 +213,8 @@ RESET ROLE;
 -- ---------------------------------------------------------------------------
 -- What staff see.
 -- ---------------------------------------------------------------------------
+UPDATE public.reports SET created_at = now() - interval '1 minute'
+WHERE id::text = pg_temp.v('r1')::jsonb ->> 'report_id';
 SELECT pg_temp.act('r');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok($$SELECT * FROM public.user_report_queue()$$, '42501', 'ERR_PERMISSION_DENIED', 'a member of the public has no queue');
@@ -270,7 +272,8 @@ SELECT pg_temp.act('s');
 SET LOCAL ROLE authenticated;
 INSERT INTO mv VALUES ('detail', public.moderation_case_detail(pg_temp.v('case1')::uuid)::text);
 SELECT is((SELECT d #>> '{content,title}' || '|' || (d #>> '{content,description}') || '|' || (d #>> '{content,host_first_name}')
-                  || '|' || jsonb_array_length(d -> 'reports') || '|' || (d #>> '{reports,0,details}')
+                  || '|' || jsonb_array_length(d -> 'reports') || '|'
+                  || (SELECT string_agg(r ->> 'details', ', ') FROM jsonb_array_elements(d -> 'reports') r)
            FROM (SELECT val::jsonb AS d FROM mv WHERE name = 'detail') x),
   'Rooftop party|Bring a friend.|Adanna|2|Asked for a deposit.', 'the case opens with the meet-up and both reports');
 RESET ROLE;

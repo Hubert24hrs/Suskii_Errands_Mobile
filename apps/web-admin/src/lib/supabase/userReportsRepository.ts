@@ -1,6 +1,7 @@
 // Reports about errands, people and meet-ups, and what the filter found in what people wrote
 // (20261222130100_meetup_reports.sql). The functions check the role and the country, and write to
-// the audit log who read the list or a case and who decided it. None asks for a fresh code.
+// the audit log who read the list or a case and who decided it. Taking a report asks for no fresh
+// code, so nothing stands between an alarm and somebody answering it. Every decision does.
 
 import { REPORTS_LIMIT } from '@/lib/userReports';
 import type { CaseDetail, FoundItem, UserReport } from '@/mocks/types';
@@ -15,7 +16,7 @@ export class SupabaseUserReportsRepository extends SupabaseAdminRepo {
     );
   }
 
-  /** Takes every report about the same thing that nobody has taken yet. */
+  /** Takes it, and the others about the same thing along with it, except one about a child. */
   async takeReport(reportId: string, idempotencyKey: string): Promise<void> {
     await this.resolve(reportId, 'reviewing', null, idempotencyKey);
   }
@@ -27,7 +28,14 @@ export class SupabaseUserReportsRepository extends SupabaseAdminRepo {
     note: string | null,
     idempotencyKey: string,
   ): Promise<void> {
+    await this.requireRecentMfa('reports.act');
     await this.resolve(reportId, outcome, note, idempotencyKey);
+  }
+
+  /** Sends every report about the same thing to a super admin, who is then the one to close them. */
+  async escalateReport(reportId: string, idempotencyKey: string): Promise<void> {
+    await this.requireRecentMfa('reports.act');
+    await this.resolve(reportId, 'escalated', null, idempotencyKey);
   }
 
   private async resolve(
@@ -56,6 +64,7 @@ export class SupabaseUserReportsRepository extends SupabaseAdminRepo {
   }
 
   async decideCase(caseId: string, takeDown: boolean, idempotencyKey: string): Promise<void> {
+    await this.requireRecentMfa('reports.act');
     await this.gw.rpc('decide_moderation_case', {
       p_idempotency_key: idempotencyKey,
       p_case_id: caseId,

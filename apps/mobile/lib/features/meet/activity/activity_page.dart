@@ -43,6 +43,7 @@ class MeetActivityPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final counts = ref.watch(meetActivityCountsProvider).value;
+    final rewindOn = ref.watch(meetPerkInReachProvider(MeetPerks.rewind));
     String tab(String label, int? n) =>
         (n == null || n == 0) ? label : '$label $n';
     return DefaultTabController(
@@ -52,12 +53,13 @@ class MeetActivityPage extends ConsumerWidget {
         appBar: AppBar(
           title: Text(l10n.meetTabActivity),
           actions: <Widget>[
-            IconButton(
-              key: const ValueKey<String>('meet.activity.rewind'),
-              tooltip: l10n.meetRewind,
-              icon: const Icon(Icons.replay_rounded),
-              onPressed: () => unawaited(_rewind(context, ref)),
-            ),
+            if (rewindOn)
+              IconButton(
+                key: const ValueKey<String>('meet.activity.rewind'),
+                tooltip: l10n.meetRewind,
+                icon: const Icon(Icons.replay_rounded),
+                onPressed: () => unawaited(_rewind(context, ref)),
+              ),
           ],
           bottom: TabBar(
             tabs: <Widget>[
@@ -113,6 +115,7 @@ class _Likes extends ConsumerWidget {
                   lead: l10n.meetActivityEmptyLead,
                   emphasis: l10n.meetActivityEmptyLikes,
                   body: l10n.meetActivityEmptyBody,
+                  plain: l10n.meetActivityNoLikes,
                   onPressed: () => unawaited(showMeetBoostSheet(context)),
                 ),
               ],
@@ -198,6 +201,7 @@ class _Views extends ConsumerWidget {
                 lead: l10n.meetActivityEmptyLead,
                 emphasis: l10n.meetActivityEmptyViews,
                 body: l10n.meetActivityEmptyBody,
+                plain: l10n.meetActivityNoViews,
                 onPressed: () => unawaited(showMeetBoostSheet(context)),
               ),
             ],

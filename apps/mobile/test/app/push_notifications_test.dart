@@ -149,6 +149,11 @@ void main() {
           routeForPushLink('/meet/likes?tab=requests', mode),
           AppRoutes.meetLikes,
         );
+        // A message request (meet_send_reach_request).
+        expect(
+          routeForPushLink('/meet/requests', mode),
+          AppRoutes.meetRequests,
+        );
         expect(
           routeForPushLink('/meet/statuses/$id', mode),
           '/meet/statuses/$id',

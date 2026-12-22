@@ -8,12 +8,16 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
 import '../../app/maps.dart';
+import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'common/meet_common.dart';
+import 'gate/meet_gate_page.dart';
 import 'meet_labels.dart';
 
 /// Host a meet-up in a public place. The server checks every field again;
-/// what is checked here is only what saves a round trip.
+/// what is checked here is only what saves a round trip. Somebody Meet is
+/// open to who never gave their date of birth is asked for it first.
 class CreateMeetPage extends ConsumerStatefulWidget {
   const CreateMeetPage({super.key});
 
@@ -38,8 +42,19 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
   Object? _error;
   bool _needVenue = false;
 
+  /// How many people it is for, or null while that is no number the server
+  /// takes.
+  int? get _places {
+    final n = int.tryParse(_capacity.text.trim());
+    return n != null && n >= 2 && n <= 500 ? n : null;
+  }
+
   /// One key per draft: a retry after a lost response is the same meet-up.
   String? _createKey;
+
+  /// Set once the form has been shown. It then stays, with what was typed:
+  /// a date of birth the server still turns out to need is asked for over it.
+  bool _open = false;
 
   static DateTime _defaultStart() {
     final t = DateTime.now().add(const Duration(days: 1));
@@ -102,27 +117,32 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
       setState(() => _needVenue = true);
       return;
     }
+    final places = _places;
+    if (places == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      _createKey ??= newIdempotencyKey();
-      final id = await ref
-          .read(meetupRepositoryProvider)
-          .createMeetup(
-            MeetupDraft(
-              title: _title.text.trim(),
-              description: _description.text.trim(),
-              topic: _topic,
-              venueName: _venue.text.trim(),
-              venue: point,
-              startsAt: _startsAt,
-              endsAt: _startsAt.add(Duration(hours: _hours)),
-              capacity: int.tryParse(_capacity.text.trim()) ?? 0,
-            ),
-            idempotencyKey: _createKey!,
-          );
+      final key = _createKey ??= newIdempotencyKey();
+      final draft = MeetupDraft(
+        title: _title.text.trim(),
+        description: _description.text.trim(),
+        topic: _topic,
+        venueName: _venue.text.trim(),
+        venue: point,
+        startsAt: _startsAt,
+        endsAt: _startsAt.add(Duration(hours: _hours)),
+        capacity: places,
+      );
+      final id = await afterMeetAge(
+        context,
+        ref,
+        () => ref
+            .read(meetupRepositoryProvider)
+            .createMeetup(draft, idempotencyKey: key),
+      );
+      if (id == null) return;
       ref
         ..invalidate(myMeetupsProvider)
         ..invalidate(nearbyMeetupsProvider);
@@ -136,6 +156,19 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_open) {
+      final access = ref.watch(meetAccessProvider);
+      final state = access.value;
+      _open = state == null ? access.hasError : !meetAsksAge(state);
+    }
+    if (!_open) {
+      return MeetFrame(
+        child: MeetAgePage(
+          onGiven: () => setState(() => _open = true),
+          onBack: () => context.leave(AppRoutes.meetEvents),
+        ),
+      );
+    }
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final error = _error;
@@ -147,6 +180,7 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
     final ready =
         _title.text.trim().length >= 3 &&
         _venue.text.trim().length >= 2 &&
+        _places != null &&
         !_busy;
     return Scaffold(
       appBar: AppBar(title: Text(l10n.meetCreate)),
@@ -157,6 +191,7 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
             key: const ValueKey<String>('meet.title'),
             label: l10n.meetFormTitle,
             controller: _title,
+            maxLength: 80,
             onChanged: (_) => _edited(),
           ),
           const SizedBox(height: SSpacing.lg),
@@ -165,6 +200,7 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
             label: l10n.meetFormDescription,
             controller: _description,
             maxLines: 4,
+            maxLength: 1000,
             onChanged: (_) => _edited(),
           ),
           const SizedBox(height: SSpacing.lg),
@@ -191,6 +227,7 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
             label: l10n.meetFormVenue,
             hint: l10n.meetFormVenueHint,
             controller: _venue,
+            maxLength: 120,
             onChanged: (_) => _edited(),
           ),
           const SizedBox(height: SSpacing.sm),
@@ -232,6 +269,7 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
             label: l10n.meetFormCapacity,
             controller: _capacity,
             keyboardType: TextInputType.number,
+            errorText: _places == null ? l10n.meetFormCapacityNeeded : null,
             onChanged: (_) => _edited(),
           ),
           const SizedBox(height: SSpacing.xl),

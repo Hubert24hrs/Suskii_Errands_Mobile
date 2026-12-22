@@ -158,7 +158,8 @@ abstract class MeetSuspension with _$MeetSuspension {
       _$MeetSuspensionFromJson(json);
 }
 
-/// Badge counts for the Meet shell. `requests` stays 0 until M2.
+/// Badge counts for the Meet shell. [requests] are the message requests that
+/// wait for an answer.
 @freezed
 abstract class MeetUnread with _$MeetUnread {
   @JsonSerializable(fieldRename: FieldRename.snake)

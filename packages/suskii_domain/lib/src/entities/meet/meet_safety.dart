@@ -25,7 +25,7 @@ enum MeetReportReason {
   const MeetReportReason(this.wire);
   final String wire;
 
-  /// Reviewed within 2 hours and hides the subject at once (D16).
+  /// Read before every other report, and hides the subject at once (D16).
   bool get childSafetyPriority =>
       this == MeetReportReason.underage || this == MeetReportReason.childSafety;
 }

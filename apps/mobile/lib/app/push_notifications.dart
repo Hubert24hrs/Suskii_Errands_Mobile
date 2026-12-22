@@ -134,6 +134,8 @@ String _meetRoute(List<String> parts) {
       return AppRoutes.meetDetailPath(third);
     case 'likes':
       return AppRoutes.meetLikes;
+    case 'requests':
+      return AppRoutes.meetRequests;
     case 'me' when third == 'photos':
       return AppRoutes.meetMePhotos;
     case 'me' when third == 'verify':

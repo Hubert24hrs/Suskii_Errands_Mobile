@@ -19,12 +19,15 @@ import {
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import { wasGivenJob } from '@/lib/jobPeople';
+import { mapDirectionsUrl } from '@/lib/mapLinks';
 import type { GeoPoint, HandoverPinKind, JobRequest, JobStatus, ProofKind } from '@/mocks/types';
 import { formatBpsPercent } from '@/lib/money';
 import { HelpWithErrand } from '@/components/HelpWithErrand';
+import { MapLink } from '@/components/MapLink';
 import { Modal } from '@/components/Modal';
 import { MoneyText } from '@/components/MoneyText';
 import { ReportOrBlock } from '@/components/ReportOrBlock';
+import { RequestPhotos } from '@/components/RequestPhotos';
 import { SOS_STATUSES, SosButton } from '@/components/SosButton';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
@@ -46,7 +49,14 @@ import {
   statusTone,
   urgencyLabel,
 } from '../../_shared';
-import { FLOAT_STATES, ProviderFloatSection, floatReceiptOutstanding } from './ProviderFloatSection';
+import { DisputeSection } from '../../../requests/[id]/DisputeSection';
+import { UnpaidJobPage } from '../UnpaidJob';
+import {
+  FLOAT_STATES,
+  ProviderFloatSection,
+  canDisputeGoods,
+  floatReceiptOutstanding,
+} from './ProviderFloatSection';
 
 const MANUAL_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
 
@@ -65,6 +75,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   const t = dict.provider.execution;
   const queryClient = useQueryClient();
   const [job, setJob] = useState<JobRequest | undefined>(undefined);
+  const [unreadable, setUnreadable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
   const [manualOpen, setManualOpen] = useState(false);
@@ -73,7 +84,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   const keys = useRef<Record<string, string>>({});
   const keyFor = (intent: string) => (keys.current[intent] ??= newIdempotencyKey());
 
-  useEffect(() => requestRepository.watchJob(jobId, setJob), [jobId]);
+  useEffect(() => requestRepository.watchJob(jobId, setJob, () => setUnreadable(true)), [jobId]);
   const categories = useQuery({ queryKey: ['catalog', 'categories'], queryFn: () => catalogRepository.getCategories() });
   const executing = job?.status === 'in_progress' || job?.status === 'completed_by_provider';
   const proofs = useQuery({
@@ -137,7 +148,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   if (job === undefined) {
     return (
       <ProviderPage locale={locale} dict={dict}>
-        <StateBlock variant="loading" />
+        {unreadable ? <UnpaidJobPage jobId={jobId} locale={locale} dict={dict} /> : <StateBlock variant="loading" />}
       </ProviderPage>
     );
   }
@@ -189,7 +200,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">{job.description}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-lg gap-y-xs text-body-medium">
           <dt className={mutedText}>{dict.requests.detail.pickup}</dt>
-          <dd className="text-ink-primary dark:text-ink-dark-primary">{job.pickup.label}</dd>
+          <dd className="flex flex-col text-ink-primary dark:text-ink-dark-primary">
+            {job.pickup.label}
+            {job.pickup.point ? (
+              <MapLink
+                href={mapDirectionsUrl(job.pickup.point)}
+                label={t.openInGoogleMaps}
+                place={dict.requests.detail.pickup}
+              />
+            ) : null}
+          </dd>
           {job.pickup.landmarkNote ? (
             <>
               <dt className={mutedText}>{dict.requests.detail.landmark}</dt>
@@ -199,9 +219,19 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
           {job.destination ? (
             <>
               <dt className={mutedText}>{dict.requests.detail.destination}</dt>
-              <dd className="text-ink-primary dark:text-ink-dark-primary">{job.destination.label}</dd>
+              <dd className="flex flex-col text-ink-primary dark:text-ink-dark-primary">
+                {job.destination.label}
+                {job.destination.point ? (
+                  <MapLink
+                    href={mapDirectionsUrl(job.destination.point)}
+                    label={t.openInGoogleMaps}
+                    place={dict.requests.detail.destination}
+                  />
+                ) : null}
+              </dd>
             </>
           ) : null}
+          <BusinessRows jobId={job.id} dict={dict} />
           <dt className={mutedText}>{dict.requests.detail.urgency}</dt>
           <dd className="text-ink-primary dark:text-ink-dark-primary">{urgencyLabel(dict, job.urgency)}</dd>
           {job.scheduledAt ? (
@@ -264,6 +294,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
             {t.givenToYou}
           </p>
         ) : null}
+        <RequestPhotos paths={job.mediaPaths} dict={dict} />
         <div className="flex flex-wrap items-center gap-md">
           <Link href={`/${locale}/provider/jobs/${job.id}/chat`} className={btnSecondary}>
             {t.chat}
@@ -337,6 +368,15 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         <Notice text={notice?.text} tone={notice?.tone} />
       </section>
 
+      <DisputeSection
+        jobId={job.id}
+        locale={locale}
+        dict={dict}
+        canOpen={canDisputeGoods(job)}
+        showMoney={!given}
+        className=""
+      />
+
       <Modal open={manualOpen} onClose={() => setManualOpen(false)} title={t.manualTitle} closeLabel={dict.common.close}>
         <div className="flex flex-col gap-md">
           <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{t.manualBody}</p>
@@ -368,6 +408,51 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       />
       <ReportOrBlock job={job} dict={dict} />
     </ProviderPage>
+  );
+}
+
+/** Who to ask for on site, and what a business wants quoted: the server lets the provider read
+ * them once the job is paid for. Nothing for what was left out, or could not be read. */
+function BusinessRows({ jobId, dict }: { jobId: string; dict: Dictionary }) {
+  const details = useQuery({
+    queryKey: ['requests', jobId, 'business'],
+    queryFn: () => requestRepository.getRequestBusinessDetails(jobId),
+  }).data;
+  if (!details) return null;
+  const d = dict.requests.detail;
+  const { onsiteContactName: name, onsiteContactPhone: phone, poReference, costCenter } = details;
+  const value = 'text-ink-primary dark:text-ink-dark-primary';
+  return (
+    <>
+      {name || phone ? (
+        <>
+          <dt className={mutedText}>{d.onsiteContact}</dt>
+          <dd className={`flex flex-col ${value}`}>
+            {name ? fill(dict.provider.execution.askFor, { name }) : null}
+            {phone ? (
+              <a
+                href={`tel:${phone}`}
+                className="w-fit text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+              >
+                {fill(dict.provider.execution.callNumber, { number: phone })}
+              </a>
+            ) : null}
+          </dd>
+        </>
+      ) : null}
+      {poReference ? (
+        <>
+          <dt className={mutedText}>{d.poNumber}</dt>
+          <dd className={value}>{poReference}</dd>
+        </>
+      ) : null}
+      {costCenter ? (
+        <>
+          <dt className={mutedText}>{d.costCenter}</dt>
+          <dd className={value}>{costCenter}</dd>
+        </>
+      ) : null}
+    </>
   );
 }
 

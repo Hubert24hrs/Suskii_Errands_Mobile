@@ -1,8 +1,12 @@
 // Suskii Meet v5 account controls on the mock backend. Meet is off, as in the
 // app's mock, so /meet is the meet-ups page; `mockBehavior.meetOn` turns it on.
 
+import { ageOn } from '@/lib/meetAge';
+import type { MockBehavior } from '../behavior';
+import { AppError, ErrorCodes } from '../errors';
 import type {
   MeetBlockedProfile,
+  MeetEligibility,
   MeetEntitlements,
   MeetMyProfile,
   MeetPrivacy,
@@ -18,7 +22,14 @@ export const meetV5Mock = {
   blocked: [
     { profileId: 'meet-p-femi', firstName: 'Femi', blockedAt: '2026-11-20T10:00:00Z' },
   ] as MeetBlockedProfile[],
+  guidelines: { requiredVersion: 1, url: 'https://suskiierrand.com/en/legal/meet-guidelines' },
+  /** What `checkIn` answered each account. */
+  checkedIn: new Map<string, MeetEligibility>(),
 };
+
+export function meetEligibility(behavior: MockBehavior, userId: string): MeetEligibility {
+  return meetV5Mock.checkedIn.get(userId) ?? (behavior.meetAgeGiven ? 'eligible' : 'none');
+}
 
 export class MockMeetAccessRepository extends MockRepo {
   async getState(): Promise<MeetState> {
@@ -26,8 +37,9 @@ export class MockMeetAccessRepository extends MockRepo {
     if (!this.behavior.meetOn) return { v5: false, suspended: false };
     return {
       v5: true,
-      eligibility: 'eligible',
-      profile: meetV5Mock.hasProfile
+      eligibility: meetEligibility(this.behavior, this.currentUser.id),
+      guidelines: { ...meetV5Mock.guidelines },
+      profile: meetV5Mock.hasProfile && this.behavior.meetAgeGiven
         ? {
             id: 'meet-p-ada',
             status: 'active',
@@ -38,6 +50,28 @@ export class MockMeetAccessRepository extends MockRepo {
         : undefined,
       suspended: false,
     };
+  }
+
+  async checkIn(
+    birthDate: string,
+    guidelinesVersion: number,
+    idempotencyKey: string,
+  ): Promise<MeetEligibility> {
+    await this.gate();
+    if (!this.behavior.meetOn) throw new AppError(ErrorCodes.featureUnavailable);
+    const age = /^\d{4}-\d{2}-\d{2}$/.test(birthDate) ? ageOn(birthDate, this.now()) : -1;
+    if (age < 0 || age > 99) throw new AppError(ErrorCodes.invalidArgument);
+    if (guidelinesVersion !== meetV5Mock.guidelines.requiredVersion) {
+      throw new AppError(ErrorCodes.meetGuidelinesOutdated);
+    }
+    return this.idempotent('meet_check_in', idempotencyKey, `${age >= 18}|${guidelinesVersion}`, () => {
+      const me = this.currentUser.id;
+      const before = meetEligibility(this.behavior, me);
+      if (before === 'eligible') throw new AppError(ErrorCodes.meetAgeAlreadySet);
+      const answer = before === 'none' ? (age >= 18 ? 'eligible' : 'refused') : before;
+      meetV5Mock.checkedIn.set(me, answer);
+      return answer;
+    });
   }
 }
 

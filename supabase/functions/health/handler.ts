@@ -30,8 +30,9 @@ export interface SafetyAlarm {
 // `?scope=money` (ADR-0056, ADR-0057): 503 while a paid job has made no progress for 48 hours,
 // until support has checked it or opened a review on it, while a payout has waited 24 hours on the
 // gateway, until finance has checked it, while one the gateway refused is held for staff, while one
-// a person has to pay has waited 12 hours (ADR-0066), or while a refund waits for a setting of ours, or
-// for our balance for longer than 24 hours. Counts, and a sum in each currency: nobody is named.
+// a person has to pay has waited 12 hours (ADR-0066), while a payout or a refund has waited 24 hours
+// for our balance, or while a refund waits for a setting of ours. Counts, and a sum in each currency:
+// nobody is named.
 export interface ScopedAlarm {
   status: "ok" | "warn" | "fail";
   checked_at: string;

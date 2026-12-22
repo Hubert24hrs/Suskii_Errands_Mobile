@@ -17,6 +17,10 @@ const meetupRow = {
   reason_code: 'child_safety',
   details: 'Children are asked to come alone.',
   created_at: '2026-12-22T09:00:00+00:00',
+  taken_by: null,
+  taken_by_first_name: null,
+  taken_at: null,
+  escalated_at: null,
   child_safety: true,
   due_at: '2026-12-22T11:00:00+00:00',
   overdue: false,
@@ -45,6 +49,8 @@ test('maps a report about a meet-up', () => {
     createdAt: new Date('2026-12-22T09:00:00Z'),
     urgent: true,
     dueAt: new Date('2026-12-22T11:00:00Z'),
+    taken: undefined,
+    escalatedAt: undefined,
     caseId: 'case-1',
     reporterId: 'reporter-1',
     reporterName: 'Ife',
@@ -53,6 +59,26 @@ test('maps a report about a meet-up', () => {
     errand: undefined,
     meetup: { title: 'Free lessons' },
   });
+});
+
+test('says who has a report, since when, and when it went to a super admin', () => {
+  const taken = {
+    ...meetupRow,
+    status: 'reviewing',
+    taken_by: 'staff-1',
+    taken_by_first_name: 'Kojo',
+    taken_at: '2026-12-22T09:20:00+00:00',
+  };
+  assert.deepEqual(mapUserReport(taken).taken, {
+    accountId: 'staff-1', name: 'Kojo', at: new Date('2026-12-22T09:20:00Z'),
+  });
+  assert.equal(mapUserReport(taken).escalatedAt, undefined);
+  // A staff account does not need a name.
+  assert.equal(mapUserReport({ ...taken, taken_by_first_name: null }).taken.name, undefined);
+  assert.deepEqual(
+    mapUserReport({ ...taken, escalated_at: '2026-12-22T09:40:00+00:00' }).escalatedAt,
+    new Date('2026-12-22T09:40:00Z'),
+  );
 });
 
 test('maps a report about an errand, which has no case', () => {
@@ -139,11 +165,11 @@ test('a case opened by a report carries the reason somebody gave', () => {
   assert.deepEqual(mapFoundItem({ ...caseRow, labels: null }).findings, []);
 });
 
-const detail = (subject_kind, content) =>
+const detail = (subject_kind, content, status = 'open') =>
   mapCaseDetail({
     case_id: 'case-9',
     subject_kind,
-    status: 'open',
+    status,
     source: 'rules',
     labels: caseRow.labels,
     author_user_id: 'author-9',
@@ -165,6 +191,7 @@ test('maps a case with an errand, under the names the detail function uses', () 
     }),
     {
       ...FOUND,
+      takenDown: false,
       content: {
         kind: 'request',
         id: 'request-9',
@@ -176,6 +203,19 @@ test('maps a case with an errand, under the names the detail function uses', () 
   );
 });
 
+const meetupContent = {
+  meetup_id: 'm',
+  title: 'Quiz night',
+  description: null,
+  topic: 'social',
+  venue_name: 'Garden Hall',
+  starts_at: '2026-12-24T18:00:00+00:00',
+  ends_at: '2026-12-24T21:00:00+00:00',
+  status: 'published',
+  going: 11,
+  host_first_name: 'Bola',
+};
+
 test('maps a message, a rating, a meet-up and a name', () => {
   assert.deepEqual(detail('message', { request_id: 'r', type: 'text', body: 'Pay me outside' }).content, {
     kind: 'message', errandId: 'r', text: 'Pay me outside',
@@ -186,18 +226,7 @@ test('maps a message, a rating, a meet-up and a name', () => {
   );
   assert.deepEqual(detail('rating', { request_id: 'r', stars: 4, tags: null }).content.tags, []);
   assert.deepEqual(
-    detail('meetup', {
-      meetup_id: 'm',
-      title: 'Quiz night',
-      description: null,
-      topic: 'social',
-      venue_name: 'Garden Hall',
-      starts_at: '2026-12-24T18:00:00+00:00',
-      ends_at: '2026-12-24T21:00:00+00:00',
-      status: 'published',
-      going: 11,
-      host_first_name: 'Bola',
-    }).content,
+    detail('meetup', meetupContent).content,
     {
       kind: 'meetup',
       title: 'Quiz night',
@@ -208,9 +237,20 @@ test('maps a message, a rating, a meet-up and a name', () => {
       status: 'published',
       going: 11,
       hostName: 'Bola',
+      erased: false,
     },
   );
   assert.deepEqual(detail('profile', { display_name: 'Ada' }).content, { kind: 'profile', name: 'Ada' });
+});
+
+test('a meet-up that went with its host is the copy its report kept, and one taken down says so', () => {
+  const { host_first_name: _, ...kept } = meetupContent;
+  const copy = detail('meetup', { ...kept, status: 'cancelled', erased: true }).content;
+  assert.equal(copy.erased, true);
+  assert.equal(copy.title, 'Quiz night');
+  assert.equal(copy.hostName, undefined);
+  assert.equal(detail('meetup', meetupContent, 'upheld').takenDown, true);
+  assert.equal(detail('meetup', meetupContent, 'overturned').takenDown, false);
 });
 
 test('something deleted while it waited, and a kind added later, each say so', () => {

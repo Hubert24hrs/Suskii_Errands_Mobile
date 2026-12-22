@@ -67,7 +67,6 @@ PLATFORM = {
 _MEET_IN_APP = ("profile building and in-Meet safety actions happen where the content is, in the "
                 "app (OD-39)")
 PLATFORM.update({
-    ("meetAccess", "checkIn"): _MEET_IN_APP,
     ("meetAccess", "acceptGuidelines"): _MEET_IN_APP,
     **{("meetProfile", m): _MEET_IN_APP for m in (
         "saveProfile", "setArea", "setDiscoveryPrefs", "submitPhoto", "removePhoto",

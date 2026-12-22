@@ -451,7 +451,16 @@ export type MeetReportSubjectKind =
   | 'meet_status'
   | 'meet_game_answer'
   | 'meet_reach'
+  | 'meetup'
   | 'none';
+
+/** Who on the staff said "I have this one", and when. */
+export interface TakenBy {
+  accountId: string;
+  /** Missing when their account has no name. */
+  name?: string;
+  at: Date;
+}
 
 /** The reasons `admin_meet_suspend` accepts, and no others. */
 export const MEET_SUSPENSION_REASONS = [
@@ -471,7 +480,10 @@ export type MeetSuspensionReason = (typeof MEET_SUSPENSION_REASONS)[number];
 /** A row of `admin_meet_report_queue`. */
 export interface MeetReportItem {
   id: string;
-  /** `system`: raised by our own check (a photo or selfie refused as under 18). */
+  /**
+   * `system`: raised by our own check (a photo or selfie refused as under 18), or handed over from
+   * the Reports page (a `meetup` reported for child safety).
+   */
   origin: 'member' | 'system';
   reason: MeetReportReason | (string & {});
   subjectKind: MeetReportSubjectKind | (string & {});
@@ -484,6 +496,8 @@ export interface MeetReportItem {
   caseId?: string;
   /** This report hides the profile from other people while it is open. */
   held: boolean;
+  /** Missing while nobody has it. */
+  taken?: TakenBy;
 }
 
 export interface MeetEvidenceMessage {
@@ -519,6 +533,17 @@ export type MeetEvidence =
   | { kind: 'game_answer'; gameKey: string; question?: string; answer?: string; answeredAt?: Date }
   /** A selfie refused as under 18. The selfie itself is not part of the report. */
   | { kind: 'verification'; firstName?: string }
+  /** A meet-up somebody reported, which staff took down on the Reports page. */
+  | {
+      kind: 'meetup';
+      title?: string;
+      text?: string;
+      venue?: string;
+      startsAt?: Date;
+      endsAt?: Date;
+      going: number;
+      firstName?: string;
+    }
   /** Nobody was named, so there was nothing to save. */
   | { kind: 'none' }
   /** Deleted: the time it is kept after closing has passed. */
@@ -728,7 +753,11 @@ export interface UserReport {
   /** Child safety, in this report or in another one about the same thing. */
   urgent: boolean;
   dueAt: Date;
-  /** Shared by every report about the same meet-up: staff decide them together. */
+  /** Missing while nobody has it. */
+  taken?: TakenBy;
+  /** When it was sent to a super admin, who is the only one to close it after that. */
+  escalatedAt?: Date;
+  /** Shared by every report about the same meet-up: staff close them together. */
   caseId?: string;
   reporterId?: string;
   reporterName?: string;
@@ -754,6 +783,8 @@ export type CaseContent =
       status: string;
       going: number;
       hostName?: string;
+      /** It went with its host's account. This is the copy its first report kept. */
+      erased: boolean;
     }
   | { kind: 'profile'; name?: string }
   | { kind: 'gone' }
@@ -782,6 +813,8 @@ export interface FoundItem {
 
 /** One case with what it is about (`moderation_case_detail`). */
 export interface CaseDetail extends FoundItem {
+  /** Staff took it down before. Somebody who had been going may still report it. */
+  takenDown: boolean;
   content: CaseContent;
 }
 

@@ -11,6 +11,7 @@ import type {
   MeetReportStatus,
   MeetReportSubjectKind,
   MeetWaitingItem,
+  TakenBy,
 } from './types';
 
 export interface MockMeetRestriction {
@@ -79,6 +80,7 @@ export interface MockMeetReport {
   caseId?: string;
   caseOpen?: boolean;
   held: boolean;
+  taken?: TakenBy;
   country: string;
   reporterId?: string;
   subjectId?: string;
@@ -275,6 +277,7 @@ export function createMeetSafetyData(now: Date): MockMeetSafetyData {
     }),
     person('macc-ruth', 'NG', 20, { holdReason: 'underage_report', ageMethod: 'age_signal' }),
     person('macc-kola', 'NG', 30),
+    person('macc-tunde', 'NG', 37, { holdReason: 'child_safety_report' }),
     // A super admin who is not in the demo asked for this ban, so the one who is can sign it.
     person('macc-nelo', 'NG', 36, {
       olderReports: [
@@ -588,9 +591,32 @@ export function createMeetSafetyData(now: Date): MockMeetSafetyData {
         before: [],
       },
     }),
+    // Support took this meet-up down on the Reports page, and cannot suspend its host there.
+    report('mrep-16', {
+      origin: 'system',
+      reporterId: undefined,
+      reason: 'child_safety',
+      subjectKind: 'meetup',
+      subjectId: 'macc-tunde',
+      createdAt: at(-10 * 60_000),
+      dueAt: at(110 * 60_000 + 30_000),
+      held: true,
+      details: 'He asked which school the children go to.\n\nNo parents allowed, it says.',
+      evidence: {
+        kind: 'meetup',
+        title: 'Swimming for children',
+        text: 'Drop them at the gate. Parents wait outside.',
+        venue: 'Community pool, Yaba',
+        startsAt: at(2 * DAY),
+        endsAt: at(2 * DAY + 3 * HOUR),
+        going: 4,
+        firstName: 'Tunde',
+      },
+    }),
     // Taken, and escalated.
     report('mrep-20', {
       status: 'reviewing',
+      taken: { accountId: 'admin-bisi', name: 'Bisi', at: at(-3 * HOUR) },
       reason: 'threat_or_violence',
       subjectKind: 'meet_message',
       subjectId: 'macc-bayo',
@@ -606,6 +632,7 @@ export function createMeetSafetyData(now: Date): MockMeetSafetyData {
     }),
     report('mrep-21', {
       status: 'escalated',
+      taken: { accountId: 'admin-bisi', name: 'Bisi', at: at(-25 * HOUR) },
       outcome: 'escalated',
       reason: 'scam_or_money_request',
       subjectKind: 'meet_message',

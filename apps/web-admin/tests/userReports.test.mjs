@@ -8,11 +8,15 @@ import { test } from 'node:test';
 
 import { dict } from '../src/lib/i18n.ts';
 import {
+  CHILD_WAITS,
+  SENT_UP,
   aboutText,
   findingTexts,
+  goesToMeetSafety,
   groupReports,
   isUrgentFound,
   needsNote,
+  refusalOf,
   removalOf,
   reportDecisions,
   sentByThem,
@@ -71,6 +75,79 @@ test('it can be taken while any of its reports is open, through one the server l
   // "reviewing" of a report that is taken is refused, so the open one is asked for.
   assert.equal(take('reviewing', 'open'), 'r1');
   assert.equal(take('reviewing', 'reviewing'), undefined);
+});
+
+/** One piece of work with these reports: [reason, status, when it was sent to a super admin]. */
+const workOf = (...reports) =>
+  groupReports(
+    reports.map(([reason, status = 'open', escalatedAt], i) =>
+      report(`r${i}`, { caseId: 'x', reason, status, escalatedAt }),
+    ),
+  )[0];
+
+test('every report about a child is taken by itself, and nothing is decided before the last one', () => {
+  const untaken = workOf(['spam'], ['child_safety'], ['underage']);
+  // Taking an ordinary one first would leave both of these unread.
+  assert.equal(untaken.takeId, 'r1');
+  assert.deepEqual(reportDecisions(untaken, 'meetup', true), ['take']);
+
+  const oneTaken = workOf(['spam', 'reviewing'], ['child_safety', 'reviewing'], ['underage']);
+  assert.equal(oneTaken.takeId, 'r2');
+  assert.deepEqual(reportDecisions(oneTaken, 'meetup', true), ['take']);
+
+  const allTaken = workOf(['spam'], ['child_safety', 'reviewing'], ['underage', 'reviewing']);
+  assert.deepEqual(reportDecisions(allTaken, 'meetup', false), [
+    'take', 'remove', 'dismiss', 'escalate',
+  ]);
+  // One alone may be decided without being taken first, as the server has it.
+  assert.deepEqual(reportDecisions(workOf(['spam'], ['underage']), 'meetup', false), [
+    'take', 'remove', 'dismiss', 'escalate',
+  ]);
+});
+
+test('what was sent to a super admin is theirs alone, and is never late', () => {
+  const [earlier, later] = [at(-2), at(-1)];
+  const sent = workOf(['spam', 'reviewing', earlier], ['underage', 'reviewing', later]);
+  assert.deepEqual(sent.escalatedAt, later);
+  assert.deepEqual(reportDecisions(sent, 'meetup', false), []);
+  assert.deepEqual(reportDecisions(sent, 'meetup', true), ['remove', 'dismiss']);
+
+  // One more ordinary report changes nothing about that.
+  const [joined] = [workOf(['spam', 'reviewing', earlier], ['hate'])];
+  assert.deepEqual(joined.escalatedAt, earlier);
+  assert.deepEqual(reportDecisions(joined, 'meetup', false), []);
+});
+
+test('a report about a child that comes after that is work again, for whoever is on duty', () => {
+  const again = workOf(['underage', 'reviewing', at(-2)], ['child_safety']);
+  assert.equal(again.escalatedAt, undefined);
+  assert.equal(again.lead.id, 'r1');
+  assert.equal(again.takeId, 'r1');
+  // The rest is with a super admin, so everybody else can only send this one after it.
+  assert.deepEqual(reportDecisions(again, 'meetup', false), ['take', 'escalate']);
+  assert.deepEqual(reportDecisions(again, 'meetup', true), [
+    'take', 'remove', 'dismiss', 'escalate',
+  ]);
+});
+
+test('a refusal says whether another report has to be read, or a super admin has it', () => {
+  const refusal = (code, details) => refusalOf({ code, details });
+  assert.equal(refusal('ERR_ILLEGAL_TRANSITION', CHILD_WAITS), 'childWaits');
+  assert.equal(refusal('ERR_PERMISSION_DENIED', SENT_UP), 'sentUp');
+  assert.equal(refusal('ERR_ILLEGAL_TRANSITION'), 'moved');
+  assert.equal(refusal('ERR_PERMISSION_DENIED', 'your own report'), undefined);
+  assert.equal(refusal('ERR_NETWORK'), undefined);
+});
+
+test('only a meet-up upheld for child safety goes on to Meet safety', () => {
+  const goes = (decision, more) =>
+    goesToMeetSafety(report('a', { reason: 'child_safety', ...more }), decision);
+  assert.equal(goes('remove'), true);
+  assert.equal(goes('dealtWith', { reason: 'underage' }), true);
+  assert.equal(goes('dismiss'), false);
+  assert.equal(goes('escalate'), false);
+  assert.equal(goes('remove', { reason: 'hate' }), false);
+  assert.equal(goes('dealtWith', { kind: 'errand' }), false);
 });
 
 test('nobody decides work with a report they sent in it', () => {
@@ -134,55 +211,66 @@ test('what may be about a child comes first, then the oldest', () => {
 
 // ------------------------------------------------------------------------------ what "Remove" does
 
+const remove = (content, takenDown = false) => removalOf({ content, takenDown }, NOW);
+
 test('removing an errand cancels it only while nobody has agreed to do it', () => {
   const { enums } = JSON.parse(
     readFileSync(new URL('../../../contracts/v1/enums.json', import.meta.url), 'utf8'),
   );
   const cancels = [];
   for (const status of enums.job_status) {
-    const removal = removalOf({ kind: 'request', id: 'e', status }, NOW);
+    const removal = remove({ kind: 'request', id: 'e', status });
     assert.ok(['errand', 'errandGoesOn', 'errandOver'].includes(removal), status);
     if (removal === 'errand') cancels.push(status);
   }
   // The very list in apply_moderation_decision.
   assert.deepEqual(cancels.sort(), ['draft', 'negotiating', 'offers_received', 'published']);
   for (const status of ['agreed', 'paid_held', 'in_progress', 'disputed']) {
-    assert.equal(removalOf({ kind: 'request', id: 'e', status }, NOW), 'errandGoesOn', status);
+    assert.equal(remove({ kind: 'request', id: 'e', status }), 'errandGoesOn', status);
   }
   for (const status of ['settled', 'closed', 'cancelled', 'expired']) {
-    assert.equal(removalOf({ kind: 'request', id: 'e', status }, NOW), 'errandOver', status);
+    assert.equal(remove({ kind: 'request', id: 'e', status }), 'errandOver', status);
   }
 });
 
 test('removing a meet-up tells the people going only while it can still be gone to', () => {
-  const meetup = (status, endsAt) => removalOf({ kind: 'meetup', status, endsAt }, NOW);
+  const meetup = (status, endsAt, more) => remove({ kind: 'meetup', status, endsAt, ...more });
   assert.equal(meetup('published', at(1)), 'meetup');
   // do_cancel_meetup tells them only when it ends after now.
   assert.equal(meetup('published', NOW), 'meetupOver');
   assert.equal(meetup('published', at(-1)), 'meetupOver');
   assert.equal(meetup('cancelled', at(1)), 'meetupOff');
+  // It went with its host's account; only the copy the report kept is left.
+  assert.equal(meetup('cancelled', at(1), { erased: true }), 'gone');
   assert.match(words.removal.meetup, /cancelled at once, and the people going are told/);
 });
 
+test('what staff took down before cannot come down again, whatever it was', () => {
+  assert.equal(remove({ kind: 'meetup', status: 'cancelled', endsAt: at(1) }, true), 'takenDown');
+  assert.equal(remove({ kind: 'message' }, true), 'takenDown');
+});
+
 test('removing the rest says what the server really does with it', () => {
-  assert.equal(removalOf({ kind: 'message' }, NOW), 'message');
-  assert.equal(removalOf({ kind: 'rating', stars: 1, tags: [] }, NOW), 'rating');
-  assert.equal(removalOf({ kind: 'gone' }, NOW), 'gone');
+  assert.equal(remove({ kind: 'message' }), 'message');
+  assert.equal(remove({ kind: 'rating', stars: 1, tags: [] }), 'rating');
+  assert.equal(remove({ kind: 'gone' }), 'gone');
   // apply_moderation_decision touches neither a name nor a kind it does not know.
-  assert.equal(removalOf({ kind: 'profile' }, NOW), 'onlyMarked');
-  assert.equal(removalOf({ kind: 'unknown' }, NOW), 'onlyMarked');
+  assert.equal(remove({ kind: 'profile' }), 'onlyMarked');
+  assert.equal(remove({ kind: 'unknown' }), 'onlyMarked');
 });
 
 test('a report offers to remove something only when there is something to remove', () => {
-  assert.deepEqual(reportDecisions('meetup', true), ['take', 'remove', 'dismiss']);
-  assert.deepEqual(reportDecisions('meetupOff', false), ['remove', 'dismiss']);
-  for (const nothing of [undefined, 'gone', 'onlyMarked']) {
-    assert.deepEqual(reportDecisions(nothing, true), ['take', 'dealtWith', 'dismiss']);
+  const offered = (removal) => reportDecisions(workOf(['spam', 'reviewing']), removal, false);
+  for (const something of ['meetup', 'meetupOver', 'meetupOff']) {
+    assert.deepEqual(offered(something), ['remove', 'dismiss', 'escalate'], something);
+  }
+  for (const nothing of [undefined, 'gone', 'onlyMarked', 'takenDown']) {
+    assert.deepEqual(offered(nothing), ['dealtWith', 'dismiss', 'escalate'], nothing);
   }
 });
 
 test('a note is needed where nothing on the page shows why', () => {
-  assert.deepEqual(['take', 'remove', 'dealtWith', 'dismiss'].filter(needsNote), [
+  assert.deepEqual(['take', 'remove', 'dealtWith', 'dismiss', 'escalate'].filter(needsNote), [
     'dealtWith', 'dismiss',
   ]);
 });
@@ -195,6 +283,8 @@ test('who wrote it hears of it, but never that it was reported', () => {
   assert.equal(told('model', false), 'mayStay');
   assert.equal(told('report', false), 'nobody');
   assert.equal(toldOf({ source: 'rules' }, true), 'deleted');
+  // The first time it came down they were told.
+  assert.equal(toldOf({ source: 'report', authorId: 'them', takenDown: true }, true), 'nobody');
   assert.doesNotMatch(words.told.removed + words.told.mayStay, /report/i);
 });
 
@@ -282,17 +372,33 @@ test('every refusal has words', () => {
   for (const code of new Set(codes)) assert.ok(dict.errors[code], code);
 });
 
+test('the server tells the two refusals apart in the very words the page looks for', (t) => {
+  const bodies = [
+    ...migrations.join('\n').matchAll(/FUNCTION public\.resolve_user_report\([\s\S]*?\$\$;/g),
+  ];
+  if (bodies.length === 0) return t.skip('its migration (20261222130100) is not merged here yet');
+  const [newest] = bodies.at(-1);
+  for (const detail of [CHILD_WAITS, SENT_UP]) {
+    assert.ok(newest.includes(`DETAIL = '${detail}'`), detail);
+  }
+});
+
 // ------------------------------------------------------------------------------------- demo data
 
 test('the demo data shows a report and a found text in every state of the page', () => {
   const { reports, cases } = createUserReportsData(NOW);
   const all = Object.values(reports);
-  const removals = new Set(Object.values(cases).map(({ content }) => removalOf(content, NOW)));
-  for (const removal of ['meetup', 'meetupOff', 'errand', 'errandGoesOn', 'message', 'rating', 'gone']) {
+  const removals = new Set(
+    Object.values(cases).map(({ content, status }) => remove(content, status === 'upheld')),
+  );
+  for (const removal of [
+    'meetup', 'meetupOff', 'errand', 'errandGoesOn', 'message', 'rating', 'gone', 'takenDown',
+  ]) {
     assert.ok(removals.has(removal), removal);
   }
-  assert.ok(all.some(({ reason }) => reason === 'child_safety'));
-  assert.ok(all.some(({ status }) => status === 'reviewing'));
+  assert.ok(groupReports(all).some(({ takeFirst }) => takeFirst));
+  assert.ok(groupReports(all).some(({ escalatedAt }) => escalatedAt));
+  assert.ok(all.some(({ taken }) => taken));
   assert.ok(all.some(({ caseId, errand }) => !caseId && errand));
   assert.ok(all.some(({ caseId, errand }) => !caseId && !errand));
   assert.ok(all.some(({ reason }) => !dict.meetSafety.reasons[reason]));

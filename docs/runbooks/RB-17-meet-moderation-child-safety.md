@@ -76,11 +76,12 @@ counts: it shows in the body and on dashboards, and never blocks a deploy or pag
 | `meet_child_safety_open` | A child-safety report in Meet that nobody has taken | Taking it (`reviewing`) |
 | `meet_child_safety_late` | One somebody took and left past its two hours | Resolving it, or escalating it |
 | `child_safety_reports_open` | A report with the same two reasons about a **meet-up or an errand**, not taken | Taking it |
-| `child_safety_reports_late` | One of those, taken and left past its two hours | Closing it |
+| `child_safety_reports_late` | One of those, taken and left past its two hours | Closing it, or escalating it |
 | `child_safety_cases_late` | A child-safety case older than two hours with no live child-safety report on it: a text the filter held, or content whose report was closed and the case left | Deciding the case |
 
 - **Taking a report starts a clock, it does not finish the work.** Two hours from when it was filed
-  the alarm is back. Taking one (`admin_meet_take_report`) asks for no new code; every decision does.
+  the alarm is back. Taking one asks for no new code; every decision does, on either kind of report.
+  The queue shows who took it, and when.
 - **You cannot take a report you filed, or see one about yourself.** Somebody else has to, and until
   they do a child-safety one keeps the alarm on. A test report needs a second account.
 - **An escalated report pages nobody.** It may have to stay open for as long as its evidence is
@@ -89,6 +90,14 @@ counts: it shows in the body and on dashboards, and never blocks a deploy or pag
 - **Reports about a meet-up or an errand are not in the Meet queues.** Support, a country admin or a
   super admin reads and closes them (`user_report_queue`, `resolve_user_report`), in their countries.
   A `meet_moderator` cannot see them, so somebody with one of those roles has to be reachable too.
+- **Among those, each one about a child is taken by itself.** Other reports about the same meet-up are
+  taken together. A child-safety one holds up every decision about that meet-up until somebody has
+  taken it, and needs a note to be dismissed. Once each has been taken, one decision closes them all,
+  so read every one first.
+- **Upholding one about a meet-up is half of the work.** The meet-up comes down, and a report about its
+  host opens in the Meet queue (subject `meetup`, priority 1, two hours), because support cannot
+  suspend anybody on Meet. Decide that one as section 3 says. When a super admin upholds the first,
+  they have taken the second.
 
 `meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
@@ -262,9 +271,11 @@ The system has already, at report time:
 
 - put the subject on a **discovery hold** (`hold_reason = 'child_safety_report'` or
   `'underage_report'`): they vanish from every set, list and Nearby view, and nothing tells them
-  why (OD-49). It is a visibility hold, not a sanction;
-- copied an **evidence snapshot** into `meet_report_evidence`, so deletion by either side cannot
-  remove what you must review;
+  why (OD-49). It is a visibility hold, not a sanction. A report about a **meet-up** holds its host
+  the same way, whether or not they have a Meet profile: their meet-ups are shown to nobody but the
+  people going, and they start and join none;
+- copied an **evidence snapshot** into `meet_report_evidence` (for a meet-up, `reports.evidence`), so
+  deletion by either side cannot remove what you must review;
 - given the item priority 1 and a 2-hour SLA.
 
 **Within 2 hours:**
@@ -277,8 +288,9 @@ The system has already, at report time:
      in 30 days comes into the review queue by themselves, as a `report_abuse` case.
    - **A probable minor** (they say so, the photos show it, the bio names a school year): suspend
      now with reason `underage`, for the longest your role allows, then have a `super_admin` request
-     a permanent ban (section 5). Their devices are barred. The account's errands side is untouched
-     unless a separate errands report says otherwise.
+     a permanent ban (section 5). Their devices are barred, the meet-ups they host are called off, the
+     people going are told, and they lose their places at other people's. The account's errands side
+     is untouched unless a separate errands report says otherwise.
    - **Sexual content involving a minor, grooming, or a minor in danger:** go to section 4 now.
 3. Write the outcome. The reporter is not told who or what; their confirmation already said "Our
    team reviews within 2 hours".
@@ -294,7 +306,8 @@ The system has already, at report time:
 3. **Preserve.** The evidence snapshot is already copied. Make sure the report is not closed: an open
    report keeps `retain_until` from starting, so the purge cannot reach it. When the steps below are
    done and only the waiting is left, set it to **escalated**: it stays open for its evidence, and
-   the safety alarm stops (section 1).
+   the safety alarm stops (section 1). This works for a report about a meet-up or an errand too, and
+   from then on only a `super_admin` closes it.
 4. **Remove and ban.** Uphold the case (the content comes down and its files are erased, except the
    evidence copies), suspend with reason `child_safety`, and have a `super_admin` request the
    permanent ban (section 5).
@@ -422,8 +435,8 @@ written to the audit log.
 ### Reports and Review (sections 3 and 4)
 
 **Reports** has four lists: Open, Taken, Escalated and Closed. Child safety and under 18 are always
-on top and marked *Urgent*; the rest come by the time they are due. The list on the screen reads
-itself again every minute.
+on top and marked *Urgent*; the rest come by the time they are due. Taken and Escalated also say who
+took each one. The list on the screen reads itself again every minute.
 
 **Review** opens when you press a report. It shows what was reported as it was saved at the time,
 the reporter's words, and the person as they are now: age, hold, earlier reports and what became of
@@ -446,8 +459,11 @@ is now, because one message does not show how old somebody is. Pictures stay clo
 
 - Every decision except **Take it** asks for the six-digit code when the last one is older than five
   minutes.
-- A suspension ends the person's matches for good and also closes Meet on the phones they use.
-  Lifting it does not bring the matches back.
+- A suspension ends the person's matches for good, cancels the meet-ups they host and also closes Meet
+  on the phones they use. Lifting it brings back neither the matches nor the meet-ups.
+- A report marked *From the Reports page* is about the host of a meet-up that staff took down there. It
+  has the copy of the meet-up and the words of the people whose reports were upheld. There is nothing
+  left to remove, so what is decided is about the host (section 3).
 - What a super admin writes when they decide an escalated report is added under the moderator's note.
 - Nobody decides a report they sent or one that is about them.
 - *"They are suspended, but the report is still open"* means that the second of two calls did not go
@@ -501,26 +517,39 @@ their age. The account number stands above it, for everybody who may open the Di
 
 **Reports** in the menu is for `support_agent`, `country_admin` and `super_admin`, in their countries.
 
-- **Reported by people** has child safety on top, marked *Urgent*, then what is due soonest. Every
-  report about the same meet-up is one line, and they are decided together.
+- **Reported by people** has child safety on top, marked *Urgent*, then what is due soonest, and at the
+  end what waits for a super admin. Every report about the same meet-up is one line, and they are
+  decided together.
 - **Found by our filter** has the errands, chat messages, ratings and meet-ups our filter found
   something in. People can read all of it while it waits.
 
 | To do this | Press | What happens |
 |---|---|---|
-| Start on a report | **Take it** | Nobody else starts on it. For child safety the alarm stops, and comes back two hours after the report came in |
+| Start on a report | **Take it** | Nobody else starts on it, and the page says who has it. For child safety the alarm stops, and comes back two hours after the report came in |
+| Two or more reports about a child on one meet-up | **Take it**, once for each | Each is read and taken by itself. Until the last one is, there is nothing else to press |
 | Take down what was reported or found | **Remove** | The page says what that does before you press it: a meet-up is cancelled and the people going are told, an errand somebody has agreed to do goes on. Whoever wrote it hears that there is something new in the app, and not what or why |
-| Close a report with nothing to take down | **Mark as dealt with**, with a note on what you did | Closed |
+| Close a report with nothing to take down | **Mark as dealt with**, with a note on what you did | Closed. This is also for a meet-up that staff took down before, or that went when its host deleted their account |
 | Close a report with nothing wrong | **Dismiss**, with a note | Closed. The person it was about never hears of it |
+| Hand a report to a super admin | **Escalate** | It stays open, at the end of the list, and only a super admin can close it. Its alarm stops. It takes no note, so speak to them, with the report number only |
 | Let through what the filter found | **Allow** | It stays where it is |
 
-- An urgent report says on top what to do and in which order. It is section 4 without **Escalate**,
-  which only reports from Meet have.
+- Every decision except **Take it** asks for the six-digit code when the last one is older than five
+  minutes.
+- An urgent report says on top what to do and in which order: section 4, as far as the person who reads
+  it can do it.
+- **About a child, on a meet-up:** **Remove**, or **Mark as dealt with** when it is down already. An
+  urgent report about its host then opens in **Meet safety**, and its alarm rings until a super admin
+  or a Meet moderator takes it. If one of them decided it here, it is theirs already and under Taken.
+  Until that report is closed the host stays hidden, and can neither host nor join a meet-up.
+- **About a child, on an errand:** nothing opens by itself, so support tells a super admin at once, and
+  presses **Escalate** when they have answered. The super admin suspends the person, reports it to
+  NCMEC, tells the owner, and then presses **Mark as dealt with**.
+- If no super admin answers, leave the report taken and keep trying. Its alarm comes back when its two
+  hours are over.
+- *"Another report about a child came in"* means that somebody reported the same meet-up while you were
+  deciding, and nothing is decided yet. Read that one, take it, and decide again.
 - This page suspends nobody. Copy the account number: a super admin finds the person by it, under
   Suspensions to take them off Meet, and in the Directory to suspend a provider from errands.
-- Support tells a super admin about child safety at once, with the report number only. Closing a
-  report takes it off the page, so the super admin reads it first. If none can be reached, copy the
-  report number and the account number before closing it.
 - Nobody decides a report they sent, and nobody sees one about themselves.
 
 ## After an incident

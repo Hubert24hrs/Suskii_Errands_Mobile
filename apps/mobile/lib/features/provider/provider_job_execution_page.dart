@@ -396,12 +396,7 @@ class _ProviderJobExecutionPageState
       ),
       body: SafeArea(
         child: job.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(SSpacing.lg),
-            child: Column(
-              children: <Widget>[SSkeletonListTile(), SSkeletonListTile()],
-            ),
-          ),
+          loading: () => _buildUnpaid(l10n),
           error: (Object error, _) => SErrorState(
             title: l10n.stateErrorGeneric,
             message: localizedError(l10n, error),
@@ -418,6 +413,92 @@ class _ProviderJobExecutionPageState
     );
   }
 
+  /// Where the job stands, and which service it is. On two lines where large
+  /// text leaves no room for one.
+  Widget _head(AppLocalizations l10n, JobStatus status, String service) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: SSpacing.sm,
+    runSpacing: SSpacing.xs,
+    children: <Widget>[
+      SStatusChip(status: status, label: jobStatusLabel(l10n, status)),
+      Text(service, style: Theme.of(context).textTheme.bodySmall),
+    ],
+  );
+
+  String _service(AppLocalizations l10n, String categoryId) => serviceNameById(
+    l10n,
+    ref.watch(categoriesProvider).value ?? const <ServiceCategory>[],
+    categoryId,
+  );
+
+  /// The request opens to its provider once the customer has paid. Until then
+  /// [requestDetailProvider] has nothing to show and goes on looking, and
+  /// this says what the provider does know.
+  Widget _buildUnpaid(AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).languageCode;
+    // Once the payment shows here, the request can be read.
+    ref.listen<JobStatus?>(
+      myOfferRequestsProvider.select((e) => e.value?[widget.jobId]?.status),
+      (before, now) {
+        if ((before?.awaitsPayment ?? false) && now?.awaitsPayment == false) {
+          ref.invalidate(requestDetailProvider(widget.jobId));
+        }
+      },
+    );
+    final errand = ref.watch(myOfferRequestsProvider).value?[widget.jobId];
+    final cancelled = errand?.status == JobStatus.cancelled;
+    if (errand == null || !(errand.status.awaitsPayment || cancelled)) {
+      return const Padding(
+        padding: EdgeInsets.all(SSpacing.lg),
+        child: Column(
+          children: <Widget>[SSkeletonListTile(), SSkeletonListTile()],
+        ),
+      );
+    }
+    final price = ref
+        .watch(providerJobsProvider)
+        .value
+        ?.where((j) => j.id == widget.jobId)
+        .firstOrNull
+        ?.agreedPrice;
+    final goods = errand.itemFloat;
+    return ListView(
+      padding: const EdgeInsets.all(SSpacing.lg),
+      children: <Widget>[
+        _head(
+          l10n,
+          errand.status,
+          errand.customCategoryLabel ?? _service(l10n, errand.categoryId),
+        ),
+        const SizedBox(height: SSpacing.md),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(SSpacing.lg),
+            child: Text(
+              cancelled
+                  ? l10n.jobErrandCancelled
+                  : l10n.jobAcceptedCustomerPays,
+              style: theme.textTheme.bodyLarge,
+            ),
+          ),
+        ),
+        const SizedBox(height: SSpacing.lg),
+        if (price != null)
+          _row(l10n.detailAgreedPriceLabel, price.format(locale: locale)),
+        if (errand.description case final String words)
+          _row(l10n.detailDescriptionLabel, words),
+        if (errand.scheduledAt case final DateTime at)
+          _row(l10n.detailScheduledLabel, localDateTime(context, at))
+        else
+          _row(l10n.detailUrgencyLabel, urgencyLabel(l10n, errand.urgency)),
+        if (goods != null && goods.minorUnits > 0)
+          _row(l10n.detailItemFloatLabel, goods.format(locale: locale)),
+      ],
+    );
+  }
+
   Widget _buildDetail(AppLocalizations l10n, JobRequest request) {
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).languageCode;
@@ -428,28 +509,7 @@ class _ProviderJobExecutionPageState
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
-        // On two lines where large text leaves no room for one.
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: SSpacing.sm,
-          runSpacing: SSpacing.xs,
-          children: <Widget>[
-            SStatusChip(
-              status: request.status,
-              label: jobStatusLabel(l10n, request.status),
-            ),
-            Text(
-              serviceNameById(
-                l10n,
-                ref.watch(categoriesProvider).value ??
-                    const <ServiceCategory>[],
-                request.categoryId,
-              ),
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-        ),
+        _head(l10n, request.status, _service(l10n, request.categoryId)),
         const SizedBox(height: SSpacing.md),
         if (!terminal && reached >= 0)
           SStatusTimeline(
@@ -636,7 +696,7 @@ class _ProviderJobExecutionPageState
               context.push(AppRoutes.providerJobChatPath(widget.jobId)),
             ),
           ),
-          if (!hasBlockedOther(ref, request, other)) ...<Widget>[
+          if (!hasBlockedOther(ref, other)) ...<Widget>[
             const SizedBox(height: SSpacing.sm),
             SButton(
               label: l10n.detailCall,

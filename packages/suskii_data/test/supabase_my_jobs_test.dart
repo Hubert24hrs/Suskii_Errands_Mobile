@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:test/test.dart';
@@ -16,6 +17,21 @@ class _Gateway implements SupabaseGateway {
   final List<Map<String, dynamic>> requests;
   final List<int> idsPerRead = <int>[];
   List<String>? topics;
+
+  /// What `my_offer_requests` answers, null for a call that fails.
+  List<Map<String, dynamic>>? errands = <Map<String, dynamic>>[];
+  int errandReads = 0;
+
+  @override
+  Future<dynamic> rpc(
+    String function, [
+    Map<String, Object?> args = const <String, Object?>{},
+    bool keepNulls = false,
+  ]) async {
+    expect(function, 'my_offer_requests');
+    errandReads++;
+    return errands ?? (throw const AppError(ErrorCodes.network));
+  }
 
   @override
   String? get currentAuthUserId => _me;
@@ -78,14 +94,36 @@ Map<String, dynamic> _job(
   String id, {
   required String provider,
   String? worker,
+  String? assignedAt = '2026-12-07T10:05:00Z',
   String? confirmedAt,
   String createdAt = '2026-12-07T10:00:00Z',
 }) => <String, dynamic>{
   'request_id': id,
   'provider_id': provider,
   'worker_id': worker,
+  'agreed_amount_minor': 200000,
+  'currency': 'NGN',
+  'assigned_at': assignedAt,
   'confirmed_at': confirmedAt,
   'created_at': createdAt,
+};
+
+/// A row of `my_offer_requests`.
+Map<String, dynamic> _errand(String id, String status) => <String, dynamic>{
+  'thread_id': 'thread-$id',
+  'request_id': id,
+  'category_key': 'shopping',
+  'is_custom_category': false,
+  'custom_category_label': null,
+  'description': 'Errand $id',
+  'urgency': 'standard',
+  'pickup_approx_lat': 6.45,
+  'pickup_approx_lng': 3.4,
+  'has_destination': true,
+  'scheduled_at': null,
+  'item_float_minor': null,
+  'currency': 'NGN',
+  'request_status': status,
 };
 
 Map<String, dynamic> _request(
@@ -179,6 +217,70 @@ void main() {
                 .getMyJobsHistory(cursor: '2026-11-19T10:00:00Z'),
       );
       expect(page.map((j) => j.id), <String>['own-done']);
+    });
+  });
+
+  // V12: the provider may read the request only once the customer has paid.
+  group('an accepted job the customer has not paid for', () {
+    final accepted = _job(
+      'accepted',
+      provider: _me,
+      assignedAt: null,
+      createdAt: '2026-12-08T11:00:00Z',
+    );
+    final paid = _job('paid', provider: _me, worker: _me);
+    late _Gateway gateway;
+
+    Future<List<JobRequest>> live(SupabaseProviderRepository repo) =>
+        withClock(Clock.fixed(now), () => repo.watchMyJobs().first);
+
+    setUp(() {
+      gateway = _Gateway(
+        jobs: <Map<String, dynamic>>[accepted, paid],
+        requests: <Map<String, dynamic>>[_request(paid, 'assigned')],
+      );
+    });
+
+    test('is listed with its price and without the address', () async {
+      gateway.errands = <Map<String, dynamic>>[_errand('accepted', 'agreed')];
+      final jobs = await live(SupabaseProviderRepository(gateway));
+      expect(jobs.map((j) => j.id), <String>['accepted', 'paid']);
+      final job = jobs.first;
+      expect(job.status, JobStatus.agreed);
+      expect(job.agreedPrice, const Money(200000, 'NGN'));
+      expect(job.description, 'Errand accepted');
+      expect(job.pickup.label, isEmpty);
+      expect(job.destination, const PlaceRef(label: ''));
+      expect(job.customerId, isEmpty);
+    });
+
+    test('is gone when the customer cancelled, and asked about once', () async {
+      gateway.errands = <Map<String, dynamic>>[
+        _errand('accepted', 'cancelled'),
+      ];
+      final repo = SupabaseProviderRepository(gateway);
+      expect((await live(repo)).map((j) => j.id), <String>['paid']);
+      expect((await live(repo)).map((j) => j.id), <String>['paid']);
+      expect(gateway.errandReads, 1);
+    });
+
+    test('never keeps the paid ones back', () async {
+      gateway.errands = null;
+      final jobs = await live(SupabaseProviderRepository(gateway));
+      expect(jobs.map((j) => j.id), <String>['paid']);
+    });
+
+    test('is read as any other once it is paid', () async {
+      gateway
+        ..errands = <Map<String, dynamic>>[_errand('accepted', 'agreed')]
+        // Paid between the two reads: the request is there already.
+        ..requests.add(
+          _request(accepted, 'assigned', createdAt: '2026-12-08T10:00:00Z'),
+        );
+      final jobs = await live(SupabaseProviderRepository(gateway));
+      expect(jobs.map((j) => j.id), <String>['accepted', 'paid']);
+      expect(jobs.first.pickup.label, 'Opebi Road');
+      expect(gateway.errandReads, 0);
     });
   });
 

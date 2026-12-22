@@ -52,6 +52,7 @@ export function refusalText(error: unknown): string {
   if (isAppError(error) && typeof error.details === 'string') {
     if (error.details.includes('your own report')) return problems.own;
     if (error.details.includes('your own content')) return problems.ownContent;
+    if (error.details === 'escalated') return problems.escalated;
   }
   return errorText(error);
 }

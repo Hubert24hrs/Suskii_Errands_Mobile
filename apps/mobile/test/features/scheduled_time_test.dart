@@ -199,7 +199,13 @@ void main() {
     await tester.scrollUntilVisible(
       now,
       200,
-      scrollable: find.byType(Scrollable).last,
+      // The form's own list, not the last of its text fields.
+      scrollable: find
+          .descendant(
+            of: find.byType(CreateRequestPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(tester.widget<ChoiceChip>(now).selected, isTrue);
     expect(find.byType(SErrorState), findsNothing);

@@ -128,6 +128,10 @@ abstract class MeetMessage with _$MeetMessage {
   String? get roundId => payload['round_id'] as String?;
 }
 
+/// How many messages one page of a chat holds. A page with fewer reaches back
+/// to the first one.
+const int kMeetMessagePage = 50;
+
 /// A page of messages, newest first, and how far the other person has read
 /// (null when they keep read receipts off).
 @immutable

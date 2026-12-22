@@ -573,7 +573,7 @@ every ten minutes). There is nothing to press: fix the cause and the next try go
 
 | `by_reason` | What to fix | The check |
 |---|---|---|
-| `gateway_insufficient_balance` | Flutterwave takes refunds from the balance in that currency, collected or available, and it is too low. It fills as customers pay. To top it up: RB-04 | warns at once, fails after `payout_balance_wait_alarm_hours` (remote_config, default 24; 0 = at once) |
+| `gateway_insufficient_balance` | Flutterwave takes refunds from the balance in that currency, collected or available, and it is too low. It fills as customers pay. To top it up: RB-04, *The balance is too low* | warns at once, fails after `payout_balance_wait_alarm_hours` (remote_config, default 24; 0 = at once) |
 | `gateway_http_429` | Too many requests. Nothing, unless it stays | the same |
 | `gateway_not_enabled` | Refunds are not enabled on the Flutterwave account | fails at once |
 | `gateway_ip_not_allowed` | The relay's address is missing from the whitelist (RB-04, *Flutterwave*) | fails at once |

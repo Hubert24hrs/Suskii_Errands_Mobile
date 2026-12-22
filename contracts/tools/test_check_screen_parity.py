@@ -131,11 +131,12 @@ class CheckScreenParityTest(unittest.TestCase):
         self.assertEqual(set(check_screen_parity.PLATFORM_REPOSITORIES),
                          {"meetDiscovery", "meetMatch", "meetChat", "meetStatus", "meetGame",
                           "meetExplore"})
-        self.assertIn(("meetAccess", "checkIn"), check_screen_parity.PLATFORM)
+        self.assertIn(("meetAccess", "acceptGuidelines"), check_screen_parity.PLATFORM)
         # Tiers are bought in the app, through the stores (ADR-0035, ADR-0036).
         self.assertIn(("meetSubscription", "syncFromStore"), check_screen_parity.PLATFORM)
-        # The account controls the website keeps (design §7.1) are not exempt.
-        for key in (("meetAccess", "getState"), ("meetProfile", "setPrivacy"),
+        # The account controls the website keeps (design §7.1) are not exempt, nor is the date of birth
+        # that hosting and joining a meet-up need.
+        for key in (("meetAccess", "getState"), ("meetAccess", "checkIn"), ("meetProfile", "setPrivacy"),
                     ("meetSafety", "unblock")):
             self.assertNotIn(key, check_screen_parity.PLATFORM)
 

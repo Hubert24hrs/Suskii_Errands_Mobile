@@ -126,4 +126,34 @@ void main() {
       );
     });
   }
+
+  // Meet is open to everybody in Nigeria and Rwanda (owner, 2026-12-22), a
+  // refusal lasts 30 days, joining asks for no phone number, and how soon a
+  // report is read is promised nowhere.
+  test('no text about Meet says what is no longer true', () {
+    final texts = jsonDecode(
+      File('../../packages/suskii_l10n/lib/l10n/app_en.arb').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final stale = RegExp(
+      r'\b(testers?|beta|early access|in stages|one year|12 months|365)\b'
+      r"|isn't on yet|isn't open|not open yet|opens soon|aren't available yet"
+      r'|confirm(ed)? your phone|verif(y|ied) your phone'
+      r'|within \d+ hours|\d+ hours? for',
+      caseSensitive: false,
+    );
+    // The day to say hi is a rule of Meet, not a promise of ours.
+    const rules = <String>{'notifMeetMatchBody'};
+    final about = <String, String>{
+      for (final MapEntry(:key, :value) in texts.entries)
+        if (value is String &&
+            !key.startsWith('@') &&
+            (key.toLowerCase().contains('meet') || value.contains('Meet')))
+          key: value,
+    };
+    expect(about, hasLength(greaterThan(300)));
+    expect(<String>[
+      for (final MapEntry(:key, :value) in about.entries)
+        if (!rules.contains(key) && stale.hasMatch(value)) '$key: $value',
+    ], isEmpty);
+  });
 }
