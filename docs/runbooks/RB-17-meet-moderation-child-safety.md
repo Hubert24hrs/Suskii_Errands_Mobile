@@ -80,7 +80,7 @@ held words that are not about a child, page nobody.
 | `meet_child_safety_late` | One somebody took and left past its two hours | Resolving it, or escalating it |
 | `child_safety_reports_open` | A report with the same two reasons about a **meet-up or an errand**, not taken | Taking it |
 | `child_safety_reports_late` | One of those, taken and left past its two hours | Closing it, or escalating it |
-| `child_safety_cases_late` | A child-safety case older than two hours with no live child-safety report on it: a text the filter held, or content whose report was closed and the case left | Deciding the case |
+| `child_safety_cases_late` | A child-safety case older than two hours with no live child-safety report on it: a text the filter held, or content whose report about a child was upheld and the case left. It does not count when every report about a child was dismissed, even while a report for another reason keeps the case open | Deciding the case, under *Content waiting* |
 
 - **Taking a report starts a clock, it does not finish the work.** Two hours from when it was filed
   the alarm is back. Taking one asks for no new code; every decision does, on either kind of report.

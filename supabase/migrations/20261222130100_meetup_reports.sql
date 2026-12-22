@@ -1145,6 +1145,11 @@ AS $$
   CROSS JOIN LATERAL (
     SELECT count(*) AS late
     FROM public.moderation_cases x
+    CROSS JOIN LATERAL (
+      SELECT ARRAY(SELECT y.status FROM public.meet_reports y WHERE y.case_id = x.id AND y.priority = 1
+                   UNION ALL
+                   SELECT y.status::text FROM public.reports y
+                   WHERE y.case_id = x.id AND y.reason_code IN ('underage', 'child_safety')) AS statuses) k
     WHERE x.status = 'open' AND private.meet_case_priority(x.subject_kind, x.labels) = 1
       AND x.created_at < d.cutoff
       AND NOT EXISTS (SELECT 1 FROM public.meet_reports y
@@ -1152,7 +1157,12 @@ AS $$
                         AND y.status IN ('open', 'reviewing', 'escalated'))
       AND NOT EXISTS (SELECT 1 FROM public.reports y
                       WHERE y.case_id = x.id AND y.status IN ('open', 'reviewing')
-                        AND y.reason_code IN ('underage', 'child_safety'))) c;
+                        AND y.reason_code IN ('underage', 'child_safety'))
+      -- A dismissed report about a child leaves its reason on the case, and another report may keep
+      -- the case open. Then nothing about a child is left to decide, unless our own check found the
+      -- words or another report about a child was upheld.
+      AND (x.labels @> '[{"category": "underage"}]' OR x.labels @> '[{"category": "child_safety"}]'
+           OR 'dismissed' <> ALL (k.statuses) OR 'actioned' = ANY (k.statuses))) c;
 $$;
 
 -- ---------------------------------------------------------------------------
