@@ -47,6 +47,9 @@ export function WithdrawalModal({
   // again without an answer is still the one withdrawal. Another amount is another withdrawal, and
   // the server refuses it under a used key.
   const keys = useRef(new Map<number, string>());
+  // From the moment one is sent. `isPending` is what the page was last drawn with: a sheet closed
+  // before it was drawn again took nothing to be on its way, and forgot it.
+  const sending = useRef(false);
 
   const mutation = useMutation({
     mutationFn: (minor: number) => {
@@ -63,15 +66,24 @@ export function WithdrawalModal({
         void queryClient.invalidateQueries({ queryKey: PAYOUT_ACCOUNTS_KEY });
       }
     },
+    onSettled: () => {
+      sending.current = false;
+    },
   });
 
   const change = (minor: number | null) => {
+    if (sending.current || mutation.isPending) return;
     setAmountMinor(minor);
     mutation.reset();
   };
   const close = () => {
-    if (!mutation.isPending) change(null);
+    change(null);
     onClose();
+  };
+  const send = (minor: number) => {
+    if (sending.current) return;
+    sending.current = true;
+    mutation.mutate(minor);
   };
 
   return (
@@ -85,6 +97,7 @@ export function WithdrawalModal({
           amountMinor={amountMinor}
           onAmountChange={change}
           mutation={mutation}
+          onSend={send}
           onClose={close}
         />
       ) : null}
@@ -100,6 +113,7 @@ function WithdrawalForm({
   amountMinor,
   onAmountChange,
   mutation,
+  onSend,
   onClose,
 }: {
   dict: Dictionary;
@@ -109,6 +123,7 @@ function WithdrawalForm({
   amountMinor: number | null;
   onAmountChange: (minor: number | null) => void;
   mutation: UseMutationResult<unknown, Error, number>;
+  onSend: (minor: number) => void;
   onClose: () => void;
 }) {
   const { locale } = useParams<{ locale: string }>();
@@ -149,7 +164,7 @@ function WithdrawalForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (amountMinor !== null) mutation.mutate(amountMinor);
+        if (amountMinor !== null) onSend(amountMinor);
       }}
       className="flex flex-col gap-lg"
     >

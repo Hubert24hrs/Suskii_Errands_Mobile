@@ -525,7 +525,7 @@ test.describe('customer: Meet on the website', () => {
     await go(page, '/en/meet');
     await page.getByTestId('meet-account-link').click();
     await expect(page.getByText('Hide your profile until you come back. Your matches and chats stay.')).toBeVisible();
-    await expect(page.getByText(/a copy is kept for 30 days so the other person can still report it/)).toBeVisible();
+    await expect(page.getByText(/a copy is kept for 30 days, then deleted for both of you/)).toBeVisible();
     await expect(page.getByTestId('meet-plan-note')).toHaveText(plan);
     await go(page, '/en/settings');
     await page.getByRole('button', { name: 'Delete account' }).click();
@@ -1451,14 +1451,21 @@ test.describe('provider mode', () => {
     const withdraw = page.getByTestId('dashboard-withdraw');
     const sheet = page.getByRole('dialog');
     await withdraw.click();
-    await setBehavior(page, { latencyMs: 1500 });
+    await setBehavior(page, { latencyMs: 4000 });
     await sheet.getByRole('textbox').pressSequentially('5000');
-    await sheet.getByRole('button', { name: 'Request withdrawal' }).click();
-    await page.keyboard.press('Escape');
+    // Closed in the moment it is sent, before the page is drawn again, and once more after that.
+    await sheet.getByRole('button', { name: 'Request withdrawal' }).evaluate((button: HTMLButtonElement) => {
+      button.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
     await expect(sheet).toHaveCount(0);
     await withdraw.click();
     await expect(sheet.getByRole('textbox')).toHaveValue('5000.00');
     await expect(sheet.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await withdraw.click();
+    await expect(sheet.getByRole('textbox')).toHaveValue('5000.00');
     await expect(sheet).toContainText('Withdrawal requested.', { timeout: 15_000 });
     // Told once: the next one starts from nothing.
     await page.keyboard.press('Escape');
