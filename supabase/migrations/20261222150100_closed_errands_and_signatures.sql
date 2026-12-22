@@ -145,10 +145,14 @@ BEGIN
 END $$;
 
 -- `[A]` until counsel signs the lists (OD-24, OD-50). Matched like the Nigerian ones: only beside a
--- number or the word "send", so a member called Momo is not stopped.
+-- number or the word "send". Momo is also a name, and "Hi Momo, see you at 5" has a number, so the
+-- bare word is not on the list: only what people say of the money.
 INSERT INTO public.meet_text_rules (country_code, key, category, match_kind, match_terms, action, surfaces)
 VALUES
   ('RW', 'mobile_money_request', 'scam', 'term_money',
-   ARRAY['momo', 'momopay', 'mobile money', 'airtel money', 'mtn money'], 'block',
+   ARRAY['momopay', 'momo pay', 'pay momo', 'send momo', 'momo me', 'my momo', 'your momo',
+         'on momo', 'by momo', 'via momo', 'through momo', 'kuri momo', 'sur momo', 'par momo',
+         'momo number', 'momo code', 'momo account', 'mobile money', 'airtel money', 'mtn money'],
+   'block',
    ARRAY['message', 'reach_note', 'bio', 'first_name', 'prompt', 'status', 'game_answer'])
 ON CONFLICT DO NOTHING;

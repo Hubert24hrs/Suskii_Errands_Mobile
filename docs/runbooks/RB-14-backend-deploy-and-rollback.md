@@ -117,7 +117,7 @@ Then run the deploy again for the same SHA.
 ## Communication
 
 - Production incident: follow RB-01 roles and channels.
-- Tell Kimi Code (`HANDOFF.md`) when a rollback changes behaviour the apps rely on, such as error codes or response shapes.
+- Write it in `HANDOFF.md` when a rollback changes behaviour the apps rely on, such as error codes or response shapes.
 
 ## After the incident
 

@@ -14,7 +14,7 @@ import {
   type PaymentException,
 } from '@/mocks/repos/finance';
 
-import { heldPayoutId, type ProblemPlace } from '../paymentProblems';
+import { problemPayoutId, type ProblemPlace } from '../paymentProblems';
 import { SupabaseAdminRepo } from './base';
 import { mapFinanceSummaryRow, mapPaymentException, sortPaymentExceptions } from './financeMappers';
 import { readProblemPlaces } from './problemPlaces';
@@ -47,7 +47,7 @@ export class SupabaseFinanceRepository extends SupabaseAdminRepo {
       // Without it every button stays, and the server says who may use it.
       readProblemPlaces(
         this.gw,
-        open.map((p) => ({ id: p.id, payoutId: heldPayoutId(p.kind, p.detail), paymentId: p.paymentId })),
+        open.map((p) => ({ id: p.id, payoutId: problemPayoutId(p.kind, p.detail), paymentId: p.paymentId })),
       ).catch(() => new Map<string, ProblemPlace>()),
     ]);
     return sortPaymentExceptions(

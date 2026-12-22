@@ -154,7 +154,9 @@ errand behind one is closed to them once it leaves the feed, so their list could
 F (`my_offer_requests()`) answers for the caller's own threads with what the feed card had said: the
 category, the description, how urgent, the place rounded to about a kilometre and the goods money.
 Never an address, a landmark note, a photo or the customer; nothing after a block either way; and no
-description once staff have taken it down.
+description once staff have taken it down. Once the errand has left the feed, only the provider who was
+chosen goes on reading it. To the others it is the category and `closed`: not where it stands, nor for
+whom.
 
 The competitive invariant: **a provider never reads another provider's offer amount.** Enforced at two layers — `offers` RLS limits providers to their own thread, and the realtime channel carrying offers is per-provider private (§9). Neither relies on the client choosing not to render.
 
@@ -178,8 +180,8 @@ it. A reason of `underage` or `child_safety` fails the safety alarm at once (RB-
 report is taken by itself, never along with another: a decision on its case is refused until every
 one on it has been taken, and then closes them all. Upheld, it opens a report about the host in
 Meet's own queue (`meet_reports`, subject `meetup`), which a meet moderator or super admin decides,
-because support cannot suspend anybody on Meet. The next one upheld on that meet-up is added to it
-while it is open or taken, and somebody has to take it again.
+because support cannot suspend anybody on Meet. Each later one upheld on that meet-up opens its own,
+and the host stays on hold until every one is decided.
 
 ## 6. Money
 
@@ -234,7 +236,7 @@ Support reads a conversation only when a ticket references it, not by browsing. 
 
 | Table / function | User | Participant | Support | Dispute | Super admin (ops) |
 |---|---|---|---|---|---|
-| `location_samples` | — | R:part (own job trail, post-completion); F (`job_live_position()`): the newest point and its age, while the provider is on the way or at work (rev. 2026-12-22, `20261222150000`) | — | R:scope (evidence) | R |
+| `location_samples` | — | R:part (own job trail, post-completion); F (`job_live_position()`): the newest point since the person doing the job set off, and its age, while they are on the way or at work (rev. 2026-12-22, `20261222150000`). Written by `heartbeat` for the job its caller has begun, and by nobody else of a business | — | R:scope (evidence) | R |
 | `job_events` | — | R:part | R:scope | R:scope | R |
 | `sos_incidents` (rev. 2026-12-20) | R:own + F (`raise_sos`) | — (the other person on the errand learns nothing, not even that one exists) | R:scope (ops console) + F (`update_sos_incident`: acknowledge, dispatch, note, resolve, false alarm; `sos_contact_phone()` while open, audited first). Never on an errand the reader is on, or an alert they raised | — | R + F (as support, in every country, with the same exception) |
 | `sos_partners` | — | — | R (name, phone) | — | R + F |
@@ -285,7 +287,7 @@ Design: [meet-v5-design.md](meet-v5-design.md) §2.2, §2.3, §4. **No Meet tabl
 | `meet_game_catalogue()`, `meet_start_game()`, `meet_answer_game()`, `meet_get_round()`, `meet_daily_question()`, `meet_answer_daily_question()` (rev. 2026-11-30, built in `20261126120600_meet_v5_statuses_games`) | — | F: a round is read and answered by its conversation's two members only, while they can read the conversation; the other member's answer is shown only once both have answered, and a held or removed text is withheld. A match's daily answer is shown only after the caller's own. `ERR_MEET_ROUND_NOT_FOUND` for every other case | — | — | — | — |
 | `meet_games`, `meet_game_prompts` (rev. 2026-11-30, M1-PR7) | — | — (prompts in the reader's language through the functions above; curated only, every prompt `[A]`, OD-50) | — | — | — | — (reference data, changed by migration) |
 | `meet_game_rounds`, `meet_game_answers`, `meet_daily_questions`, `meet_daily_question_answers` (rev. 2026-11-30, M1-PR7) | — | — (F, members and the answerer: the functions above) | — | — | — (a free-text answer under a `meet_game_answer` case or report, in scope, as for a message) | — (the same) |
-| `meet_report()`, `meet_block()`, `meet_unblock()`, `meet_blocked_profiles()` (rev. 2026-11-27, built in `20261126120300_meet_v5_safety`) | — | F, also while suspended or with outdated guidelines (`private.meet_require_safety`); a block is by Meet profile id and the list never shows an auth uid | — | — | — | — |
+| `meet_report()`, `meet_block()`, `meet_unblock()`, `meet_blocked_profiles()` (rev. 2026-11-27, built in `20261126120300_meet_v5_safety`) | — | F, also while suspended or with outdated guidelines (`private.meet_require_safety`); a block is by Meet profile id and the list never shows an auth uid. (rev. 2026-12-22, `20261222150600`) `meet_report()` with subject `none` and reason `child_safety`: everybody Meet is open to, also without a Meet account or turned away as under 18 | — | — | — | — |
 | `meet_verification_pose()`, `meet_submit_verification()` (rev. 2026-11-30, built in `20261126120800_meet_v5_verification`) | — | F, own: a pose for one's own attempt, and a submission only with one's biometric consent (`record_consent('biometric')`), for one's own issued pose, of the one file that pose waits for | — | — | — | — |
 | `meet_verifications` (rev. 2026-11-30, M1-PR9) | — | — (F, own: the functions above. The selfie is never readable by its owner) | — | — (F: the queue, the decision and the selfie through `kyc-document-url`, in scope, never their own) | — (the same) | — (the same) |
 | `meet_purge_verifications()`, `meet_verification_held()`, `meet_may_review_verification()`, `meet_erase_selfie()` (schema `private`; rev. 2026-11-30, M1-PR9) | — | — | — | — | — | — (cron `meet-verify-purge`: selfies erased 30 days after the decision through `storage.erase_object` on `meet-verify`, later only while an open under-18 or child-safety report names the person) |

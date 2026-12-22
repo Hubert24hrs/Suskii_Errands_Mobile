@@ -153,7 +153,7 @@ The IC closes it when the SLO signal has been healthy for 30 minutes and no user
 | Users | In-app banner / status message for a core-flow outage; never speculate on cause | If a flow is visibly broken | No | Comms, approved by client |
 | Partners (gateway, KYC, SOS, SMS) | When their service is involved | When involved | No | Operator |
 | Regulators | Only through RB-07 | — | — | Client + counsel |
-| Kimi Code | If app behaviour or contracts are affected (`HANDOFF.md`) | Same | Same | Claude Code |
+| Whoever works on the apps | If app behaviour or contracts are affected (`HANDOFF.md`) | Same | Same | Claude Code |
 
 Message template for users: *"Some people can't [do X] right now. Your money is safe and held by Suskii. We're working on it and will update here by [time]."* Never say "escrow" (ADR-0002); never mention other users.
 

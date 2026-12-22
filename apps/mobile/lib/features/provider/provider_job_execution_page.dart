@@ -405,7 +405,11 @@ class _ProviderJobExecutionPageState
           ),
           data: (JobRequest request) => _LivePositionPublisher(
             jobId: widget.jobId,
-            active: _liveStates.contains(request.status),
+            // Only whoever is on the way is on the customer's map, not the
+            // business owner who looks at a job they handed to a worker.
+            active:
+                _liveStates.contains(request.status) &&
+                request.atTheDoorId == ref.watch(sessionUserIdProvider),
             child: _buildDetail(l10n, request),
           ),
         ),

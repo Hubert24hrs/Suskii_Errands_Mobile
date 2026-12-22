@@ -4,8 +4,8 @@
 |---|---|
 | Owner | The owner as first reviewer (OD-41), then the `meet_moderator` team; Claude Code for the system half |
 | Severity | **SEV1** for a suspected child, CSAM or a person in danger. SEV2 for an SLA breach on reports. SEV3 for the photo backlog |
-| Status | **Draft, 2026-11-26.** Written in M0 from the design, before any Meet table exists. The SQL names objects M1 creates; check each query against the migrations when M1-PR4 lands, and correct this file in the same PR |
-| Last rehearsed | Not yet. Cannot be until M1 is deployed to testers; rehearse sections 3 and 4 with a planted test report before `meet.v5` leaves testers |
+| Status | Written 2026-11-26 from the design, brought up to date with the database and the console on 2026-12-22 |
+| Last rehearsed | Not yet. Rehearse sections 3 and 4 with a planted test report before `meet.v5` leaves testers (RB-08, *Opening Suskii Meet to everyone*) |
 | Related | [ADR-0026](../adr/0026-meet-v5-social-layer.md) (D2, D3, D16, D25); OD-25, OD-37, OD-41, OD-42, OD-49, OD-50, OD-52; [RB-01](RB-01-incident-response.md), [RB-06](RB-06-sos-escalation.md), [RB-07](RB-07-data-breach.md), [RB-13](RB-13-kill-switch-and-forced-update.md), [RB-15](RB-15-store-release.md); design §8.1–§8.4, §8.13 |
 
 ## Read this first
@@ -38,9 +38,9 @@
 - **Google's check looks for nudity and violence, and nothing else.** It does not judge anybody's
   age, and there is no CSAM hash-matching vendor. The reviewer's eyes, and the reports members send,
   are the control for both.
-- **The owner reviews alone at first.** Meet stays testers-only until reviews keep up, and two
-  `meet_moderator` accounts with MFA are a readiness item the database checks before Meet can open
-  to anyone else (ADR-0026 D23).
+- **The owner reviews alone at first.** Where photos are approved automatically, Meet can open with no
+  `meet_moderator` at all, and the owner is the one who looks. Everywhere else the database asks for
+  two of them with a second factor before it lets Meet open (ADR-0026 D23).
 - **Only `meet_moderator` and `super_admin` see Meet cases and reports**, in their country scope.
   Support agents see nothing beyond whether someone has a Meet profile (D25). Do not paste Meet
   content into support tickets, chat channels or email.
@@ -67,6 +67,9 @@ suspension of at least 30 days, and a repeat goes to a permanent-ban request (de
 child-safety (priority 1) item does. Since 2026-12-18 (`20261218180000`) the default `/health` scope
 reads it, at most as `warn`, with `recorded_status` keeping a recorded `fail` and `detail` the
 counts: it shows in the body and on dashboards, and never blocks a deploy or pages the outage alert.
+Since 2026-12-22 (`20261222120510`) the queue alarm (`health?scope=queues`, RB-01) fails as well when a
+Meet report of any kind has waited longer than a day, unless it is escalated. Photos that wait, and
+held words that are not about a child, page nobody.
 
 **What pages** is the safety alarm (`health?scope=safety`), the same alert as an unacknowledged SOS
 (RB-06). Since 2026-12-22 (`20261222130100`) it fails while any of these counts is above zero:
@@ -97,8 +100,9 @@ counts: it shows in the body and on dashboards, and never blocks a deploy or pag
 - **Upholding one about a meet-up is half of the work.** The meet-up comes down, and a report about its
   host opens in the Meet queue (subject `meetup`, priority 1, two hours), because support cannot
   suspend anybody on Meet. Decide that one as section 3 says. When a super admin upholds the first,
-  they have taken the second. While it is open or taken, the next report upheld about the same
-  meet-up is added to it, and it has to be taken again: read it as if it were new.
+  they have taken the second. Each later report upheld about the same meet-up opens its own there,
+  with the words of all of them, or goes onto the one you have taken if you uphold it yourself. The
+  host stays on hold until every one is decided.
 
 `meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
@@ -157,8 +161,9 @@ stays open, because it is about the person and not only the picture.
 
 The same goes for words. A phone number in a bio closes its case when the member takes it out. **A
 bio or an answer that says its author is a child does not:** the case stays at the top of the queue
-and the profile stays hidden until you decide, whatever they write next. The queue shows the words
-the case was opened for, and the profile as it is now beside them.
+until you decide, whatever they write next and even if they delete the profile. Until then they are on
+a discovery hold (section 3), and so is a new profile on the same account or phone. The queue shows the
+words the case was opened for, and the profile as it is now beside them.
 
 **The checklist.** Open each photo in the console (a signed URL of at most 300 seconds). Never
 download it, screenshot it or open it outside the console. Reject with the first reason that
@@ -277,9 +282,10 @@ The system has already, at report time:
 
 - put the subject on a **discovery hold** (`hold_reason = 'child_safety_report'` or
   `'underage_report'`): they vanish from every set, list and Nearby view, and nothing tells them
-  why (OD-49). It is a visibility hold, not a sanction. A report about a **meet-up** holds its host
-  the same way, whether or not they have a Meet profile: their meet-ups are shown to nobody but the
-  people going, and they start and join none;
+  why (OD-49). It is a visibility hold, not a sanction. A bio or an answer that says its author is a
+  child does the same, with no report (section 2). A report about a **meet-up** holds its host the same
+  way, whether or not they have a Meet profile: their meet-ups are shown to nobody but the people going,
+  and they start and join none;
 - copied an **evidence snapshot** into `meet_report_evidence` (for a meet-up, `reports.evidence`), so
   deletion by either side cannot remove what you must review;
 - given the item priority 1 and a 2-hour SLA.
@@ -293,9 +299,10 @@ The system has already, at report time:
      it, unless another report still keeps it. Somebody who had three child-safety reports dismissed
      in 30 days comes into the review queue by themselves, as a `report_abuse` case.
    - **A probable minor** (they say so, the photos show it, the bio names a school year): suspend
-     now with reason `underage`, for the longest your role allows, then have a `super_admin` request
-     a permanent ban (section 5). Their devices are barred, the meet-ups they host are called off, the
-     people going are told, and they lose their places at other people's. The account's errands side
+     now with reason `underage` and no end date. They are off Meet at once, for the longest your role
+     allows, and the permanent ban waits for a `super_admin` to sign it (section 5). Their devices are
+     barred, the meet-ups they host are called off, the people going are told, and they lose their
+     places at other people's. The account's errands side
      is untouched unless a separate errands report says otherwise.
    - **Sexual content involving a minor, grooming, or a minor in danger:** go to section 4 now.
 3. Write the outcome. The reporter is not told who or what; their confirmation already said "Our
@@ -315,8 +322,8 @@ The system has already, at report time:
    the safety alarm stops (section 1). This works for a report about a meet-up or an errand too, and
    from then on only a `super_admin` closes it.
 4. **Remove and ban.** Uphold the case (the content comes down and its files are erased, except the
-   evidence copies), suspend with reason `child_safety`, and have a `super_admin` request the
-   permanent ban (section 5).
+   evidence copies), and suspend with reason `child_safety` and no end date, which asks a `super_admin`
+   to sign the permanent ban (section 5).
 5. **Report to NCMEC.** File a CyberTipline report at `report.cybertip.org` [V: missingkids.org,
    2026-12-01], which Google Play's Child Safety Standards policy names as the route for confirmed
    CSAM [V], and which the published CSAE page (`/legal/child-safety`) promises. Describe where the
@@ -345,10 +352,10 @@ The system has already, at report time:
 | `super_admin` | Suspend up to 365 days; lift any suspension |
 | Two different people, each a `super_admin` | A **permanent** ban, only for `child_safety`, `underage` or `ban_evasion` |
 
-A permanent ban is `admin_meet_suspend` with no end date, which only a `super_admin` can request
-(a `meet_moderator` is capped at 30 days). It creates an `approvals` row (`meet_ban`) and applies
-only when a **different** `super_admin` approves it with `admin_meet_approve_ban`, which no other
-role can call (design §4.3). The four-eyes rule refuses the same person twice. A signature still
+A permanent ban is `admin_meet_suspend` with no end date. Either role can ask for one: it suspends
+the person at once for the longest that role allows, creates an `approvals` row (`meet_ban`), and
+becomes permanent only when a **different** `super_admin` approves it with `admin_meet_approve_ban`,
+which no other role can call (design §4.3). The four-eyes rule refuses the same person twice. A signature still
 counts when the suspension has run out in the meantime: whatever they started to host since is called
 off with it.
 
@@ -412,10 +419,13 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
    ```
 
    It must answer `UPDATE 7`. The readiness guard allows this before the checklist is complete.
-3. The owner completes the m1 readiness items in the console: Play's Restrict Minor Access, Child
-   Safety Standards, content rating, Data safety and listing; the CSAE page and
-   `childsafety@suskiierrand.com` live; two `meet_moderator` accounts with MFA; **the Supabase plan
-   upgrade and working daily backups** (OD-53); counsel's answers to OD-37, OD-38 and OD-42.
+3. The owner completes the m1 readiness items in the console (*Opening checklist*): Play's Restrict
+   Minor Access, Child Safety Standards, content rating, Data safety and listing; the child safety and
+   guidelines pages and `childsafety@suskiierrand.com` live; **the Supabase plan upgrade and working
+   daily backups** (OD-53); and OD-37, OD-38 and OD-42, whose legal risk the owner accepted on
+   2026-12-03 without waiting for counsel (ADR-0033). Three more tick themselves: the reviewers
+   (automatic approval of photos counts), the automatic holds, and one super admin or moderator with a
+   second factor.
 4. Only then open it to everybody, in one step (OD-82): RB-08, *Opening Suskii Meet to everyone*, item
    7. Afterwards watch the SLA breaches, reports per 1,000 active profiles (section 1) and the
    filter's false positives (section 7) every day. If reviews fall behind, the brake is a lower

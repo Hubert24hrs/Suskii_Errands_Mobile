@@ -157,7 +157,7 @@ function seedExceptions(): PaymentException[] {
     {
       id: '7',
       gateway: 'flutterwave',
-      reference: 'suskii-payout-demo-1',
+      reference: 'payout:payout-demo-1',
       kind: 'payout_held',
       amount: m(495_000, 'NGN'),
       place: { kind: 'yours', country: 'NG' },

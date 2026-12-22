@@ -1260,20 +1260,31 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     ];
   }
 
-  /// A row of `my_offer_requests`: the errand as the feed told it.
-  OfferRequest _errandOf(JobRequest r) => OfferRequest(
-    threadId: '${r.id}:${currentUser.id}',
-    requestId: r.id,
-    categoryId: r.categoryId,
-    isCustomCategory: r.isCustomCategory,
-    description: r.description,
-    urgency: r.urgency,
-    status: r.status,
-    hasDestination: r.destination != null,
-    area: _asFeedCard(r).pickup.point,
-    scheduledAt: r.scheduledAt,
-    itemFloat: r.itemFloat,
-  );
+  /// A row of `my_offer_requests`: the errand as the feed told it, while it is
+  /// in the feed and to the provider who was chosen. To the others it is the
+  /// service they offered on, and closed.
+  OfferRequest _errandOf(JobRequest r) {
+    final told =
+        const <JobStatus>{
+          JobStatus.published,
+          JobStatus.offersReceived,
+          JobStatus.negotiating,
+        }.contains(r.status) ||
+        r.isRunBy(currentUser.id);
+    return OfferRequest(
+      threadId: '${r.id}:${currentUser.id}',
+      requestId: r.id,
+      categoryId: r.categoryId,
+      isCustomCategory: r.isCustomCategory,
+      description: told ? r.description : null,
+      urgency: r.urgency,
+      status: told ? r.status : JobStatus.closed,
+      hasDestination: told && r.destination != null,
+      area: told ? _asFeedCard(r).pickup.point : null,
+      scheduledAt: told ? r.scheduledAt : null,
+      itemFloat: told ? r.itemFloat : null,
+    );
+  }
 
   List<JobRequest> _myActiveJobs() =>
       db.requests.values

@@ -6,7 +6,7 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
-**MINOR**: build 39 of 1.6.0, everything else of 2026-12-22 (`20261222120000` to `20261222150300`). One
+**MINOR**: build 39 of 1.6.0, everything else of 2026-12-22 (`20261222120000` to `20261222150600`). One
 function changes what it does for every caller, `invite_member_by_phone`; the apps and the console of the
 same round no longer call it. Everything else adds, or refuses something that was never right.
 - **Errands.** `open_ticket` takes any subject of 1 to 120 characters in `p_category`
@@ -37,6 +37,9 @@ same round no longer call it. Everything else adds, or refuses something that wa
 - **Businesses.** New: `invite_member_by_email`. `invite_member_by_phone` answers `ERR_FEATURE_UNAVAILABLE` to
   everybody. `my_organization_members`, `my_organization_invitations`, `accept_organization_invite` and `remove_member`
   cover invitations by email: until one is accepted the list shows an opaque id and the masked address.
+- **A closed country.** `get_bootstrap` answers an account's own country pack while that country is closed, with
+  `country_pack.status` `disabled`. It answered null, and neither app could start. For a visitor, or an account without a
+  country, a closed country's pack is null as before.
 - **Addresses.** `/geocode` also takes `{address, country_code, language}` and answers `{label, lat, lng}`, all null when
   nothing was found.
 - **Referral codes.** The switch `referrals` is on in every country; no reward is paid. `ERR_REFERRAL_TOO_LATE` and
@@ -47,11 +50,13 @@ same round no longer call it. Everything else adds, or refuses something that wa
   every outcome but `reviewing`, and `decide_moderation_case`, answer `ERR_REAUTH_REQUIRED` without a recent code. The queues
   and details carry `taken_by`, `taken_by_first_name` and `taken_at`, and `user_report_queue` also `escalated_at`.
   `meet_reports.subject_kind` can be `meetup`. A member reads nine columns of their own errand reports and no meet-up report.
-- **Suskii Meet.** `meet_check_in` answers `refused` to a retry within 30 days, and `meet_get_state` answers `none` after them
+- **Suskii Meet.** `meet_report` with subject `none` and reason `child_safety` is taken from everybody Meet is open to, with
+  or without a Meet account of their own. `meet_check_in` answers `refused` to a retry within 30 days, and `meet_get_state` answers `none` after them
   (ADR-0064). `list_meetups` can answer `ERR_MEET_UNAVAILABLE`. `meet_get_state().unread.requests` counts message requests. A
   cancelled meet-up that staff took down has no description and no host name. `pending_review` can be returned for a photo in
   countries where photos are approved automatically (ADR-0065); `gateway_meet_media_ingested`, service role only, takes a
-  ninth, optional argument `p_scan`. A bio or an answer that says its author is a child stays with staff after it is edited.
+  ninth, optional argument `p_scan`. A bio or an answer that says its author is a child stays with staff after it is edited
+  or deleted, and its author is on hold until they have decided.
 - **Client codes**, never raised by the server: `ERR_SAME_PASSWORD` (Supabase Auth's `same_password`),
   `ERR_SECOND_FACTOR_REQUIRED` (`insufficient_aal`), and `ERR_EMAIL_NOT_SENT`, which a client recognises by the words
   "Error sending ... email" because Supabase Auth gives a refused email no code.
@@ -64,12 +69,17 @@ question for meet-ups (2026-12-22, `20261222150000`). Two functions added; nothi
   `pickup_approx_lng` (rounded as in `provider_feed`), `has_destination`, `scheduled_at`,
   `item_float_minor`, `currency`, `request_status`. The label and the description are NULL once staff
   have taken the errand's words down, and an errand of somebody the caller blocked, or who blocked
-  them, has no row. Ask Suskii cannot call it: it is not on the AI tools' allow list.
+  them, has no row. Once the errand has left the feed for a provider who is not the caller, everything
+  that can be NULL is, `has_destination` is false and `request_status` is `closed`. Ask Suskii cannot
+  call it: it is not on the AI tools' allow list.
 - **`job_live_position(p_request_id uuid)` returns a set**, new, signed-in callers on the job: `lat`,
-  `lng` and `seconds_ago` of the place the provider was last seen, at most one row, and only while the
-  errand is `en_route`, `arrived` or `in_progress`. `ERR_JOB_NOT_FOUND` for everybody else. The live
-  positions still come over the job's channel; this is what the map starts with, and what it asks
-  again when the channel is quiet. Not on the AI tools' allow list.
+  `lng` and `seconds_ago` of the place the person doing the job was last seen since they set off, at
+  most one row, and only while the errand is `en_route`, `arrived` or `in_progress`.
+  `ERR_JOB_NOT_FOUND` for everybody else. The live positions still come over the job's channel; this is
+  what the map starts with, and what it asks again when the channel is quiet. `get_shared_trip` answers
+  the same place. Not on the AI tools' allow list.
+- **`heartbeat`**, same signature: it files a position on a job only once the job has begun, and only
+  for the person doing it, not for the business that sent them.
 - **`notification_preferences`**: UPDATE now covers `user_id`, `channel` and `category` as well as
   `enabled`, `quiet_start` and `quiet_end`, so the row can be saved as an upsert, which is how both
   apps save it. A row still belongs to the caller before and after.
@@ -78,7 +88,10 @@ question for meet-ups (2026-12-22, `20261222150000`). Two functions added; nothi
   than 30 days ago. Ask for the date with `meet_check_in` and try again. Looking at meet-ups does
   not ask.
 - **`start_call`**, same signature: a call is given up after 60 seconds instead of 45, its push
-  leaves at once and carries `alert: "job"`, so it rings on the `job_alerts` channel (ADR-0067).
+  leaves at once and carries `alert: "job"`, so it rings on the `job_alerts` channel (ADR-0067). It
+  raises `ERR_BLOCKED` after a block either way, as sending a message does.
+- **An accepted counter-offer** tells the customer who wrote it (`offer_accepted`, with
+  `/requests/{id}`). It told the provider who had just accepted it.
 
 **MINOR**: OD-79, answered by the owner on 2026-12-21 (`20261221120000`). Every account gives a
 phone number that Suskii's safety desk and support reach it on; signing in does not change, and

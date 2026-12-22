@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(24);
+SELECT plan(26);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e7111111-1111-4111-8111-171171171171', '2348000017101'),   -- customer
@@ -133,7 +133,9 @@ $fn$;
 SELECT is(pg_temp.says('Send me 5000 on MoMo', 'RW'), 'block', 'a request for MoMo is stopped in Rwanda');
 SELECT is(pg_temp.says('can you send airtel money', 'RW'), 'block', 'and for Airtel Money, with no amount');
 SELECT is(pg_temp.says('my momopay is 45', 'RW'), 'block', 'and a MoMo code');
+SELECT is(pg_temp.says('Ohereza 5000 kuri momo', 'RW'), 'block', 'in Kinyarwanda too');
 SELECT is(pg_temp.says('Hi, I am Momo', 'RW'), 'allow', 'somebody called Momo is not');
+SELECT is(pg_temp.says('Hi Momo, see you at 5', 'RW'), 'allow', 'also when a time is named');
 SELECT is(pg_temp.says('I left my mobile at home', 'RW'), 'allow', 'nor is a phone left at home');
 SELECT is(pg_temp.says('send me 5000 on opay', 'RW'), 'block', 'the names known before still count');
 

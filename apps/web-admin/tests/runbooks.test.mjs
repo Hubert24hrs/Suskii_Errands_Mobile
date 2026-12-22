@@ -199,6 +199,23 @@ test('release day: somebody watches the old backend once the deployed console do
   assert.match(section('RB-06', 'Read this first'), /Who watches the old\s+backend/);
 });
 
+test('release day: every alarm Terraform adds or takes away is named', () => {
+  const file = new URL('../../infra/terraform/modules/environment/alarms.tf', folder);
+  const alarms = [
+    ...readFileSync(file, 'utf8').matchAll(/"google_monitoring_uptime_check_config" "(\w+)_alarm"/g),
+  ].map(([, name]) => name);
+  assert.ok(alarms.length >= 3);
+  const steps = section('RB-08', 'Phase B: release day', '###').replaceAll(/\s+/g, ' ');
+  for (const place of [
+    /answers 400 to the ([^.]*?) alarms/,
+    /a check and a policy added for each of the ([^.]*?) alarms/,
+    /destroys the \w+ checks of the ([^.]*?) alarms/,
+  ]) {
+    const [, named] = steps.match(place);
+    for (const alarm of alarms) assert.ok(named.includes(alarm), `${alarm}: ${place}`);
+  }
+});
+
 test('release day: the owner agrees the new words of the policy and the terms before the site is deployed', () => {
   const { lines, at } = releaseOrder();
   const [, link] = lines[at(/the staff console are deployed/)].match(/\(\.\.\/HANDOVER\.md#([^)]+)\)/);

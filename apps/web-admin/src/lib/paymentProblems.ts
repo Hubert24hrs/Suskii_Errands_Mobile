@@ -12,6 +12,7 @@ export const PAYMENT_PROBLEM_KINDS = [
   'refund_outcome_unknown',
   'refund_failed',
   'payout_held',
+  'payout_paid_after_end',
   'chargeback_contest',
   'chargeback_needs_review',
   'earnings_recognise_failed',
@@ -50,6 +51,13 @@ export function heldPayoutId(kind: string, detail: Detail): string | undefined {
   return kind === 'payout_held' ? text(detail['payout_id']) : undefined;
 }
 
+/** The payout a row is about, whatever has to be done with it: it says which country the row is in. */
+export function problemPayoutId(kind: string, detail: Detail): string | undefined {
+  return kind === 'payout_held' || kind === 'payout_paid_after_end'
+    ? text(detail['payout_id'])
+    : undefined;
+}
+
 /** The name a payout has at Flutterwave: `payoutReference` in the functions' payments/provider.ts. */
 export function transferReference(payoutId: string): string {
   return `suskii-payout-${payoutId}`;
@@ -86,6 +94,7 @@ export type ProblemFactKey =
   | 'paymentReference'
   | 'refund'
   | 'payout'
+  | 'transfer'
   | 'job'
   | 'expected'
   | 'excess'
@@ -128,6 +137,10 @@ export function problemFacts(kind: string, detail: Detail): ProblemFact[] {
   add('paymentReference', detail['charge_reference']);
   add('refund', detail['refund_id']);
   add('payout', detail['payout_id']);
+  if (kind === 'payout_paid_after_end') {
+    const payoutId = text(detail['payout_id']);
+    add('transfer', payoutId && transferReference(payoutId));
+  }
   add('job', detail['request_id']);
   addAmount('expected', detail['expected']);
   addAmount('excess', detail['excess']);

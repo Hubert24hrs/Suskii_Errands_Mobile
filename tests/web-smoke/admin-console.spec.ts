@@ -119,6 +119,7 @@ test.describe('console: what staff read and can press', () => {
   });
 
   test('a withdrawal is not refused once the code window was cancelled', async ({ page }) => {
+    await page.clock.install();
     await signIn(page, FINANCE);
     await open(page, 'Payments', 'Payments');
     await page.getByRole('tab', { name: 'Withdrawals' }).click();
@@ -128,12 +129,15 @@ test.describe('console: what staff read and can press', () => {
     await drawer.getByRole('button', { name: 'Confirm' }).click();
     const prompt = page.getByRole('dialog', { name: 'Confirm it is you' });
     await prompt.getByLabel('6-digit code').fill('123456');
+    // The code stays on its way to the server while the clock stands still.
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 5_000));
     await prompt.getByRole('button', { name: 'Confirm and continue' }).click();
-    // The code is still on its way to the server. The cross in the corner is a "Cancel" too.
+    // The cross in the corner is a "Cancel" too.
     await prompt.getByRole('button', { name: 'Cancel' }).last().click();
     await expect(prompt).toHaveCount(0);
     await expect(drawer.getByRole('button', { name: 'Confirm' })).toBeEnabled();
-    await page.waitForTimeout(1_500);
+    await page.clock.runFor(5_000);
+    await page.clock.resume();
     await expect(drawer.getByText('Awaiting second approver')).toBeVisible();
     await expect(drawer.getByText('Failed')).toHaveCount(0);
   });
@@ -241,6 +245,8 @@ test.describe('console: what staff read and can press', () => {
     await expect(held.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
     await held.getByRole('button', { name: 'Release payout' }).click();
     const dialog = page.getByRole('dialog', { name: 'Release this payout' });
+    // A small laptop with its text enlarged: the dialog is taller than the screen, and scrolls.
+    await page.setViewportSize({ width: 1093, height: 480 });
     await expect(dialog.getByText('suskii-payout-payout-demo-1')).toBeInViewport();
     await expect(dialog.getByText(/^If it is still being sent, or has been paid, stop here\./)).toBeInViewport();
     const release = dialog.getByRole('button', { name: 'Release payout' });

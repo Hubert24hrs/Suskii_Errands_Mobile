@@ -111,7 +111,7 @@ Two design choices in this diagram do most of the privacy work:
 | **Nothing in flows 2, 4, 5, 22 appears in Sentry, PostHog or logs** — scrubbing rules tested, not assumed | 25, 26 | Both |
 | **Redaction runs before every LLM call**, and the redacted form is what gets stored | 19, 20 | Claude Code |
 | **Address search queries are not logged by Suskii** | 21 | Both |
-| **The contact number reaches nobody but the person and the SOS desk**: not providers, customers or Meet members, and not push payloads, audit rows, logs, analytics or the concierge | 23, 27 | Claude Code |
+| **The contact number reaches nobody but the person, the SOS desk, and support while a paid errand of theirs has stopped moving or its payment is disputed at the bank** (`staff_job_contact`, 2026-12-22): not providers, customers or Meet members, and not push payloads, audit rows, logs, analytics or the concierge. Every look leaves an audit row | 23, 27 | Claude Code |
 | **Live location is never written by the tracking path** — only the sampled RPC persists points | 12, 13 | Both |
 | **Staff reads leave an audit row** for classes B, C, G and L | 6, 23 | Claude Code |
 

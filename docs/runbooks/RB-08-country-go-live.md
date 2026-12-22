@@ -343,7 +343,8 @@ backend, *the old backend* below, until line h.
   Open the privacy policy, the terms, the child safety page and the Meet guidelines on a phone, and
   read what they say about Meet. Then the build and the store forms go to Google for review (RB-15):
   Google reads the policy together with the forms, and managed publishing holds everything back until
-  *Publish*.
+  *Publish*. **The review account is on Meet's testers list before that** (RB-17 section 8): the forms
+  describe Meet, and until line f nobody else finds it in the app.
 - **c. Somebody can pay providers in every open country** ([Rwanda below](#rwanda-on-the-day)):
   `payouts.by_hand` is on for the country, and the person who pays has opened *Payments* in the
   console (RB-04).
@@ -797,6 +798,10 @@ for a non-live/beta country immediately, while apps see it at their next bootstr
 **In-flight jobs keep running.** Disabling a country must never strand a provider halfway through a
 delivery with money held. If the country genuinely must stop dead, let the open jobs finish and
 settle first, or you have converted a configuration change into RB-02 and RB-04 at once.
+
+**The people there keep the app.** Whoever has an account in a closed country still signs in, sees their
+errands, their money and SOS, and reaches support; only a new errand is refused, with "Suskii is not live
+in your country yet." (`20261222150500`; before it, neither app started for them at all.)
 
 ## Communication
 

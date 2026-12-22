@@ -158,7 +158,7 @@ Run the same statement with the previous value (take it from the audit row's `be
 
 - Support gets a one-line script whenever a user-visible feature is switched off.
 - A forced update or a country switched off needs client approval and a user-facing message (RB-01 comms).
-- Tell Kimi Code in `HANDOFF.md` when a new switch is added or a switch's meaning changes.
+- Write it in `HANDOFF.md` when a new switch is added or a switch's meaning changes, for whoever works on the apps.
 
 ## After the incident
 

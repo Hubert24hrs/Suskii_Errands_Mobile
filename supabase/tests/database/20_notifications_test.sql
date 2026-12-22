@@ -105,9 +105,10 @@ SELECT public.accept_offer('key-nf-accept-p-00000001',
   (SELECT o.id FROM public.offers o WHERE o.request_id = (SELECT id FROM nf WHERE name = 'r')
    AND o.author_side = 'customer' LIMIT 1));
 RESET ROLE;
-SELECT is((SELECT count(*)::int FROM public.notifications
-           WHERE user_id = 'cccccccc-2222-4222-8222-dddddddddddd' AND kind = 'offer_accepted'), 1,
-  'accepting tells the provider they won');
+SELECT is((SELECT string_agg(user_id::text || ' ' || deep_link, ', ') FROM public.notifications
+           WHERE kind = 'offer_accepted'),
+  'cccccccc-1111-4111-8111-dddddddddddd /requests/' || (SELECT id FROM nf WHERE name = 'r')::text,
+  'the customer hears that their counter-offer was accepted, and nobody else does');
 
 SELECT is(private.mark_paid_held((SELECT id FROM nf WHERE name = 'r')),
   'assigned'::public.job_status, 'the job is assigned');

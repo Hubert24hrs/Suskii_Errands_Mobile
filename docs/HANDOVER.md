@@ -82,13 +82,15 @@ personal data goes), `money-flows.md` (every posting), `rls-policy-matrix.md` (w
 | Ship the Android app | `mobile-release` workflow (approve the `prod` environment), then promote in Play | RB-15 |
 | Ship a website | `web-deploy` workflow with `app=` the site (approve `web-production`) | `infra/web/README.md` |
 | Change infrastructure | `infra-deploy` workflow, `plan` then `apply` (approve `infra-<env>`) | RB-14 |
-| Turn a feature off | Upsert the flag (RB-13). **No app reads flags yet** (HANDOFF part 19, X.1): today this changes the server and nothing on a phone | RB-13 |
+| Turn a feature off | Upsert the flag (RB-13). From 1.6.0 on, the app and the website follow `promos`, `referrals`, `trip_share`, `concierge.text` and Meet's switches; RB-13 says what each of the others does | RB-13 |
 | Anything on fire | RB-01 first, always | RB-01 |
 
-All sixteen runbooks are written. Staging rehearsals so far: RB-03, RB-05 (queue half), RB-06, RB-08
-(database half), RB-13 and RB-14. **Not rehearsed**: RB-01 and RB-07 (tabletops; they need people),
-RB-02 and RB-04 (a payment gateway), RB-09 on staging (waits on the backup secrets), RB-10 and
-RB-16 on staging (secret writes the owner runs), RB-11 and RB-12 (blocked; each says why).
+All eighteen runbooks are written, RB-01 to RB-17 and RB-20. Staging rehearsals so far: RB-03, RB-05
+(queue half), RB-06 (before it was rewritten on 2026-12-20), RB-08 (database half), RB-11 (Ask
+Suskii's test cases), RB-13, RB-14 and RB-16 (the escrow). **Not rehearsed**: RB-01 and RB-07
+(tabletops; they need people), RB-02 and RB-04, RB-09 on staging (waits on the backup secrets), RB-10
+(secret writes the owner runs), RB-12 (blocked; it says why), RB-17 and RB-20 (before Meet and its
+plans open to everyone).
 
 ## 5. Secrets: names and places, never values
 
@@ -258,6 +260,8 @@ together with the store forms.
 | 8, *Support agents* | Support can call both sides of a paid errand that has stopped, and decides reports about errands and meet-ups | After "while an SOS alert you raised is open": ", or while a paid errand of yours has stopped moving or its payment is being disputed at the bank". After "the chat of a job your ticket names": ", reports about an errand or a meet-up with what they are about" |
 | 8, *Meet moderators* | New photos, and some texts, wait for a person | "Reported Meet content and the evidence copied with each report, photos and texts that wait for a check, and verification selfies" |
 | 3, *Meet-ups*, and the first paragraph of 7 | Somebody who hosts or joins a meet-up gives their date of birth first | Row, added: "If you have not given Suskii Meet your date of birth, we ask for it before you host or join one (section 7)". Paragraph: "Nothing in this section is collected until you open Suskii Meet, or host or join a meet-up." |
+| 6, *Suskii Meet holds* | A bio or an answer that says its author is under 18 holds the profile, as a report does | "If three different members in good standing report you within 30 days, if anyone reports you as under 18 or for a child safety reason, or if your bio or one of your answers says that you are under 18, you are held automatically and at once, before a person has looked." Later in it: "It lasts until a moderator has reviewed everything behind it" |
+| 10, *Evidence copied with a Suskii Meet report* | The words such a hold is about are kept for the moderator, also when the profile is deleted | "Evidence copied with a Suskii Meet report, and the words of a bio or an answer that says its author is under 18"; "The report or the review being closed" |
 | 3, *Business accounts* | A business invites people by email address | Added: ", and the email address of somebody the business invites, of which we keep only a scrambled and a masked form" |
 | 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
 
@@ -270,7 +274,15 @@ together with the store forms.
 | 16.6, and the line under its table | The same | "When your earnings from a job are released, we send them to your payout account, usually within one working day." Later in it: "earnings that could not be sent to your account". Under the table: "Smaller withdrawals are usually paid within one working day, and larger ones within one working day of being approved." |
 | 16.5, Nigeria | Finance may compare the name | "The name on the account is checked before we use it." |
 | 20.2 | The provider has the SOS button too | "20.2 SOS. On a job, as the customer or the provider, you can press SOS in the app." |
-| 22.6 | A meet-up can be reported | "You can report a profile, photo, status or message in the app, and a meet-up in the app or on the website, and you can block anyone." |
+| 22.6 | A meet-up can be reported, and somebody's own words can hold their profile | "You can report a profile, photo, status or message in the app, and a meet-up in the app or on the website, and you can block anyone. A report that someone may be under 18, a child safety report, or a profile that says its owner is under 18 takes that profile out of discovery straight away." |
+| 25.2 | The same hold | "A Meet profile is held out of discovery after an under-18 or child safety report, when its own words say that its owner is under 18, or after reports from three different members, until a person reviews it." |
+
+**The Meet guidelines:**
+
+| Section | What the release does | Words to approve |
+|---|---|---|
+| *Reports, blocks and automatic holds*, first line | A game answer cannot be reported by itself, only the person who gave it | "You can report any profile, photo, status, message or meet-up. The person is never told who reported them." |
+| The same, the line about under 18 | Somebody's own words can hold their profile | "A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically." |
 
 **One question.** Section 15 of the policy says that we delete the account when we learn that somebody is
 under 18. Meet refuses them for 30 days and leaves the rest of their account as it is (OD-83). Either the

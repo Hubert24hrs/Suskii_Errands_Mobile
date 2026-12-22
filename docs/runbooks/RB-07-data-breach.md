@@ -91,7 +91,7 @@ Users in more than one country can mean more than one clock. Work to the **short
 | Regulator(s) | Within the applicable deadline | Client + counsel |
 | Affected users | As counsel advises; immediately where risk is high (Nigeria) | Client + counsel |
 | Processors involved | Immediately, under the DPA | Client |
-| Kimi Code | If app behaviour or contracts change (`HANDOFF.md`) | Claude Code |
+| Whoever works on the apps | If app behaviour or contracts change (`HANDOFF.md`) | Claude Code |
 
 User notices say plainly what happened, which data, what we did, what they should do, and how to contact us. No jargon, no blame on the user, no speculation.
 

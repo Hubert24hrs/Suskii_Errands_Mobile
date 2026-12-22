@@ -261,7 +261,7 @@ function ReleaseSteps({ payoutId }: { payoutId: string }) {
         <li>{r.fixFirst}</li>
         <li>
           {r.lookFirst}{' '}
-          <span className="break-all font-mono text-body-small">{reference}</span>{' '}
+          <span className="break-words font-mono text-body-small">{reference}</span>{' '}
           <CopyButton text={reference} label={dict.common.copy} copiedLabel={dict.common.copied} />
         </li>
         <li>{r.stopIf}</li>

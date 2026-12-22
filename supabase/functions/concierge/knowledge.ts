@@ -2193,7 +2193,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_overview",
     "s":
-      "If the app says 'This part of Meet isn't on yet', Suskii has that part switched off for now. Nothing is wrong with your account.",
+      "If the app says 'This part of Meet is switched off right now', Suskii has that part switched off for now. Nothing is wrong with your account.",
     "w": "everyone",
     "l": true,
   },
@@ -2541,7 +2541,7 @@ export const FACTS: Fact[] = [
     "a": "meet",
     "t": "meet_safety",
     "s":
-      "In the app you can report a person's profile, a chat message or a status. You can also raise a child-safety concern from the safety centre without naming anyone. Reasons include under 18, child safety, fake profile, scam, asking for money or gifts, sexual content, harassment, hate, threats, sharing contacts, spam, an unsafe meeting, or other. The person is never told who reported them, and 'Also block' is on by default.",
+      "In the app you can report a person's profile, one photo on it, a chat message or a status. You can also raise a child-safety concern from the safety centre without naming anyone. Reasons include under 18, child safety, fake profile, scam, asking for money or gifts, sexual content, harassment, hate, threats, sharing contacts, spam, an unsafe meeting, or other. The person is never told who reported them, and 'Also block' is on by default.",
     "w": "meet",
     "l": false,
   },
@@ -3294,7 +3294,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "If subscriptions aren't set up for your version of the app or your phone's platform, or the store has no plans to offer, the membership screen says 'Subscriptions aren't available yet' (the same message appears if the store can't sell the plan when you try to buy). If the store blocks purchases on the device or store account, it says 'Purchases aren't allowed on this device or store account.' If the plans can't be loaded, for example because there is no connection, it shows an error with a Retry button.",
+      "If subscriptions aren't set up for your version of the app or your phone's platform, or the store has no plans to offer, the membership screen says 'Purchases aren't available right now. Please try again later.' (the same message appears if the store can't sell the plan when you try to buy). If the store blocks purchases on the device or store account, it says 'Purchases aren't allowed on this device or store account.' If the plans can't be loaded, for example because there is no connection, it shows an error with a Retry button.",
     "w": "meet",
     "l": false,
   },
@@ -3389,7 +3389,7 @@ export const FACTS: Fact[] = [
     "a": "meet_plans",
     "t": "meet_subscriptions",
     "s":
-      "Some membership messages say 'VIP' whichever plan you bought or restored: 'Your VIP is active' on the Account tab, 'Your payment is pending. VIP starts as soon as the store confirms it.', 'Your purchase went through. VIP turns on in a moment.', 'Your VIP is restored.' and 'No active VIP subscription was found on this store account.' They refer to whichever membership (Premium, Gold or VIP) you have or bought.",
+      "After you buy a membership, the app names the plan you bought. With Gold, for example, it says 'Your payment is pending. Gold starts as soon as the store confirms it.', 'Your purchase went through. Gold turns on in a moment.' or, after a restore, 'Your Gold plan is restored.'",
     "w": "meet",
     "l": false,
   },
@@ -3995,7 +3995,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "support",
     "s":
-      "Suskii's support staff answer tickets themselves and aim to reply within one business day. No automatic reply is sent, even if the app says that an assistant will reply shortly.",
+      "Suskii's support staff answer tickets themselves and aim to reply within one business day. No automatic reply is sent.",
     "w": "customer",
     "l": true,
   },

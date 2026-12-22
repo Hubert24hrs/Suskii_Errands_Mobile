@@ -10,6 +10,7 @@ import {
   PAYMENT_PROBLEM_KINDS,
   heldPayoutId,
   problemFacts,
+  problemPayoutId,
   problemTextKey,
   transferReference,
 } from '../src/lib/paymentProblems.ts';
@@ -20,7 +21,7 @@ test('every kind the server can write has a name and says what to do', () => {
   const expected = [
     'late_capture', 'amount_mismatch', 'currency_mismatch', 'unknown_reference',
     'customer_overcharged', 'refund_outcome_unknown', 'refund_failed', 'payout_held',
-    'chargeback_contest', 'chargeback_needs_review', 'earnings_recognise_failed',
+    'payout_paid_after_end', 'chargeback_contest', 'chargeback_needs_review', 'earnings_recognise_failed',
     'float_release_failed',
   ];
   assert.deepEqual([...PAYMENT_PROBLEM_KINDS].sort(), [...expected].sort());
@@ -55,7 +56,7 @@ test('of two charges, the second one is the one to return', () => {
 test('resolving warns whenever it lets money move or ends the only alert', () => {
   for (const kind of [
     'chargeback_needs_review', 'refund_outcome_unknown', 'refund_failed', 'payout_held',
-    'earnings_recognise_failed', 'float_release_failed',
+    'payout_paid_after_end', 'earnings_recognise_failed', 'float_release_failed',
   ]) {
     assert.ok(words.resolveWarnings[problemTextKey(kind, {})], `no warning for ${kind}`);
   }
@@ -69,6 +70,16 @@ test('a payout on hold is released, and closing its row never passes for that', 
   assert.equal(heldPayoutId('refund_failed', { payout_id: 'p1' }), undefined);
   assert.match(words.explanations.payout_held, /release it here/);
   assert.match(words.resolveWarnings.payout_held, /does not pay the provider/);
+});
+
+test('a payout paid after it had ended is looked up first, and is not released from its row', () => {
+  const detail = { payout_id: 'p1', reason: 'paid_after_it_ended', gateway_reference: '2265', fee_minor: 1000 };
+  assert.equal(heldPayoutId('payout_paid_after_end', detail), undefined);
+  assert.equal(problemPayoutId('payout_paid_after_end', detail), 'p1');
+  const facts = problemFacts('payout_paid_after_end', detail);
+  assert.equal(facts.find((f) => f.key === 'transfer')?.value, 'suskii-payout-p1');
+  assert.match(words.explanations.payout_paid_after_end, /paid twice/);
+  assert.match(words.resolveWarnings.payout_paid_after_end, /paid once more/);
 });
 
 test('staff look a payout up by the name the payment company has for it', () => {

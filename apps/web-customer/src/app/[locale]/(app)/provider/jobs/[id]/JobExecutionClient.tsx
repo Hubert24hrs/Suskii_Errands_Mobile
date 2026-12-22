@@ -105,7 +105,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     enabled: job !== undefined && me !== undefined && !given,
   });
 
-  const sharing = useLiveLocation(job, t);
+  const sharing = useLiveLocation(job, me, t);
   // When an unanswered goods receipt is approved for the customer.
   const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
 
@@ -455,10 +455,17 @@ function BusinessRows({ jobId, dict }: { jobId: string; dict: Dictionary }) {
   );
 }
 
-/** While the provider travels, their position goes to the customer's map (ADR-0009). */
-function useLiveLocation(job: JobRequest | undefined, t: Dictionary['provider']['execution']): string | undefined {
+/**
+ * While the provider travels, their position goes to the customer's map (ADR-0009). Only the person on
+ * the way: a business owner may look at a job they handed to a worker.
+ */
+function useLiveLocation(
+  job: JobRequest | undefined,
+  me: string | undefined,
+  t: Dictionary['provider']['execution'],
+): string | undefined {
   const [state, setState] = useState<'idle' | 'sharing' | 'off'>('idle');
-  const traveling = job?.status === 'en_route';
+  const traveling = job?.status === 'en_route' && me !== undefined && (job.workerId ?? job.providerId) === me;
   const jobId = job?.id;
   useEffect(() => {
     if (!traveling || !jobId || typeof navigator === 'undefined' || !navigator.geolocation) return;

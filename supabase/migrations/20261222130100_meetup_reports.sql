@@ -897,10 +897,10 @@ END $$;
 -- It carries the words of the reports that were upheld, never of one that was put aside, and when they
 -- are too many for it, the oldest go.
 --
--- A meet-up has one while it waits, however often it is upheld: the next one's words go onto it, and it
--- stands as a new one would. Somebody who had taken it has not read them, so they take it again. An
--- escalated one pages nobody, and one that is being closed at that moment is too late to add to, so
--- the next opens its own.
+-- Each one upheld after it opens its own, with the words of them all, and the host stays on hold until
+-- every one is decided. It is never added to a report somebody else may be reading: closing that one
+-- would close it unread. What somebody upholds while they have the host's report themselves goes onto
+-- that one, except without a case, where only its own words are known.
 ALTER TABLE public.meet_reports DROP CONSTRAINT meet_reports_subject_kind_check;
 ALTER TABLE public.meet_reports
   ADD CONSTRAINT meet_reports_subject_kind_check
@@ -922,7 +922,6 @@ DECLARE
                         ARRAY['meet_moderator', 'super_admin']::public.admin_role[]);
   v_reason text;
   v_words  text;
-  v_live   public.meet_reports%ROWTYPE;
   v_report uuid;
 BEGIN
   SELECT CASE WHEN bool_or(r.reason_code = 'child_safety') THEN 'child_safety' ELSE 'underage' END,
@@ -932,26 +931,10 @@ BEGIN
   WHERE (r.id = p_report.id OR r.case_id = p_report.case_id) AND r.status = 'actioned'
     AND r.reason_code IN ('underage', 'child_safety');
 
-  SELECT * INTO v_live FROM public.meet_reports r
+  UPDATE public.meet_reports r SET reason_code = v_reason, details = v_words
   WHERE r.origin = 'system' AND r.subject_kind = 'meetup' AND r.subject_id = v_meetup
-    AND r.status IN ('open', 'reviewing')
-  ORDER BY r.created_at DESC, r.id LIMIT 1
-  FOR UPDATE SKIP LOCKED;
+    AND r.status = 'reviewing' AND r.taken_by = p_by AND p_report.case_id IS NOT NULL;
   IF FOUND THEN
-    IF p_report.case_id IS NULL THEN  -- `v_words` are this report's alone
-      v_words := right(concat_ws(E'\n\n', v_live.details, v_words), 2000);
-    END IF;
-    PERFORM private.audit_write('meet.report.append', 'public.meet_reports', v_live.id::text,
-      jsonb_build_object('status', v_live.status, 'taken_by', v_live.taken_by),
-      jsonb_build_object('status', CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
-                         'report_id', p_report.id), NULL);
-    UPDATE public.meet_reports r
-    SET reason_code = CASE WHEN r.reason_code = 'child_safety' THEN r.reason_code ELSE v_reason END,
-        details = nullif(v_words, ''),
-        status = CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
-        taken_by = CASE WHEN v_taken THEN p_by END,
-        taken_at = CASE WHEN v_taken THEN now() END
-    WHERE r.id = v_live.id;
     RETURN;
   END IF;
 

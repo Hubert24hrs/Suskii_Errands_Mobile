@@ -137,6 +137,27 @@ void main() {
     expect((at.latitude * 100).roundToDouble() / 100, at.latitude);
     expect(at, isNot(older.pickup.point));
 
+    // The customer chooses somebody else: the service, and closed.
+    db.requests[older.id] = older.copyWith(
+      status: JobStatus.enRoute,
+      providerId: 'provider-musa',
+    );
+    final lost = (await provider.getMyOfferRequests()).last;
+    expect(
+      (lost.categoryId, lost.status, lost.description, lost.area),
+      (older.categoryId, JobStatus.closed, null, null),
+    );
+    // Or them.
+    db.requests[older.id] = older.copyWith(
+      status: JobStatus.agreed,
+      providerId: 'user-ada',
+    );
+    final won = (await provider.getMyOfferRequests()).last;
+    expect(
+      (won.status, won.description),
+      (JobStatus.agreed, older.description),
+    );
+
     db.blocks.add(('user-chidi', 'user-ada'));
     expect(await provider.getMyOfferRequests(), isEmpty);
   });

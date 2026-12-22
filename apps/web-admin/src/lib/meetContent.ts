@@ -9,7 +9,10 @@ import type { MeetPhotoReason, MeetWaitingItem } from '../mocks/types';
 /** The most one call of the queue returns (admin_meet_moderation_queue). */
 export const WAITING_LIMIT = 200;
 
-type Judged = Pick<MeetWaitingItem, 'kind' | 'labels' | 'visibility'>;
+type Judged = Pick<
+  MeetWaitingItem,
+  'kind' | 'labels' | 'visibility' | 'priority' | 'profileNow'
+>;
 
 /** Somebody who may be under 18: two hours to act. */
 export function isUrgentItem(item: Pick<MeetWaitingItem, 'priority'>): boolean {
@@ -86,6 +89,7 @@ export type WaitingEffect =
   | 'gone'
   | 'stays'
   | 'shows'
+  | 'showsNow'
   | 'showsStatus'
   | 'comesDown'
   | 'neverShown'
@@ -94,9 +98,12 @@ export type WaitingEffect =
 /** What becomes of the content. */
 export function effectOf(item: Judged, decision: WaitingDecision): WaitingEffect {
   if (aboutThePerson(item)) return 'nothing';
-  if (item.visibility === 'gone') return 'gone';
+  // A case about a child keeps the words it was opened for. Allowing shows what is there by now.
+  const kept = isUrgentItem(item) && (item.kind === 'meet_profile' || item.kind === 'meet_prompt');
+  if (item.visibility === 'gone' || (kept && !item.profileNow)) return 'gone';
   if (decision === 'allow') {
     if (item.visibility === 'shown') return 'stays';
+    if (kept) return 'showsNow';
     // A status lasts 24 hours, and the wait counts.
     return item.kind === 'meet_status' ? 'showsStatus' : 'shows';
   }

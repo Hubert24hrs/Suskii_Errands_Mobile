@@ -788,7 +788,7 @@ const en = {
         hold: 'Hidden from other people',
         holds: {
           child_safety_report: 'Yes, because a child safety report is open',
-          underage_report: 'Yes, because an under 18 report is open',
+          underage_report: 'Yes, because they may be under 18: a report or their own words are open',
           report_threshold: 'Yes, because several people reported them',
           moderation: 'Yes, because their content is being reviewed',
           unknown: 'Yes, because a review is open',
@@ -1079,6 +1079,8 @@ const en = {
         gone: 'Nothing. It is gone already.',
         stays: 'It stays where it is.',
         shows: 'Other people can see it from now on.',
+        showsNow:
+          'Other people can see their profile as it is now. They may have changed these words since, so read it below first.',
         showsStatus: 'Other people can see it until 24 hours after it was posted. If that time is over, it stays hidden.',
         comesDown: 'It comes down at once.',
         neverShown: 'Nobody else gets to see it.',
@@ -2169,6 +2171,7 @@ const en = {
         refund_outcome_unknown: 'Refund with no answer',
         refund_failed: 'Refund refused',
         payout_held: 'Payout on hold',
+        payout_paid_after_end: 'Payout paid after it ended',
         chargeback_contest: 'Chargeback to answer',
         chargeback_needs_review: 'Chargeback to review',
         earnings_recognise_failed: 'Job earnings not settled',
@@ -2197,6 +2200,8 @@ const en = {
           'Flutterwave refused this refund, so the customer is still owed the money. Fix the reason below, then send it again as RB-02 says.',
         payout_held:
           'Flutterwave refused this payout for a reason on our side, so the provider has not been paid. Fix the reason below, look the payout up on Flutterwave, then release it here (RB-04). Never press a retry button on Flutterwave.',
+        payout_paid_after_end:
+          'Flutterwave says that it paid this payout after it had ended here, so the provider may be paid twice. Nothing is booked yet, and the amount is kept out of what can be paid. Look the transfer up on Flutterwave today and follow RB-04, "A payout paid after it had ended", together with whoever runs the database.',
         chargeback_contest:
           "The customer's bank took this payment back. Answer it on Flutterwave with the job's record (photos, PINs, chat and route), then write down here how it ended.",
         chargeback_needs_review:
@@ -2218,6 +2223,8 @@ const en = {
           'The customer is still owed this money. Resolve it only when the refund has been paid or sent again.',
         payout_held:
           'This does not pay the provider: the payout stays on hold and the money alarm keeps failing. RB-04 says how a payout is released.',
+        payout_paid_after_end:
+          'Resolve this last. Until the payout is written down as paid, closing this frees the amount and it is paid once more. Close it at once only when Flutterwave shows that the transfer was not paid.',
         earnings_recognise_failed:
           'Resolving this lifts the hold on the job, and the next hourly run tries to pay it out again. Do it only when the reason is fixed.',
         float_release_failed:
@@ -2235,6 +2242,7 @@ const en = {
         paymentReference: 'Payment reference',
         refund: 'Refund',
         payout: 'Payout',
+        transfer: 'Its name on Flutterwave',
         job: 'Job',
         expected: 'We asked for',
         excess: 'Paid too much by',

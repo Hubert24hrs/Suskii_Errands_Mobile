@@ -112,7 +112,8 @@ person on the other end may have planned around it.
    `20261222120430`): the provider makes another verified account the default, or removes this one and
    adds it again so that it is checked again, and the next hourly run pays. Or they withdraw the
    amount from the wallet, where it is available all the time. They are told of the account once.
-   After any other failure the next hourly run makes a new payout by itself.
+   After any other failure the next hourly run makes a new payout by itself. Somebody who is banned
+   can do none of this: RB-01, *Their money, after a ban*.
 
 **B. A payout reversed after succeeding.**
 
@@ -501,9 +502,9 @@ id. The same happens when Flutterwave takes a transfer and fails it later becaus
    or went through, stop**: do not release the payout. Its result arrives by itself and ends the hold.
 3. **Never press Retry on the dashboard.** That sends money for a payout we are about to replace.
 4. Release the payout with a note of what the dashboard showed and what was fixed (3 to 500
-   characters). From a staff session that is `staff_release_payout(<key>, '<payout id>', '<note>')`: a
-   fresh code, your own countries, and never a payout of your own. Where the console has no button for
-   it yet, the database owner runs this in the SQL editor:
+   characters). In the console: *Finance*, the payment problem *Payout on hold*, **Release payout**. It
+   asks for a fresh code, takes your own countries only, and never a payout of your own. If the console
+   does not open, the database owner runs this in the SQL editor:
    ```sql
    select private.release_held_payout('<payout id>', null, '<what you found and fixed>');
    ```

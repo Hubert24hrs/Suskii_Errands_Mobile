@@ -148,8 +148,16 @@ test('the mock opens an errand to its provider at the payment, not at the agreem
   const provider = new MockProviderRepository(db, mockBehavior);
   await new MockOfferRepository(db, mockBehavior).acceptOffer('offer-p1', 'provider-jobs-1');
 
-  const errands = await provider.getMyOfferRequests();
-  assert.equal(errands.find((e) => e.requestId === 'req-feed-3').status, 'agreed');
+  const errand = async () => (await provider.getMyOfferRequests()).find((e) => e.requestId === 'req-feed-3');
+  assert.equal((await errand()).status, 'agreed');
+  // The customer chose somebody else: the service, and closed.
+  const chosen = db.requests['req-feed-3'];
+  db.requests['req-feed-3'] = { ...chosen, providerId: 'provider-musa' };
+  assert.deepEqual(
+    (({ categoryId, status, description, area }) => [categoryId, status, description, area])(await errand()),
+    [chosen.categoryId, 'closed', undefined, undefined],
+  );
+  db.requests['req-feed-3'] = chosen;
   let mine;
   provider.watchMyJobs((jobs, unpaid) => (mine = [jobs.map((j) => j.id), unpaid.map((j) => j.requestId)]));
   assert.equal(mine[0].includes('req-feed-3'), false);

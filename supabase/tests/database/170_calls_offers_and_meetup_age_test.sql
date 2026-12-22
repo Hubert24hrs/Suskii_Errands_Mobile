@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(50);
+SELECT plan(67);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e7011111-1111-4111-8111-170170170170', '2348000017001'),   -- customer
@@ -118,7 +118,8 @@ SELECT ok(NOT EXISTS (SELECT 1 FROM public.my_offer_requests() m WHERE m::text ~
   'and no address is in the answer');
 RESET ROLE;
 
--- Chosen for the other one: the loser still sees what it was, and that it went elsewhere.
+-- Chosen for the other one: what the errand said, and where it stands now, are for the provider who
+-- was chosen. To the other it is the service they offered on, and closed.
 SELECT pg_temp.act('e7011111-1111-4111-8111-170170170170');
 SET LOCAL ROLE authenticated;
 SELECT public.accept_offer('key-170-accept-c-0000001', pg_temp.id('taken'));
@@ -126,9 +127,16 @@ RESET ROLE;
 SELECT is(private.mark_paid_held(pg_temp.id('suit')), 'assigned'::public.job_status, 'the errand is paid for');
 SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
 SET LOCAL ROLE authenticated;
+SELECT is((SELECT category_key || ', ' || request_status || ', ' || coalesce(description, 'no words') || ', '
+                  || coalesce(pickup_approx_lat::text, 'no place')
+           FROM public.my_offer_requests() WHERE request_id = pg_temp.id('suit')),
+  'personal_assistance, closed, no words, no place', 'an offer that was not chosen says the service, and closed');
+RESET ROLE;
+SELECT pg_temp.act('e7022222-2222-4222-8222-170170170170');
+SET LOCAL ROLE authenticated;
 SELECT is((SELECT description || ' ' || request_status FROM public.my_offer_requests()
            WHERE request_id = pg_temp.id('suit')), 'Collect my suit from the tailor assigned',
-  'an offer that was not chosen still says what it was for');
+  'the provider who was chosen goes on reading it');
 RESET ROLE;
 
 -- What staff took down, and somebody who was blocked.
@@ -184,6 +192,89 @@ SELECT is(private.expire_calls(), 0, 'after fifty seconds it still rings');
 UPDATE public.calls SET started_at = now() - interval '61 seconds' WHERE id = pg_temp.id('call');
 SELECT is(private.expire_calls(), 1, 'after a minute it is a missed call');
 
+-- A second paid errand, with the other provider.
+UPDATE public.requests SET moderation_status = 'approved' WHERE id = pg_temp.id('cake');
+SELECT pg_temp.act('e7011111-1111-4111-8111-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.unblock_user('e7033333-3333-4333-8333-170170170170');
+SELECT public.accept_offer('key-170-accept-c-0000002', pg_temp.id('open-2'));
+RESET ROLE;
+SELECT is(private.mark_paid_held(pg_temp.id('cake')), 'assigned'::public.job_status, 'a second errand is paid for');
+
+-- The customer rings both, and blocks one of them while it rings.
+CREATE FUNCTION pg_temp.missed(p_job text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT (SELECT string_agg(c.status::text, ',' ORDER BY c.started_at, c.id) FROM public.calls c
+          WHERE c.request_id = pg_temp.id(p_job))
+         || '; in the chat ' || (SELECT count(*) FROM public.messages m
+              JOIN public.conversations v ON v.id = m.conversation_id
+              WHERE v.request_id = pg_temp.id(p_job) AND m.type = 'system')
+         || '; told ' || (SELECT count(*) FROM public.notifications n
+              WHERE n.kind = 'call_missed' AND n.params ->> 'request_id' = pg_temp.id(p_job)::text);
+$fn$;
+SELECT is(pg_temp.missed('suit'), 'missed; in the chat 1; told 1', 'the first missed call is in the chat');
+SELECT pg_temp.act('e7011111-1111-4111-8111-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.start_call('key-170-call-c-000000002', pg_temp.id('suit'));
+SELECT public.start_call('key-170-call-c-000000003', pg_temp.id('cake'));
+SELECT public.block_user('e7022222-2222-4222-8222-170170170170', 'harassment');
+SELECT throws_ok(format('SELECT public.start_call(%L, %L)', 'key-170-call-c-000000004', pg_temp.id('suit')),
+  'P0001', 'ERR_BLOCKED', 'whoever blocked cannot ring either');
+RESET ROLE;
+SELECT pg_temp.act('e7022222-2222-4222-8222-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format('SELECT public.start_call(%L, %L)', 'key-170-call-p-000000002', pg_temp.id('suit')),
+  'P0001', 'ERR_BLOCKED', 'somebody who was blocked cannot ring');
+RESET ROLE;
+UPDATE public.calls SET started_at = now() - interval '61 seconds' WHERE status = 'ringing';
+SELECT is(private.expire_calls(), 2, 'both calls end');
+SELECT is(pg_temp.missed('suit'), 'missed,missed; in the chat 1; told 1', 'the blocked one in silence');
+SELECT is(pg_temp.missed('cake'), 'missed; in the chat 1; told 1', 'the other as ever');
+
+-- One missed call that cannot be written down keeps nobody else's phone ringing.
+CREATE FUNCTION pg_temp.no_room() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  RAISE EXCEPTION 'ERR_RATE_LIMITED' USING ERRCODE = 'P0001';
+END $fn$;
+CREATE TRIGGER no_room BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION pg_temp.no_room();
+SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.start_call('key-170-call-q-000000001', pg_temp.id('cake'));
+RESET ROLE;
+UPDATE public.calls SET started_at = now() - interval '61 seconds' WHERE status = 'ringing';
+SELECT is(private.expire_calls(), 1, 'a call whose message is refused ends all the same');
+DROP TRIGGER no_room ON public.messages;
+
+-- An alert is sent, or tried again, only while the phone rings.
+CREATE FUNCTION pg_temp.alert(p_call uuid) RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(o.last_error, 'waits') FROM private.outbox o
+  WHERE o.event_type = 'notification.created' AND o.payload ->> 'kind' = 'call_incoming'
+    AND o.payload -> 'params' ->> 'call_id' = p_call::text;
+$fn$;
+SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
+SET LOCAL ROLE authenticated;
+INSERT INTO ids SELECT 'call-back', call_id FROM public.start_call('key-170-call-q-000000002', pg_temp.id('cake'));
+RESET ROLE;
+SELECT private.expire_stale_notification_events();
+SELECT is(pg_temp.alert(pg_temp.id('call-back')), 'waits', 'while it rings its alert still goes');
+SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.end_call('key-170-end-q-0000000001', pg_temp.id('call-back'));
+RESET ROLE;
+SELECT private.expire_stale_notification_events();
+SELECT is(pg_temp.alert(pg_temp.id('call-back')), 'ERR_NOTIFICATION_STALE', 'once the caller has hung up it does not');
+
+-- An alert that was not sent while the phone rang is not sent after.
+UPDATE private.outbox o SET created_at = now() - interval '61 seconds', dispatched_at = NULL, last_error = NULL
+WHERE o.event_type = 'notification.created';
+SELECT private.expire_stale_notification_events();
+SELECT is((SELECT string_agg(DISTINCT (o.payload ->> 'kind' = 'call_incoming')::text || ' ' || coalesce(o.last_error, 'waits'), ', ')
+           FROM private.outbox o WHERE o.event_type = 'notification.created'),
+  'false waits, true ERR_NOTIFICATION_STALE', 'the alert of a call given up is dropped, and no other');
+SELECT pg_temp.act('e7011111-1111-4111-8111-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.unblock_user('e7022222-2222-4222-8222-170170170170');
+RESET ROLE;
+
 -- ---------------------------------------------------------------------------
 -- The customer's map starts with where the provider was last seen.
 -- ---------------------------------------------------------------------------
@@ -197,15 +288,22 @@ BEGIN
   RESET ROLE;
   RETURN v;
 END $fn$;
+-- The last one is of somebody else at the same business.
 INSERT INTO public.location_samples (request_id, provider_id, pos, recorded_at)
-SELECT pg_temp.id('suit'), 'e7022222-2222-4222-8222-170170170170',
+SELECT pg_temp.id('suit'), s.sender::uuid,
        extensions.ST_SetSRID(extensions.ST_MakePoint(s.lng, s.lat), 4326)::extensions.geography,
        now() - make_interval(secs => s.ago)
-FROM (VALUES (6.5001, 3.3501, 300), (6.4985, 3.3490, 90)) AS s (lat, lng, ago);
+FROM (VALUES ('e7022222-2222-4222-8222-170170170170', 6.5001, 3.3501, 300),
+             ('e7022222-2222-4222-8222-170170170170', 6.4985, 3.3490, 90),
+             ('e7033333-3333-4333-8333-170170170170', 6.7000, 3.4000, 30)) AS s (sender, lat, lng, ago);
 
 SELECT is(pg_temp.seen('e7011111-1111-4111-8111-170170170170', pg_temp.id('suit')), NULL,
   'before the provider sets off there is no position to see');
 UPDATE public.requests SET status = 'en_route' WHERE id = pg_temp.id('suit');
+UPDATE public.jobs SET en_route_at = now() - interval '60 seconds' WHERE request_id = pg_temp.id('suit');
+SELECT is(pg_temp.seen('e7011111-1111-4111-8111-170170170170', pg_temp.id('suit')), NULL,
+  'nor afterwards one from before, when they were somewhere else');
+UPDATE public.jobs SET en_route_at = now() - interval '120 seconds' WHERE request_id = pg_temp.id('suit');
 SELECT is(pg_temp.seen('e7011111-1111-4111-8111-170170170170', pg_temp.id('suit')), '6.4985,3.3490 90',
   'on the way: the last place alone, and how old it is');
 SELECT is(pg_temp.seen('e7022222-2222-4222-8222-170170170170', pg_temp.id('suit')), '6.4985,3.3490 90',
@@ -225,6 +323,32 @@ UPDATE public.requests SET status = 'completed_by_provider' WHERE id = pg_temp.i
 SELECT is(pg_temp.seen('e7011111-1111-4111-8111-170170170170', pg_temp.id('suit')), NULL,
   'once the work is done nobody watches them any more');
 SELECT ok(NOT has_function_privilege('anon', 'public.job_live_position(uuid)', 'EXECUTE'), 'a visitor cannot ask');
+
+-- A business that sent somebody: the map follows the one who was sent, and only theirs is filed.
+UPDATE public.requests SET status = 'en_route' WHERE id = pg_temp.id('suit');
+UPDATE public.jobs SET worker_id = 'e7033333-3333-4333-8333-170170170170' WHERE request_id = pg_temp.id('suit');
+SELECT is(pg_temp.seen('e7011111-1111-4111-8111-170170170170', pg_temp.id('suit')), '6.7000,3.4000 30',
+  'the map shows the person who was sent');
+CREATE FUNCTION pg_temp.filed() RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(string_agg(i.name || ' ' || left(s.provider_id::text, 4), ', ' ORDER BY s.id), 'none')
+  FROM public.location_samples s JOIN ids i ON i.id = s.request_id WHERE s.recorded_at = now();
+$fn$;
+SELECT pg_temp.act('e7022222-2222-4222-8222-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.heartbeat(6.6100, 3.3600);
+RESET ROLE;
+SELECT is(pg_temp.filed(), 'none', 'the business itself leaves no trail on that job');
+SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.heartbeat(6.5300, 3.3700);
+RESET ROLE;
+SELECT is(pg_temp.filed(), 'suit e703', 'the one who was sent does, on the job they set off for');
+UPDATE public.jobs SET worker_id = NULL WHERE request_id = pg_temp.id('suit');
+SELECT pg_temp.act('e7033333-3333-4333-8333-170170170170');
+SET LOCAL ROLE authenticated;
+SELECT public.heartbeat(6.5500, 3.3900);
+RESET ROLE;
+SELECT is(pg_temp.filed(), 'suit e703', 'a paid job they have not begun says nothing about where they are');
 
 -- ---------------------------------------------------------------------------
 -- A date of birth before a meet-up, once Meet is open.

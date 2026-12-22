@@ -61,7 +61,8 @@ abstract class Offer with _$Offer {
 
 /// What one of a provider's own offers is about, as the feed showed it to
 /// them (`my_offer_requests`): the request itself stays closed to them until
-/// the customer has paid.
+/// the customer has paid. Once the customer has chosen somebody else it is the
+/// service alone, and [status] is `closed`.
 @freezed
 abstract class OfferRequest with _$OfferRequest {
   const factory OfferRequest({
@@ -76,7 +77,8 @@ abstract class OfferRequest with _$OfferRequest {
     required bool hasDestination,
     String? customCategoryLabel,
 
-    /// Null when staff took the words down.
+    /// Null when staff took the words down, or the customer chose somebody
+    /// else.
     String? description,
 
     /// The pickup rounded to about a kilometre, as in the feed.

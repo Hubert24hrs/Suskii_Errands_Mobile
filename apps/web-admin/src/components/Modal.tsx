@@ -31,7 +31,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="w-full max-w-md rounded-lg bg-surface-raised p-xl outline-none dark:bg-surface-dark-raised"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-lg bg-surface-raised p-xl outline-none dark:bg-surface-dark-raised"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-md">

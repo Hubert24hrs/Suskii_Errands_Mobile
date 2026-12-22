@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(93);
+SELECT plan(92);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e3111111-1111-4111-8111-157157157157', '2348000015701'),   -- h: host, with a Meet profile
@@ -412,61 +412,58 @@ SELECT is(pg_temp.host_one('o') || '|' || pg_temp.join('o', 'kites'), 'ERR_MEET_
 
 -- ---------------------------------------------------------------------------
 -- More reports about a child are upheld on the same meet-up while Meet's own one about its host is not
--- decided yet. Whoever decides it reads the words of every one.
+-- decided yet. Whoever decides that one may have read it before the others came, so what they say of it
+-- settles none of the others.
 -- ---------------------------------------------------------------------------
--- What Meet still has to decide about the host of the dance: how it stands, who has it, why, and the
+-- What Meet still has to decide about the host of the dance: how each stands, who has it, why, and the
 -- words, a long text by its length and its end.
 CREATE FUNCTION pg_temp.about_host() RETURNS text LANGUAGE sql AS $fn$
   SELECT string_agg(concat_ws('|', r.status, coalesce(p.who, 'nobody'), r.reason_code,
-                      CASE WHEN length(r.details) > 500 THEN length(r.details) || ' to ' || right(r.details, 16)
-                           ELSE replace(r.details, E'\n\n', ' / ') END), ' + ' ORDER BY r.status)
+                      CASE WHEN length(r.details) > 500 THEN length(r.details) || ' to ' || right(r.details, 7)
+                           ELSE replace(r.details, E'\n\n', ' / ') END), ' + ' ORDER BY r.status, length(r.details))
   FROM public.meet_reports r LEFT JOIN people p ON p.id = r.taken_by
   WHERE r.subject_kind = 'meetup' AND r.subject_id = pg_temp.v('dance') AND r.status IN ('open', 'reviewing', 'escalated');
 $fn$;
--- `p_who` reports the dance, and `p_by` takes the report and upholds it.
-CREATE FUNCTION pg_temp.upheld(p_name text, p_who text, p_by text, p_reason text, p_words text) RETURNS text
-LANGUAGE plpgsql AS $fn$
+-- `p_who` reports the dance, and `p_by` takes the report and upholds it. A report without a case can
+-- only be made by hand.
+CREATE FUNCTION pg_temp.upheld(p_name text, p_who text, p_by text, p_reason text, p_words text, p_case boolean DEFAULT true)
+RETURNS text LANGUAGE plpgsql AS $fn$
 DECLARE
   v_done text;
 BEGIN
   PERFORM pg_temp.report(p_name, p_who, 'dance', p_reason, p_words);
   -- One transaction gives them all the same time.
-  UPDATE public.reports r SET created_at = now() - interval '1 hour'
-    + make_interval(mins => (SELECT count(*)::integer FROM public.reports x WHERE x.meetup_id = r.meetup_id))
+  UPDATE public.reports r
+  SET case_id = CASE WHEN p_case THEN r.case_id END,
+      created_at = now() - interval '1 hour'
+        + make_interval(mins => (SELECT count(*)::integer FROM public.reports x WHERE x.meetup_id = r.meetup_id))
   WHERE r.id::text = pg_temp.v(p_name);
   v_done := pg_temp.resolve(p_by, p_name, 'reviewing') || ' ' || pg_temp.resolve(p_by, p_name, 'actioned');
   RETURN CASE WHEN v_done = 'reviewing actioned' THEN pg_temp.about_host() ELSE v_done END;
 END $fn$;
 SELECT pg_temp.meetup('dance', 'n', 2);
 SELECT pg_temp.goes('a', 'dance'), pg_temp.goes('c', 'dance');
-SELECT is(pg_temp.upheld('r14', 'b', 's', 'underage', 'Fifteen at most.'), 'open|nobody|underage|Fifteen at most.',
+SELECT is(pg_temp.upheld('r14', 'b', 's', 'underage', 'One.'), 'open|nobody|underage|One.',
   'support upholds one, and Meet has a report about the host');
-SELECT is(pg_temp.upheld('r15', 'a', 's', 'child_safety', 'She asked for my girl.'),
-  'open|nobody|child_safety|Fifteen at most. / She asked for my girl.',
-  'the next goes onto it, with its own words and the graver reason');
-SELECT is(pg_temp.ask('t', format('SELECT public.admin_meet_take_report(%L, %L) ->> ''status''', pg_temp.key(),
-            (SELECT r.id FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance') AND r.status = 'open')))
-          || '|' || pg_temp.alarm(), 'reviewing|ok:0:0', 'a Meet moderator takes it');
-SELECT is(pg_temp.upheld('r16', 'c', 's', 'child_safety', 'And for mine.') || ' ' || pg_temp.alarm(),
-  'open|nobody|child_safety|Fifteen at most. / She asked for my girl. / And for mine. fail:0:1',
-  'one more, and it has to be taken again: whoever had it has not read that');
-SELECT is(pg_temp.upheld('r17', 'a', 'u', 'underage', 'Her school says so.') || ' ' || pg_temp.alarm(),
-  'reviewing|u|child_safety|Fifteen at most. / She asked for my girl. / And for mine. / Her school says so. ok:0:0',
-  'it is theirs when somebody who can suspend upholds the next');
-SELECT is(pg_temp.ask('u', format('SELECT public.admin_meet_resolve_report(%L, %L, ''escalated'', NULL) ->> ''status''', pg_temp.key(),
-            (SELECT r.id FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance') AND r.status = 'reviewing')))
-          || ' ' || pg_temp.upheld('r18', 'c', 's', 'child_safety', repeat('x', 1996) || ' end') || ' ' || pg_temp.alarm(),
-  'escalated escalated|u|child_safety|Fifteen at most. / She asked for my girl. / And for mine. / Her school says so.'
-  || ' + open|nobody|child_safety|2000 to xxxxxxxxxxxx end fail:0:1',
-  'an escalated one pages nobody, so the next opens its own, and a long one is there to the end');
--- One that has lost its case brings its own words only.
-SELECT pg_temp.report('r19', 'a', 'dance', 'underage', 'Ask her teacher.');
-UPDATE public.reports SET case_id = NULL WHERE id::text = pg_temp.v('r19');
-SELECT is(pg_temp.resolve('s', 'r19', 'reviewing') || '|' || pg_temp.resolve('s', 'r19', 'actioned'), 'reviewing|actioned',
-  'one more is upheld');
-SELECT is((SELECT concat_ws('|', r.reason_code, length(r.details), replace(right(r.details, 22), E'\n\n', ' / '))
-           FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance') AND r.status = 'open'),
-  'child_safety|2000| end / Ask her teacher.', 'and its words are added to what is there');
+INSERT INTO mv SELECT 'first', r.id::text FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance');
+SELECT is(pg_temp.upheld('r15', 'a', 's', 'child_safety', 'Two.'), 'open|nobody|underage|One. + open|nobody|child_safety|One. / Two.',
+  'the next opens its own, with the words of both');
+SELECT is(pg_temp.ask('t', format('SELECT public.admin_meet_resolve_report(%L, %L, ''dismissed'', ''An adult.'') ->> ''status''', pg_temp.key(), pg_temp.v('first')))
+          || '|' || pg_temp.hold('n') || '|' || pg_temp.alarm(), 'dismissed|underage_report|fail:0:1',
+  'whoever had read the first closes that one: the host stays on hold, and the other still pages');
+SELECT is(pg_temp.upheld('r16', 'c', 'u', 'underage', 'Three.'),
+  'open|nobody|child_safety|One. / Two. + reviewing|u|child_safety|One. / Two. / Three.',
+  'somebody who can suspend upholds one, and has the report it opens');
+SELECT is(pg_temp.upheld('r17', 'a', 'u', 'underage', 'Four.'),
+  'open|nobody|child_safety|One. / Two. + reviewing|u|child_safety|One. / Two. / Three. / Four.',
+  'what they uphold after that goes onto the one they have');
+SELECT is(pg_temp.upheld('r18', 'c', 'u', 'underage', 'Five.', false),
+  'open|nobody|child_safety|One. / Two. + reviewing|u|underage|Five. + reviewing|u|child_safety|One. / Two. / Three. / Four.',
+  'except one that has lost its case, which has its own words only');
+SELECT is(pg_temp.upheld('r19', 'a', 's', 'child_safety', repeat('x', 1996) || ' end') || ' ' || pg_temp.alarm(),
+  'open|nobody|child_safety|One. / Two. + open|nobody|child_safety|2000 to xxx end + reviewing|u|underage|Five.'
+  || ' + reviewing|u|child_safety|One. / Two. / Three. / Four. fail:0:2',
+  'when they are too many words for one report, the newest are there to the end');
 
 -- ---------------------------------------------------------------------------
 -- A permanent ban waits for a second signature, which can come after the first suspension has run out.

@@ -4,7 +4,9 @@
 --                        that stopped moving, and no page had a number to call.
 --   commission           B13. An approved commission change moved the figure the console shows;
 --                        `start_payment` reads another row, which stayed as it was (ADR-0040).
---   accepted offer       The alert opened the job before its provider may read it.
+--   accepted offer       The alert opened the job before its provider may read it. When a provider
+--                        accepted the customer's counter-offer, the provider was told, who had just
+--                        accepted it, and not the customer, who has to pay.
 --   pre-registered SIMs  D13. The Nigerian rule the terms name was only in the development seed.
 --   a worker's dispute   V4. Somebody a business sent read "You received ...", the business's money.
 
@@ -255,7 +257,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 3. An accepted offer opens the provider's offers
+-- 3. An accepted offer: whoever wrote it is told, and what the notice opens
 -- ---------------------------------------------------------------------------
 -- Replaced whole. Otherwise the 20261222120130 definition.
 CREATE OR REPLACE FUNCTION private.offers_notify()
@@ -287,13 +289,17 @@ BEGIN
   END IF;
 
   IF NEW.status = 'accepted' AND OLD.status IS DISTINCT FROM NEW.status THEN
-    PERFORM private.notify(NEW.provider_id, 'offer_accepted',
-      'notifOfferAcceptedTitle', 'notifOfferAcceptedBody',
+    -- Whoever wrote the offer: the other side has just accepted it and knows. A customer whose
+    -- counter-offer is accepted has the next step, to pay, and nothing else told them.
+    PERFORM private.notify(
+      CASE WHEN NEW.author_side = 'customer' THEN v_customer ELSE NEW.provider_id END,
+      'offer_accepted', 'notifOfferAcceptedTitle', 'notifOfferAcceptedBody',
       jsonb_build_object('request_id', NEW.request_id, 'offer_id', NEW.id,
                          'amount_minor', NEW.amount_minor, 'currency', NEW.currency),
       -- Not the job: a provider may read that only once the customer has paid (R-05), so it opened
       -- a page that could never load. The alert that the customer has paid opens it.
-      '/offers');
+      CASE WHEN NEW.author_side = 'customer' THEN '/requests/' || NEW.request_id::text
+           ELSE '/offers' END);
   ELSIF NEW.status = 'expired' AND OLD.status = 'pending'
         AND NEW.status_reason = 'sibling_accepted' THEN
     -- The losing provider is told plainly, and told nothing about who won or for how much.

@@ -163,13 +163,20 @@ export class MockProviderRepository extends MockRepo {
     return [...new Set(offers.map((o) => o.requestId))].flatMap((id) => {
       const request = this.db.requests[id];
       if (!request || this.isBlockedPair(request.customerId, me)) return [];
-      return {
+      const row = {
         threadId: `${id}:${me}`,
         requestId: id,
         categoryId: request.categoryId,
         isCustomCategory: request.isCustomCategory,
-        description: request.description,
         urgency: request.urgency,
+      };
+      // Once the customer has chosen somebody else: the service, and closed.
+      if (!OPEN_FOR_OFFERS.has(request.status) && !doesJob(request, me)) {
+        return { ...row, status: 'closed' as const, hasDestination: false };
+      }
+      return {
+        ...row,
+        description: request.description,
         status: request.status,
         hasDestination: request.destination !== undefined,
         area: this.asFeedRow(request).pickup.point,

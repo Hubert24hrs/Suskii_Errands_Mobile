@@ -1,9 +1,9 @@
 -- Migration 20261222150200: staff can call both people of a stuck paid job and of no other, an
--- approved commission is the one charged, and an accepted offer opens the provider's offers.
+-- approved commission is the one charged, and whoever wrote an accepted offer is told.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(29);
+SELECT plan(31);
 
 CREATE FUNCTION pg_temp.as_user(p_user text) RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
@@ -240,6 +240,38 @@ SELECT is((SELECT count(*)::int FROM public.notifications n
            WHERE n.user_id = '5b172002-0000-4000-8000-000000000002'
              AND n.deep_link = '/provider/jobs/' || pg_temp.job('st')::text), 1,
   'the alert that the customer has paid opens the job');
+
+-- A counter-offer the provider accepts: the customer wrote it, waits for the answer and has to pay.
+CREATE FUNCTION pg_temp.accepted(p_user text) RETURNS text LANGUAGE sql AS $fn$
+  SELECT coalesce(string_agg(replace(coalesce(n.deep_link, 'nothing'), pg_temp.job('bargain')::text, '<errand>')
+                             || ' ' || (n.params ->> 'amount_minor'), ', '), 'not told')
+  FROM public.notifications n
+  WHERE n.user_id = p_user::uuid AND n.kind = 'offer_accepted'
+    AND n.params ->> 'request_id' = pg_temp.job('bargain')::text;
+$fn$;
+SELECT pg_temp.as_user('5b172001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+INSERT INTO sj VALUES ('bargain', public.create_request(p_idempotency_key => 'key-172-req-0000000001',
+  p_category_key => 'personal_assistance', p_description => 'Queue at the bank',
+  p_pickup_label => 'Ikeja', p_pickup_lat => 6.6018, p_pickup_lng => 3.3515));
+SELECT public.publish_request(pg_temp.job('bargain'), 'key-172-bargain-pub-01');
+RESET ROLE;
+SELECT pg_temp.as_user('5b172002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+INSERT INTO sj VALUES ('asked', public.create_offer('key-172-bargain-off-01', pg_temp.job('bargain'), 1000000));
+RESET ROLE;
+SELECT pg_temp.as_user('5b172001-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
+INSERT INTO sj VALUES ('answered', public.counter_offer('key-172-bargain-ctr-01', pg_temp.job('asked'), 900000));
+RESET ROLE;
+SELECT pg_temp.as_user('5b172002-0000-4000-8000-000000000002');
+SET LOCAL ROLE authenticated;
+SELECT public.accept_offer('key-172-bargain-acc-01', pg_temp.job('answered'));
+RESET ROLE;
+SELECT is(pg_temp.accepted('5b172001-0000-4000-8000-000000000001'), '/requests/<errand> 900000',
+  'a customer whose counter-offer is accepted is told, and the notice opens the errand to pay for');
+SELECT is(pg_temp.accepted('5b172002-0000-4000-8000-000000000002'), 'not told',
+  'the provider is not told about their own tap');
 
 -- ---------------------------------------------------------------------------------------------
 -- 5. Pre-registered SIM cards.

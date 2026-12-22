@@ -129,6 +129,8 @@ test('a count of strikes is about the person, and closing it changes nothing', (
 });
 
 test('what becomes of it follows from whether anybody can see it now', () => {
+  const child = { priority: 1, labels: ['text', 'underage'], visibility: 'hidden' };
+  const profileNow = { profile: { kind: 'profile' }, picturePaths: [] };
   const cases = [
     [{ kind: 'meet_photo', visibility: 'hidden' }, 'shows', 'neverShown'],
     [{ kind: 'meet_photo', visibility: 'shown' }, 'stays', 'comesDown'],
@@ -137,6 +139,11 @@ test('what becomes of it follows from whether anybody can see it now', () => {
     [{ kind: 'meet_profile', labels: ['contact', 'text'], visibility: 'hidden' }, 'shows', 'clearsBio'],
     [{ kind: 'meet_game_answer', labels: ['hold', 'scam'], visibility: 'hidden' }, 'shows', 'neverShown'],
     [{ kind: 'meet_status', visibility: 'gone' }, 'gone', 'gone'],
+    // Words about a child: what they were stays on the case, and what is there now is shown.
+    [{ ...child, kind: 'meet_profile', profileNow }, 'showsNow', 'clearsBio'],
+    [{ ...child, kind: 'meet_prompt', profileNow }, 'showsNow', 'neverShown'],
+    [{ ...child, kind: 'meet_prompt' }, 'gone', 'gone'],
+    [{ ...child, kind: 'meet_game_answer' }, 'shows', 'neverShown'],
   ];
   for (const [more, allowed, removed] of cases) {
     const label = JSON.stringify(more);
