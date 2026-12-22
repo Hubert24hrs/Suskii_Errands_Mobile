@@ -529,8 +529,8 @@ void main() {
           provider: true,
           phone: workerPhone,
         );
-        final ownerGateway = await signedIn('e2e-owner-$run@suskii.test');
-        final owner = SupabaseOrganizationRepository(ownerGateway);
+        final inviterGateway = await signedIn('e2e-owner-$run@suskii.test');
+        final owner = SupabaseOrganizationRepository(inviterGateway);
         final worker = SupabaseOrganizationRepository(
           await signedIn('e2e-worker-$run@suskii.test'),
         );
@@ -578,12 +578,15 @@ void main() {
         );
         Future<OrgMember> inviteByEmail(String email) async {
           final id = SupabaseGateway.asId(
-            await ownerGateway.rpc('invite_member_by_email', <String, Object?>{
-              'p_idempotency_key': newIdempotencyKey(),
-              'p_organization_id': org.id,
-              'p_email': email,
-              'p_role': BusinessRole.worker.name,
-            }),
+            await inviterGateway.rpc(
+              'invite_member_by_email',
+              <String, Object?>{
+                'p_idempotency_key': newIdempotencyKey(),
+                'p_organization_id': org.id,
+                'p_email': email,
+                'p_role': BusinessRole.worker.name,
+              },
+            ),
           );
           return (await owner.getMembers()).firstWhere((m) => m.userId == id);
         }
