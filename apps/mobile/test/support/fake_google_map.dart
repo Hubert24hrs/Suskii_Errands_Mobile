@@ -83,6 +83,11 @@ class FakeGoogleMap {
   final WidgetTester tester;
   final List<GeoPoint> sentTo = <GeoPoint>[];
 
+  /// Where the camera is seen first once the app has sent it somewhere: a
+  /// phone's map can say so before the app has drawn its next frame. Null
+  /// says nothing until [rest].
+  GeoPoint? passes;
+
   Future<Object?> _onMapCall(MethodCall call) async {
     if (call.method == 'camera#animate' || call.method == 'camera#move') {
       final update = (call.arguments as Map)['cameraUpdate'] as List<Object?>;
@@ -90,6 +95,8 @@ class FakeGoogleMap {
         final [lat as double, lng as double] = update[1]! as List<Object?>;
         sentTo.add(GeoPoint(latitude: lat, longitude: lng));
       }
+      final seen = passes;
+      if (seen != null) _move(seen);
     }
     return null;
   }
@@ -104,21 +111,26 @@ class FakeGoogleMap {
     return GeoPoint(latitude: target.latitude, longitude: target.longitude);
   }
 
-  /// The map comes to rest with the pin on [point].
-  Future<void> rest(GeoPoint point) async {
-    _map.onCameraMove!(
-      gm.CameraPosition(target: gm.LatLng(point.latitude, point.longitude)),
-    );
+  void _move(GeoPoint point) => _map.onCameraMove!(
+    gm.CameraPosition(target: gm.LatLng(point.latitude, point.longitude)),
+  );
+
+  /// The map comes to rest with the pin on [point], and with [onTo] is moved
+  /// on there before the next frame.
+  Future<void> rest(GeoPoint point, {GeoPoint? onTo}) async {
+    _move(point);
     _map.onCameraIdle!();
+    if (onTo != null) _move(onTo);
     await tester.pump();
   }
 
-  /// The person moves the map until the pin is on [point].
-  Future<void> dragTo(GeoPoint point) async {
+  /// The person moves the map until the pin is on [point], and with [onTo]
+  /// goes straight on.
+  Future<void> dragTo(GeoPoint point, {GeoPoint? onTo}) async {
     await tester.ensureVisible(finder);
     await tester.pump();
     final gesture = await tester.startGesture(tester.getCenter(finder));
     await gesture.up();
-    await rest(point);
+    await rest(point, onTo: onTo);
   }
 }

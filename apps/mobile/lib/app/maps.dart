@@ -153,6 +153,11 @@ class _PickupMapState extends ConsumerState<PickupMap>
     with AutomaticKeepAliveClientMixin<PickupMap> {
   gm.GoogleMapController? _controller;
   GeoPoint? _target;
+
+  /// The point the page was handed last. It comes back as
+  /// [PickupMap.point], and is not one from outside, wherever a moving
+  /// camera has got to by then.
+  GeoPoint? _reported;
   bool _locating = false;
   String? _locationError;
 
@@ -224,7 +229,7 @@ class _PickupMapState extends ConsumerState<PickupMap>
       if (!mounted || point == null || widget.point != null || _chosen) return;
       _chosen = true;
       _target = point;
-      widget.onChanged(point);
+      _report(point);
       unawaited(
         _controller?.animateCamera(
           gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
@@ -240,6 +245,11 @@ class _PickupMapState extends ConsumerState<PickupMap>
     _address.dispose();
     _controller?.dispose();
     super.dispose();
+  }
+
+  void _report(GeoPoint point) {
+    _reported = point;
+    widget.onChanged(point);
   }
 
   /// The map came to rest with the pin on [target]: report the point, then
@@ -258,7 +268,7 @@ class _PickupMapState extends ConsumerState<PickupMap>
       return;
     }
     _chosen = true;
-    widget.onChanged(target);
+    _report(target);
     if (widget.onAddress != null) _address.settled(target);
   }
 
@@ -271,9 +281,11 @@ class _PickupMapState extends ConsumerState<PickupMap>
     final target = _target;
     if (point != null &&
         point != oldWidget.point &&
+        point != _reported &&
         (target == null ||
             (point.latitude - target.latitude).abs() > 1e-5 ||
             (point.longitude - target.longitude).abs() > 1e-5)) {
+      _reported = null;
       _target = point;
       _chosen = true;
       // A point given from outside comes with its own address.
@@ -310,7 +322,7 @@ class _PickupMapState extends ConsumerState<PickupMap>
     }
     _target = point;
     _chosen = true;
-    widget.onChanged(point);
+    _report(point);
     unawaited(
       _controller?.animateCamera(
         gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
@@ -381,7 +393,7 @@ class _PickupMapState extends ConsumerState<PickupMap>
     _address.mark(point, keepWithinMetres: 150);
     _target = point;
     _chosen = true;
-    widget.onChanged(point);
+    _report(point);
     (widget.onFound ?? widget.onAddress)?.call(found.label);
     unawaited(
       _controller?.animateCamera(

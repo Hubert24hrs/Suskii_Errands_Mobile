@@ -177,6 +177,51 @@ void main() {
     await app.dispose(tester);
   });
 
+  // A map on the move can say so before the page has drawn the point it was
+  // just handed. That point then passed for one from outside, which brings its
+  // own address: the one on its way was dropped, and the old address could be
+  // posted with the new pin.
+  testWidgets('a map moved on at once still gets the address of its pin', (
+    tester,
+  ) async {
+    final (app, map) = await newErrand(tester);
+    map.sentTo.clear();
+    await map.dragTo(lekki, onTo: ajah);
+    expect(canPost(tester), isFalse);
+    // Nor is it pulled back from under the customer's finger.
+    expect(map.sentTo, isEmpty);
+    await answered(tester);
+    expect(pickup(tester), lookedUp);
+    expect(tester.widget<PickupMap>(pickupMap).point, lekki);
+    expect(canPost(tester), isTrue);
+    await app.dispose(tester);
+  });
+
+  testWidgets("and so does one on its way to the phone's position", (
+    tester,
+  ) async {
+    final (app, map) = await newErrand(tester);
+    // Longer than it takes to draw the page.
+    app.behavior.latency = const Duration(milliseconds: 300);
+    map
+      ..sentTo.clear()
+      ..passes = const GeoPoint(latitude: 6.49, longitude: 3.46);
+    final locate = find.byKey(const ValueKey<String>('map.useMyLocation'));
+    await tester.ensureVisible(locate);
+    await tester.pump();
+    await tester.tap(locate);
+    await tester.pump();
+    // The phone has said where it is; the address there is still to come.
+    await tester.pump(const Duration(seconds: 1));
+    expect(canPost(tester), isFalse);
+    await answered(tester);
+    expect(pickup(tester), lookedUp);
+    expect(tester.widget<PickupMap>(pickupMap).point, ajah);
+    expect(canPost(tester), isTrue);
+    expect(map.sentTo, <GeoPoint>[ajah]);
+    await app.dispose(tester);
+  });
+
   // The form is a list. What was asked for went with the map when that was
   // scrolled away, and Post waited for it for good.
   testWidgets('somebody who scrolls on while it is on its way still gets it', (

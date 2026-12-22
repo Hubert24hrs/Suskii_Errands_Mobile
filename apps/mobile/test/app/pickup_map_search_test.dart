@@ -311,7 +311,8 @@ void main() {
     testWidgets('a found address takes the map there and keeps its words', (
       tester,
     ) async {
-      final map = FakeGoogleMap(tester);
+      final map = FakeGoogleMap(tester)
+        ..passes = const GeoPoint(latitude: 7.5, longitude: 5.2);
       await pumpMap(tester, maps: true);
       await map.dragTo(_wuse);
       // The lookup for the spot before is still waiting.
@@ -330,6 +331,22 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(point, door);
       expect(addresses, hasLength(before));
+    });
+
+    testWidgets('a point from outside takes the map there, even one it '
+        'reported before', (tester) async {
+      final map = FakeGoogleMap(tester);
+      await pumpMap(tester, maps: true);
+      await map.dragTo(_wuse);
+      for (final given in <GeoPoint>[_lekki.point, _wuse]) {
+        point = given;
+        tester.element(find.byType(StatefulBuilder)).markNeedsBuild();
+        await tester.pump();
+      }
+      expect(map.sentTo, <GeoPoint>[_lekki.point, _wuse]);
+      // It comes with its own address.
+      await tester.pump(const Duration(seconds: 2));
+      expect(places.lookedUp, isEmpty);
     });
 
     testWidgets('a pin placed by hand meanwhile is not taken away', (
