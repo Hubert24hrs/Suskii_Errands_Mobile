@@ -664,6 +664,27 @@ abstract interface class SafetyRepository {
 
   /// The link stops working at once, for everybody who has it.
   Future<void> stopTripShare(String shareId);
+
+  /// Reports [userId] to staff, naming the errand it happened on. The other
+  /// person is never told.
+  Future<void> reportUser({
+    required String userId,
+    required String requestId,
+    required UserReportReason reason,
+    required String idempotencyKey,
+    String? details,
+  });
+
+  /// Blocks [userId]: no message and no offer passes between the two any
+  /// more, in either direction, and they are not matched again. The other
+  /// person is never told. Asking twice changes nothing, so it takes no key.
+  Future<void> blockUser(String userId, {UserReportReason? reason});
+
+  Future<void> unblockUser(String userId);
+
+  /// Whether the signed-in person has blocked [userId]. That somebody has
+  /// blocked them is not something the server tells.
+  Future<bool> hasBlocked(String userId);
 }
 
 /// A live masked call. The access token is minted server-side, room-scoped
@@ -718,6 +739,10 @@ abstract interface class WalletRepository {
 
 abstract interface class ReferralRepository {
   Future<ReferralSummary> getSummary();
+
+  /// Records who invited this person, by [code] (`referralCodeFrom`). Once,
+  /// and only before their first errand or job.
+  Future<void> claimCode(String code, {required String idempotencyKey});
   Future<WalletTransaction> requestWithdrawal(
     Money amount, {
     required String idempotencyKey,
@@ -780,10 +805,13 @@ abstract interface class DisputeRepository {
 abstract interface class SupportRepository {
   Future<List<SupportTicket>> getTickets();
   Stream<List<SupportTicket>> watchTickets();
+
+  /// [jobId] names the errand the ticket is about, one of the person's own.
   Future<SupportTicket> createTicket({
     required String subject,
     required String body,
     required String idempotencyKey,
+    String? jobId,
   });
   Future<SupportTicket> replyToTicket(
     String ticketId,
@@ -910,9 +938,11 @@ abstract interface class OrganizationRepository {
     required String idempotencyKey,
   });
 
-  /// Invites a worker/dispatcher by phone. Idempotent per phone+role.
+  /// Invites a worker or dispatcher by email address; only the owner may. The
+  /// answer is the same whether or not the address has an account: a pending
+  /// member under a masked address.
   Future<OrgMember> inviteMember({
-    required String phoneE164,
+    required String email,
     required BusinessRole role,
     required String idempotencyKey,
   });

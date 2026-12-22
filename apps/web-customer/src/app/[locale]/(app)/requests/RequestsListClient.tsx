@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
-import { catalogRepository, requestRepository } from '@/lib/repositories';
+import { ownErrands } from '@/lib/myErrands';
+import { catalogRepository, requestRepository, userRepository } from '@/lib/repositories';
 import type { JobRequest } from '@/mocks/types';
 import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
@@ -61,16 +62,18 @@ function RequestCard({
 }
 
 export function RequestsListClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+  const queryClient = useQueryClient();
   // Active and history are merged into one newest-first list — the dict has
   // no separate section headings yet.
   const query = useQuery({
-    queryKey: ['requests', 'mine'],
+    // Below the key of everything the server shows me, so whatever refreshes that refreshes this.
+    queryKey: ['requests', 'mine', 'ordered'],
     queryFn: async () => {
-      const [active, history] = await Promise.all([
-        requestRepository.getMyActiveJobs(),
-        requestRepository.getMyRequestHistory({ limit: 50 }),
-      ]);
-      return [...active, ...history];
+      const me = await queryClient.ensureQueryData({
+        queryKey: ['user', 'me'],
+        queryFn: () => userRepository.getProfile(),
+      });
+      return ownErrands(requestRepository, me.id);
     },
   });
   const categoriesQuery = useQuery({

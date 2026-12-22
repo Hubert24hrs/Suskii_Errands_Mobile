@@ -110,6 +110,14 @@ abstract final class ErrorCodes {
   static const String unsupportedLanguage = 'ERR_UNSUPPORTED_LANGUAGE';
   static const String promoInvalid = 'ERR_PROMO_INVALID';
 
+  // `claim_referral_code`: somebody has one referrer, for good, and only
+  // from before their first errand or job.
+  static const String referralCodeNotFound = 'ERR_REFERRAL_CODE_NOT_FOUND';
+  static const String referralAlreadyAttributed =
+      'ERR_REFERRAL_ALREADY_ATTRIBUTED';
+  static const String referralSelf = 'ERR_REFERRAL_SELF';
+  static const String referralTooLate = 'ERR_REFERRAL_TOO_LATE';
+
   // Suskii Meet v5 (M1). `contracts/v1/error-codes/codes.json`.
   static const String meetEligibilityRequired = 'ERR_MEET_ELIGIBILITY_REQUIRED';
 

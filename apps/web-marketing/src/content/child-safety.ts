@@ -24,7 +24,8 @@
  * before anybody else sees it, and one that is doubtful or could not be checked waits for a person
  * (ADR-0065, which must be deployed before this page goes up; RB-08 has the order). The check judges
  * nobody's age and compares nothing with known abuse images, so the page must never suggest that it
- * finds either. An under-18 date closes the account for 30 days, not the phone (ADR-0064). The page
+ * finds either. An under-18 date closes the account for 30 days, not the phone (ADR-0064), and
+ * hosting or joining a meet-up asks for the date too (`create_meetup`, `join_meetup`). The page
  * promises only what one admin can do: a single super_admin can suspend for up to a year and bar
  * the devices (`admin_meet_suspend`), while a permanent ban needs a second admin
  * (`admin_meet_approve_ban`), so it says "suspend" until two admins exist. It names no phone
@@ -78,7 +79,7 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
           kind: 'list',
           items: [
             'Our Google Play listing is for adults only, and Google can stop people it knows are under 18 from finding and installing the app.',
-            'Suskii Meet asks for your date of birth the first time you open it. Our server works out your age where you live. Anyone under 18 is turned away, we do not keep the date they gave, and that account cannot try again for 30 days.',
+            'Suskii Meet asks for your date of birth the first time you open it, or the first time you host or join a meet-up, whichever comes first. Our server works out your age where you live. Anyone under 18 is turned away, we do not keep the date they gave, and that account cannot try again for 30 days.',
             'Once Meet has accepted your date of birth, it cannot be changed in the app. A correction needs proof of identity sent to support.',
             'A report that someone may be under 18 takes their Meet profile out of discovery straight away, before anyone has looked at the report.',
           ],

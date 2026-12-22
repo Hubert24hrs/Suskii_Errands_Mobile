@@ -13,6 +13,7 @@ import {
 import type { NotificationPreferences } from '@/mocks/types';
 import { ContactPhoneForm } from '@/components/ContactPhoneForm';
 import { HomeAddressCard } from '@/components/HomeAddressCard';
+import { MeetPlanNote } from '@/components/MeetPlanNote';
 import { Modal } from '@/components/Modal';
 import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
 import { StateBlock } from '@/components/StateBlock';
@@ -460,9 +461,16 @@ function DataSection({ dict }: { dict: Dictionary }) {
           </button>
         </div>
         {exportRef ? (
-          <p className="break-all rounded-md bg-surface-muted px-md py-sm font-mono text-body-small text-ink-secondary dark:bg-surface-dark-muted dark:text-ink-dark-secondary">
-            {exportRef}
-          </p>
+          <div
+            role="status"
+            className="flex flex-col gap-xs rounded-md bg-surface-muted px-md py-sm text-body-small text-ink-secondary dark:bg-surface-dark-muted dark:text-ink-dark-secondary"
+          >
+            <p>
+              {dict.settings.dataExportReferenceLabel}{' '}
+              <span className="break-all font-mono">{exportRef}</span>
+            </p>
+            <p>{dict.settings.dataExportNote}</p>
+          </div>
         ) : null}
         {error ? (
           <p role="alert" className="text-body-small text-error dark:text-error-dark">
@@ -536,6 +544,7 @@ function DeleteAccountSection({ dict }: { dict: Dictionary }) {
           <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
             {dict.settings.deleteConfirmBody}
           </p>
+          <MeetPlanNote dict={dict} />
           {error ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">
               {error}

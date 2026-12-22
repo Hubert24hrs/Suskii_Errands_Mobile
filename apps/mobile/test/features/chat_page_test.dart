@@ -9,6 +9,7 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
+import 'package:suskii_mobile/app/external_links.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/features/customer/chat_page.dart';
 
@@ -244,11 +245,19 @@ void main() {
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });
 
-  testWidgets('a shared location reads as coordinates, never "null, null"', (
+  // Finding 26: it was two bare numbers, which nobody can walk to.
+  testWidgets('a shared location opens the way there, on either side', (
     tester,
   ) async {
+    final urls = <String>[];
     await pump(
       tester,
+      overrides: <Override>[
+        externalUrlProvider.overrideWithValue((url) async {
+          urls.add(url);
+          return true;
+        }),
+      ],
       messages: <ChatMessage>[
         ChatMessage(
           id: 'msg-1',
@@ -258,18 +267,35 @@ void main() {
           location: const GeoPoint(latitude: 6.5244, longitude: 3.3792),
           createdAt: DateTime.utc(2026, 12, 20),
         ),
-        // A point the mappers could not read (audit 2026-12-19b, A.17).
+        // Their own.
         ChatMessage(
           id: 'msg-2',
           jobId: 'job-1',
+          senderId: 'user-1',
+          type: ChatMessageType.location,
+          location: _kigali,
+          createdAt: DateTime.utc(2026, 12, 20, 0, 1),
+        ),
+        // A point the mappers could not read (audit 2026-12-19b, A.17).
+        ChatMessage(
+          id: 'msg-3',
+          jobId: 'job-1',
           senderId: 'provider-1',
           type: ChatMessageType.location,
-          createdAt: DateTime.utc(2026, 12, 20, 0, 1),
+          createdAt: DateTime.utc(2026, 12, 20, 0, 2),
         ),
       ],
     );
-    expect(find.text('6.5244, 3.3792'), findsOneWidget);
-    expect(find.text(l10n.chatLocationShared), findsOneWidget);
+    expect(find.text(l10n.chatLocationShared), findsNWidgets(3));
     expect(find.textContaining('null'), findsNothing);
+    final links = find.text(l10n.openInGoogleMaps);
+    expect(links, findsNWidgets(2));
+    await tester.tap(links.first);
+    await tester.tap(links.last);
+    await tester.pumpAndSettle();
+    expect(urls.toSet(), <String>{
+      'https://www.google.com/maps/dir/?api=1&destination=6.524400,3.379200',
+      'https://www.google.com/maps/dir/?api=1&destination=-1.944100,30.061900',
+    });
   });
 }

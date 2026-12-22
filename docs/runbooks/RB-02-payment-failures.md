@@ -30,6 +30,9 @@ role and `29_payments_test` asserts it. The only doors are `public.gateway_confi
 - `payment_pending` count climbing; the `payment-ttl` cron (`*/5 * * * *`) expiring more than it
   usually does.
 - `get_health()` shows `outbox_stuck` degraded, or `webhook_partition` unhealthy.
+- `get_health()` shows `payment_exceptions` failing with `refunds_failed` or `refunds_held`, or the
+  money alarm (`health?scope=money`) shows `refunds_waiting`: a customer is still owed a refund. See
+  *A refund the gateway refused* and *A refund whose outcome is unknown* below.
 - Gateway status page, or a spike in `payments.status = 'failed'` for one method or one country.
 
 ## Impact
@@ -419,9 +422,8 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
       `gateway_fail_refund('<refund id>', 'charged_back')` as the service role, then settle the
       books as above.
     - **The refund is still owed** (the bank reversed its chargeback, say): resolve the row, then
-      emit `refund.requested` with the payload `private.refunds_request_execution` builds, as in
-      step 3 of "A refund whose outcome is unknown" below. Skip `gateway_refund_unsent`: a
-      refund held this way wrote down no attempt.
+      send it with `private.send_refund_again` ("A refund the gateway refused", below). It refuses
+      while the row is open.
   - A refund on a payment whose chargeback is **booked** never goes. Finance sees the booking as
     its `chargeback_contest` row. Fail any pending refund on that payment as above.
   - `gateway_confirm_payment` now refuses a payment with a chargeback recorded, as
@@ -560,12 +562,80 @@ select * from private.overdue_disputes(private.overdue_dispute_hours());
 both texts and the money postings stay. A court order or a regulator's request to keep a case's
 evidence longer: raise the setting before the date, and write down which case and why.
 
+## A refund the gateway refused (2026-12-22)
+
+A refund that was refused is a customer who is still owed money. Which alarm says so depends on
+whether it can still go by itself.
+
+**It waits and is tried again:** `health?scope=money`, check `refunds_waiting`. Nothing was sent,
+so the refund stays `pending` and is tried every hour for five days (after too many requests,
+every ten minutes). There is nothing to press: fix the cause and the next try goes.
+
+| `by_reason` | What to fix | The check |
+|---|---|---|
+| `gateway_insufficient_balance` | Flutterwave takes refunds from the balance in that currency, collected or available, and it is too low. It fills as customers pay. To top it up: RB-04 | warns at once, fails after `payout_balance_wait_alarm_hours` (remote_config, default 24; 0 = at once) |
+| `gateway_http_429` | Too many requests. Nothing, unless it stays | the same |
+| `gateway_not_enabled` | Refunds are not enabled on the Flutterwave account | fails at once |
+| `gateway_ip_not_allowed` | The relay's address is missing from the whitelist (RB-04, *Flutterwave*) | fails at once |
+| `gateway_http_401` | The secret key is wrong or was changed | fails at once |
+
+Once it is fixed, the database owner can bring the next try forward to the next minute:
+
+```sql
+update private.outbox set not_before = null
+where event_type = 'refund.requested' and dispatched_at is null and not_before is not null;
+```
+
+**It was refused for good, or still after five days:** the health check `payment_exceptions` fails
+with `refunds_failed`, and the console lists a payment problem `refund_failed` with the refund, the
+charge and the reason. The refund is `failed`. Nothing was posted, so the books still owe it.
+
+1. Read `detail.reason`, and `detail.why` where there is one. `ERR_REFUND_NOT_FOUND`: the payment has
+   no charge on a gateway. `ERR_NO_PROVIDER_CONFIGURED`: the payment's gateway is not set up on this
+   environment. Anything else is Flutterwave's answer.
+2. In the Flutterwave dashboard, open the charge (`detail.charge_id`) and look at its refunds.
+3. **The money went back after all** (the amount matches): record it, then resolve the problem in the
+   console with what you saw.
+   ```sql
+   begin;
+   update public.refunds set status = 'pending' where id = '<refund id>' and status = 'failed';
+   select public.gateway_execute_refund('<refund id>', '<Flutterwave refund id>');
+   commit;
+   ```
+4. **It did not, and the cause is fixed:** send it again. This also closes the problem, and a refund
+   that is refused again opens it again.
+   ```sql
+   select private.send_refund_again('<refund id>', '<what you saw and fixed>');
+   ```
+   It refuses a refund that is paid, one a worker may still be sending, and one whose chargeback is
+   under review or booked. **Never write the event by hand:** the function's checks are what stops a
+   customer being paid twice.
+5. **The gateway cannot do it at all:** the customer has to be paid from the company's own bank
+   account. Agree it with finance's lead, pay, record it as in step 3 with the bank's reference in
+   place of Flutterwave's, and in the same transaction move the amount to the account it left:
+   ```sql
+   select ledger.post('adjustment', r.currency, 'refund-by-bank:' || r.id, jsonb_build_array(
+            jsonb_build_object('owner_kind', 'platform', 'account_type', 'gateway_available',
+                               'amount_minor', r.amount_minor),
+            jsonb_build_object('owner_kind', 'platform', 'account_type', 'platform_bank',
+                               'amount_minor', -r.amount_minor)), r.request_id)
+   from public.refunds r where r.id = '<refund id>';
+   ```
+
+Resolving the problem in the console without one of these quiets the alarm and leaves the customer
+unpaid. The refunds that are still owed, whatever their problem says:
+
+```sql
+select r.id, r.status, r.amount_minor, r.currency, r.reason_code, r.created_at
+from public.refunds r where r.status in ('failed', 'pending') order by r.created_at;
+```
+
 ## A refund our relay refused (2026-12-17)
 
 Found in the staging end-to-end run: the relay image still running predated the refund path
 (ADR-0039 note, 2026-12-17), so `POST /v3/transactions/:id/refund` got the relay's own
 `404 relay_path_not_allowed`. The worker read that as Flutterwave refusing and recorded the refund
-**failed**, and nothing retries a failed refund, so the customer's ₦400 of unspent goods money
+**failed**, and nothing retried a failed refund, so the customer's ₦400 of unspent goods money
 stopped there.
 
 Now a `relay_*` answer becomes `gateway_relay_*` and the worker **retries** it instead: Flutterwave
@@ -575,20 +645,22 @@ environment, then roll the printed digest out with
 `gcloud run services update flw-relay --project <project> --region europe-west2 --image <digest>` (RB-04 explains why
 `infra-deploy` does not). Look for `payments.worker.refund_relay_refused` in the worker logs.
 
-A refund already recorded `failed` this way is not retried by this change: re-issue it by hand
-after the redeploy, against the same charge. Done on staging 2026-12-17 for the one such refund: in
-one statement, set the `refunds` row back to `pending` (only from `failed`) and emit
-`refund.requested` with the payload `private.refunds_request_execution` builds. A failed refund
-posted nothing, so the ledger still owes it and nothing else changes; it settled within a minute.
+It retries once a minute, eight times, and is then stuck (`outbox_stuck`). After the redeploy, send
+it with `private.send_refund_again` (the section above), as also a refund recorded `failed` this way.
+A failed refund posted nothing, so the ledger still owes it and nothing else changes. The one on
+staging was sent again by hand on 2026-12-17 and settled within a minute.
 
 ## A refund whose outcome is unknown (2026-12-17, audit P.1)
 
 A refund call that times out, or loses its connection after the relay forwarded it, may still have
-been paid by Flutterwave. A refund carries **no idempotency key**, so sending it again could refund
-the customer twice. The worker therefore sends a refund **once**. If no answer comes back, it:
+been paid by Flutterwave. So may one that is answered with an error on Flutterwave's side (HTTP 5xx,
+`gateway_http_502` for example) or with something nobody can read; until 2026-12-22 those counted as
+refused. A refund carries **no idempotency key**, so sending it again could refund the customer twice.
+The worker therefore sends a refund **once**. If no clear answer comes back, it:
 - leaves the refund `pending`, because the books still owe it;
 - records the payment exception `refund_outcome_unknown`, with the refund id, the charge id and
-  the charge reference in `detail`, which turns the `payment_exception` health check to warn;
+  the charge reference in `detail`, which fails the `payment_exceptions` health check
+  (`refunds_held`);
 - logs `payments.worker.refund_outcome_unknown`;
 - stops.
 
@@ -597,21 +669,23 @@ To clear one:
 2. **Refunded** (the amount matches the exception's `amount_minor`): record it with
    `gateway_execute_refund(<refund id>, <Flutterwave refund id>)` as the service role. That posts
    money-flows 5a or 5b and settles the row.
-3. **Not refunded**: re-issue it. Call `gateway_refund_unsent(<refund id>)` first, as the
-   service role, so the worker may send it again; then emit `refund.requested` with the payload
-   `private.refunds_request_execution` builds. The row is already `pending`, so set nothing back.
-4. Resolve the exception with `resolve_payment_exception`, writing down which of the two it was.
-   If a refund you re-issued times out again, the same row opens again (since `20261219220000`,
-   with `previous_resolution` saying what you decided last time). Treat it as a new incident and
-   start again at step 1.
+3. **Not refunded**: the database owner sends it again, which also closes the exception:
+   ```sql
+   select private.send_refund_again('<refund id>', 'Not on Flutterwave, checked <when>.');
+   ```
+   If there is any doubt, wait and look again: sending it is the step that cannot be undone.
+4. After step 2, resolve the exception (`resolve_payment_exception`, the console's *Resolve*), writing
+   down what you saw. If a refund you sent again times out again, the same row opens again (since
+   `20261219220000`, with `previous_resolution` saying what you decided last time). Treat it as a new
+   incident and start again at step 1.
 
 **The send is written down before it goes out** (`private.refund_attempts`, through
 `gateway_refund_begin`). An attempt that died before recording its answer, because the run hit
 the function's time limit or the claim's lease lapsed, is found by the next claim and held the same
 way, with the reason `previous_attempt_unanswered`, instead of being sent again. A refusal by our
-own relay (`gateway_relay_*`, the section above) forgets its attempt, because it never reached
-Flutterwave, so its retry still sends. **The re-issue in the section above now needs
-`gateway_refund_unsent` first**, or the worker holds it instead.
+own relay (`gateway_relay_*`, the section above), and one the worker tries again by itself, forgets
+its attempt, because nothing was sent. `private.send_refund_again` forgets it too, which is why it
+must only be used once somebody has looked.
 
 The refund call's timeout is now 25 s (other calls keep 10 s), longer than the relay's 20 s upstream timeout. A slow
 Flutterwave therefore comes back as the relay's `relay_upstream_timeout`, which the adapter

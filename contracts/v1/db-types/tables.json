@@ -6869,6 +6869,50 @@
           },
           "nullable": true,
           "server_default": false
+        },
+        {
+          "name": "evidence",
+          "type": {
+            "type": "object"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "evidence_until",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "taken_by",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "taken_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "escalated_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
         }
       ],
       "privileges": {

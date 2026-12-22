@@ -80,7 +80,12 @@ export class SupabaseProviderKycRepository {
     const stepRows = (await this.gateway.rpc('get_my_kyc_profile', { p_mode: 'provider' })) as Row[];
     const profile = await this.gateway.selectSingle('provider_profiles', 'kind, vehicle_type', 'user_id', userId);
     const services = await this.gateway.selectList('provider_services', 'category_id');
-    const areas = await this.gateway.selectList('provider_service_areas', 'city_id');
+    // Oldest first, as the server takes them: jobs are looked for around the first one while a
+    // provider's position is unknown.
+    const areas = await this.gateway.selectList('provider_service_areas', 'city_id', {
+      orderBy: 'created_at',
+      ascending: true,
+    });
     await this.ensureKeyMappings(services.length > 0, areas.length > 0);
     const steps = stepRows.map(kycStepFromProfileRow).filter((step) => step.kind !== 'customer_facial');
     const submitted = stepRows[0]?.['submitted_for_review_at'];

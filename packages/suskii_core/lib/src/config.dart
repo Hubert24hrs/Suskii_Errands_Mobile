@@ -183,3 +183,16 @@ String? clientKeyProblem(String key) {
   }
   return null;
 }
+
+final RegExp _codeInLink = RegExp('[?&]code=([a-z0-9]+)', caseSensitive: false);
+final RegExp _referralCode = RegExp(r'^[A-HJ-NP-Z2-9]{8}$');
+
+/// The referral code in what somebody typed or pasted, as the server keeps
+/// it: capitals, no spaces, taken out of a whole invitation link or message
+/// ([referralShareLink]). Null when it holds none. Codes never have an I, O,
+/// 0 or 1, which are easily taken for each other.
+String? referralCodeFrom(String typed) {
+  final text = _codeInLink.firstMatch(typed)?.group(1) ?? typed;
+  final code = text.replaceAll(RegExp(r'\s'), '').toUpperCase();
+  return _referralCode.hasMatch(code) ? code : null;
+}

@@ -516,10 +516,15 @@ release, in one step. It opens when all of this is true **on production**, and n
    in *Meet safety*, takes it, decides it and closes it. What waits under *Content waiting* can be
    allowed or removed there too. Nobody can handle their own report, and a child-safety one keeps the
    alarm on until it is dealt with, so finish it the same hour.
-4. **The opening checklist is ticked** (console, *Meet safety*, *Opening checklist*), each item by
+4. **Meet-ups ask for the date of birth.** With Meet still open to testers only, a tester who has not
+   given one yet joins somebody else's meet-up in the app, and a second one does it on the website. Both
+   must be asked for their date of birth and then be let in. Once Meet is open the server refuses
+   everybody who never gave one (`ERR_MEET_ELIGIBILITY_REQUIRED`), so an app or a website that does not
+   ask shuts people out of meet-ups that work today. If either does not ask, do not open.
+5. **The opening checklist is ticked** (console, *Meet safety*, *Opening checklist*), each item by
    somebody who has just looked, with a note that says what they saw. The two public pages count only
    after line b.
-5. **Nothing is missing.** This must return no row:
+6. **Nothing is missing.** This must return no row:
 
    ```sql
    SELECT 'checklist' AS what, s.item AS missing FROM private.meet_readiness_state() s
@@ -538,7 +543,7 @@ release, in one step. It opens when all of this is true **on production**, and n
    WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'meet-media-dispatch' AND j.active);
    ```
 
-6. **Open it** (RB-17 section 8). Then, on a phone in each open country, join with a new account that is
+7. **Open it** (RB-17 section 8). Then, on a phone in each open country, join with a new account that is
    not a tester, add a photo and see other people.
 
 **Paid plans** open after that, when their own list is complete (RB-20, *Switching `meet.vip` on*).

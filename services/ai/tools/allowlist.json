@@ -76,6 +76,7 @@
     "decide_business_verification",
     "raise_sos",
     "sos_contact_phone",
+    "staff_job_contact",
     "set_contact_phone",
     "my_contact_phone",
     "create_trip_share",
@@ -187,6 +188,7 @@
   "deny_rationale": {
     "raise_sos": "An emergency must never depend on a model understanding somebody. The concierge shows the SOS card and the country's emergency numbers; the person presses the button (ai-design 4.2).",
     "sos_contact_phone": "The phone number of somebody who has just pressed SOS, for the staff member who is going to ring them back. It reaches a person with the alert open in front of them, after an audit row is written, and no model is that person.",
+    "staff_job_contact": "The phone number of the customer or the provider of a paid job that has stopped moving, for the staff member who is going to ring them. The same reason as sos_contact_phone.",
     "set_contact_phone": "The number Suskii's safety desk rings after an SOS. The person types it into the app themselves, so the number saved is the number they meant; one a model misheard or misread would put a stranger's phone where the desk calls, and a transcript that contains it is a copy nobody can delete.",
     "my_contact_phone": "Same as set_contact_phone: the app shows a person their own number, masked. A model gains nothing by reading it, and a transcript would keep it.",
     "job_trail": "A route is the most sensitive thing the platform holds. It has a reason test of its own and no reason involves a chat assistant.",

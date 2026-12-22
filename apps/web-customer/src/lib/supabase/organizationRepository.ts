@@ -2,7 +2,7 @@
 // (packages/suskii_data/lib/src/supabase/supabase_organization_repository.dart):
 // the organization and its people from `my_organization` /
 // `my_organization_members`; `register_organization` seals the registration
-// number; inviting is by phone (`invite_member_by_phone`) and the invitee
+// number; inviting is by email (`invite_member_by_email`) and the invitee
 // accepts through `my_organization_invitations` / `accept_organization_invite`;
 // dispatch is `dispatch_job`; vehicles are `register_vehicle` /
 // `assign_vehicle`, the plate shown masked.
@@ -43,6 +43,7 @@ export function organizationFromRow(row: Row): Organization {
     payoutAccountSet: row['payout_account_set'] === true,
     memberCount: Number(row['member_count'] ?? 0),
     activeVehicleCount: Number(row['active_vehicle_count'] ?? 0),
+    myRole: role(row['my_role']),
   };
 }
 
@@ -60,6 +61,7 @@ export function orgMemberFromRow(row: Row): OrgMember {
   return {
     userId: SupabaseGateway.asId(row['user_id']),
     displayName: (row['display_name'] as string | null) ?? '',
+    invited: row['status'] === 'invited',
     role: role(row['role']),
     verificationStatus: verificationFromWire(row['verification_status']),
     jobsCompleted: Number(row['jobs_completed'] ?? 0),
@@ -201,19 +203,14 @@ export class SupabaseOrganizationRepository {
     return this.requireMyOrganization();
   }
 
-  async inviteMember(options: { phoneE164: string; role: BusinessRole; idempotencyKey: string }): Promise<OrgMember> {
-    const orgId = await this.requireOrgId();
-    const userId = SupabaseGateway.asId(
-      await this.gateway.rpc('invite_member_by_phone', {
-        p_idempotency_key: options.idempotencyKey,
-        p_organization_id: orgId,
-        p_phone_e164: options.phoneE164,
-        p_role: options.role,
-      }),
-    );
-    const member = (await this.getMembers()).find((m) => m.userId === userId);
-    if (!member) throw new AppError(ErrorCodes.unknown);
-    return member;
+  /** The answer is the same for an address with an account and one without. */
+  async inviteMember(options: { email: string; role: BusinessRole; idempotencyKey: string }): Promise<void> {
+    await this.gateway.rpc('invite_member_by_email', {
+      p_idempotency_key: options.idempotencyKey,
+      p_organization_id: await this.requireOrgId(),
+      p_email: options.email,
+      p_role: options.role,
+    });
   }
 
   async removeMember(userId: string, _idempotencyKey: string): Promise<void> {

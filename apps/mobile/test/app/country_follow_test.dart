@@ -168,12 +168,29 @@ void main() {
     await app.dispose(tester);
   });
 
-  testWidgets('a country Suskii has not opened says so once, and is not '
-      'offered again on every return to the app', (tester) async {
+  // Before, the question was put, and "yes" ended in an error: the server
+  // moves nobody into a country that is not open (owner, 2026-12-22).
+  testWidgets('a country Suskii has not opened is not offered, and is once it '
+      'opens', (tester) async {
     phoneOn(tester, 'gh');
     final app = await signedIn(tester);
+    expect(find.byKey(_switch), findsNothing);
+    await backToTheApp(tester);
+    expect(find.byKey(_switch), findsNothing);
 
+    app.database.openCountries.add('GH');
+    app.container.invalidate(bootstrapProvider);
+    await settle(tester);
+    await backToTheApp(tester);
     expect(find.text(l10n.countryFollowTitle(l10n.countryGh)), findsOneWidget);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a country that closes under the question says so once, and is '
+      'not offered again on every return to the app', (tester) async {
+    phoneOn(tester, 'rw');
+    final app = await signedIn(tester);
+    app.database.openCountries.remove('RW');
     await tester.tap(find.byKey(_switch));
     await settle(tester);
     expect(find.text(l10n.errCountryDisabled), findsOneWidget);

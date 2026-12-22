@@ -10,15 +10,22 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/device_location.dart';
+import '../../app/dialler.dart';
 import '../../app/error_l10n.dart';
+import '../../app/external_links.dart';
 import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../customer/rating_sheet.dart';
+import '../customer/sos_sheet.dart';
 import '../shared/dispute_widgets.dart';
 import '../shared/goods_money.dart';
+import '../shared/job_help_button.dart';
+import '../shared/map_link.dart';
+import '../shared/report_or_block.dart';
+import '../shared/request_photos.dart';
 import 'goods_receipt_card.dart';
 
 /// Provider-side job execution (M8.6): status timeline, display-only money
@@ -372,7 +379,21 @@ class _ProviderJobExecutionPageState
       },
     );
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.myJobsTitle)),
+      appBar: AppBar(
+        title: Text(l10n.myJobsTitle),
+        // In the bar, so it is there however far the page is scrolled.
+        actions: <Widget>[
+          if (sosStates.contains(job.value?.status))
+            IconButton(
+              icon: Icon(
+                Icons.sos_outlined,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              tooltip: l10n.sosButton,
+              onPressed: () => showSosSheet(context, widget.jobId),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: job.when(
           loading: () => const Padding(
@@ -402,17 +423,22 @@ class _ProviderJobExecutionPageState
     final locale = Localizations.localeOf(context).languageCode;
     final reached = _milestoneReached(request.status);
     final terminal = request.status.isTerminal;
+    final other = request.otherSideOf(ref.watch(sessionUserIdProvider));
 
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
-        Row(
+        // On two lines where large text leaves no room for one.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: SSpacing.sm,
+          runSpacing: SSpacing.xs,
           children: <Widget>[
             SStatusChip(
               status: request.status,
               label: jobStatusLabel(l10n, request.status),
             ),
-            const Spacer(),
             Text(
               serviceNameById(
                 l10n,
@@ -441,11 +467,24 @@ class _ProviderJobExecutionPageState
           ),
         const SizedBox(height: SSpacing.lg),
         _row(l10n.detailDescriptionLabel, request.description),
-        _row(l10n.detailPickupLabel, request.pickup.label),
+        RequestPhotos(paths: request.mediaPaths),
+        _row(
+          l10n.detailPickupLabel,
+          request.pickup.label,
+          below: _mapLink(l10n.detailPickupLabel, request.pickup.point),
+        ),
         if (request.pickup.landmarkNote != null)
           _row(l10n.createLandmarkLabel, request.pickup.landmarkNote!),
         if (request.destination != null)
-          _row(l10n.detailDestinationLabel, request.destination!.label),
+          _row(
+            l10n.detailDestinationLabel,
+            request.destination!.label,
+            below: _mapLink(
+              l10n.detailDestinationLabel,
+              request.destination!.point,
+            ),
+          ),
+        ..._businessRows(l10n),
         _row(l10n.detailUrgencyLabel, urgencyLabel(l10n, request.urgency)),
         if (request.scheduledAt != null)
           _row(
@@ -464,29 +503,42 @@ class _ProviderJobExecutionPageState
           ),
         // The provider's half of the money (ADR-0040): price, commission and
         // what they receive, from the one function that answers only them.
-        // The customer's service charge is never part of it.
-        ...switch (ref.watch(jobEarningsProvider(request.id)).value) {
-          final PriceBreakdown earnings => <Widget>[
-            const SizedBox(height: SSpacing.sm),
-            Text(l10n.jobEarningsTitle, style: theme.textTheme.titleSmall),
-            _row(l10n.jobEarningsPrice, earnings.gross.format(locale: locale)),
-            // After a split decision the commission and what they receive
-            // are on the kept part: price − refund − commission = receive.
-            if (earnings.disputeAdjustment != null)
-              _row(
-                l10n.jobEarningsDisputeRefund,
-                '-${earnings.disputeAdjustment!.format(locale: locale)}',
-              ),
-            _row(
-              l10n.jobEarningsCommission(
-                formatBpsPercent(earnings.commissionRateBps),
-              ),
-              '-${earnings.platformCommission.format(locale: locale)}',
+        // The customer's service charge is never part of it. A worker is told
+        // whose money it is instead: "You receive" would be untrue (V4).
+        if (request.isHandedTo(ref.watch(sessionUserIdProvider)))
+          Padding(
+            padding: const EdgeInsets.only(bottom: SSpacing.sm),
+            child: Text(
+              l10n.jobHandedToYouNote,
+              style: theme.textTheme.bodySmall,
             ),
-            _row(l10n.jobEarningsNet, earnings.net.format(locale: locale)),
-          ],
-          _ => const <Widget>[],
-        },
+          )
+        else
+          ...switch (ref.watch(jobEarningsProvider(request.id)).value) {
+            final PriceBreakdown earnings => <Widget>[
+              const SizedBox(height: SSpacing.sm),
+              Text(l10n.jobEarningsTitle, style: theme.textTheme.titleSmall),
+              _row(
+                l10n.jobEarningsPrice,
+                earnings.gross.format(locale: locale),
+              ),
+              // After a split decision the commission and what they receive
+              // are on the kept part: price − refund − commission = receive.
+              if (earnings.disputeAdjustment != null)
+                _row(
+                  l10n.jobEarningsDisputeRefund,
+                  '-${earnings.disputeAdjustment!.format(locale: locale)}',
+                ),
+              _row(
+                l10n.jobEarningsCommission(
+                  formatBpsPercent(earnings.commissionRateBps),
+                ),
+                '-${earnings.platformCommission.format(locale: locale)}',
+              ),
+              _row(l10n.jobEarningsNet, earnings.net.format(locale: locale)),
+            ],
+            _ => const <Widget>[],
+          },
         // Either side can be in a dispute; the provider answers it here.
         if (_disputeStates.contains(request.status))
           ...switch (ref.watch(disputeForJobProvider(request.id)).value) {
@@ -584,15 +636,17 @@ class _ProviderJobExecutionPageState
               context.push(AppRoutes.providerJobChatPath(widget.jobId)),
             ),
           ),
-          const SizedBox(height: SSpacing.sm),
-          SButton(
-            label: l10n.detailCall,
-            variant: SButtonVariant.secondary,
-            icon: Icons.call_outlined,
-            onPressed: () => unawaited(
-              context.pushInApp(AppRoutes.providerJobCallPath(widget.jobId)),
+          if (!hasBlockedOther(ref, request, other)) ...<Widget>[
+            const SizedBox(height: SSpacing.sm),
+            SButton(
+              label: l10n.detailCall,
+              variant: SButtonVariant.secondary,
+              icon: Icons.call_outlined,
+              onPressed: () => unawaited(
+                context.pushInApp(AppRoutes.providerJobCallPath(widget.jobId)),
+              ),
             ),
-          ),
+          ],
           if (_liveStates.contains(request.status))
             Padding(
               padding: const EdgeInsets.only(top: SSpacing.xs),
@@ -602,6 +656,8 @@ class _ProviderJobExecutionPageState
               ),
             ),
         ],
+        JobHelpButton(request: request),
+        if (other != null) ReportOrBlockSection(job: request, other: other),
       ],
     );
   }
@@ -681,7 +737,50 @@ class _ProviderJobExecutionPageState
     return const <String, int>{};
   }
 
-  Widget _row(String label, String value) {
+  /// Who to ask for on site and what a business wants quoted. The server
+  /// lets the provider read them once the job is paid for.
+  List<Widget> _businessRows(AppLocalizations l10n) {
+    final details = ref
+        .watch(requestBusinessDetailsProvider(widget.jobId))
+        .value;
+    if (details == null) return const <Widget>[];
+    String? text(String? v) => v == null || v.trim().isEmpty ? null : v.trim();
+    final name = text(details.onsiteContactName);
+    final phone = text(details.onsiteContactPhone);
+    final po = text(details.poReference);
+    final costCenter = text(details.costCenter);
+    return <Widget>[
+      if (name != null || phone != null)
+        _row(
+          l10n.detailOnsiteContactLabel,
+          name == null ? null : l10n.jobAskFor(name),
+          below: phone == null
+              ? null
+              : TextButton.icon(
+                  key: const ValueKey<String>('job.contact.call'),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    alignment: AlignmentDirectional.centerStart,
+                  ),
+                  icon: const Icon(Icons.call_outlined, size: 18),
+                  label: Text(l10n.jobCallNumber(phone)),
+                  onPressed: () => dialWithToast(context, ref, phone),
+                ),
+        ),
+      if (po != null) _row(l10n.detailPoLabel, po),
+      if (costCenter != null) _row(l10n.detailCostCenterLabel, costCenter),
+    ];
+  }
+
+  Widget? _mapLink(String place, GeoPoint? at) => at == null
+      ? null
+      : MapLink(
+          label: AppLocalizations.of(context).openInGoogleMaps,
+          url: mapDirectionsUrl(at),
+          place: place,
+        );
+
+  Widget _row(String label, String? value, {Widget? below}) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: SSpacing.sm),
@@ -692,7 +791,16 @@ class _ProviderJobExecutionPageState
             width: 120,
             child: Text(label, style: theme.textTheme.bodySmall),
           ),
-          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (value != null)
+                  Text(value, style: theme.textTheme.bodyMedium),
+                ?below,
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -2,21 +2,26 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { doesJob } from '@/lib/jobPeople';
 import {
   bootstrapRepository,
   catalogRepository,
   isAppError,
   jobProgressRepository,
   requestRepository,
+  userRepository,
 } from '@/lib/repositories';
 import { REQUEST_MEDIA_BUCKETS } from '@/lib/privateObjects';
 import type { JobRequest, JobStatus } from '@/mocks/types';
+import { HelpWithErrand } from '@/components/HelpWithErrand';
 import { MoneyText } from '@/components/MoneyText';
 import { PrivateImage } from '@/components/PrivateImage';
+import { ReportOrBlock } from '@/components/ReportOrBlock';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { Timeline } from '@/components/Timeline';
@@ -25,6 +30,7 @@ import {
   errorText,
   formatDateTime,
   mediaName,
+  openPins,
   customerStatusLabel,
   statusTone,
   urgencyLabel,
@@ -64,14 +70,6 @@ const IN_CONTACT: ReadonlySet<JobStatus> = new Set([
   'arrived',
   'in_progress',
   'completed_by_provider',
-]);
-
-/** The states in which the server hands out a PIN (`reveal_job_pin`); it refuses every other. */
-const PIN_STATES: ReadonlySet<JobStatus> = new Set([
-  'assigned',
-  'en_route',
-  'arrived',
-  'in_progress',
 ]);
 
 const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
@@ -322,9 +320,21 @@ export function RequestDetailClient({
     queryFn: () => bootstrapRepository.getBootstrap(),
   });
 
+  const meQuery = useQuery({
+    queryKey: ['user', 'me'],
+    queryFn: () => userRepository.getProfile(),
+  });
+
   const job = live ?? mineQuery.data?.find((r) => r.id === jobId);
 
-  if (mineQuery.isPending && live === undefined) {
+  // A job I do for somebody else, opened from an old link: the buttons here are the customer's.
+  const router = useRouter();
+  const forOthers = job !== undefined && doesJob(job, meQuery.data?.id);
+  useEffect(() => {
+    if (forOthers) router.replace(`/${locale}/provider/jobs/${jobId}`);
+  }, [forOthers, router, locale, jobId]);
+
+  if (forOthers || (mineQuery.isPending && live === undefined)) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock variant="loading" />
@@ -367,6 +377,7 @@ export function RequestDetailClient({
   const allDone = job.status === 'settled' || job.status === 'closed';
   const categories = categoriesQuery.data ?? [];
   const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
+  const pins = openPins(job);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
@@ -554,13 +565,9 @@ export function RequestDetailClient({
         </section>
       ) : null}
 
-      {PIN_STATES.has(job.status) ? (
+      {pins.length > 0 ? (
         <div className="mt-xxl">
-          <HandoverPinCard
-            jobId={job.id}
-            hasDestination={job.destination !== undefined}
-            dict={dict}
-          />
+          <HandoverPinCard jobId={job.id} kinds={pins} dict={dict} />
         </div>
       ) : null}
 
@@ -603,6 +610,17 @@ export function RequestDetailClient({
           <CancelRequestButton jobId={job.id} dict={dict} />
         </section>
       ) : null}
+
+      {job.status !== 'draft' ? (
+        <HelpWithErrand
+          job={job}
+          service={categoryLabel(dict, categories, job.categoryId)}
+          locale={locale}
+          dict={dict}
+          className="mt-xxl"
+        />
+      ) : null}
+      <ReportOrBlock job={job} dict={dict} className="mt-xl" />
     </div>
   );
 }

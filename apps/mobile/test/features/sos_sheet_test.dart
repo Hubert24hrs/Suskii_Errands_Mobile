@@ -166,6 +166,9 @@ class _Safety implements SafetyRepository {
 
   @override
   Future<void> stopTripShare(String shareId) => inner.stopTripShare(shareId);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A job the mock has under way (the provider is en route). The mock refuses

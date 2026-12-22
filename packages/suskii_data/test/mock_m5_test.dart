@@ -308,6 +308,20 @@ void main() {
       expect(remaining.any((TrustedContact c) => c.id == 'tc-1'), isFalse);
     });
 
+    test("a trusted contact's number needs its country's code, as on the "
+        'server', () async {
+      final repo = MockSettingsRepository(db, behavior);
+      await expectThrows(
+        () => repo.addTrustedContact(
+          name: 'Bola',
+          phoneE164: '08031234567',
+          idempotencyKey: newIdempotencyKey(),
+        ),
+        ErrorCodes.invalidArgument,
+      );
+      expect((await repo.getTrustedContacts()), hasLength(1));
+    });
+
     test(
       'deletion is scheduled 30 days out; export returns a reference',
       () async {

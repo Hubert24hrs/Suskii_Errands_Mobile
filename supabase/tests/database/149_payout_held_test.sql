@@ -162,7 +162,7 @@ FROM (VALUES ('gateway_insufficient_balance'), ('gateway_not_enabled'), ('gatewa
              ('gateway_http_401'), ('gateway_http_401: a key that was changed')) r (key);
 SELECT is((SELECT count(*)::int
            FROM (VALUES ('gateway_timeout'), ('gateway_unreachable'), ('gateway_http_502'),
-                        ('gateway_relay_unauthorised'), ('gateway_duplicate_reference'),
+                        ('gateway_http_429'), ('gateway_relay_unauthorised'), ('gateway_duplicate_reference'),
                         ('gateway_account_invalid'), ('transfer_refused'), ('transfer_failed'),
                         ('ERR_INTERNAL'), (NULL)) r (key)
            WHERE private.payout_refusal_holds(r.key) IS DISTINCT FROM false), 0,

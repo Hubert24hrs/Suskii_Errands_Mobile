@@ -159,6 +159,15 @@ extension CountryPackSignIn on CountryPack {
   /// [fallbackIdTypes] when it names none. A Rwandan is never offered a BVN.
   List<String> get offeredIdTypes =>
       acceptedIdTypes.isEmpty ? fallbackIdTypes : acceptedIdTypes;
+
+  /// Whether [number] can be a [idType], as `submit_identity_document` counts
+  /// it: a Nigerian NIN and a BVN have eleven digits each, however they are
+  /// spaced. No other length is certain, so nothing else is turned away here.
+  bool idNumberFits(String idType, String number) =>
+      countryCode != 'NG' ||
+      (idType != 'nin' && idType != 'bvn') ||
+      RegExp(r'^[0-9]{11}$')
+          .hasMatch(number.replaceAll(RegExp(r'[\s./-]'), ''));
 }
 
 /// One blurred area on the "providers near you" map: the centre of a grid

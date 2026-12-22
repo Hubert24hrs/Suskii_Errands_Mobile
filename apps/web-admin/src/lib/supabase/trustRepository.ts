@@ -463,6 +463,7 @@ export class SupabaseSupportRepository extends SupabaseAdminRepo {
         userName: SupabaseAdminRepo.nameOf(names, userId),
         country: String(countryOf.get(userId) ?? ''),
         subject: String(row['category'] ?? '').replace(/_/g, ' '),
+        jobId: row['request_id'] ? String(row['request_id']) : undefined,
         status: ticketStatusFromWire(row['status']),
         priority: priority <= 2 ? 'high' : priority === 3 ? 'normal' : 'low',
         assignedToAdminId: row['assignee_id'] ? String(row['assignee_id']) : undefined,

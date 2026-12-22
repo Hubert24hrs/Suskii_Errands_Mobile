@@ -45,6 +45,10 @@ export interface MockBehavior {
   /** Refuses a visitor what a real backend refuses them, and the site asks them to sign in. Off,
    * the mock lets anybody do anything: it starts signed out and forgets its session on a reload. */
   visitorsSignIn: boolean;
+  /** Suskii Meet is on for the account (`meet.v5`). Off, /meet is the list of meet-ups. */
+  meetOn: boolean;
+  /** The store that charges the account for a Meet plan. */
+  meetPlanStore: 'play_store' | 'app_store' | null;
 }
 
 /**
@@ -70,6 +74,8 @@ const defaults: MockBehavior = {
   currentUserId: 'user-ada',
   customerVerificationRequired: false,
   visitorsSignIn: false,
+  meetOn: false,
+  meetPlanStore: null,
   failLiveness: false,
   kycReviewDelayMs: 4000,
   serverClockSkewMs: 7000,

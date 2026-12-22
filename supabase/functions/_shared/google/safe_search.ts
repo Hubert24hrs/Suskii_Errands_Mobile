@@ -17,6 +17,7 @@
 // `detail` holds the HTTP status and Google's constants, enough to tell a switched-off API from a
 // missing permission (RB-17).
 
+import { Buffer } from "node:buffer";
 import { parseServiceAccount, type ServiceAccount, ServiceAccountTokens, TokenError } from "./access_token.ts";
 
 const CATEGORIES = ["adult", "spoof", "medical", "violence", "racy"] as const;
@@ -41,6 +42,8 @@ export type SafeSearchCheck = (pictures: Uint8Array[], signal?: AbortSignal) => 
 
 const SCOPE = "https://www.googleapis.com/auth/cloud-vision";
 const MAX_REQUEST_BYTES = 10_000_000;
+/** One limit for the token, the call and reading the answer. */
+export const CHECK_LIMIT_MS = 10_000;
 /** google.rpc.Code: DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED, INTERNAL and UNAVAILABLE. */
 const TRANSIENT_CODES = [4, 8, 13, 14];
 const CONSTANT = /^[A-Z][A-Z0-9_]{1,62}$/;
@@ -72,8 +75,7 @@ export function createSafeSearch(
   return async (pictures, signal) => {
     if (requestSize(pictures) > MAX_REQUEST_BYTES) return notChecked("refused", "REQUEST_TOO_LARGE");
 
-    // One limit for the token, the call and reading the answer.
-    const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? CHECK_LIMIT_MS);
     const limit = signal ? AbortSignal.any([signal, timeout]) : timeout;
     let response: Response;
     let text: string;
@@ -157,8 +159,8 @@ const BEFORE = ascii.encode('{"image":{"content":"');
 const AFTER = ascii.encode('"},"features":[{"type":"SAFE_SEARCH_DETECTION"}]}');
 const COMMA = ascii.encode(",");
 const TAIL = ascii.encode("]}");
-const BASE64 = ascii.encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-const PADDING = "=".charCodeAt(0);
+/** A multiple of three, so that only a picture's last piece ends in padding. Larger ones pile up in memory. */
+const PIECE = 3 * 1024;
 
 function requestSize(pictures: Uint8Array[]): number {
   const each = pictures.map((p) => BEFORE.length + 4 * Math.ceil(p.length / 3) + AFTER.length);
@@ -166,8 +168,8 @@ function requestSize(pictures: Uint8Array[]): number {
 }
 
 /**
- * The JSON, written straight into one buffer. The usual `btoa(String.fromCharCode(...))` inside
- * `JSON.stringify` took a second or more of processor time for a 5 MB photo, against under a tenth
+ * The JSON, written piece by piece into one buffer. The usual `btoa(String.fromCharCode(...))` inside
+ * `JSON.stringify` took a second or more of processor time for a 5 MB photo, against a few hundredths
  * of a second here (measured 2026-12-22), and kept four copies of it in memory; an Edge Function has
  * little of either, and the worker asks about several photos at once.
  */
@@ -182,13 +184,9 @@ function requestBody(pictures: Uint8Array[]): Uint8Array<ArrayBuffer> {
   pictures.forEach((picture, n) => {
     if (n > 0) put(COMMA);
     put(BEFORE);
-    for (let i = 0; i < picture.length; i += 3) {
-      const left = picture.length - i;
-      const bits = (picture[i] << 16) | ((left > 1 ? picture[i + 1] : 0) << 8) | (left > 2 ? picture[i + 2] : 0);
-      body[at++] = BASE64[bits >> 18];
-      body[at++] = BASE64[(bits >> 12) & 63];
-      body[at++] = left > 1 ? BASE64[(bits >> 6) & 63] : PADDING;
-      body[at++] = left > 2 ? BASE64[bits & 63] : PADDING;
+    const content = Buffer.from(picture.buffer, picture.byteOffset, picture.length);
+    for (let i = 0; i < content.length; i += PIECE) {
+      at += ascii.encodeInto(content.toString("base64", i, i + PIECE), body.subarray(at)).written;
     }
     put(AFTER);
   });

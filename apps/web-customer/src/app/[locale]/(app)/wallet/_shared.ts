@@ -15,14 +15,29 @@ export const PAYOUT_ACCOUNTS_KEY = ['payoutAccounts'] as const;
 
 type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
+/** What a line is, in the app's words; by its kind when the server names something newer. */
+export function walletLineLabel(dict: Dictionary, txn: WalletTransaction): string {
+  const names = dict.wallet.transactionDescriptions as Record<string, string>;
+  const kinds = dict.wallet.transactionKinds as Record<string, string>;
+  return (txn.descriptionKey ? names[txn.descriptionKey] : undefined) ?? kinds[txn.kind] ?? txn.kind;
+}
+
+/** No money moved in the end, so the amount is not drawn as money in or out. */
+export function isUndone(txn: WalletTransaction): boolean {
+  return txn.status === 'failed' || txn.status === 'reversed';
+}
+
 /**
- * Localized transaction-kind label. The dict table does not yet carry every
- * wire kind (credit, debit, hold, release, payout, item_float) — those fall
- * back to the raw key (reported as missing keys).
+ * Why money on its way to the person did not arrive, and that it is back: a withdrawal staff
+ * refused (with the reason they chose), or a payment their bank turned away (V11, B18). Undefined
+ * for every other line. The balance counts both kinds again at once (`private.available_minor`).
  */
-export function walletKindLabel(dict: Dictionary, kind: WalletTransactionKind): string {
-  const table = dict.wallet.transactionKinds as Record<string, string>;
-  return table[kind] ?? kind;
+export function notSentText(dict: Dictionary, txn: WalletTransaction): string | undefined {
+  if (txn.status !== 'failed' || txn.kind !== 'payout') return undefined;
+  const t = dict.wallet.notSent;
+  const reasons = t.reasons as Record<string, string>;
+  const why = txn.rejectionReasonKey === undefined ? t.failed : (reasons[txn.rejectionReasonKey] ?? t.other);
+  return `${why} ${t.moneyBack}`;
 }
 
 /**
@@ -64,7 +79,7 @@ const CREDIT_KINDS: ReadonlySet<WalletTransactionKind> = new Set([
 
 /** Display sign only — the amount itself always comes from the server. */
 export function signedAmountMinor(txn: WalletTransaction): number {
-  return CREDIT_KINDS.has(txn.kind) ? txn.amount.amountMinor : -txn.amount.amountMinor;
+  return CREDIT_KINDS.has(txn.kind) || isUndone(txn) ? txn.amount.amountMinor : -txn.amount.amountMinor;
 }
 
 /** Dates in en-NG, the same format on every screen. */

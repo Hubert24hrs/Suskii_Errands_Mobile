@@ -6,7 +6,10 @@
 -- going, who could still travel to it. And asking for an account to be deleted signed the host out
 -- everywhere and left their meet-ups published for the 30 days until the account is erased.
 --
--- Both now end a meet-up through the function `cancel_meetup` uses. Somebody going still opens one
+-- And one never ended it at all: Meet turning the host away. An account refused as under 18 or
+-- suspended kept its meet-ups in everybody's list, open to join, and its places at other people's.
+--
+-- All of them now end a meet-up through the function `cancel_meetup` uses. Somebody going still opens one
 -- staff took down, as cancelled: without the description, which may be why it came down, and without
 -- the host's name. Nobody else sees it, its host included, as before.
 
@@ -72,8 +75,8 @@ BEGIN
 END $$;
 
 -- Restated from 20261024120100. An upheld case marks the text rejected even when its host had
--- already called the meet-up off, or the people going would go on reading it. The host is told by
--- `private.apply_moderation_decision`.
+-- already called the meet-up off, or the people going would go on reading it. An overturned one never
+-- puts back what another case took down. The host is told by `private.apply_moderation_decision`.
 CREATE OR REPLACE FUNCTION private.meetup_case_decided()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -89,13 +92,14 @@ BEGIN
     PERFORM private.do_cancel_meetup(v_meetup);
   ELSIF NEW.status = 'overturned' THEN
     UPDATE public.meetups m SET moderation_status = 'approved', version = m.version + 1
-    WHERE m.id = v_meetup;
+    WHERE m.id = v_meetup AND m.moderation_status <> 'rejected';
   END IF;
   RETURN NEW;
 END $$;
 
--- Restated from 20261024120100: somebody going sees it whatever became of it.
-CREATE OR REPLACE FUNCTION private.meetup_visible_to(
+-- Who can know of a meet-up at all, and so report it: somebody going, whatever became of it, and
+-- everybody in the country while it stands. Its host too, until staff took it down.
+CREATE FUNCTION private.meetup_reachable_by(
   p_meetup public.meetups, p_user uuid, p_country char(2))
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -108,6 +112,25 @@ AS $$
               AND (p_meetup.status = 'published' OR p_meetup.host_id = p_user)))
      AND NOT private.is_blocked_pair(p_meetup.host_id, p_user);
 $$;
+
+-- Restated from 20261024120100. Every list, page and join goes by this. While a host is on hold
+-- (`private.meet_on_hold`) their meet-ups are shown to the people going and to the host, who sees no
+-- difference, and to nobody else.
+CREATE OR REPLACE FUNCTION private.meetup_visible_to(
+  p_meetup public.meetups, p_user uuid, p_country char(2))
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT private.meetup_reachable_by(p_meetup, p_user, p_country)
+     AND (p_meetup.host_id = p_user
+          OR EXISTS (SELECT 1 FROM public.meetup_attendees a
+                     WHERE a.meetup_id = p_meetup.id AND a.user_id = p_user)
+          OR NOT private.meet_on_hold(p_meetup.host_id));
+$$;
+
+REVOKE ALL ON FUNCTION private.meetup_reachable_by(public.meetups, uuid, char)
+  FROM PUBLIC, anon, authenticated;
 
 -- Restated from 20261211120000 with the two withheld fields. Every list and page reads this.
 CREATE OR REPLACE FUNCTION private.meetup_rows(p_uid uuid, p_lat double precision, p_lng double precision)
@@ -143,7 +166,8 @@ AS $$
           (SELECT p.country_code FROM public.profiles p WHERE p.user_id = p_uid));
 $$;
 
--- Restated from 20261211120000: no host among the names once staff took it down.
+-- Restated from 20261211120000: no host among the names once staff took it down, and no names for
+-- somebody Meet has turned away, who still opens the meet-ups they hosted.
 CREATE OR REPLACE FUNCTION public.meetup_attendees(p_meetup_id uuid)
 RETURNS TABLE (first_name text, is_host boolean, joined_at timestamptz)
 LANGUAGE plpgsql STABLE
@@ -156,6 +180,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM private.meetup_rows(v_uid, NULL, NULL) r
                  WHERE r.id = p_meetup_id AND (r.is_host OR r.is_attending)) THEN
     RAISE EXCEPTION 'ERR_MEETUP_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+  IF private.meet_account_refused(v_uid) OR private.meet_suspended_until(v_uid) IS NOT NULL THEN
+    RETURN;
   END IF;
   RETURN QUERY
   SELECT COALESCE(mp.first_name, private.first_name(p.display_name)), true, m.created_at
@@ -171,6 +198,56 @@ BEGIN
    WHERE a.meetup_id = p_meetup_id
      AND NOT private.is_blocked_pair(a.user_id, v_uid)
    ORDER BY a.joined_at);
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Somebody Meet turns away, refused as under 18 (by their own date or a corrected one) or suspended,
+-- hosts nothing and goes to nothing. What is over stays as it was. Being let back in later brings
+-- nothing back: the people going were told.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION private.meet_end_meetups(p_user uuid)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM private.do_cancel_meetup(m.id)
+  FROM public.meetups m
+  WHERE m.host_id = p_user AND m.status = 'published' AND m.ends_at > now()
+  ORDER BY m.id;  -- the order a block locks them in
+  DELETE FROM public.meetup_attendees a
+  USING public.meetups m
+  WHERE a.meetup_id = m.id AND a.user_id = p_user AND m.ends_at > now();
+END $$;
+
+CREATE FUNCTION private.meet_turned_away_ends_meetups()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF private.meet_account_refused(NEW.user_id)
+     OR private.meet_suspended_until(NEW.user_id) IS NOT NULL THEN
+    PERFORM private.meet_end_meetups(NEW.user_id);
+  END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION private.meet_end_meetups(uuid), private.meet_turned_away_ends_meetups()
+  FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER meet_eligibility_ends_meetups AFTER INSERT OR UPDATE OF status ON public.meet_eligibility
+  FOR EACH ROW EXECUTE FUNCTION private.meet_turned_away_ends_meetups();
+CREATE TRIGGER meet_suspensions_end_meetups AFTER INSERT ON public.meet_suspensions
+  FOR EACH ROW EXECUTE FUNCTION private.meet_turned_away_ends_meetups();
+
+-- The accounts turned away before this.
+DO $$
+BEGIN
+  PERFORM private.meet_end_meetups(x.user_id)
+  FROM (SELECT e.user_id FROM public.meet_eligibility e WHERE private.meet_account_refused(e.user_id)
+        UNION
+        SELECT s.user_id FROM public.meet_suspensions s
+        WHERE private.meet_suspended_until(s.user_id) IS NOT NULL) x;
 END $$;
 
 -- Restated from 20260927120000 with one step: what the person was still to host is called off, on
@@ -195,7 +272,8 @@ BEGIN
 
   PERFORM private.do_cancel_meetup(m.id)
   FROM public.meetups m
-  WHERE m.host_id = v_uid AND m.status = 'published' AND m.ends_at > now();
+  WHERE m.host_id = v_uid AND m.status = 'published' AND m.ends_at > now()
+  ORDER BY m.id;
 
   -- Asking twice is not two deletions: the second answer is the first date.
   SELECT d.scheduled_for INTO v_when FROM public.account_deletion_requests d

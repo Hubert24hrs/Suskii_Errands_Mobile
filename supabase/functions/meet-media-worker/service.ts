@@ -5,9 +5,8 @@ import { createAdminClient, type CreateAdminClientOptions } from "@supabase/serv
 import { CallFailed, type ClaimedEvent, ingestedArgs, type MediaWorkerDeps } from "./handler.ts";
 
 /**
- * For each call, reading its answer included. Another run may take over a claim after five minutes,
- * and by then this one must have written its last file: from its claim on, a photo takes the run's
- * 22 seconds, Google's 10 and at most seven of these.
+ * For each call, reading its answer included. The client has no limit of its own, and one call that
+ * hangs would hold up the photos behind it until the platform ends the run.
  */
 const CALL_LIMIT_MS = 15_000;
 
@@ -57,9 +56,13 @@ export function connect(
       await rpc("gateway_meet_media_unanswered", { p_event_id: id });
     },
     async download(bucket, path) {
-      const asked = admin.storage.from(bucket).download(path);
-      const blob = await answered("download", asked.then((a) => isNotFound(a.error) ? { data: null, error: null } : a));
-      return blob && new Uint8Array(await blob.arrayBuffer());
+      const read = async () => {
+        // A stream, because the client's Blob would hold the file a second time.
+        const { data, error } = await admin.storage.from(bucket).download(path).asStream();
+        if (isNotFound(error)) return { data: null, error: null };
+        return { data: data && new Uint8Array(await new Response(data).arrayBuffer()), error };
+      };
+      return await answered("download", read());
     },
     async upload(bucket, path, bytes, contentType) {
       await answered("upload", admin.storage.from(bucket).upload(path, bytes, { contentType, upsert: true }));
@@ -68,10 +71,8 @@ export function connect(
       await answered("remove", admin.storage.from(bucket).remove(paths));
     },
     async waiting(kind, id) {
-      return await rpc("gateway_meet_media_waiting", { p_kind: kind, p_id: id }) as {
-        waiting: boolean;
-        stored: boolean;
-      };
+      const data = await rpc("gateway_meet_media_waiting", { p_kind: kind, p_id: id });
+      return data as { waiting: boolean; stored: boolean; bytes: number | null };
     },
     async ingested(item) {
       const data = await rpc("gateway_meet_media_ingested", ingestedArgs(item)) as { accepted?: boolean } | null;

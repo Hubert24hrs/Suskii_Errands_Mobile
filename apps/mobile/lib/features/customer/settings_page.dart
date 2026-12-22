@@ -8,11 +8,16 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/country_follow.dart';
+import '../../app/device_country.dart';
 import '../../app/error_l10n.dart';
 import '../../app/external_links.dart';
 import '../../app/idempotency_keys.dart';
+import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../account/meet_plan_note.dart';
+import '../shared/phone_alerts_off_tile.dart';
 
 /// Settings (M5): notification preferences with quiet hours, trusted
 /// contacts (max 5), GDPR-style data export and account deletion with a
@@ -171,6 +176,7 @@ class SettingsPage extends ConsumerWidget {
       confirmLabel: l10n.settingsDeleteAccount,
       cancelLabel: l10n.actionCancel,
       destructive: true,
+      note: const MeetPlanNote(),
     );
     if (!confirmed || !context.mounted) return;
     final keys = ref.read(idempotencyKeysProvider);
@@ -207,6 +213,8 @@ class SettingsPage extends ConsumerWidget {
     final prefs = ref.watch(notificationPrefsProvider);
     final contacts = ref.watch(trustedContactsProvider);
     final phone = ref.watch(contactPhoneProvider);
+    // Read before the delete dialog needs it, so its text does not grow.
+    ref.watch(meetEntitlementsProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
@@ -250,6 +258,7 @@ class SettingsPage extends ConsumerWidget {
                       _updatePrefs(context, ref, data.copyWith(push: v)),
                     ),
                   ),
+                  const PhoneAlertsOffTile(),
                   SwitchListTile(
                     title: Text(l10n.settingsSms),
                     value: data.sms,
@@ -454,18 +463,41 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
   final TextEditingController _phone = TextEditingController();
   bool _busy = false;
   String? _error;
+  String? _nameError;
+  String? _phoneError;
+
+  /// The number as on the sign up page (B19), but with every country's code:
+  /// a contact can be anywhere, and a number typed with its own + keeps it.
+  static final List<SDialCode> _codes = <SDialCode>[
+    for (final MapEntry<String, String> c in countryDialCodes.entries)
+      SDialCode(countryCode: c.key, dialCode: '+${c.value}'),
+  ];
+  late SDialCode _code;
 
   /// One key per contact (M3.14).
   final IntentKey _addKey = IntentKey();
 
+  @override
+  void initState() {
+    super.initState();
+    final country = accountCountryCode(ref);
+    _code = _codes.firstWhere(
+      (SDialCode c) => c.countryCode == country,
+      orElse: () => _codes.first,
+    );
+  }
+
   Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context);
     final name = _name.text.trim();
-    final phone = _phone.text.trim();
-    if (name.isEmpty || phone.isEmpty) return;
+    final phone = mobileNumberToE164(_phone.text, dialCode: _code.dialCode);
     setState(() {
-      _busy = true;
       _error = null;
+      _nameError = name.isEmpty ? l10n.settingsContactNameMissing : null;
+      _phoneError = phone == null ? l10n.contactPhoneInvalid : null;
     });
+    if (name.isEmpty || phone == null) return;
+    setState(() => _busy = true);
     try {
       await ref
           .read(settingsRepositoryProvider)
@@ -488,8 +520,9 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
     }
   }
 
-  void _edited([Object? _]) {
-    if (_error != null) setState(() => _error = null);
+  void _edited() {
+    if (_error == null && _nameError == null && _phoneError == null) return;
+    setState(() => _error = _nameError = _phoneError = null);
   }
 
   @override
@@ -526,15 +559,22 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
             STextField(
               label: l10n.settingsContactName,
               controller: _name,
-              onChanged: _edited,
+              errorText: _nameError,
+              onChanged: (_) => _edited(),
             ),
             const SizedBox(height: SSpacing.md),
-            STextField(
+            SPhoneField(
+              fieldKey: const ValueKey<String>('settings.contactPhone'),
               label: l10n.settingsContactPhone,
+              codes: _codes,
+              selectedCode: _code,
+              onCodeChanged: (SDialCode code) => setState(() {
+                _code = code;
+                _error = _phoneError = null;
+              }),
               controller: _phone,
-              keyboardType: TextInputType.phone,
-              hint: '+234…',
-              onChanged: _edited,
+              errorText: _phoneError,
+              onChanged: (_) => _edited(),
             ),
             const SizedBox(height: SSpacing.lg),
             SInlineError(message: _error),

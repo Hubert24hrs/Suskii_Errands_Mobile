@@ -113,4 +113,47 @@ class SupabaseSafetyRepository implements SafetyRepository {
     'revoke_trip_share',
     <String, Object?>{'p_share_id': shareId},
   );
+
+  @override
+  Future<void> reportUser({
+    required String userId,
+    required String requestId,
+    required UserReportReason reason,
+    required String idempotencyKey,
+    String? details,
+  }) => _gateway.rpc('report_user', <String, Object?>{
+    'p_idempotency_key': idempotencyKey,
+    'p_reason_code': reason.wire,
+    'p_subject_user_id': userId,
+    'p_request_id': requestId,
+    'p_details': details,
+  });
+
+  @override
+  Future<void> blockUser(String userId, {UserReportReason? reason}) =>
+      _gateway.rpc('block_user', <String, Object?>{
+        'p_user_id': userId,
+        'p_reason_code': reason?.wire,
+      });
+
+  @override
+  Future<void> unblockUser(String userId) =>
+      _gateway.rpc('unblock_user', <String, Object?>{'p_user_id': userId});
+
+  @override
+  Future<bool> hasBlocked(String userId) async {
+    final uid = _gateway.currentAuthUserId;
+    if (uid == null) return false;
+    // Named by the blocker as well: staff may read other people's blocks.
+    final rows = await _gateway.selectList(
+      'blocks',
+      'blocked_id',
+      column: 'blocker_id',
+      value: uid,
+      inColumn: 'blocked_id',
+      inValues: <Object>[userId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
 }

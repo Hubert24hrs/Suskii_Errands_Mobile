@@ -7,6 +7,7 @@
 import type {
   MeetBlockedProfile,
   MeetEligibility,
+  MeetEntitlements,
   MeetMyProfile,
   MeetPrivacy,
   MeetProfileStatus,
@@ -109,6 +110,19 @@ export class SupabaseMeetProfileRepository {
 
   async deleteMeetProfile(idempotencyKey: string): Promise<void> {
     await this.gateway.rpc('meet_delete_profile', { p_idempotency_key: idempotencyKey });
+  }
+}
+
+export class SupabaseMeetSubscriptionRepository {
+  constructor(private readonly gateway: SupabaseGateway) {}
+
+  async getMyEntitlements(): Promise<MeetEntitlements> {
+    const { subscriptions } = object(await this.gateway.rpc('my_meet_entitlements'));
+    // One that was cancelled runs to its end without another charge.
+    const renewing = (Array.isArray(subscriptions) ? (subscriptions as Row[]) : []).find((s) =>
+      Boolean(s['will_renew'] ?? s['active']),
+    );
+    return renewing ? { renewing: { store: (renewing['store'] as string | null) ?? undefined } } : {};
   }
 }
 

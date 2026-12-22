@@ -9,9 +9,12 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/external_links.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../shared/map_link.dart';
+import '../shared/request_photos.dart';
 import 'provider_offer_card.dart';
 
 /// Request-detail + offer-composer sheet opened from the provider feed
@@ -161,11 +164,22 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
             const SizedBox(height: SSpacing.sm),
             Text(job.description, style: theme.textTheme.bodyMedium),
             const SizedBox(height: SSpacing.md),
-            _row(l10n.detailPickupLabel, job.pickup.label),
-            if (job.pickup.landmarkNote != null)
-              _row(l10n.createLandmarkLabel, job.pickup.landmarkNote!),
-            if (job.destination != null)
-              _row(l10n.detailDestinationLabel, job.destination!.label),
+            RequestPhotos(paths: job.mediaPaths),
+            _place(l10n, l10n.detailPickupLabel, job.pickup),
+            if (job.pickup.point != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: SSpacing.sm),
+                child: Text(
+                  l10n.feedAreaNote,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            if (job.destination case final PlaceRef destination)
+              destination.point == null && destination.label.isEmpty
+                  ? _row(l10n.detailDestinationLabel, l10n.feedIncludesDropOff)
+                  : _place(l10n, l10n.detailDestinationLabel, destination),
             if (job.scheduledAt != null)
               _row(
                 l10n.detailScheduledLabel,
@@ -176,6 +190,30 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
                 l10n.detailPriceLabel,
                 job.preferredPrice!.format(locale: locale),
               ),
+            if (job.itemFloat case final Money goods
+                when goods.minorUnits > 0) ...<Widget>[
+              const SizedBox(height: SSpacing.xs),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(SSpacing.md),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.shopping_bag_outlined,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: SSpacing.md),
+                      Expanded(
+                        child: Text(
+                          l10n.feedGoodsMoney(goods.format(locale: locale)),
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: SSpacing.lg),
             if (liveOffer != null)
               ProviderOfferCard(
@@ -232,20 +270,50 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
     );
   }
 
-  Widget _row(String label, String value) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: SSpacing.sm),
-      child: Row(
+  /// One end of the errand as far as the server tells before the payment: a
+  /// point rounded to about a kilometre, and usually no name.
+  Widget _place(AppLocalizations l10n, String label, PlaceRef place) {
+    final at = place.point;
+    return _line(
+      label,
+      Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(
-            width: 120,
-            child: Text(label, style: theme.textTheme.bodySmall),
-          ),
-          Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+          if (place.label.isNotEmpty)
+            Text(place.label, style: Theme.of(context).textTheme.bodyMedium),
+          if (at != null)
+            MapLink(
+              label: l10n.feedSeeArea,
+              url: mapPlaceUrl(at),
+              place: label,
+            ),
         ],
       ),
+      // The link brings its own height of a finger.
+      alignment: at == null
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
     );
   }
+
+  Widget _row(String label, String value) =>
+      _line(label, Text(value, style: Theme.of(context).textTheme.bodyMedium));
+
+  Widget _line(
+    String label,
+    Widget value, {
+    CrossAxisAlignment alignment = CrossAxisAlignment.start,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: SSpacing.sm),
+    child: Row(
+      crossAxisAlignment: alignment,
+      children: <Widget>[
+        SizedBox(
+          width: 120,
+          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+        ),
+        Expanded(child: value),
+      ],
+    ),
+  );
 }

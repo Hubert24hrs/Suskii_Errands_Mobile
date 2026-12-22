@@ -147,5 +147,35 @@ void main() {
         ),
       );
     });
+
+    test('an address search answers in the country asked for, or not at all, '
+        'or is unavailable', () async {
+      final places = MockPlacesRepository(db, behavior);
+      final found = await places.searchAddress(
+        '3 bourdillon road',
+        countryCode: 'NG',
+      );
+      expect(found!.label, '3 Bourdillon Road, Ikoyi, Lagos');
+      expect(found.point.latitude, 6.45);
+      expect(
+        await places.searchAddress('3 bourdillon road', countryCode: 'RW'),
+        isNull,
+      );
+      expect(
+        await places.searchAddress('nowhere at all', countryCode: 'NG'),
+        isNull,
+      );
+      behavior.geocodingAvailable = false;
+      await expectLater(
+        places.searchAddress('3 bourdillon road', countryCode: 'NG'),
+        throwsA(
+          isA<AppError>().having(
+            (e) => e.code,
+            'code',
+            ErrorCodes.featureUnavailable,
+          ),
+        ),
+      );
+    });
   });
 }

@@ -84,6 +84,7 @@ Future<void> main() async {
       final push = config.usesMockBackend ? null : await initializePush(config);
       runApp(
         ProviderScope(
+          retry: appRetry,
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
             pushMessagingProvider.overrideWithValue(push),

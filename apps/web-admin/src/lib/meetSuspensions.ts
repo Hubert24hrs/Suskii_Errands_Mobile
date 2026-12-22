@@ -5,7 +5,12 @@
 // The server decides again (admin_meet_suspend, _approve_ban, _lift_suspension and
 // _correct_birth_date in 20261126120300_meet_v5_safety.sql). Change this with them.
 
-import type { MeetBanRequest, MeetPersonSuspension, MeetSuspensionReason } from '../mocks/types';
+import type {
+  MeetBanRequest,
+  MeetPerson,
+  MeetPersonSuspension,
+  MeetSuspensionReason,
+} from '../mocks/types';
 import type { MeetViewer } from './meetSafety';
 
 const DAY = 86_400_000;
@@ -16,6 +21,14 @@ export const BAN_REASONS: readonly MeetSuspensionReason[] = [
   'underage',
   'ban_evasion',
 ];
+
+/** Somebody refused for their age has no profile, and may need their birth date corrected. */
+export function hasMeet({
+  profile,
+  eligibility,
+}: Pick<MeetPerson, 'profile' | 'eligibility'>): boolean {
+  return profile !== undefined || eligibility !== undefined;
+}
 
 export function isRunning(
   suspension: Pick<MeetPersonSuspension, 'liftedAt' | 'endsAt'>,

@@ -25,11 +25,13 @@ class _Support extends MockSupportRepository {
     required String subject,
     required String body,
     required String idempotencyKey,
+    String? jobId,
   }) async {
     final ticket = await super.createTicket(
       subject: subject,
       body: body,
       idempotencyKey: idempotencyKey,
+      jobId: jobId,
     );
     if (dropNext) {
       dropNext = false;
@@ -153,12 +155,53 @@ void main() {
     final app = await start(tester);
     await openSheet(tester);
     await enterInto(tester, l10n.supportSubjectHint, 'My parcel is late');
-    expect(app.container.read(ticketDraftProvider).subject, isNotEmpty);
+    expect(app.container.read(ticketDraftProvider(null)).subject, isNotEmpty);
     await app.run(
       tester,
       () => app.container.read(authRepositoryProvider).signOut(),
     );
-    expect(app.container.read(ticketDraftProvider).subject, isEmpty);
+    expect(app.container.read(ticketDraftProvider(null)).subject, isEmpty);
     await app.dispose(tester);
   });
+
+  for (final (String side, String page) in <(String, String)>[
+    ('the customer', AppRoutes.customerRequestDetailPath('req-3')),
+    ('the provider', AppRoutes.providerJobExecutionPath('req-3')),
+  ]) {
+    testWidgets(
+      '$side asks for help from the errand, and the ticket names it',
+      (tester) async {
+        final app = await start(tester);
+        if (side == 'the provider') {
+          app.database.requests['req-3'] = app.database.requests['req-3']!
+              .copyWith(providerId: app.behavior.currentUserId);
+          await app.run(
+            tester,
+            () => app.container
+                .read(modeControllerProvider.notifier)
+                .switchMode(UserMode.provider),
+          );
+        }
+        await goTo(tester, app, page);
+        final help = find.widgetWithText(SButton, l10n.jobHelpCta);
+        await tester.scrollUntilVisible(
+          help,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tapOn(tester, help);
+        expect(sheet, findsOneWidget);
+        // The subject says which errand; only what happened is left to write.
+        expect(typed(tester, 0), startsWith('Errand: '));
+        await enterInto(tester, l10n.supportBodyHint, 'Nobody answers me.');
+        await send(tester);
+        expect(sheet, findsNothing);
+        expect(opened(app, 'Nobody answers me.').single.jobId, 'req-3');
+
+        // The words of one errand never turn up in a ticket about another.
+        expect(app.container.read(ticketDraftProvider(null)).body, isEmpty);
+        await app.dispose(tester);
+      },
+    );
+  }
 }

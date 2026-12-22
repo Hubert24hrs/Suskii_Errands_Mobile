@@ -98,6 +98,7 @@ class _SInlineErrorState extends State<SInlineError> {
 }
 
 /// Confirmation dialog. Returns true when the user confirms.
+/// [note] goes under [message]: something that is there for some people only.
 Future<bool> showSConfirmDialog({
   required BuildContext context,
   required String title,
@@ -105,6 +106,7 @@ Future<bool> showSConfirmDialog({
   required String confirmLabel,
   required String cancelLabel,
   bool destructive = false,
+  Widget? note,
 }) async {
   final scheme = Theme.of(context).colorScheme;
   final result = await showDialog<bool>(
@@ -114,7 +116,14 @@ Future<bool> showSConfirmDialog({
           ? Icon(Icons.warning_amber_rounded, color: scheme.error, size: 32)
           : null,
       title: Text(title),
-      content: Text(message),
+      scrollable: note != null,
+      content: note == null
+          ? Text(message)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[Text(message), note],
+            ),
       actionsPadding: const EdgeInsets.fromLTRB(
         SSpacing.lg,
         0,

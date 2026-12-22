@@ -14,7 +14,7 @@ import { bootstrapRepository, safetyRepository } from '@/lib/repositories';
 import { withDeadline } from '@/lib/deadline';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { AppError, ErrorCodes } from '@/mocks/errors';
-import type { GeoPoint, SosAlert } from '@/mocks/types';
+import type { GeoPoint, JobStatus, SosAlert } from '@/mocks/types';
 import { Modal } from './Modal';
 
 /** The longest a send waits for a position before going without one. The browser's own limit is
@@ -23,6 +23,18 @@ const LOCATION_BUDGET_MS = 5_000;
 
 /** A connection that accepts and never answers still ends in the failure message. The app's. */
 const SEND_DEADLINE_MS = 20_000;
+
+/** Where the two sides of an errand can be together, or on their way to it. The app's `sosStates`. */
+export const SOS_STATUSES: ReadonlySet<JobStatus> = new Set([
+  'agreed',
+  'payment_pending',
+  'paid_held',
+  'assigned',
+  'en_route',
+  'arrived',
+  'in_progress',
+  'completed_by_provider',
+]);
 
 function currentPoint(): Promise<GeoPoint | undefined> {
   return new Promise((resolve) => {

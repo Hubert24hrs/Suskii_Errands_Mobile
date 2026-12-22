@@ -2,7 +2,7 @@
 // functions only — safe to import from server or client components.
 
 import type { Dictionary } from '@/lib/i18n/en';
-import type { JobStatus, ServiceCategory, Urgency } from '@/mocks/types';
+import type { HandoverPinKind, JobRequest, JobStatus, ServiceCategory, Urgency } from '@/mocks/types';
 
 export { errorText } from '@/lib/errorText';
 
@@ -94,6 +94,17 @@ export function formatDateTime(date: Date): string {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
+}
+
+/**
+ * The handover PINs that can still be asked for (`reveal_job_pin`): from the assignment to the end
+ * of the work. The pickup PIN is spent once it has started the work.
+ */
+export function openPins(job: Pick<JobRequest, 'status' | 'destination'>): HandoverPinKind[] {
+  const before = job.status === 'assigned' || job.status === 'en_route' || job.status === 'arrived';
+  const kinds: HandoverPinKind[] = before ? ['pickup'] : [];
+  if (job.destination && (before || job.status === 'in_progress')) kinds.push('delivery');
+  return kinds;
 }
 
 /** A photo chip label from a stored mock path (file name only). */

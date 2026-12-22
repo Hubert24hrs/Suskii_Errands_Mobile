@@ -108,6 +108,7 @@ class TestApp {
           ..supportTriageDelay = const Duration(milliseconds: 200);
     final database = MockDatabase();
     final container = ProviderContainer(
+      retry: appRetry,
       overrides: [
         sharedPreferencesProvider.overrideWithValue(sharedPreferences),
         mockBehaviorProvider.overrideWithValue(behavior),
@@ -185,7 +186,17 @@ Future<void> signInThroughUi(WidgetTester tester) async {
     find.byKey(const ValueKey<String>('auth.password')),
     'errands2026',
   );
-  await tester.tap(find.byKey(const ValueKey<String>('auth.signIn')));
+  final signIn = find.byKey(const ValueKey<String>('auth.signIn'));
+  // Further down the page on a small phone with large text.
+  if (signIn.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      signIn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester);
+  }
+  await tester.tap(signIn);
   await settle(tester);
 }
 

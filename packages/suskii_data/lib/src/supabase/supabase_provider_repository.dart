@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
@@ -105,60 +106,78 @@ class SupabaseProviderRepository implements ProviderRepository {
     return rows.map((row) => offerFromRow(row)).toList(growable: false);
   }, every: const Duration(seconds: 10));
 
-  @override
-  Stream<List<JobRequest>> watchMyJobs() => _gateway
-      .streamRows(
+  /// The jobs this person runs, newest first: the ones whose offer was
+  /// theirs, and the ones a business handed them (V4). Asked for in one read,
+  /// because from the payment on an ordinary job names the same person twice.
+  Future<List<Map<String, dynamic>>> _myJobRows({int? limit}) =>
+      _gateway.selectWhereAny(
         'jobs',
-        filterColumn: 'provider_id',
-        filterValue: _gateway.currentAuthUserId,
-        topics: <String>['user:${_gateway.currentAuthUserId}'],
-      )
-      .asyncMap((rows) async {
-        final jobs = <JobRequest>[];
-        for (final row in rows) {
-          final request = await loadJobRequestRow(
-            _gateway,
-            SupabaseGateway.asId(row['request_id']),
-          );
-          // Under way, or finished within the week (owner, 2026-12-08).
-          if (request != null && request.showsAmongActive(clock.now())) {
-            jobs.add(request);
-          }
-        }
-        jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        return List<JobRequest>.unmodifiable(jobs);
-      });
+        'request_id, confirmed_at',
+        anyOf: const <String>['provider_id', 'worker_id'],
+        value: _gateway.currentAuthUserId!,
+        orderBy: 'created_at',
+        ascending: false,
+        limit: limit,
+      );
+
+  /// How many ids go into one read: they travel in the address, which has a
+  /// length the server cuts at.
+  static const int _idsPerRead = 100;
+
+  Future<List<JobRequest>> _requestsOf(
+    Iterable<Map<String, dynamic>> jobs, {
+    String? before,
+  }) async {
+    final ids = jobs
+        .map((row) => SupabaseGateway.asId(row['request_id']))
+        .toList(growable: false);
+    final requests = <JobRequest>[];
+    for (var i = 0; i < ids.length; i += _idsPerRead) {
+      final rows = await _gateway.selectList(
+        'requests',
+        requestRowColumns,
+        inColumn: 'id',
+        inValues: ids.sublist(i, min(i + _idsPerRead, ids.length)),
+        ltColumn: before == null ? null : 'created_at',
+        ltValue: before,
+      );
+      requests.addAll(rows.map(jobRequestFromRow));
+    }
+    return requests..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  /// Whether a job can still be among the active ones, by its own row alone:
+  /// one finished more than a week ago is not worth reading every few seconds.
+  static bool _mayBeActive(Map<String, dynamic> job, DateTime now) {
+    final at = job['confirmed_at'];
+    return at == null ||
+        now.difference(SupabaseGateway.asTimestamp(at)) <
+            finishedJobStaysActive;
+  }
+
+  @override
+  Stream<List<JobRequest>> watchMyJobs() => _gateway.streamRead(() async {
+    final now = clock.now();
+    final jobs = await _myJobRows(limit: 200);
+    final requests = await _requestsOf(
+      jobs.where((job) => _mayBeActive(job, now)),
+    );
+    // Under way, or finished within the week (owner, 2026-12-08).
+    return List<JobRequest>.unmodifiable(
+      requests.where((request) => request.showsAmongActive(now)),
+    );
+  }, topics: <String>['user:${_gateway.currentAuthUserId}']);
 
   @override
   Future<List<JobRequest>> getMyJobsHistory({
     String? cursor,
     int limit = 20,
   }) async {
-    final jobs = await _gateway.selectList(
-      'jobs',
-      'request_id',
-      column: 'provider_id',
-      value: _gateway.currentAuthUserId!,
-    );
-    if (jobs.isEmpty) return const <JobRequest>[];
-    final ids = jobs
-        .map((row) => SupabaseGateway.asId(row['request_id']))
-        .toList(growable: false);
     // Cursor is the last row's created_at (ISO-8601), same convention as the
     // customer history. Status filtering is client-side: one IN filter per
     // query, and the id list needs it.
-    final rows = await _gateway.selectList(
-      'requests',
-      requestRowColumns,
-      inColumn: 'id',
-      inValues: ids,
-      ltColumn: cursor == null ? null : 'created_at',
-      ltValue: cursor,
-      orderBy: 'created_at',
-      ascending: false,
-    );
-    return rows
-        .map(jobRequestFromRow)
+    final requests = await _requestsOf(await _myJobRows(), before: cursor);
+    return requests
         .where((request) => !request.showsAmongActive(clock.now()))
         .take(limit)
         .toList(growable: false);

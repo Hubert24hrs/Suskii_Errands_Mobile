@@ -354,6 +354,9 @@ export interface JobRequest {
    * what the customer pays is the payment's own snapshot (ADR-0040). */
   tip?: Money;
   providerId?: string;
+  /** Who does the work: the worker a business gave the job to, the provider again for anybody
+   * else, and nobody before the payment. */
+  workerId?: string;
   expiresAt?: Date;
   /** The offer thread the customer picked by countering it (2026-12-10).
    * While set, every other provider's bid is on hold. */
@@ -649,7 +652,7 @@ export type PayoutRail = 'bank' | 'mobile_money';
 /** What the gateway's name enquiry said (`payout_accounts.name_check`).
  * `not_available` is the honest answer where the gateway has no enquiry for
  * the rail (Rwanda): the account is usable, but nobody confirmed the name. */
-export type PayoutNameCheck = 'matched' | 'not_available' | 'failed';
+export type PayoutNameCheck = 'matched' | 'not_available' | 'failed' | 'staff';
 
 /** The state a screen shows for an account, derived from the server's
  * `verified_at` and `name_check` (never decided by the client). */
@@ -716,6 +719,8 @@ export interface WalletTransaction {
   referenceId?: string;
   /** Localization key for the human-readable description. */
   descriptionKey?: string;
+  /** Why staff refused a withdrawal: a key, never their words. */
+  rejectionReasonKey?: string;
 }
 
 export interface ReferralSummary {
@@ -838,6 +843,8 @@ export interface SupportMessage {
 export interface SupportTicket {
   id: string;
   subject: string;
+  /** The errand it is about, when it was opened from one. */
+  jobId?: string;
   status: SupportTicketStatus;
   createdAt: Date;
   messages: SupportMessage[];
@@ -1212,6 +1219,54 @@ export interface MeetupAttendee {
   joinedAt: string;
 }
 
+/** `report_meetup`'s reasons, in the order the sheet lists them: child safety and money first. */
+export const MEETUP_REPORT_REASONS = [
+  'underage',
+  'child_safety',
+  'asking_for_gifts',
+  'scam_or_money_request',
+  'sexual_content',
+  'harassment',
+  'fake_or_impersonation',
+  'contact_sharing',
+  'hate',
+  'threat_or_violence',
+  'spam',
+  'offline_safety',
+  'other',
+] as const;
+export type MeetupReportReason = (typeof MEETUP_REPORT_REASONS)[number];
+
+/** Why the other person on an errand is reported, in the order the sheet lists them: danger first.
+ * The codes are the ones staff have words for. Mirrors `UserReportReason` in packages/suskii_domain. */
+export const ERRAND_REPORT_REASONS = [
+  'threat_or_violence',
+  'offline_safety',
+  'harassment',
+  'sexual_content',
+  'scam_or_money_request',
+  'fake_or_impersonation',
+  'hate',
+  'underage',
+  'child_safety',
+  'other',
+] as const;
+export type ErrandReportReason = (typeof ERRAND_REPORT_REASONS)[number];
+
+export interface UserReport {
+  userId: string;
+  requestId: string;
+  reason: ErrandReportReason;
+  details?: string;
+}
+
+export interface MeetupReport {
+  reason: MeetupReportReason;
+  details?: string;
+  /** Blocks the host too, and gives up the reporter's places at everything they host. */
+  block: boolean;
+}
+
 export interface MeetupDraft {
   title: string;
   description: string;
@@ -1379,6 +1434,7 @@ export interface Organization {
   payoutAccountSet: boolean;
   memberCount: number;
   activeVehicleCount: number;
+  myRole: BusinessRole;
 }
 
 export interface OrgInvitation {
@@ -1469,8 +1525,11 @@ export interface RequestBusinessDetails {
 }
 
 export interface OrgMember {
+  /** For an invitation that nobody has accepted yet, the invitation's own id. */
   userId: string;
+  /** For an invitation, the address it went to, masked. */
   displayName: string;
+  invited?: boolean;
   role: BusinessRole;
   verificationStatus: VerificationStatus;
   jobsCompleted: number;
@@ -1521,6 +1580,12 @@ export interface MeetMyProfile {
   profile?: MeetProfileSummary & { firstName?: string };
   approvedPhotos: number;
   privacy: MeetPrivacy;
+}
+
+/** The part of `my_meet_entitlements` the website uses. Plans are bought and managed in the app. */
+export interface MeetEntitlements {
+  /** The plan a store goes on charging for: `play_store` or `app_store`. */
+  renewing?: { store?: string };
 }
 
 export interface MeetBlockedProfile {

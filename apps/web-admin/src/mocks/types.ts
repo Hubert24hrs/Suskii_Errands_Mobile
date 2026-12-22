@@ -712,6 +712,80 @@ export interface MeetWaitingItem {
 }
 
 // ---------------------------------------------------------------------------
+// Reports about errands, people and meet-ups, and what the filter found in what people wrote
+// ---------------------------------------------------------------------------
+
+/** One report that waits (`user_report_queue`). */
+export interface UserReport {
+  id: string;
+  kind: 'errand' | 'meetup';
+  /** `reviewing` is a report somebody on the staff has taken. */
+  status: 'open' | 'reviewing';
+  reason: string;
+  /** What the person who reported it wrote. */
+  details?: string;
+  createdAt: Date;
+  /** Child safety, in this report or in another one about the same thing. */
+  urgent: boolean;
+  dueAt: Date;
+  /** Shared by every report about the same meet-up: staff decide them together. */
+  caseId?: string;
+  reporterId?: string;
+  reporterName?: string;
+  /** Who it is about. Empty when nobody was named, or their account is deleted. */
+  subjectId?: string;
+  subjectName?: string;
+  errand?: { id: string; text?: string; status: string };
+  meetup?: { title: string };
+}
+
+/** What a case is about, as it is now. `gone` was deleted while it waited. */
+export type CaseContent =
+  | { kind: 'request'; id: string; label?: string; text?: string; status: string }
+  | { kind: 'message'; errandId?: string; text?: string }
+  | { kind: 'rating'; errandId?: string; stars: number; tags: string[]; text?: string }
+  | {
+      kind: 'meetup';
+      title: string;
+      text?: string;
+      venue: string;
+      startsAt: Date;
+      endsAt: Date;
+      status: string;
+      going: number;
+      hostName?: string;
+    }
+  | { kind: 'profile'; name?: string }
+  | { kind: 'gone' }
+  | { kind: 'unknown' };
+
+/** Why a case was opened: a rule that matched, or a reason somebody gave. */
+export interface CaseFinding {
+  rule?: string;
+  category?: string;
+  reason?: string;
+  /** It is in the note about finding the place, which staff are not shown. */
+  inPlaceNote: boolean;
+}
+
+/** A case nobody has decided and no open report shows (`moderation_queue`). */
+export interface FoundItem {
+  caseId: string;
+  kind: string;
+  /** Who wrote it. Empty when their account is deleted. */
+  authorId?: string;
+  createdAt: Date;
+  /** `report` when somebody reported it: then nobody is told that it may stay. */
+  source: string;
+  findings: CaseFinding[];
+}
+
+/** One case with what it is about (`moderation_case_detail`). */
+export interface CaseDetail extends FoundItem {
+  content: CaseContent;
+}
+
+// ---------------------------------------------------------------------------
 // Jobs (requests / offers / timeline / map)
 // ---------------------------------------------------------------------------
 
@@ -762,6 +836,23 @@ export interface JobAdminView {
   routePoints: GeoPoint[];
   /** Latest known courier position while in_progress. */
   livePosition?: GeoPoint;
+}
+
+export type JobChatKind = 'text' | 'image' | 'voice_note' | 'location' | 'offer_card' | 'system';
+
+/** One line of an errand's chat, as staff read it. */
+export interface JobChatMessage {
+  id: string;
+  from: 'customer' | 'provider' | 'system';
+  /** Undefined when the sender's profile is gone or out of the reader's reach. */
+  name?: string;
+  kind: JobChatKind;
+  text?: string;
+  /** A picture or a voice note, signed for a short while. */
+  url?: string;
+  /** Kept from the other person by the rules or by staff. */
+  withheld: boolean;
+  at: Date;
 }
 
 // ---------------------------------------------------------------------------
@@ -1112,6 +1203,8 @@ export interface SupportTicketAdmin {
   userName: string;
   country: string;
   subject: string;
+  /** The errand it names, which is what lets support read that errand's chat. */
+  jobId?: string;
   /** Who it is waiting for: nobody has answered yet, us, the customer, or it is over. */
   status: 'open' | 'waiting_on_support' | 'waiting_on_user' | 'closed';
   priority: 'low' | 'normal' | 'high';

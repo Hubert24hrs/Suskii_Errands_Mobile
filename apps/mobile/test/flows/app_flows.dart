@@ -1184,7 +1184,7 @@ Future<void> _referrals(WidgetTester tester) async {
   final app = await _signedInApp(tester);
   await _go(tester, app, AppRoutes.customerReferrals);
   expect(find.text(l10n.referralYourCode), findsOneWidget);
-  await _tap(tester, find.byTooltip(l10n.referralCopy));
+  await _tap(tester, find.byTooltip(l10n.referralCopyCode));
   _expectToast(l10n.referralCopied);
   await app.dispose(tester);
 }
@@ -2651,9 +2651,8 @@ Future<void> _addressAllowed(WidgetTester tester) async {
   );
   await signInThroughUi(tester);
   expect(find.text(l10n.addressTitle), findsOneWidget);
-  await _tap(tester, find.byKey(const ValueKey<String>('address.allow')));
+  await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
   // Shown for confirmation, already filled in from Google's geocoder.
-  expect(find.text(l10n.addressConfirmTitle), findsOneWidget);
   expect(find.text('12 Admiralty Way, Lekki Phase 1, Lagos'), findsOneWidget);
   // The customer corrects it before saving.
   await _type(
@@ -2698,12 +2697,13 @@ Future<void> _addressDenied(WidgetTester tester) async {
     ],
   );
   await signInThroughUi(tester);
-  await _tap(tester, find.byKey(const ValueKey<String>('address.allow')));
-  expect(find.byKey(const ValueKey<String>('address.denied')), findsOneWidget);
+  await _tap(tester, find.byKey(const ValueKey<String>('map.useMyLocation')));
+  expect(find.text(l10n.addressDenied), findsOneWidget);
   expect(find.text(l10n.addressOpenSettings), findsOneWidget);
-  // Typing is offered; without a point on the map there is nothing to save
-  // yet, and the app goes on regardless.
-  expect(find.byKey(const ValueKey<String>('address.label')), findsOneWidget);
+  // The address can be searched for instead; until the pin is somewhere
+  // there is nothing to save, and the app goes on regardless.
+  expect(find.byKey(const ValueKey<String>('map.search')), findsOneWidget);
+  expect(find.byKey(const ValueKey<String>('address.label')), findsNothing);
   await _tap(tester, find.byKey(const ValueKey<String>('address.skip')));
   expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
   expect(app.database.homePlaces, isEmpty);

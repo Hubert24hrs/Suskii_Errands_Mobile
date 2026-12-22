@@ -41,11 +41,12 @@ Future<void> enterInto(WidgetTester tester, String label, String value) async {
     of: find.ancestor(
       of: find.text(label),
       matching: find.byWidgetPredicate(
-        (Widget w) => w is STextField || w is SMoneyField,
+        (Widget w) => w is STextField || w is SMoneyField || w is SPhoneField,
       ),
     ),
     matching: find.byType(TextField),
   );
-  await tester.enterText(field.first, value);
+  // The first input of a phone field is its country code; the other two have only one.
+  await tester.enterText(field.last, value);
   await settle(tester);
 }

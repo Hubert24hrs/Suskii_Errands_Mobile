@@ -42,6 +42,11 @@ export interface WorkerDeps {
   claim(aggregates: string[], limit: number): Promise<ClaimedEvent[]>;
   complete(id: number): Promise<void>;
   fail(id: number, reasonKey: string, retry: boolean): Promise<void>;
+  /**
+   * Puts an event off without using up one of its tries: nothing was sent, and it comes back after
+   * that many minutes. The database gives a refund up after five days.
+   */
+  defer?(id: number, reasonKey: string, waitMinutes: number): Promise<void>;
   recordCheckout(
     paymentId: string,
     gateway: string,
@@ -145,6 +150,9 @@ const QUIET_EVENTS: ReadonlySet<string> = new Set([
   // again by itself.
   "payout.deferred",
   "payout_account.verification_recorded",
+  "refund.succeeded",
+  // Finance has it on its list of payment problems, unless they failed it themselves.
+  "refund.failed",
 ]);
 
 const TIMEOUT_MS = 10_000;
@@ -171,6 +179,9 @@ export function createPaymentsWorker(deps: WorkerDeps) {
           // stops being claimed, rather than retried for ever.
           await deps.complete(event.id);
           completed++;
+        } else if (handled.waitMinutes !== undefined && deps.defer) {
+          await deps.defer(event.id, handled.reason, handled.waitMinutes);
+          failed++;
         } else {
           await deps.fail(event.id, handled.reason, handled.retry);
           failed++;
@@ -291,7 +302,8 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
   return changed;
 }
 
-type Outcome = "done" | "ignored" | { reason: string; retry: boolean };
+/** `waitMinutes`: nothing was sent, so come back later (`WorkerDeps.defer`). */
+type Outcome = "done" | "ignored" | { reason: string; retry: boolean; waitMinutes?: number };
 
 async function dispatch(
   deps: WorkerDeps,
@@ -504,6 +516,31 @@ async function doTransfer(
   return "done";
 }
 
+/**
+ * Refusals that prove the refund was not made and that can pass: our balance, a setting, our address,
+ * our key, too many requests. How many minutes to wait before the next try. The balance fills when
+ * customers' payments settle, and the others end when somebody has put them right.
+ */
+const REFUND_WAIT_MINUTES: ReadonlyMap<string, number> = new Map([
+  ["gateway_insufficient_balance", 60],
+  ["gateway_not_enabled", 60],
+  ["gateway_ip_not_allowed", 60],
+  ["gateway_http_401", 60],
+  ["gateway_http_429", 10],
+]);
+
+/** A refund no gateway can make as things are: failed, which puts it on finance's list. */
+async function failRefund(deps: WorkerDeps, refundId: string, reason: string): Promise<Outcome> {
+  try {
+    await deps.recordRefundResult(refundId, false, "", reason);
+  } catch (error) {
+    // Not pending any more: somebody has recorded how it ended, and that stands.
+    if (!(error instanceof Error && error.message.includes("ERR_REFUND_NOT_FOUND"))) throw error;
+    deps.log("warn", "payments.worker.refund_already_ended", { refund_id: refundId, reason });
+  }
+  return { reason, retry: false };
+}
+
 async function doRefund(
   deps: WorkerDeps,
   routes: CountryPaymentRoute[],
@@ -514,20 +551,20 @@ async function doRefund(
   const amountMinor = Number(p.amount_minor ?? 0);
   if (amountMinor <= 0) {
     // A refund of nothing is a row somebody should look at, not a call to a gateway.
-    return { reason: "ERR_INVALID_AMOUNT", retry: false };
+    return await failRefund(deps, refundId, "ERR_INVALID_AMOUNT");
   }
   if (!deps.resolveRefund) return { reason: "ERR_INTERNAL", retry: true };
 
   const target = await deps.resolveRefund(refundId);
-  // No charge reference means the payment never reached a gateway — there is nothing to reverse
-  // and the money is still with the customer. Permanent, because retrying cannot change it.
-  if (!target) return { reason: "ERR_REFUND_NOT_FOUND", retry: false };
+  // No charge reference means the payment never reached a gateway, so there is nothing to reverse
+  // there. Retrying cannot change it; a person has to see why the refund exists.
+  if (!target) return await failRefund(deps, refundId, "ERR_REFUND_NOT_FOUND");
 
   // The charge was taken on a particular gateway and must be reversed on that one; the country
   // route is only a fallback for a refund whose payment predates the gateway column.
   const chosen = deps.providers.get(target.gateway) ??
     pickProvider(deps, routes, target.countryCode, {});
-  if ("reason" in chosen) return { reason: chosen.reason, retry: false };
+  if ("reason" in chosen) return await failRefund(deps, refundId, chosen.reason);
 
   // Written down before it is sent: an attempt that died before recording its answer is found
   // here and held for a person, never sent again (audit 2026-12-17, P.1).
@@ -564,10 +601,15 @@ async function doRefund(
   // No answer is not a refusal: the gateway may have refunded and the reply was lost. Recording
   // it as failed would let a second refund pay the customer twice (audit 2026-12-14, A.3), and so
   // would sending it again, because a refund carries no idempotency key (audit 2026-12-17, P.1).
-  // It is held for a person: the exception warns through health and RB-02 says what to check.
-  if (!result.ok && (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable")) {
-    if (!deps.holdRefund) return { reason: result.reason, retry: true };
-    await holdUnknownRefund(deps, refundId, result.reason);
+  // It is held for a person: the exception fails the health check and RB-02 says what to check. The
+  // same goes for an error on the gateway's side, or an answer nobody can read.
+  if (
+    !result.ok &&
+    (result.unclear || result.reason === "gateway_timeout" || result.reason === "gateway_unreachable")
+  ) {
+    const reason = result.reason ?? "gateway_unreachable";
+    if (!deps.holdRefund) return { reason, retry: true };
+    await holdUnknownRefund(deps, refundId, reason);
     return { reason: "refund_outcome_unknown", retry: false };
   }
   // Our relay refused before Flutterwave saw anything (`gateway_relay_*`, e.g. an image older
@@ -578,9 +620,17 @@ async function doRefund(
     deps.log("warn", "payments.worker.refund_relay_refused", { refund_id: refundId, reason: result.reason });
     return { reason: result.reason, retry: true };
   }
+  // Refused for something that can pass, so nothing was sent and the customer is still owed: it
+  // waits and is tried again, and the money alarm says that it waits.
+  const wait = result.ok ? undefined : REFUND_WAIT_MINUTES.get(result.reason ?? "");
+  if (!result.ok && wait !== undefined) {
+    await deps.refundUnsent?.(refundId);
+    deps.log("warn", "payments.worker.refund_waits", { refund_id: refundId, reason: result.reason });
+    return { reason: result.reason ?? "gateway_refused", retry: true, waitMinutes: wait };
+  }
   // **Either answer is written back.** A refund the gateway refuses must be recorded as failed,
   // because the platform still owes the money and the books should say so (money-flows 5c);
-  // leaving it `pending` is how somebody waits for ever.
+  // leaving it `pending` is how somebody waits for ever. Failed, it is on finance's list.
   await deps.recordRefundResult(
     refundId,
     result.ok,

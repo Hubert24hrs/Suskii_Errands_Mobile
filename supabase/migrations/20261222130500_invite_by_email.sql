@@ -444,7 +444,8 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- Closing an account. Restated from 20261221120000 with the invitations added.
+-- Closing an account. Restated from 20261221120000 with the invitations and the host's name in a
+-- meet-up report added.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION private.erase_account(p_user uuid)
 RETURNS void
@@ -478,6 +479,10 @@ BEGIN
   WHERE m.host_id = p_user AND m.status = 'published' AND m.ends_at > now();
   DELETE FROM public.meetups WHERE host_id = p_user;
   DELETE FROM public.meetup_attendees WHERE user_id = p_user;
+  -- What a report about one of them kept stays, without the host's name, as Meet's evidence does.
+  UPDATE public.reports r
+  SET evidence = (r.evidence - 'host_first_name') || '{"pseudonymised": true}'
+  WHERE r.subject_user_id = p_user AND r.evidence ? 'host_first_name';
   -- Meet v5 (M1-PR2, M1-PR3, M1-PR8): the tester row, the Meet profile and everything hanging off
   -- it, an adult's birth date, counters, restrictions and strikes; reports pseudonymised.
   PERFORM private.meet_erase_account(p_user);

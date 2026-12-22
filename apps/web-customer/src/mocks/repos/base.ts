@@ -6,7 +6,7 @@ import { serverNow } from '../../lib/serverClock';
 import { gate, idempotencyStore, type MockBehavior } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type { MockDatabase } from '../fixtures';
-import type { AppUser } from '../types';
+import type { AppUser, HandoverPinKind } from '../types';
 
 /** Unsubscribe handle returned by every watch* method. */
 export type Unsubscribe = () => void;
@@ -48,6 +48,16 @@ export abstract class MockRepo {
   protected get currentUser(): AppUser {
     if (this.isVisitor) throw new AppError(ErrorCodes.unauthenticated);
     return this.persona;
+  }
+
+  /** A job's PIN of one kind, as `private.job_pins` keeps it. The first is always 428135. */
+  protected handoverPin(jobId: string, kind: HandoverPinKind): { pin: string; shown: boolean; wrongTries: number } {
+    return (this.db.handoverPins[`${jobId}:${kind}`] ??= { pin: '428135', shown: false, wrongTries: 0 });
+  }
+
+  /** `private.is_blocked_pair`: whichever of them blocked the other. */
+  protected isBlockedPair(a: string, b: string): boolean {
+    return Boolean(this.db.blocks[a]?.includes(b) || this.db.blocks[b]?.includes(a));
   }
 
   /** Whoever signs in here, signed in or not. */

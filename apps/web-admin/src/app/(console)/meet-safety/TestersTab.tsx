@@ -155,7 +155,7 @@ export function TestersTab({ viewer }: { viewer: MeetViewer }) {
       ) : open ? (
         <ConfirmBox
           key={open.accountId}
-          title={t.remove.confirm.replace('{name}', open.name ?? open.accountId)}
+          title={t.remove.confirm.replace('{name}', () => open.name ?? open.accountId)}
           rows={[[dict.meetSafety.review.actions.whatTheySee, t.remove.sees]]}
           danger
           busy={busy}

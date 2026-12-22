@@ -119,6 +119,11 @@ export function proofFromRow(row: Row): Proof {
   };
 }
 
+/** How many ids go into one read: they travel in the address, which has a length the server cuts at. */
+const IDS_PER_READ = 100;
+
+const newestFirst = (a: JobRequest, b: JobRequest) => b.createdAt.getTime() - a.createdAt.getTime();
+
 export class SupabaseProviderRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
 
@@ -178,27 +183,43 @@ export class SupabaseProviderRepository {
     return rows.map((row) => offerFromRow(row));
   }
 
+  /** The jobs this person does, newest first: the ones whose offer was theirs, and the ones a
+   * business gave them (V4). One read, because an ordinary job names the same person twice. */
+  private myJobRows(me: string, limit?: number): Promise<Row[]> {
+    return this.gateway.selectList('jobs', 'request_id', {
+      anyOf: ['provider_id', 'worker_id'],
+      anyValue: me,
+      orderBy: 'created_at',
+      ascending: false,
+      limit,
+    });
+  }
+
+  private async requestsOf(jobs: Row[]): Promise<JobRequest[]> {
+    const ids = jobs.map((row) => SupabaseGateway.asId(row['request_id']));
+    const requests: JobRequest[] = [];
+    for (let i = 0; i < ids.length; i += IDS_PER_READ) {
+      const rows = await this.gateway.selectList('requests', requestRowColumns, {
+        inColumn: 'id',
+        inValues: ids.slice(i, i + IDS_PER_READ),
+      });
+      requests.push(...rows.map((row) => jobRequestFromRow(row)));
+    }
+    return requests;
+  }
+
   watchMyJobs(onChange: (jobs: JobRequest[]) => void): Unsubscribe {
     let active = true;
     let unsubscribe: Unsubscribe = () => {};
     void this.gateway.currentAuthUserId().then((me) => {
       if (!me || !active) return;
-      unsubscribe = this.gateway.watchRows(
-        'jobs',
-        'request_id',
-        async (rows) => {
-          const jobs = await Promise.all(
-            rows.map((row) => loadJobRequestRow(this.gateway, SupabaseGateway.asId(row['request_id']))),
-          );
-          if (!active) return;
-          onChange(
-            jobs
-              .filter((j): j is JobRequest => j !== null && !isTerminalJobStatus(j.status))
-              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
-          );
+      unsubscribe = this.gateway.refreshes(
+        // A job's status lives on its request, so every look reads those.
+        async () => {
+          const requests = await this.requestsOf(await this.myJobRows(me, 200));
+          if (active) onChange(requests.filter((job) => !isTerminalJobStatus(job.status)).sort(newestFirst));
         },
-        // A job's status lives on its request, so every tick reloads them.
-        { column: 'provider_id', value: me, filterColumn: 'provider_id', filterValue: me, topics: [`user:${me}`], distinct: false },
+        { topics: [`user:${me}`] },
       );
     });
     return () => {
@@ -210,18 +231,13 @@ export class SupabaseProviderRepository {
   async getMyJobsHistory(limit = 20): Promise<JobRequest[]> {
     const me = await this.gateway.currentAuthUserId();
     if (!me) throw new AppError(ErrorCodes.unauthenticated);
-    const jobs = await this.gateway.selectList('jobs', 'request_id', { column: 'provider_id', value: me });
-    if (jobs.length === 0) return [];
-    const rows = await this.gateway.selectList('requests', requestRowColumns, {
-      inColumn: 'id',
-      inValues: jobs.map((row) => SupabaseGateway.asId(row['request_id'])),
-      orderBy: 'created_at',
-      ascending: false,
-    });
-    return rows
-      .map((row) => jobRequestFromRow(row))
-      .filter((request) => isTerminalJobStatus(request.status))
-      .slice(0, limit);
+    const jobs = await this.myJobRows(me);
+    const history: JobRequest[] = [];
+    for (let i = 0; i < jobs.length && history.length < limit; i += IDS_PER_READ) {
+      const requests = await this.requestsOf(jobs.slice(i, i + IDS_PER_READ));
+      history.push(...requests.filter((job) => isTerminalJobStatus(job.status)));
+    }
+    return history.sort(newestFirst).slice(0, limit);
   }
 
   /**

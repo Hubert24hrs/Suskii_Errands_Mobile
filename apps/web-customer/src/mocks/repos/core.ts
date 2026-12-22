@@ -2,6 +2,7 @@
 
 import { CALLING_CODES } from '../../lib/contactPhone';
 import { visitorCountry } from '../../lib/deviceCountry';
+import { doesJob } from '../../lib/jobPeople';
 import { syncServerClock } from '../../lib/serverClock';
 import { bootstrapWithCountry } from '../../lib/supabase/bootstrapCountry';
 import { Emitter, simulateContactPhoneInput, simulateMaskPhone } from '../behavior';
@@ -32,8 +33,8 @@ import { MockRepo, type Unsubscribe } from './base';
 
 /**
  * Switches a browser test leaves out of the bootstrap, as a backend that has not turned them on
- * does: `localStorage['suskii.mock.switchesOff'] = 'promos,referrals'` (or `trip_share`). The
- * mock has no console to turn a switch off from.
+ * does: `localStorage['suskii.mock.switchesOff'] = 'promos,referrals'` (or `trip_share`,
+ * `concierge.text`, `concierge.voice`). The mock has no console to turn a switch off from.
  */
 function switchesOff(): string[] {
   if (typeof window === 'undefined') return [];
@@ -67,16 +68,16 @@ export class MockBootstrapRepository extends MockRepo {
     syncServerClock(new Date(Date.now() + this.behavior.serverClockSkewMs));
     const activeJob = Object.values(this.db.requests).find(
       (r) =>
-        (r.customerId === user?.id || r.providerId === user?.id) &&
+        (r.customerId === user?.id || doesJob(r, user?.id)) &&
         jobNeedsAttention(r.status),
     );
     const featureFlags: Record<string, boolean> = {
-      aiConcierge: true,
-      voiceConcierge: true,
       inAppCalls: true,
-      referrals: true,
       scheduledErrands: true,
-      // `referrals` above and these two are the ones the website reads (lib/featureSwitches.ts).
+      // These are the ones the website reads (lib/featureSwitches.ts), by the server's own keys.
+      'concierge.text': true,
+      'concierge.voice': true,
+      referrals: true,
       promos: true,
       // A real server does not send this one, so it is off there; the mock makes a link, so here
       // the button has one to show.

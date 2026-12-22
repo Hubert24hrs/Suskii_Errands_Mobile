@@ -9,10 +9,11 @@ import { newIdempotencyKey } from '@/lib/idempotency';
 import { chatRepository, isAppError, requestRepository, userRepository } from '@/lib/repositories';
 import type { ChatMessage, JobRequest, JobStatus } from '@/mocks/types';
 import { PrivateImage } from '@/components/PrivateImage';
+import { BlockedNotice, ReportOrBlock, useOtherSide } from '@/components/ReportOrBlock';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { CHAT_MEDIA_BUCKETS } from '@/lib/privateObjects';
-import { errorText, formatDateTime, customerStatusLabel, statusTone } from '../../_shared';
+import { errorText, formatDateTime, customerStatusLabel, statusLabel, statusTone } from '../../_shared';
 
 /**
  * Chat definitely opens at PAID_HELD and stays open while the parties are in
@@ -124,6 +125,8 @@ export function ChatClient({
   });
   const meId = meQuery.data?.id;
 
+  const { other, blocked } = useOtherSide(job);
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   useEffect(() => chatRepository.watchMessages(jobId, setMessages), [jobId]);
 
@@ -219,6 +222,7 @@ export function ChatClient({
 
   const composerVisible =
     !chatClosed && (CHAT_OPEN.has(job.status) || CHAT_AFTER_CONFIRM.has(job.status));
+  const statusWords = backBase === 'provider/jobs' ? statusLabel : customerStatusLabel;
   const lastOwnId = meId
     ? [...messages].reverse().find((m) => m.senderId === meId)?.id
     : undefined;
@@ -229,7 +233,7 @@ export function ChatClient({
         <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
           {dict.chat.title}
         </h1>
-        <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
+        <StatusChip label={statusWords(dict, job.status)} tone={statusTone(job.status)} />
       </div>
 
       <section className="mt-xxl rounded-lg border border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">
@@ -277,7 +281,11 @@ export function ChatClient({
           </ul>
         )}
 
-        {composerVisible ? (
+        {other && blocked ? (
+          <div className="border-t border-outline p-lg dark:border-outline-dark">
+            <BlockedNotice job={job} other={other} dict={dict} />
+          </div>
+        ) : composerVisible ? (
           <form
             className="border-t border-outline p-lg dark:border-outline-dark"
             onSubmit={(e) => {
@@ -318,10 +326,11 @@ export function ChatClient({
         )}
       </section>
 
-      <div className="mt-lg">
+      <div className="mt-lg flex flex-col gap-lg">
+        <ReportOrBlock job={job} dict={dict} showBlocked={false} />
         <Link
           href={`/${locale}/${backBase}/${job.id}`}
-          className="text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+          className="self-start text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
         >
           {dict.common.back}
         </Link>

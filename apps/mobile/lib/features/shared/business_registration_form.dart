@@ -9,10 +9,13 @@ import '../../app/error_l10n.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 
-final RegExp _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+final RegExp _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@.\s]{2,63}$');
 final RegExp _phone = RegExp(r'^\+?[0-9]{7,15}$');
 
 String _digitsAndPlus(String value) => value.replaceAll(RegExp('[^0-9+]'), '');
+
+/// Whether the server would take [value] as an email address.
+bool isEmailAddress(String value) => _email.hasMatch(value.trim());
 
 /// The company details `register_business` takes, as editable state. Shared
 /// by the provider onboarding page, the business console and the customer's
@@ -79,7 +82,7 @@ class BusinessFormState {
   String get _number =>
       registrationNumber.text.replaceAll(RegExp(r'[\s./-]'), '');
 
-  bool get emailValid => _email.hasMatch(email.text.trim());
+  bool get emailValid => isEmailAddress(email.text);
   bool get phoneValid => _phone.hasMatch(_digitsAndPlus(phone.text.trim()));
 
   bool get valid {

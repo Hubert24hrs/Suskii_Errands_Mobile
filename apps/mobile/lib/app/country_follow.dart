@@ -25,6 +25,18 @@ String countryDisplayName(AppLocalizations l10n, String code) =>
       _ => code.toUpperCase(),
     };
 
+/// The signed-in account's country, for the calling code its numbers start
+/// with; the one the app is showing when the account has none.
+String accountCountryCode(WidgetRef ref) {
+  final boot = ref.read(bootstrapProvider).value;
+  final user = ref.read(authStateProvider).value?.user ?? boot?.user;
+  final own = user?.countryCode ?? '';
+  return (own.isNotEmpty
+          ? own
+          : boot?.countryPack.countryCode ?? fallbackCountryCode)
+      .toUpperCase();
+}
+
 /// Countries not to offer the signed-in account again, so a question it has
 /// answered, or a switch the server refused it, is not put on every return to
 /// the app. Each entry holds for as long as the app runs, or until a time.
@@ -82,6 +94,8 @@ enum CountrySwitch {
 
 /// Asks somebody whose phone is now in [detected] whether Suskii should move
 /// with them, and moves the profile when they agree (`change_my_country`).
+/// Ask only about a country Suskii is open in: the server refuses any other,
+/// so the answer "yes" would end in an error.
 Future<CountrySwitch> offerCountrySwitch(
   BuildContext context,
   WidgetRef ref,
@@ -260,8 +274,11 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
 
   Future<void> _check() async {
     if (_checking) return;
-    final profileCountry = ref.read(bootstrapProvider).value?.user?.countryCode;
-    if (profileCountry == null || profileCountry.isEmpty) return;
+    final boot = ref.read(bootstrapProvider).value;
+    final profileCountry = boot?.user?.countryCode;
+    if (boot == null || profileCountry == null || profileCountry.isEmpty) {
+      return;
+    }
     _checking = true;
     try {
       final detected = await detectDeviceCountry();
@@ -271,6 +288,9 @@ class _CountryFollowerState extends ConsumerState<CountryFollower>
           ref.read(countrySwitchMemoryProvider).isHeld(detected)) {
         return;
       }
+      // Not remembered as answered, so it is offered once Suskii opens there.
+      final open = boot.openCountries;
+      if (open.isNotEmpty && !open.contains(detected)) return;
       await offerCountrySwitch(context, ref, detected);
     } finally {
       _checking = false;

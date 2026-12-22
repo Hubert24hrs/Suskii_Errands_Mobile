@@ -6,7 +6,15 @@
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import type { GeoPoint, JobStatus, SharedTrip, SosAlert, TripShare } from '@/mocks/types';
+import type {
+  ErrandReportReason,
+  GeoPoint,
+  JobStatus,
+  SharedTrip,
+  SosAlert,
+  TripShare,
+  UserReport,
+} from '@/mocks/types';
 import type { Unsubscribe } from '@/mocks/repos/base';
 
 import { SupabaseGateway, type Row } from './gateway';
@@ -146,5 +154,42 @@ export class SupabaseSafetyRepository {
     const rows = await this.gateway.rpc('get_shared_trip', { p_token: token });
     const row = Array.isArray(rows) ? (rows[0] as Row | undefined) : undefined;
     return row ? sharedTripFromRow(row) : null;
+  }
+
+  /** Tells staff about somebody, naming the errand it happened on. That person is never told. */
+  async reportUser(report: UserReport & { idempotencyKey: string }): Promise<void> {
+    await this.gateway.rpc('report_user', {
+      p_idempotency_key: report.idempotencyKey,
+      p_reason_code: report.reason,
+      p_subject_user_id: report.userId,
+      p_request_id: report.requestId,
+      p_details: report.details,
+    });
+  }
+
+  /** No message and no offer passes between the two any more, in either direction, and they are not
+   * matched again. Asking twice changes nothing, so it takes no key. */
+  async blockUser(userId: string, reason?: ErrandReportReason): Promise<void> {
+    await this.gateway.rpc('block_user', { p_user_id: userId, p_reason_code: reason });
+  }
+
+  async unblockUser(userId: string): Promise<void> {
+    await this.gateway.rpc('unblock_user', { p_user_id: userId });
+  }
+
+  /** Whether the signed-in person has blocked `userId`. That somebody has blocked them is not
+   * something the server tells. */
+  async hasBlocked(userId: string): Promise<boolean> {
+    const me = await this.gateway.currentAuthUserId();
+    if (!me) return false;
+    // Named by the blocker as well: staff may read other people's blocks.
+    const rows = await this.gateway.selectList('blocks', 'blocked_id', {
+      column: 'blocker_id',
+      value: me,
+      inColumn: 'blocked_id',
+      inValues: [userId],
+      limit: 1,
+    });
+    return rows.length > 0;
   }
 }

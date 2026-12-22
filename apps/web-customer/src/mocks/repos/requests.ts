@@ -24,6 +24,7 @@ import {
   type TrustLevel,
   type UpdateRequestInput,
 } from '../types';
+import { doesJob } from '../../lib/jobPeople';
 import { MockRepo, type Unsubscribe } from './base';
 import type { RequestBusinessDetails, RequestBusinessDetailsInput } from '../types';
 
@@ -36,6 +37,15 @@ const CANCELLABLE: ReadonlySet<JobStatus> = new Set([
   'offers_received',
   'negotiating',
   'agreed',
+]);
+
+/** Until the payment the server shows an errand to the person who placed it, not to its provider
+ * (`requests_read_own`). */
+const BEFORE_PAYMENT: ReadonlySet<JobStatus> = new Set([
+  ...CANCELLABLE,
+  'payment_pending',
+  'cancelled',
+  'expired',
 ]);
 
 /** A small stable hash for deterministic mock values. */
@@ -92,10 +102,16 @@ export class MockRequestRepository extends MockRepo {
     };
   }
 
+  /** As the server: also the paid errands this person does for others. */
+  private isShown(r: JobRequest): boolean {
+    const me = this.currentUser.id;
+    return r.customerId === me || (doesJob(r, me) && !BEFORE_PAYMENT.has(r.status));
+  }
+
   async getMyActiveJobs(): Promise<JobRequest[]> {
     await this.gate();
     return Object.values(this.db.requests)
-      .filter((r) => r.customerId === this.currentUser.id && !isTerminalJobStatus(r.status))
+      .filter((r) => this.isShown(r) && !isTerminalJobStatus(r.status))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
@@ -104,14 +120,12 @@ export class MockRequestRepository extends MockRepo {
     limit?: number;
   }): Promise<JobRequest[]> {
     await this.gate();
-    const limit = options?.limit ?? 20;
-    const history = Object.values(this.db.requests)
-      .filter((r) => r.customerId === this.currentUser.id && isTerminalJobStatus(r.status))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    const start = options?.cursor
-      ? history.findIndex((r) => r.id === options.cursor) + 1
-      : 0;
-    return history.slice(start, start + limit);
+    const cursor = options?.cursor;
+    return Object.values(this.db.requests)
+      .filter((r) => this.isShown(r) && isTerminalJobStatus(r.status))
+      .filter((r) => cursor === undefined || r.createdAt.toISOString() < cursor)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, options?.limit ?? 20);
   }
 
   /** Emits the current job (if any) immediately, then every change. */
@@ -550,6 +564,7 @@ export class MockOfferRepository extends MockRepo {
         const { requestId, index, offer } = this.find(offerId);
         const request = this.db.requests[requestId];
         if (!request) throw new AppError(ErrorCodes.unknown);
+        if (this.isBlockedPair(request.customerId, offer.providerId)) throw new AppError(ErrorCodes.blocked);
         const categoryId = request.categoryId;
         if (offer.round >= this.maxRounds(categoryId)) {
           throw new AppError(ErrorCodes.offerRoundsExhausted);

@@ -35,6 +35,10 @@ abstract class SupportTicket with _$SupportTicket {
     required SupportTicketStatus status,
     required DateTime createdAt,
     required List<SupportMessage> messages,
+
+    /// The errand it is about, when it was opened from one. It lets support
+    /// read that errand's chat.
+    String? jobId,
   }) = _SupportTicket;
 
   factory SupportTicket.fromJson(Map<String, dynamic> json) =>

@@ -10,6 +10,7 @@ import type { JobSearchFilter, Unsubscribe } from '@/mocks/repositories';
 import type {
   GeoPoint,
   JobAdminView,
+  JobChatMessage,
   JobParty,
   JobStatus,
   JobTimelineEvent,
@@ -17,6 +18,7 @@ import type {
 } from '@/mocks/types';
 
 import { SupabaseAdminRepo, money } from './base';
+import { mapChatMessage } from './chatMappers';
 import { mapStalledJob } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
 import { geoPointFromWire } from './geo';
@@ -25,6 +27,10 @@ const REQUEST_COLUMNS =
   'id, customer_id, country_code, category_id, description, status, created_at, pickup_point, destination_point';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const POLL_MS = 15_000;
+const CHAT_COLUMNS = 'id, sender_id, type, body, media_path, moderation_status, created_at';
+/** The newest ones. A chat this long is rare, and its beginning rarely what a ticket is about. */
+const CHAT_LIMIT = 300;
+const CHAT_FILE_SECONDS = 600;
 
 function actorOf(kind: unknown): JobTimelineEvent['actor'] {
   switch (kind) {
@@ -108,6 +114,30 @@ export class SupabaseJobsRepository extends SupabaseAdminRepo {
       p_party: party,
     });
     return typeof phone === 'string' && phone !== '' ? phone : null;
+  }
+
+  /**
+   * What the two sides wrote to each other, oldest first. The server shows it to support once a
+   * ticket names the errand (`support_ticket_scope`) and to a dispute officer once it has a dispute
+   * (`dispute_scope`). Null when there is no chat, or none this person may read.
+   */
+  async getChat(job: Pick<JobAdminView, 'id' | 'customerId'>): Promise<JobChatMessage[] | null> {
+    const chat = await this.gw.selectSingle('conversations', 'id', 'request_id', job.id);
+    if (!chat) return null;
+    const rows = await this.gw.selectList('messages', CHAT_COLUMNS, {
+      column: 'conversation_id',
+      value: chat['id'],
+      orderBy: 'created_at',
+      ascending: false,
+      limit: CHAT_LIMIT,
+    });
+    const paths = rows.map((r) => r['media_path']).filter((p): p is string => typeof p === 'string');
+    // The words are the point: a picture that cannot be signed never keeps them away.
+    const urls = await this.gw
+      .signedUrls('chat-media', paths, CHAT_FILE_SECONDS)
+      .catch(() => new Map<string, string | null>());
+    const names = await this.names(rows.map((r) => r['sender_id']));
+    return rows.reverse().map((row) => mapChatMessage(row, job.customerId, names, urls));
   }
 
   async getJob(jobId: string): Promise<JobAdminView> {

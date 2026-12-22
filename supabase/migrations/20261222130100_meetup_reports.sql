@@ -6,8 +6,9 @@
 --
 --   report_meetup           finds the host itself, files the report, opens the meet-up's moderation
 --                           case or joins the one already open, and by default blocks the host
---   user_report_queue       the open and taken errand and meet-up reports
---   resolve_user_report     takes one, upholds it or dismisses it
+--   report_user             now takes the same fixed reasons
+--   user_report_queue       the open and taken errand and meet-up reports, and who took one
+--   resolve_user_report     takes one, upholds it, dismisses it, or sends it up to a super admin
 --   moderation_case_detail  what a held errand, message, rating or meet-up says
 --   get_safety_alarm        counts child-safety work outside Meet's own reports, and work somebody
 --                           took and left
@@ -16,6 +17,19 @@
 -- settles every report on it (a trigger, so no path can forget), resolving a report decides its
 -- case, `moderation_queue` leaves out a case its report already shows, and
 -- `private.user_reports_waiting` counts the two once.
+--
+-- One exception: a report about a child is never settled along with something else. It can join a
+-- case after somebody opened the page, so it is taken by itself, a decision waits until every one of
+-- them is taken, and the case is then closed through one of them.
+--
+-- One about a child holds the host as a report on their Meet profile does, and an upheld one goes on
+-- to Meet's own queue, because the support agent who upheld it cannot suspend anybody on Meet.
+--
+-- A meet-up report keeps a copy of what it was about, for as long as Meet's own evidence is kept: a
+-- host who closes their account takes their meet-ups with them. One that has to stay open for that
+-- copy is escalated, which stops it paging and leaves closing it to a super admin (RB-17 section 4).
+--
+-- And a block, whichever screen made it, ends both people's places at each other's meet-ups.
 --
 -- The lock order everywhere is the case, then its reports.
 
@@ -28,10 +42,21 @@ ALTER TABLE public.reports
   ADD COLUMN kind text NOT NULL DEFAULT 'errand',
   ADD COLUMN meetup_id uuid REFERENCES public.meetups (id) ON DELETE SET NULL,
   ADD COLUMN case_id uuid REFERENCES public.moderation_cases (id) ON DELETE SET NULL,
+  -- The meet-up as it was when it was reported, and once the report is closed the day the copy goes.
+  ADD COLUMN evidence jsonb,
+  ADD COLUMN evidence_until timestamptz,
+  -- Who said "I have this one", and when; `resolved_by` is who closed it.
+  ADD COLUMN taken_by uuid REFERENCES auth.users (id),
+  ADD COLUMN taken_at timestamptz,
+  -- Taken, and a super admin's to close. Not a status: everything that reads a taken report as one
+  -- still being worked on is right about this one too.
+  ADD COLUMN escalated_at timestamptz,
   ADD CONSTRAINT reports_kind_check
-    CHECK (kind = 'meetup' OR (kind = 'errand' AND meetup_id IS NULL));
+    CHECK (kind = 'meetup' OR (kind = 'errand' AND meetup_id IS NULL)),
+  ADD CONSTRAINT reports_taken_whole CHECK ((taken_by IS NULL) = (taken_at IS NULL));
 CREATE INDEX reports_case ON public.reports (case_id) WHERE case_id IS NOT NULL;
 CREATE INDEX reports_meetup ON public.reports (meetup_id) WHERE meetup_id IS NOT NULL;
+CREATE INDEX reports_evidence_due ON public.reports (evidence_until) WHERE evidence_until IS NOT NULL;
 
 -- The safety alarm runs every minute, so what it counts is kept to an index of exactly that.
 CREATE INDEX reports_child_safety ON public.reports (created_at)
@@ -46,14 +71,17 @@ REVOKE SELECT ON public.reports FROM authenticated;
 GRANT SELECT (id, reporter_id, subject_user_id, request_id, reason_code, details, status,
               resolved_at, created_at) ON public.reports TO authenticated;
 
--- Two changes. A meet-up report carries its host's auth uid, which never reaches a member (D15), so
--- its reporter does not read it back. And nobody reads a report about themselves, staff included.
+-- Two changes. A meet-up report is not read here at all: it carries its host's auth uid, which never
+-- reaches a member (D15), its reporter included, and it is support's to read, through
+-- `user_report_queue` and `moderation_case_detail`, which write down who looked. And nobody reads a
+-- report about themselves, staff included.
 DROP POLICY reports_read_own ON public.reports;
 CREATE POLICY reports_read_own ON public.reports FOR SELECT TO authenticated
-  USING ((kind = 'errand' AND reporter_id = (SELECT auth.uid()))
-         OR (subject_user_id IS DISTINCT FROM (SELECT auth.uid())
-             AND (SELECT private.admin_may_read_user(reports.reporter_id,
-                    ARRAY['support_agent', 'dispute_officer']::public.admin_role[]))));
+  USING (kind = 'errand'
+         AND (reporter_id = (SELECT auth.uid())
+              OR (subject_user_id IS DISTINCT FROM (SELECT auth.uid())
+                  AND (SELECT private.admin_may_read_user(reports.reporter_id,
+                         ARRAY['support_agent', 'dispute_officer']::public.admin_role[])))));
 
 -- Restated from 20261126120300. A case on a meet-up is no longer read by its host, staff or not:
 -- a report opens one now, so seeing it would be seeing that somebody reported them (D25). The
@@ -185,6 +213,36 @@ BEGIN
   RETURN v_status;
 END $$;
 
+-- Gives one report one of `resolve_user_report`'s outcomes and writes that down under its own id: a
+-- decision settles several, and the record has to name each, not only the one whose button was pressed.
+CREATE FUNCTION private.settle_user_report(
+  p_report public.reports, p_outcome text, p_by uuid, p_note text DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_closes boolean := p_outcome IN ('actioned', 'dismissed');
+  v_status public.report_status := CASE WHEN v_closes THEN p_outcome ELSE 'reviewing' END;
+BEGIN
+  UPDATE public.reports r
+  SET status = v_status,
+      taken_by = CASE WHEN v_closes THEN r.taken_by ELSE coalesce(r.taken_by, p_by) END,
+      taken_at = CASE WHEN v_closes THEN r.taken_at ELSE coalesce(r.taken_at, now()) END,
+      escalated_at = CASE WHEN p_outcome = 'escalated' THEN now() ELSE r.escalated_at END,
+      resolved_by = CASE WHEN v_closes THEN p_by END,
+      resolved_at = CASE WHEN v_closes THEN now() END,
+      resolution_note = coalesce(p_note, r.resolution_note),
+      evidence_until = CASE WHEN v_closes AND r.evidence IS NOT NULL THEN now() + make_interval(
+                         days => private.meet_retention_days('evidence_after_close_days', 90)) END
+  WHERE r.id = p_report.id;
+  PERFORM private.audit_write('report.resolve', 'public.reports', p_report.id::text,
+    jsonb_build_object('status', p_report.status),
+    jsonb_build_object('status', v_status, 'outcome', p_outcome), NULL);
+END $$;
+
+-- `resolve_user_report` has closed them all by the time it decides the case. Anything else that
+-- decides one is stopped here while a report about a child waits on it.
 CREATE FUNCTION private.moderation_case_settles_reports()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -192,10 +250,15 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  UPDATE public.reports r
-  SET status = CASE WHEN NEW.status = 'upheld' THEN 'actioned'
-                    ELSE 'dismissed' END::public.report_status,
-      resolved_by = NEW.reviewer_id, resolved_at = now()
+  IF EXISTS (SELECT 1 FROM public.reports r
+             WHERE r.case_id = NEW.id AND r.status IN ('open', 'reviewing')
+               AND r.reason_code IN ('underage', 'child_safety')) THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001',
+      DETAIL = 'a report about a child is waiting';
+  END IF;
+  PERFORM private.settle_user_report(r, CASE WHEN NEW.status = 'upheld' THEN 'actioned'
+                                             ELSE 'dismissed' END, NEW.reviewer_id)
+  FROM public.reports r
   WHERE r.case_id = NEW.id AND r.status IN ('open', 'reviewing');
   RETURN NEW;
 END $$;
@@ -206,7 +269,9 @@ CREATE TRIGGER moderation_cases_settle_reports AFTER UPDATE OF status ON public.
   EXECUTE FUNCTION private.moderation_case_settles_reports();
 
 -- Restated from 20261214120000. New: nobody decides a case about their own content, or one their
--- own report is on (the rule Meet's cases, KYC and disputes already keep).
+-- own report is on (the rule Meet's cases, KYC and disputes already keep), a decision asks for a
+-- fresh code as a decision on a Meet case does, a case with an escalated report on it is a super
+-- admin's, and an answer nobody gave is refused instead of counting as "it may stay".
 CREATE OR REPLACE FUNCTION public.decide_moderation_case(
   p_idempotency_key text, p_case_id uuid, p_uphold boolean)
 RETURNS public.moderation_case_status
@@ -222,6 +287,11 @@ DECLARE
 BEGIN
   IF NOT private.has_admin_role(ARRAY['super_admin', 'support_agent']::public.admin_role[]) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
+  END IF;
+  PERFORM private.require_recent_mfa();
+  -- Neither yes nor no decides nothing. It counted as "nothing wrong here".
+  IF p_case_id IS NULL OR p_uphold IS NULL THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
 
   v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'decide_moderation_case',
@@ -247,6 +317,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.reports r
              WHERE r.case_id = p_case_id AND r.reporter_id = v_uid) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own report';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.reports r
+             WHERE r.case_id = p_case_id AND r.status = 'reviewing' AND r.escalated_at IS NOT NULL)
+     AND NOT private.has_admin_role(ARRAY['super_admin']::public.admin_role[]) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'escalated';
   END IF;
   IF v_case.status <> 'open' THEN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
@@ -287,12 +362,265 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- Reporting a meet-up.
+-- A live report about a child holds the host: out of discovery, their meet-ups shown only to the
+-- people going (`private.meetup_visible_to`), and no new one, until somebody decided. The host is not
+-- told (D25).
 -- ---------------------------------------------------------------------------
 
--- Anybody who can see the meet-up, a Meet member or not, and somebody who is going even after it
--- ended. The limit of 20 reports a day is the table's own trigger, errand reports included. Nothing
--- is hidden here and nobody is judged: a person reads it, at once when it is about a child.
+-- Restated from 20261202120000 with the meet-up reports: the hold that applies to a person, from
+-- either kind of report, on their own account or on a handset they share. NULL when none does.
+CREATE OR REPLACE FUNCTION private.meet_report_hold_reason(p_user uuid)
+RETURNS text
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT CASE x.reason_code WHEN 'child_safety' THEN 'child_safety_report'
+                            WHEN 'underage' THEN 'underage_report'
+                            ELSE 'report_threshold' END
+  FROM (SELECT r.subject_user_id, r.reason_code
+        FROM public.meet_reports r
+        WHERE r.held_subject AND r.status IN ('open', 'reviewing', 'escalated')
+        UNION ALL
+        SELECT r.subject_user_id, r.reason_code
+        FROM public.reports r
+        WHERE r.kind = 'meetup' AND r.status IN ('open', 'reviewing')
+          AND r.reason_code IN ('underage', 'child_safety')) x
+  WHERE x.subject_user_id = p_user
+     OR x.subject_user_id IN (SELECT other.user_id FROM public.user_devices d
+                              JOIN public.user_devices other
+                                ON other.device_fingerprint_hash = d.device_fingerprint_hash
+                               AND other.user_id <> d.user_id
+                              WHERE d.user_id = p_user)
+  ORDER BY (x.reason_code = 'child_safety') DESC, (x.reason_code = 'underage') DESC
+  LIMIT 1;
+$$;
+
+-- Restated from 20261202120000: a host who joins Meet while a report on their own meet-up is open
+-- evades nothing.
+CREATE OR REPLACE FUNCTION private.meet_profiles_inherit_hold()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_reason text;
+BEGIN
+  IF NEW.hold_reason IS NULL THEN
+    v_reason := private.meet_report_hold_reason(NEW.user_id);
+    IF v_reason IS NOT NULL THEN
+      NEW.hold_reason := v_reason;
+      NEW.hold_at := now();
+      IF NOT EXISTS (SELECT 1 FROM public.meet_reports r
+                     WHERE r.subject_user_id = NEW.user_id AND r.held_subject
+                       AND r.status IN ('open', 'reviewing', 'escalated'))
+         AND NOT EXISTS (SELECT 1 FROM public.reports r
+                         WHERE r.subject_user_id = NEW.user_id AND r.kind = 'meetup'
+                           AND r.status IN ('open', 'reviewing')
+                           AND r.reason_code IN ('underage', 'child_safety')) THEN
+        PERFORM private.raise_fraud_flag('user', NEW.user_id::text, 'meet_hold_evasion',
+          80::smallint, jsonb_build_object('source', 'meet', 'hold', v_reason));
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+-- Whether somebody is on hold. A host does not need a Meet profile, and without one there is no row
+-- to carry a hold: for them it is the live report itself.
+CREATE FUNCTION private.meet_on_hold(p_user uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT coalesce((SELECT mp.hold_reason IS NOT NULL FROM public.meet_profiles mp
+                   WHERE mp.user_id = p_user),
+                  private.meet_report_hold_reason(p_user) IS NOT NULL);
+$$;
+
+-- `create_meetup` and `join_meetup` refuse a Meet profile on hold. This refuses everybody on hold,
+-- with the same answer, whichever way the row arrives.
+CREATE FUNCTION private.meetup_refuse_on_hold()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'meetups' THEN
+    v_user := NEW.host_id;
+  ELSE
+    v_user := NEW.user_id;
+  END IF;
+  IF private.meet_on_hold(v_user) THEN
+    RAISE EXCEPTION 'ERR_MEET_UNAVAILABLE' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER meetups_refuse_on_hold BEFORE INSERT ON public.meetups
+  FOR EACH ROW EXECUTE FUNCTION private.meetup_refuse_on_hold();
+CREATE TRIGGER meetup_attendees_refuse_on_hold BEFORE INSERT ON public.meetup_attendees
+  FOR EACH ROW EXECUTE FUNCTION private.meetup_refuse_on_hold();
+
+-- Restated from 20261126120300. One report about a child on a meet-up now does what one on a profile
+-- does, so the rule that notices somebody misusing them counts both.
+CREATE OR REPLACE FUNCTION private.meet_risk_rules()
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_conf  jsonb := coalesce(private.remote_config_json('meet.risk'), '{}'::jsonb);
+  v_count integer := 0;
+  v_row   record;
+BEGIN
+  FOR v_row IN
+    SELECT e.user_id, count(*)::integer AS n FROM public.meet_safety_events e
+    WHERE e.kind = 'solicitation_blocked' AND e.created_at > now() - interval '7 days'
+    GROUP BY e.user_id
+    HAVING count(*) >= greatest(coalesce((v_conf ->> 'solicitation_strikes_7d')::integer, 3), 1)
+  LOOP
+    v_count := v_count + private.meet_risk_case(v_row.user_id, 'solicitation_strikes',
+      jsonb_build_object('category', 'solicitation', 'blocked_7d', v_row.n));
+  END LOOP;
+
+  FOR v_row IN
+    SELECT r.subject_user_id AS user_id, count(DISTINCT r.reporter_user_id)::integer AS n
+    FROM public.meet_reports r
+    WHERE r.reason_code IN ('scam_or_money_request', 'asking_for_gifts')
+      AND r.origin = 'member' AND r.status <> 'dismissed' AND r.subject_user_id IS NOT NULL
+      AND r.created_at > now() - interval '30 days'
+    GROUP BY r.subject_user_id
+    HAVING count(DISTINCT r.reporter_user_id)
+           >= greatest(coalesce((v_conf ->> 'money_reports_30d')::integer, 2), 1)
+  LOOP
+    v_count := v_count + private.meet_risk_case(v_row.user_id, 'money_reports',
+      jsonb_build_object('category', 'solicitation', 'reporters_30d', v_row.n));
+  END LOOP;
+
+  FOR v_row IN
+    SELECT x.user_id, count(*)::integer AS n
+    FROM (SELECT r.reporter_user_id AS user_id
+          FROM public.meet_reports r
+          WHERE r.reason_code IN ('underage', 'child_safety') AND r.status = 'dismissed'
+            AND r.reporter_user_id IS NOT NULL AND r.resolved_at > now() - interval '30 days'
+          UNION ALL
+          SELECT r.reporter_id
+          FROM public.reports r
+          WHERE r.kind = 'meetup' AND r.reason_code IN ('underage', 'child_safety')
+            AND r.status = 'dismissed' AND r.resolved_at > now() - interval '30 days') x
+    GROUP BY x.user_id
+    HAVING count(*) >= greatest(coalesce((v_conf ->> 'dismissed_child_reports_30d')::integer, 3), 1)
+  LOOP
+    v_count := v_count + private.meet_risk_case(v_row.user_id, 'report_abuse',
+      jsonb_build_object('dismissed_30d', v_row.n));
+  END LOOP;
+  RETURN v_count;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- Blocking somebody.
+-- ---------------------------------------------------------------------------
+
+-- A block ends both people's places at each other's meet-ups, whichever screen made it. The host's
+-- meet-ups leave the other person's lists with the block, and with them the button that gives a place
+-- up; and the host's list of who is going leaves that person out, so a place that stayed would be one
+-- the host was not shown. Nobody is told, as nobody is told of a block.
+CREATE FUNCTION private.meet_blocks_end_places()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- `join_meetup` holds the meet-up's row while it adds a place, so one being added now is waited for.
+  PERFORM 1 FROM public.meetups m
+  WHERE m.host_id IN (NEW.blocker_id, NEW.blocked_id) AND m.ends_at > now()
+  ORDER BY m.id FOR UPDATE;
+  DELETE FROM public.meetup_attendees a
+  USING public.meetups m
+  WHERE a.meetup_id = m.id AND m.ends_at > now()
+    AND ((m.host_id = NEW.blocker_id AND a.user_id = NEW.blocked_id)
+         OR (m.host_id = NEW.blocked_id AND a.user_id = NEW.blocker_id));
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION private.meet_blocks_end_places() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER meet_blocks_end_places AFTER INSERT ON public.blocks
+  FOR EACH ROW EXECUTE FUNCTION private.meet_blocks_end_places();
+
+-- The blocks made before this.
+DELETE FROM public.meetup_attendees a
+USING public.meetups m
+WHERE a.meetup_id = m.id AND m.ends_at > now() AND private.is_blocked_pair(m.host_id, a.user_id);
+
+-- ---------------------------------------------------------------------------
+-- Reporting somebody, for an errand or a meet-up.
+-- ---------------------------------------------------------------------------
+
+-- The reasons `meet_report` takes too. The alarm, the order of the queue and the hold go by
+-- 'underage' and 'child_safety', so a reason is one of these and never something close to one.
+CREATE FUNCTION private.is_report_reason(p_reason text)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT p_reason IS NOT NULL
+     AND p_reason IN ('underage', 'child_safety', 'fake_or_impersonation', 'scam_or_money_request',
+                      'asking_for_gifts', 'sexual_content', 'harassment', 'hate', 'threat_or_violence',
+                      'contact_sharing', 'spam', 'offline_safety', 'other');
+$$;
+REVOKE ALL ON FUNCTION private.is_report_reason(text) FROM PUBLIC, anon, authenticated;
+
+-- Restated from 20260918120700. The reason was any text of 2 to 60 characters; and what is wrong with
+-- a report is said before its key is claimed, words over the column's length included.
+CREATE OR REPLACE FUNCTION public.report_user(
+  p_idempotency_key text,
+  p_reason_code text,
+  p_subject_user_id uuid DEFAULT NULL,
+  p_request_id uuid DEFAULT NULL,
+  p_details text DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid     uuid := private.require_user();
+  v_details text := nullif(btrim(p_details), '');
+  v_claim   jsonb;
+  v_id      uuid;
+BEGIN
+  IF NOT private.is_report_reason(p_reason_code) OR length(v_details) > 2000
+     OR (p_subject_user_id IS NULL AND p_request_id IS NULL)
+     OR p_subject_user_id = v_uid THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
+  END IF;
+  v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'report_user',
+    jsonb_build_object('subject', p_subject_user_id, 'request', p_request_id,
+                       'reason', p_reason_code));
+  IF v_claim IS NOT NULL THEN
+    RETURN (v_claim ->> 'report_id')::uuid;
+  END IF;
+
+  INSERT INTO public.reports (reporter_id, subject_user_id, request_id, reason_code, details)
+  VALUES (v_uid, p_subject_user_id, p_request_id, p_reason_code, v_details)
+  RETURNING id INTO v_id;
+
+  -- Reports go to a human queue, so the event is the point: nothing here judges anything.
+  PERFORM private.emit_event('report', v_id::text, 'report.opened',
+    jsonb_build_object('reporter_id', v_uid, 'subject_user_id', p_subject_user_id,
+                       'request_id', p_request_id, 'reason', p_reason_code));
+  PERFORM private.idempotency_complete(v_uid, p_idempotency_key,
+    jsonb_build_object('report_id', v_id));
+  RETURN v_id;
+END $$;
+
+-- Anybody who can reach the meet-up, a Meet member or not, and somebody who is going even after it
+-- ended. That a hold has taken it off the lists does not matter: whoever had it open can still say
+-- what they saw. The limit of 20 reports a day is the table's own trigger, errand reports included.
+-- Nothing is hidden and nobody is judged by any other report: a person reads it.
 CREATE FUNCTION public.report_meetup(
   p_idempotency_key text, p_meetup_id uuid, p_reason_code text, p_details text DEFAULT NULL,
   p_block boolean DEFAULT true)
@@ -304,6 +632,7 @@ AS $$
 DECLARE
   v_uid     uuid := private.require_user();
   v_details text := nullif(btrim(p_details), '');
+  v_child   boolean := p_reason_code IN ('underage', 'child_safety');
   v_claim   jsonb;
   v_meetup  public.meetups%ROWTYPE;
   v_report  uuid := gen_random_uuid();
@@ -312,11 +641,7 @@ DECLARE
   v_result  jsonb;
 BEGIN
   IF p_meetup_id IS NULL OR p_block IS NULL OR length(v_details) > 2000
-     OR p_reason_code IS NULL
-     OR p_reason_code NOT IN ('underage', 'child_safety', 'fake_or_impersonation',
-                              'scam_or_money_request', 'asking_for_gifts', 'sexual_content',
-                              'harassment', 'hate', 'threat_or_violence', 'contact_sharing', 'spam',
-                              'offline_safety', 'other') THEN
+     OR NOT private.is_report_reason(p_reason_code) THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
   -- Claimed before the meet-up is looked for: the block hides it, and a retry must still get the
@@ -329,7 +654,7 @@ BEGIN
   END IF;
 
   SELECT * INTO v_meetup FROM public.meetups m WHERE m.id = p_meetup_id;
-  IF NOT FOUND OR private.meetup_visible_to(v_meetup, v_uid,
+  IF NOT FOUND OR private.meetup_reachable_by(v_meetup, v_uid,
        (SELECT p.country_code FROM public.profiles p WHERE p.user_id = v_uid)) IS NOT TRUE THEN
     RAISE EXCEPTION 'ERR_MEETUP_NOT_FOUND' USING ERRCODE = 'P0001';
   END IF;
@@ -339,7 +664,8 @@ BEGIN
 
   -- One open case for a meet-up however many people report it. The lock keeps two reports that
   -- arrive together from opening one each; it is not on the meet-up's row, which a decision takes
-  -- after the case.
+  -- after the case. One that staff have taken down gets no new case: that is decided, and what is
+  -- left to act on is the report, which goes on the case that took it down.
   PERFORM pg_advisory_xact_lock(hashtextextended('report_meetup:' || p_meetup_id::text, 0));
   v_label := jsonb_build_object('review', 'report', 'reason_code', p_reason_code,
                                 'report_id', v_report);
@@ -347,20 +673,33 @@ BEGIN
   WHERE c.subject_kind = 'meetup' AND c.subject_id = p_meetup_id::text AND c.status = 'open'
   ORDER BY c.created_at LIMIT 1
   FOR UPDATE;
-  IF v_case IS NULL THEN
+  IF v_case IS NOT NULL THEN
+    UPDATE public.moderation_cases c SET labels = c.labels || v_label WHERE c.id = v_case;
+  ELSIF EXISTS (SELECT 1 FROM public.meetups m
+                WHERE m.id = p_meetup_id AND m.moderation_status = 'rejected') THEN
+    SELECT c.id INTO v_case FROM public.moderation_cases c
+    WHERE c.subject_kind = 'meetup' AND c.subject_id = p_meetup_id::text AND c.status = 'upheld'
+    ORDER BY c.reviewed_at DESC NULLS LAST LIMIT 1;
+  ELSE
     v_case := private.open_moderation_case('meetup', p_meetup_id::text, v_meetup.host_id,
       jsonb_build_object('action', 'hold', 'labels', jsonb_build_array(v_label)), 'report');
-  ELSE
-    UPDATE public.moderation_cases c SET labels = c.labels || v_label WHERE c.id = v_case;
   END IF;
 
   INSERT INTO public.reports (id, kind, reporter_id, subject_user_id, meetup_id, case_id,
-                              reason_code, details)
+                              reason_code, details, evidence)
   VALUES (v_report, 'meetup', v_uid, v_meetup.host_id, p_meetup_id, v_case, p_reason_code,
-          v_details);
+          v_details, private.moderation_case_content('meetup', p_meetup_id::text));
   PERFORM private.emit_event('report', v_report::text, 'report.opened',
     jsonb_build_object('reporter_id', v_uid, 'subject_user_id', v_meetup.host_id,
                        'meetup_id', p_meetup_id, 'reason', p_reason_code));
+  IF v_child THEN
+    UPDATE public.meet_profiles mp
+    SET hold_reason = coalesce(mp.hold_reason,
+                               CASE WHEN p_reason_code = 'child_safety' THEN 'child_safety_report'
+                                    ELSE 'underage_report' END),
+        hold_at = coalesce(mp.hold_at, now())
+    WHERE mp.user_id = v_meetup.host_id;
+  END IF;
 
   IF p_block THEN
     -- As `block_user` writes it. A host with a Meet profile is blocked as a Meet block is, because
@@ -375,12 +714,9 @@ BEGIN
        OR (f.customer_id = v_meetup.host_id AND f.provider_id = v_uid);
     PERFORM private.emit_event('user', v_uid::text, 'user.blocked',
       jsonb_build_object('blocked_id', v_meetup.host_id, 'reason', 'meetup_report'));
-    -- Every meet-up of this host leaves the caller's lists with the block, and with it the button
-    -- that gives a place up, so the places go here.
-    DELETE FROM public.meetup_attendees a
-    USING public.meetups m
-    WHERE a.meetup_id = m.id AND a.user_id = v_uid AND m.host_id = v_meetup.host_id
-      AND (m.id = p_meetup_id OR m.ends_at > now());
+    -- The block gave up every place still ahead (`private.meet_blocks_end_places`); this one goes even
+    -- when the meet-up is over.
+    DELETE FROM public.meetup_attendees a WHERE a.meetup_id = p_meetup_id AND a.user_id = v_uid;
   END IF;
 
   v_result := jsonb_build_object('report_id', v_report, 'blocked', p_block);
@@ -393,7 +729,8 @@ END $$;
 -- in their countries, and never a report or a case about themselves.
 -- ---------------------------------------------------------------------------
 
--- What a held errand message, rating, request or meet-up says. Empty when it has been erased.
+-- What a held errand message, rating, request or meet-up says. Empty when it has been erased. A
+-- meet-up report keeps this as its evidence, so a meet-up's coordinates do not belong in it.
 CREATE FUNCTION private.moderation_case_content(p_subject_kind text, p_subject_id text)
 RETURNS jsonb
 LANGUAGE sql STABLE
@@ -467,18 +804,31 @@ BEGIN
     'case_id', v_case.id, 'subject_kind', v_case.subject_kind, 'status', v_case.status,
     'source', v_case.source, 'labels', v_case.labels, 'author_user_id', v_case.author_id,
     'created_at', v_case.created_at, 'reviewed_at', v_case.reviewed_at,
-    'content', private.moderation_case_content(v_case.subject_kind, v_case.subject_id),
+    -- A meet-up goes with its host's account, and with it anybody's chance to come. What the first
+    -- report kept is what there is to judge.
+    'content', coalesce(private.moderation_case_content(v_case.subject_kind, v_case.subject_id),
+                        (SELECT r.evidence || '{"status": "cancelled", "erased": true}'
+                         FROM public.reports r
+                         WHERE r.case_id = v_case.id AND r.evidence IS NOT NULL
+                         ORDER BY r.created_at LIMIT 1)),
     'reports', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                          'report_id', r.id, 'reporter_user_id', r.reporter_id,
                          'reason_code', r.reason_code, 'details', r.details,
-                         'status', r.status, 'created_at', r.created_at)
+                         'status', r.status, 'taken_by', r.taken_by,
+                         'taken_by_first_name', nullif(private.first_name(tp.display_name), ''),
+                         'taken_at', r.taken_at, 'escalated_at', r.escalated_at,
+                         'created_at', r.created_at)
                        ORDER BY r.created_at), '[]'::jsonb)
-                FROM public.reports r WHERE r.case_id = v_case.id));
+                FROM public.reports r
+                LEFT JOIN public.profiles tp ON tp.user_id = r.taken_by
+                WHERE r.case_id = v_case.id));
 END $$;
 
--- The reports nobody has closed, one row each, the most urgent first. `child_safety`, `due_at` and
--- `reports_on_case` speak for the whole piece of work: every live report on the same case. The
--- hours are Meet's own (`meet.moderation.sla_hours`): two for a child, a day for the rest.
+-- The reports nobody has closed, one row each, the most urgent first and what waits for a super
+-- admin last. `child_safety`, `due_at`, `overdue` and `reports_on_case` speak for the whole piece of
+-- work: every live report on the same case. The hours are Meet's own (`meet.moderation.sla_hours`):
+-- two for a child, a day for the rest. Escalated work is never late, until another report about a
+-- child joins it. Within a case the report to act on comes first.
 CREATE FUNCTION public.user_report_queue(p_limit integer DEFAULT 50)
 RETURNS SETOF jsonb
 LANGUAGE plpgsql
@@ -496,7 +846,9 @@ BEGIN
   SELECT jsonb_build_object(
            'report_id', r.id, 'kind', r.kind, 'status', r.status, 'reason_code', r.reason_code,
            'details', r.details, 'created_at', r.created_at,
-           'child_safety', w.child, 'due_at', w.due, 'overdue', w.due < now(),
+           'taken_by', r.taken_by, 'taken_by_first_name', nullif(private.first_name(tp.display_name), ''),
+           'taken_at', r.taken_at, 'escalated_at', r.escalated_at,
+           'child_safety', w.child, 'due_at', w.due, 'overdue', w.due < now() AND NOT w.escalated,
            'case_id', r.case_id, 'reports_on_case', w.n,
            'reporter_user_id', r.reporter_id,
            'reporter_first_name', private.first_name(rp.display_name),
@@ -506,18 +858,24 @@ BEGIN
                                         coalesce(sm.first_name, private.first_name(sp.display_name))
                                       ELSE private.first_name(sp.display_name) END,
            'request_id', r.request_id, 'request_text', rq.description, 'request_status', rq.status,
-           'meetup_id', r.meetup_id, 'meetup_title', m.title, 'meetup_starts_at', m.starts_at,
-           'meetup_status', m.status)
+           'meetup_id', r.meetup_id, 'meetup_title', coalesce(m.title, r.evidence ->> 'title'),
+           'meetup_starts_at', coalesce(to_jsonb(m.starts_at), r.evidence -> 'starts_at'),
+           'meetup_status', coalesce(m.status::text,
+                                     CASE WHEN r.evidence IS NOT NULL THEN 'cancelled' END))
   FROM public.reports r
   CROSS JOIN LATERAL (
     SELECT count(*) AS n, bool_or(x.child) AS child,
-           min(private.meet_sla_due(CASE WHEN x.child THEN 1 ELSE 2 END::smallint, x.created_at))
-             AS due
-    FROM (SELECT o.created_at, o.reason_code IN ('underage', 'child_safety') AS child
-          FROM public.reports o
+           bool_or(x.sent_up) AND NOT bool_or(x.child AND NOT x.sent_up) AS escalated,
+           coalesce(min(x.due) FILTER (WHERE NOT x.sent_up), min(x.due)) AS due
+    FROM (SELECT c.child, o.escalated_at IS NOT NULL AS sent_up,
+                 private.meet_sla_due(CASE WHEN c.child THEN 1 ELSE 2 END::smallint, o.created_at)
+                   AS due
+          FROM public.reports o,
+               LATERAL (SELECT o.reason_code IN ('underage', 'child_safety') AS child) c
           WHERE o.id = r.id OR (o.case_id = r.case_id AND o.status IN ('open', 'reviewing'))) x) w
   LEFT JOIN public.profiles rp ON rp.user_id = r.reporter_id
   LEFT JOIN public.profiles sp ON sp.user_id = r.subject_user_id
+  LEFT JOIN public.profiles tp ON tp.user_id = r.taken_by
   LEFT JOIN public.meet_profiles sm ON sm.user_id = r.subject_user_id
   LEFT JOIN public.requests rq ON rq.id = r.request_id
   LEFT JOIN public.meetups m ON m.id = r.meetup_id
@@ -525,14 +883,74 @@ BEGIN
     AND r.subject_user_id IS DISTINCT FROM v_uid
     AND private.admin_may_read_countries(private.user_report_countries(r),
                                          ARRAY['support_agent']::public.admin_role[])
-  ORDER BY w.child DESC, w.due, r.created_at, r.id
+  ORDER BY w.escalated, w.child DESC, w.due,
+           (r.reason_code IN ('underage', 'child_safety') AND r.escalated_at IS NULL) DESC,
+           (r.reason_code IN ('underage', 'child_safety')) DESC, r.created_at, r.id
   LIMIT least(greatest(coalesce(p_limit, 50), 1), 200);
 END $$;
 
--- `reviewing` takes a report that is open, and every open report on the same case with it.
--- `actioned` and `dismissed` close it. With a case they decide the case, upheld or overturned, and
--- the trigger above closes every report on it: an upheld meet-up comes down. Without one the report
--- alone is closed, and what follows for the account is a separate, explicit act (OD-25).
+-- An upheld report about a child on a meet-up is not the end of it: the meet-up is down and its host
+-- is still at Meet. What follows for them is decided from Meet's own queue, by somebody who can
+-- suspend, so it becomes a report there. It keeps the host on hold and has the usual two hours; one
+-- nobody has taken pages (RB-17), and somebody who can suspend and upheld it themselves has taken it.
+-- One is enough for a meet-up, however often it is upheld.
+ALTER TABLE public.meet_reports DROP CONSTRAINT meet_reports_subject_kind_check;
+ALTER TABLE public.meet_reports
+  ADD CONSTRAINT meet_reports_subject_kind_check
+    CHECK (subject_kind IN ('meet_profile', 'meet_photo', 'meet_prompt', 'meet_message',
+                            'meet_status', 'meet_game_answer', 'meet_reach', 'meetup', 'none')),
+  -- As on `reports`; `admin_meet_take_report` (20261222130400) writes them for every other report.
+  ADD COLUMN taken_by uuid REFERENCES auth.users (id),
+  ADD COLUMN taken_at timestamptz,
+  ADD CONSTRAINT meet_reports_taken_whole CHECK ((taken_by IS NULL) = (taken_at IS NULL));
+
+CREATE FUNCTION private.meetup_report_to_meet(p_report public.reports, p_by uuid)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_meetup text := p_report.evidence ->> 'meetup_id';
+  v_taken  boolean := private.has_admin_role(
+                        ARRAY['meet_moderator', 'super_admin']::public.admin_role[]);
+  v_report uuid;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.meet_reports r
+             WHERE r.origin = 'system' AND r.subject_kind = 'meetup' AND r.subject_id = v_meetup
+               AND r.status IN ('open', 'reviewing', 'escalated')) THEN
+    RETURN;
+  END IF;
+  INSERT INTO public.meet_reports (origin, subject_user_id, subject_profile_id, subject_kind,
+                                   subject_id, reason_code, details, priority, status,
+                                   taken_by, taken_at, held_subject, sla_due_at)
+  SELECT 'system', p_report.subject_user_id,
+         (SELECT mp.id FROM public.meet_profiles mp WHERE mp.user_id = p_report.subject_user_id),
+         'meetup', v_meetup,
+         CASE WHEN bool_or(r.reason_code = 'child_safety') THEN 'child_safety' ELSE 'underage' END,
+         left(string_agg(r.details, E'\n\n' ORDER BY r.created_at, r.id), 2000), 1,
+         CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
+         CASE WHEN v_taken THEN p_by END, CASE WHEN v_taken THEN now() END,
+         true, private.meet_sla_due(1::smallint, now())
+  FROM public.reports r
+  WHERE r.case_id = p_report.case_id AND r.reason_code IN ('underage', 'child_safety')
+  RETURNING id INTO v_report;
+  -- `first_name` is the key `meet_erase_account` takes out.
+  INSERT INTO public.meet_report_evidence (report_id, snapshot)
+  VALUES (v_report, (p_report.evidence - 'host_first_name') || jsonb_strip_nulls(jsonb_build_object(
+            'kind', 'meetup', 'first_name', p_report.evidence -> 'host_first_name',
+            'decision', 'upheld', 'decided_by', p_by, 'report_id', p_report.id)));
+END $$;
+
+-- `reviewing` takes a report that is open, and with it every other open report on the same case but
+-- one about a child, which somebody has to take by itself. `actioned` and `dismissed` close it, and
+-- with a case every report on it, and decide the case, upheld or overturned: an upheld meet-up comes
+-- down. That is refused while another report about a child waits untaken, and through an ordinary
+-- report while there is one about a child at all. Without a case the report alone is closed, and
+-- what follows for the account is a separate, explicit act (OD-25).
+-- `escalated` sends the whole piece of work to a super admin on the same terms: it stays open, stops
+-- paging, and only they close it. It is not a way to put aside what nobody has read.
+-- Every outcome but `reviewing` asks for a fresh code, as a decision on a Meet report does: whoever
+-- the alarm woke can take it first, and enter the code when they decide.
 CREATE FUNCTION public.resolve_user_report(
   p_idempotency_key text, p_report_id uuid, p_outcome text, p_note text DEFAULT NULL)
 RETURNS jsonb
@@ -546,13 +964,18 @@ DECLARE
   v_claim  jsonb;
   v_case   public.moderation_cases%ROWTYPE;
   v_report public.reports%ROWTYPE;
+  v_child  boolean;
   v_result jsonb;
 BEGIN
   IF NOT private.has_admin_role(ARRAY['super_admin', 'support_agent']::public.admin_role[]) THEN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
   END IF;
+  IF p_outcome IS DISTINCT FROM 'reviewing' THEN
+    PERFORM private.require_recent_mfa();
+  END IF;
   IF p_report_id IS NULL OR p_outcome IS NULL
-     OR p_outcome NOT IN ('reviewing', 'actioned', 'dismissed') OR length(v_note) > 1000 THEN
+     OR p_outcome NOT IN ('reviewing', 'actioned', 'dismissed', 'escalated')
+     OR length(v_note) > 1000 THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
   v_claim := private.idempotency_claim(v_uid, p_idempotency_key, 'resolve_user_report',
@@ -576,22 +999,51 @@ BEGIN
     RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'your own report';
   END IF;
   IF v_report.status NOT IN ('open', 'reviewing')
-     OR (p_outcome = 'reviewing' AND v_report.status <> 'open') THEN
+     OR (p_outcome = 'reviewing' AND v_report.status <> 'open')
+     OR (p_outcome = 'escalated' AND v_report.escalated_at IS NOT NULL) THEN
     RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001';
   END IF;
+  v_child := v_report.reason_code IN ('underage', 'child_safety');
+  IF p_outcome <> 'reviewing' AND EXISTS (
+       SELECT 1 FROM public.reports r
+       WHERE r.case_id = v_report.case_id AND r.id <> p_report_id
+         AND r.reason_code IN ('underage', 'child_safety')
+         AND (r.status = 'open' OR (r.status = 'reviewing' AND NOT v_child))) THEN
+    RAISE EXCEPTION 'ERR_ILLEGAL_TRANSITION' USING ERRCODE = 'P0001',
+      DETAIL = 'a report about a child is waiting';
+  END IF;
+  -- The one who sent it up does not bring it back, not through another report on the case either.
+  IF p_outcome IN ('actioned', 'dismissed')
+     AND EXISTS (SELECT 1 FROM public.reports r
+                 WHERE (r.id = p_report_id OR r.case_id = v_report.case_id)
+                   AND r.status = 'reviewing' AND r.escalated_at IS NOT NULL)
+     AND NOT private.has_admin_role(ARRAY['super_admin']::public.admin_role[]) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501', DETAIL = 'escalated';
+  END IF;
+  -- Whoever reads it next has to know what it was put aside on.
+  IF p_outcome = 'dismissed' AND v_note IS NULL AND v_child THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023', DETAIL = 'note';
+  END IF;
 
-  PERFORM private.audit_write('report.resolve', 'public.reports', p_report_id::text,
-    jsonb_build_object('status', v_report.status), jsonb_build_object('status', p_outcome), NULL);
-  UPDATE public.reports r
-  SET status = p_outcome::public.report_status,
-      resolved_by = CASE WHEN p_outcome <> 'reviewing' THEN v_uid END,
-      resolved_at = CASE WHEN p_outcome <> 'reviewing' THEN now() END,
-      resolution_note = coalesce(v_note, r.resolution_note)
+  PERFORM private.settle_user_report(r, p_outcome, v_uid, v_note)
+  FROM public.reports r
   WHERE r.id = p_report_id
-     OR (r.case_id = v_report.case_id AND r.status IN ('open', 'reviewing')
-         AND (p_outcome <> 'reviewing' OR r.status = 'open'));
-  IF p_outcome <> 'reviewing' AND v_case.status = 'open' THEN
+     OR (r.case_id = v_report.case_id
+         AND CASE p_outcome
+               WHEN 'reviewing'
+                 THEN r.status = 'open' AND r.reason_code NOT IN ('underage', 'child_safety')
+               WHEN 'escalated'
+                 THEN r.status IN ('open', 'reviewing') AND r.escalated_at IS NULL
+               ELSE r.status IN ('open', 'reviewing') END);
+  IF p_outcome IN ('actioned', 'dismissed') AND v_case.status = 'open' THEN
     PERFORM private.apply_moderation_decision(v_case, p_outcome = 'actioned', v_uid);
+  END IF;
+  -- After the reports are closed, so that they no longer count for the hold themselves.
+  IF p_outcome IN ('actioned', 'dismissed') AND v_child AND v_report.kind = 'meetup' THEN
+    IF p_outcome = 'actioned' THEN
+      PERFORM private.meetup_report_to_meet(v_report, v_uid);
+    END IF;
+    PERFORM private.meet_release_hold(v_report.subject_user_id);
   END IF;
 
   v_result := jsonb_build_object('report_id', p_report_id, 'status', p_outcome);
@@ -643,7 +1095,8 @@ AS $$
     WHERE x.priority = 1 AND x.status IN ('open', 'reviewing')) m
   CROSS JOIN LATERAL (
     SELECT count(*) FILTER (WHERE x.status = 'open') AS n,
-           count(*) FILTER (WHERE x.status = 'reviewing' AND x.created_at < d.cutoff) AS late
+           count(*) FILTER (WHERE x.status = 'reviewing' AND x.escalated_at IS NULL
+                              AND x.created_at < d.cutoff) AS late
     FROM public.reports x
     WHERE x.status IN ('open', 'reviewing') AND x.reason_code IN ('underage', 'child_safety')) r
   CROSS JOIN LATERAL (
@@ -660,12 +1113,76 @@ AS $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- How long what was reported is kept.
+-- ---------------------------------------------------------------------------
+
+-- Restated from 20261126120700 with the last step: a meet-up report's copy and its words go on the
+-- day Meet's would.
+CREATE OR REPLACE FUNCTION private.meet_purge_evidence()
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_due     record;
+  v_folder  text;
+  v_count   integer := 0;
+  v_meetups integer;
+BEGIN
+  FOR v_due IN
+    SELECT ev.report_id, ev.media_copies
+    FROM public.meet_report_evidence ev
+    WHERE ev.retain_until <= now()
+    ORDER BY ev.retain_until
+    LIMIT 500
+    FOR UPDATE SKIP LOCKED
+  LOOP
+    FOR v_folder IN
+      SELECT DISTINCT split_part(cp.path, '/', 1)
+      FROM unnest(v_due.media_copies) cp (path)
+      WHERE cp.path ~ ('^[0-9a-f-]{36}/e/' || v_due.report_id::text || '/')
+    LOOP
+      PERFORM private.emit_event('storage', v_folder, 'storage.erase_evidence',
+        jsonb_build_object('bucket', 'meet-media', 'report_id', v_due.report_id));
+    END LOOP;
+    DELETE FROM public.meet_report_evidence ev WHERE ev.report_id = v_due.report_id;
+    UPDATE public.meet_reports r SET details = NULL WHERE r.id = v_due.report_id;
+    v_count := v_count + 1;
+  END LOOP;
+  UPDATE public.reports r SET evidence = NULL, evidence_until = NULL, details = NULL
+  WHERE r.evidence_until <= now();
+  GET DIAGNOSTICS v_meetups = ROW_COUNT;
+  RETURN v_count + v_meetups;
+END $$;
+
+-- Restated from 20261126120800 with the second table: a selfie is what a report that a host is under
+-- 18 may turn on, whether it was made on their profile or on their meet-up.
+CREATE OR REPLACE FUNCTION private.meet_verification_held(p_user uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.meet_reports r
+                 WHERE r.subject_user_id = p_user
+                   AND r.reason_code IN ('underage', 'child_safety')
+                   AND r.status IN ('open', 'reviewing', 'escalated'))
+      OR EXISTS (SELECT 1 FROM public.reports r
+                 WHERE r.subject_user_id = p_user AND r.kind = 'meetup'
+                   AND r.reason_code IN ('underage', 'child_safety')
+                   AND r.status IN ('open', 'reviewing'));
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Grants. `CREATE OR REPLACE` keeps the ones the restated functions had.
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
   private.user_report_countries(public.reports),
   private.user_reports_waiting(char),
   private.apply_moderation_decision(public.moderation_cases, boolean, uuid),
+  private.settle_user_report(public.reports, text, uuid, text),
+  private.meet_on_hold(uuid),
+  private.meetup_refuse_on_hold(),
+  private.meetup_report_to_meet(public.reports, uuid),
   private.moderation_case_settles_reports(),
   private.moderation_case_content(text, text)
 FROM PUBLIC, anon, authenticated;

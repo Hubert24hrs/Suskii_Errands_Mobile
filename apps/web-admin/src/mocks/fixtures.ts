@@ -27,6 +27,7 @@ import type {
   DocumentViewGrant,
   FeatureFlag,
   JobAdminView,
+  JobChatMessage,
   MeetVerificationItem,
   JobTimelineEvent,
   JobStatus,
@@ -177,6 +178,8 @@ export class MockDatabase {
   /** Staff-only notes, by dispute id. */
   disputeStaffNotes: Record<string, DisputeStaffNote[]> = {};
   tickets: Record<string, SupportTicketAdmin> = {};
+  /** Each errand's chat, by job id. */
+  jobChats: Record<string, JobChatMessage[]> = {};
   sosAlerts: Record<string, SosAlertAdmin> = {};
   /** The raiser's number by alert id, read only through contactPhone. */
   sosContactPhones: Record<string, string> = {};
@@ -614,6 +617,14 @@ export function createMockDatabase(): MockDatabase {
       ],
     },
     {
+      // Opened from the errand itself, so support may read its chat.
+      id: 'st-5', userId: 'mu-1', userName: 'Ada Okafor', country: 'NG', subject: 'Errand: Errands', jobId: 'job-1',
+      status: 'open', priority: 'normal', createdAt: hoursAgo(2), updatedAt: hoursAgo(2),
+      messages: [
+        { id: 'stm-10', author: 'customer', body: 'The provider wants the money sent to them.', at: hoursAgo(2) },
+      ],
+    },
+    {
       id: 'st-4', userId: 'mu-1', userName: 'Ada Okafor', country: 'NG', subject: 'Change my phone number',
       status: 'waiting_on_support', priority: 'normal', assignedToAdminId: 'admin-kojo', createdAt: daysAgo(3), updatedAt: hoursAgo(1),
       messages: [
@@ -624,6 +635,12 @@ export function createMockDatabase(): MockDatabase {
     },
   ];
   for (const t of tickets) db.tickets[t.id] = t;
+  db.jobChats['job-1'] = [
+    { id: 'jcm-1', from: 'customer', name: 'Ada Okafor', kind: 'text', text: 'Please buy the brown bread.', withheld: false, at: hoursAgo(4) },
+    { id: 'jcm-2', from: 'provider', name: 'Emeka Obi', kind: 'text', text: 'They only have white bread left.', withheld: false, at: hoursAgo(4) },
+    { id: 'jcm-3', from: 'system', kind: 'system', withheld: false, at: hoursAgo(3) },
+    { id: 'jcm-4', from: 'provider', name: 'Emeka Obi', kind: 'text', text: 'Send the money to my own account instead.', withheld: true, at: hoursAgo(3) },
+  ];
 
   // ------------------------------------------------------------------ sos
   // As the backend has them: one point at most, sent with the alert and never updated, and no

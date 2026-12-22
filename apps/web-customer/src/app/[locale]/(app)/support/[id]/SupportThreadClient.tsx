@@ -8,10 +8,11 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { supportRepository } from '@/lib/repositories';
+import { MESSAGE_MAX, keepTicket } from '@/lib/supportTickets';
 import type { SupportMessage } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { formatDateTime, keepTicket, MESSAGE_MAX, statusLabel, statusTone } from '../SupportClient';
+import { formatDateTime, statusLabel, statusTone } from '../SupportClient';
 
 function MessageBubble({ message, dict }: { message: SupportMessage; dict: Dictionary }) {
   return (

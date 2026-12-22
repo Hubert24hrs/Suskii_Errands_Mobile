@@ -1,7 +1,12 @@
 import { assert, assertEquals } from "@std/assert";
-import type { NotCheckedReason, SafeSearchLevels, SafeSearchResult } from "../_shared/google/safe_search.ts";
+import {
+  CHECK_LIMIT_MS,
+  type NotCheckedReason,
+  type SafeSearchLevels,
+  type SafeSearchResult,
+} from "../_shared/google/safe_search.ts";
 import images from "../_shared/media/testdata/images.json" with { type: "json" };
-import { metadataBlocks } from "../_shared/media/strip_metadata.ts";
+import { metadataBlocks, stripMetadata } from "../_shared/media/strip_metadata.ts";
 import {
   CallFailed,
   type ClaimedEvent,
@@ -10,9 +15,11 @@ import {
   ingestedArgs,
   ingestTarget,
   type MediaWorkerDeps,
+  RUN_BUDGET_MS,
   type Scan,
 } from "./handler.ts";
 
+const MB = 1024 * 1024;
 const UID = "11111111-1111-4111-8111-111111111111";
 const PROFILE = "22222222-2222-4222-8222-222222222222";
 const PHOTO = "33333333-3333-4333-8333-333333333333";
@@ -32,6 +39,17 @@ function jpegSized(width: number, height: number): Uint8Array {
   b[sof + 7] = width >> 8;
   b[sof + 8] = width & 0xff;
   return b;
+}
+
+/** A JPEG that is `size` bytes long once its metadata is gone, the rest being picture data. */
+function jpegOf(size: number, width: number, height: number): Uint8Array {
+  const b = stripMetadata(jpegSized(width, height)).bytes;
+  const sos = b.findIndex((v, i) => v === 0xff && b[i + 1] === 0xda);
+  const data = sos + 2 + ((b[sos + 2] << 8) | b[sos + 3]);
+  const out = new Uint8Array(size).fill(0x55);
+  out.set(b.subarray(0, data));
+  out.set(b.subarray(data), size - (b.length - data));
+  return out;
 }
 
 function ingest(payload: Record<string, unknown> = {}, extra: Partial<ClaimedEvent> = {}): ClaimedEvent {
@@ -100,7 +118,7 @@ function harness(
     },
     waiting: (kind, id) => {
       calls.push(`waiting:${kind}:${id}`);
-      return Promise.resolve({ waiting: !rows.has(id), stored: rows.get(id)?.stored ?? false });
+      return Promise.resolve({ waiting: !rows.has(id), stored: rows.get(id)?.stored ?? false, bytes: 330_000 });
     },
     ingested: (item) => {
       reports.push(item);
@@ -148,6 +166,7 @@ Deno.test("a photo is stripped, checked, written under the profile id, reported,
   assertEquals(result, { claimed: 1, ingested: 1, rejected: 0, discarded: 0, failed: 0 });
   assertEquals(h.calls, [
     "claim:meet_media",
+    `waiting:photo:${PHOTO}`,
     "check:2",
     `waiting:photo:${PHOTO}`,
     `upload:meet-media/${PROFILE}/p/${PHOTO}.jpg:image/jpeg`,
@@ -190,14 +209,18 @@ Deno.test("an unusable photo is reported as failed with its reason, its inbox co
     [inbox(jpegSized(200, 200)), "bad_dimensions"],
     [inbox(jpegSized(5000, 3000)), "bad_dimensions"],
     [inbox(bytes("gps_exif.jpg"), jpegSized(1080, 1350)), "bad_dimensions"],
+    [inbox(jpegOf(5 * MB + 1, 1080, 1350)), "too_large"],
+    [inbox(bytes("gps_exif.jpg"), jpegOf(MB + 1, 320, 400)), "too_large"],
   ];
   for (const [objects, reason] of cases) {
     const h = harness([ingest()], objects);
     const result = await createMeetMediaWorker(h.deps)();
     assertEquals(result.rejected, 1, reason);
-    assertEquals(h.calls.slice(1), [`failed:photo:${PHOTO}:${reason}`, "complete:9", "remove:meet-inbox:2"], reason);
+    assertEquals(h.calls.slice(2), [`failed:photo:${PHOTO}:${reason}`, "complete:9", "remove:meet-inbox:2"], reason);
     assertEquals([...h.store.keys()].filter((k) => k.startsWith("meet-media/")), [], reason);
   }
+  const largest = harness([ingest()], inbox(jpegOf(5 * MB, 1080, 1350), jpegOf(MB, 320, 400)));
+  assertEquals((await createMeetMediaWorker(largest.deps)()).ingested, 1);
 });
 
 Deno.test("a photo removed while it waited has its new files deleted again", async () => {
@@ -257,6 +280,7 @@ Deno.test("a photo status is stored in the status folder, its thumbnail under th
   assertEquals(result, { claimed: 1, ingested: 1, rejected: 0, discarded: 0, failed: 0 });
   assertEquals(h.calls, [
     "claim:meet_media",
+    `waiting:status:${PHOTO}`,
     "check:2",
     `waiting:status:${PHOTO}`,
     `upload:meet-media/${PROFILE}/s/${PHOTO}.jpg:image/jpeg`,
@@ -272,7 +296,7 @@ Deno.test("a photo status is stored in the status folder, its thumbnail under th
 Deno.test("an unusable photo status is reported as a failed status", async () => {
   const h = harness([status()], inbox(jpegSized(200, 200)));
   await createMeetMediaWorker(h.deps)();
-  assertEquals(h.calls.slice(1), [`failed:status:${PHOTO}:bad_dimensions`, "complete:9", "remove:meet-inbox:2"]);
+  assertEquals(h.calls.slice(2), [`failed:status:${PHOTO}:bad_dimensions`, "complete:9", "remove:meet-inbox:2"]);
 });
 
 Deno.test("a photo status without a well-formed thumbnail id of its own is refused", () => {
@@ -309,7 +333,7 @@ Deno.test("nothing is written or reported before Google has answered, for a phot
     });
     const run = createMeetMediaWorker(h.deps)();
     await asked.promise;
-    assertEquals(h.calls, ["claim:meet_media"]);
+    assertEquals(h.calls, ["claim:meet_media", `waiting:${event.payload.kind}:${PHOTO}`]);
     assertEquals(mediaIn(h.store), []);
     answer.resolve(checked(CLEAN));
     assertEquals((await run).ingested, 1);
@@ -338,7 +362,7 @@ async function afterNoAnswer(event: ClaimedEvent, reason: NotCheckedReason = "un
     assertEquals(h.calls.at(-2), "complete:9");
     return "unchecked";
   }
-  assertEquals(h.calls, ["claim:meet_media", "unanswered:9"]);
+  assertEquals(h.calls.slice(2), ["unanswered:9"]);
   assertEquals(result.failed, 1);
   assertEquals(h.store.size, 2, "the originals wait in the inbox, and nothing else was written");
   return "asked again";
@@ -435,8 +459,8 @@ Deno.test("one slow and one broken photo do not hold up the rest of the batch", 
   assertEquals(errors, ["meet_media.worker.not_settled"]);
 });
 
-Deno.test("five photos are checked at a time", async () => {
-  const { events, objects } = batch(10);
+Deno.test("five photos are checked at a time, and one that comes late still gets its place", async () => {
+  const { events, objects } = batch(11);
   let now = 0;
   let most = 0;
   const h = harness(events, objects, {
@@ -447,8 +471,55 @@ Deno.test("five photos are checked at a time", async () => {
       return checked(CLEAN);
     },
   });
-  assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 10);
+  // The database answers about the last one when the other ten are done.
+  const others = Promise.withResolvers<void>();
+  const { waiting, complete } = h.deps;
+  h.deps.waiting = async (kind, id) => {
+    if (id === events[10].payload.id) await others.promise;
+    return await waiting(kind, id);
+  };
+  h.deps.complete = async (id) => {
+    await complete(id);
+    if (settled(h.calls).length === 10) setTimeout(others.resolve);
+  };
+  assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 11);
   assertEquals(most, 5);
+});
+
+Deno.test("large photos take turns, and the ordinary ones go on meanwhile", async () => {
+  const { events, objects } = batch(10);
+  const h = harness(events, objects);
+  const { waiting, download, complete } = h.deps;
+  const numberOf = (name: string) => parseInt(name.slice(name.lastIndexOf("-") + 1));
+  // Three just over the limit, and one whose size Storage does not say.
+  const isLarge = (n: number) => n <= 4;
+  h.deps.waiting = async (kind, id) => {
+    const n = numberOf(id);
+    return { ...await waiting(kind, id), bytes: n === 4 ? null : isLarge(n) ? 2 * MB + 1 : 2 * MB };
+  };
+  const ordinaryDone = Promise.withResolvers<void>();
+  const open = new Set<number>();
+  let most = 0;
+  h.deps.download = async (bucket, path) => {
+    const n = numberOf(path);
+    if (isLarge(n)) {
+      most = Math.max(most, open.add(n).size);
+      await ordinaryDone.promise;
+    }
+    return await download(bucket, path);
+  };
+  h.deps.complete = async (id) => {
+    await complete(id);
+    open.delete(id);
+    if (settled(h.calls).length === 6) ordinaryDone.resolve();
+  };
+  assertEquals((await createMeetMediaWorker(h.deps)()).ingested, 10);
+  assertEquals(most, 1);
+});
+
+Deno.test("Google has less time than a run, and a run less than its caller waits", () => {
+  // `private.invoke_edge_worker` hangs up after 30 seconds.
+  assert(CHECK_LIMIT_MS < RUN_BUDGET_MS && RUN_BUDGET_MS < 30_000);
 });
 
 Deno.test("a run out of time stops waiting for Google and hands back what it has not started", async () => {
@@ -478,7 +549,7 @@ Deno.test("a run whose time went on the download does not ask Google, nor count 
     return await download(bucket, path);
   };
   await createMeetMediaWorker(h.deps, { budgetMs: 20 })();
-  assertEquals(h.calls, ["claim:meet_media", "fail:9:RUN_OUT_OF_TIME:true"]);
+  assertEquals(h.calls.slice(2), ["fail:9:RUN_OUT_OF_TIME:true"]);
 });
 
 Deno.test("a run out of time still finishes a photo the outbox is about to give up", async () => {
@@ -554,8 +625,21 @@ Deno.test("a photo already decided is left alone when its event comes back, what
     assertEquals(second, { claimed: 1, ingested: 0, rejected: 0, discarded: 1, failed: 0 });
     assertEquals(stored(), approved, "the files are the approved ones");
     assertEquals(h.reports.length, 1, "and nothing is reported about the other picture");
-    assertEquals(h.calls.at(-1), "complete:9");
-    assertEquals(h.calls.filter((c) => c.startsWith("remove:")), [], "what lies in the inbox may be another photo's");
+    // Not even fetched, and left where it is: it may be another photo's.
+    assertEquals(h.calls, ["claim:meet_media", `waiting:${event.payload.kind}:${PHOTO}`, "complete:9"]);
+  }
+});
+
+Deno.test("a photo that was decided or taken back while Google looked at it is not written any more", async () => {
+  for (const stored of [true, false]) {
+    const h = harness([ingest()], inbox());
+    h.deps.scan = () => {
+      h.rows.set(PHOTO, { stored });
+      return Promise.resolve(checked(CLEAN));
+    };
+    assertEquals((await createMeetMediaWorker(h.deps)()).discarded, 1);
+    assertEquals(h.calls.slice(3), [...(stored ? [] : ["remove:meet-media:6"]), "complete:9"]);
+    assertEquals(h.store.size, 2, "the inbox is left as it is");
   }
 });
 
@@ -576,9 +660,13 @@ Deno.test("a photo taken back before it was reported leaves nothing behind", asy
   }
 });
 
-Deno.test("a photo already settled is not refused a second time, and the inbox is left as it is", async () => {
+Deno.test("a photo settled while it was fetched is not refused, and the inbox is left as it is", async () => {
   const h = harness([ingest()], inbox(new TextEncoder().encode("<svg/>")));
-  h.rows.set(PHOTO, { stored: true });
+  const { download } = h.deps;
+  h.deps.download = (bucket, path) => {
+    h.rows.set(PHOTO, { stored: true });
+    return download(bucket, path);
+  };
   assertEquals((await createMeetMediaWorker(h.deps)()).discarded, 1);
   assertEquals(h.calls.at(-1), "complete:9");
   assertEquals(h.store.size, 2);

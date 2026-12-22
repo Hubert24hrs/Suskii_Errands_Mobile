@@ -15,6 +15,20 @@ import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 
+/// SOS is there from the agreed price on, for both sides of the errand. The
+/// server takes one from anybody on the job whatever its state, so it does
+/// not wait for the payment the way writing and calling do.
+const Set<JobStatus> sosStates = <JobStatus>{
+  JobStatus.agreed,
+  JobStatus.paymentPending,
+  JobStatus.paidHeld,
+  JobStatus.assigned,
+  JobStatus.enRoute,
+  JobStatus.arrived,
+  JobStatus.inProgress,
+  JobStatus.completedByProvider,
+};
+
 /// SOS bottom sheet (M4): confirm, then `raise_sos`. The server records the
 /// incident and puts it on Suskii's safety console. Nothing is sent to a
 /// partner or to a trusted contact, and the other person on the errand learns

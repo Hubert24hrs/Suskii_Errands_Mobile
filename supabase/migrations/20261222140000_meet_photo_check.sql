@@ -85,14 +85,16 @@ AS $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- What the worker asks once Google has answered, directly before it writes a file that other
--- members could be shown. An event can be handled twice: a run may end after its report and before
--- it closes the event. By then the photo is decided and its inbox names are free for another
--- picture, and the second run stored that one over the approved file.
+-- What the worker asks before it fetches a photo, and again once Google has answered, directly
+-- before it writes a file that other members could be shown. An event can be handled twice: a run may
+-- end after its report and before it closes the event. By then the photo is decided and its inbox
+-- names are free for another picture, and the second run stored that one over the approved file.
 --
 --   waiting   it still waits for its files.
 --   stored    it no longer does, and its row names stored files. Those are the database's to erase,
 --             after a copy for a report, so the worker leaves them alone.
+--   bytes     the size of its two uploads, null unless Storage says both. Large ones are fetched one
+--             after another, because the worker has little memory.
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION private.meet_media_waiting(p_kind text, p_id uuid)
 RETURNS jsonb
@@ -102,20 +104,25 @@ AS $$
 DECLARE
   v_waiting boolean;
   v_stored  boolean;
+  v_uploads text[];
 BEGIN
   IF p_kind IS NULL OR p_kind NOT IN ('photo', 'status') OR p_id IS NULL THEN
     RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
   END IF;
   IF p_kind = 'photo' THEN
-    SELECT ph.status = 'processing', ph.media_path IS NOT NULL INTO v_waiting, v_stored
+    SELECT ph.status = 'processing', ph.media_path IS NOT NULL, ARRAY[ph.inbox_path, ph.thumb_inbox_path]
+    INTO v_waiting, v_stored, v_uploads
     FROM public.meet_photos ph WHERE ph.id = p_id;
   ELSE
-    SELECT s.state = 'processing' AND s.expires_at > now(), s.media_path IS NOT NULL
-    INTO v_waiting, v_stored
+    SELECT s.state = 'processing' AND s.expires_at > now(), s.media_path IS NOT NULL,
+           ARRAY[s.inbox_path, s.thumb_inbox_path]
+    INTO v_waiting, v_stored, v_uploads
     FROM public.meet_statuses s WHERE s.id = p_id AND s.kind = 'photo';
   END IF;
   -- No row at all: its owner deleted the profile.
-  RETURN jsonb_build_object('waiting', coalesce(v_waiting, false), 'stored', coalesce(v_stored, false));
+  RETURN jsonb_build_object('waiting', coalesce(v_waiting, false), 'stored', coalesce(v_stored, false),
+    'bytes', (SELECT CASE WHEN count(o.metadata ->> 'size') = 2 THEN sum((o.metadata ->> 'size')::bigint) END
+              FROM storage.objects o WHERE o.bucket_id = 'meet-inbox' AND o.name = ANY (v_uploads)));
 END $$;
 
 CREATE FUNCTION public.gateway_meet_media_waiting(p_kind text, p_id uuid)
@@ -165,7 +172,7 @@ DECLARE
   v_owner   uuid;
   v_auto    boolean;
   v_verdict jsonb;
-  v_label   jsonb := '{"review": "photo"}';
+  v_label   jsonb := '{"review": "photo"}'::jsonb;
   v_ext     text := CASE p_mime WHEN 'image/jpeg' THEN 'jpg' WHEN 'image/png' THEN 'png'
                                 WHEN 'image/webp' THEN 'webp' END;
   -- A strange answer is an unchecked photo, not an error: an error would be retried until the photo

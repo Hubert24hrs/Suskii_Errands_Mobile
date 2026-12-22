@@ -69,8 +69,6 @@ asks for them:
   at it again.
 - Open the errand from the alert, or see the errand's addresses, in the console (audit 2026-12-20,
   rb06-5).
-- Raise an SOS as a provider. Only a customer on an errand under way has the button (decided
-  2026-12-15, not built).
 
 ## What the system does on its own
 

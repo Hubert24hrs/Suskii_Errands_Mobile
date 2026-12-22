@@ -2,6 +2,7 @@
 // (customer scope). All balances, refunds and resolutions are
 // server-decided; the client only requests and renders.
 
+import { doesJob, isOnErrand } from '../../lib/jobPeople';
 import { isUsablePayoutAccount } from '../../lib/payoutAccounts';
 import { referralCodeFrom, referralShareLink } from '../../lib/referralLink';
 import { AppError, ErrorCodes } from '../errors';
@@ -170,7 +171,7 @@ export class MockReferralRepository extends MockRepo {
       if (referralCodeFrom(wanted) !== wanted) throw new AppError(ErrorCodes.referralCodeNotFound);
       if (me in this.db.referredBy) throw new AppError(ErrorCodes.referralAlreadyAttributed);
       const hasWorked = Object.values(this.db.requests).some(
-        (r) => (r.customerId === me && r.status !== 'draft') || r.providerId === me,
+        (r) => (r.customerId === me && r.status !== 'draft') || doesJob(r, me),
       );
       if (hasWorked) throw new AppError(ErrorCodes.referralTooLate);
       const friend = Object.keys(this.db.users).find((id) => this.codeOf(id) === wanted);
@@ -261,9 +262,9 @@ export class MockDisputeRepository extends MockRepo {
 
   private roleIn(dispute: Dispute, userId: string): DisputeRole | undefined {
     const job = this.db.requests[dispute.jobId];
-    if (job?.customerId === userId) return 'customer';
-    if (job?.providerId === userId) return 'provider';
-    return undefined;
+    if (job === undefined) return undefined;
+    if (job.customerId === userId) return 'customer';
+    return doesJob(job, userId) ? 'provider' : undefined;
   }
 
   private caseById(disputeId: string): Dispute {
@@ -368,7 +369,7 @@ export class MockDisputeRepository extends MockRepo {
         const user = this.currentUser;
         const job = this.db.requests[jobId];
         if (!job) throw new AppError(ErrorCodes.unknown);
-        if (job.customerId !== user.id && job.providerId !== user.id) {
+        if (job.customerId !== user.id && !doesJob(job, user.id)) {
           throw new AppError(ErrorCodes.permissionDenied);
         }
         const existing = this.db.disputes[jobId];
@@ -588,18 +589,24 @@ export class MockSupportRepository extends MockRepo {
   async createTicket(options: {
     subject: string;
     body: string;
+    jobId?: string;
     idempotencyKey: string;
   }): Promise<SupportTicket> {
     await this.gate();
-    const { subject, body, idempotencyKey } = options;
-    return this.idempotent('createTicket', idempotencyKey, `${subject}|${body}`, () => {
+    const { subject, body, jobId, idempotencyKey } = options;
+    return this.idempotent('createTicket', idempotencyKey, `${subject}|${body}|${jobId ?? ''}`, () => {
       if (subject.length < 1 || subject.length > 120 || body.length < 1 || body.length > 4000) {
         throw new AppError(ErrorCodes.invalidArgument);
+      }
+      const job = jobId === undefined ? undefined : this.db.requests[jobId];
+      if (jobId !== undefined && !(job && isOnErrand(job, this.currentUser.id))) {
+        throw new AppError(ErrorCodes.jobNotFound);
       }
       const now = this.now();
       const ticket: SupportTicket = {
         id: `ticket-${Date.now()}`,
         subject,
+        jobId,
         status: 'open',
         createdAt: now,
         messages: [

@@ -17,6 +17,7 @@ class _Gateway implements SupabaseGateway {
   @override
   Stream<T> streamRead<T>(
     Future<T> Function() read, {
+    List<String> topics = const <String>[],
     Duration every = const Duration(seconds: 15),
   }) {
     this.every = every;

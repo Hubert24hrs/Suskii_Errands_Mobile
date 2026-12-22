@@ -203,7 +203,7 @@ successful controlled batch.
   **Staging, 2026-12-09**: the relay is live (`https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP
   `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's.
   The dashboard's whitelist page said "Not approved to use this feature" (2026-12-09), so the
-  whitelist has to be enabled by Flutterwave support first. Requested 2026-12-10 through the support chat in the Flutterwave mobile app (merchant 100868121, test mode, `35.246.102.218`); the app itself has no whitelist setting, and support replies by email. Production: `docs/HANDOVER.md` §8.
+  whitelist has to be enabled by Flutterwave support first. Requested 2026-12-10 through the support chat in the Flutterwave mobile app (test mode, `35.246.102.218`); the app itself has no whitelist setting, and support replies by email. Production: `docs/HANDOVER.md` §8.
   **Production, 2026-12-21**: the relay is live in `suskii-prod` (Cloud Run `flw-relay`,
   europe-west2). Its URL is the `flw_relay_url` output of the prod apply and production's
   `FLW_RELAY_URL` secret; it is kept out of this public repository. Outbound IP

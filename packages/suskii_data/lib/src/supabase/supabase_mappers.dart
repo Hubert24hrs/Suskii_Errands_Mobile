@@ -483,6 +483,7 @@ JobRequest jobRequestFromRow(
         : moneyOrNull(jobRow['agreed_amount_minor'], currency),
     agreedBreakdown: breakdown,
     providerId: jobRow?['provider_id'] as String?,
+    workerId: jobRow?['worker_id'] as String?,
     expiresAt: row['expires_at'] == null
         ? null
         : SupabaseGateway.asTimestamp(row['expires_at']),
@@ -1219,6 +1220,7 @@ SupportTicket supportTicketFromRow(
   status: supportTicketStatusFromWire(row['status']),
   createdAt: SupabaseGateway.asTimestamp(row['created_at']),
   messages: messages,
+  jobId: row['request_id'] as String?,
 );
 
 /// A `ticket_messages` row. `fromUser` is derived by comparing `author_id`

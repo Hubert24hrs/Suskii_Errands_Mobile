@@ -91,6 +91,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/jobs',
     '/disputes',
     '/support',
+    '/reports',
     '/verification',
     '/payments',
     '/risk',
@@ -270,30 +271,21 @@ test.describe('customer: sign-in, home and Suskii Meet', () => {
     expect(errors).toEqual([]);
   });
 
-  test('join a meet-up, then host one', async ({ page, context }) => {
+  test('join a meet-up near here', async ({ page, context }) => {
     await context.grantPermissions(['geolocation']);
     await context.setGeolocation({ latitude: 6.455, longitude: 3.394 });
     const errors = watchErrors(page);
     await page.goto(`${base}/en/meet`);
+    await expect(page.getByTestId('meet-card-meet-1')).toContainText('km away');
     await page.getByTestId('meet-card-meet-1').click();
     await page.getByTestId('meet-join').click();
     await expect(page.getByTestId('meet-leave')).toBeVisible();
     await expect(page.getByText("Who's going")).toBeVisible();
-
-    await page.goto(`${base}/en/meet`);
-    await page.getByTestId('meet-create').click();
-    await page.getByTestId('meet-title').fill('Sunday picnic');
-    await page.getByTestId('meet-venue').fill('Muri Okunola Park');
-    await page.getByTestId('meet-locate').click();
-    await expect(page.getByText('Venue location set')).toBeVisible();
-    await page.getByTestId('meet-publish').click();
-    await expect(page.getByRole('heading', { name: 'Sunday picnic' })).toBeVisible();
-    await expect(page.getByTestId('meet-cancel')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
   // Meet v5 (M1-PR11): the 1.4.0 address of a meet-up redirects to Events, and the account page
-  // says plainly when Meet is not on (the mock has it off, as for every non-tester).
+  // says plainly when Meet is not there for the account (the mock has it off).
   test('a legacy meet-up link opens it under Events; the Meet account page answers', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/meet/meet-1`);
@@ -301,6 +293,135 @@ test.describe('customer: sign-in, home and Suskii Meet', () => {
     await expect(page.getByTestId('meet-join')).toBeVisible();
     await page.goto(`${base}/en/meet/account`);
     await expect(page.getByTestId('meet-account-off')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// 2026-12-22 (M1, M2, M3, M5): a meet-up's venue is a place on the map, never where its host sits;
+// anybody can report a meet-up and block its host; one our team took down says so.
+test.describe('customer: Meet on the website', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  async function signIn(page: Page) {
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+  }
+
+  async function go(page: Page, path: string) {
+    await page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await page.waitForURL(`**${path}`);
+  }
+
+  test('host one at a venue found on the map', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/meet');
+    await page.getByTestId('meet-create').click();
+    await page.getByTestId('meet-title').fill('Sunday picnic');
+    await page.getByTestId('meet-venue').fill('Muri Okunola Park');
+    await expect(page.getByText('Pick somewhere public, never your home.')).toBeVisible();
+    await expect(page.getByTestId('map-use-my-location')).toHaveCount(0);
+    await page.getByTestId('meet-publish').click();
+    await expect(page.getByText('Put the pin on the venue to publish.')).toBeVisible();
+    await page.getByTestId('map-search').fill('Admiralty Way, Lekki');
+    // Inside the form, which it must not send.
+    await page.getByTestId('map-search').press('Enter');
+    await expect(page.getByTestId('map-fallback')).toContainText('Venue pin set');
+    await expect(page.getByText('Put the pin on the venue to publish.')).toHaveCount(0);
+    await page.getByTestId('meet-publish').click();
+    await expect(page.getByRole('heading', { name: 'Sunday picnic' })).toBeVisible();
+    await expect(page.getByTestId('meet-cancel')).toBeVisible();
+    // Nobody reports their own.
+    await expect(page.getByTestId('meet-report')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('report a meet-up and stay friends with its host', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/meet/events/meet-1');
+    await page.getByTestId('meet-report').click();
+    const sheet = page.getByRole('dialog', { name: 'Report this meet-up' });
+    await expect(sheet).toContainText('Saturday book club');
+    await expect(sheet).toContainText("The host won't be told who reported them.");
+    await expect(sheet.getByTestId('report-send')).toBeDisabled();
+    await sheet.getByLabel('Fake meet-up or host').check();
+    // Key by key: the dialog took the focus back at every letter, and only the first one arrived.
+    await sheet.getByTestId('report-details').click();
+    await page.keyboard.type('The venue is closed.');
+    await expect(sheet.getByTestId('report-details')).toHaveValue('The venue is closed.');
+    await sheet.getByLabel('Also block the host').uncheck();
+    // Not sent, not said to be.
+    await page.evaluate(() => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ offline: true })));
+    await sheet.getByTestId('report-send').click();
+    await expect(sheet.getByTestId('report-error')).toBeVisible();
+    await expect(page.getByTestId('meet-reported')).toHaveCount(0);
+    await page.evaluate(() => window.localStorage.removeItem('suskii.mock.behavior'));
+    await sheet.getByTestId('report-send').click();
+    await expect(page.getByTestId('meet-reported')).toHaveText('We got your report. Our team will check it.');
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId('meet-join')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('block a host, and their meet-ups are gone', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/meet/events');
+    await expect(page.getByTestId('meet-card-meet-3')).toBeVisible();
+    await page.getByTestId('meet-card-meet-1').click();
+    await page.getByTestId('meet-block').click();
+    const sheet = page.getByRole('dialog', { name: 'Block the host' });
+    await expect(sheet.getByTestId('report-block')).toHaveCount(0);
+    await sheet.getByLabel('Harassment').check();
+    await sheet.getByRole('button', { name: 'Block and report' }).click();
+    await expect(page.getByTestId('meet-blocked')).toHaveText(
+      'We got your report and blocked the host. Our team will check it.',
+    );
+    await expect(page.getByTestId('meet-join')).toHaveCount(0);
+    await page.getByRole('link', { name: 'All meet-ups' }).click();
+    await expect(page.getByTestId('meet-card-meet-2')).toBeVisible();
+    await expect(page.getByTestId('meet-card-meet-1')).toHaveCount(0);
+    await expect(page.getByTestId('meet-card-meet-3')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('one our team took down reads as cancelled to the people going', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/meet/events');
+    await page.getByRole('tab', { name: 'My meet-ups' }).click();
+    const card = page.getByTestId('meet-card-meet-4');
+    await expect(card).toContainText('Cancelled');
+    await expect(card).not.toContainText('Hosted by');
+    await expect(card).not.toContainText('going');
+    await card.click();
+    await expect(page.getByTestId('meet-cancelled')).toContainText("It is not taking place, so there's no need to go.");
+    await expect(page.getByText('Hosted by')).toHaveCount(0);
+    await expect(page.getByText("Who's going")).toHaveCount(0);
+    await expect(page.getByTestId('meet-leave')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('deleting says what is erased, and that a paid plan goes on', async ({ page, context }) => {
+    await context.addInitScript(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ meetOn: true, meetPlanStore: 'play_store' }),
+      ),
+    );
+    const plan = 'This does not cancel your paid Meet plan. Cancel it in Google Play.';
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/meet');
+    await page.getByTestId('meet-account-link').click();
+    await expect(page.getByText('Hide your profile until you come back. Your matches and chats stay.')).toBeVisible();
+    await expect(page.getByText(/a copy is kept for 30 days so the other person can still report it/)).toBeVisible();
+    await expect(page.getByTestId('meet-plan-note')).toHaveText(plan);
+    await go(page, '/en/settings');
+    await page.getByRole('button', { name: 'Delete account' }).click();
+    await expect(page.getByRole('dialog').getByTestId('meet-plan-note')).toHaveText(plan);
     expect(errors).toEqual([]);
   });
 });
@@ -516,6 +637,7 @@ test.describe('customer: promos and referrals behind their switches', () => {
     await page.goto(`${base}/en`);
     await expect(card(page, 'Promos')).toBeVisible();
     await expect(card(page, 'Invite friends')).toBeVisible();
+    await expect(card(page, 'Ask Suskii for any service')).toBeVisible();
     await push(page, '/en/promos');
     await expect(own['/en/promos'](page)).toBeVisible();
     // Referrals comes between the Promos page and the pay page: the Promos page has a field
@@ -545,6 +667,20 @@ test.describe('customer: promos and referrals behind their switches', () => {
     // The ways to pay are drawn from the same bootstrap, so the box had its chance to show.
     await expect(page.locator('[data-testid^="pay-method-"]').first()).toBeVisible();
     await expect(page.getByPlaceholder('Enter promo code')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // C8 (2026-12-22): a new backend starts with Ask Suskii off, and the home still led there, to
+  // "This feature is not available yet."
+  test('Ask Suskii off: no card on the home, and its page goes home', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.switchesOff', 'concierge.text'),
+    );
+    await page.goto(`${base}/en/concierge`);
+    await page.waitForURL(`${base}/en`);
+    await expect(card(page, 'Promos')).toBeVisible();
+    await expect(card(page, 'Ask Suskii for any service')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -725,7 +861,7 @@ test.describe('provider mode', () => {
     await page.getByTestId('job-arrived').click();
     await page.getByTestId('pin-input-pickup').fill('111111');
     await page.getByTestId('pin-verify-pickup').click();
-    await expect(page.getByText('Wrong PIN. 4 attempts left.')).toBeVisible();
+    await expect(page.getByText('Wrong PIN. 4 tries left.')).toBeVisible();
     await page.getByTestId('pin-input-pickup').fill('428135');
     await page.getByTestId('pin-verify-pickup').click();
     await expect(page.getByTestId('job-proofs')).toBeVisible();
@@ -742,6 +878,71 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('pin-delivery').getByText('PIN verified.')).toBeVisible();
     await page.getByTestId('job-complete').click();
     await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // C10 (2026-12-22): the jobs somebody did for others stood in their own list of errands, with the
+  // customer's buttons, and their conversations opened the customer's page.
+  test('a job done for somebody else is not among my errands, and its messages open the job', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests`);
+    await expect(page.getByText('Pick up my order from Chicken Republic', { exact: false })).toBeVisible();
+    await expect(page.locator('a[href*="/en/requests/job-p"]')).toHaveCount(0);
+
+    await go(page, '/en/messages');
+    await expect(page.getByTestId('thread-req-2')).toHaveAttribute('href', '/en/requests/req-2/chat');
+    await expect(page.getByTestId('thread-job-p1')).toHaveAttribute('href', '/en/provider/jobs/job-p1/chat');
+
+    // An old link to the customer's page of that job goes to the page that is mine.
+    await page.evaluate(() =>
+      (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/requests/job-p1'),
+    );
+    await page.waitForURL(`${base}/en/provider/jobs/job-p1`);
+    await expect(page.getByTestId('job-start')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // V4 (2026-12-22): a job a business handed to its worker reached no page of the worker's.
+  test('a worker finds the job a business gave them, and whose money it is', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-musa' })),
+    );
+    await page.goto(`${base}/en/provider/jobs`);
+    const job = page.getByTestId('provider-job-job-w1');
+    await expect(job).toContainText('Take three boxes of samples to a shop in Balogun Market.');
+    await expect(job).not.toContainText('₦');
+    await job.click();
+    await page.waitForURL(`${base}/en/provider/jobs/job-w1`);
+    await expect(page.getByTestId('job-given')).toHaveText(
+      'Your business gave you this job. The payment goes to the business.',
+    );
+    await expect(page.getByText('₦', { exact: false })).toHaveCount(0);
+    await page.getByTestId('job-start').click();
+    await expect(page.getByTestId('job-arrived')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // V11, B18 (2026-12-22): a refused withdrawal said "Failed" and nothing else.
+  test('money that did not reach its account says why, and that it is back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-musa' })),
+    );
+    await page.goto(`${base}/en/provider/earnings`);
+    const refused = page.getByTestId('wallet-line-txn-m1');
+    await expect(refused).toContainText('Withdrawal');
+    await expect(refused).toContainText('Failed');
+    await expect(refused).toContainText(
+      'We did not send it, because the name on the payout account does not match your name. The money is back in your balance.',
+    );
+    await expect(refused).not.toContainText('-₦');
+    await expect(page.getByTestId('wallet-line-txn-m2')).toContainText(
+      'The payment did not go through. Check your payout account before you try again. The money is back in your balance.',
+    );
+    const paid = page.getByTestId('wallet-line-txn-m3');
+    await expect(paid).toContainText('Job earnings');
+    await expect(paid).not.toContainText('The money is back');
     expect(errors).toEqual([]);
   });
 
@@ -762,7 +963,7 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
-  test('tools, business invitation and a state from the dropdown', async ({ page }) => {
+  test('tools and the business invitation', async ({ page }) => {
     const errors = watchErrors(page);
     await signIn(page);
     await go(page, '/en/provider/tools');
@@ -773,12 +974,148 @@ test.describe('provider mode', () => {
     await go(page, '/en/provider/business');
     await page.getByTestId('invitation-accept-org-swift').click();
     await expect(page.getByTestId('business-summary')).toContainText('SwiftErrands Ltd');
+    // A worker is not offered what the server lets only the owner or a dispatcher do.
+    await expect(page.getByTestId('business-members')).toContainText('Adaeze Obi');
+    await expect(page.getByTestId('business-vehicles')).toContainText('Musa Bello');
+    await expect(page.getByTestId('invite-email')).toHaveCount(0);
+    await expect(page.getByTestId('business-members').getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('business-vehicles').getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('business-dispatch')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // V14 (2026-12-22): the page kept only the first of several saved states, so saving anything took
+  // the others away, and an approved provider was sent to verify themselves again.
+  test('an approved provider opens their set-up with everything saved, and keeps it', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
     await go(page, '/en/provider/onboarding');
+    const states = page.getByTestId('onboarding-states');
+    await expect(states).toHaveText('You serve Lagos, Ogun. Choosing another area replaces them.');
+    await expect(page.getByTestId('onboarding-service-shopping')).toBeChecked();
+    // The server refuses another vehicle once somebody is approved.
+    await expect(page.getByTestId('onboarding-vehicle-fixed')).toContainText('Motorcycle');
+    await page.getByTestId('onboarding-save').click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+    await go(page, '/en/provider/tools');
+    await go(page, '/en/provider/onboarding');
+    await expect(states).toBeVisible();
+    await page.getByTestId('onboarding-state').selectOption('kano');
+    await expect(states).toHaveCount(0);
+    await page.getByTestId('onboarding-save').click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await go(page, '/en/provider/tools');
+    await go(page, '/en/provider/onboarding');
+    await expect(page.getByTestId('onboarding-state')).toHaveValue('kano');
+    await expect(states).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('a new provider sets up once: the home then asks for the documents', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+    );
+    await page.goto(`${base}/en`);
+    const reminder = page.getByTestId('home-provider-reminder').getByRole('link', { name: 'Continue' });
+    await expect(reminder).toHaveAttribute('href', '/en/provider/onboarding');
+    await go(page, '/en/provider/onboarding');
+    await page.getByTestId('onboarding-service-shopping').check();
     await page.getByTestId('onboarding-state').selectOption('kano');
     await page.getByTestId('onboarding-save').click();
     // From onboarding the documents open with their first run "Skip for now" (2026-12-01).
     await page.waitForURL('**/en/provider/verification?firstRun=1');
     await expect(page.getByTestId('kyc-steps')).toBeVisible();
+    await go(page, '/en');
+    await expect(reminder).toHaveAttribute('href', '/en/provider/verification');
+    expect(errors).toEqual([]);
+  });
+
+  // V9 (2026-12-22): without a position the server looks for jobs around the centre of the first
+  // area somebody chose, and nothing said so.
+  test('a provider without a position reads where their jobs are looked for', async ({ page, context }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider');
+    const note = page.getByTestId('provider-location-note');
+    const state = page.getByTestId('provider-online-state');
+    const toggle = page.getByTestId('provider-online-toggle');
+    if ((await state.textContent()) === "You're online") {
+      await toggle.click();
+    }
+    await expect(state).toHaveText("You're offline");
+    await expect(note).toHaveText(
+      'We keep no location while you are offline, so you only hear about jobs near the centre of Lagos.',
+    );
+    // Nobody has allowed this browser to say where it is.
+    await toggle.click();
+    await expect(note).toHaveText(
+      'Location is off, so you only hear about jobs near the centre of Lagos. Allow location for this site in your browser settings.',
+    );
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.4531, longitude: 3.3958 });
+    await toggle.click();
+    await toggle.click();
+    await expect(state).toHaveText("You're online");
+    await expect(note).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // V15 (2026-12-22): both sides were sent to support, which cannot give out a PIN.
+  test('after five wrong PINs the provider reads the way out', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p2');
+    const form = page.getByTestId('pin-pickup');
+    for (const [pin, answer] of [
+      ['111111', 'Wrong PIN. 4 tries left.'],
+      ['222222', 'Wrong PIN. 3 tries left.'],
+      ['333333', 'Wrong PIN. 2 tries left.'],
+      ['444444', 'Wrong PIN. 1 try left.'],
+      ['555555', 'Too many wrong tries. Ask the customer to open this job and show you a new PIN. Then you can try again.'],
+    ] as const) {
+      await page.getByTestId('pin-input-pickup').fill(pin);
+      await page.getByTestId('pin-verify-pickup').click();
+      await expect(form.getByText(answer)).toBeVisible();
+    }
+    expect(errors).toEqual([]);
+  });
+
+  // C16 (2026-12-22): an invitation by phone was matched to a number nobody signs in with, so it
+  // never arrived, and the owner read "Invitation sent."
+  test('a business owner invites somebody by email, and can take it back', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/business');
+    for (const [field, value] of [
+      ['legalName', 'Obi Errands Ltd'],
+      ['registrationNumber', 'RC 445566'],
+      ['addressLine', '12 Admiralty Way'],
+      ['city', 'Lekki'],
+      ['stateRegion', 'Lagos'],
+      ['contactEmail', 'office@example.com'],
+      ['contactPhone', '+2348000000001'],
+    ]) {
+      await page.getByTestId(`business-register-${field}`).fill(value);
+    }
+    await page.getByTestId('business-register-businessType').selectOption({ index: 1 });
+    await page.getByTestId('business-register-submit').click();
+    await expect(page.getByTestId('business-summary')).toContainText('Obi Errands Ltd');
+
+    const team = page.getByTestId('business-members');
+    await expect(page.getByTestId('invite-send')).toBeDisabled();
+    await page.getByTestId('invite-email').fill('chidi@example.com');
+    await page.getByTestId('invite-send').click();
+    await expect(team).toContainText('Invitation saved. Let them know, so they can accept it.');
+    await expect(team).toContainText("We don't send an email.");
+    await expect(team.getByRole('listitem').filter({ hasText: 'c***@e***.com' })).toContainText('Invited');
+    await expect(page.getByTestId('invite-email')).toHaveValue('');
+    await team.getByRole('button', { name: 'Take back' }).click();
+    await expect(page.getByRole('dialog')).toContainText('They can no longer use it to join the business.');
+    await page.getByTestId('member-remove-confirm').click();
+    await expect(team).toContainText('Invitation taken back.');
+    await expect(team).not.toContainText('c***@e***.com');
     expect(errors).toEqual([]);
   });
 
@@ -1051,7 +1388,7 @@ test.describe('customer: what reaches somebody with only the website', () => {
 // The card stood on the page before and after that, where it could only answer with an error.
 test('customer: the handover PIN is offered only while there is one', async ({ page }) => {
   const errors = watchErrors(page);
-  const reveal = page.getByRole('button', { name: 'Reveal PIN' });
+  const reveal = page.getByRole('button', { name: 'Show PIN' });
   // Agreed, paid but nobody assigned yet, and marked done.
   for (const id of ['req-7', 'req-8', 'req-11']) {
     await page.goto(`http://127.0.0.1:${apps.customer.port}/en/requests/${id}`);
@@ -1059,8 +1396,15 @@ test('customer: the handover PIN is offered only while there is one', async ({ p
     await expect(reveal).toHaveCount(0);
   }
   await page.goto(`http://127.0.0.1:${apps.customer.port}/en/requests/req-2`);
+  // Under way: the pickup PIN has done its work, the delivery one is still to come. V15: asking
+  // again gives another PIN, which is the way out after too many wrong tries.
+  await expect(page.getByTestId('handover-pin-pickup')).toHaveCount(0);
   await reveal.click();
-  await expect(page.getByText('428135').first()).toBeVisible();
+  const delivery = page.getByTestId('handover-pin-delivery');
+  await expect(delivery).toContainText('428135');
+  await delivery.getByRole('button', { name: 'New PIN' }).click();
+  await expect(delivery).not.toContainText('428135');
+  await expect(delivery).toContainText(/\d{6}/);
   expect(errors).toEqual([]);
 });
 
@@ -1626,6 +1970,117 @@ test.describe('customer: an empty chat', () => {
     );
     await page.waitForURL(`${base}/en/messages`);
     await expect(page.getByText('Which gate will you use?')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// B15 (2026-12-22): somebody on an errand can tell staff about the other one and block them. It
+// stops the messages, not the errand.
+test.describe('customer: report or block on an errand', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const as = (context: BrowserContext, currentUserId: string) =>
+    context.addInitScript(
+      (id) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: id })),
+      currentUserId,
+    );
+  async function go(page: Page, path: string) {
+    await page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await page.waitForURL(`**${path}`);
+  }
+
+  test('the customer blocks the provider, and can undo it', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-2`);
+    await page.getByRole('button', { name: 'Report or block' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Report or block' });
+    await expect(sheet.getByLabel('Block this person')).toBeChecked();
+    await expect(sheet).toContainText("You can't message each other any more, and you won't be matched again.");
+    await expect(sheet).toContainText("They won't be told who reported them.");
+    await expect(sheet).toContainText('You can still finish this errand and use Help & support.');
+    await sheet.getByLabel('Threats or violence').check();
+    await sheet.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByTestId('report-sent')).toHaveText(
+      'We got your report and blocked this person. Our team will check it.',
+    );
+    await go(page, '/en/requests/req-2/chat');
+    await expect(page.getByTestId('report-blocked')).toContainText(
+      "You blocked this person, so you can't message each other.",
+    );
+    await expect(page.getByLabel('Type a message')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Unblock' }).click();
+    await page.getByLabel('Type a message').fill('Are you still on the way?');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText('Are you still on the way?')).toBeVisible();
+    await expect(page.getByTestId('report-blocked')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the provider reports the customer from the chat, without a block', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/provider/jobs/job-p1`);
+    await expect(page.getByRole('button', { name: 'Report or block' })).toBeVisible();
+    await go(page, '/en/provider/jobs/job-p1/chat');
+    await page.getByRole('button', { name: 'Report or block' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Report or block' });
+    await sheet.getByLabel('Scam, or asked for money outside Suskii').check();
+    await sheet.getByLabel('Block this person').uncheck();
+    await sheet.getByRole('button', { name: 'Send report' }).click();
+    await expect(page.getByTestId('report-sent')).toHaveText('We got your report. Our team will check it.');
+    await expect(page.getByLabel('Type a message')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("a business's worker: the customer blocks both, the worker can only report", async ({ browser }) => {
+    const customer = await browser.newContext();
+    await as(customer, 'user-chidi');
+    const page = await customer.newPage();
+    await page.goto(`${base}/en/requests/job-w1`);
+    await page.getByRole('button', { name: 'Report or block' }).click();
+    await expect(page.getByRole('dialog')).toContainText('This blocks the business that sent them too.');
+    await customer.close();
+
+    const worker = await browser.newContext();
+    await as(worker, 'provider-musa');
+    const job = await worker.newPage();
+    await job.goto(`${base}/en/provider/jobs/job-w1`);
+    await job.getByRole('button', { name: 'Report this customer' }).click();
+    await expect(job.getByRole('dialog').getByTestId('report-send')).toBeVisible();
+    await expect(job.getByLabel('Block this person')).toHaveCount(0);
+    await worker.close();
+  });
+});
+
+// 2026-12-22: support may read an errand's chat only when a ticket names the errand, so the ticket is
+// opened from there. The server has always taken an SOS from the provider too.
+test.describe('help and SOS from the errand', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('the customer asks for help with one errand', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-2`);
+    await page.getByTestId('job-help').click();
+    const sheet = page.getByRole('dialog', { name: 'Get help with this errand' });
+    await expect(sheet).toContainText('Our support team will see which errand this is about, and can read its chat.');
+    const subject = sheet.getByLabel('Subject');
+    await expect(subject).toHaveValue(/^Errand: \S/);
+    const words = await subject.inputValue();
+    await sheet.getByLabel('Tell us what happened').fill('The provider has not come.');
+    await sheet.getByRole('button', { name: 'Create ticket' }).click();
+    await page.waitForURL('**/en/support/ticket-*');
+    await expect(page.getByText('The provider has not come.')).toBeVisible();
+    await expect(page.getByText(words)).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('the provider has the same help, and SOS while the job runs', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/provider/jobs/job-p1`);
+    await page.getByTestId('sos-button').click();
+    await page.getByTestId('sos-send').click();
+    await expect(page.getByTestId('sos-sheet')).toContainText("Suskii's safety team has been alerted.");
+    await page.keyboard.press('Escape');
+    await page.getByTestId('job-help').click();
+    await expect(page.getByRole('dialog', { name: 'Get help with this errand' })).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

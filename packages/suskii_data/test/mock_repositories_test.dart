@@ -60,6 +60,35 @@ void main() {
       expect(boot.activeJobBanner!.status.needsAttention, isTrue);
     });
 
+    test(
+      'says where Suskii is open, and names a country that is not',
+      () async {
+        final repo = MockBootstrapRepository(db, behavior);
+        final users = MockUserRepository(db, behavior);
+        expect(
+          (await repo.getBootstrap(countryCode: 'rw')).closedCountry,
+          null,
+        );
+
+        db.openCountries.remove('RW');
+        final boot = await repo.getBootstrap(countryCode: 'rw');
+        expect(boot.closedCountry, 'RW');
+        expect(boot.openCountries, <String>['NG']);
+        // The places that decide by the same list.
+        expect(await users.countryAtPoint(-1.9441, 30.0619), isNull);
+        await expectLater(
+          () => users.changeCountry('RW', idempotencyKey: newIdempotencyKey()),
+          throwsA(
+            isA<AppError>().having(
+              (e) => e.code,
+              'code',
+              ErrorCodes.countryDisabled,
+            ),
+          ),
+        );
+      },
+    );
+
     test('offline mode throws ERR_NETWORK', () async {
       behavior.offline = true;
       final repo = MockBootstrapRepository(db, behavior);

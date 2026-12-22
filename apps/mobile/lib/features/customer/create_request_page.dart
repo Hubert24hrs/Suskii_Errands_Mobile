@@ -16,6 +16,7 @@ import '../../app/router.dart';
 import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
 import 'request_draft.dart';
+import 'request_photo_picker.dart';
 
 /// Optional prefill when the concierge hands off to the form (A.3) or the
 /// home category grid preselects a category. Money arrives as minor units
@@ -104,6 +105,9 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   bool _moreOpen = false;
   bool _busy = false;
   final RequestDraft _draft = RequestDraft();
+  late final RequestPhotoUploads _photos = RequestPhotoUploads(
+    () => ref.read(mediaUploadRepositoryProvider),
+  );
 
   @override
   void initState() {
@@ -229,6 +233,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     _costCenterController.dispose();
     _contactNameController.dispose();
     _contactPhoneController.dispose();
+    _photos.dispose();
     super.dispose();
   }
 
@@ -323,6 +328,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       preferredPrice: _money(_priceMinor),
       itemFloat: _money(_itemFloatMinor),
       declaredValue: _money(_declaredValueMinor),
+      mediaPaths: _photos.paths,
     );
   }
 
@@ -356,6 +362,21 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     return id;
   }
 
+  /// Waits for photos still on their way. When one does not arrive the
+  /// customer is told first; pressing again posts without it.
+  Future<bool> _photosReady() async {
+    final arrived = await _photos.settled();
+    if (!mounted) return false;
+    if (!arrived) {
+      showSToast(
+        context,
+        AppLocalizations.of(context).createPhotoNotSent,
+        isError: true,
+      );
+    }
+    return arrived;
+  }
+
   /// The server refuses a schedule that is not ahead of it, in the same words
   /// as any other mistake; a form left open can reach that by itself.
   bool _refusePastSchedule(DateTime? at) {
@@ -369,7 +390,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   }
 
   Future<void> _saveDraft() => _run(() async {
-    if (_refusePastSchedule(_scheduledAt)) return;
+    if (!await _photosReady() || _refusePastSchedule(_scheduledAt)) return;
     final id = await _saved();
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createDraftSavedToast);
@@ -380,7 +401,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   });
 
   Future<void> _publish() => _run(() async {
-    if (_refusePastSchedule(_scheduledAt)) return;
+    if (!await _photosReady() || _refusePastSchedule(_scheduledAt)) return;
     await _saved();
     final published = await _draft.publish(ref.read(requestRepositoryProvider));
     if (mounted) {
@@ -530,6 +551,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: SSpacing.md),
+        RequestPhotoPicker(uploads: _photos, enabled: !_busy),
+        const SizedBox(height: SSpacing.lg),
         STextField(
           label: l10n.createPickupLabel,
           hint: l10n.createPickupHint,

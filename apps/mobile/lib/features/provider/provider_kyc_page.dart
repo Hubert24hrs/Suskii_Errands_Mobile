@@ -31,34 +31,19 @@ class ProviderKycPage extends ConsumerWidget {
 
   final bool firstRun;
 
-  Future<void> _openStep(BuildContext context, KycStep step) async {
+  Future<void> _openStep(
+    BuildContext context,
+    WidgetRef ref,
+    KycStep step,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (BuildContext context) => KycStepForm(kind: step.kind),
     );
-  }
-
-  Future<void> _submitForReview(BuildContext context, WidgetRef ref) async {
-    // Held per intent (M3.14): this page is a ConsumerWidget with nowhere to
-    // put a field, and a retry with a fresh key would submit a second review.
-    final keys = ref.read(idempotencyKeysProvider);
-    const intent = 'kyc.submitForReview';
-    try {
-      await ref
-          .read(providerKycRepositoryProvider)
-          .submitForReview(idempotencyKey: keys.forIntent(intent));
-      keys.done(intent);
-    } on Object catch (error) {
-      if (context.mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
-    }
+    // The list would show the old state of a step just sent until its timer.
+    if (context.mounted) ref.invalidate(_kycProfileProvider);
   }
 
   @override
@@ -117,15 +102,10 @@ class ProviderKycPage extends ConsumerWidget {
                       step.status == KycStepStatus.inReview ||
                           step.status == KycStepStatus.verified
                       ? null
-                      : () => unawaited(_openStep(context, step)),
+                      : () => unawaited(_openStep(context, ref, step)),
                 ),
               const SizedBox(height: SSpacing.xl),
-              SButton(
-                label: l10n.kycSubmitForReview,
-                onPressed: data.submittedForReviewAt != null
-                    ? null
-                    : () => unawaited(_submitForReview(context, ref)),
-              ),
+              _SubmitForReview(submitted: data.submittedForReviewAt != null),
               if (firstRun) ...<Widget>[
                 const SizedBox(height: SSpacing.sm),
                 SButton(
@@ -143,6 +123,64 @@ class ProviderKycPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Sends the documents to an officer. Busy from the tap until the checklist
+/// says they are with one, so a second tap has nothing to press.
+class _SubmitForReview extends ConsumerStatefulWidget {
+  const _SubmitForReview({required this.submitted});
+
+  final bool submitted;
+
+  @override
+  ConsumerState<_SubmitForReview> createState() => _SubmitForReviewState();
+}
+
+class _SubmitForReviewState extends ConsumerState<_SubmitForReview> {
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(_SubmitForReview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.submitted) _busy = false;
+  }
+
+  Future<void> _submit() async {
+    setState(() => _busy = true);
+    // Kept outside this page (M3.14): coming back to it after a lost answer
+    // is still the same submission.
+    final keys = ref.read(idempotencyKeysProvider);
+    const intent = 'kyc.submitForReview';
+    try {
+      await ref
+          .read(providerKycRepositoryProvider)
+          .submitForReview(idempotencyKey: keys.forIntent(intent));
+      keys.done(intent);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showSToast(
+        context,
+        localizedError(AppLocalizations.of(context), error),
+        isError: true,
+      );
+      return;
+    }
+    if (!mounted) return;
+    // The homes go by the start-up data and the summary, and went on asking
+    // for documents that had been sent until the app was started again (P2).
+    ref
+      ..invalidate(_kycProfileProvider)
+      ..invalidate(bootstrapProvider)
+      ..invalidate(providerHomeProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) => SButton(
+    label: AppLocalizations.of(context).kycSubmitForReview,
+    loading: _busy,
+    onPressed: widget.submitted ? null : () => unawaited(_submit()),
+  );
 }
 
 class _OverallChip extends StatelessWidget {

@@ -43,6 +43,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       { href: '/jobs', labelKey: 'jobs', action: 'jobs.read' },
       { href: '/support', labelKey: 'support', action: 'support.read' },
+      { href: '/reports', labelKey: 'reports', action: 'reports.read' },
       { href: '/disputes', labelKey: 'disputes', action: 'disputes.read' },
       { href: '/sos', labelKey: 'sos', action: 'sos.read' },
       { href: '/risk', labelKey: 'risk', action: 'risk.read' },

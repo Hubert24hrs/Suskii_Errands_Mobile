@@ -671,6 +671,7 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
         : moneyOrNull(jobRow['agreed_amount_minor'], currency),
     tip: jobRow === null ? undefined : moneyOrNull(jobRow['tip_minor'], currency),
     providerId: (jobRow?.['provider_id'] as string | null) ?? undefined,
+    workerId: (jobRow?.['worker_id'] as string | null) ?? undefined,
     expiresAt:
       row['expires_at'] == null
         ? undefined
@@ -920,6 +921,8 @@ export function payoutNameCheckFromWire(value: unknown): PayoutNameCheck | undef
     case 'matched':
     case 'not_available':
     case 'failed':
+    // Checked by a person, where the gateway cannot look the name up: verified like any other.
+    case 'staff':
       return value;
     default:
       return undefined;
@@ -1193,6 +1196,7 @@ export function walletTransactionFromFeedRow(row: Row): WalletTransaction {
     createdAt: SupabaseGateway.asTimestamp(row['created_at']),
     referenceId: (row['reference_id'] as string | null) ?? undefined,
     descriptionKey,
+    rejectionReasonKey: (row['rejection_reason_key'] as string | null) ?? undefined,
   };
 }
 
@@ -1358,6 +1362,7 @@ export function supportTicketFromRow(
   return {
     id: SupabaseGateway.asId(row['id']),
     subject: (row['category'] as string | null) ?? '',
+    jobId: (row['request_id'] as string | null) ?? undefined,
     status: supportTicketStatusFromWire(row['status']),
     createdAt: SupabaseGateway.asTimestamp(row['created_at']),
     messages,

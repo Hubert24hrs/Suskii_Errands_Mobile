@@ -81,6 +81,23 @@ test.describe('console: what staff read and can press', () => {
     await expect(page.getByText('Copies of personal data to send')).toHaveCount(0);
   });
 
+  // A ticket that names an errand is what lets support read its chat; no other errand's is shown.
+  test('support opens the errand a ticket names, and reads its chat', async ({ page }) => {
+    await signIn(page, SUPPORT);
+    await open(page, 'Support', 'Support tickets');
+    await page.getByRole('row', { name: /Errand: Errands/ }).click();
+    await page.getByTestId('ticket-errand').click();
+    const chat = page.getByTestId('errand-chat');
+    await expect(chat).toContainText('Provider, Emeka Obi');
+    await expect(chat).toContainText('They only have white bread left.');
+    await expect(chat).toContainText('A call was missed.');
+    await expect(chat.getByRole('listitem').filter({ hasText: 'my own account' })).toContainText('not delivered');
+
+    await open(page, 'Jobs', 'Jobs');
+    await page.getByRole('row', { name: /Market run/ }).click();
+    await expect(chat).toContainText('No chat to show.');
+  });
+
   test('whoever signed a large withdrawal first may refuse it, not approve it again', async ({ page }) => {
     await signIn(page, FINANCE);
     await open(page, 'Payments', 'Payments');

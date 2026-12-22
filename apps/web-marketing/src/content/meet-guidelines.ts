@@ -21,8 +21,10 @@
  * sign-in is by email and a new account may have no phone. No rule changes, so this is still
  * version 1 and nobody accepts again.
  *
- * 22 December 2026: how photos are checked, and that a meet-up can be reported too. What a member
- * may and may not do is unchanged, so still version 1, and the date on the page stays.
+ * 22 December 2026: how photos are checked, that a meet-up can be reported too, and that the phones
+ * barred are those of a profile staff found to be under 18, never of somebody who typed an under-18
+ * date (ADR-0064). What a member may and may not do is unchanged, so still version 1, and the date
+ * on the page stays.
  */
 
 import type { PolicySection } from './privacy-policy';
@@ -146,7 +148,7 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: 'Depending on what happened, we may remove the content, limit what you can do on Meet for a while, suspend your Meet profile, or ban you from Meet. Anything involving a child, anyone under 18, or coming back after a ban means a suspension from Meet and a block on the phones you used. We report child sexual abuse material to the authorities.',
+          text: 'Depending on what happened, we may remove the content, limit what you can do on Meet for a while, suspend your Meet profile, or ban you from Meet. Anything involving a child, a Meet profile of someone under 18, or coming back after a ban means a suspension from Meet and a block on the phones you used. We report child sexual abuse material to the authorities.',
         },
         {
           kind: 'p',

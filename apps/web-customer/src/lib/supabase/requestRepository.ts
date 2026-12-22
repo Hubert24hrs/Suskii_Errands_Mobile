@@ -31,7 +31,7 @@ export const requestRowColumns =
   'destination_landmark_note, scheduled_at, preferred_price_minor, ' +
   'item_float_minor, declared_value_minor, currency, expires_at, ' +
   'created_at, picked_thread_id, service_categories(key), ' +
-  'jobs(provider_id, agreed_amount_minor, currency, tip_minor, ' +
+  'jobs(provider_id, worker_id, agreed_amount_minor, currency, tip_minor, ' +
   'item_float_spent_minor, item_float_receipt_path, item_float_approved_at), ' +
   // One top-up per job (UNIQUE request_id). Its payment is named by the
   // foreign key, and RLS leaves it null for anybody but the payer.
@@ -130,6 +130,8 @@ export class SupabaseRequestRepository {
     };
   }
 
+  /** Every errand the server shows this person, so also the ones they do for others: the
+   * provider's chat finds its job here. `ownErrands` keeps the ones they ordered. */
   async getMyActiveJobs(): Promise<JobRequest[]> {
     const rows = await this.gateway.selectList('requests', requestRowColumns, {
       inColumn: 'status',
@@ -144,9 +146,7 @@ export class SupabaseRequestRepository {
     cursor?: string;
     limit?: number;
   }): Promise<JobRequest[]> {
-    // Cursor is the last row's created_at (ISO-8601) — an opaque page token.
-    // (The mock uses the last row's id instead; no screen passes a cursor
-    // today.)
+    // The cursor is the last row's created_at (ISO-8601).
     const rows = await this.gateway.selectList('requests', requestRowColumns, {
       inColumn: 'status',
       inValues: TERMINAL_STATUSES,

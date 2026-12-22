@@ -9,8 +9,10 @@ import type { AppBootstrap } from '@/mocks/types';
  * - `trip_share`: the Share live trip button on the tracking page. The server sends it off
  *   until `trip_share_base_url` names the page a link opens (`https://<this site>/en/trip#`,
  *   app/[locale]/trip): `create_trip_share` returns no link while that is unset (RB-08).
+ * - `concierge.text`: Ask Suskii, its home card and its page. A new backend starts with it off, and
+ *   staff turn it on in the console once the AI service answers.
  */
-export type FeatureSwitch = 'promos' | 'referrals' | 'trip_share';
+export type FeatureSwitch = 'promos' | 'referrals' | 'trip_share' | 'concierge.text';
 
 /**
  * A switch the server does not send is off, and so is every switch until the bootstrap has

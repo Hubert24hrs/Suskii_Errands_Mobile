@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
+import 'package:suskii_mobile/app/provider_standing.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 
@@ -82,6 +83,50 @@ void main() {
     );
     await go(tester, app, link);
     expect(path(app), link);
+    await app.dispose(tester);
+  });
+
+  // The set-up form took every page of provider mode, and the customer's
+  // pages led back to the feed: a paid job could not be reached any more.
+  testWidgets('an ID that ran out locks nobody out of the jobs they have', (
+    tester,
+  ) async {
+    final app = await provider(tester);
+    final me = app.behavior.currentUserId;
+    app.database.users[me] = app.database.users[me]!.copyWith(
+      providerVerification: VerificationStatus.unverified,
+    );
+    await app.run(
+      tester,
+      () => app.container.read(providerStandingProvider).refresh(),
+    );
+    expect(
+      app.container.read(authStateProvider).value?.user?.providerVerification,
+      VerificationStatus.unverified,
+    );
+    for (final page in <String>[
+      AppRoutes.providerFeed,
+      AppRoutes.providerJobs,
+      AppRoutes.providerEarnings,
+      AppRoutes.providerProfile,
+      AppRoutes.providerJobExecutionPath('req-3'),
+    ]) {
+      await go(tester, app, page);
+      expect(path(app), page);
+    }
+
+    await go(tester, app, AppRoutes.providerFeed);
+    await tester.tap(find.text(l10n.providerVerificationLapsed));
+    await settle(tester);
+    expect(path(app), AppRoutes.providerKyc);
+
+    // The way back to customer mode works, and the form is what somebody who
+    // is not verified gets when they ask for provider mode from there.
+    await go(tester, app, AppRoutes.providerProfile);
+    await tester.tap(find.text(l10n.modeSwitchToCustomer));
+    await settle(tester);
+    await go(tester, app, AppRoutes.providerFeed);
+    expect(path(app), AppRoutes.providerOnboarding);
     await app.dispose(tester);
   });
 

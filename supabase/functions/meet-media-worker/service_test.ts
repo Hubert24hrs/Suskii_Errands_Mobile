@@ -40,7 +40,7 @@ const CALLS: Record<keyof Service, [string, (s: Service) => Promise<unknown>]> =
   failed: ["gateway_meet_media_failed", (s) => s.failed("photo", ITEM.id, "corrupt")],
 };
 
-Deno.test("no call outlasts its limit, so a run never writes after its claim may be taken over", async () => {
+Deno.test("no call outlasts its limit, so one that hangs does not hold up the photos behind it", async () => {
   const cut = (signal: AbortSignal) =>
     new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   // Silent from the start, and silent after the headers.
@@ -61,7 +61,7 @@ Deno.test("no call outlasts its limit, so a run never writes after its claim may
 Deno.test("the worker's questions and reports go where the database expects them", async () => {
   const answers: [keyof Service, unknown, unknown][] = [
     ["claim", [], []],
-    ["waiting", { waiting: true, stored: false }, { waiting: true, stored: false }],
+    ["waiting", { waiting: true, stored: false, bytes: 9 }, { waiting: true, stored: false, bytes: 9 }],
     ["ingested", { accepted: true }, true],
     ["ingested", { accepted: false }, false],
     ["failed", { recorded: true }, true],

@@ -14,13 +14,18 @@ import {
   providerJobRepository,
   providerRepository,
   requestRepository,
+  userRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
+import { wasGivenJob } from '@/lib/jobPeople';
 import type { GeoPoint, HandoverPinKind, JobRequest, JobStatus, ProofKind } from '@/mocks/types';
 import { formatBpsPercent } from '@/lib/money';
+import { HelpWithErrand } from '@/components/HelpWithErrand';
 import { Modal } from '@/components/Modal';
 import { MoneyText } from '@/components/MoneyText';
+import { ReportOrBlock } from '@/components/ReportOrBlock';
+import { SOS_STATUSES, SosButton } from '@/components/SosButton';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -77,12 +82,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     enabled: executing,
   });
 
+  const me = useQuery({ queryKey: ['user', 'me'], queryFn: () => userRepository.getProfile() }).data?.id;
+  // A worker is told whose money it is instead: "You receive" would be untrue (V4).
+  const given = job !== undefined && wasGivenJob(job, me);
+
   // The provider's side of the job's money: the price, the commission and
   // what they receive. The customer's service charge is never part of it.
   const earnings = useQuery({
     queryKey: ['provider', 'earnings', jobId],
     queryFn: async () => (await providerRepository.getJobEarnings([jobId]))[0] ?? null,
-    enabled: job !== undefined,
+    enabled: job !== undefined && me !== undefined && !given,
   });
 
   const sharing = useLiveLocation(job, t);
@@ -241,7 +250,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
                 />
               </dd>
             </>
-          ) : job.agreedPrice ? (
+          ) : job.agreedPrice && me !== undefined && !given ? (
             <>
               <dt className={mutedText}>{t.agreedPrice}</dt>
               <dd>
@@ -250,10 +259,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
             </>
           ) : null}
         </dl>
-        <div>
+        {given ? (
+          <p data-testid="job-given" className={mutedText}>
+            {t.givenToYou}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-md">
           <Link href={`/${locale}/provider/jobs/${job.id}/chat`} className={btnSecondary}>
             {t.chat}
           </Link>
+          {SOS_STATUSES.has(job.status) ? <SosButton jobId={job.id} dict={dict} /> : null}
         </div>
       </section>
 
@@ -344,6 +359,14 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
           </button>
         </div>
       </Modal>
+
+      <HelpWithErrand
+        job={job}
+        service={categoryLabel(dict, categories.data ?? [], job.categoryId)}
+        locale={locale}
+        dict={dict}
+      />
+      <ReportOrBlock job={job} dict={dict} />
     </ProviderPage>
   );
 }
@@ -393,7 +416,14 @@ function PinForm({ jobId, kind, dict }: { jobId: string; kind: HandoverPinKind; 
       if (result.verified) {
         setNotice({ text: t.pinVerified, tone: 'success' });
       } else {
-        setNotice({ text: fill(t.pinWrong, { count: result.attemptsRemaining }), tone: 'error' });
+        const left = result.attemptsRemaining;
+        const text =
+          left === 0
+            ? dict.errors.ERR_PIN_ATTEMPTS_EXCEEDED
+            : left === 1
+              ? t.pinWrongLast
+              : fill(t.pinWrong, { count: left });
+        setNotice({ text, tone: 'error' });
       }
     } catch (error) {
       setNotice({ text: errorText(dict, error), tone: 'error' });

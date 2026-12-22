@@ -45,6 +45,11 @@ abstract class JobRequest with _$JobRequest {
     /// Server-computed money breakdown for the agreed price. Null until AGREED.
     PriceBreakdown? agreedBreakdown,
     String? providerId,
+
+    /// Who does the work. A business may hand a paid job to one of its
+    /// workers; for everybody else this is the provider again, or null until
+    /// the payment.
+    String? workerId,
     DateTime? expiresAt,
 
     /// When the customer confirmed the work, or it was confirmed for them.
@@ -79,6 +84,46 @@ extension JobRequestLists on JobRequest {
 /// How long after the customer confirmed the two sides can still write and
 /// call (`chat_window_hours_after_confirm`, 24 unless staff change it).
 const Duration contactAfterConfirm = Duration(hours: 24);
+
+/// The other side of an errand, as somebody on it reports and blocks them.
+/// `personId` is who they deal with: the customer, or whoever comes to the
+/// door. `accountId` is whose block closes the conversation on the server:
+/// the customer, or the provider who took the job, which is the business when
+/// one sent a worker.
+typedef ErrandOtherSide = ({String personId, String accountId});
+
+extension JobRequestPeople on JobRequest {
+  /// Who the customer meets: the worker a business sent, or the provider.
+  String? get atTheDoorId => workerId ?? providerId;
+
+  /// Whether [userId] runs this job: the offer was theirs, or a business
+  /// handed it to them. The server lets both do every step of it.
+  bool isRunBy(String? userId) =>
+      userId != null && (providerId == userId || workerId == userId);
+
+  /// Whether [userId] is one of the people on this errand: whoever placed it,
+  /// or whoever runs it. The server takes a ticket and an SOS about an errand
+  /// from them alone. A colleague sees an errand of their business too.
+  bool hasOnIt(String? userId) =>
+      userId != null && (customerId == userId || isRunBy(userId));
+
+  /// Whether [userId] was handed this job by the business that took it. The
+  /// money is the business's, so nothing about earnings is theirs to read.
+  bool isHandedTo(String? userId) =>
+      userId != null && workerId == userId && providerId != userId;
+
+  /// The other side of this errand for [userId], or null while there is none
+  /// or when they are not on it.
+  ErrandOtherSide? otherSideOf(String? userId) {
+    final provider = providerId;
+    if (userId == null || provider == null) return null;
+    if (userId == customerId) {
+      return (personId: workerId ?? provider, accountId: provider);
+    }
+    if (!isRunBy(userId)) return null;
+    return (personId: customerId, accountId: customerId);
+  }
+}
 
 extension JobRequestContact on JobRequest {
   /// Whether there is a conversation to read, open or closed. It starts when

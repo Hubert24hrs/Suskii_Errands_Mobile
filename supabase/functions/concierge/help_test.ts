@@ -205,13 +205,15 @@ Deno.test("safety questions find the facts that answer them", () => {
   expect("will my trusted contacts be told if I press SOS", /pressing SOS sends them nothing/);
   expect("what number do I call in an emergency in Nigeria", /^In Nigeria the SOS screen and Ask Suskii's .* list 112/);
   expect("will the provider know I pressed SOS", /^When you press SOS, only you and Suskii's safety team can see/);
-  expect("can the provider see my SOS", /The provider on your errand is not told about it/);
+  expect("can the provider see my SOS", /The other person on the errand, customer or provider, is not told about it/);
   expect(
     "will the safety team call me after I send an SOS",
     /can call you after an SOS only once you have given Suskii a phone number/,
   );
   expect("can the provider see the phone number I gave Suskii", /providers and other members never see it/);
   expect("does the SOS send my location", /^An SOS never shares your live location/);
+  expect("is there an SOS button for providers", /^Providers have the red SOS button too/);
+  for (const f of FACTS) assert(!/no SOS button for providers|An SOS button for providers/i.test(f.s), f.s);
   expect("does the SOS send my location", /can be a few minutes old or only approximate/);
   expect("does tapping the emergency number call it", /opens your phone's dialler with the number filled in/);
   expect("how do I share my live trip", /^Trip sharing is not switched on yet, so no link can be made/);
@@ -309,9 +311,9 @@ Deno.test("no fact asks a provider for a police clearance", () => {
   expect("can I use my driver's licence in Rwanda", /passport and the driver's licence/);
 });
 
-// 2026-12-22, for the release after 1.6.0 (the last note at the top of knowledge.ts). Everything on
+// 2026-12-22, for build 39 of 1.6.0 (the last note at the top of knowledge.ts). Everything on
 // this list was in a fact until then.
-Deno.test("no fact says what the release after 1.6.0 changed", () => {
+Deno.test("no fact says what build 39 changed", () => {
   const stale = new RegExp(
     [
       // The app opens on sign-in, Meet opens after the last sign-up steps, and a country where Suskii

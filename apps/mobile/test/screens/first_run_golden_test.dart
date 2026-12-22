@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_mobile/app/app.dart';
+import 'package:suskii_mobile/app/preferences.dart';
 
 import '../support/harness.dart';
 
@@ -24,6 +25,19 @@ void main() {
       await expectLater(
         find.byType(SuskiiApp),
         matchesGoldenFile('../goldens/home_$theme.png'),
+      );
+      await app.dispose(tester);
+    });
+
+    testWidgets('first run where Suskii is not open ($theme)', (tester) async {
+      final app = await TestApp.pump(
+        tester,
+        themeMode: mode,
+        overrides: [deviceCountryProvider.overrideWithValue('GH')],
+      );
+      await expectLater(
+        find.byType(SuskiiApp),
+        matchesGoldenFile('../goldens/closed_country_$theme.png'),
       );
       await app.dispose(tester);
     });

@@ -444,6 +444,20 @@ String disputeReasonLabel(AppLocalizations l10n, String key) => switch (key) {
   _ => l10n.disputeReasonOther,
 };
 
+String userReportReasonLabel(AppLocalizations l10n, UserReportReason reason) =>
+    switch (reason) {
+      UserReportReason.threatOrViolence => l10n.reportReasonThreat,
+      UserReportReason.unsafeBehaviour => l10n.reportReasonUnsafe,
+      UserReportReason.harassment => l10n.reportReasonHarassment,
+      UserReportReason.sexualContent => l10n.reportReasonSexual,
+      UserReportReason.scamOrMoneyRequest => l10n.reportReasonScam,
+      UserReportReason.fakeOrImpersonation => l10n.reportReasonFake,
+      UserReportReason.hate => l10n.reportReasonHate,
+      UserReportReason.underage => l10n.reportReasonUnderage,
+      UserReportReason.childSafety => l10n.reportReasonChildSafety,
+      UserReportReason.other => l10n.reportReasonOther,
+    };
+
 String ticketStatusLabel(AppLocalizations l10n, SupportTicketStatus status) =>
     switch (status) {
       SupportTicketStatus.open => l10n.supportStatusOpen,

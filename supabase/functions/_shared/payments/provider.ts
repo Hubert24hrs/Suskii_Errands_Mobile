@@ -113,6 +113,12 @@ export interface RefundResult {
   ok: boolean;
   gatewayReference?: string;
   reason?: string;
+  /**
+   * Set when the answer does not say that the refund was refused: a lost connection, an error on the
+   * gateway's side, an answer nobody can read. It may have been made all the same, so nothing may
+   * send it again.
+   */
+  unclear?: true;
 }
 
 export interface WebhookVerification {

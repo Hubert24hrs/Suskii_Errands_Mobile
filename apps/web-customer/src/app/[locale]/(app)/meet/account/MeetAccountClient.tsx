@@ -17,6 +17,7 @@ import {
   meetSafetyRepository,
 } from '@/lib/repositories';
 import type { MeetPrivacy, MeetProfileStatus } from '@/mocks/types';
+import { MeetPlanNote } from '@/components/MeetPlanNote';
 import { StateBlock } from '@/components/StateBlock';
 import { errorText } from '../../requests/_shared';
 import { card, fill, primaryButton, secondaryButton } from '../_shared';
@@ -40,12 +41,14 @@ function useIntentKeys() {
 function Toggle({
   id,
   label,
+  note,
   checked,
   disabled,
   onChange,
 }: {
   id: string;
   label: string;
+  note?: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (value: boolean) => void;
@@ -55,7 +58,12 @@ function Toggle({
       htmlFor={id}
       className="flex items-center justify-between gap-md text-body-large text-ink-primary dark:text-ink-dark-primary"
     >
-      <span>{label}</span>
+      <span>
+        {label}
+        {note ? (
+          <span className="block text-body-small text-ink-secondary dark:text-ink-dark-secondary">{note}</span>
+        ) : null}
+      </span>
       <input
         id={id}
         data-testid={id}
@@ -174,6 +182,7 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
               <Toggle
                 id="meet-paused"
                 label={t.paused}
+                note={t.pausedNote}
                 checked={profile.paused}
                 disabled={busy}
                 onChange={(v) => void run(`meet.pause:${v}`, (key) => meetProfileRepository.setPaused(v, key))}
@@ -247,7 +256,10 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
         {profile ? (
           <section className={card}>
             <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">{t.deleteTitle}</h2>
-            <p className="mt-xs text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{t.deleteBody}</p>
+            <div className="mt-xs flex flex-col gap-sm">
+              <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{t.deleteBody}</p>
+              <MeetPlanNote dict={dict} />
+            </div>
             {confirmingDelete ? (
               <button
                 type="button"

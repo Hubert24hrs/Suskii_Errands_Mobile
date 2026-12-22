@@ -17,6 +17,7 @@ import {
   formatDateTime,
   useAdminSession,
 } from '../_shared';
+import { Account } from './Account';
 import type { AnyEntity } from './DirectoryClient';
 import { SignOutEverywhere } from './SignOutEverywhere';
 
@@ -248,6 +249,7 @@ export function EntityDrawer({
           </div>
 
           <EntityDetails entity={entity} />
+          {selection?.kind === 'user' ? <Account accountId={selection.id} /> : null}
 
           {actionError && !suspendOpen ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">

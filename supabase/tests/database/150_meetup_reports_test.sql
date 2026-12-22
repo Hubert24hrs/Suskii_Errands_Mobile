@@ -9,7 +9,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(96);
+SELECT plan(100);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e1511111-1111-4111-8111-150150150150', '2348000015001'),   -- host, with a Meet name
@@ -63,7 +63,8 @@ CREATE FUNCTION pg_temp.act(p_who text) RETURNS void LANGUAGE sql AS $fn$
              WHEN 'u' THEN 'e1563333-3333-4333-8333-150150150150'
              WHEN 'c' THEN 'e1564444-4444-4444-8444-150150150150'
              WHEN 'm' THEN 'e1565555-5555-4555-8555-150150150150' END,
-    'role', 'authenticated', 'aal', CASE WHEN p_who IN ('s', 't', 'u', 'c', 'm') THEN 'aal2' ELSE 'aal1' END)::text, true);
+    'role', 'authenticated', 'aal', CASE WHEN p_who IN ('s', 't', 'u', 'c', 'm') THEN 'aal2' ELSE 'aal1' END,
+    'amr', jsonb_build_array(jsonb_build_object('method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))::text, true);
   SELECT NULL::void;
 $fn$;
 CREATE FUNCTION pg_temp.meetup(p_n integer, p_title text) RETURNS uuid LANGUAGE sql AS $fn$
@@ -247,6 +248,7 @@ SELECT is((SELECT q - 'created_at' - 'due_at' - 'report_id' - 'case_id' - 'meetu
            FROM public.user_report_queue() q WHERE q ->> 'report_id' = pg_temp.v('r1')::jsonb ->> 'report_id'),
   jsonb_build_object('kind', 'meetup', 'status', 'open', 'reason_code', 'scam_or_money_request',
     'details', 'Asked for a deposit.', 'child_safety', false, 'overdue', false, 'reports_on_case', 2,
+    'taken_by', NULL, 'taken_by_first_name', NULL, 'taken_at', NULL, 'escalated_at', NULL,
     'reporter_user_id', 'e1533333-3333-4333-8333-150150150150', 'reporter_first_name', 'Chidi',
     'subject_user_id', 'e1511111-1111-4111-8111-150150150150', 'subject_first_name', 'Adanna',
     'request_id', NULL, 'request_text', NULL, 'request_status', NULL,
@@ -283,7 +285,7 @@ INSERT INTO mv SELECT 'r1id', pg_temp.v('r1')::jsonb ->> 'report_id' UNION ALL S
 SELECT pg_temp.act('s');
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(format($$SELECT public.resolve_user_report('key-150-res-bad-00001', %L, 'warned')$$, pg_temp.v('r1id')),
-  '22023', 'ERR_INVALID_ARGUMENT', 'the outcomes are three');
+  '22023', 'ERR_INVALID_ARGUMENT', 'the outcomes are four');
 SELECT is(public.resolve_user_report('key-150-take-r1-00001', pg_temp.v('r1id')::uuid, 'reviewing', NULL),
   jsonb_build_object('report_id', pg_temp.v('r1id'), 'status', 'reviewing'), 'support takes it');
 SELECT is(public.resolve_user_report('key-150-take-r1-00001', pg_temp.v('r1id')::uuid, 'reviewing', NULL) ->> 'status',
@@ -363,7 +365,13 @@ SET LOCAL ROLE authenticated;
 SELECT is((SELECT array_agg(DISTINCT (q ->> 'child_safety') || ':' || (q ->> 'reports_on_case')) FROM public.user_report_queue() q),
   ARRAY['true:2'], 'a second report on the same meet-up is as urgent as the first');
 SELECT is(public.resolve_user_report('key-150-take-c2-00001', pg_temp.v('c2')::uuid, 'reviewing', NULL) ->> 'status', 'reviewing',
-  'taking either takes both');
+  'the spam report is taken');
+RESET ROLE;
+SELECT is(public.get_safety_alarm() ->> 'status', 'fail', 'which does not take the one about a child');
+SELECT pg_temp.act('s');
+SET LOCAL ROLE authenticated;
+SELECT is(public.resolve_user_report('key-150-take-c1-00001', pg_temp.v('c1')::uuid, 'reviewing', NULL) ->> 'status', 'reviewing',
+  'that is taken by itself');
 RESET ROLE;
 SELECT is(public.get_safety_alarm() ->> 'status', 'ok', 'and clears the alarm');
 UPDATE public.reports SET created_at = now() - interval '3 hours' WHERE case_id IS NOT NULL AND status = 'reviewing';
@@ -377,7 +385,15 @@ SELECT ok(bool_and((q ->> 'overdue')::boolean), 'and the queue calls it overdue'
 SELECT is(public.resolve_user_report('key-150-act-c1-000001', pg_temp.v('c1')::uuid, 'actioned', NULL) ->> 'status', 'actioned',
   'closing it');
 RESET ROLE;
-SELECT is(public.get_safety_alarm() ->> 'status', 'ok', 'clears it for good');
+SELECT is((SELECT concat_ws(':', a ->> 'status', a ->> 'child_safety_reports_open', a ->> 'child_safety_reports_late',
+                            a ->> 'meet_child_safety_open') FROM public.get_safety_alarm() a), 'fail:0:0:1',
+  'clears it here, and hands the host to Meet, where it pages until somebody takes it');
+SELECT pg_temp.act('m');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT public.admin_meet_take_report('key-150-take-host-0001', (q ->> 'report_id')::uuid) ->> 'status'
+           FROM public.admin_meet_report_queue('open') q), 'reviewing', 'a Meet moderator does');
+RESET ROLE;
+SELECT is(public.get_safety_alarm() ->> 'status', 'ok', 'and it stops');
 
 -- The same for an errand report, and for a case nobody has decided.
 SELECT pg_temp.act('r');
@@ -388,7 +404,7 @@ RESET ROLE;
 SELECT is(public.get_safety_alarm() ->> 'child_safety_reports_open', '1', 'an errand report about a child pages as well');
 SELECT pg_temp.act('u');
 SET LOCAL ROLE authenticated;
-SELECT is(public.resolve_user_report('key-150-dis-c3-000001', pg_temp.v('c3')::uuid, 'dismissed', NULL) ->> 'status', 'dismissed',
+SELECT is(public.resolve_user_report('key-150-dis-c3-000001', pg_temp.v('c3')::uuid, 'dismissed', 'She is 30.') ->> 'status', 'dismissed',
   'a super admin closes it');
 RESET ROLE;
 SELECT is(public.get_safety_alarm() ->> 'status', 'ok', 'and it stops');
@@ -440,7 +456,9 @@ SELECT is((SELECT kind || ':' || (meetup_id IS NULL)::text || ':' || status FROM
   'meetup:true:open', 'the meet-up is gone and the report is not');
 SELECT pg_temp.act('s');
 SET LOCAL ROLE authenticated;
-SELECT is(public.moderation_case_detail(pg_temp.v('case7')::uuid) -> 'content', 'null'::jsonb, 'its case opens with no content');
+SELECT is((SELECT (c ->> 'title') || ':' || (c ->> 'erased') || ':' || (c ? 'host_first_name')::text
+           FROM (SELECT public.moderation_case_detail(pg_temp.v('case7')::uuid) -> 'content' AS c) x),
+  'Staff picnic:true:false', 'its case opens with what the report kept, without the host''s name');
 SELECT is(public.resolve_user_report('key-150-dis-s1-000001', pg_temp.v('s1')::uuid, 'dismissed', NULL) ->> 'status', 'dismissed',
   'and it is closed');
 RESET ROLE;

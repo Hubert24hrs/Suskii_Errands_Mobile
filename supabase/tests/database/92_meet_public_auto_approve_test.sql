@@ -248,6 +248,10 @@ SELECT ok(NOT private.meet_media_visible_to(
             (SELECT id FROM ids WHERE name = 'o') || '/p/' || (SELECT id FROM ids WHERE name = 'p2') || '.jpg',
             'b9222222-2222-4222-8222-929292929292'),
   'and nobody else sees it meanwhile');
+INSERT INTO public.meet_statuses (id, profile_id, kind, state, expires_at)
+VALUES ((SELECT id FROM ids WHERE name = 's3'), (SELECT id FROM ids WHERE name = 'o'), 'photo', 'processing',
+        now() + interval '24 hours');
+SELECT pg_temp.ingest_status((SELECT id FROM ids WHERE name = 's3'));
 UPDATE public.remote_config SET value = 'true' WHERE key = 'meet.photos.auto_approve'
   AND country_code = 'NG';
 
@@ -277,8 +281,8 @@ SELECT is((SELECT count(*)::int FROM public.moderation_cases
 -- ---------------------------------------------------------------------------
 -- The backlog: what was waiting for a person when the key came on. P2 (left waiting above, with
 -- its photo-only case) and P3 (the same) are approved; P4's case also carries a member's report,
--- so it keeps waiting; S3 (photo only) goes live and S2 (held caption) keeps waiting. Google found
--- nothing in any of them (ADR-0065); what it flagged or never saw is pgTAP 160's.
+-- so it keeps waiting; S3 (left waiting above, photo only) goes live and S2 (held caption) keeps
+-- waiting. Google found nothing in any of them (ADR-0065); what it flagged or never saw is pgTAP 160's.
 -- ---------------------------------------------------------------------------
 INSERT INTO public.meet_photos (id, profile_id, position, media_path, thumb_path, sha256, width,
                                 height, mime, status, scan)
@@ -294,14 +298,6 @@ SELECT private.open_moderation_case('meet_photo', (SELECT id FROM ids WHERE name
 SELECT private.open_moderation_case('meet_photo', (SELECT id FROM ids WHERE name = 'p4')::text,
   'b9211111-1111-4111-8111-929292929292',
   '{"action": "hold", "labels": [{"review": "photo"}, {"report": "sexual_content"}]}');
-INSERT INTO public.meet_statuses (id, profile_id, kind, state, expires_at, media_path, thumb_path,
-                                  scan)
-SELECT i.id, o.id, 'photo', 'pending_review', now() + interval '24 hours',
-       o.id || '/s/' || i.id || '.jpg', o.id || '/s/' || md5(i.id::text || ':thumb')::uuid || '.jpg',
-       pg_temp.clean_scan()
-FROM ids i CROSS JOIN (SELECT id FROM ids WHERE name = 'o') o WHERE i.name = 's3';
-SELECT private.open_moderation_case('meet_status', (SELECT id FROM ids WHERE name = 's3')::text,
-  'b9211111-1111-4111-8111-929292929292', '{"action": "hold", "labels": [{"review": "photo"}]}');
 INSERT INTO counts SELECT 'o_notifications', count(*) FROM public.notifications
 WHERE user_id = 'b9211111-1111-4111-8111-929292929292';
 

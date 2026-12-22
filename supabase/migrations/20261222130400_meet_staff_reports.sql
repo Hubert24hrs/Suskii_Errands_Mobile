@@ -1,10 +1,11 @@
 -- The Meet staff functions, for the console's Meet safety page (fix round 2026-12-22, item 10).
 --
 --   admin_meet_take_report       "I have this one": open to `reviewing`, which clears the page
+--   admin_meet_report_queue      gains who has a taken one, and since when
 --   admin_meet_moderation_queue  gains whose content it is, why a photo waits, whether another account
 --                                has the same picture and a photo status's small copy (RB-17 section 2)
 --   admin_meet_report_detail     gains the profile as it is now, for a child-safety report (RB-17
---                                section 3), and who closed it
+--                                section 3), who has it and who closed it
 --   admin_meet_user_summary      gains the photos refused or taken down with their reasons, the latest
 --                                reports by id and the note on a suspension (RB-17 section 6)
 --   admin_meet_decide_case       a photo status rejected as `underage_appearance` now holds the person
@@ -56,7 +57,8 @@ BEGIN
 
   PERFORM private.audit_write('meet.report.take', 'public.meet_reports', p_report_id::text,
     jsonb_build_object('status', v_report.status), jsonb_build_object('status', 'reviewing'), NULL);
-  UPDATE public.meet_reports r SET status = 'reviewing' WHERE r.id = p_report_id;
+  UPDATE public.meet_reports r SET status = 'reviewing', taken_by = v_uid, taken_at = now()
+  WHERE r.id = p_report_id;
 
   v_result := jsonb_build_object('report_id', p_report_id, 'status', 'reviewing');
   PERFORM private.idempotency_complete(v_uid, p_idempotency_key, v_result);
@@ -236,7 +238,47 @@ BEGIN
   LIMIT least(greatest(coalesce(p_limit, 50), 1), 200);
 END $$;
 
--- Restated whole from 20261126120300; gained `resolved_by` and `subject_now.profile_now`.
+-- Restated whole from 20261126120300; gained who has a taken one, and since when.
+CREATE OR REPLACE FUNCTION public.admin_meet_report_queue(
+  p_status text DEFAULT 'open', p_limit integer DEFAULT 50)
+RETURNS SETOF jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid uuid := private.require_user();
+BEGIN
+  IF NOT private.has_admin_role(ARRAY['meet_moderator', 'super_admin']::public.admin_role[]) THEN
+    RAISE EXCEPTION 'ERR_PERMISSION_DENIED' USING ERRCODE = '42501';
+  END IF;
+  IF p_status IS NULL OR p_status NOT IN ('open', 'reviewing', 'actioned', 'dismissed',
+                                          'escalated') THEN
+    RAISE EXCEPTION 'ERR_INVALID_ARGUMENT' USING ERRCODE = '22023';
+  END IF;
+  PERFORM private.audit_write('meet.report_queue.read', 'public.meet_reports', NULL, NULL,
+    jsonb_build_object('status', p_status), NULL);
+  RETURN QUERY
+  SELECT jsonb_build_object(
+           'report_id', r.id, 'origin', r.origin, 'subject_kind', r.subject_kind,
+           'subject_profile_id', r.subject_profile_id, 'reason_code', r.reason_code,
+           'priority', r.priority, 'status', r.status, 'outcome', r.outcome,
+           'sla_due_at', r.sla_due_at, 'overdue', r.sla_due_at < now(), 'case_id', r.case_id,
+           'held', r.held_subject, 'taken_by', r.taken_by,
+           'taken_by_first_name', nullif(private.first_name(tp.display_name), ''),
+           'taken_at', r.taken_at,
+           'created_at', r.created_at, 'resolved_at', r.resolved_at)
+  FROM public.meet_reports r
+  LEFT JOIN public.profiles tp ON tp.user_id = r.taken_by
+  WHERE r.status = p_status
+    AND r.subject_user_id IS DISTINCT FROM v_uid
+    AND private.admin_may_read_user(coalesce(r.subject_user_id, r.reporter_user_id),
+                                    ARRAY['meet_moderator']::public.admin_role[])
+  ORDER BY r.priority, r.sla_due_at, r.id
+  LIMIT least(greatest(coalesce(p_limit, 50), 1), 200);
+END $$;
+
+-- Restated whole from 20261126120300; gained who has it, `resolved_by` and `subject_now.profile_now`.
 CREATE OR REPLACE FUNCTION public.admin_meet_report_detail(p_report_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -275,6 +317,9 @@ BEGIN
     'reason_code', v_report.reason_code, 'details', v_report.details,
     'priority', v_report.priority, 'status', v_report.status, 'outcome', v_report.outcome,
     'sla_due_at', v_report.sla_due_at, 'created_at', v_report.created_at,
+    'taken_by', v_report.taken_by, 'taken_at', v_report.taken_at,
+    'taken_by_first_name', (SELECT nullif(private.first_name(p.display_name), '')
+                            FROM public.profiles p WHERE p.user_id = v_report.taken_by),
     'resolved_at', v_report.resolved_at, 'resolved_by', v_report.resolved_by,
     'resolution_note', v_report.resolution_note, 'case_id', v_report.case_id,
     'evidence', jsonb_build_object('snapshot', v_evidence.snapshot,

@@ -20,6 +20,7 @@ import {
   useAdminSession,
 } from '../../_shared';
 import { categoryLabel, countryLabel, jobStatusChip, jobStatusLabel } from '../_shared';
+import { ErrandChat } from '../ErrandChat';
 import { PartyContacts } from '../PartyContacts';
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -240,6 +241,8 @@ export function JobDetailClient({ jobId }: { jobId: string }) {
               </p>
             ) : null}
           </section>
+
+          <ErrandChat job={job} />
         </div>
       ) : null}
     </div>

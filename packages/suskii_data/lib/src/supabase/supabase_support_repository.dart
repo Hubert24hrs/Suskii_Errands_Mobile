@@ -46,11 +46,13 @@ class SupabaseSupportRepository implements SupportRepository {
     required String subject,
     required String body,
     required String idempotencyKey,
+    String? jobId,
   }) async {
     final id = await _gateway.rpc('open_ticket', <String, Object?>{
       'p_idempotency_key': idempotencyKey,
       'p_category': subject,
       'p_body': body,
+      'p_request_id': jobId,
     });
     final row = await _gateway.selectSingle(
       'support_tickets',

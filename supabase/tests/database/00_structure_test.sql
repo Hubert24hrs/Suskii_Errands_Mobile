@@ -194,6 +194,8 @@ SELECT is(
        -- Stalled paid jobs (ADR-0056, 20261219120000): support's list, its check and its review,
        -- each checking for a staff session and the caller's countries inside.
        'public.staff_stalled_jobs', 'public.staff_check_stalled_job', 'public.staff_open_dispute',
+       -- The number to call for one of those, or for a chargeback review (20261222150200).
+       'public.staff_job_contact',
        -- Stuck payouts (ADR-0057, 20261219130000): finance's list and its check, each checking for
        -- a staff session and the caller's countries inside.
        'public.staff_stuck_payouts', 'public.staff_check_stuck_payout',

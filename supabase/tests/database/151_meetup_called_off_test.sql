@@ -2,12 +2,13 @@
 --
 -- What has to hold: staff taking a meet-up down tells everyone going, with a link that opens it, and
 -- does not tell the host twice; the people going still see it, marked cancelled, without the
--- description or the host's name, and nobody else sees it at all; and asking for an account to be
--- deleted calls off the meet-ups that person was still to host, once.
+-- description or the host's name, and nobody else sees it at all; no later report, whatever becomes of
+-- it, puts back what staff took down; and asking for an account to be deleted calls off the meet-ups
+-- that person was still to host, once.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(31);
+SELECT plan(41);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e1611111-1111-4111-8111-151151151151', '2348000015101'),   -- host, taken down by staff
@@ -31,7 +32,8 @@ CREATE FUNCTION pg_temp.v(p_name text) RETURNS uuid LANGUAGE sql AS $fn$
 $fn$;
 CREATE FUNCTION pg_temp.act(p_user text, p_aal text DEFAULT 'aal1') RETURNS void LANGUAGE sql AS $fn$
   SELECT set_config('request.jwt.claims',
-    jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', p_aal)::text, true);
+    jsonb_build_object('sub', p_user, 'role', 'authenticated', 'aal', p_aal, 'amr', jsonb_build_array(
+      jsonb_build_object('method', 'totp', 'timestamp', extract(epoch FROM now())::bigint)))::text, true);
   SELECT NULL::void;
 $fn$;
 -- What each person was told about meet-ups being called off: "name of the meet-up=link opens it".
@@ -135,6 +137,51 @@ SET LOCAL ROLE authenticated;
 SELECT is((SELECT row(m.status, m.description, m.host_first_name)::text FROM public.get_meetup(pg_temp.v('stopped')) m),
   '(cancelled,,)', 'the text staff took down is gone from the one already called off');
 RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- Somebody going still opens one staff took down, so they can still report it.
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.act('e1633333-3333-4333-8333-151151151151');
+SET LOCAL ROLE authenticated;
+INSERT INTO mv VALUES ('again', public.report_meetup('key-151-again-00000001', pg_temp.v('takedown'), 'other',
+  'He is still asking us to come.', false) ->> 'report_id');
+RESET ROLE;
+SELECT is((SELECT r.status || ':' || (r.case_id = 'e1600001-0000-4000-8000-151151151151')::text || ':' || (r.evidence ->> 'title')
+           FROM public.reports r WHERE r.id = pg_temp.v('again')), 'open:true:Rooftop party',
+  'the report is filed on the case that took it down');
+SELECT is((SELECT string_agg(c.status::text, ',') FROM public.moderation_cases c WHERE c.subject_id = pg_temp.v('takedown')::text),
+  'upheld', 'and opens no new one');
+SELECT is((SELECT c.labels FROM public.moderation_cases c WHERE c.id = 'e1600001-0000-4000-8000-151151151151'), '[]'::jsonb,
+  'nor adds to what was decided');
+SELECT pg_temp.act('e1666666-6666-4666-8666-151151151151', 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT (q ->> 'meetup_title') || ':' || (q ->> 'meetup_status') || ':' || (q ->> 'reports_on_case')
+           FROM public.user_report_queue() q WHERE q ->> 'report_id' = pg_temp.v('again')::text), 'Rooftop party:cancelled:1',
+  'support finds it in the queue');
+SELECT is(public.resolve_user_report('key-151-again-00000002', pg_temp.v('again'), 'dismissed', 'Already down.') ->> 'status', 'dismissed',
+  'and dismisses it');
+RESET ROLE;
+SELECT is((SELECT status || ':' || moderation_status FROM public.meetups WHERE id = pg_temp.v('takedown')), 'cancelled:rejected',
+  'the meet-up stays down');
+SELECT pg_temp.act('e1633333-3333-4333-8333-151151151151');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT row(m.description, m.host_first_name)::text FROM public.get_meetup(pg_temp.v('takedown')) m),
+  '(,)', 'and what it said stays off the page');
+RESET ROLE;
+SELECT pg_temp.act('e1611111-1111-4111-8111-151151151151');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.my_meetups() m WHERE m.id = pg_temp.v('takedown')), 0, 'and out of its host''s own list');
+RESET ROLE;
+-- A case that was open all along, decided the other way, puts nothing back either.
+INSERT INTO public.moderation_cases (id, subject_kind, subject_id, author_id, action)
+VALUES ('e1600004-0000-4000-8000-151151151151', 'meetup', pg_temp.v('stopped')::text, 'e1611111-1111-4111-8111-151151151151', 'hold');
+SELECT pg_temp.act('e1666666-6666-4666-8666-151151151151', 'aal2');
+SET LOCAL ROLE authenticated;
+SELECT is(public.decide_moderation_case('key-151-stopped-000002', 'e1600004-0000-4000-8000-151151151151', false)::text,
+  'overturned', 'a second case on one that is down is overturned');
+RESET ROLE;
+SELECT is((SELECT status || ':' || moderation_status FROM public.meetups WHERE id = pg_temp.v('stopped')), 'cancelled:rejected',
+  'and it stays down');
 
 -- ---------------------------------------------------------------------------
 -- A host asks for their account to be deleted.

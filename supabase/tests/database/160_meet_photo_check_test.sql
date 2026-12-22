@@ -13,7 +13,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(85);
+SELECT plan(89);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b4611111-1111-4111-8111-464646464646', '2348000014601'),   -- O: posts photos
@@ -462,6 +462,10 @@ SELECT pg_temp.status('s_flagged', pg_temp.scan(pg_temp.one('violence', 'VERY_LI
 SELECT is(pg_temp.outcome('s_flagged'),
   '{"is": "pending_review", "case": [{"review": "photo", "scan": "flagged", "found": ["violence"]}]}'::jsonb,
   'a flagged one waits, and its case says what was found');
+SELECT is((SELECT array_agg(s.scan ORDER BY i.name) FROM ids i JOIN public.meet_statuses s ON s.id = i.id
+           WHERE i.name IN ('s_clean', 's_flagged')),
+  ARRAY[pg_temp.scan(), pg_temp.scan(pg_temp.one('violence', 'VERY_LIKELY'))],
+  'the answer is kept on the status, as it is on a photo');
 SELECT is(pg_temp.sees('b4622222-2222-4222-8222-464646464646', 's_clean')
           || ' ' || pg_temp.sees('b4622222-2222-4222-8222-464646464646', 's_flagged'),
   'true/true false/false', 'the match sees the clean one and nothing of the other');
@@ -510,15 +514,24 @@ LANGUAGE sql AS $fn$
 $fn$;
 INSERT INTO ids SELECT x, gen_random_uuid() FROM unnest(ARRAY['w_waits', 'w_failed', 'w_removed', 'w_gone',
                                                               'sw_waits', 'sw_removed', 'sw_late']) x;
-INSERT INTO public.meet_photos (id, profile_id, position, status, failure_reason)
-VALUES (pg_temp.id('w_waits'), pg_temp.id('b'), 1, 'processing', NULL),
-       (pg_temp.id('w_failed'), pg_temp.id('b'), 2, 'failed', 'corrupt'),
-       (pg_temp.id('w_removed'), pg_temp.id('b'), 3, 'removed', NULL);
-INSERT INTO public.meet_statuses (id, profile_id, kind, state, created_at, expires_at, removed_at)
-VALUES (pg_temp.id('sw_waits'), pg_temp.id('b'), 'photo', 'processing', now(), now() + interval '24 hours', NULL),
-       (pg_temp.id('sw_removed'), pg_temp.id('b'), 'photo', 'removed', now(), now() + interval '24 hours', now()),
+CREATE FUNCTION pg_temp.inbox(p_file text)
+RETURNS text
+LANGUAGE sql AS $fn$ SELECT pg_temp.id('o') || '/' || md5(p_file)::uuid || '.jpg'; $fn$;
+INSERT INTO storage.objects (bucket_id, name, metadata)
+VALUES ('meet-inbox', pg_temp.inbox('photo'), '{"size": 300000}'), ('meet-inbox', pg_temp.inbox('small'), '{"size": 30000}'),
+       ('meet-inbox', pg_temp.inbox('unsized'), NULL);
+INSERT INTO public.meet_photos (id, profile_id, position, status, failure_reason, inbox_path, thumb_inbox_path)
+VALUES (pg_temp.id('w_waits'), pg_temp.id('b'), 1, 'processing', NULL, pg_temp.inbox('photo'), pg_temp.inbox('unsized')),
+       (pg_temp.id('w_failed'), pg_temp.id('b'), 2, 'failed', 'corrupt', NULL, NULL),
+       (pg_temp.id('w_removed'), pg_temp.id('b'), 3, 'removed', NULL, pg_temp.inbox('photo'), pg_temp.inbox('small'));
+INSERT INTO public.meet_statuses (id, profile_id, kind, state, created_at, expires_at, removed_at, inbox_path,
+                                  thumb_inbox_path)
+VALUES (pg_temp.id('sw_waits'), pg_temp.id('b'), 'photo', 'processing', now(), now() + interval '24 hours', NULL,
+        pg_temp.inbox('photo'), pg_temp.inbox('small')),
+       (pg_temp.id('sw_removed'), pg_temp.id('b'), 'photo', 'removed', now(), now() + interval '24 hours', now(), NULL,
+        NULL),
        (pg_temp.id('sw_late'), pg_temp.id('b'), 'photo', 'processing', now() - interval '25 hours',
-        now() - interval '1 hour', NULL);
+        now() - interval '1 hour', NULL, NULL, NULL);
 SELECT is(
   (SELECT array_agg(x.name || ' ' || pg_temp.asks('photo', x.name) ORDER BY x.n)
    FROM unnest(ARRAY['w_waits', 'clean', 'flagged', 'thumb', 'w_failed', 'w_removed', 'w_gone'])
@@ -533,6 +546,12 @@ SELECT is(
   ARRAY['sw_waits waits', 's_clean has its files', 's_flagged has its files', 'sw_removed has none',
         'sw_late has none', 'w_waits has none'],
   'nor is a photo status, and one that has run out no longer waits');
+SELECT is(
+  (SELECT jsonb_agg(public.gateway_meet_media_waiting(x.kind, pg_temp.id(x.name)) -> 'bytes' ORDER BY x.n)
+   FROM (VALUES (1, 'photo', 'w_removed'), (2, 'status', 'sw_waits'), (3, 'photo', 'w_waits'),
+                (4, 'photo', 'w_gone')) x (n, kind, name)),
+  '[330000, 330000, null, null]'::jsonb,
+  'it learns the size of both uploads together, or that Storage does not say');
 SELECT is(public.gateway_meet_media_ingested('photo', pg_temp.id('clean'),
             pg_temp.id('o') || '/p/' || pg_temp.id('clean') || '.jpg',
             pg_temp.id('o') || '/pt/' || pg_temp.id('clean') || '.jpg', repeat('f', 64), 1080, 1350,
@@ -672,6 +691,10 @@ SELECT is(
    FROM unnest(ARRAY['taken_back', 's_taken_back', 's_ran_out', 's_caption_ran_out']) WITH ORDINALITY x (name, n)),
   array_fill('overturned, superseded'::text, ARRAY[4]),
   'nobody has to decide a photo its owner took back, or a status that was deleted or ran out');
+SELECT is((SELECT count(*)::int FROM private.outbox o
+           JOIN public.meet_statuses s ON o.payload ->> 'path' IN (s.media_path, s.thumb_path)
+           WHERE o.event_type = 'storage.erase_object' AND s.id = pg_temp.id('s_taken_back')), 2,
+  'and both files of the deleted one are erased');
 SELECT is(ARRAY[pg_temp.case_of('s_both'), pg_temp.case_of('s_open')], ARRAY['open', 'open'],
   'a status with a child-safety caption or a member''s report ends, and its case does not');
 SELECT is((SELECT count(*)::int FROM public.notifications
@@ -726,17 +749,29 @@ SELECT is(
           "case": [{"review": "photo", "first_photo": false, "scan": "unavailable", "reason": "refused"}]}',
         '{"is": "pending_review", "case": [{"review": "photo", "first_photo": false}]}']::jsonb[],
   'every photo waits for a person, whatever Google said, and a case says so only when it said something');
+SELECT pg_temp.status('sb_clean', pg_temp.scan(), NULL, 'b');
+SELECT pg_temp.status('sb_flagged', pg_temp.scan(pg_temp.one('adult', 'POSSIBLE')), NULL, 'b');
+SELECT pg_temp.status('sb_unchecked', '{"reason": "refused"}', NULL, 'b');
+SELECT pg_temp.status('sb_no_report', NULL, NULL, 'b');
+SELECT is(
+  (SELECT array_agg(pg_temp.outcome(x.name) ORDER BY x.n)
+   FROM unnest(ARRAY['sb_clean', 'sb_flagged', 'sb_unchecked', 'sb_no_report']) WITH ORDINALITY x (name, n)),
+  ARRAY['{"is": "pending_review", "case": [{"review": "photo"}]}',
+        '{"is": "pending_review", "case": [{"review": "photo", "scan": "flagged", "found": ["adult"]}]}',
+        '{"is": "pending_review", "case": [{"review": "photo", "scan": "unavailable", "reason": "refused"}]}',
+        '{"is": "pending_review", "case": [{"review": "photo"}]}']::jsonb[],
+  'and so does every photo status');
 UPDATE public.remote_config SET value = 'true'
 WHERE key = 'meet.photos.auto_approve' AND country_code = 'NG';
-SELECT is(private.meet_auto_approve_backlog(), '{"photos": 2, "statuses": 0}'::jsonb,
-  'switching automatic approval on approves two waiting photos and no status');
+SELECT is(private.meet_auto_approve_backlog(), '{"photos": 2, "statuses": 1}'::jsonb,
+  'switching automatic approval on approves two waiting photos and one status');
 SELECT is(
   (SELECT array_agg(pg_temp.outcome(x.name) ->> 'is' ORDER BY x.n)
-   FROM unnest(ARRAY['b_clean', 'stricter', 'b_flagged', 'b_unchecked', 'b_no_report', 's_flagged',
-                     's_unchecked']) WITH ORDINALITY x (name, n)),
-  ARRAY['approved', 'approved', 'pending_review', 'pending_review', 'pending_review',
-        'pending_review', 'pending_review'],
-  'the one Google found clean and the one only a stricter limit held; the rest still need a person');
+   FROM unnest(ARRAY['b_clean', 'stricter', 'b_flagged', 'b_unchecked', 'b_no_report', 'sb_clean', 'sb_flagged',
+                     'sb_unchecked', 'sb_no_report', 's_flagged', 's_unchecked']) WITH ORDINALITY x (name, n)),
+  ARRAY['approved', 'approved', 'pending_review', 'pending_review', 'pending_review', 'live', 'pending_review',
+        'pending_review', 'pending_review', 'pending_review', 'pending_review'],
+  'those Google found clean and the one only a stricter limit held; the rest still need a person');
 
 SELECT * FROM finish();
 ROLLBACK;

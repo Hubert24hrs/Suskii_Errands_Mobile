@@ -44,15 +44,15 @@
 // staff, asked at sign-up and, for an account without one, at the next launch of an updated app.
 // The SOS call-back fact says the team can call once a number has been given, not that an account
 // made with email or Google has none. Fold this into the source too; help_test.ts guards it.
-// 2026-12-22, for the release after 1.6.0: the app opens on sign-in, with no welcome pages; the home
-// address and a meet-up's place are chosen on a map; and Suskii Meet is open to everyone 18 and over
-// in Nigeria and Rwanda, with one sentence of terms on joining, photos checked by machine first and
-// no phone block for an under-18 date of birth, and whoever hosts or joins a meet-up gives theirs. The
-// referral page, called Invite friends, is on the page list again and no reward is paid; a business
-// invites by email address, which sends no email; people can be reported
-// and blocked on an errand and a meet-up; the customer solves five wrong PINs by showing the PIN
-// again; a scheduled errand stays open until its own time; and Help & support, Wallet and Settings
-// open in provider mode. Signing out ends one sign-in only and a new password is not said to end the
+// 2026-12-22, for build 39 of 1.6.0: the app opens on sign-in, with no welcome pages; the home
+// address and a meet-up's place are chosen on a map; and Suskii Meet is open to everyone 18 and
+// over in Nigeria and Rwanda, with one sentence of terms on joining, photos checked by machine
+// first and no phone block for an under-18 date of birth, and whoever hosts or joins a meet-up
+// gives theirs. The referral page, called Invite friends, is on the page list again and no reward
+// is paid; a business invites by email address, which sends no email; people can be reported and
+// blocked on an errand and a meet-up; the customer solves five wrong PINs by showing the PIN again;
+// a scheduled errand stays open until its own time; and Help & support, Wallet and Settings open in
+// provider mode. Signing out ends one sign-in only and a new password is not said to end the
 // others, so the lost-phone fact sends people to support. How fast a payout arrives is said as
 // "usually within one working day". Facts that spoke of our papers, vendors or code say the same in
 // words a member can use. Fold these into the source too; help_test.ts fails if the old wording
@@ -1733,7 +1733,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "A new payout account can't receive money until the gateway has checked it: a Nigerian bank account's name is checked, while a Rwandan account's name can't be, so double-check the number; only the last 4 digits are ever shown back to you.",
+      "A new payout account says Checking until it has been checked, and can't receive money before that. For a Nigerian bank account the check includes the name on it, while a Rwandan account's name can't be checked, so double-check the number. Only the last 4 digits are ever shown back to you.",
     "w": "provider",
     "l": false,
   },
@@ -3502,14 +3502,14 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "An SOS alerts Suskii's safety team and includes your errand. Pressing SOS again while your alert is still open joins the same alert instead of starting a new one.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "safety",
     "s":
-      "When you press SOS, only you and Suskii's safety team can see the alert. The provider on your errand is not told about it, so they will not know from Suskii that you sent one.",
+      "When you press SOS, only you and Suskii's safety team can see the alert. The other person on the errand, customer or provider, is not told about it, so they will not know from Suskii that you sent one.",
     "w": "everyone",
     "l": false,
   },
@@ -3518,7 +3518,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Suskii's safety team can call you after an SOS only once you have given Suskii a phone number to reach you on. Updated versions of the app ask everyone for one, when they sign up or the next time they open the app, and until you have given one the team has no number to call. Either way, do not wait for a call: call the emergency services yourself first. The team sees your number only while your SOS is open, each look is recorded, and providers and other members never see it.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3534,7 +3534,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "You can't cancel an SOS yourself in the app. If you pressed it by mistake, tell Suskii (for example at support@suskiierrand.com) so the team can close it. A closed alert can't be reopened: if you need help again later, press SOS again and a new alert starts.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3542,7 +3542,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "The SOS screen lists your country's local emergency numbers: depending on your app version, before you send the alert or once it is sent.",
-    "w": "customer",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -3558,7 +3558,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "On the Suskii website, sending an SOS also asks your browser for your location and includes it if you allow it. The alert does not wait for your answer: after about 5 seconds it goes without your location.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3939,7 +3939,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Saving trusted contacts does not, at the moment, make Suskii message them: pressing SOS sends them nothing, even if your app's SOS screen says they are alerted, so call or message them yourself if you want them to know.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
@@ -3947,7 +3947,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "Suskii does not currently work with an outside security or response partner: an SOS goes only to Suskii's own team, who cannot send help themselves, even if your app's SOS screen mentions a local security partner. If you are in danger, call the emergency services first.",
-    "w": "customer",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -3955,14 +3955,14 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "An SOS never shares your live location, even if your app's SOS screen says it does. Depending on your app version, an SOS from the Suskii app includes no location, or one location from your phone, sent once with the alert if the app already has permission to use your location; that one can be a few minutes old or only approximate. An SOS from the Suskii website can include your location only if you let your browser share it. Either way, tell the emergency services where you are.",
-    "w": "customer",
+    "w": "everyone",
     "l": false,
   },
   {
     "a": "safety",
     "t": "safety",
     "s":
-      "There is no SOS button for providers: SOS is only on the customer's errand and tracking screens. A provider in danger should call the emergency services first, then contact Suskii support.",
+      "Providers have the red SOS button too, on the job's screen while the job is active. It alerts Suskii's safety team, not the emergency services, so if you are in danger call the emergency services first.",
     "w": "provider",
     "l": false,
   },
@@ -3971,7 +3971,7 @@ export const FACTS: Fact[] = [
     "t": "safety",
     "s":
       "In Nigeria the SOS screen and Ask Suskii's safety card list 112, the national emergency number, which is free to call.",
-    "w": "customer",
+    "w": "everyone",
     "l": true,
   },
   {
@@ -4058,13 +4058,6 @@ export const FACTS: Fact[] = [
     "t": "not_available",
     "s":
       "Not available yet: An SOS that keeps sharing your location. An alert carries at most one location, sent once with it and never updated, and some versions of the mobile app send none.",
-    "w": "everyone",
-    "l": false,
-  },
-  {
-    "a": "safety",
-    "t": "not_available",
-    "s": "Not available yet: An SOS button for providers, in the app or on the website.",
     "w": "everyone",
     "l": false,
   },

@@ -23,6 +23,10 @@ export type Unsubscribe = () => void;
 export interface SelectListOptions {
   column?: string;
   value?: unknown;
+  /** Rows in which any of these columns holds `anyValue`, each row once. The value goes into the
+   * filter as it is, so it must be an id and never typed text. */
+  anyOf?: string[];
+  anyValue?: string;
   inColumn?: string;
   inValues?: unknown[];
   ltColumn?: string;
@@ -145,6 +149,9 @@ export class SupabaseGateway {
       let query = this.client.from(table).select(columns);
       if (options.column !== undefined) {
         query = query.eq(options.column, options.value as string);
+      }
+      if (options.anyOf !== undefined) {
+        query = query.or(options.anyOf.map((column) => `${column}.eq.${options.anyValue}`).join(','));
       }
       if (options.inColumn !== undefined) {
         query = query.in(options.inColumn, options.inValues as string[]);

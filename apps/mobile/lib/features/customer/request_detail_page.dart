@@ -15,7 +15,10 @@ import '../../app/router.dart';
 import '../../app/secure_screen.dart';
 import '../shared/dispute_widgets.dart';
 import '../shared/goods_money.dart';
+import '../shared/job_help_button.dart';
 import '../shared/photo_viewer.dart';
+import '../shared/report_or_block.dart';
+import '../shared/request_photos.dart';
 import 'goods_money_section.dart';
 import 'offers_board.dart';
 import 'open_dispute_sheet.dart';
@@ -69,20 +72,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     JobStatus.published,
     JobStatus.offersReceived,
     JobStatus.negotiating,
-  };
-
-  /// SOS is there from the agreed price on. The server takes one from anybody
-  /// on the job whatever its state, so it does not wait for the payment the
-  /// way writing and calling do.
-  static const Set<JobStatus> _sosStates = <JobStatus>{
-    JobStatus.agreed,
-    JobStatus.paymentPending,
-    JobStatus.paidHeld,
-    JobStatus.assigned,
-    JobStatus.enRoute,
-    JobStatus.arrived,
-    JobStatus.inProgress,
-    JobStatus.completedByProvider,
   };
 
   /// States where a live tracking view makes sense.
@@ -298,12 +287,18 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
     final reached = _milestoneReached(request.status);
     final terminal = request.status.isTerminal;
     final contact = request.contactIsOpen(ref.watch(serverClockProvider).now());
-    final sos = _sosStates.contains(request.status);
+    final sos = sosStates.contains(request.status);
     final pins = _openPins(request);
+    final other = request.otherSideOf(ref.watch(sessionUserIdProvider));
     return ListView(
       padding: const EdgeInsets.all(SSpacing.lg),
       children: <Widget>[
-        Row(
+        // On two lines where large text leaves no room for one.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: SSpacing.sm,
+          runSpacing: SSpacing.xs,
           children: <Widget>[
             SStatusChip(
               status: request.status,
@@ -319,7 +314,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
                 _ => customerJobStatusLabel(l10n, request.status),
               },
             ),
-            const Spacer(),
             Text(
               serviceNameById(
                 l10n,
@@ -349,6 +343,7 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
         const SizedBox(height: SSpacing.lg),
         ..._businessRows(l10n),
         _row(l10n.detailDescriptionLabel, request.description),
+        RequestPhotos(paths: request.mediaPaths),
         _row(l10n.detailPickupLabel, request.pickup.label),
         if (request.pickup.landmarkNote != null)
           _row(l10n.createLandmarkLabel, request.pickup.landmarkNote!),
@@ -411,19 +406,21 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
                     ),
                   ),
                 ),
-                const SizedBox(width: SSpacing.sm),
-                Expanded(
-                  child: SButton(
-                    label: l10n.detailCall,
-                    variant: SButtonVariant.secondary,
-                    icon: Icons.call_outlined,
-                    onPressed: () => unawaited(
-                      context.pushInApp(
-                        AppRoutes.customerRequestCallPath(widget.jobId),
+                if (!hasBlockedOther(ref, request, other)) ...<Widget>[
+                  const SizedBox(width: SSpacing.sm),
+                  Expanded(
+                    child: SButton(
+                      label: l10n.detailCall,
+                      variant: SButtonVariant.secondary,
+                      icon: Icons.call_outlined,
+                      onPressed: () => unawaited(
+                        context.pushInApp(
+                          AppRoutes.customerRequestCallPath(widget.jobId),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
               if (_trackableStates.contains(request.status)) ...<Widget>[
                 const SizedBox(width: SSpacing.sm),
@@ -504,6 +501,8 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           const SizedBox(height: SSpacing.lg),
           Text(l10n.payOpenNoCancel, style: theme.textTheme.bodySmall),
         ],
+        if (request.status != JobStatus.draft) JobHelpButton(request: request),
+        if (other != null) ReportOrBlockSection(job: request, other: other),
       ],
     );
   }

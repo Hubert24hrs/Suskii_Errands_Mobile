@@ -1,10 +1,9 @@
-// Suskii Meet v5 account controls on the mock backend. Meet is off, as it is
-// for everybody who is not a tester (the app's mock does the same), so the
-// mock website shows today's meet-ups page; `meetV5Mock.v5 = true` turns it
-// on.
+// Suskii Meet v5 account controls on the mock backend. Meet is off, as in the
+// app's mock, so /meet is the meet-ups page; `mockBehavior.meetOn` turns it on.
 
 import type {
   MeetBlockedProfile,
+  MeetEntitlements,
   MeetMyProfile,
   MeetPrivacy,
   MeetState,
@@ -12,7 +11,6 @@ import type {
 import { MockRepo } from './base';
 
 export const meetV5Mock = {
-  v5: false,
   hasProfile: true,
   discoverable: true,
   paused: false,
@@ -25,7 +23,7 @@ export const meetV5Mock = {
 export class MockMeetAccessRepository extends MockRepo {
   async getState(): Promise<MeetState> {
     await this.gate();
-    if (!meetV5Mock.v5) return { v5: false, suspended: false };
+    if (!this.behavior.meetOn) return { v5: false, suspended: false };
     return {
       v5: true,
       eligibility: 'eligible',
@@ -89,6 +87,14 @@ export class MockMeetProfileRepository extends MockRepo {
       await this.gate();
       meetV5Mock.hasProfile = false;
     });
+  }
+}
+
+export class MockMeetSubscriptionRepository extends MockRepo {
+  async getMyEntitlements(): Promise<MeetEntitlements> {
+    await this.gate();
+    const store = this.behavior.meetPlanStore;
+    return store ? { renewing: { store } } : {};
   }
 }
 

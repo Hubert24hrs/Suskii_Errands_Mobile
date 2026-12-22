@@ -107,10 +107,15 @@ where status in ('open', 'reviewing', 'escalated')
 group by priority
 order by priority;
 
--- Photos waiting for review, oldest first (counts only).
-select count(*) as pending, min(created_at) as oldest
+-- Photos and photo statuses waiting for review (counts only). A status is gone after 24 hours, so an
+-- old one was never looked at.
+select 'photo' as kind, count(*) as pending, min(created_at) as oldest
 from public.meet_photos
-where status = 'pending_review';
+where status = 'pending_review'
+union all
+select 'photo status', count(*), min(created_at)
+from public.meet_statuses
+where kind = 'photo' and state = 'pending_review';
 
 -- Reports per 1,000 active profiles over the last 7 days (the rollout watch number).
 select round(1000.0 * (select count(*) from public.meet_reports where created_at > now() - interval '7 days')
@@ -183,9 +188,10 @@ Mostly `clean`, with a few `flagged`, is a check that works. `unavailable` for e
 check that does not. `unavailable` with no reason is a photo stored before the check existed, or by
 an older `meet-media-worker`.
 
-**The first time on a project, prove it before members depend on it:** send one ordinary photo and
-one photo status from a test account, wait two minutes, and run the query. It must say `clean` for
-both.
+**The first time on a project, prove it before members depend on it:** send one ordinary profile
+photo from a test account, wait two minutes, and run the query. It must say `clean`. One photo is
+enough: a photo status goes through the same check, and to post one the account would need the blue
+tick first.
 
 **Photos from before the check** were approved with nothing having looked at them, and nothing goes
 back over them. How many there are:
@@ -207,7 +213,9 @@ The case's `reason` is the short answer. The long one is in the function's log (
 | `refused` | has `SERVICE_DISABLED` | The Cloud Vision API is off in the Google project the key belongs to | Google Cloud console, that project, *APIs and services*, *Library*, **Cloud Vision API**, **Enable**. Give it a few minutes |
 | `refused` | `403 PERMISSION_DENIED` alone | The API is on and the account may not use it. Google's pages name no role for a photo sent this way, so none was given | Do not try roles out. Give the `detail` to Claude Code |
 | `refused` | `TOKEN 400`, `TOKEN 401` | Google no longer accepts the key: deleted, or its account disabled | A new key, as in the first row without `--reuse` |
-| `unavailable` | `TIMEOUT`, `NETWORK`, `429 ...`, `500 ...` and up | Google was slow or down, or the project's quota is used up. Google was asked about each photo four times, about a minute apart, or fewer times when Storage was in trouble as well | Wait. If it is `429` for hours, raise the quota in the Google Cloud console |
+| `refused` | `CODE 3`, `REQUEST_TOO_LARGE` | Google could not read this one picture, or one of its two. Nothing is broken | Judge the photo like any other. Only if every new photo says so, tell Claude Code |
+| `refused` | anything else: another word after `403`, `400 ...`, `404 ...`, `CODE 7` | Something about the Google project itself, for every photo. Google's own pages ask for billing to be on | Google Cloud console, the project the key belongs to: **Billing** first, then that the API is on. If both are right, give the `detail` to Claude Code |
+| `unavailable` | `TIMEOUT`, `NETWORK`, `408 ...`, `429 ...`, `500 ...` and up, the same after `TOKEN`, `CODE 4`, `CODE 8`, `CODE 13`, `CODE 14` | Google was slow or down, or the project's quota is used up. Google was asked about each photo four times, about a minute apart, or fewer times when Storage was in trouble as well | Wait. If it is `429` for hours, raise the quota in the Google Cloud console |
 | `bad_answer` | `STRANGE_LEVEL`, `WRONG_SHAPE` and the like, or no log line at all | Google answered and we could not read it. With no log line, one category came back `UNKNOWN` for that photo | One now and then is normal. Many at once means Google changed its answer: tell Claude Code |
 
 **Nothing asks Google again** about a photo that came in unchecked. Once the check is back, new
@@ -216,7 +224,9 @@ photos are checked, and the ones already waiting still need a person.
 **After a rollback.** An older `meet-media-worker` does not ask Google, and every photo it handles
 waits for a person. A newer one on a database without `20261222140000` is refused by the database:
 its photos stay at "processing", it gives up after eight tries (about eight minutes), and
-`outbox_stuck` fails. A deploy always migrates first (RB-14), so this takes a hand-deployed function.
+`outbox_stuck` fails. The log then has `meet_media.worker.retry`, which names the call that failed and
+its status (`404 PGRST202` is a function the database does not have). A deploy always migrates first
+(RB-14), so this takes a hand-deployed function.
 Apply the migration, then let the waiting photos start again:
 `update private.outbox set attempts = 0, last_error = null, payload = payload - 'unanswered' where
 aggregate = 'meet_media' and dispatched_at is null;`
@@ -401,11 +411,15 @@ That is cosmetic, affects Meet users only, and was accepted in the design (§2.8
 release, check it on a 1.4.0 install once and note the result here; do not "fix" it by sending Meet
 pushes to older versions.
 
-## 10. In the console: reports and review
+## 10. In the console
 
-**Meet safety** in the console (added 2026-12-22, for `super_admin` and `meet_moderator`) is where
-the reports of sections 1, 3 and 4 are read and decided. Everything opened or decided there is
+**Meet safety** in the console (added 2026-12-22) is where the work of sections 2 to 6 is done, and
+steps 1 and 3 of section 8. `super_admin` and `meet_moderator` have the tabs Reports, Review, Content
+waiting and Suspensions; Opening checklist and Testers are a `super_admin`'s. Reports about errands
+and meet-ups have a page of their own, described last. Everything opened or decided on either page is
 written to the audit log.
+
+### Reports and Review (sections 3 and 4)
 
 **Reports** has four lists: Open, Taken, Escalated and Closed. Child safety and under 18 are always
 on top and marked *Urgent*; the rest come by the time they are due. The list on the screen reads
@@ -440,8 +454,74 @@ is now, because one message does not show how old somebody is. Pictures stay clo
   through. Press what it names, **Close the report** or **Escalate**. Do not suspend them again.
 - The report number at the top is what NCMEC, the owner and counsel are given. It has its own copy
   button. Copy nothing else.
-- Not on this page yet: the permanent ban, lifting a suspension, correcting a birth date, the photo
-  and text queue, the opening checklist and the testers.
+
+### Content waiting (section 2)
+
+Photos, photo statuses and words that wait for a person, and people whom a count brought there.
+Somebody who may be under 18 comes first, then what Google's check flagged, then the rest. The
+number on the tab is how many wait. Content that somebody reported is only counted there: decide it
+from its report, which closes both.
+
+| To do this | Press | What happens |
+|---|---|---|
+| Look at a photo | **Show the picture** | It closes by itself after five minutes. The small copy may show what the large one does not, so look at both |
+| Let it through | **Allow** | Others see it from then on, or go on seeing it: the page says which |
+| Refuse it | **Remove**. A photo needs one of section 2's reasons | It comes down, or nobody else ever sees it. The person hears that it was not approved, and not why |
+| Somebody in a photo may be under 18 | **Remove**, with that reason | Their whole profile is hidden at once and an urgent report opens in Reports. Decide that one next (section 3) |
+| Words that sound like somebody under 18 | **Open them in Suspensions** and suspend them first, then **Remove** | Removing the words does not take the person off Meet |
+| A person whom a count brought there | **Nothing is wrong** or **It is dealt with** | It only leaves the list. What should happen to them is done in Suspensions |
+
+### Suspensions (sections 5 and 6)
+
+Look somebody up by their account number, or press **Open them in Suspensions** on a report or on
+what is waiting. From the **Directory**, a super admin opens the person under Users and presses **Open
+them in Meet safety**; the button is there when the person has a Meet profile, or was refused one for
+their age. The account number stands above it, for everybody who may open the Directory.
+
+| To do this | Press | What happens |
+|---|---|---|
+| Suspend somebody there is no report about | **Suspend**, with a note | As from a report. An open report about them stays open |
+| Ask for a permanent ban | **Suspend**, for child safety, under 18 or coming back after a ban, and as the length *For good, once another super admin signs it* | They are off Meet at once, for the longest time there is. The ban waits for a different super admin |
+| Sign one | The tab says how many wait for you. Open it, read what happened, **Sign the permanent ban** | It has no end date any more |
+| Answer *"I was suspended"* | **Lift it**, with a note, or leave it | Meet opens for them again, unless another suspension still runs. Somebody other than who decided it reads the appeal |
+| Answer *"I was refused as under 18"* | **Correct the birth date** (`super_admin`), only after seeing the ID | The page says how old the date makes them, and what follows, before anything is saved. Write what kind of document it was, never its number |
+| Answer *"My photo was rejected"* | Read *Photos we refused* | Look at it once more. It cannot be allowed afterwards, so if it was a mistake ask them to add it again |
+
+### Opening checklist and Testers (section 8)
+
+- **Opening checklist** says on top what is still missing to open Meet to everybody and to sell plans
+  in it. Each line says what it means and where to check it. **Tick it** only after checking it
+  yourself, and write what you looked at. What the system finds out by itself has nothing to press.
+- A complete list opens nothing by itself. That is step 4 of section 8.
+- **Testers** lists who may use Meet while it is closed to everybody else. **Add a tester** asks for an
+  account number, which is on the person's page in the Directory. Nobody is told that they were added
+  or taken off.
+
+### Reports about errands and meet-ups (section 1)
+
+**Reports** in the menu is for `support_agent`, `country_admin` and `super_admin`, in their countries.
+
+- **Reported by people** has child safety on top, marked *Urgent*, then what is due soonest. Every
+  report about the same meet-up is one line, and they are decided together.
+- **Found by our filter** has the errands, chat messages, ratings and meet-ups our filter found
+  something in. People can read all of it while it waits.
+
+| To do this | Press | What happens |
+|---|---|---|
+| Start on a report | **Take it** | Nobody else starts on it. For child safety the alarm stops, and comes back two hours after the report came in |
+| Take down what was reported or found | **Remove** | The page says what that does before you press it: a meet-up is cancelled and the people going are told, an errand somebody has agreed to do goes on. Whoever wrote it hears that there is something new in the app, and not what or why |
+| Close a report with nothing to take down | **Mark as dealt with**, with a note on what you did | Closed |
+| Close a report with nothing wrong | **Dismiss**, with a note | Closed. The person it was about never hears of it |
+| Let through what the filter found | **Allow** | It stays where it is |
+
+- An urgent report says on top what to do and in which order. It is section 4 without **Escalate**,
+  which only reports from Meet have.
+- This page suspends nobody. Copy the account number: a super admin finds the person by it, under
+  Suspensions to take them off Meet, and in the Directory to suspend a provider from errands.
+- Support tells a super admin about child safety at once, with the report number only. Closing a
+  report takes it off the page, so the super admin reads it first. If none can be reached, copy the
+  report number and the account number before closing it.
+- Nobody decides a report they sent, and nobody sees one about themselves.
 
 ## After an incident
 

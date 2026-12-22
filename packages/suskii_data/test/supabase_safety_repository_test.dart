@@ -24,6 +24,27 @@ class _Gateway implements SupabaseGateway {
 
   final String? uid;
   final List<Map<String, dynamic>> rows;
+  final List<(String, String?, Object?, String?, List<Object>?)> lists =
+      <(String, String?, Object?, String?, List<Object>?)>[];
+
+  @override
+  Future<List<Map<String, dynamic>>> selectList(
+    String table,
+    String columns, {
+    String? column,
+    Object? value,
+    String? inColumn,
+    List<Object>? inValues,
+    String? ltColumn,
+    Object? ltValue,
+    String? orderBy,
+    bool ascending = true,
+    int? limit,
+  }) async {
+    lists.add((table, column, value, inColumn, inValues));
+    return rows;
+  }
+
   final List<_Stream> streams = <_Stream>[];
   final List<(String, Map<String, Object?>)> calls =
       <(String, Map<String, Object?>)>[];
@@ -92,6 +113,78 @@ Map<String, dynamic> _row(
 };
 
 void main() {
+  // B15: the server's functions existed and nothing in the app called them.
+  group('reporting and blocking', () {
+    test(
+      'a report names the person, the errand and a code staff know',
+      () async {
+        final gateway = _Gateway();
+        await SupabaseSafetyRepository(gateway).reportUser(
+          userId: 'u2',
+          requestId: 'r1',
+          reason: UserReportReason.childSafety,
+          details: 'What happened.',
+          idempotencyKey: 'k1',
+        );
+        final (function, args) = gateway.calls.single;
+        expect(function, 'report_user');
+        expect(args, <String, Object?>{
+          'p_idempotency_key': 'k1',
+          'p_reason_code': 'child_safety',
+          'p_subject_user_id': 'u2',
+          'p_request_id': 'r1',
+          'p_details': 'What happened.',
+        });
+      },
+    );
+
+    test('every reason is one the console has words for', () {
+      expect(UserReportReason.values.map((r) => r.wire), <String>[
+        'threat_or_violence',
+        'offline_safety',
+        'harassment',
+        'sexual_content',
+        'scam_or_money_request',
+        'fake_or_impersonation',
+        'hate',
+        'underage',
+        'child_safety',
+        'other',
+      ]);
+    });
+
+    test('a block and its undoing', () async {
+      final gateway = _Gateway();
+      final safety = SupabaseSafetyRepository(gateway);
+      await safety.blockUser('u2', reason: UserReportReason.harassment);
+      await safety.unblockUser('u2');
+      expect(gateway.calls.first.$1, 'block_user');
+      expect(gateway.calls.first.$2, <String, Object?>{
+        'p_user_id': 'u2',
+        'p_reason_code': 'harassment',
+      });
+      expect(gateway.calls.last.$1, 'unblock_user');
+      expect(gateway.calls.last.$2, <String, Object?>{'p_user_id': 'u2'});
+    });
+
+    test("whether somebody is blocked is read from one's own blocks", () async {
+      final gateway = _Gateway(
+        rows: <Map<String, dynamic>>[
+          <String, dynamic>{'blocked_id': 'u2'},
+        ],
+      );
+      expect(await SupabaseSafetyRepository(gateway).hasBlocked('u2'), isTrue);
+      final (table, column, value, inColumn, inValues) = gateway.lists.single;
+      expect((table, column, value), ('blocks', 'blocker_id', 'u1'));
+      expect(inColumn, 'blocked_id');
+      expect(inValues, <Object>['u2']);
+      expect(
+        await SupabaseSafetyRepository(_Gateway()).hasBlocked('u2'),
+        isFalse,
+      );
+    });
+  });
+
   group('watching an alert', () {
     test("refreshes on the raiser's own topic, never the job's", () async {
       final gateway = _Gateway();

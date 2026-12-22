@@ -1,7 +1,8 @@
 'use client';
 
 // One meet-up: what, when, where, who is going (for the host and the people
-// going only), and the action that fits — join, leave or cancel.
+// going only), the action that fits (join, leave or cancel), and for everybody
+// but its host a way to report it and to block the host.
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -9,10 +10,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { meetupRepository } from '@/lib/repositories';
+import { ErrorCodes, isAppError, meetupRepository } from '@/lib/repositories';
+import { MEETUP_REPORT_REASONS } from '@/mocks/types';
+import { ReportSheet } from '@/components/ReportSheet';
 import { StateBlock } from '@/components/StateBlock';
 import { errorText } from '../../../requests/_shared';
-import { card, fill, meetupWhen, primaryButton, secondaryButton, spotsLeft } from '../../_shared';
+import { card, fill, isOver, meetupWhen, primaryButton, secondaryButton, spotsLeft } from '../../_shared';
+
+const quietButton =
+  'text-label-large text-ink-secondary underline-offset-4 hover:text-error hover:underline dark:text-ink-dark-secondary dark:hover:text-error-dark';
 
 export function MeetDetailClient({
   locale,
@@ -30,13 +36,19 @@ export function MeetDetailClient({
   const [cancelKey] = useState(() => newIdempotencyKey());
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<'report' | 'block'>();
+  const [outcome, setOutcome] = useState<'reported' | 'blocked'>();
 
   const meetup = useQuery({
     queryKey: ['meetups', 'one', meetupId],
     queryFn: () => meetupRepository.getMeetup(meetupId),
+    // Blocking its host takes it away from whoever is looking at it.
+    enabled: outcome !== 'blocked',
   });
+  // One that was here and is no longer: what is still on the page would be an invitation to join it.
+  const gone = isAppError(meetup.error, ErrorCodes.meetupNotFound);
   const m = meetup.data;
-  const canSee = !!m && (m.isHost || m.isAttending);
+  const canSee = !!m && m.status !== 'cancelled' && (m.isHost || m.isAttending);
   const attendees = useQuery({
     queryKey: ['meetups', 'attendees', meetupId, canSee],
     queryFn: () => meetupRepository.attendees(meetupId),
@@ -70,15 +82,42 @@ export function MeetDetailClient({
   });
   const busy = join.isPending || leave.isPending || cancel.isPending;
 
+  const sent = (blocked: boolean) => {
+    setSheet(undefined);
+    setOutcome(blocked ? 'blocked' : 'reported');
+    if (!blocked) return;
+    // The host's meet-ups are gone from every list, and the pages of them read before are not kept.
+    for (const read of ['one', 'attendees']) queryClient.removeQueries({ queryKey: ['meetups', read] });
+    for (const list of ['list', 'mine']) void queryClient.invalidateQueries({ queryKey: ['meetups', list] });
+  };
+  const sheetProps = {
+    dict,
+    onClose: () => setSheet(undefined),
+    reasons: MEETUP_REPORT_REASONS,
+    words: { fake_or_impersonation: dict.meet.reportFake },
+    notes: [dict.meet.reportNote],
+    send: (report: Parameters<typeof meetupRepository.reportMeetup>[1], key: string) =>
+      meetupRepository.reportMeetup(meetupId, report, key),
+    onSent: sent,
+  };
+
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
       <Link href={`/${locale}/meet/events`} className="text-label-large text-brand-primary hover:underline">
         ← {dict.meet.back}
       </Link>
       <div className="mt-lg">
-        {meetup.isPending ? (
+        {outcome === 'blocked' ? (
+          <p
+            role="status"
+            data-testid="meet-blocked"
+            className={`${card} text-body-large text-ink-primary dark:text-ink-dark-primary`}
+          >
+            {dict.meet.reportSentBlocked}
+          </p>
+        ) : meetup.isPending ? (
           <StateBlock variant="loading" />
-        ) : meetup.isLoadingError ? (
+        ) : meetup.isLoadingError || gone ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, meetup.error)}
@@ -90,6 +129,7 @@ export function MeetDetailClient({
             const now = Date.now();
             const mm = meetup.data;
             const cancelled = mm.status === 'cancelled';
+            const over = isOver(mm);
             const full = mm.attendeeCount >= mm.capacity;
             const canJoin =
               !mm.isHost && !mm.isAttending && !cancelled && !full && Date.parse(mm.startsAt) > now;
@@ -99,19 +139,33 @@ export function MeetDetailClient({
                   {dict.meet.topics[mm.topic]}
                 </p>
                 <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">{mm.title}</h1>
-                <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-                  {fill(dict.meet.hostedBy, { name: mm.hostFirstName })}
-                </p>
+                {/* One our team took down comes without its host's name. */}
+                {mm.hostFirstName ? (
+                  <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
+                    {fill(dict.meet.hostedBy, { name: mm.hostFirstName })}
+                  </p>
+                ) : null}
                 {cancelled ? (
-                  <p className="text-title-medium text-error dark:text-error-dark">{dict.meet.cancelled}</p>
+                  <div data-testid="meet-cancelled">
+                    <p className="text-title-medium text-error dark:text-error-dark">{dict.meet.cancelled}</p>
+                    <p className="mt-xs text-body-large text-ink-primary dark:text-ink-dark-primary">
+                      {dict.meet.cancelledBody}
+                    </p>
+                  </div>
+                ) : over ? (
+                  <p className="text-title-medium text-ink-primary dark:text-ink-dark-primary">{dict.meet.finished}</p>
                 ) : null}
                 <dl className="grid gap-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
                   <div>🕒 {meetupWhen(mm.startsAt)}</div>
                   <div>📍 {mm.venueName}</div>
-                  <div>
-                    👥 {fill(dict.meet.going, { count: mm.attendeeCount })} ·{' '}
-                    {full ? dict.meet.full : fill(dict.meet.spotsLeft, { count: spotsLeft(mm) })}
-                  </div>
+                  {cancelled ? null : (
+                    <div>
+                      👥 {fill(dict.meet.going, { count: mm.attendeeCount })}
+                      {over
+                        ? ''
+                        : ` · ${full ? dict.meet.full : fill(dict.meet.spotsLeft, { count: spotsLeft(mm) })}`}
+                    </div>
+                  )}
                 </dl>
                 {mm.description ? (
                   <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">{mm.description}</p>
@@ -132,7 +186,7 @@ export function MeetDetailClient({
                     >
                       {dict.meet.join}
                     </button>
-                  ) : mm.isAttending && !cancelled ? (
+                  ) : mm.isAttending && !cancelled && !over ? (
                     <button
                       type="button"
                       className={secondaryButton}
@@ -142,7 +196,7 @@ export function MeetDetailClient({
                     >
                       {dict.meet.leave}
                     </button>
-                  ) : mm.isHost && !cancelled && Date.parse(mm.endsAt) > now ? (
+                  ) : mm.isHost && !cancelled && !over ? (
                     confirming ? (
                       <div className="flex flex-col gap-sm">
                         <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
@@ -159,7 +213,7 @@ export function MeetDetailClient({
                             {dict.meet.cancel}
                           </button>
                           <button type="button" className={secondaryButton} onClick={() => setConfirming(false)}>
-                            {dict.meet.back}
+                            {dict.common.back}
                           </button>
                         </div>
                       </div>
@@ -194,6 +248,51 @@ export function MeetDetailClient({
                   </section>
                 ) : null}
                 <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{dict.meet.safetyBody}</p>
+                {mm.isHost ? null : (
+                  <>
+                    <div className="flex flex-wrap gap-lg border-t border-outline pt-md dark:border-outline-dark">
+                      <button
+                        type="button"
+                        className={quietButton}
+                        onClick={() => setSheet('report')}
+                        data-testid="meet-report"
+                      >
+                        {dict.meet.report}
+                      </button>
+                      <button
+                        type="button"
+                        className={quietButton}
+                        onClick={() => setSheet('block')}
+                        data-testid="meet-block"
+                      >
+                        {dict.meet.block}
+                      </button>
+                    </div>
+                    {outcome === 'reported' ? (
+                      <p
+                        role="status"
+                        data-testid="meet-reported"
+                        className="text-body-medium text-ink-primary dark:text-ink-dark-primary"
+                      >
+                        {dict.report.sent}
+                      </p>
+                    ) : null}
+                    <ReportSheet
+                      {...sheetProps}
+                      open={sheet === 'report'}
+                      title={dict.meet.report}
+                      about={mm.title}
+                      blockLabel={dict.meet.reportBlock}
+                    />
+                    <ReportSheet
+                      {...sheetProps}
+                      open={sheet === 'block'}
+                      title={dict.meet.block}
+                      body={dict.meet.blockBody}
+                      sendLabel={dict.meet.blockSend}
+                    />
+                  </>
+                )}
               </article>
             );
           })()

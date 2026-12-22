@@ -6,8 +6,9 @@ import 'supabase_mappers.dart';
 import 'supabase_wallet_repository.dart';
 
 /// ReferralRepository over Supabase: the code, per-status commission totals
-/// and the referral list come from the `my_referral_*` RPCs; withdrawals go
-/// through `request_withdrawal` with the referral-earnings source.
+/// and the referral list come from the `my_referral_*` RPCs, a friend's code
+/// goes to `claim_referral_code`; withdrawals go through `request_withdrawal`
+/// with the referral-earnings source.
 class SupabaseReferralRepository implements ReferralRepository {
   SupabaseReferralRepository(
     this._gateway, {
@@ -29,6 +30,19 @@ class SupabaseReferralRepository implements ReferralRepository {
     final referrals = List<Map<String, dynamic>>.from(
       await _gateway.rpc('my_referrals') as List<dynamic>,
     );
+    // Who invited this person. The server shows nobody a referral it holds
+    // for a check, so this can miss one; entering a code then says that one
+    // was already used.
+    final me = _gateway.currentAuthUserId;
+    final invitedBy = me == null
+        ? const <Map<String, dynamic>>[]
+        : await _gateway.selectList(
+            'referrals',
+            'id',
+            column: 'referee_id',
+            value: me,
+            limit: 1,
+          );
     final totals = referralTotalsFromRows(summaryRows, currency);
     final now = DateTime.now().toUtc();
     return ReferralSummary(
@@ -43,7 +57,16 @@ class SupabaseReferralRepository implements ReferralRepository {
       earnedTotal: totals.earnedTotal,
       holding: totals.holding,
       available: totals.available,
+      hasReferrer: invitedBy.isNotEmpty,
     );
+  }
+
+  @override
+  Future<void> claimCode(String code, {required String idempotencyKey}) async {
+    await _gateway.rpc('claim_referral_code', <String, Object?>{
+      'p_idempotency_key': idempotencyKey,
+      'p_code': code,
+    });
   }
 
   @override

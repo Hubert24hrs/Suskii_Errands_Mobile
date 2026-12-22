@@ -306,7 +306,113 @@ Deno.test("a refund the gateway refuses is recorded as failed, not left pending"
 Deno.test("a refund whose charge never reached a gateway is not retried for ever", async () => {
   const { deps: d, calls } = deps([refundEvent], { resolveRefund: () => Promise.resolve(null) });
   await createPaymentsWorker(d)();
-  assertEquals(calls, ["fail:20:ERR_REFUND_NOT_FOUND:false"]);
+  assertEquals(calls, ["refund:ref-1:false::ERR_REFUND_NOT_FOUND", "fail:20:ERR_REFUND_NOT_FOUND:false"]);
+});
+
+Deno.test("B1: a refund refused for something that can pass waits, unsent, and uses no try", async () => {
+  for (
+    const [reason, minutes] of [
+      ["gateway_insufficient_balance", 60],
+      ["gateway_not_enabled", 60],
+      ["gateway_ip_not_allowed", 60],
+      ["gateway_http_401", 60],
+      ["gateway_http_429", 10],
+    ] as const
+  ) {
+    const provider = new ConsolePaymentProvider("development");
+    provider.createRefund = () => Promise.resolve({ ok: false, reason });
+    const order: string[] = [];
+    const { deps: d, calls } = deps([refundEvent], {
+      providers: new Map([["console", provider]]),
+      beginRefund: () => Promise.resolve("send"),
+      refundUnsent: (id) => {
+        order.push(`unsent:${id}`);
+        return Promise.resolve();
+      },
+      holdRefund: () => Promise.reject(new Error("not held")),
+      defer: (id, why, wait) => {
+        order.push(`defer:${id}:${why}:${wait}`);
+        return Promise.resolve();
+      },
+    });
+    const result = await createPaymentsWorker(d)();
+    // The attempt is forgotten before the event may come back, or its next try would be held.
+    assertEquals(order, ["unsent:ref-1", `defer:20:${reason}:${minutes}`]);
+    // Neither failed nor paid: the refund is still pending.
+    assertEquals(calls, []);
+    assertEquals(result, { claimed: 1, completed: 0, failed: 1, reconciled: 0 });
+  }
+});
+
+Deno.test("B1: with nothing to put an event off, such a refund is tried again, never failed", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  provider.createRefund = () => Promise.resolve({ ok: false, reason: "gateway_insufficient_balance" });
+  const { deps: d, calls } = deps([refundEvent], { providers: new Map([["console", provider]]) });
+  await createPaymentsWorker(d)();
+  assertEquals(calls, ["fail:20:gateway_insufficient_balance:true"]);
+});
+
+Deno.test("B1: an unclear answer is held for a person, whatever it sounds like", async () => {
+  for (const reason of ["gateway_http_502", "gateway_insufficient_balance", "gateway_http_200", undefined]) {
+    const provider = new ConsolePaymentProvider("development");
+    provider.createRefund = () => Promise.resolve({ ok: false, reason, unclear: true as const });
+    const seen: string[] = [];
+    const { deps: d, calls } = deps([refundEvent], {
+      providers: new Map([["console", provider]]),
+      beginRefund: () => Promise.resolve("send"),
+      refundUnsent: (id) => {
+        seen.push(`unsent:${id}`);
+        return Promise.resolve();
+      },
+      holdRefund: (id, why) => {
+        seen.push(`hold:${id}:${why}`);
+        return Promise.resolve();
+      },
+      defer: (id) => {
+        seen.push(`defer:${id}`);
+        return Promise.resolve();
+      },
+    });
+    await createPaymentsWorker(d)();
+    assertEquals(seen, [`hold:ref-1:${reason ?? "gateway_unreachable"}`]);
+    assertEquals(calls, ["fail:20:refund_outcome_unknown:false"]);
+  }
+});
+
+Deno.test("B1: a refund no gateway can make is failed, so that finance sees it", async () => {
+  const cases: [string, ClaimedEvent, Partial<WorkerDeps>][] = [
+    ["ERR_NO_PROVIDER_CONFIGURED", refundEvent, {
+      providers: new Map(),
+      routes: () => Promise.resolve([{ ...ROUTES[0], providers: ["flutterwave"] }]),
+    }],
+    ["ERR_COUNTRY_NOT_SUPPORTED", refundEvent, { providers: new Map(), routes: () => Promise.resolve([]) }],
+    ["ERR_INVALID_AMOUNT", { ...refundEvent, payload: { ...refundEvent.payload, amount_minor: 0 } }, {}],
+  ];
+  for (const [reason, event, overrides] of cases) {
+    const { deps: d, calls } = deps([event], {
+      ...overrides,
+      beginRefund: () => Promise.reject(new Error("nothing is sent, so nothing is begun")),
+    });
+    await createPaymentsWorker(d)();
+    assertEquals(calls, [`refund:ref-1:false::${reason}`, `fail:20:${reason}:false`]);
+  }
+});
+
+Deno.test("B1: a refund that somebody has ended meanwhile is left as they recorded it", async () => {
+  const ended = deps([refundEvent], {
+    resolveRefund: () => Promise.resolve(null),
+    recordRefundResult: () => Promise.reject(new Error("ERR_REFUND_NOT_FOUND")),
+  });
+  await createPaymentsWorker(ended.deps)();
+  assertEquals(ended.calls, ["fail:20:ERR_REFUND_NOT_FOUND:false"]);
+
+  // Any other trouble in recording it is ours, and the event comes back.
+  const down = deps([refundEvent], {
+    resolveRefund: () => Promise.resolve(null),
+    recordRefundResult: () => Promise.reject(new Error("db down")),
+  });
+  await createPaymentsWorker(down.deps)();
+  assertEquals(down.calls, ["fail:20:ERR_INTERNAL:true"]);
 });
 
 Deno.test("a refund goes back through the gateway that took the charge", async () => {
@@ -404,6 +510,8 @@ Deno.test("expected notifications on our aggregates are completed quietly", asyn
     "payout.failed",
     "payout.reversed",
     "payout.deferred",
+    "refund.succeeded",
+    "refund.failed",
   ];
   const { deps: d, calls } = deps(
     types.map((event_type, i) => ({
@@ -717,19 +825,22 @@ Deno.test("D1: a transfer that fails later keeps the gateway's reason when it is
 });
 
 Deno.test("audit A.1: a timed-out transfer is not failed, because it may exist", async () => {
-  const provider = new ConsolePaymentProvider("development");
-  provider.createTransfer = () => Promise.resolve({ ok: false, reason: "gateway_timeout" });
-  const seen: string[] = [];
-  const { deps: d, calls } = deps([payoutEvent], {
-    providers: new Map([["console", provider]]),
-    recordPayoutFinal: (id, status) => {
-      seen.push(`final:${id}:${status}`);
-      return Promise.resolve();
-    },
-  });
-  await createPaymentsWorker(d)();
-  assertEquals(seen, []);
-  assertEquals(calls, ["fail:2:gateway_timeout:true"]);
+  // Too many requests is no fault of the payout either: it keeps its tries (B1).
+  for (const reason of ["gateway_timeout", "gateway_http_429"]) {
+    const provider = new ConsolePaymentProvider("development");
+    provider.createTransfer = () => Promise.resolve({ ok: false, reason });
+    const seen: string[] = [];
+    const { deps: d, calls } = deps([payoutEvent], {
+      providers: new Map([["console", provider]]),
+      recordPayoutFinal: (id, status) => {
+        seen.push(`final:${id}:${status}`);
+        return Promise.resolve();
+      },
+    });
+    await createPaymentsWorker(d)();
+    assertEquals(seen, []);
+    assertEquals(calls, [`fail:2:${reason}:true`]);
+  }
 });
 
 Deno.test("audit A.3: a refund with no answer is retried, never recorded as failed", async () => {

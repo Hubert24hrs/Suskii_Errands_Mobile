@@ -106,8 +106,8 @@ SELECT throws_ok($$SELECT public.create_meetup('key-118-meetup-minor-1', 'Brunch
   'P0001', 'ERR_MEET_UNAVAILABLE', 'nor somebody Meet refused as a minor');
 RESET ROLE;
 
--- The one refused as a minor, with two meet-ups of other people's: one they were going to before
--- Meet turned them away, one they were not.
+-- The one refused as a minor, with two meet-ups of other people's: one they have a place at, which
+-- being refused takes away since 20261222130200 (test 157), and one they do not.
 CREATE TEMP TABLE mu (name text PRIMARY KEY, id uuid);
 GRANT ALL ON mu TO authenticated;
 SELECT pg_temp.act('d1111111-1111-4111-8111-118118118118');
@@ -133,7 +133,7 @@ SELECT throws_ok(format('SELECT public.join_meetup(%L, %L)', 'key-118-join-minor
 SELECT throws_ok(format('SELECT * FROM public.get_meetup(%L)', (SELECT id FROM mu WHERE name = 'other')),
   'P0001', 'ERR_MEETUP_NOT_FOUND', 'and opens none from a link');
 SELECT is((SELECT is_attending FROM public.get_meetup((SELECT id FROM mu WHERE name = 'going'))), true,
-  'but one they were already going to stays open to them');
+  'but one they have a place at stays open to them');
 SELECT is((SELECT count(*)::int FROM public.my_meetups()), 1, 'and in their own list');
 RESET ROLE;
 

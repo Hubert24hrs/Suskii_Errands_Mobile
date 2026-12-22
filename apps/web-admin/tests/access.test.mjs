@@ -19,7 +19,7 @@ test('every page appears exactly once in the sidebar model', () => {
   const all = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href));
   assert.equal(new Set(all).size, all.length);
   for (const href of [
-    '/', '/onboarding', '/directory', '/verification', '/jobs', '/support', '/disputes', '/sos',
+    '/', '/onboarding', '/directory', '/verification', '/jobs', '/support', '/reports', '/disputes', '/sos',
     '/risk', '/payments', '/finance', '/promos', '/referrals', '/admin-users', '/config',
     '/services', '/ai-usage', '/analytics', '/audit', '/meet-verification', '/meet-safety',
   ]) {
@@ -40,6 +40,7 @@ test('a country admin sees onboarding, people, operations it serves and read-onl
     '/verification',
     '/jobs',
     '/support',
+    '/reports',
     '/sos',
     '/risk',
     '/promos',
@@ -53,6 +54,15 @@ test('Meet reports are for super admins and Meet moderators only', () => {
     assert.ok(!hrefs([role]).includes('/meet-safety'), role);
   }
   assert.ok(hrefs(['super_admin']).includes('/meet-safety'));
+});
+
+test('errand and meet-up reports are for super admins, support and country admins only', () => {
+  for (const role of ['super_admin', 'support_agent', 'country_admin']) {
+    assert.ok(hrefs([role]).includes('/reports'), role);
+  }
+  for (const role of ['verification_officer', 'finance_officer', 'dispute_officer', 'meet_moderator']) {
+    assert.ok(!hrefs([role]).includes('/reports'), role);
+  }
 });
 
 test('onboarding is for super admins and country admins only', () => {

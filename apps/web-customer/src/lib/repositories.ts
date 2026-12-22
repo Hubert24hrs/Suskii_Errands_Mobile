@@ -30,6 +30,7 @@ import {
   meetAccessRepository as mockMeetAccessRepository,
   meetProfileRepository as mockMeetProfileRepository,
   meetSafetyRepository as mockMeetSafetyRepository,
+  meetSubscriptionRepository as mockMeetSubscriptionRepository,
   walletRepository as mockWalletRepository,
   payoutAccountRepository as mockPayoutAccountRepository,
   authRepository as mockAuthRepository,
@@ -57,6 +58,7 @@ import {
   SupabaseMeetAccessRepository,
   SupabaseMeetProfileRepository,
   SupabaseMeetSafetyRepository,
+  SupabaseMeetSubscriptionRepository,
 } from './supabase/meetV5Repositories';
 import { SupabaseOfferRepository } from './supabase/offerRepository';
 import { SupabasePlacesRepository } from './supabase/placesRepository';
@@ -200,6 +202,9 @@ export const meetProfileRepository = supabaseGateway
 export const meetSafetyRepository = supabaseGateway
   ? new SupabaseMeetSafetyRepository(supabaseGateway)
   : mockMeetSafetyRepository;
+export const meetSubscriptionRepository = supabaseGateway
+  ? new SupabaseMeetSubscriptionRepository(supabaseGateway)
+  : mockMeetSubscriptionRepository;
 
 // Provider mode (2026-10-24): the website does what the app's provider side does.
 export const providerRepository = supabaseGateway

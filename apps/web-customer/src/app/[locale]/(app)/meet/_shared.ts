@@ -28,8 +28,13 @@ export function spotsLeft(m: Meetup): number {
   return Math.max(0, m.capacity - m.attendeeCount);
 }
 
+export function isOver(m: Meetup): boolean {
+  return Date.parse(m.endsAt) <= Date.now();
+}
+
 export function badge(dict: Dictionary, m: Meetup): string {
   if (m.status === 'cancelled') return dict.meet.cancelled;
+  if (isOver(m)) return dict.meet.finished;
   if (m.isHost) return dict.meet.youHost;
   if (m.isAttending) return dict.meet.youGoing;
   if (m.attendeeCount >= m.capacity) return dict.meet.full;

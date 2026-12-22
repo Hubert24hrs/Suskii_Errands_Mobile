@@ -19,6 +19,7 @@ export type AdminAction =
   | 'promos.read'
   | 'disputes.read'
   | 'support.read'
+  | 'reports.read'
   | 'sos.read'
   | 'risk.read'
   | 'config.read'
@@ -44,6 +45,7 @@ export type AdminAction =
   | 'referrals.manage'
   | 'promos.manage'
   | 'disputes.resolve'
+  | 'reports.act'
   | 'support.manage'
   | 'support.assign'
   | 'sos.manage'
@@ -99,6 +101,8 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   'promos.read': ['super_admin', 'finance_officer', 'support_agent', COUNTRY_ADMIN],
   'disputes.read': ['super_admin', 'dispute_officer'],
   'support.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
+  // user_report_queue, moderation_queue, moderation_case_detail
+  'reports.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'sos.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'risk.read': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'config.read': ['super_admin', 'finance_officer'],
@@ -132,6 +136,8 @@ export const PERMISSIONS: Record<AdminAction, AdminRole[]> = {
   // A promo is a config change only a super admin proposes (RLS matrix §6, four eyes).
   'promos.manage': ['super_admin'],
   'disputes.resolve': ['super_admin', 'dispute_officer'],
+  // resolve_user_report, decide_moderation_case
+  'reports.act': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   'support.manage': ['super_admin', COUNTRY_ADMIN, 'support_agent'],
   // update_ticket takes only these two as the assignee, so a country admin answers but cannot
   // put a ticket in their own name.

@@ -65,14 +65,66 @@ void main() {
     l.dispose();
   });
 
+  testWidgets('a pin that came back is not given the address it left', (
+    tester,
+  ) async {
+    final l = lookup()
+      ..mark(lekki)
+      ..settled(moved);
+    await tester.pump(const Duration(milliseconds: 600));
+    l.settled(nudged);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked, isEmpty);
+    expect(filled, isEmpty);
+    l.dispose();
+  });
+
+  testWidgets('a spot given with its address drops the lookup before it', (
+    tester,
+  ) async {
+    // One still waiting, then one in flight.
+    for (final wait in <int>[600, 1300]) {
+      final l = lookup(delay: const Duration(milliseconds: 500))
+        ..settled(moved);
+      await tester.pump(Duration(milliseconds: wait));
+      l.mark(lekki);
+      await tester.pump(const Duration(seconds: 2));
+      expect(filled, isEmpty);
+      l.dispose();
+    }
+  });
+
+  testWidgets('an address that was searched for stays while the pin is moved '
+      'to the right door, and not further', (tester) async {
+    // About 55 m and 220 m north.
+    const door = GeoPoint(latitude: 6.4464, longitude: 3.4750);
+    const away = GeoPoint(latitude: 6.4479, longitude: 3.4750);
+    final l = lookup()
+      ..mark(lekki, keepWithinMetres: 150)
+      ..settled(door);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked, isEmpty);
+    l.settled(away);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked, <GeoPoint>[away]);
+    // From there on it is a looked up address like any other.
+    l.settled(door);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked, <GeoPoint>[away, door]);
+    l.dispose();
+  });
+
   testWidgets('no address is not an error, and fills nothing', (tester) async {
     final filled = <String>[];
+    var none = 0;
     final l = PinAddressLookup(
       lookUp: (_) => Future<String?>.error(StateError('no geocoder')),
       onAddress: filled.add,
+      onNothing: () => none++,
     );
     await l.now(lekki);
     expect(filled, isEmpty);
+    expect(none, 1);
     l.dispose();
   });
 

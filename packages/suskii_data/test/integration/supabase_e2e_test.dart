@@ -44,16 +44,10 @@ void main() {
       authOptions: const AuthClientOptions(autoRefreshToken: false),
     );
 
-    Future<String> createUser(
-      String email, {
-      required bool provider,
-      String? phone,
-    }) async {
+    Future<String> createUser(String email, {required bool provider}) async {
       final created = await service.auth.admin.createUser(
         AdminUserAttributes(
           email: email,
-          phone: phone,
-          phoneConfirm: phone != null,
           password: password,
           emailConfirm: true,
           userMetadata: <String, dynamic>{
@@ -512,7 +506,7 @@ void main() {
     });
 
     test(
-      'a business registers, invites by phone, and dispatches to its worker',
+      'a business registers, invites by email, and dispatches to its worker',
       () async {
         Future<SupabaseGateway> signedIn(String email) async {
           final c = client(anonKey);
@@ -522,12 +516,10 @@ void main() {
         }
 
         final digits = (run % 100000000).toString().padLeft(8, '0');
-        final workerPhone = '+23481$digits';
         await createUser('e2e-owner-$run@suskii.test', provider: true);
         final workerId = await createUser(
           'e2e-worker-$run@suskii.test',
           provider: true,
-          phone: workerPhone,
         );
         final owner = SupabaseOrganizationRepository(
           await signedIn('e2e-owner-$run@suskii.test'),
@@ -561,21 +553,17 @@ void main() {
         );
 
         final invited = await owner.inviteMember(
-          phoneE164: workerPhone,
+          email: 'e2e-worker-$run@suskii.test',
           role: BusinessRole.worker,
           idempotencyKey: newIdempotencyKey(),
         );
-        // Not a member yet: the owner sees the number masked, not a name, and
+        // Not a member yet: the owner sees the address masked, not a name, and
         // an invitation id rather than the account's (Z.20).
         expect(invited.userId, isNot(workerId));
-        expect(invited.displayName, isNot(contains(digits)));
-        // A number with no account gets the same answer, in the same shape.
-        final strangerDigits = ((run + 7) % 100000000).toString().padLeft(
-          8,
-          '0',
-        );
+        expect(invited.displayName, isNot(contains('$run')));
+        // An address with no account gets the same answer, in the same shape.
         final stranger = await owner.inviteMember(
-          phoneE164: '+23481$strangerDigits',
+          email: 'e2e-stranger-$run@suskii.test',
           role: BusinessRole.worker,
           idempotencyKey: newIdempotencyKey(),
         );
@@ -583,7 +571,7 @@ void main() {
         expect(stranger.verificationStatus, invited.verificationStatus);
         expect(stranger.jobsCompleted, invited.jobsCompleted);
         expect(stranger.earningsToDate, invited.earningsToDate);
-        expect(stranger.displayName, isNot(contains(strangerDigits)));
+        expect(stranger.displayName, isNot(contains('$run')));
         await owner.removeMember(
           stranger.userId,
           idempotencyKey: newIdempotencyKey(),

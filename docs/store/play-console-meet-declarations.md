@@ -108,7 +108,7 @@ account, and does not keep it (ADR-0065).
 
 | Data type | Collected | Optional | Purposes | What |
 |---|---|---|---|---|
-| Personal info → Other info | Yes | Optional (only if the person uses Meet; the date of birth is required to enter Meet, and Meet itself is optional) | App functionality; Account management; Fraud prevention, security and compliance | Date of birth (age check; never stored for someone under 18); gender (optional) |
+| Personal info → Other info | Yes | Optional (only if the person uses Meet or a meet-up: the date of birth is required to enter Meet and, once Meet is open, to host or join a meet-up, and both are optional) | App functionality; Account management; Fraud prevention, security and compliance | Date of birth (age check; never stored for someone under 18); gender (optional) |
 | Personal info → Sexual orientation | Yes | Optional | App functionality | The optional "show me" preference (OD-38). Declared conservatively: it can imply orientation. Never shown to anyone |
 | Photos and videos → Photos | Yes (already declared) | Optional | add App functionality; Fraud prevention, security and compliance | Meet profile and status photos; the optional verification selfie, deleted 30 days after the decision |
 | Messages → Other in-app messages | Yes (already declared) | Optional | App functionality | add Meet chat |

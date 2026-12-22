@@ -35,6 +35,7 @@ import {
 import { MockFinanceRepository } from '@/mocks/repos/finance';
 import { MockMeetOpeningRepository } from '@/mocks/repos/meetOpening';
 import { MockMeetSafetyRepository } from '@/mocks/repos/meetSafety';
+import { MockUserReportsRepository } from '@/mocks/repos/userReports';
 
 import { SupabaseAdminUsersRepository } from './supabase/adminUsersRepository';
 import { SupabaseAiUsageRepository, SupabaseServicesRepository } from './supabase/catalogueRepository';
@@ -62,6 +63,7 @@ import {
   SupabaseSosRepository,
   SupabaseSupportRepository,
 } from './supabase/trustRepository';
+import { SupabaseUserReportsRepository } from './supabase/userReportsRepository';
 import { SupabaseVerificationRepository } from './supabase/verificationRepository';
 
 export { AppError, ErrorCodes, isAppError, PERMISSIONS } from '@/mocks/repositories';
@@ -150,6 +152,10 @@ export const meetSafetyRepository = gw
 export const meetOpeningRepository = gw
   ? new SupabaseMeetOpeningRepository(gw)
   : new MockMeetOpeningRepository(mockDb, mockBehavior);
+// Reports about errands, people and meet-ups, and what the filter found (2026-12-22).
+export const userReportsRepository = gw
+  ? new SupabaseUserReportsRepository(gw)
+  : new MockUserReportsRepository(mockDb, mockBehavior);
 // Onboarding people and businesses: super admins anywhere, country admins in their countries
 // (2026-12-10).
 export const onboardingRepository = gw

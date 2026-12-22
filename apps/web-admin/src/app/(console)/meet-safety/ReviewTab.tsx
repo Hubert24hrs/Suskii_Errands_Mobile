@@ -14,6 +14,7 @@ import { errorText, formatDateTime, isSessionError } from '../_shared';
 import { Actions } from './Actions';
 import { Evidence } from './Evidence';
 import { PersonNow } from './PersonNow';
+import { Steps } from './Steps';
 import { Fact, alertText, plainButton, quiet, retryLost, strong, useServerNow } from './parts';
 import { outcomeWord, reasonWord, subjectWord } from './words';
 
@@ -97,7 +98,10 @@ function Review({
         <>
           <Heading report={report} viewer={viewer} headingRef={headingRef} />
           {isUrgent(report.reason) && isOpenReport(report.status) ? (
-            <Steps reason={report.reason} />
+            <Steps
+              intro={report.reason === 'underage' ? t.steps.underage : t.steps.child_safety}
+              steps={t.steps.list}
+            />
           ) : null}
           <Evidence report={report} />
           <PersonNow
@@ -195,37 +199,5 @@ function Heading({
         </dl>
       ) : null}
     </div>
-  );
-}
-
-/** RB-17 sections 3 and 4, short enough to be read while a child may be in danger. */
-function Steps({ reason }: { reason: string }) {
-  const steps = t.steps;
-  return (
-    <section
-      aria-label={steps.title}
-      className={`flex flex-col gap-md rounded-lg border-2 border-error p-xl dark:border-error-dark ${strong}`}
-    >
-      <h3 className="text-title-large">{steps.title}</h3>
-      <p className="text-body-large">
-        {reason === 'underage' ? steps.underage : steps.child_safety}
-      </p>
-      <ol className="flex list-decimal flex-col gap-sm pl-xl text-body-large">
-        {steps.list.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ol>
-      <p>
-        <a
-          href="https://report.cybertip.org/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-12 items-center text-label-large underline underline-offset-4"
-        >
-          {steps.ncmecLink}
-        </a>
-      </p>
-      <p className="text-label-large">{steps.never}</p>
-    </section>
   );
 }

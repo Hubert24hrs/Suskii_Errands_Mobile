@@ -8,7 +8,7 @@ import 'supabase_mappers.dart';
 /// from `my_organization` / `my_organization_members` (profiles are readable
 /// by their owner only, so a plain select would show ids); a business is
 /// created by `register_organization`, which seals the registration number;
-/// inviting is by phone (`invite_member_by_phone`) and the invitee sees and
+/// inviting is by email (`invite_member_by_email`) and the invitee sees and
 /// accepts through `my_organization_invitations` /
 /// `accept_organization_invite`; dispatch is `dispatch_job`, and vehicles are
 /// registered and handed out through `register_vehicle` / `assign_vehicle`.
@@ -110,16 +110,16 @@ class SupabaseOrganizationRepository implements OrganizationRepository {
 
   @override
   Future<OrgMember> inviteMember({
-    required String phoneE164,
+    required String email,
     required BusinessRole role,
     required String idempotencyKey,
   }) async {
     final orgId = await _requireOrgId();
     final userId = SupabaseGateway.asId(
-      await _gateway.rpc('invite_member_by_phone', <String, Object?>{
+      await _gateway.rpc('invite_member_by_email', <String, Object?>{
         'p_idempotency_key': idempotencyKey,
         'p_organization_id': orgId,
-        'p_phone_e164': phoneE164,
+        'p_email': email,
         'p_role': role.name,
       }),
     );

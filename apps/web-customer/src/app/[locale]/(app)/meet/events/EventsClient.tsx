@@ -14,6 +14,7 @@ import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { meetupRepository } from '@/lib/repositories';
 import { MEETUP_TOPICS, type GeoPoint, type Meetup, type MeetupTopic } from '@/mocks/types';
+import { PickupMap, metresBetween } from '@/components/PickupMap';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { errorText } from '../../requests/_shared';
@@ -25,12 +26,17 @@ import {
   inputClasses,
   meetupWhen,
   primaryButton,
-  secondaryButton,
 } from '../_shared';
 
 type Tab = 'discover' | 'mine';
 
 function MeetupCard({ locale, dict, m }: { locale: Locale; dict: Dictionary; m: Meetup }) {
+  // How many are going says nothing once it is off, and one our team took down comes without its
+  // host's name.
+  const about = [
+    m.status === 'cancelled' ? '' : fill(dict.meet.going, { count: m.attendeeCount }),
+    m.hostFirstName ? fill(dict.meet.hostedBy, { name: m.hostFirstName }) : '',
+  ].filter(Boolean);
   return (
     <li>
       <Link
@@ -59,8 +65,7 @@ function MeetupCard({ locale, dict, m }: { locale: Locale; dict: Dictionary; m: 
             : ''}
         </p>
         <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {fill(dict.meet.going, { count: m.attendeeCount })} ·{' '}
-          {fill(dict.meet.hostedBy, { name: m.hostFirstName })}
+          {about.join(' · ')}
         </p>
       </Link>
     </li>
@@ -88,7 +93,6 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
   const [capacity, setCapacity] = useState(10);
   const [key, setKey] = useState(() => newIdempotencyKey());
   const [error, setError] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
 
   const edited = () => {
     setKey(newIdempotencyKey());
@@ -120,14 +124,11 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
     onError: (e) => setError(errorText(dict, e)),
   });
 
-  async function locate() {
-    setLocating(true);
-    const point = await currentPosition();
-    setLocating(false);
+  // The map says where its pin is each time it comes to rest, also when nobody moved it.
+  const placeVenue = (point: GeoPoint) => {
+    if (!venue || metresBetween(venue, point) > 1) edited();
     setVenue(point);
-    setKey(newIdempotencyKey());
-    setError(point ? null : dict.meet.formLocationFailed);
-  }
+  };
 
   const ready = title.trim().length >= 3 && venueName.trim().length >= 2 && !create.isPending;
 
@@ -137,7 +138,7 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
       onSubmit={(e) => {
         e.preventDefault();
         if (!venue) {
-          setError(dict.meet.formLocationNeeded);
+          setError(dict.meet.formVenueNeeded);
           return;
         }
         create.mutate();
@@ -201,15 +202,20 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
           }}
         />
       </label>
-      <button
-        type="button"
-        className={secondaryButton}
-        onClick={() => void locate()}
-        disabled={locating}
-        data-testid="meet-locate"
-      >
-        {venue ? `✓ ${dict.meet.formLocationSet}` : dict.meet.formUseMyLocation}
-      </button>
+      {/* Never the host's own position: it would put their home on a page everybody can open. */}
+      <div className="flex flex-col gap-sm">
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.meet.formVenuePublic}
+        </p>
+        <PickupMap
+          dict={dict}
+          words={dict.map.venue}
+          point={venue}
+          onChange={placeVenue}
+          showSearch
+          offerMyLocation={false}
+        />
+      </div>
       <div className="grid gap-lg sm:grid-cols-3">
         <label className="flex flex-col gap-xs text-label-large text-ink-primary dark:text-ink-dark-primary">
           {dict.meet.formStart}

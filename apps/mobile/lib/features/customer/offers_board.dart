@@ -7,6 +7,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/feature_switches.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
@@ -441,11 +442,12 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                 ),
               ),
             ],
-            SButton(
-              label: l10n.offersAskConcierge,
-              variant: SButtonVariant.ghost,
-              onPressed: () => context.push(AppRoutes.customerConcierge),
-            ),
+            if (ref.watch(bootstrapProvider).value?.askSuskiiOn ?? false)
+              SButton(
+                label: l10n.offersAskConcierge,
+                variant: SButtonVariant.ghost,
+                onPressed: () => context.push(AppRoutes.customerConcierge),
+              ),
           ],
         );
       },

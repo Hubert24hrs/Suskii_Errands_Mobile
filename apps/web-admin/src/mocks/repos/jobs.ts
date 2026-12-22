@@ -3,8 +3,16 @@
 // console observes jobs, it does not move them through the state machine.
 
 import { AppError, ErrorCodes } from '../errors';
-import type { AdminUser, JobAdminView, JobParty, JobStatus, StalledJob } from '../types';
+import type {
+  AdminUser,
+  JobAdminView,
+  JobChatMessage,
+  JobParty,
+  JobStatus,
+  StalledJob,
+} from '../types';
 import { MockRepo, type Unsubscribe } from './base';
+import { PERMISSIONS, type AdminAction } from './permissions';
 
 // What private.stalled_paid_jobs looks for (ADR-0056): a paid job that is not done, with neither
 // a status change nor a support check for two days.
@@ -132,6 +140,17 @@ export class MockJobsRepository extends MockRepo {
     const person =
       party === 'customer' ? this.db.users[job.customerId] : this.db.providers[job.providerId ?? ''];
     return person?.phone ?? null;
+  }
+
+  /** As the server: support needs a ticket that names the errand, a dispute officer a dispute. */
+  async getChat(job: Pick<JobAdminView, 'id' | 'customerId'>): Promise<JobChatMessage[] | null> {
+    await this.gate();
+    const admin = this.requirePermission('jobs.read');
+    const may = (action: AdminAction) => PERMISSIONS[action].includes(admin.role);
+    const named =
+      (may('support.read') && Object.values(this.db.tickets).some((t) => t.jobId === job.id)) ||
+      (may('disputes.read') && Object.values(this.db.disputes).some((d) => d.jobId === job.id));
+    return named ? (this.db.jobChats[job.id] ?? null) : null;
   }
 
   async searchJobs(filter?: JobSearchFilter): Promise<JobAdminView[]> {

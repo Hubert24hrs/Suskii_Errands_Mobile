@@ -1,9 +1,9 @@
 // Suskii Meet on the mock backend. Mirrors MockMeetupRepository in
 // packages/suskii_data/lib/src/mock/mock_repositories.dart and the rules of
-// supabase/migrations/20261024120100_suskii_meet.sql.
+// supabase/migrations/20261024120100_suskii_meet.sql and 20261222130100_meetup_reports.sql.
 
 import { AppError, ErrorCodes } from '../errors';
-import type { GeoPoint, Meetup, MeetupAttendee, MeetupDraft, MeetupTopic } from '../types';
+import type { GeoPoint, Meetup, MeetupAttendee, MeetupDraft, MeetupReport, MeetupTopic } from '../types';
 import { MockRepo } from './base';
 
 interface StoredMeetup {
@@ -12,9 +12,12 @@ interface StoredMeetup {
   /** People from outside the demo already going. */
   baseCount: number;
   going: Map<string, string>;
+  /** Staff took it down: cancelled, and open only to the people going. */
+  takenDown?: boolean;
 }
 
 const HOUR = 3_600_000;
+const REPORTS_PER_DAY = 20;
 
 function km(a: GeoPoint, b: GeoPoint): number {
   const x =
@@ -25,6 +28,7 @@ function km(a: GeoPoint, b: GeoPoint): number {
 
 export class MockMeetupRepository extends MockRepo {
   private readonly store = new Map<string, StoredMeetup>();
+  private readonly reports: { by: string; at: number }[] = [];
   private seeded = false;
 
   private seed(): void {
@@ -76,6 +80,23 @@ export class MockMeetupRepository extends MockRepo {
     add('meet-3', 'user-chidi', 'Tech founders networking',
       'Short intros, then open conversation. Bring a card.', 'business_networking',
       'Co-Creation Hub, Yaba', { latitude: 6.5095, longitude: 3.3711 }, start + 103 * HOUR, 3, 40, 12);
+    // Ada was going to this one when staff took it down.
+    add('meet-4', 'user-chidi', 'Quick money evening',
+      'Bring cash and double it.', 'other',
+      'Obalende bus stop', { latitude: 6.4433, longitude: 3.4134 }, start + 5 * HOUR, 2, 30, 0);
+    const down = this.store.get('meet-4')!;
+    down.takenDown = true;
+    down.meetup.status = 'cancelled';
+    down.going.set('user-ada', this.now().toISOString());
+  }
+
+  /** `private.meetup_visible_to`: never across a block; somebody going sees it whatever became of
+   * it; its host also sees one they called off; anybody else only while it is on. */
+  private visible(s: StoredMeetup): boolean {
+    const uid = this.currentUser.id;
+    if (this.isBlockedPair(s.hostId, uid)) return false;
+    if (s.going.has(uid)) return true;
+    return !s.takenDown && (s.meetup.status === 'published' || s.hostId === uid);
   }
 
   private view(s: StoredMeetup, near?: GeoPoint): Meetup {
@@ -83,8 +104,9 @@ export class MockMeetupRepository extends MockRepo {
     const host = this.db.users[s.hostId];
     return {
       ...s.meetup,
+      description: s.takenDown ? '' : s.meetup.description,
       attendeeCount: s.baseCount + s.going.size,
-      hostFirstName: (host?.displayName ?? '').split(' ')[0] ?? '',
+      hostFirstName: s.takenDown ? '' : ((host?.displayName ?? '').split(' ')[0] ?? ''),
       isHost: s.hostId === uid,
       isAttending: s.going.has(uid),
       distanceKm: near ? km(near, s.meetup.venue) : undefined,
@@ -94,7 +116,7 @@ export class MockMeetupRepository extends MockRepo {
   private find(id: string): StoredMeetup {
     this.seed();
     const s = this.store.get(id);
-    if (!s) throw new AppError(ErrorCodes.meetupNotFound);
+    if (!s || !this.visible(s)) throw new AppError(ErrorCodes.meetupNotFound);
     return s;
   }
 
@@ -106,6 +128,7 @@ export class MockMeetupRepository extends MockRepo {
     return [...this.store.values()]
       .filter(
         (s) =>
+          this.visible(s) &&
           s.meetup.status === 'published' &&
           Date.parse(s.meetup.endsAt) > now &&
           (!options.topic || s.meetup.topic === options.topic),
@@ -119,6 +142,7 @@ export class MockMeetupRepository extends MockRepo {
     await this.gate();
     this.seed();
     return [...this.store.values()]
+      .filter((s) => this.visible(s))
       .map((s) => this.view(s))
       .filter((m) => m.isHost || m.isAttending)
       .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
@@ -215,12 +239,39 @@ export class MockMeetupRepository extends MockRepo {
     const m = this.view(s);
     if (!m.isHost && !m.isAttending) throw new AppError(ErrorCodes.meetupNotFound);
     return [
-      { firstName: m.hostFirstName, isHost: true, joinedAt: m.startsAt },
+      ...(s.takenDown ? [] : [{ firstName: m.hostFirstName, isHost: true, joinedAt: m.startsAt }]),
       ...[...s.going.entries()].map(([userId, joinedAt]) => ({
         firstName: (this.db.users[userId]?.displayName ?? '').split(' ')[0] ?? '',
         isHost: false,
         joinedAt,
       })),
     ];
+  }
+
+  async reportMeetup(id: string, report: MeetupReport, idempotencyKey: string): Promise<boolean> {
+    await this.gate();
+    const details = report.details?.trim() ?? '';
+    return this.idempotent(
+      'reportMeetup',
+      idempotencyKey,
+      `${id}|${report.reason}|${details}|${report.block}`,
+      () => {
+        const uid = this.currentUser.id;
+        const s = this.find(id);
+        if (s.hostId === uid || details.length > 2000) throw new AppError(ErrorCodes.invalidArgument);
+        const now = this.now().getTime();
+        if (this.reports.filter((r) => r.by === uid && r.at > now - 24 * HOUR).length >= REPORTS_PER_DAY) {
+          throw new AppError(ErrorCodes.rateLimited);
+        }
+        this.reports.push({ by: uid, at: now });
+        if (report.block) {
+          (this.db.blocks[uid] ??= []).push(s.hostId);
+          // The host's other meet-ups leave the lists too, and with them the button that gives a
+          // place up.
+          for (const other of this.store.values()) if (other.hostId === s.hostId) other.going.delete(uid);
+        }
+        return report.block;
+      },
+    );
   }
 }

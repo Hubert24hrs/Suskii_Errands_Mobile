@@ -6,10 +6,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gm;
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import 'device_country.dart';
 import 'device_location.dart';
 import 'providers.dart';
 
@@ -72,6 +74,9 @@ bool pinCountsAsChosen({
 /// whose CI has no key secret) the native SDK would refuse to start, so this
 /// shows a location card instead: "use my location" still sets the point,
 /// which is what matching needs.
+///
+/// With [showSearch] a box above it finds a typed address and puts the pin
+/// there, so a pin needs no location permission and no maps key.
 class PickupMap extends ConsumerStatefulWidget {
   const PickupMap({
     required this.onChanged,
@@ -79,6 +84,10 @@ class PickupMap extends ConsumerStatefulWidget {
     this.point,
     this.areas = const <NearbyArea>[],
     this.height = 240,
+    this.showSearch = false,
+    this.countryCode,
+    this.onFound,
+    this.onNoAddress,
     this.onAddress,
     this.startFromLastKnown = false,
     this.forVenue = false,
@@ -99,6 +108,24 @@ class PickupMap extends ConsumerStatefulWidget {
   final ValueChanged<String>? onAddress;
   final List<NearbyArea> areas;
   final double height;
+
+  /// Whether to show the address search. It asks only when the customer
+  /// presses search: half an address can match another place, and every ask
+  /// spends their hourly allowance.
+  final bool showSearch;
+
+  /// Where the search looks; the country the app is showing when null.
+  final String? countryCode;
+
+  /// The address a search found, after [onChanged] has had its point. Null
+  /// hands it to [onAddress] like any other. A page whose address field the
+  /// customer may have typed in needs its own: they asked for this address,
+  /// so what the field says is about the last pin.
+  final ValueChanged<String>? onFound;
+
+  /// The pin was set but no address was found there, for a page that asks
+  /// the customer to type it. Only when [onAddress] is set too.
+  final VoidCallback? onNoAddress;
 
   /// With no [point], start from the phone's last known position when
   /// location permission is already granted (never asks), and report it as
@@ -137,6 +164,16 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   bool _touched = false;
   bool _triedLastKnown = false;
 
+  final TextEditingController _searchText = TextEditingController();
+
+  /// The search under way. An answer to any other comes too late: the
+  /// customer has searched again, or placed the pin another way.
+  Object? _search;
+
+  /// What the last search came to, in words, under the box.
+  String? _searchNote;
+  bool _searchFailed = false;
+
   late final PinAddressLookup _address = PinAddressLookup(
     lookUp: (GeoPoint point) => ref
         .read(placesRepositoryProvider)
@@ -146,6 +183,9 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ),
     onAddress: (String label) {
       if (mounted) widget.onAddress?.call(label);
+    },
+    onNothing: () {
+      if (mounted) widget.onNoAddress?.call();
     },
   )..mark(widget.point);
 
@@ -178,6 +218,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
 
   @override
   void dispose() {
+    _searchText.dispose();
     _address.dispose();
     _controller?.dispose();
     super.dispose();
@@ -233,6 +274,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
   /// says why under the map: location off on the phone, permission refused,
   /// or no fix.
   Future<void> _useMyLocation() async {
+    _dropSearch();
     setState(() {
       _locating = true;
       _locationError = null;
@@ -240,7 +282,8 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     final reading = await ref
         .read(deviceLocationProvider)
         .current(allowLastKnown: true);
-    if (!mounted) return;
+    // A search asked for since then is what the customer wants now.
+    if (!mounted || !_locating) return;
     setState(() => _locating = false);
     final point = reading.point;
     if (point == null) {
@@ -256,6 +299,142 @@ class _PickupMapState extends ConsumerState<PickupMap> {
       ),
     );
     if (widget.onAddress != null) await _address.now(point);
+  }
+
+  /// The pin is being placed another way: the search under way no longer
+  /// matters, nor does what the last one came to.
+  void _dropSearch() {
+    if (_search == null && _searchNote == null) return;
+    setState(() {
+      _search = null;
+      _searchNote = null;
+    });
+  }
+
+  /// Finds the typed address and puts the pin there. When it finds nothing,
+  /// or cannot look, it says so and the pin stays where it is.
+  Future<void> _searchAddress() async {
+    final l10n = AppLocalizations.of(context);
+    final text = addressSearchText(_searchText.text);
+    FocusScope.of(context).unfocus();
+    final search = Object();
+    setState(() {
+      _search = search;
+      _searchNote = null;
+      _locating = false;
+      _locationError = null;
+    });
+    FoundAddress? found;
+    var note = l10n.mapSearchTooShort;
+    if (text.length >= minAddressSearchLength) {
+      try {
+        found = await ref
+            .read(placesRepositoryProvider)
+            .searchAddress(
+              text,
+              countryCode:
+                  widget.countryCode ??
+                  ref.read(bootstrapProvider).value?.countryPack.countryCode ??
+                  fallbackCountryCode,
+              language: Localizations.localeOf(context).languageCode,
+            );
+        note = found == null
+            ? l10n.mapSearchNothing
+            : l10n.mapSearchFound(found.label);
+      } on Object catch (error) {
+        note = switch (error) {
+          AppError(code: ErrorCodes.network) => l10n.errNetwork,
+          AppError(code: ErrorCodes.rateLimited) => l10n.mapSearchTooMany,
+          _ => l10n.mapSearchUnavailable,
+        };
+      }
+    }
+    if (!mounted || search != _search) return;
+    setState(() {
+      _search = null;
+      _searchNote = note;
+      _searchFailed = found == null;
+    });
+    if (found == null) return;
+    final point = found.point;
+    // The search answered with the address too. It keeps it while the pin is
+    // moved to the right door: looking that spot up would put a neighbour's
+    // number over the one the customer typed.
+    _address.mark(point, keepWithinMetres: 150);
+    _target = point;
+    _chosen = true;
+    widget.onChanged(point);
+    (widget.onFound ?? widget.onAddress)?.call(found.label);
+    unawaited(
+      _controller?.animateCamera(
+        gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
+      ),
+    );
+  }
+
+  Widget _searchBox(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final note = _searchNote;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        TextField(
+          key: const ValueKey<String>('map.search'),
+          controller: _searchText,
+          keyboardType: TextInputType.streetAddress,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.search,
+          maxLength: maxAddressSearchLength,
+          onSubmitted: (_) => unawaited(_searchAddress()),
+          onChanged: (_) {
+            if (_searchNote != null) setState(() => _searchNote = null);
+          },
+          decoration: InputDecoration(
+            labelText: l10n.mapSearchLabel,
+            hintText: l10n.mapSearchHint,
+            counterText: '',
+            suffixIcon: _search != null
+                ? Padding(
+                    padding: const EdgeInsets.all(SSpacing.md),
+                    child: SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: l10n.stateLoading,
+                      ),
+                    ),
+                  )
+                : IconButton(
+                    key: const ValueKey<String>('map.search.go'),
+                    tooltip: l10n.mapSearchGo,
+                    icon: Icon(
+                      Icons.search_rounded,
+                      color: theme.colorScheme.primary,
+                    ),
+                    onPressed: () => unawaited(_searchAddress()),
+                  ),
+          ),
+        ),
+        if (note != null) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          // Read out as it appears: nothing else tells somebody who cannot
+          // see the map move.
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              note,
+              key: const ValueKey<String>('map.search.note'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: _searchFailed
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   /// Why the last "Use my location" failed, with the way out: a refused
@@ -302,6 +481,20 @@ class _PickupMapState extends ConsumerState<PickupMap> {
 
   @override
   Widget build(BuildContext context) {
+    final pin = _pinArea(context);
+    if (!widget.showSearch) return pin;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _searchBox(context),
+        const SizedBox(height: SSpacing.md),
+        pin,
+      ],
+    );
+  }
+
+  /// The map and its pin, or without a maps key the location card.
+  Widget _pinArea(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final config = ref.watch(appConfigProvider);
@@ -384,7 +577,10 @@ class _PickupMapState extends ConsumerState<PickupMap> {
               children: <Widget>[
                 // Any touch on the map is the customer placing the pin.
                 Listener(
-                  onPointerDown: (_) => _chosen = _touched = true,
+                  onPointerDown: (_) {
+                    _chosen = _touched = true;
+                    _dropSearch();
+                  },
                   child: gm.GoogleMap(
                     key: const ValueKey<String>('map.google'),
                     initialCameraPosition: gm.CameraPosition(
@@ -499,28 +695,41 @@ class PinAddressLookup {
   PinAddressLookup({
     required this.lookUp,
     required this.onAddress,
+    this.onNothing,
     this.debounce = const Duration(milliseconds: 1200),
     this.minMoveMetres = 25,
   });
 
   final Future<String?> Function(GeoPoint point) lookUp;
   final ValueChanged<String> onAddress;
+
+  /// The lookup came back without an address, whatever the reason.
+  final VoidCallback? onNothing;
   final Duration debounce;
   final double minMoveMetres;
 
   GeoPoint? _addressedAt;
+  late double _keepWithin = minMoveMetres;
   Timer? _timer;
   int _request = 0;
 
-  /// [point] already has its address (set from outside, such as the saved
-  /// home address): settling there looks nothing up.
-  void mark(GeoPoint? point) => _addressedAt = point;
+  /// [point] already has its address (the saved home address, or one that
+  /// was searched for): settling there looks nothing up, and nor does
+  /// anywhere [keepWithinMetres] of it. A lookup on its way for the spot
+  /// before is dropped, or it would replace that address.
+  void mark(GeoPoint? point, {double? keepWithinMetres}) {
+    _timer?.cancel();
+    _request++;
+    _addressedAt = point;
+    _keepWithin = keepWithinMetres ?? minMoveMetres;
+  }
 
   /// The pin came to rest on [point].
   void settled(GeoPoint point) {
-    final last = _addressedAt;
-    if (last != null && metresBetween(last, point) < minMoveMetres) return;
+    // Whatever was waiting was for a spot the pin has left.
     _timer?.cancel();
+    final last = _addressedAt;
+    if (last != null && metresBetween(last, point) < _keepWithin) return;
     _timer = Timer(debounce, () => unawaited(now(point)));
   }
 
@@ -529,6 +738,7 @@ class PinAddressLookup {
     _timer?.cancel();
     final request = ++_request;
     _addressedAt = point;
+    _keepWithin = minMoveMetres;
     String? label;
     try {
       label = await lookUp(point);
@@ -537,7 +747,11 @@ class PinAddressLookup {
       label = null;
     }
     if (request != _request) return;
-    if (label != null && label.isNotEmpty) onAddress(label);
+    if (label != null && label.isNotEmpty) {
+      onAddress(label);
+    } else {
+      onNothing?.call();
+    }
   }
 
   void dispose() {

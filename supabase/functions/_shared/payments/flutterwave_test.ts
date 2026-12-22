@@ -300,6 +300,8 @@ Deno.test("failureReason: the gateway's text becomes a key and never travels its
   // A rejected key is a key problem whatever the text says.
   assertEquals(failureReason(401, "Insufficient permission"), "gateway_http_401");
   assertEquals(failureReason(502, undefined), "gateway_http_502");
+  // Too many requests is that, although its text speaks of a limit.
+  assertEquals(failureReason(429, "Rate limit exceeded"), "gateway_http_429");
 });
 
 Deno.test("transfer: a refusal says why, as a key", async () => {
@@ -496,6 +498,85 @@ Deno.test("refund: by the charge's numeric id, in major units", async () => {
   assertEquals(none, { ok: false, reason: "charge_id_unknown" });
 });
 
+const refundWith = (fetch: () => Promise<Response>) =>
+  new FlutterwavePaymentProvider({
+    secretKey: "FLWSECK_TEST-abc-X",
+    secretHash: "hash",
+    defaultRedirectUrl: "https://suskiierrand.com/pay/return",
+    fetch,
+  }).createRefund({
+    refundId: "rf1",
+    gatewayReference: "suskii-p1",
+    gatewayChargeId: "1234",
+    amountMinor: 250000,
+    currency: "NGN",
+    reasonCode: "cancel",
+  }, signal());
+const answer = (status: number, body: unknown) => () =>
+  Promise.resolve(new Response(typeof body === "string" ? body : JSON.stringify(body), { status }));
+
+Deno.test("B1: a refund is refused only by an answer that says so", async () => {
+  const no = (message?: string) => ({ status: "error", message, data: null });
+  const refused: [number, unknown, string][] = [
+    [400, no("Insufficient funds in customer wallet"), "gateway_insufficient_balance"],
+    [400, no("Transfers are not enabled for this merchant"), "gateway_not_enabled"],
+    [403, no("Please enable IP Whitelisting to access this service"), "gateway_ip_not_allowed"],
+    [404, no("No transaction was found for this id"), "gateway_http_404"],
+    [200, no("Refund failed"), "gateway_http_200"],
+    [200, { status: "success", data: { id: 1, status: "failed" } }, "refund_refused"],
+    // Turned away at the door, whatever the body is.
+    [401, no("Invalid authorization key"), "gateway_http_401"],
+    [401, "<html>", "gateway_http_401"],
+    [429, no("Rate limit exceeded"), "gateway_http_429"],
+    [429, "slow down", "gateway_http_429"],
+  ];
+  for (const [status, body, reason] of refused) {
+    assertEquals(await refundWith(answer(status, body)), { ok: false, reason }, `${status} ${JSON.stringify(body)}`);
+  }
+});
+
+Deno.test("B1: any other answer to a refund is unclear, because it may have been made", async () => {
+  const unclear: [number, unknown, string][] = [
+    [500, { status: "error", message: "Something went wrong" }, "gateway_http_500"],
+    // The status decides, not the text.
+    [502, { status: "error", message: "Insufficient funds" }, "gateway_insufficient_balance"],
+    [408, { status: "error" }, "gateway_http_408"],
+    [504, "<html>Gateway time-out</html>", "gateway_http_504"],
+    [403, "<html>Checking your browser</html>", "gateway_http_403"],
+    [200, "not json", "gateway_http_200"],
+    [200, "null", "gateway_http_200"],
+    [200, '"ok"', "gateway_http_200"],
+    [200, {}, "gateway_http_200"],
+    [200, { status: "success" }, "gateway_http_200"],
+    [200, { status: "success", data: null }, "gateway_http_200"],
+  ];
+  for (const [status, body, reason] of unclear) {
+    assertEquals(
+      await refundWith(answer(status, body)),
+      { ok: false, reason, unclear: true },
+      `${status} ${JSON.stringify(body)}`,
+    );
+  }
+  const timeout = () => new DOMException("late", "TimeoutError");
+  assertEquals(await refundWith(() => Promise.reject(timeout())), {
+    ok: false,
+    reason: "gateway_timeout",
+    unclear: true,
+  });
+  assertEquals(await refundWith(() => Promise.reject(new TypeError("connection reset"))), {
+    ok: false,
+    reason: "gateway_unreachable",
+    unclear: true,
+  });
+  // The headers came and the body did not.
+  const cut = new ReadableStream({ start: (controller) => controller.error(timeout()) });
+  assertEquals(await refundWith(() => Promise.resolve(new Response(cut, { status: 200 }))), {
+    ok: false,
+    reason: "gateway_timeout",
+    unclear: true,
+  });
+});
+
 Deno.test("listBanks: sorted, bank rail, malformed rows dropped", async () => {
   const { p, seen } = provider(() => ({
     body: {
@@ -653,6 +734,6 @@ Deno.test("relay: an upstream timeout was forwarded, so it is ambiguous, not a r
       currency: "NGN",
       reasonCode: "item_float_unused",
     }, signal());
-    assertEquals(r, { ok: false, reason });
+    assertEquals(r, { ok: false, reason, unclear: true });
   }
 });

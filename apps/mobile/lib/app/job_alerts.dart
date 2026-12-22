@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Job alerts (ADR-0059): when a new job reaches a provider, the phone beeps
 /// and vibrates.
@@ -115,6 +117,29 @@ Future<bool> presentForegroundJobAlert(
   await show(jobAlertNotificationId(data), jobAlertTapPayload(data));
   return true;
 }
+
+/// Whether the phone lets Suskii show notifications, or null when it cannot
+/// be told: a build without Firebase.
+Future<bool?> readPhoneNotifications() async {
+  try {
+    final settings = await FirebaseMessaging.instance.getNotificationSettings();
+    return settings.authorizationStatus != AuthorizationStatus.denied;
+  } on Object {
+    return null;
+  }
+}
+
+final phoneNotificationsReaderProvider = Provider<Future<bool?> Function()>(
+  (ref) => readPhoneNotifications,
+);
+
+/// [readPhoneNotifications], read again whenever the app comes back: the
+/// answer changes in the phone's settings, where a refusal is sent.
+final phoneNotificationsProvider = FutureProvider.autoDispose<bool?>((ref) {
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(lifecycle.dispose);
+  return ref.watch(phoneNotificationsReaderProvider)();
+});
 
 /// A push's own taps and a job alert's, as one stream.
 Stream<Map<String, String>> withJobAlertTaps(

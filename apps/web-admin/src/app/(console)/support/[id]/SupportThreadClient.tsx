@@ -205,6 +205,15 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
             {ticket.userName} · {dict.support.columns.assigned}:{' '}
             {ticket.assignedToAdminId ?? dict.support.unassigned}
           </p>
+          {ticket.jobId ? (
+            <Link
+              href={`/jobs/${ticket.jobId}`}
+              data-testid="ticket-errand"
+              className="self-start text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+            >
+              {dict.support.errandCta}
+            </Link>
+          ) : null}
 
           <div className="flex flex-col gap-md">
             {ticket.messages.map((message) => (

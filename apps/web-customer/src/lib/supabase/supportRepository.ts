@@ -56,12 +56,14 @@ export class SupabaseSupportRepository {
   async createTicket(options: {
     subject: string;
     body: string;
+    jobId?: string;
     idempotencyKey: string;
   }): Promise<SupportTicket> {
     const id = await this.gateway.rpc('open_ticket', {
       p_idempotency_key: options.idempotencyKey,
       p_category: options.subject,
       p_body: options.body,
+      p_request_id: options.jobId,
     });
     const ticketId = SupabaseGateway.asId(id);
     const row = await this.gateway.selectSingle(

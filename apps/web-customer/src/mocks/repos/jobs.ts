@@ -8,6 +8,7 @@ import { simulateCustomerCharge, simulateJobEarnings, type MockBehavior } from '
 import type {
   ChatMessage,
   ChatMessageType,
+  ErrandReportReason,
   FloatTopUp,
   GeoPoint,
   LivePosition,
@@ -24,7 +25,9 @@ import type {
   SharedTrip,
   SosAlert,
   TripShare,
+  UserReport,
 } from '../types';
+import { doesJob } from '../../lib/jobPeople';
 import { MockRepo, type Unsubscribe } from './base';
 
 const PAYMENT_TTL_MS = 15 * 60_000;
@@ -374,11 +377,15 @@ export class MockChatRepository extends MockRepo {
       () => {
         const job = this.db.requests[jobId];
         if (!job) throw new AppError(ErrorCodes.unknown);
-        if (job.customerId !== this.currentUser.id && job.providerId !== this.currentUser.id) {
+        if (job.customerId !== this.currentUser.id && !doesJob(job, this.currentUser.id)) {
           throw new AppError(ErrorCodes.permissionDenied);
         }
         if (!this.isChatOpen(job)) throw new AppError(ErrorCodes.chatClosed);
         this.validatePayload(type, payload);
+        // The trigger on `messages`: between these two nobody writes, not even a worker sent by one.
+        if (job.providerId && this.isBlockedPair(job.customerId, job.providerId)) {
+          throw new AppError(ErrorCodes.blocked);
+        }
         const message: ChatMessage = {
           id: `msg-${Date.now()}`,
           jobId,
@@ -448,8 +455,7 @@ export class MockRatingRepository extends MockRepo {
         const job = this.db.requests[jobId];
         if (!job) throw new AppError(ErrorCodes.unknown);
         const isCustomer = job.customerId === user.id;
-        const isProvider = job.providerId === user.id;
-        if (!isCustomer && !isProvider) {
+        if (!isCustomer && !doesJob(job, user.id)) {
           throw new AppError(ErrorCodes.permissionDenied);
         }
         if (!RATEABLE.has(job.status) || stars < 1 || stars > 5) {
@@ -463,7 +469,7 @@ export class MockRatingRepository extends MockRepo {
           id: `rating-${Date.now()}`,
           jobId,
           raterId: user.id,
-          rateeId: isCustomer ? (job.providerId as string) : job.customerId,
+          rateeId: isCustomer ? ((job.workerId ?? job.providerId) as string) : job.customerId,
           stars,
           tagKeys,
           comment,
@@ -509,7 +515,7 @@ export class MockSafetyRepository extends MockRepo {
     const user = this.currentUser;
     const job = this.db.requests[jobId];
     if (!job) throw new AppError(ErrorCodes.unknown);
-    if (job.customerId !== user.id && job.providerId !== user.id) {
+    if (job.customerId !== user.id && !doesJob(job, user.id)) {
       throw new AppError(ErrorCodes.permissionDenied);
     }
     if (!ACTIVE_JOB_STATES.has(job.status)) {
@@ -607,6 +613,36 @@ export class MockSafetyRepository extends MockRepo {
       expiresAt: new Date(this.now().getTime() + 3_600_000),
     };
   }
+
+  async reportUser({ idempotencyKey, ...report }: UserReport & { idempotencyKey: string }): Promise<void> {
+    await this.gate();
+    // As the server's claim: the words are not part of it, so new words need a new key.
+    await this.idempotent('reportUser', idempotencyKey, `${report.userId}|${report.requestId}|${report.reason}`, () => {
+      const reporterId = this.currentUser.id;
+      if (report.userId === reporterId) throw new AppError(ErrorCodes.invalidArgument);
+      this.db.userReports.push({ ...report, reporterId });
+      return true;
+    });
+  }
+
+  async blockUser(userId: string, _reason?: ErrandReportReason): Promise<void> {
+    await this.gate();
+    const me = this.currentUser.id;
+    if (userId === me) throw new AppError(ErrorCodes.invalidArgument);
+    const mine = (this.db.blocks[me] ??= []);
+    if (!mine.includes(userId)) mine.push(userId);
+  }
+
+  async unblockUser(userId: string): Promise<void> {
+    await this.gate();
+    const me = this.currentUser.id;
+    this.db.blocks[me] = (this.db.blocks[me] ?? []).filter((id) => id !== userId);
+  }
+
+  async hasBlocked(userId: string): Promise<boolean> {
+    await this.gate();
+    return Boolean(this.db.blocks[this.currentUser.id]?.includes(userId));
+  }
 }
 
 /**
@@ -621,16 +657,21 @@ export class MockJobProgressRepository extends MockRepo {
   }
 
   /**
-   * Reveal-on-demand handover PIN (the mock's known PIN is 428135, for both
-   * kinds). PINs are never carried on the job entity, and exist only from
-   * assignment until the work is marked done.
+   * Reveal-on-demand handover PIN, for the customer alone (`reveal_job_pin`). PINs are never
+   * carried on the job entity, and exist only from assignment until the work is marked done.
+   * Asking again issues another PIN and starts the count of wrong tries over.
    */
-  async revealHandoverPin(jobId: string, _kind: HandoverPinKind): Promise<string> {
+  async revealHandoverPin(jobId: string, kind: HandoverPinKind): Promise<string> {
     await this.gate();
-    const status = this.db.requests[jobId]?.status;
-    if (status === undefined) throw new AppError(ErrorCodes.unknown);
-    if (!PIN_STATUSES.has(status)) throw new AppError(ErrorCodes.illegalTransition);
-    return '428135';
+    const job = this.db.requests[jobId];
+    if (!job || job.customerId !== this.currentUser.id) throw new AppError(ErrorCodes.requestNotFound);
+    if (!PIN_STATUSES.has(job.status)) throw new AppError(ErrorCodes.illegalTransition);
+    if (kind === 'delivery' && !job.destination) throw new AppError(ErrorCodes.jobNotFound);
+    const held = this.handoverPin(jobId, kind);
+    if (held.shown) held.pin = String((Number(held.pin) * 7 + 111_111) % 1_000_000).padStart(6, '0');
+    held.shown = true;
+    held.wrongTries = 0;
+    return held.pin;
   }
 
   /**
@@ -681,7 +722,7 @@ export class MockItemFloatRepository extends MockRepo {
    * without a receipt may still file its first one. */
   private floatJob(jobId: string, path: string | undefined): JobRequest & { itemFloat: Money } {
     const job = this.db.requests[jobId];
-    if (!job || job.providerId !== this.currentUser.id) throw new AppError(ErrorCodes.jobNotFound);
+    if (!job || !doesJob(job, this.currentUser.id)) throw new AppError(ErrorCodes.jobNotFound);
     const firstAfterConfirm = job.status === 'confirmed' && !job.floatReceipt;
     if (job.status !== 'in_progress' && job.status !== 'completed_by_provider' && !firstAfterConfirm) {
       throw new AppError(ErrorCodes.illegalTransition);

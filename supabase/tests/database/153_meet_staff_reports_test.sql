@@ -4,11 +4,11 @@
 -- has the same picture and, for a child-safety matter, the whole profile; the person's summary has
 -- what an appeal needs and still nothing they wrote; a photo status of somebody who appears under 18
 -- starts the same review as a profile photo; and taking a report asks for no fresh code, stops the
--- alarm, and is nobody's to do with a report they filed or one about themselves.
+-- alarm, says who has it, and is nobody's to do with a report they filed or one about themselves.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(50);
+SELECT plan(53);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e1811111-1111-4111-8111-153153153153', '2348000015301'),   -- A: reports
@@ -19,6 +19,7 @@ INSERT INTO auth.users (id, phone) VALUES
   ('e1863333-3333-4333-8333-153153153153', '2348000015313'),   -- S: super admin
   ('e1864444-4444-4444-8444-153153153153', '2348000015314');   -- T: support agent, NG
 UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'e18%-153153153153';
+UPDATE public.profiles SET display_name = 'Musa Idris' WHERE user_id = 'e1861111-1111-4111-8111-153153153153';
 INSERT INTO public.admin_users (user_id, roles, country_scope) VALUES
   ('e1861111-1111-4111-8111-153153153153', ARRAY['meet_moderator']::public.admin_role[], ARRAY['NG']::char(2)[]),
   ('e1862222-2222-4222-8222-153153153153', ARRAY['meet_moderator']::public.admin_role[], ARRAY['KE']::char(2)[]),
@@ -267,6 +268,9 @@ SELECT throws_ok(format('SELECT public.admin_meet_take_report(%L, %L)', 'key-153
 RESET ROLE;
 SELECT pg_temp.act('m', 'aal2', false);
 SET LOCAL ROLE authenticated;
+SELECT is((SELECT jsonb_build_array(r -> 'taken_by', r -> 'taken_by_first_name', r -> 'taken_at')
+           FROM public.admin_meet_report_queue('open') r WHERE r ->> 'report_id' = pg_temp.id('r_child')::text),
+  '[null, null, null]'::jsonb, 'while it waits nobody has it');
 SELECT is(public.admin_meet_take_report('key-153-take-m000002', pg_temp.id('r_child')),
   jsonb_build_object('report_id', pg_temp.id('r_child'), 'status', 'reviewing'),
   'a moderator takes it with the code they signed in with an hour ago');
@@ -276,6 +280,11 @@ SELECT throws_ok(format('SELECT public.admin_meet_take_report(%L, %L)', 'key-153
   'P0001', 'ERR_IDEMPOTENCY_KEY_REUSED', 'and one key is for one report');
 SELECT is((SELECT count(*)::int FROM public.admin_meet_report_queue('reviewing') r
            WHERE r ->> 'report_id' = pg_temp.id('r_child')::text), 1, 'it is in the list of taken ones');
+SELECT is((SELECT concat_ws('|', r ->> 'taken_by', r ->> 'taken_by_first_name', (r ->> 'taken_at')::timestamptz = now())
+           FROM public.admin_meet_report_queue('reviewing') r WHERE r ->> 'report_id' = pg_temp.id('r_child')::text),
+  pg_temp.uid('m') || '|Musa|t', 'with who has it and since when');
+SELECT is((SELECT concat_ws('|', d ->> 'taken_by', d ->> 'taken_by_first_name', (d ->> 'taken_at')::timestamptz = now())
+           FROM public.admin_meet_report_detail(pg_temp.id('r_child')) d), pg_temp.uid('m') || '|Musa|t', 'as when it is opened');
 RESET ROLE;
 SELECT is((SELECT count(*)::int FROM audit.log
            WHERE action = 'meet.report.take' AND target_id = pg_temp.id('r_child')::text AND actor_id = pg_temp.uid('m')

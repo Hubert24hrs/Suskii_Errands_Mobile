@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
@@ -12,7 +12,14 @@ import {
   providerKycRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import type { ProviderKind, VehicleType } from '@/mocks/types';
+import type {
+  BusinessAccount,
+  ProviderKind,
+  ProviderKycProfile,
+  ServiceArea,
+  ServiceCategory,
+  VehicleType,
+} from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import {
   BusinessFields,
@@ -38,64 +45,109 @@ import {
 
 const VEHICLES: VehicleType[] = ['walking', 'bicycle', 'motorcycle', 'tricycle', 'car', 'van', 'truck'];
 
+interface Saved {
+  profile: ProviderKycProfile;
+  businesses: BusinessAccount[];
+}
+
+/**
+ * Saving writes the whole form over what is stored, so there is no form to save until what is
+ * stored has been read (V14, 2026-12-22): read afresh for every visit, and left alone while the
+ * form is open.
+ */
 export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+  const saved = useQuery({
+    queryKey: ['provider', 'setup'],
+    queryFn: async (): Promise<Saved> => {
+      const [profile, businesses] = await Promise.all([
+        providerKycRepository.getKycProfile(),
+        organizationRepository.getMyBusinessAccounts(),
+      ]);
+      return { profile, businesses };
+    },
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const categories = useQuery({ queryKey: ['catalog', 'categories'], queryFn: () => catalogRepository.getCategories() });
+  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
+  const failed = [saved, categories, bootstrap].find((query) => query.isLoadingError);
+
+  return (
+    <ProviderPage locale={locale} dict={dict}>
+      {failed ? (
+        <StateBlock
+          variant="error"
+          errorMessage={errorText(dict, failed.error)}
+          retryLabel={dict.common.retry}
+          onRetry={() => void failed.refetch()}
+        />
+      ) : saved.data && categories.data && bootstrap.data ? (
+        <SetupForm
+          saved={saved.data}
+          categories={categories.data}
+          areas={bootstrap.data.countryPack.serviceAreas ?? []}
+          locale={locale}
+          dict={dict}
+        />
+      ) : (
+        <StateBlock variant="loading" />
+      )}
+    </ProviderPage>
+  );
+}
+
+function SetupForm({
+  saved: { profile, businesses },
+  categories,
+  areas,
+  locale,
+  dict,
+}: {
+  saved: Saved;
+  categories: ServiceCategory[];
+  areas: ServiceArea[];
+  locale: Locale;
+  dict: Dictionary;
+}) {
   const t = dict.provider.onboarding;
   const router = useRouter();
   const queryClient = useQueryClient();
-  const profile = useQuery({ queryKey: ['provider', 'kyc'], queryFn: () => providerKycRepository.getKycProfile() });
-  const categories = useQuery({ queryKey: ['catalog', 'categories'], queryFn: () => catalogRepository.getCategories() });
-  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: () => bootstrapRepository.getBootstrap() });
-  const areas = bootstrap.data?.countryPack.serviceAreas ?? [];
+  // Staff have approved this provider: the server then refuses another vehicle or business name,
+  // and by that time it has already replaced the services and states of the same save.
+  const approved = profile.overallStatus === 'verified';
 
   // A business provider is a registered company (2026-12-10): register_business
   // with purpose 'provider' makes the provider profile a business one, and
   // the business sends offers only once an admin has verified it.
-  const businesses = useQuery({
-    queryKey: ['business', 'accounts'],
-    queryFn: () => organizationRepository.getMyBusinessAccounts(),
-  });
-  const providerBusiness = businesses.data?.find((b) => b.isProvider && b.role === 'owner');
-  const [kind, setKind] = useState<ProviderKind>('individual');
-  const [business, setBusiness] = useState<BusinessFieldValues>(emptyBusinessFields);
+  const owned = businesses.find((b) => b.role === 'owner');
+  const providerBusiness = businesses.find((b) => b.isProvider && b.role === 'owner');
+  const [kind, setKind] = useState<ProviderKind>(owned?.isProvider ? 'business' : profile.kind);
+  // A business already registered to order errands is the same company: start
+  // from its details. The registration number is sealed, so it is typed again.
+  const [business, setBusiness] = useState<BusinessFieldValues>(() => ({
+    ...emptyBusinessFields,
+    legalName: owned?.legalName ?? '',
+    businessType: owned?.businessType ?? '',
+    addressLine: owned?.addressLine ?? '',
+    city: owned?.city ?? '',
+    stateRegion: owned?.stateRegion ?? '',
+    contactEmail: owned?.contactEmail ?? '',
+    contactPhone: owned?.contactPhone ?? '',
+  }));
   const businessKey = useRef<{ forInput: string; key: string }>(undefined);
-  const [services, setServices] = useState<string[]>([]);
+  // Only what is still on offer: a service or state withdrawn since then is nowhere on this form,
+  // and the server would refuse the whole save for it.
+  const [services, setServices] = useState(() =>
+    profile.serviceCategoryIds.filter((id) => categories.some((c) => c.id === id)),
+  );
+  const [states, setStates] = useState(() =>
+    profile.serviceAreaIds.filter((code) => areas.some((area) => area.code === code)),
+  );
   const [serviceQuery, setServiceQuery] = useState('');
-  const [state, setState] = useState('');
-  const [vehicle, setVehicle] = useState<VehicleType | ''>('');
+  const [vehicle, setVehicle] = useState<VehicleType | ''>(profile.vehicleType ?? '');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
   const key = useRef<{ forInput: string; key: string }>(undefined);
-
-  useEffect(() => {
-    const p = profile.data;
-    if (!p) return;
-    setKind(p.kind);
-    setServices(p.serviceCategoryIds);
-    setState(p.serviceAreaIds[0] ?? '');
-    setVehicle(p.vehicleType ?? '');
-  }, [profile.data]);
-
-  // A business already registered to order errands is the same company: start
-  // from its details. The registration number is sealed, so it is typed again.
-  useEffect(() => {
-    const own = businesses.data?.find((b) => b.role === 'owner');
-    if (!own) return;
-    if (own.isProvider) setKind('business');
-    setBusiness((current) =>
-      current.legalName !== ''
-        ? current
-        : {
-            ...current,
-            legalName: own.legalName,
-            businessType: own.businessType ?? '',
-            addressLine: own.addressLine ?? '',
-            city: own.city ?? '',
-            stateRegion: own.stateRegion ?? '',
-            contactEmail: own.contactEmail ?? '',
-            contactPhone: own.contactPhone ?? '',
-          },
-    );
-  }, [businesses.data]);
 
   const registering = kind === 'business' && !providerBusiness;
 
@@ -103,10 +155,9 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
     const input = {
       kind,
       serviceCategoryIds: services,
-      // One state, from the dropdown: the code goes over the wire.
-      serviceAreaIds: state ? [state] : [],
-      vehicleType: vehicle || undefined,
-      businessName: registering ? business.legalName.trim() || undefined : undefined,
+      serviceAreaIds: states,
+      vehicleType: approved ? undefined : vehicle || undefined,
+      businessName: registering && !approved ? business.legalName.trim() || undefined : undefined,
     };
     const forInput = JSON.stringify(input);
     if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
@@ -123,11 +174,17 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
         }
         await organizationRepository.registerBusiness(register, businessKey.current.key);
         businessKey.current = undefined;
-        await queryClient.invalidateQueries({ queryKey: ['business', 'accounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['business', 'accounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['provider', 'setup'] });
       }
-      setNotice({ text: registering ? t.businessRegistered : t.saved, tone: 'success' });
-      await queryClient.invalidateQueries({ queryKey: ['provider', 'kyc'] });
-      router.push(`/${locale}/provider/verification?firstRun=1`);
+      // The start-up data says how far this provider has come: the home went on asking for a set-up
+      // that was done.
+      for (const stale of [['bootstrap'], ['provider', 'kyc'], ['provider', 'home']]) {
+        void queryClient.invalidateQueries({ queryKey: stale });
+      }
+      const done = approved ? t.savedApproved : t.saved;
+      setNotice({ text: registering ? t.businessRegistered : done, tone: 'success' });
+      if (!approved) router.push(`/${locale}/provider/verification?firstRun=1`);
     } catch (error) {
       setNotice({ text: errorText(dict, error), tone: 'error' });
     } finally {
@@ -135,20 +192,12 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
     }
   }
 
-  if (profile.isPending || categories.isPending || businesses.isPending) {
-    return (
-      <ProviderPage locale={locale} dict={dict}>
-        <StateBlock variant="loading" />
-      </ProviderPage>
-    );
-  }
-
   const words = serviceQuery.trim().toLowerCase().split(/\s+/).filter((w) => w !== '');
   // Chosen services stay listed whatever the search, so a provider never loses one from view.
-  const shownServices = (categories.data ?? []).filter((c) => {
+  const shownServices = categories.filter((c) => {
     if (services.includes(c.id) || words.length === 0) return true;
     const haystack = [
-      categoryLabel(dict, categories.data ?? [], c.id),
+      categoryLabel(dict, categories, c.id),
       categoryDescription(dict, c) ?? '',
       ...Object.values(c.displayNames ?? {}),
       c.id.replace(/_/g, ' '),
@@ -159,7 +208,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
   });
 
   return (
-    <ProviderPage locale={locale} dict={dict}>
+    <>
       <h1 className={pageTitle}>{t.title}</h1>
       <section className={`${card} flex flex-col gap-lg`}>
         <fieldset className="flex flex-col gap-xs">
@@ -226,7 +275,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
                   }
                 />
                 <span className="flex flex-col">
-                  {categoryLabel(dict, categories.data ?? [], c.id)}
+                  {categoryLabel(dict, categories, c.id)}
                   {categoryDescription(dict, c) ? (
                     <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
                       {categoryDescription(dict, c)}
@@ -241,44 +290,72 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
           ) : null}
         </fieldset>
 
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.state}</span>
-          <select data-testid="onboarding-state" value={state} onChange={(e) => setState(e.target.value)} className={inputClass}>
-            <option value="">{t.stateHint}</option>
-            {areas.map((area) => (
-              <option key={area.code} value={area.code}>
-                {area.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-col gap-xs">
+          <label className="flex flex-col gap-xs">
+            <span className={labelClass}>{t.state}</span>
+            <select
+              data-testid="onboarding-state"
+              value={states[0] ?? ''}
+              onChange={(e) => setStates(e.target.value ? [e.target.value] : [])}
+              className={inputClass}
+            >
+              <option value="">{t.stateHint}</option>
+              {areas.map((area) => (
+                <option key={area.code} value={area.code}>
+                  {area.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* Older versions of the app took several; the list above holds one. */}
+          {states.length > 1 ? (
+            <p data-testid="onboarding-states" className={mutedText}>
+              {fill(t.statesSaved, {
+                states: states.map((code) => areas.find((area) => area.code === code)?.name ?? code).join(', '),
+              })}
+            </p>
+          ) : null}
+        </div>
 
-        <label className="flex flex-col gap-xs">
-          <span className={labelClass}>{t.vehicle}</span>
-          <select value={vehicle} onChange={(e) => setVehicle(e.target.value as VehicleType | '')} className={inputClass}>
-            <option value="">{t.vehicleNone}</option>
-            {VEHICLES.map((v) => (
-              <option key={v} value={v}>
-                {t.vehicleTypes[v]}
-              </option>
-            ))}
-          </select>
-        </label>
+        {approved ? (
+          <div className="flex flex-col gap-xs" data-testid="onboarding-vehicle-fixed">
+            <span className={labelClass}>{t.vehicle}</span>
+            <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+              {vehicle ? t.vehicleTypes[vehicle] : t.vehicleNone}
+            </span>
+            <p className={mutedText}>{t.vehicleFixed}</p>
+          </div>
+        ) : (
+          <label className="flex flex-col gap-xs">
+            <span className={labelClass}>{t.vehicle}</span>
+            <select value={vehicle} onChange={(e) => setVehicle(e.target.value as VehicleType | '')} className={inputClass}>
+              {/* A saved vehicle can be changed and not taken away: "On foot" says the same. */}
+              {profile.vehicleType ? null : <option value="">{t.vehicleNone}</option>}
+              {VEHICLES.map((v) => (
+                <option key={v} value={v}>
+                  {t.vehicleTypes[v]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div>
           <button
             type="button"
             data-testid="onboarding-save"
-            disabled={busy || services.length === 0 || !state || (registering && !businessFieldsComplete(business))}
+            disabled={
+              busy || services.length === 0 || states.length === 0 || (registering && !businessFieldsComplete(business))
+            }
             onClick={() => void save()}
             className={btnPrimary}
           >
-            {t.save}
+            {approved ? t.saveApproved : t.save}
           </button>
         </div>
         <Notice text={notice?.text} tone={notice?.tone} />
-        <p className={mutedText}>{dict.provider.lockedBody}</p>
+        {approved ? null : <p className={mutedText}>{dict.provider.lockedBody}</p>}
       </section>
-    </ProviderPage>
+    </>
   );
 }

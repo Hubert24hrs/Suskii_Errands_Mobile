@@ -106,8 +106,8 @@ several photos at a time.
 - **Cost:** two units a photo, so about 500 photos a month are free and the next 1,000 cost 3 US
   dollars. The worker takes at most ten photos a minute, which caps a day at about 43 US dollars
   however many are uploaded.
-- **Time:** a photo appears one Google call later than before, ten seconds at most when Google
-  answers at all.
+- **Time:** a photo appears one Google call later than before, usually a few seconds. When Google fails
+  first and answers when asked again, it is one to three minutes.
 - An older worker on the new database (the minutes of a deploy, or a rollback of the functions) sends
   no answer, and its photos wait for a person. A new worker on a database without the migration is
   refused, which is why the database is deployed first (RB-14).

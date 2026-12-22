@@ -278,6 +278,7 @@ class ProfilePage extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.group_add_outlined),
               title: Text(l10n.profileReferrals),
+              subtitle: Text(l10n.profileReferralsNote),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push(AppRoutes.customerReferrals),
             ),

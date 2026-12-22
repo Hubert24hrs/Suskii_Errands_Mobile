@@ -103,33 +103,43 @@ class TicketDraft {
 }
 
 /// Outlives the sheet, so a ticket that could not be sent is still there when
-/// the person opens it again (C1), and ends with their session.
-final ticketDraftProvider = Provider<TicketDraft>((ref) {
+/// the person opens it again (C1), and ends with their session. One for each
+/// errand help is asked about, and one for everything else (null).
+final ticketDraftProvider = Provider.family<TicketDraft, String?>((ref, _) {
   ref.watch(sessionUserIdProvider);
   return TicketDraft();
 });
 
-/// New-ticket sheet: subject + body, one idempotency key per intent.
-Future<void> showNewTicketSheet(BuildContext context) {
+/// New-ticket sheet: subject + body, one idempotency key per intent. Opened
+/// from an errand, the ticket names it and starts with [subject].
+Future<void> showNewTicketSheet(
+  BuildContext context, {
+  String? jobId,
+  String subject = '',
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (BuildContext context) => const NewTicketSheet(),
+    builder: (BuildContext context) =>
+        NewTicketSheet(jobId: jobId, subject: subject),
   );
 }
 
 class NewTicketSheet extends ConsumerStatefulWidget {
-  const NewTicketSheet({super.key});
+  const NewTicketSheet({this.jobId, this.subject = '', super.key});
+
+  final String? jobId;
+  final String subject;
 
   @override
   ConsumerState<NewTicketSheet> createState() => _NewTicketSheetState();
 }
 
 class _NewTicketSheetState extends ConsumerState<NewTicketSheet> {
-  late final TicketDraft _draft = ref.read(ticketDraftProvider);
+  late final TicketDraft _draft = ref.read(ticketDraftProvider(widget.jobId));
   late final TextEditingController _subject = TextEditingController(
-    text: _draft.subject,
+    text: _draft.subject.isEmpty ? widget.subject : _draft.subject,
   );
   late final TextEditingController _body = TextEditingController(
     text: _draft.body,
@@ -155,6 +165,7 @@ class _NewTicketSheetState extends ConsumerState<NewTicketSheet> {
             subject: subject,
             body: body,
             idempotencyKey: _draft.key.of((subject, body)),
+            jobId: widget.jobId,
           );
       _draft.clear();
       if (mounted) {
@@ -202,7 +213,14 @@ class _NewTicketSheetState extends ConsumerState<NewTicketSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(l10n.supportNewTicket, style: theme.textTheme.titleLarge),
+            Text(
+              widget.jobId == null ? l10n.supportNewTicket : l10n.jobHelpCta,
+              style: theme.textTheme.titleLarge,
+            ),
+            if (widget.jobId != null) ...<Widget>[
+              const SizedBox(height: SSpacing.xs),
+              Text(l10n.supportErrandNote, style: theme.textTheme.bodySmall),
+            ],
             const SizedBox(height: SSpacing.md),
             STextField(
               label: l10n.supportSubjectHint,

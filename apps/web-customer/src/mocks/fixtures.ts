@@ -30,6 +30,7 @@ import type {
   SosAlert,
   SupportTicket,
   TrustedContact,
+  UserReport,
   VerificationSession,
   WalletSummary,
   WalletTransaction,
@@ -156,11 +157,17 @@ export class MockDatabase {
   proofs: Record<string, Proof[]> = {};
   availability: Record<string, AvailabilitySlot[]> = {};
   earningsGoals: Record<string, EarningsGoal> = {};
-  organizations: Record<string, Organization> = {};
+  organizations: Record<string, Omit<Organization, 'myRole'>> = {};
   orgMembers: Record<string, OrgMember[]> = {};
   /** Invitations waiting for each user. */
   orgInvitations: Record<string, OrgInvitation[]> = {};
   vehicles: Record<string, Vehicle[]> = {};
+  /** `public.blocks`: the people each user blocked. A block counts for both of them. */
+  blocks: Record<string, string[]> = {};
+  /** `public.reports`: what people on an errand told staff about the other one. */
+  userReports: (UserReport & { reporterId: string })[] = [];
+  /** The handover PINs asked for or tried so far, by `<job>:<kind>`. */
+  handoverPins: Record<string, { pin: string; shown: boolean; wrongTries: number }> = {};
   /** Org-accepted jobs awaiting dispatch, per organization. */
   orgAssignableJobs: Record<string, string[]> = {};
 
@@ -205,6 +212,7 @@ export class MockDatabase {
         countryCode: 'NG',
         preferredLanguage: 'en',
         activeMode: 'customer',
+        signupRole: 'provider',
         customerVerification: 'unverified',
         providerVerification: 'unverified',
         trustLevel: 'new',
@@ -222,6 +230,18 @@ export class MockDatabase {
         providerVerification: 'unverified',
         trustLevel: 'new',
         createdAt: daysFrom(now, -1),
+      },
+      // Works for SwiftErrands Ltd, and on his own.
+      'provider-musa': {
+        id: 'provider-musa',
+        displayName: 'Musa Bello',
+        countryCode: 'NG',
+        preferredLanguage: 'en',
+        activeMode: 'provider',
+        customerVerification: 'verified',
+        providerVerification: 'verified',
+        trustLevel: 'verified',
+        createdAt: daysFrom(now, -200),
       },
       // Just signed up: no phone number yet, and no errand or job.
       'user-bisi': {
@@ -952,6 +972,17 @@ export class MockDatabase {
           createdAt: hoursFrom(now, -1),
         },
       ],
+      // A job the demo person does for somebody else (`job-p1`, below).
+      'job-p1': [
+        {
+          id: 'msg-p1-1',
+          jobId: 'job-p1',
+          senderId: 'user-chidi',
+          type: 'text',
+          text: 'The gate is the blue one. Call me when you get there.',
+          createdAt: minutesFrom(now, -40),
+        },
+      ],
     };
 
     this.wallets = {
@@ -1016,6 +1047,34 @@ export class MockDatabase {
           amount: { amountMinor: 150000, currency: 'NGN' },
           descriptionKey: 'txnRefundItemFloat',
           createdAt: daysFrom(now, -2),
+        },
+      ],
+      // A withdrawal staff refused, and a payment his bank turned away.
+      'provider-musa': [
+        {
+          id: 'txn-m1',
+          kind: 'payout',
+          status: 'failed',
+          amount: { amountMinor: 60000000, currency: 'NGN' },
+          descriptionKey: 'txnWithdrawal',
+          rejectionReasonKey: 'withdrawal_name_mismatch',
+          createdAt: daysFrom(now, -1),
+        },
+        {
+          id: 'txn-m2',
+          kind: 'payout',
+          status: 'failed',
+          amount: { amountMinor: 1050000, currency: 'NGN' },
+          descriptionKey: 'txnWithdrawal',
+          createdAt: daysFrom(now, -3),
+        },
+        {
+          id: 'txn-m3',
+          kind: 'credit',
+          status: 'completed',
+          amount: { amountMinor: 1050000, currency: 'NGN' },
+          descriptionKey: 'txnJobEarnings',
+          createdAt: daysFrom(now, -4),
         },
       ],
     };
@@ -1332,6 +1391,23 @@ export class MockDatabase {
         agreedPrice: ngn(400000),
         providerId: 'user-ada',
       },
+      // Won by a business, which gave it to one of its workers.
+      'job-w1': {
+        id: 'job-w1',
+        customerId: 'user-chidi',
+        categoryId: 'errands_delivery',
+        isCustomCategory: false,
+        description: 'Take three boxes of samples to a shop in Balogun Market.',
+        mediaPaths: [],
+        pickup: { label: 'Allen Avenue, Ikeja', point: { latitude: 6.6018, longitude: 3.3515 } },
+        destination: { label: 'Balogun Market, Lagos Island', point: { latitude: 6.4549, longitude: 3.3874 } },
+        urgency: 'standard',
+        status: 'assigned',
+        createdAt: hoursFrom(now, -3),
+        agreedPrice: ngn(700000),
+        providerId: 'provider-swift',
+        workerId: 'provider-musa',
+      },
     };
     Object.assign(this.requests, feed, jobs);
 
@@ -1378,7 +1454,8 @@ export class MockDatabase {
       userId: 'user-ada',
       kind: 'individual',
       serviceCategoryIds: ['errands_delivery', 'shopping'],
-      serviceAreaIds: ['lagos'],
+      // Two, as older versions of the app let people choose.
+      serviceAreaIds: ['lagos', 'ogun'],
       vehicleType: 'motorcycle',
       overallStatus: 'verified',
       submittedForReviewAt: daysFrom(now, -40),

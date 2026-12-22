@@ -10,6 +10,7 @@ import { dict } from '../src/lib/i18n.ts';
 import {
   BAN_REASONS,
   ageFrom,
+  hasMeet,
   isRunning,
   mayLift,
   maySign,
@@ -63,6 +64,14 @@ test('a moderator lifts only their own of up to 30 days that nobody asked to mak
 test('the longest a moderator can give is one they can lift again', () => {
   const endsAt = suspensionEnd(30, false, now);
   assert.equal(mayLift(suspension({ startsAt: now, endsAt }), moderator, now), true);
+});
+
+test('the Directory leads to whoever Meet knows, somebody it refused for their age included', () => {
+  // What the server says of an account that never opened Meet.
+  const never = { profile: undefined, eligibility: undefined };
+  assert.equal(hasMeet(never), false);
+  assert.equal(hasMeet({ ...never, profile: { status: 'active' } }), true);
+  assert.equal(hasMeet({ ...never, eligibility: { status: 'refused_minor' } }), true);
 });
 
 test('a permanent ban is signed by another super admin, never by who asked or who it is about', () => {

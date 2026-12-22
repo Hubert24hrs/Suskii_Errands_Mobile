@@ -396,6 +396,17 @@ final bootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
   }
 }, retry: _bootstrapRetry);
 
+/// The rule for every provider without one of its own. Riverpod reads a failed
+/// provider again, ten times over 38 seconds, and its page shows loading all
+/// the while. That suits a connection that dropped or a session being renewed;
+/// a refusal is the same answer the tenth time, so the page says it at once.
+Duration? appRetry(int retryCount, Object error) =>
+    error is AppError &&
+        error.code != ErrorCodes.network &&
+        error.code != ErrorCodes.unauthenticated
+    ? null
+    : ProviderContainer.defaultRetry(retryCount, error);
+
 /// Riverpod retries a failed provider up to ten times, and while it waits
 /// the provider reads as loading, so the router holds the splash. For a
 /// backend that never answers that is eleven bootstrap deadlines, over four
@@ -558,6 +569,18 @@ final chatPhotoProvider = FutureProvider.autoDispose.family<Uint8List?, String>(
   },
 );
 
+/// A photo the customer put on their request, read as proof photos are:
+/// through the authenticated object endpoint, where the `request-media`
+/// policy lets in the customer, the providers the errand is offered to and
+/// the one who took it. Null on the mock backend, which has no storage.
+final requestPhotoProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, path) async {
+      ref.watch(sessionUserIdProvider);
+      final gateway = ref.watch(supabaseGatewayProvider);
+      if (gateway == null) return null;
+      return gateway.authenticatedObject('request-media', path);
+    });
+
 final walletSummaryProvider = FutureProvider<WalletSummary>(
   (ref) => ref.watch(walletRepositoryProvider).getSummary(),
 );
@@ -664,6 +687,12 @@ final providerLocationProvider = StreamProvider.autoDispose
 
 final activeSosProvider = StreamProvider.family<SosAlert?, String>(
   (ref, jobId) => ref.watch(safetyRepositoryProvider).watchActiveSos(jobId),
+);
+
+/// Whether the signed-in person has blocked somebody. Only their own block:
+/// that somebody blocked them is not told, and shows as a refused message.
+final hasBlockedProvider = FutureProvider.autoDispose.family<bool, String>(
+  (ref, userId) => ref.watch(safetyRepositoryProvider).hasBlocked(userId),
 );
 
 /// The business a request was placed for (null for a personal request).

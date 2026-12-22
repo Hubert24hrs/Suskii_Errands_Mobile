@@ -8,13 +8,16 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../app/device_location.dart';
 import '../../app/error_l10n.dart';
+import '../../app/job_alerts.dart';
 import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/job_card.dart';
 import 'feed_request_sheet.dart';
 import 'provider_dashboard_header.dart';
+import 'provider_position.dart';
 
 /// Provider dashboard: the account header (tier, goal, balance, withdraw),
 /// online toggle, today's earnings, document reminders and open requests
@@ -49,12 +52,31 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
     }
   }
 
+  /// The phone asks if it still can; after that only its settings help.
+  Future<void> _turnOnLocation() async {
+    final location = ref.read(deviceLocationProvider);
+    final access = await location.ensureAccess();
+    if (!mounted) return;
+    switch (access) {
+      case LocationAccess.granted:
+        await ref.read(providerPositionProvider.notifier).send();
+      case LocationAccess.blocked:
+        await location.openSettings();
+      case LocationAccess.serviceOff:
+        await location.openLocationSettings();
+      case LocationAccess.denied:
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).languageCode;
     final summary = ref.watch(providerHomeProvider);
+    final noPosition = ref.watch(providerPositionProvider);
+    final locationOff =
+        noPosition == 'location_off' || noPosition == 'location_denied';
     final nearby = ref.watch(nearbyRequestsProvider);
     final categories =
         ref.watch(categoriesProvider).value ?? const <ServiceCategory>[];
@@ -113,6 +135,22 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
                         leading: const Icon(Icons.hourglass_top_outlined),
                         title: Text(l10n.providerVerificationPending),
                       ),
+                    )
+                  // Only somebody verified gets into provider mode, so this
+                  // is an ID that ran out or a newer one refused.
+                  else if (data.verificationStatus !=
+                      VerificationStatus.verified)
+                    Card(
+                      child: ListTile(
+                        leading: Icon(
+                          Icons.error_outline,
+                          color: theme.colorScheme.error,
+                        ),
+                        title: Text(l10n.providerVerificationLapsed),
+                        subtitle: Text(l10n.providerVerificationLapsedBody),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.push(AppRoutes.providerKyc),
+                      ),
                     ),
                   Card(
                     child: SwitchListTile(
@@ -121,6 +159,13 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
                             ? l10n.providerOnlineNow
                             : l10n.providerOfflineNow,
                       ),
+                      // Alerts still come (ADR-0059), by another place.
+                      subtitle:
+                          data.online ||
+                              data.verificationStatus !=
+                                  VerificationStatus.verified
+                          ? null
+                          : Text(l10n.feedOfflineNote),
                       secondary: Icon(
                         Icons.circle,
                         size: 14,
@@ -134,6 +179,24 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
                           : (bool value) => unawaited(_setOnline(value)),
                     ),
                   ),
+                  if (data.online && noPosition != null)
+                    _Notice(
+                      key: const ValueKey<String>('feed.noPosition'),
+                      icon: Icons.location_off_outlined,
+                      text: locationOff
+                          ? l10n.feedLocationOff
+                          : l10n.feedLocationUnknown,
+                      action: locationOff ? l10n.mapTurnOnLocation : null,
+                      onAction: _turnOnLocation,
+                    ),
+                  if (ref.watch(phoneNotificationsProvider).value == false)
+                    _Notice(
+                      key: const ValueKey<String>('feed.alertsOff'),
+                      icon: Icons.notifications_off_outlined,
+                      text: l10n.feedAlertsOff,
+                      action: l10n.addressOpenSettings,
+                      onAction: ref.read(deviceLocationProvider).openSettings,
+                    ),
                   const SizedBox(height: SSpacing.sm),
                   Card(
                     child: Padding(
@@ -217,6 +280,52 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
                   ],
                 );
               },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Something on this phone keeps jobs from the provider, and the way out.
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.icon,
+    required this.text,
+    required this.onAction,
+    this.action,
+    super.key,
+  });
+
+  final IconData icon;
+  final String text;
+  final String? action;
+  final Future<void> Function() onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(icon, color: theme.colorScheme.error),
+            const SizedBox(width: SSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(text, style: theme.textTheme.bodyMedium),
+                  if (action case final String action)
+                    TextButton(
+                      onPressed: () => unawaited(onAction()),
+                      child: Text(action),
+                    ),
+                ],
+              ),
             ),
           ],
         ),

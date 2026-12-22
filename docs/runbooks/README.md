@@ -52,7 +52,7 @@ not exist yet and mark those steps inline: **RB-05** (`[VENDOR]`, no identity ve
 | [RB-04](RB-04-payout-failures.md) | Payout and withdrawal failures | 5 | Failed or reversed transfers, frozen balances. **Written** |
 | [RB-05](RB-05-kyc-vendor-outage.md) | KYC vendor outage | 4 | Vendor unavailable; queueing and the no-auto-approve rule. **Written**; vendor steps marked `[VENDOR]` because none is contracted |
 | [RB-06](RB-06-sos-escalation.md) | SOS escalation | 4 | SOS raised; acknowledgement, dispatch, follow-up. **Written**; with no partner contracted, every escalation is a phone call |
-| [RB-07](RB-07-data-breach.md) | Data breach and regulator notification | 2 | Per-country clocks (NG 72 h, ZA eServices portal, KE, GH, UG). **Written** |
+| [RB-07](RB-07-data-breach.md) | Data breach and regulator notification | 2 | Per-country clocks (NG 72 h, RW 48 h, ZA eServices portal, KE, GH, UG). **Written** |
 | [RB-08](RB-08-country-go-live.md) | Country go-live | 10 | Running the checklist and flipping a pack to `live`; the release day of 1.6.0, with the order, Meet's opening to everyone and what to do if Rwanda is not ready. **Written** |
 | [RB-09](RB-09-backup-restore.md) | Backup restore drill (daily and logical backups; no PITR, ADR-0061) | 2 | Rehearsed restore; documented RPO/RTO. **Written** |
 | [RB-10](RB-10-key-rotation.md) | Key rotation | 2 | Rotating envelope-encryption keys and vendor secrets (ADR-0007). **Written** |

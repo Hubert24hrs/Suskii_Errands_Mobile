@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -162,95 +163,17 @@ class _OrgBody extends ConsumerWidget {
   final Organization organization;
 
   Future<void> _inviteMember(BuildContext context, WidgetRef ref) async {
-    final l10n = AppLocalizations.of(context);
-    final phoneController = TextEditingController();
-    var role = BusinessRole.worker;
-
     final invited = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: SSpacing.lg,
-              right: SSpacing.lg,
-              bottom:
-                  MediaQuery.of(sheetContext).viewInsets.bottom + SSpacing.lg,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text(
-                  l10n.orgInvite,
-                  style: Theme.of(sheetContext).textTheme.titleLarge,
-                ),
-                const SizedBox(height: SSpacing.lg),
-                STextField(
-                  label: l10n.orgInvitePhone,
-                  controller: phoneController,
-                  keyboardType: TextInputType.phone,
-                ),
-                const SizedBox(height: SSpacing.md),
-                SegmentedButton<BusinessRole>(
-                  segments: <ButtonSegment<BusinessRole>>[
-                    ButtonSegment<BusinessRole>(
-                      value: BusinessRole.dispatcher,
-                      label: Text(
-                        businessRoleLabel(l10n, BusinessRole.dispatcher),
-                      ),
-                    ),
-                    ButtonSegment<BusinessRole>(
-                      value: BusinessRole.worker,
-                      label: Text(businessRoleLabel(l10n, BusinessRole.worker)),
-                    ),
-                  ],
-                  selected: <BusinessRole>{role},
-                  onSelectionChanged: (selection) =>
-                      setState(() => role = selection.first),
-                ),
-                const SizedBox(height: SSpacing.lg),
-                SButton(
-                  label: l10n.orgInviteSend,
-                  onPressed: () => Navigator.of(sheetContext).pop(true),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => const _InviteSheet(),
     );
-
     if (invited != true || !context.mounted) return;
-    // Keyed per phone number, not per screen (M3.14): two invitations can be
-    // in flight, and they are different intents.
-    final keys = ref.read(idempotencyKeysProvider);
-    final phone = phoneController.text.trim();
-    final intent = 'org.invite:$phone';
-    try {
-      await ref
-          .read(organizationRepositoryProvider)
-          .inviteMember(
-            phoneE164: phone,
-            role: role,
-            idempotencyKey: keys.forIntent(intent),
-          );
-      keys.done(intent);
-      ref.invalidate(orgMembersProvider);
-      if (context.mounted) {
-        showSToast(context, l10n.orgInviteSent);
-      }
-    } on Object catch (error) {
-      if (context.mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
-      }
-    }
+    ref
+      ..invalidate(orgMembersProvider)
+      ..invalidate(myOrganizationProvider);
+    showSToast(context, AppLocalizations.of(context).orgInviteSent);
   }
 
   Future<void> _removeMember(
@@ -831,6 +754,117 @@ class _OrgBody extends ConsumerWidget {
               variant: SButtonVariant.secondary,
               expand: false,
               onPressed: () => _dispatchJob(context, ref, job),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Invites somebody by email address. It stays open until the server has
+/// answered, so a refusal does not cost what was typed.
+class _InviteSheet extends ConsumerStatefulWidget {
+  const _InviteSheet();
+
+  @override
+  ConsumerState<_InviteSheet> createState() => _InviteSheetState();
+}
+
+class _InviteSheetState extends ConsumerState<_InviteSheet> {
+  final TextEditingController _email = TextEditingController();
+  final IntentKey _key = IntentKey();
+  BusinessRole _role = BusinessRole.worker;
+  bool _sending = false;
+  bool _notAnAddress = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final email = _email.text.trim();
+    if (!isEmailAddress(email)) {
+      setState(() => _notAnAddress = true);
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _notAnAddress = false;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(organizationRepositoryProvider)
+          .inviteMember(
+            email: email,
+            role: _role,
+            idempotencyKey: _key.of((email, _role)),
+          );
+      _key.done();
+      if (mounted) Navigator.of(context).pop(true);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _error = localizedError(AppLocalizations.of(context), error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(
+          left: SSpacing.lg,
+          right: SSpacing.lg,
+          bottom: MediaQuery.of(context).viewInsets.bottom + SSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(l10n.orgInvite, style: theme.textTheme.titleLarge),
+            const SizedBox(height: SSpacing.sm),
+            Text(l10n.orgInviteHow, style: theme.textTheme.bodySmall),
+            const SizedBox(height: SSpacing.lg),
+            STextField(
+              label: l10n.authEmailLabel,
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              errorText: _notAnAddress ? l10n.authEmailInvalid : null,
+              onChanged: (_) {
+                if (_notAnAddress) setState(() => _notAnAddress = false);
+              },
+            ),
+            const SizedBox(height: SSpacing.md),
+            SegmentedButton<BusinessRole>(
+              segments: <ButtonSegment<BusinessRole>>[
+                for (final role in <BusinessRole>[
+                  BusinessRole.dispatcher,
+                  BusinessRole.worker,
+                ])
+                  ButtonSegment<BusinessRole>(
+                    value: role,
+                    label: Text(businessRoleLabel(l10n, role)),
+                  ),
+              ],
+              selected: <BusinessRole>{_role},
+              onSelectionChanged: (selection) =>
+                  setState(() => _role = selection.first),
+            ),
+            const SizedBox(height: SSpacing.lg),
+            SInlineError(message: _error),
+            SButton(
+              label: l10n.orgInviteSend,
+              onPressed: _send,
+              loading: _sending,
             ),
           ],
         ),

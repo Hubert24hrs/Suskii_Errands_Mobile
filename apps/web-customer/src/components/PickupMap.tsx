@@ -82,6 +82,7 @@ export function PickupMap({
   onFound,
   onNoAddress,
   showSearch = false,
+  offerMyLocation = true,
   startFromLastKnown = false,
 }: {
   dict: Dictionary;
@@ -95,6 +96,8 @@ export function PickupMap({
    * address can match another place, and every ask spends their hourly allowance.
    */
   showSearch?: boolean;
+  /** Whether "Use my location" is there. Not for a place everybody can see. */
+  offerMyLocation?: boolean;
   /**
    * With no point, start from the browser's position when location is already
    * allowed (never prompts), and report it as the pin. Callers set it once they
@@ -402,7 +405,7 @@ export function PickupMap({
     </div>
   ) : null;
 
-  const locate = (
+  const locate = offerMyLocation ? (
     <button
       type="button"
       onClick={() => void useMyLocation()}
@@ -412,7 +415,7 @@ export function PickupMap({
     >
       {dict.map.useMyLocation}
     </button>
-  );
+  ) : null;
 
   const locationProblem = failed ? (
     <p role="alert" data-testid="map-location-error" className="text-body-small text-error dark:text-error-dark">

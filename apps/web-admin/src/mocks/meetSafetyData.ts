@@ -319,6 +319,8 @@ export function createMeetSafetyData(now: Date): MockMeetSafetyData {
       ],
     }),
     person('macc-gift', 'NG', 0, { refusedAsUnder18: true, photos: {} }),
+    // In the Directory too, where the others are not.
+    person('mu-2', 'NG', 29),
     // The people behind what waits for a decision.
     person('macc-amani', 'RW', 18, {
       photos: { approved: 1 },

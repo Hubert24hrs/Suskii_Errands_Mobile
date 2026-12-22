@@ -18,6 +18,7 @@ import { MoneyText } from '@/components/MoneyText';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { DashboardHeader } from './DashboardHeader';
+import { LocationNote } from './LocationNote';
 import { ProviderOfferCard } from './offers/ProviderOfferCard';
 import {
   ProviderPage,
@@ -103,6 +104,7 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
                   {data.online ? t.feed.online : t.feed.offline}
                 </span>
               </div>
+              {data.verificationStatus === 'verified' ? <LocationNote online={data.online} dict={dict} /> : null}
               <button
                 type="button"
                 data-testid="provider-online-toggle"

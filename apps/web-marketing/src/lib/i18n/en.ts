@@ -66,7 +66,7 @@ const en = {
     servicesCta: 'See the services',
     safetyTitle: 'Safety on your errand',
     safetyBody:
-      "Only verified providers can send you offers. Each job has a handover PIN and an SOS button for the customer. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
+      "Only verified providers can send you offers. Each job has a handover PIN, and an SOS button for you and for the provider. You can see the provider's position only after they set off, and only while they keep the job open on their screen.",
     safetyCta: 'How safety works',
     meetTitle: 'Suskii Meet',
     meetBody:
@@ -221,7 +221,7 @@ const en = {
       'The Suskii app, which is on Google Play for Android phones',
       'To be 18 or older',
       "A valid ID card, such as a national ID card, a passport or a driver's licence: you type its number and send a photo of it. The kinds of ID accepted are set per country, and a Suskii Verification Officer reviews them by hand",
-      'A payout account to be paid into. In Nigeria the bank confirms the account and the name on it before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
+      'A payout account to be paid into. In Nigeria the name on the account is checked before it can receive money. In Rwanda only the format of the number is checked and the name cannot be confirmed, so check the number carefully',
     ],
     earningsTitle: 'How you are paid',
     earningsBody:
@@ -261,7 +261,7 @@ const en = {
       },
       {
         title: 'Live tracking, chat and calls',
-        body: "Once a provider is assigned you can chat with them and call them in the app. Calls are not recorded and share no phone numbers. You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating. The tracking screen is a simple drawing, not a street map.",
+        body: "Once a provider is assigned you can chat with them and call them in the app. Calls are not recorded and share no phone numbers. You can see the provider's position only while they are on the way, have arrived or are working, and only while they keep the job open on their screen. If they lock the phone or switch to another app, the position stops updating, and the map shows the last place we know and how long ago that was.",
       },
       {
         title: 'Held payment and disputes',
@@ -269,7 +269,7 @@ const en = {
       },
       {
         title: 'SOS',
-        body: "Customers have an SOS button on the job screen and the tracking screen. It alerts Suskii's safety team. Suskii is not an emergency service, so if you are in danger, call the emergency services first.",
+        body: "The customer and the provider each have an SOS button on the job screen, and the customer also has one on the tracking screen. It alerts Suskii's safety team. Suskii is not an emergency service, so if you are in danger, call the emergency services first.",
       },
       {
         title: 'Ratings',
@@ -284,7 +284,7 @@ const en = {
     features: [
       {
         title: 'Adults only',
-        body: 'Meet is open to everyone aged 18 and over. Before you can make a Meet profile, match or chat, you enter your date of birth, and by joining you agree to the Suskii Meet terms and community guidelines. Meet-ups do not have this step.',
+        body: 'Meet is open to everyone aged 18 and over. Before you make a Meet profile, match, chat, host a meet-up or join one, you enter your date of birth, and by joining you agree to the Suskii Meet terms and community guidelines. You can look at meet-ups without this step.',
       },
       {
         title: 'In the Android app',
@@ -403,6 +403,7 @@ const en = {
     },
     ibadan: { name: 'Ibadan', tagline: 'Suskii is open across Nigeria, Ibadan included.' },
     kano: { name: 'Kano', tagline: 'Suskii is open across Nigeria, Kano included.' },
+    kigali: { name: 'Kigali', tagline: 'Suskii is open across Rwanda, Kigali included.' },
   },
   notFound: {
     title: 'Page not found',
@@ -434,11 +435,12 @@ const en = {
       },
       {
         title: 'Changed your mind?',
-        body: 'Sign in again before the deletion date and choose Keep my account. Nothing is lost.',
+        body: 'Sign in again before the deletion date and choose Keep my account. Your account is as you left it, but the meet-ups you were hosting stay cancelled.',
       },
     ],
     whatHappensTitle: 'What is deleted, and what is kept',
     whatHappens: [
+      'When you ask for the deletion, the meet-ups you host that have not ended yet are cancelled at once, and the people going are told.',
       'After a 30-day grace period the name, phone number and email address on your account, your trusted contacts and your favourites are erased, and the account can no longer be signed in to.',
       'Records of jobs you took part in stay with those jobs for as long as the law and dispute rules require. That covers each request and its addresses, and the payments, refunds, payouts, messages, proofs and disputes. It also covers the ratings you gave and received, with any comments. A business request also keeps the on-site contact name and phone number given for it.',
       'Support tickets you created are kept, with their messages. So are the SOS alerts you raised, with any location sent with them.',

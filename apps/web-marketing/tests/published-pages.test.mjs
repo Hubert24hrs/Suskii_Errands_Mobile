@@ -78,6 +78,20 @@ test('an under-18 date closes the account for 30 days and no phone', () => {
   assert.match(kept[0][0], /our staff found/);
 });
 
+test('hosting or joining a meet-up asks for a date of birth too, and looking at them does not', () => {
+  // Without one, `create_meetup` and `join_meetup` answer ERR_MEET_ELIGIBILITY_REQUIRED.
+  nowhere(/Meet-ups do not have this step/i);
+  assert.match(site['lib/i18n/en.ts'], /host a meet-up or join one, you enter your date of birth/);
+  assert.match(site['lib/i18n/en.ts'], /You can look at meet-ups without this step/);
+  assert.match(starting('child safety', 'Suskii Meet asks for your date of birth'), /host or join a meet-up/);
+});
+
+test('the guidelines bar phones for what staff found, not for a date somebody typed', () => {
+  const steps = starting('Meet guidelines', 'Depending on what happened');
+  assert.match(steps, /a Meet profile of someone under 18.*block on the phones/);
+  assert.doesNotMatch(steps, /anyone under 18/);
+});
+
 test('a photo is checked before anybody else sees it, and the pages say by whom', () => {
   nowhere(/photos? (?:are|is) approved automatically|no person looks|without a person looking|not looked at by a person/i);
   const photos = starting('privacy policy', 'Photos. ');
@@ -116,6 +130,26 @@ test('no page promises a check of the phone itself: no app makes one', () => {
 test('reporting is where the pages say it is', () => {
   assert.match(starting('terms', '20.6 '), /"Report or block" on the errand, in the app or on the website/);
   assert.match(starting('child safety', 'On an errand'), /"Report or block"/);
+});
+
+test('deleting an account says which meet-ups do not come back', () => {
+  // `request_account_deletion` calls them off when it is asked, not 30 days later.
+  const en = site['lib/i18n/en.ts'];
+  const page = en.slice(en.indexOf('  deleteAccount: {'));
+  assert.doesNotMatch(page, /Nothing is lost/);
+  assert.match(page, /meet-ups you host that have not ended yet are cancelled at once/);
+  assert.match(page, /Keep my account\. [^']*meet-ups you were hosting stay cancelled/);
+});
+
+test('live tracking is a street map with the age of the position', () => {
+  nowhere(/simple drawing|not a street map/i);
+  assert.match(site['lib/i18n/en.ts'], /last place we know and how long ago that was/);
+});
+
+test('the name on a payout account is checked, and no page of the site says by whom', () => {
+  // The gateway asks the bank. Where payouts are made by hand, a member of staff looks it up.
+  assert.doesNotMatch(site['lib/i18n/en.ts'], /the bank confirms/i);
+  assert.match(site['lib/i18n/en.ts'], /the name on the account is checked before it can receive money/);
 });
 
 test('the referral texts say where a code goes and promise no reward', () => {

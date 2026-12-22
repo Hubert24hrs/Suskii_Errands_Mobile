@@ -1,31 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { apps } from './playwright.config';
+import { MEET_MODERATOR, SUPER_ADMIN, SUPPORT_AGENT, base, row, signIn } from './console';
 
 // The console's Meet safety page on its demo data (apps/web-admin/src/mocks/meetSafetyData.ts):
-// somebody reads a report, takes it and decides it. The demo keeps its session in memory, so a
-// journey signs in once and moves by the links.
-const base = `http://127.0.0.1:${apps.admin.port}`;
-
-const SUPER_ADMIN = 'amina@suskii.africa';
-const MEET_MODERATOR = 'bisi@suskii.africa';
+// somebody reads a report, takes it and decides it.
 
 async function openMeetSafety(page: Page, email = SUPER_ADMIN) {
-  await page.goto(`${base}/sign-in`, { waitUntil: 'domcontentloaded' });
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password').fill('demo');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByLabel('6-digit code').fill('123456');
-  await page.getByRole('button', { name: 'Verify and continue' }).click();
+  await signIn(page, email);
   await page.getByRole('link', { name: 'Meet safety' }).click();
   // The first visit to a page of a fresh server takes its time on a busy computer.
   const firstVisit = { timeout: 20_000 };
   await expect(page.getByRole('heading', { level: 1, name: 'Meet safety' })).toBeVisible(firstVisit);
   await expect(page.getByRole('row').nth(1)).toBeVisible(firstVisit);
 }
-
-const row = (page: Page, ...texts: string[]) =>
-  texts.reduce((rows, text) => rows.filter({ hasText: text }), page.getByRole('row')).first();
 
 async function openReport(page: Page, reason: string, about: string) {
   await row(page, reason, about).getByRole('button', { name: reason }).click();
@@ -362,6 +349,45 @@ test.describe('console: Meet safety', () => {
 
     await page.getByRole('button', { name: 'Go to the reports' }).click();
     await expect(page.getByRole('tab', { name: 'Reports' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('somebody in the Directory is opened here, and their number stays out of the address', async ({ page }) => {
+    await signIn(page, SUPER_ADMIN);
+    const menu = (name: string) => page.getByRole('link', { name, exact: true }).click();
+    const sent = page.getByRole('button', { name: 'Open them in Meet safety' });
+    await menu('Directory');
+    await row(page, 'Ngozi Bello').click();
+    await expect(page.getByRole('dialog', { name: 'Ngozi Bello' }).getByText('mu-5')).toBeVisible();
+    // Time for the answer to come, which is that they are not on Meet.
+    await page.waitForTimeout(1_500);
+    await expect(sent).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await row(page, 'Chidi Eze').click();
+    await sent.click();
+    const heading = page.getByRole('heading', { level: 2, name: 'Not suspended' });
+    await expect(heading).toBeFocused({ timeout: 20_000 });
+    await expect(page.getByRole('tab', { name: 'Suspensions' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText('mu-2', { exact: true })).toBeVisible();
+    expect(page.url()).toBe(`${base}/meet-safety`);
+
+    // Only this once. By the menu the page starts with the reports.
+    await menu('Directory');
+    await expect(page.getByRole('heading', { level: 1, name: 'Directory' })).toBeVisible();
+    await menu('Meet safety');
+    await expect(page.getByRole('tab', { name: 'Reports' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('support may not open Meet safety, so the Directory does not send them here', async ({ page }) => {
+    await signIn(page, SUPPORT_AGENT);
+    await page.getByRole('link', { name: 'Directory', exact: true }).click();
+    await row(page, 'Chidi Eze').click();
+    // The number is how a colleague who may open it finds them.
+    const person = page.getByRole('dialog', { name: 'Chidi Eze' });
+    await expect(person.getByText('mu-2')).toBeVisible();
+    await expect(person.getByRole('button', { name: 'Copy the account number' })).toBeVisible();
+    await page.waitForTimeout(1_500);
+    await expect(page.getByRole('button', { name: 'Open them in Meet safety' })).toHaveCount(0);
   });
 
   test('a second super admin signs a permanent ban, and can lift it with a note', async ({ page }) => {

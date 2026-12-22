@@ -107,6 +107,7 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
     if (pack.status == CountryStatus.disabled) {
       throw const AppError(ErrorCodes.countryDisabled);
     }
+    final asked = countryCode?.toUpperCase();
     final activeJob = db.requests.values
         .where(
           (JobRequest r) =>
@@ -123,8 +124,9 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
         'inAppCalls': true,
         'referrals': true,
         'scheduledErrands': true,
-        // 'referrals' above and these two are the flags the app reads
+        // 'referrals' above and these three are the flags the app reads
         // (apps/mobile feature_switches.dart).
+        'concierge.text': true,
         'promos': true,
         'trip_share': true,
       },
@@ -134,6 +136,10 @@ class MockBootstrapRepository extends _MockRepo implements BootstrapRepository {
       accountDeletionScheduledFor: user == null
           ? null
           : db.deletionScheduled[user.id],
+      // Whoever is signed in: this answers with the demo user, session or
+      // not, and the server leaves it out for an account with a country.
+      closedCountry: db.openCountries.contains(asked) ? null : asked,
+      openCountries: List<String>.unmodifiable(db.openCountries),
       unreadNotifications: db.notifications
           .where((AppNotification n) => !n.read)
           .length,
@@ -422,7 +428,7 @@ class MockUserRepository extends _MockRepo implements UserRepository {
     await gate();
     return idempotent('changeCountry', idempotencyKey, () async {
       final code = countryCode.trim().toUpperCase();
-      if (!_mockOpenCountries.contains(code)) {
+      if (!db.openCountries.contains(code)) {
         throw const AppError(ErrorCodes.countryDisabled);
       }
       final user = currentUser;
@@ -444,18 +450,18 @@ class MockUserRepository extends _MockRepo implements UserRepository {
   @override
   Future<String?> countryAtPoint(double latitude, double longitude) async {
     await gate();
-    // Rough boxes around the two open launch countries; enough for the mock.
+    // Rough boxes around the two launch countries; enough for the mock.
+    String? country;
     if (latitude > -3 && latitude < -1 && longitude > 28.8 && longitude < 31) {
-      return 'RW';
+      country = 'RW';
     }
     if (latitude > 4 && latitude < 14 && longitude > 2.6 && longitude < 14.7) {
-      return 'NG';
+      country = 'NG';
     }
-    return null;
+    // Like the server, which names only a country that is open.
+    return db.openCountries.contains(country) ? country : null;
   }
 }
-
-const Set<String> _mockOpenCountries = <String>{'NG', 'RW'};
 
 /// `countries.calling_code` of the countries with a pack, as stored: no `+`.
 const Map<String, String> _mockCallingCodes = <String, String>{
@@ -1006,6 +1012,12 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
       () async {
         final (requestId, index, offer) = _find(offerId);
         _checkAnswerable(offer);
+        if (db.areBlocked(
+          db.requests[requestId]!.customerId,
+          offer.providerId,
+        )) {
+          throw const AppError('ERR_BLOCKED');
+        }
         final categoryId = db.requests[requestId]!.categoryId;
         if (offer.round >= _maxRounds(categoryId)) {
           throw const AppError(ErrorCodes.offerRoundsExhausted);
@@ -1103,6 +1115,30 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     );
   }
 
+  /// A request as `provider_feed` hands it out before the payment: points
+  /// rounded to about a kilometre, no names of places, and not whose it is.
+  JobRequest _asFeedCard(JobRequest r) {
+    double rounded(double degrees) => (degrees * 100).round() / 100;
+    PlaceRef area(PlaceRef place) => PlaceRef(
+      label: '',
+      point: switch (place.point) {
+        final GeoPoint at => GeoPoint(
+          latitude: rounded(at.latitude),
+          longitude: rounded(at.longitude),
+        ),
+        null => null,
+      },
+    );
+    return r.copyWith(
+      customerId: '',
+      pickup: area(r.pickup),
+      destination: switch (r.destination) {
+        final PlaceRef to => area(to),
+        null => null,
+      },
+    );
+  }
+
   @override
   Stream<List<JobRequest>> watchNearbyRequests() {
     late StreamController<List<JobRequest>> controller;
@@ -1112,8 +1148,11 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         List<JobRequest> snapshot() => db.requests.values
             .where(
               (JobRequest r) =>
-                  r.status == JobStatus.published && _inProviderCountry(r),
+                  r.status == JobStatus.published &&
+                  _inProviderCountry(r) &&
+                  !db.areBlocked(r.customerId, currentUser.id),
             )
+            .map(_asFeedCard)
             .toList();
         controller.add(snapshot());
         // Simulated realtime: a new nearby request appears periodically, in
@@ -1190,8 +1229,7 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
       db.requests.values
           .where(
             (JobRequest r) =>
-                r.providerId == currentUser.id &&
-                r.showsAmongActive(clock.now()),
+                r.isRunBy(currentUser.id) && r.showsAmongActive(clock.now()),
           )
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1224,8 +1262,7 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         db.requests.values
             .where(
               (JobRequest r) =>
-                  r.providerId == currentUser.id &&
-                  !r.showsAmongActive(clock.now()),
+                  r.isRunBy(currentUser.id) && !r.showsAmongActive(clock.now()),
             )
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -1251,6 +1288,9 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
         if (request == null) throw const AppError(ErrorCodes.unknown);
         if (request.customerId == currentUser.id) {
           throw const AppError(ErrorCodes.selfDealingBlocked);
+        }
+        if (db.areBlocked(request.customerId, currentUser.id)) {
+          throw const AppError('ERR_BLOCKED');
         }
         final user = currentUser;
         final now = serverNow();
@@ -1361,14 +1401,14 @@ class MockJobProgressRepository extends _MockRepo
     }, argsHash: '$target');
   }
 
-  /// Mirrors `get_job_earnings`: the job's provider sees the price, the
-  /// commission and their net; anybody else, the customer included, nothing.
+  /// Mirrors `get_job_earnings`: the people who run the job see the price,
+  /// the commission and the net; anybody else, the customer included, nothing.
   @override
   Future<PriceBreakdown?> getJobEarnings(String jobId) async {
     await gate();
     final job = db.requests[jobId];
     final agreed = job?.agreedPrice;
-    if (job == null || agreed == null || job.providerId != currentUser.id) {
+    if (job == null || agreed == null || !job.isRunBy(currentUser.id)) {
       return null;
     }
     return job.agreedBreakdown ?? simulateQuote(agreed);
@@ -1434,7 +1474,7 @@ class MockJobProgressRepository extends _MockRepo
     return idempotent('submitProof:$jobId', idempotencyKey, () async {
       final request = db.requests[jobId];
       if (request == null) throw const AppError(ErrorCodes.unknown);
-      if (request.providerId != currentUser.id) {
+      if (!request.isRunBy(currentUser.id)) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
       if (request.status != JobStatus.inProgress &&
@@ -1468,7 +1508,7 @@ class MockJobProgressRepository extends _MockRepo
     final request = db.requests[jobId];
     if (request == null) throw const AppError(ErrorCodes.unknown);
     final me = currentUser.id;
-    if (request.customerId != me && request.providerId != me) {
+    if (request.customerId != me && !request.isRunBy(me)) {
       throw const AppError(ErrorCodes.permissionDenied);
     }
     return List.unmodifiable(db.proofs[jobId] ?? const <Proof>[]);
@@ -1639,6 +1679,11 @@ class MockChatRepository extends _MockRepo implements ChatRepository {
       final job = db.requests[jobId];
       if (job != null && !job.contactIsOpen(serverNow())) {
         throw const AppError('ERR_CHAT_CLOSED');
+      }
+      // As the trigger on `messages`: between these two nobody writes, not
+      // even a worker the provider sent.
+      if (db.areBlocked(job?.customerId, job?.providerId)) {
+        throw const AppError('ERR_BLOCKED');
       }
       // As `send_message`: a photo or a voice note is a file uploaded into
       // this job's chat folder, and no other kind of message carries one.
@@ -1962,7 +2007,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   ItemFloat? _visible(String jobId) {
     final job = db.requests[jobId];
     final me = behavior.currentUserId;
-    if (job == null || (job.customerId != me && job.providerId != me)) {
+    if (job == null || (job.customerId != me && !job.isRunBy(me))) {
       return null;
     }
     return _itemFloatOf(db, job);
@@ -2011,7 +2056,7 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
   /// one, never a second), and for a [receipt] also disputed with none.
   (JobRequest, ItemFloat) _providerJob(String jobId, {bool receipt = false}) {
     final job = db.requests[jobId];
-    if (job == null || job.providerId != currentUser.id) {
+    if (job == null || !job.isRunBy(currentUser.id)) {
       throw const AppError(_jobNotFound);
     }
     final state = _itemFloatOf(db, job);
@@ -2311,8 +2356,7 @@ class MockRatingRepository extends _MockRepo implements RatingRepository {
       final job = db.requests[jobId];
       if (job == null) throw const AppError(ErrorCodes.unknown);
       final isCustomer = job.customerId == user.id;
-      final isProvider = job.providerId == user.id;
-      if (!isCustomer && !isProvider) {
+      if (!isCustomer && !job.isRunBy(user.id)) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
       if (!_rateable.contains(job.status) || stars < 1 || stars > 5) {
@@ -2326,7 +2370,7 @@ class MockRatingRepository extends _MockRepo implements RatingRepository {
         id: _mockId('rating'),
         jobId: jobId,
         raterId: user.id,
-        rateeId: isCustomer ? job.providerId! : job.customerId,
+        rateeId: isCustomer ? job.atTheDoorId! : job.customerId,
         stars: stars,
         tagKeys: tagKeys,
         comment: comment,
@@ -2360,7 +2404,7 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
     final user = currentUser;
     final job = db.requests[jobId];
     if (job == null) throw const AppError(ErrorCodes.unknown);
-    if (job.customerId != user.id && job.providerId != user.id) {
+    if (job.customerId != user.id && !job.isRunBy(user.id)) {
       throw const AppError(ErrorCodes.permissionDenied);
     }
     if (!_activeJobStates.contains(job.status)) {
@@ -2465,6 +2509,53 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
 
   @override
   Future<void> stopTripShare(String shareId) => gate();
+
+  @override
+  Future<void> reportUser({
+    required String userId,
+    required String requestId,
+    required UserReportReason reason,
+    required String idempotencyKey,
+    String? details,
+  }) async {
+    await gate();
+    if (userId == currentUser.id) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    await idempotent('reportUser', idempotencyKey, () async {
+      final written = details?.trim() ?? '';
+      db.userReports.add((
+        reporterId: currentUser.id,
+        userId: userId,
+        requestId: requestId,
+        reason: reason,
+        details: written.isEmpty ? null : written,
+      ));
+      return true;
+      // As the server's claim: the words are not part of it.
+    }, argsHash: '$userId|$requestId|${reason.wire}');
+  }
+
+  @override
+  Future<void> blockUser(String userId, {UserReportReason? reason}) async {
+    await gate();
+    if (userId == currentUser.id) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    db.blocks.add((currentUser.id, userId));
+  }
+
+  @override
+  Future<void> unblockUser(String userId) async {
+    await gate();
+    db.blocks.remove((currentUser.id, userId));
+  }
+
+  @override
+  Future<bool> hasBlocked(String userId) async {
+    await gate();
+    return db.blocks.contains((currentUser.id, userId));
+  }
 }
 
 class MockCallAdapter extends _MockRepo implements CallAdapter {
@@ -2492,7 +2583,7 @@ class MockCallAdapter extends _MockRepo implements CallAdapter {
       final user = currentUser;
       final job = db.requests[jobId];
       if (job == null) throw const AppError(ErrorCodes.unknown);
-      if (job.customerId != user.id && job.providerId != user.id) {
+      if (job.customerId != user.id && !job.isRunBy(user.id)) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
       if (!job.contactIsOpen(serverNow())) {
@@ -2646,16 +2737,74 @@ class MockReferralRepository extends _MockRepo implements ReferralRepository {
   @override
   Future<ReferralSummary> getSummary() async {
     await gate();
-    return db.referrals[currentUser.id] ??
+    final me = currentUser.id;
+    final code = codeOf(me);
+    final summary =
+        db.referrals[me] ??
         ReferralSummary(
-          code: 'NEW-USER',
-          shareLink: referralShareLink('NEW-USER'),
+          code: code,
+          shareLink: referralShareLink(code),
           invitedCount: 0,
           activeReferrals: 0,
           earnedTotal: Money(0, _currency()),
           holding: Money(0, _currency()),
           available: Money(0, _currency()),
         );
+    final joined = db.referredBy.values.where((id) => id == me).length;
+    return summary.copyWith(
+      invitedCount: summary.invitedCount + joined,
+      activeReferrals: summary.activeReferrals + joined,
+      hasReferrer: db.referredBy.containsKey(me),
+    );
+  }
+
+  /// The code of the person [userId]: the fixtures', else eight of the
+  /// server's letters and digits, always the same ones for one person.
+  String codeOf(String userId) {
+    final given = db.referrals[userId]?.code;
+    if (given != null) return given;
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var mix = userId.codeUnits.fold(
+      7,
+      (int sum, int unit) => (sum * 31 + unit) & 0x7fffffff,
+    );
+    final code = StringBuffer();
+    for (var i = 0; i < 8; i++) {
+      mix = (mix * 31 + i) & 0x7fffffff;
+      code.write(alphabet[mix % alphabet.length]);
+    }
+    return code.toString();
+  }
+
+  /// The server's checks, in its order.
+  @override
+  Future<void> claimCode(String code, {required String idempotencyKey}) async {
+    await gate();
+    final wanted = code.trim().toUpperCase();
+    await idempotent('claimReferralCode', idempotencyKey, () async {
+      final me = currentUser.id;
+      if (referralCodeFrom(wanted) != wanted) {
+        throw const AppError(ErrorCodes.referralCodeNotFound);
+      }
+      if (db.referredBy.containsKey(me)) {
+        throw const AppError(ErrorCodes.referralAlreadyAttributed);
+      }
+      final hasWorked = db.requests.values.any(
+        (JobRequest r) =>
+            (r.customerId == me && r.status != JobStatus.draft) ||
+            r.providerId == me,
+      );
+      if (hasWorked) throw const AppError(ErrorCodes.referralTooLate);
+      final friend = db.users.keys
+          .where((String id) => codeOf(id) == wanted)
+          .firstOrNull;
+      if (friend == null) {
+        throw const AppError(ErrorCodes.referralCodeNotFound);
+      }
+      if (friend == me) throw const AppError(ErrorCodes.referralSelf);
+      db.referredBy[me] = friend;
+      return friend;
+    }, argsHash: wanted);
   }
 
   @override
@@ -3536,14 +3685,22 @@ class MockProviderKycRepository extends _MockRepo
       idempotencyKey,
       () async {
         final profile = _profile();
+        final vehicle = input.vehicleType ?? profile.vehicleType;
         final updated = profile.copyWith(
           kind: input.kind,
           serviceCategoryIds: input.serviceCategoryIds,
           serviceAreaIds: input.serviceAreaIds,
-          vehicleType: input.vehicleType,
         );
         _store(updated);
-        return updated;
+        // As the server: the services and areas are written by then, and an
+        // approved provider's vehicle is not theirs to change.
+        if (vehicle == profile.vehicleType) return updated;
+        if (profile.overallStatus == KycStepStatus.verified) {
+          throw const AppError(ErrorCodes.invalidArgument);
+        }
+        final withVehicle = updated.copyWith(vehicleType: vehicle);
+        _store(withVehicle);
+        return withVehicle;
       },
       argsHash:
           '${input.kind}|${input.serviceCategoryIds.join(',')}'
@@ -3751,7 +3908,7 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
     final user = currentUser;
     final job = db.requests[jobId];
     if (job == null) throw const AppError(ErrorCodes.unknown);
-    if (job.customerId != user.id && job.providerId != user.id) {
+    if (job.customerId != user.id && !job.isRunBy(user.id)) {
       throw const AppError(ErrorCodes.permissionDenied);
     }
     return job;
@@ -3759,8 +3916,9 @@ class MockDisputeRepository extends _MockRepo implements DisputeRepository {
 
   DisputeRole? _roleIn(Dispute dispute, String userId) {
     final job = db.requests[dispute.jobId];
-    if (job?.customerId == userId) return DisputeRole.customer;
-    if (job?.providerId == userId) return DisputeRole.provider;
+    if (job == null) return null;
+    if (job.customerId == userId) return DisputeRole.customer;
+    if (job.isRunBy(userId)) return DisputeRole.provider;
     return null;
   }
 
@@ -4149,6 +4307,7 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
     required String subject,
     required String body,
     required String idempotencyKey,
+    String? jobId,
   }) async {
     await gate();
     return idempotent('createTicket', idempotencyKey, () async {
@@ -4156,6 +4315,13 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
           text.trim().isNotEmpty && text.trim().length <= max;
       if (!fits(subject, supportSubjectMax) || !fits(body, supportBodyMax)) {
         throw const AppError(ErrorCodes.invalidArgument);
+      }
+      // A ticket names one of the person's own errands, or none.
+      final job = db.requests[jobId];
+      if (jobId != null &&
+          job?.customerId != currentUser.id &&
+          !(job?.isRunBy(currentUser.id) ?? false)) {
+        throw const AppError(ErrorCodes.requestNotFound);
       }
       final now = serverNow();
       final ticket = SupportTicket(
@@ -4171,12 +4337,13 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
             createdAt: now,
           ),
         ],
+        jobId: jobId,
       );
       db.tickets[ticket.id] = ticket;
       db.supportEvents.add(ticket);
       _scheduleTriageReply(ticket.id);
       return ticket;
-    }, argsHash: '$subject|$body');
+    }, argsHash: '$subject|$body|$jobId');
   }
 
   @override
@@ -4318,6 +4485,11 @@ class MockSettingsRepository extends _MockRepo implements SettingsRepository {
   }) async {
     await gate();
     return idempotent('addTrustedContact', idempotencyKey, () async {
+      // As `private.normalise_phone`: a number without its country's code is
+      // refused, not completed.
+      if (!RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phoneE164)) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
       final list = db.trustedContacts.putIfAbsent(
         behavior.currentUserId,
         () => <TrustedContact>[],
@@ -4578,6 +4750,13 @@ class MockOrganizationRepository extends _MockRepo
     final org = _myOrg();
     if (org == null) throw const AppError(ErrorCodes.permissionDenied);
     return org;
+  }
+
+  /// Who is on the team is the owner's to decide.
+  void _requireOwner(String orgId) {
+    if (_myRole(orgId) != BusinessRole.owner) {
+      throw const AppError('ERR_ORG_ROLE_REQUIRED');
+    }
   }
 
   /// Owner/dispatcher-only actions.
@@ -4850,34 +5029,39 @@ class MockOrganizationRepository extends _MockRepo
 
   @override
   Future<OrgMember> inviteMember({
-    required String phoneE164,
+    required String email,
     required BusinessRole role,
     required String idempotencyKey,
   }) async {
     await gate();
+    final address = email.trim().toLowerCase();
     return idempotent('orgInvite', idempotencyKey, () async {
       final org = _requireOrg();
-      _requireManager(org.id);
-      if (role == BusinessRole.owner) {
-        throw const AppError(ErrorCodes.invalidState);
+      _requireOwner(org.id);
+      if (role == BusinessRole.owner ||
+          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@.\s]{2,63}$').hasMatch(address) ||
+          address == currentUser.email?.toLowerCase()) {
+        throw const AppError(ErrorCodes.invalidArgument);
       }
       final members = db.orgMembers.putIfAbsent(org.id, () => <OrgMember>[]);
-      final id = 'user-invited-${phoneE164.replaceAll(RegExp('[^0-9]'), '')}';
-      if (members.any((OrgMember m) => m.userId == id)) {
-        throw const AppError(ErrorCodes.invalidState);
-      }
+      final id = 'invite-$address';
       final member = OrgMember(
         userId: id,
-        displayName: phoneE164, // name arrives once the invitee signs up
+        displayName:
+            '${address[0]}***@${address[address.indexOf('@') + 1]}***'
+            '${address.substring(address.lastIndexOf('.'))}',
         role: role,
         verificationStatus: VerificationStatus.pending,
         jobsCompleted: 0,
         earningsToDate: const Money(0, 'NGN'),
       );
-      members.add(member);
+      // One invitation per address: asking again changes the role it offers.
+      members
+        ..removeWhere((OrgMember m) => m.userId == id)
+        ..add(member);
       db.organizations[org.id] = org.copyWith(memberCount: members.length);
       return member;
-    }, argsHash: '$phoneE164|$role');
+    }, argsHash: '$address|$role');
   }
 
   @override
@@ -4888,7 +5072,7 @@ class MockOrganizationRepository extends _MockRepo
     await gate();
     await idempotent('orgRemoveMember:$userId', idempotencyKey, () async {
       final org = _requireOrg();
-      _requireManager(org.id);
+      _requireOwner(org.id);
       if (userId == org.ownerId) {
         throw const AppError(ErrorCodes.invalidState);
       }
@@ -4944,7 +5128,10 @@ class MockOrganizationRepository extends _MockRepo
       );
       if (!assignable) throw const AppError(ErrorCodes.invalidState);
       db.orgAssignments[jobId] = workerId;
-      final updated = job.copyWith(status: JobStatus.assigned);
+      final updated = job.copyWith(
+        status: JobStatus.assigned,
+        workerId: workerId,
+      );
       db.requests[jobId] = updated;
       db.jobEvents.add(updated);
       return updated;
@@ -5363,8 +5550,9 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
   }
 }
 
-/// The home address in memory, and a geocoder that names one Lagos street
-/// (or Kigali's centre) for any position.
+/// The home address in memory, a geocoder that names one Lagos street (or
+/// Kigali's centre) for any position, and an address search that knows a
+/// handful of places.
 class MockPlacesRepository extends _MockRepo implements PlacesRepository {
   MockPlacesRepository(super.db, super.behavior);
 
@@ -5407,5 +5595,53 @@ class MockPlacesRepository extends _MockRepo implements PlacesRepository {
     return point.latitude < 0
         ? 'KN 3 Rd, Kigali'
         : '12 Admiralty Way, Lekki Phase 1, Lagos';
+  }
+
+  /// What the search finds in each country, by a part of the address.
+  static const Map<String, Map<String, FoundAddress>> _places =
+      <String, Map<String, FoundAddress>>{
+        'NG': <String, FoundAddress>{
+          'admiralty way': FoundAddress(
+            label: '12 Admiralty Way, Lekki Phase 1, Lagos',
+            point: GeoPoint(latitude: 6.4459, longitude: 3.4750),
+          ),
+          'bourdillon': FoundAddress(
+            label: '3 Bourdillon Road, Ikoyi, Lagos',
+            point: GeoPoint(latitude: 6.4500, longitude: 3.4300),
+          ),
+          'aminu kano': FoundAddress(
+            label: 'Aminu Kano Crescent, Wuse 2, Abuja',
+            point: GeoPoint(latitude: 9.0770, longitude: 7.4720),
+          ),
+        },
+        'RW': <String, FoundAddress>{
+          'kn 3': FoundAddress(
+            label: 'KN 3 Rd, Kigali',
+            point: GeoPoint(latitude: -1.9490, longitude: 30.0600),
+          ),
+        },
+      };
+
+  @override
+  Future<FoundAddress?> searchAddress(
+    String text, {
+    required String countryCode,
+    String? language,
+  }) async {
+    await gate();
+    if (!behavior.geocodingAvailable) {
+      throw const AppError(ErrorCodes.featureUnavailable);
+    }
+    final asked = addressSearchText(text).toLowerCase();
+    if (asked.length < minAddressSearchLength ||
+        asked.length > maxAddressSearchLength) {
+      throw const AppError(ErrorCodes.invalidArgument);
+    }
+    final known = _places[countryCode.toUpperCase()];
+    for (final MapEntry<String, FoundAddress> place
+        in known?.entries ?? const <MapEntry<String, FoundAddress>>[]) {
+      if (asked.contains(place.key)) return place.value;
+    }
+    return null;
   }
 }

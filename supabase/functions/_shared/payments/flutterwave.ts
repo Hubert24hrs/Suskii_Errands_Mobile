@@ -59,7 +59,8 @@ interface FlwEnvelope<T> {
   data?: T;
 }
 
-type Outcome<T> = { ok: true; data: T } | { ok: false; reason: string };
+/** `unclear`: nothing in the answer says that the call was refused, so it may have been carried out. */
+type Outcome<T> = { ok: true; data: T } | { ok: false; reason: string; unclear?: true };
 
 export class FlutterwavePaymentProvider implements PaymentProvider {
   readonly name = "flutterwave";
@@ -103,39 +104,39 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
         signal,
       });
     } catch (error) {
-      return {
-        ok: false,
-        reason: error instanceof DOMException && error.name === "TimeoutError"
-          ? "gateway_timeout"
-          : "gateway_unreachable",
-      };
+      return { ok: false, reason: unanswered(error) ?? "gateway_unreachable", unclear: true };
     }
-    let envelope: FlwEnvelope<T>;
+    let envelope: FlwEnvelope<T> | null = null;
+    let reason = `gateway_http_${response.status}`;
     try {
-      envelope = await response.json() as FlwEnvelope<T>;
-    } catch {
-      return { ok: false, reason: `gateway_http_${response.status}` };
+      envelope = await response.json() as FlwEnvelope<T> | null;
+    } catch (error) {
+      reason = unanswered(error) ?? reason;
     }
-    if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
+    if (envelope === null || typeof envelope !== "object") {
+      return { ok: false, reason, ...(refusedByStatus(response.status) ? {} : { unclear: true as const }) };
+    }
+    if (!response.ok || envelope.status !== "success" || envelope.data === undefined || envelope.data === null) {
       // Our own relay said no (wrong secret, a path its image does not allow yet): the call never
       // reached Flutterwave, so it is our setup and not the gateway's answer.
       // Except a timeout or a lost connection past the relay: those were forwarded, so Flutterwave
       // may have acted, and they are as ambiguous as our own timeout.
       if (relayed && envelope.message === "relay_upstream_timeout") {
-        return { ok: false, reason: "gateway_timeout" };
+        return { ok: false, reason: "gateway_timeout", unclear: true };
       }
       if (relayed && envelope.message === "relay_upstream_unreachable") {
-        return { ok: false, reason: "gateway_unreachable" };
+        return { ok: false, reason: "gateway_unreachable", unclear: true };
       }
       if (relayed && typeof envelope.message === "string" && /^relay_[a-z_]+$/.test(envelope.message)) {
         return { ok: false, reason: `gateway_${envelope.message}` };
       }
-      const reason = failureReason(response.status, envelope.message);
+      reason = failureReason(response.status, envelope.message);
       return {
         ok: false,
         reason: this.testMode && method === "POST" && path === "/transfers"
           ? withTestDetail(reason, envelope.message)
           : reason,
+        ...(mayHaveActed(response.status, envelope.status) ? { unclear: true as const } : {}),
       };
     }
     return { ok: true, data: envelope.data };
@@ -383,7 +384,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       { amount },
       signal,
     );
-    if (!result.ok) return { ok: false, reason: result.reason };
+    if (!result.ok) return result;
     const status = String(result.data.status ?? "").toLowerCase();
     if (status === "failed") return { ok: false, reason: "refund_refused" };
     // `completed`, or a `pending-*` disbursement (the list endpoint shows `pending-momo`): either
@@ -415,6 +416,26 @@ interface FlwCharge {
   charged_amount?: number;
   currency?: string;
   app_fee?: number;
+}
+
+function unanswered(error: unknown): string | undefined {
+  return error instanceof DOMException && error.name === "TimeoutError" ? "gateway_timeout" : undefined;
+}
+
+/** Turned away before anything was done, whatever the body says: a rejected key, too many requests. */
+function refusedByStatus(status: number): boolean {
+  return status === 401 || status === 429;
+}
+
+/**
+ * Whether the gateway may have carried a call out although it did not say so. Decided by the status
+ * before the text: an error on its side can carry any message, and one that sounds like a refusal
+ * proves nothing.
+ */
+function mayHaveActed(status: number, answer: unknown): boolean {
+  if (refusedByStatus(status)) return false;
+  if (status >= 500 || status === 408) return true;
+  return status < 400 && answer !== "error" && answer !== "failed";
 }
 
 function safeFromMajor(value: unknown, currency: string): number | undefined {
@@ -457,7 +478,8 @@ function ourBalanceShort(message: unknown): string | undefined {
 /**
  * Flutterwave's error text, reduced to a key an operator can act on without the text itself ever
  * leaving this file. Its messages are not documented as a list, so the patterns are broad [A];
- * anything they miss stays `gateway_http_<status>`, and a rejected key (401) is always that.
+ * anything they miss stays `gateway_http_<status>`, and a rejected key (401) and too many requests
+ * (429) are always that.
  */
 /**
  * Test-mode transfers only: an unrecognised refusal keeps Flutterwave's own words, every digit masked and
@@ -471,7 +493,7 @@ export function withTestDetail(reason: string, message: unknown): string {
 }
 
 export function failureReason(status: number, message: unknown): string {
-  const text = status === 401 || typeof message !== "string" ? "" : message.toLowerCase();
+  const text = refusedByStatus(status) || typeof message !== "string" ? "" : message.toLowerCase();
   if (/insufficient/.test(text)) return "gateway_insufficient_balance";
   if (/whitelist|ip address/.test(text)) return "gateway_ip_not_allowed";
   if (/duplicate|already (exists|been used)/.test(text)) return "gateway_duplicate_reference";

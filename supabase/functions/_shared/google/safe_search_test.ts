@@ -82,9 +82,11 @@ Deno.test("every picture goes to the EU address in one request, with a token for
 });
 
 Deno.test("the bytes sent are the bytes given, whatever their length", async () => {
-  for (const length of [1, 2, 3, 4, 5, 256]) {
+  // Encoded in pieces of 3 KB: one and a bit, and exactly two.
+  for (const length of [1, 2, 3, 4, 5, 256, 3073, 6144]) {
     const g = google(answers(levels(CLEAN)));
-    const picture = Uint8Array.from({ length }, (_, i) => 255 - i);
+    // A part of a longer buffer, as the pictures without their metadata can be.
+    const picture = Uint8Array.from({ length: length + 7 }, (_, i) => 255 - i).subarray(7);
     await createSafeSearch(account(), { fetch: g.fetch })([picture]);
     const { content } = JSON.parse(g.sent[1].body).requests[0].image;
     assertEquals(Uint8Array.from(atob(content), (c) => c.charCodeAt(0)), picture);
@@ -227,8 +229,11 @@ Deno.test("no answer in time is unavailable, whether the limit is this file's or
   for (const g of [silent, slowBody]) {
     const own = await createSafeSearch(account(), { fetch: g.fetch, timeoutMs: 20 })([PICTURE]);
     assertEquals(own, { checked: false, reason: "unavailable", detail: "TIMEOUT" });
+    const started = performance.now();
     const callers = await createSafeSearch(account(), { fetch: g.fetch })([PICTURE], AbortSignal.timeout(20));
     assertEquals(callers, { checked: false, reason: "unavailable", detail: "TIMEOUT" });
+    // This file's own limit would say the same, only ten seconds later.
+    assert(performance.now() - started < 5_000);
   }
 });
 

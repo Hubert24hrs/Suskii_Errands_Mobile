@@ -153,7 +153,7 @@ test('the PIN on the customer screen is the one that starts the work', async () 
     p_lat: PICKUP.latitude, p_lng: PICKUP.longitude,
   }));
   await page.goto(`/en/requests/${requestId}`);
-  await page.getByRole('button', { name: 'Reveal PIN' }).click();
+  await page.getByRole('button', { name: 'Show PIN' }).click();
   const pin = (await page.locator('span.tracking-widest').first().textContent())!.trim();
   expect(pin).toMatch(/^\d{6}$/);
   const verified = (await must('verify', provider.rpc('verify_pin', {

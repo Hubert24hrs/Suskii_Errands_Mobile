@@ -7,6 +7,7 @@ import '../../app/error_l10n.dart';
 import '../../app/idempotency_keys.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'meet_plan_note.dart';
 
 /// Shown on the first screen after signing back in to an account that is
 /// scheduled for deletion. Keeping it cancels the deletion server-side
@@ -61,6 +62,9 @@ class _DeletionPendingPageState extends ConsumerState<DeletionPendingPage> {
     final date = when == null
         ? ''
         : MaterialLocalizations.of(context).formatMediumDate(when.toLocal());
+    final muted = theme.textTheme.bodyLarge?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -68,27 +72,38 @@ class _DeletionPendingPageState extends ConsumerState<DeletionPendingPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const Spacer(),
-              Icon(
-                Icons.hourglass_bottom_rounded,
-                size: 72,
-                color: theme.colorScheme.error,
-              ),
-              const SizedBox(height: SSpacing.xl),
-              Text(
-                l10n.deletionPendingTitle,
-                style: theme.textTheme.headlineSmall,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: SSpacing.md),
-              Text(
-                l10n.deletionPendingBody(date),
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+              Expanded(
+                child: Center(
+                  // Scrolls only where the words do not fit: large text on a
+                  // small phone.
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Icon(
+                          Icons.hourglass_bottom_rounded,
+                          size: 72,
+                          color: theme.colorScheme.error,
+                        ),
+                        const SizedBox(height: SSpacing.xl),
+                        Text(
+                          l10n.deletionPendingTitle,
+                          style: theme.textTheme.headlineSmall,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: SSpacing.md),
+                        Text(
+                          l10n.deletionPendingBody(date),
+                          style: muted,
+                          textAlign: TextAlign.center,
+                        ),
+                        MeetPlanNote(style: muted, textAlign: TextAlign.center),
+                      ],
+                    ),
+                  ),
                 ),
-                textAlign: TextAlign.center,
               ),
-              const Spacer(),
+              const SizedBox(height: SSpacing.lg),
               SButton(
                 label: l10n.deletionPendingKeep,
                 loading: _busy,

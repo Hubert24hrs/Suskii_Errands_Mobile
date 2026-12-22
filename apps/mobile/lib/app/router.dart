@@ -78,6 +78,7 @@ import '../features/provider/provider_tools_page.dart';
 import '../features/shared/dispute_detail_page.dart';
 import '../features/shared/payout_accounts_page.dart';
 import '../features/splash/splash_page.dart';
+import '../features/startup/closed_country_page.dart';
 import '../features/startup/route_not_found_page.dart';
 import '../features/startup/startup_error_page.dart';
 import '../features/verification/customer_verification_page.dart';
@@ -99,6 +100,9 @@ extension LeaveScreen on BuildContext {
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String startupError = '/startup-error';
+
+  /// The first page where Suskii is not open yet, for somebody signed out.
+  static const String closedCountry = '/country-closed';
 
   /// First run after sign-up: "How would you like to use Suskii Errands?"
   static const String chooseRole = '/role';
@@ -309,6 +313,7 @@ final contactPhoneAnsweredProvider =
 const Set<String> _passThroughRoutes = <String>{
   AppRoutes.splash,
   AppRoutes.startupError,
+  AppRoutes.closedCountry,
   AppRoutes.auth,
   AppRoutes.chooseRole,
   AppRoutes.deletionPending,
@@ -415,6 +420,7 @@ final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
   final notifier = ValueNotifier<int>(0);
   ref
     ..listen(authStateProvider, (_, _) => notifier.value++)
+    ..listen(selectedCountryProvider, (_, _) => notifier.value++)
     ..listen(modeControllerProvider, (_, _) => notifier.value++)
     ..listen(bootstrapProvider, (_, _) => notifier.value++)
     ..listen(deletionPromptDismissedProvider, (_, _) => notifier.value++)
@@ -492,11 +498,23 @@ final routerProvider = Provider<GoRouter>((ref) {
         return loc == AppRoutes.startupError ? null : AppRoutes.startupError;
       }
 
-      // 3. Auth gate. Signed out is the sign in page, always: nothing comes
-      // before it, the first time either (owner, 2026-12-22).
+      // 3. Auth gate. Signed out is the sign in page, the first time too
+      // (owner, 2026-12-22). Only one page comes before it: the one that says
+      // Suskii is not open where this phone is. Its button chooses the open
+      // country, which ends it. Not while the session is still being read,
+      // and nobody already on the sign in page is taken away from it.
       final auth = ref.read(authStateProvider).value;
       final signedIn = auth?.status == AuthStatus.signedIn;
-      if (!signedIn) return loc == AppRoutes.auth ? null : AppRoutes.auth;
+      if (!signedIn) {
+        final closed = boot.value?.closedCountry;
+        final sayClosed =
+            closed != null &&
+            closed == ref.read(selectedCountryProvider)?.toUpperCase() &&
+            auth != null &&
+            loc != AppRoutes.auth;
+        final first = sayClosed ? AppRoutes.closedCountry : AppRoutes.auth;
+        return loc == first ? null : first;
+      }
 
       // 3b. Signed in by a reset code, new password not saved yet: stay on
       // the page that can say whether it was.
@@ -556,13 +574,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       // 5. Mode guard: each mode owns its shell. KYC/onboarding routes stay
       // reachable from customer mode — that is where provider verification
       // starts. Unverified provider-mode attempts open provider onboarding.
+      // Somebody already in provider mode was verified once: an ID that ran
+      // out, or a newer one refused, must not lock them out of a job they are
+      // paid for, their earnings and the way back to customer mode. The
+      // server gives them no new work.
       final mode = ref.read(modeControllerProvider);
       if (loc.startsWith('/provider')) {
         if (_isKycFlowRoute(loc)) return null;
         final user = auth?.user ?? boot.value?.user;
         final verified =
             user?.providerVerification == VerificationStatus.verified;
-        if (!verified) return AppRoutes.providerOnboarding;
+        if (!verified && mode != UserMode.provider) {
+          return AppRoutes.providerOnboarding;
+        }
         if (mode != UserMode.provider) return AppRoutes.customerHome;
       }
       if (loc.startsWith('/customer') &&
@@ -590,6 +614,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.startupError,
         builder: (context, state) => const StartupErrorPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.closedCountry,
+        builder: (context, state) => const ClosedCountryPage(),
       ),
       GoRoute(
         path: AppRoutes.chooseRole,
@@ -661,8 +689,15 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
+      // Ask Suskii is behind a switch (feature_switches.dart). While it is
+      // off nothing offers it, and a link here opens the home page instead of
+      // a conversation the server would refuse.
       GoRoute(
         path: AppRoutes.customerConcierge,
+        redirect: (context, state) =>
+            (ref.read(bootstrapProvider).value?.askSuskiiOn ?? false)
+            ? null
+            : AppRoutes.customerHome,
         builder: (context, state) => const ConciergePage(),
       ),
       GoRoute(
@@ -671,7 +706,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         // nothing offers it, and a link straight here goes to the text
         // concierge instead of a pretend call.
         redirect: (context, state) =>
-            ref.read(appConfigProvider).usesMockBackend
+            ref.read(appConfigProvider).usesMockBackend &&
+                (ref.read(bootstrapProvider).value?.askSuskiiOn ?? false)
             ? null
             : AppRoutes.customerConcierge,
         builder: (context, state) => VoiceConciergePage(

@@ -10,6 +10,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 import '../../app/device_location.dart';
 import '../../app/providers.dart';
 import '../shared/app_shell.dart';
+import 'provider_position.dart';
 
 /// Provider mode shell: Feed / Jobs / Earnings / Profile.
 class ProviderShell extends StatelessWidget {
@@ -80,10 +81,12 @@ class _OnlineHeartbeatState extends ConsumerState<_OnlineHeartbeat> {
   static const Duration _interval = Duration(seconds: 45);
 
   Timer? _timer;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_resumed()));
     ref.listenManual<AsyncValue<ProviderHomeSummary>>(
       providerHomeProvider,
       (_, next) => _sync(online: next.value?.online ?? false),
@@ -98,24 +101,24 @@ class _OnlineHeartbeatState extends ConsumerState<_OnlineHeartbeat> {
     } else if (!online && _timer != null) {
       _timer!.cancel();
       _timer = null;
+      ref.invalidate(providerPositionProvider);
     }
   }
 
-  Future<void> _tick() async {
-    final reading = await ref.read(deviceLocationProvider).current();
-    final point = reading.point;
-    if (point == null || !mounted) return;
-    try {
-      await ref
-          .read(trackingRepositoryProvider)
-          .reportPosition(LiveFix(point: point));
-    } on Object {
-      // The next tick reports again; a missed one only narrows the window.
-    }
+  Future<void> _tick() => ref.read(providerPositionProvider.notifier).send();
+
+  /// Back from the phone's settings, where the feed page sends whoever has
+  /// location off. Not while the phone can still ask by itself: closing that
+  /// question is a resume too, and a refusal would bring it straight back.
+  Future<void> _resumed() async {
+    if (_timer == null || ref.read(providerPositionProvider) == null) return;
+    if (await ref.read(deviceLocationProvider).canAsk() || !mounted) return;
+    await _tick();
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _timer?.cancel();
     super.dispose();
   }
