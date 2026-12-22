@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(25);
+SELECT plan(28);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e7811111-1111-4111-8111-178178178178', '2348000017801'),   -- A: Ada, who reports
@@ -202,6 +202,22 @@ SELECT pg_temp.act('a');
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*)::int FROM public.meet_ended_chats() t JOIN who w ON w.id = t.profile_id
            WHERE w.name = 'c'), 0, 'after the purge there is nothing left to list');
+RESET ROLE;
+
+-- Somebody on hold over a report is not told: their own chats do not turn up as ended.
+SELECT pg_temp.act('a');
+SET LOCAL ROLE authenticated;
+CREATE TEMP TABLE before_hold AS SELECT t.conversation_id FROM public.meet_ended_chats() t;
+SELECT pg_temp.act('f');
+SELECT ok(public.meet_report('key-178-hold-a-0000001', 'meet_profile', (SELECT id::text FROM who WHERE name = 'a'),
+                             'underage', NULL, false) ->> 'report_id' IS NOT NULL, 'Femi reports Ada as under 18');
+RESET ROLE;
+SELECT is((SELECT p.hold_reason FROM public.meet_profiles p WHERE p.id = (SELECT id FROM who WHERE name = 'a')),
+  'underage_report', 'which puts her on hold');
+SELECT pg_temp.act('a');
+SET LOCAL ROLE authenticated;
+SELECT set_eq($$SELECT t.conversation_id FROM public.meet_ended_chats() t$$,
+  $$SELECT conversation_id FROM before_hold$$, 'and her own list does not give it away');
 RESET ROLE;
 
 -- Whom it refuses.

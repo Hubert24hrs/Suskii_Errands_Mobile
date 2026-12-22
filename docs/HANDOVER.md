@@ -285,16 +285,8 @@ together with the store forms.
 | *Reports, blocks and automatic holds*, first line | A game answer cannot be reported by itself, only the person who gave it | "You can report any profile, photo, status, message or meet-up. The person is never told who reported them." |
 | The same, the line about under 18 | Somebody's own words can hold their profile | "A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically." |
 
-**One question.** Section 15 of the policy says that we delete the account when we learn that somebody is
-under 18. Meet refuses them for 30 days and leaves the rest of their account as it is (OD-83). Either the
-team closes the account as well (RB-01, *Stopping an account*), or the sentence changes. Suggested words:
-"Suskii is for adults: you must be 18 or older to use it, as a customer, a provider or a Suskii Meet
-member. We do not knowingly collect personal data from anyone under 18. If our staff learn that an account
-belongs to someone under 18, we close it and delete its data. A date of birth typed into Suskii Meet that
-shows under 18 only closes Suskii Meet for that account for 30 days."
-
 All of these words are also in the second tab of the owner's go-live guide, numbered, so that the owner can
-answer by number.
+answer by number. Number 26 there is a question about section 15 of the policy, with suggested words.
 
 **Later, at line g, and only if trip sharing is to go on** (RB-08, *Trip sharing*). Sections 5 and 8 say
 that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you
