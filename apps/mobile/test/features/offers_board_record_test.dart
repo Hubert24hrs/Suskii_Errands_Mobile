@@ -12,7 +12,7 @@ void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
 
   // Every provider's level is the first one: nothing raises it yet.
-  Offer offer(String id, {double rating = 0, int? jobs}) => Offer(
+  Offer offer(String id, {double rating = 0, int? ratings, int? jobs}) => Offer(
     id: id,
     requestId: 'r1',
     providerId: 'p-$id',
@@ -24,6 +24,7 @@ void main() {
     round: 1,
     createdAt: DateTime(2026, 12, 10),
     threadId: 't-$id',
+    providerRatingCount: ratings,
     providerJobsCompleted: jobs,
   );
 
@@ -109,10 +110,16 @@ void main() {
   testWidgets('a provider without jobs or ratings is said to be new', (
     tester,
   ) async {
-    await pump(tester, offer('a', jobs: 0), ranking('a'));
+    // The platform's average, which the server sends without a rating.
+    await pump(
+      tester,
+      offer('a', rating: 4.5, ratings: 0, jobs: 0),
+      ranking('a', rating: 4.5),
+    );
     expect(find.text(l10n.offersNoJobsYet), findsOneWidget);
     expect(find.byIcon(Icons.star_rounded), findsNothing);
-    expect(find.textContaining('0.0'), findsNothing);
+    expect(find.textContaining('4.5'), findsNothing);
+    expect(find.textContaining('rating'), findsNothing);
     expect(find.textContaining('%'), findsNothing);
     // One offer is compared with nothing.
     expect(find.textContaining('Compared with'), findsNothing);
@@ -121,7 +128,7 @@ void main() {
   testWidgets('one with a record shows it', (tester) async {
     await pump(
       tester,
-      offer('a', rating: 4.7, jobs: 12),
+      offer('a', rating: 4.7, ratings: 1, jobs: 12),
       ranking('a', rating: 4.7, ratings: 1, completion: 0.95, compared: 3),
     );
     expect(find.text('12 jobs done'), findsOneWidget);
@@ -137,7 +144,8 @@ void main() {
   testWidgets('an offer the customer countered keeps its record', (
     tester,
   ) async {
-    await pump(tester, offer('a', rating: 4.7, jobs: 1), null);
+    await pump(tester, offer('a', rating: 4.7, ratings: 9, jobs: 1), null);
+    expect(find.text('4.7 (9 ratings)'), findsOneWidget);
     expect(find.text('1 job done'), findsOneWidget);
     expect(find.textContaining('%'), findsNothing);
   });

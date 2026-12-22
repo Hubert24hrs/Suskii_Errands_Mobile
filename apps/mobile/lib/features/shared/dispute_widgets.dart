@@ -266,6 +266,10 @@ class DisputeOutcomeCard extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
         ),
+      Padding(
+        padding: const EdgeInsets.only(top: SSpacing.xs),
+        child: Text(l10n.refundTimes, style: theme.textTheme.bodySmall),
+      ),
     ];
   }
 

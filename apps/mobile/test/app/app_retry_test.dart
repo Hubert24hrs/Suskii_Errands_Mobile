@@ -29,7 +29,7 @@ void main() {
     await signInThroughUi(tester);
     app.container
         .read(routerProvider)
-        .go(AppRoutes.customerRequestDetailPath('req-missing'));
+        .go(AppRoutes.disputeDetailPath('dispute-missing'));
     await settle(tester);
     expect(find.byType(SErrorState), findsOneWidget);
     await app.dispose(tester);

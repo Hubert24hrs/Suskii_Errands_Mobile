@@ -33,6 +33,8 @@ export interface SafetyAlarm {
 // a person has to pay has waited 12 hours (ADR-0066), while a payout or a refund has waited 24 hours
 // for our balance, or while a refund waits for a setting of ours. Counts, and a sum in each currency:
 // nobody is named.
+// `?scope=queues` (B11): 503 while a ticket, an ID or business check, a withdrawal to approve, a copy
+// of somebody's data or a report has waited for staff longer than a day. Counts and hours only.
 export interface ScopedAlarm {
   status: "ok" | "warn" | "fail";
   checked_at: string;
@@ -46,6 +48,7 @@ export interface HealthDeps {
   getCostAlarm?(): Promise<ScopedAlarm>;
   getSecurityAlarm?(): Promise<ScopedAlarm>;
   getMoneyAlarm?(): Promise<ScopedAlarm>;
+  getQueueAlarm?(): Promise<ScopedAlarm>;
   release?: string;
   now?: () => number;
 }
@@ -62,6 +65,8 @@ function alarmFor(scope: string, deps: HealthDeps): (() => Promise<{ status: str
       return deps.getSecurityAlarm?.bind(deps);
     case "money":
       return deps.getMoneyAlarm?.bind(deps);
+    case "queues":
+      return deps.getQueueAlarm?.bind(deps);
     default:
       return undefined;
   }

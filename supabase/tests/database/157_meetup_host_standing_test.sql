@@ -12,7 +12,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(76);
+SELECT plan(93);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('e3111111-1111-4111-8111-157157157157', '2348000015701'),   -- h: host, with a Meet profile
@@ -392,6 +392,102 @@ SELECT is((SELECT count(*)::int FROM public.notifications n JOIN mv ON n.deep_li
            WHERE mv.name IN ('karaoke', 'hike', 'jazz', 'kites')), 0, 'nobody is told');
 SELECT is(pg_temp.ask('k', format('SELECT public.unblock_user(%L)', pg_temp.uid('c'))) || '|' || pg_temp.going('karaoke'),
   'true|o|2 names, 1 going', 'and an unblock brings no place back');
+
+-- ---------------------------------------------------------------------------
+-- A host with no Meet profile, from the report to the end of it.
+-- ---------------------------------------------------------------------------
+SELECT is((SELECT count(*)::int FROM public.meet_profiles mp WHERE mp.user_id = pg_temp.uid('o')), 0, 'this host never joined Meet');
+SELECT pg_temp.report('r13', 'c', 'beach', 'child_safety', 'He asks them how old they are.');
+SELECT is(pg_temp.host_one('o') || '|' || pg_temp.resolve('s', 'r13', 'reviewing') || '|' || pg_temp.resolve('s', 'r13', 'actioned')
+          || '|' || pg_temp.host_one('o'), 'ERR_MEET_UNAVAILABLE|reviewing|actioned|ERR_MEET_UNAVAILABLE',
+  'they are held all the same, while support looks and after it is upheld');
+INSERT INTO mv SELECT 'about_o', r.id::text FROM public.meet_reports r WHERE r.subject_user_id = pg_temp.uid('o') AND r.status = 'open';
+INSERT INTO mv SELECT 'account', pg_temp.ask('t', format('SELECT public.admin_meet_report_detail(%L) ->> ''subject_user_id''', pg_temp.v('about_o')));
+SELECT is(pg_temp.ask('t', format('SELECT public.admin_meet_suspend(%L, %L, now() + interval ''30 days'', ''child_safety'', NULL) ? ''suspension_id''',
+            pg_temp.key(), pg_temp.v('account'))) || '|'
+          || pg_temp.ask('t', format('SELECT public.admin_meet_resolve_report(%L, %L, ''suspended'', NULL) ->> ''status''', pg_temp.key(), pg_temp.v('about_o'))),
+  'true|actioned', 'the account number in the report about them is enough to suspend them');
+SELECT is(pg_temp.host_one('o') || '|' || pg_temp.join('o', 'kites'), 'ERR_MEET_SUSPENDED|ERR_MEET_SUSPENDED',
+  'and with that report closed they still host and join nothing');
+
+-- ---------------------------------------------------------------------------
+-- More reports about a child are upheld on the same meet-up while Meet's own one about its host is not
+-- decided yet. Whoever decides it reads the words of every one.
+-- ---------------------------------------------------------------------------
+-- What Meet still has to decide about the host of the dance: how it stands, who has it, why, and the
+-- words, a long text by its length and its end.
+CREATE FUNCTION pg_temp.about_host() RETURNS text LANGUAGE sql AS $fn$
+  SELECT string_agg(concat_ws('|', r.status, coalesce(p.who, 'nobody'), r.reason_code,
+                      CASE WHEN length(r.details) > 500 THEN length(r.details) || ' to ' || right(r.details, 16)
+                           ELSE replace(r.details, E'\n\n', ' / ') END), ' + ' ORDER BY r.status)
+  FROM public.meet_reports r LEFT JOIN people p ON p.id = r.taken_by
+  WHERE r.subject_kind = 'meetup' AND r.subject_id = pg_temp.v('dance') AND r.status IN ('open', 'reviewing', 'escalated');
+$fn$;
+-- `p_who` reports the dance, and `p_by` takes the report and upholds it.
+CREATE FUNCTION pg_temp.upheld(p_name text, p_who text, p_by text, p_reason text, p_words text) RETURNS text
+LANGUAGE plpgsql AS $fn$
+DECLARE
+  v_done text;
+BEGIN
+  PERFORM pg_temp.report(p_name, p_who, 'dance', p_reason, p_words);
+  -- One transaction gives them all the same time.
+  UPDATE public.reports r SET created_at = now() - interval '1 hour'
+    + make_interval(mins => (SELECT count(*)::integer FROM public.reports x WHERE x.meetup_id = r.meetup_id))
+  WHERE r.id::text = pg_temp.v(p_name);
+  v_done := pg_temp.resolve(p_by, p_name, 'reviewing') || ' ' || pg_temp.resolve(p_by, p_name, 'actioned');
+  RETURN CASE WHEN v_done = 'reviewing actioned' THEN pg_temp.about_host() ELSE v_done END;
+END $fn$;
+SELECT pg_temp.meetup('dance', 'n', 2);
+SELECT pg_temp.goes('a', 'dance'), pg_temp.goes('c', 'dance');
+SELECT is(pg_temp.upheld('r14', 'b', 's', 'underage', 'Fifteen at most.'), 'open|nobody|underage|Fifteen at most.',
+  'support upholds one, and Meet has a report about the host');
+SELECT is(pg_temp.upheld('r15', 'a', 's', 'child_safety', 'She asked for my girl.'),
+  'open|nobody|child_safety|Fifteen at most. / She asked for my girl.',
+  'the next goes onto it, with its own words and the graver reason');
+SELECT is(pg_temp.ask('t', format('SELECT public.admin_meet_take_report(%L, %L) ->> ''status''', pg_temp.key(),
+            (SELECT r.id FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance') AND r.status = 'open')))
+          || '|' || pg_temp.alarm(), 'reviewing|ok:0:0', 'a Meet moderator takes it');
+SELECT is(pg_temp.upheld('r16', 'c', 's', 'child_safety', 'And for mine.') || ' ' || pg_temp.alarm(),
+  'open|nobody|child_safety|Fifteen at most. / She asked for my girl. / And for mine. fail:0:1',
+  'one more, and it has to be taken again: whoever had it has not read that');
+SELECT is(pg_temp.upheld('r17', 'a', 'u', 'underage', 'Her school says so.') || ' ' || pg_temp.alarm(),
+  'reviewing|u|child_safety|Fifteen at most. / She asked for my girl. / And for mine. / Her school says so. ok:0:0',
+  'it is theirs when somebody who can suspend upholds the next');
+SELECT is(pg_temp.ask('u', format('SELECT public.admin_meet_resolve_report(%L, %L, ''escalated'', NULL) ->> ''status''', pg_temp.key(),
+            (SELECT r.id FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance') AND r.status = 'reviewing')))
+          || ' ' || pg_temp.upheld('r18', 'c', 's', 'child_safety', repeat('x', 1996) || ' end') || ' ' || pg_temp.alarm(),
+  'escalated escalated|u|child_safety|Fifteen at most. / She asked for my girl. / And for mine. / Her school says so.'
+  || ' + open|nobody|child_safety|2000 to xxxxxxxxxxxx end fail:0:1',
+  'an escalated one pages nobody, so the next opens its own, and a long one is there to the end');
+-- One that has lost its case brings its own words only.
+SELECT pg_temp.report('r19', 'a', 'dance', 'underage', 'Ask her teacher.');
+UPDATE public.reports SET case_id = NULL WHERE id::text = pg_temp.v('r19');
+SELECT is(pg_temp.resolve('s', 'r19', 'reviewing') || '|' || pg_temp.resolve('s', 'r19', 'actioned'), 'reviewing|actioned',
+  'one more is upheld');
+SELECT is((SELECT concat_ws('|', r.reason_code, length(r.details), replace(right(r.details, 22), E'\n\n', ' / '))
+           FROM public.meet_reports r WHERE r.subject_id = pg_temp.v('dance') AND r.status = 'open'),
+  'child_safety|2000| end / Ask her teacher.', 'and its words are added to what is there');
+
+-- ---------------------------------------------------------------------------
+-- A permanent ban waits for a second signature, which can come after the first suspension has run out.
+-- ---------------------------------------------------------------------------
+INSERT INTO mv SELECT 'ban', pg_temp.ask('t', format('SELECT public.admin_meet_suspend(%L, %L, NULL, ''child_safety'', NULL) ->> ''approval_id''',
+  pg_temp.key(), pg_temp.uid('k')));
+SELECT is(pg_temp.status('kites'), 'cancelled:approved', 'a ban that is asked for suspends at once');
+UPDATE public.meet_suspensions SET starts_at = now() - interval '31 days', ends_at = now() - interval '1 day'
+WHERE user_id = pg_temp.uid('k');
+SELECT pg_temp.meetup('picnic', 'k', 2);
+SELECT pg_temp.goes('a', 'picnic'), pg_temp.goes('k', 'hike');
+SELECT is(pg_temp.seen('c'), 'karaoke picnic', 'a month later nobody has signed, and they host again');
+SELECT is(pg_temp.ask('u', format('SELECT public.admin_meet_approve_ban(%L, %L) ->> ''permanent''', pg_temp.key(), pg_temp.v('ban')))
+          || '|' || pg_temp.status('picnic') || '|' || (pg_temp.told('a') LIKE '%picnic%') || '|' || coalesce(pg_temp.places('k'), 'no place'),
+  'true|cancelled:approved|true|no place', 'the signature calls that off as well, tells who was going, and gives up their places');
+
+-- One that was being made while they were turned away arrives after what they hosted was called off.
+SELECT pg_temp.meetup('swim', 'h', 2), pg_temp.meetup('race', 'g', 2);
+SELECT is(pg_temp.seen('c') || '|' || pg_temp.join('c', 'swim') || '|' || pg_temp.join('c', 'race'),
+  'karaoke|ERR_MEETUP_NOT_FOUND|ERR_MEETUP_NOT_FOUND', 'nobody finds or joins one of somebody suspended or refused');
+SELECT is(pg_temp.seen('h') LIKE '%swim%', true, 'but its host does, as with a hold');
 
 SELECT * FROM finish();
 ROLLBACK;

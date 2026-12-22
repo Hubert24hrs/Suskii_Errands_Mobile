@@ -78,6 +78,9 @@ export function mapSupabaseError(error: unknown): AppError {
       details: typeof e.details === 'string' ? e.details : undefined,
     });
   }
+  // Supabase Auth, for a new account, a password reset and a code alike, when the mail service refuses
+  // an email: a plain 500 with no code of its own, which auth-js hands over as a failed fetch.
+  if (/Error sending [a-z ]*email/.test(message)) return new AppError(ErrorCodes.emailNotSent);
   switch (typeof e.code === 'string' ? e.code : '') {
     // Insufficient privilege (RLS/grant denial) — no wire code was raised.
     case '42501':

@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { retryMeetup } from '@/lib/meetAge';
 import { ErrorCodes, isAppError, meetupRepository } from '@/lib/repositories';
 import { MEETUP_REPORT_REASONS } from '@/mocks/types';
 import { useMeetAge } from '@/components/MeetAge';
@@ -45,6 +46,7 @@ export function MeetDetailClient({
     queryFn: () => meetupRepository.getMeetup(meetupId),
     // Blocking its host takes it away from whoever is looking at it.
     enabled: outcome !== 'blocked',
+    retry: retryMeetup,
   });
   // One that was here and is no longer: what is still on the page would be an invitation to join it.
   const gone = isAppError(meetup.error, ErrorCodes.meetupNotFound);
@@ -57,6 +59,7 @@ export function MeetDetailClient({
   });
 
   const age = useMeetAge(locale, dict);
+  const refusal = age.refusal(meetup.error);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['meetups'] });
   const onError = (e: unknown) => setError(errorText(dict, e));
 
@@ -120,6 +123,8 @@ export function MeetDetailClient({
           </p>
         ) : meetup.isPending ? (
           <StateBlock variant="loading" />
+        ) : refusal ? (
+          refusal
         ) : meetup.isLoadingError || gone ? (
           <StateBlock
             variant="error"
@@ -232,13 +237,14 @@ export function MeetDetailClient({
                     )
                   ) : null}
                 </div>
-                {canSee ? (
+                {/* No names at all is what somebody gets whom Meet turned away since. */}
+                {canSee && attendees.data?.length ? (
                   <section className="mt-md">
                     <h2 className="text-title-medium text-ink-primary dark:text-ink-dark-primary">
                       {dict.meet.attendees}
                     </h2>
                     <ul className="mt-sm flex flex-wrap gap-sm">
-                      {(attendees.data ?? []).map((a, i) => (
+                      {attendees.data.map((a, i) => (
                         <li
                           key={`${a.firstName}-${i}`}
                           className="rounded-pill border border-outline px-md py-xs text-label-large text-ink-primary dark:border-outline-dark dark:text-ink-dark-primary"

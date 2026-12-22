@@ -71,6 +71,8 @@ export const ErrorCodes = {
   emailNotConfirmed: 'ERR_EMAIL_NOT_CONFIRMED',
   weakPassword: 'ERR_WEAK_PASSWORD',
   samePassword: 'ERR_SAME_PASSWORD',
+  // The sign-in service could not hand an email to the mail service (the day's emails are used up).
+  emailNotSent: 'ERR_EMAIL_NOT_SENT',
   // Supabase Auth's insufficient_aal: the account has an authenticator, and its code was not asked.
   secondFactorRequired: 'ERR_SECOND_FACTOR_REQUIRED',
   verificationFailed: 'ERR_VERIFICATION_FAILED',

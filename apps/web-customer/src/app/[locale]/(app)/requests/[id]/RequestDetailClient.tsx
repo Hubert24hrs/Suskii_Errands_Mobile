@@ -385,6 +385,14 @@ export function RequestDetailClient({
         </h1>
         <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
       </div>
+      {job.status === 'refunded' ? (
+        <p
+          className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary"
+          data-testid="request-refund-times"
+        >
+          {dict.disputes.refundTimes}
+        </p>
+      ) : null}
 
       {milestone !== null ? (
         <div className="mt-xxl">

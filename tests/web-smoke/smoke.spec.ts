@@ -446,7 +446,7 @@ test.describe('customer: Meet on the website', () => {
     expect(errors).toEqual([]);
   });
 
-  test('somebody under 18 gets a gentle no, and can still look', async ({ page }) => {
+  test('somebody under 18 gets a gentle no, also where the meet-ups were', async ({ page }) => {
     const errors = watchErrors(page);
     await page.addInitScript(() =>
       window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ meetOn: true, meetAgeGiven: false })),
@@ -454,7 +454,7 @@ test.describe('customer: Meet on the website', () => {
     await signIn(page);
     await go(page, '/en/meet/events/meet-1');
     await page.getByTestId('meet-join').click();
-    await page.getByLabel('Date of birth').fill(`${new Date().getFullYear() - 15}-01-01`);
+    await page.getByTestId('meet-age-date').fill(`${new Date().getFullYear() - 15}-01-01`);
     await page.getByTestId('meet-age-continue').click();
     const no = page.getByRole('dialog', { name: "You're not 18 yet" });
     await expect(no).toContainText('Meet-ups are only for people aged 18 and over.');
@@ -462,13 +462,19 @@ test.describe('customer: Meet on the website', () => {
     await expect(no.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/en/support');
     await no.getByRole('button', { name: 'Go back' }).click();
     await expect(no).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Saturday book club' })).toBeVisible();
+    // The server shows them no meet-up of somebody else any more, and a retry would not change that.
+    const instead = page.getByTestId('meet-turned-away');
+    await expect(instead).toContainText("You're not 18 yet");
+    await expect(page.getByTestId('meet-join')).toHaveCount(0);
+    await page.getByRole('link', { name: 'All meet-ups' }).click();
+    await page.waitForURL(`${base}/en/meet/events`);
+    await expect(instead).toContainText('Meet-ups are only for people aged 18 and over.');
+    await expect(page.getByTestId('meet-card-meet-3')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
     // Not asked again: the answer stands.
-    await page.getByTestId('meet-join').click();
+    await page.getByTestId('meet-create').click();
     await expect(no).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('link', { name: 'All meet-ups' }).click();
-    await expect(page.getByTestId('meet-card-meet-3')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -972,7 +978,7 @@ test.describe('provider mode', () => {
       `${directions}6.430200,3.418700`,
     );
     await expect(page.getByTestId('request-photo-0')).toHaveText('envelope.jpg');
-    await expect(page.getByText('Ask for Mrs Okafor')).toBeVisible();
+    await expect(page.getByText(/^Ask for Mrs Okafor/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Call +2347012345678' })).toHaveAttribute('href', 'tel:+2347012345678');
     await expect(page.getByText('PO-1182')).toBeVisible();
     await expect(page.getByText('Cost centre')).toBeVisible();
@@ -1348,27 +1354,13 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
-  // 2026-12-22: nothing led a provider to a dispute, so their 48 hours to answer passed unseen.
-  test('a dispute is on the job, says until when to answer, and opens', async ({ page }) => {
-    const errors = watchErrors(page);
-    await page.addInitScript(() =>
-      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-swift' })),
-    );
-    await page.goto(`${base}/en/provider/jobs/req-3`);
-    const dispute = page.getByTestId('request-dispute-card');
-    await expect(dispute).toContainText('This job is in dispute. Payment waits for the decision.');
-    await expect(dispute).toContainText('You can add evidence until');
-    await dispute.click();
-    await page.waitForURL(`${base}/en/disputes/disp-1`);
-    await expect(page.getByRole('button', { name: 'Add a photo' })).toBeVisible();
-    expect(errors).toEqual([]);
-  });
-
   /** Another person at the same browser. The mock keeps its data until the page is loaded again. */
-  async function signInAs(page: Page, currentUserId: string) {
+  async function signInAs(page: Page, currentUserId: string, behavior: object = {}) {
+    // The mock's errand pages follow the new person at once, and lead them to their own side of it.
+    await go(page, '/en');
     await page.evaluate(
       (value) => window.localStorage.setItem('suskii.mock.behavior', value),
-      JSON.stringify({ currentUserId }),
+      JSON.stringify({ currentUserId, ...behavior }),
     );
     await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
@@ -1376,6 +1368,29 @@ test.describe('provider mode', () => {
     await page.getByTestId('auth-google').click();
     await page.waitForURL((url) => !url.pathname.endsWith('/auth'));
   }
+
+  // 2026-12-22: nothing led a provider to a dispute, so their 48 hours to answer passed unseen.
+  test('a dispute is on the job, says until when to answer, and opens', async ({ page }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    // The mock decides a dispute after five seconds unless told to wait.
+    await signInAs(page, 'user-chidi', { disputeResolveDelayMs: 600_000 });
+    await go(page, '/en/requests/job-p2');
+    await page.getByRole('button', { name: 'Open a dispute' }).click();
+    await page.getByRole('button', { name: 'Submit dispute' }).click();
+    await page.waitForURL(/\/en\/disputes\/disp-/);
+
+    await signInAs(page, 'user-ada');
+    await go(page, '/en/provider/jobs/job-p2');
+    const dispute = page.getByTestId('request-dispute-card');
+    await expect(dispute).toContainText('This job is in dispute. Payment waits for the decision.');
+    await expect(dispute).toContainText('You can add evidence until');
+    await dispute.click();
+    await page.waitForURL(/\/en\/disputes\/disp-/);
+    await expect(page.getByText('Opened by the other side')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a photo' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
   // 2026-12-22: the server closes an errand to its provider until the customer has paid, so an
   // accepted offer led to a page that loaded for ever. And no offer said what it was for.
@@ -1425,6 +1440,7 @@ test.describe('provider mode', () => {
       .getByTestId('float-receipt-photo-input')
       .setInputFiles({ name: 'receipt.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
     await page.getByTestId('float-topup-request').click();
+    await expect(page.getByText('Request sent. The customer is asked to approve the extra.')).toBeVisible();
     await page.getByTestId('job-complete').click();
     await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
     // Nothing to argue about while the customer may still pay.
@@ -1658,12 +1674,12 @@ test('customer: nothing asks for what Suskii does not act on', async ({ page }) 
   const base = `http://127.0.0.1:${apps.customer.port}`;
   const errors = watchErrors(page);
   await page.addInitScript(() =>
-    window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'provider-swift' })),
+    window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
   );
   await page.goto(`${base}/en/requests/new`);
   await page.getByTestId('new-request-account-business').click();
   const business = page.getByTestId('new-request-business');
-  await expect(business.getByTestId('new-request-business-org')).toContainText('SwiftErrands Ltd');
+  await expect(business.getByTestId('new-request-business-org')).toContainText('Marina Supplies Ltd');
   await expect(business.getByTestId('new-request-business-po')).toBeVisible();
   await expect(business).not.toContainText(/invoice/i);
 
@@ -2272,10 +2288,16 @@ test.describe('customer: an empty chat', () => {
 test.describe('customer: the links in the header', () => {
   const base = `http://127.0.0.1:${apps.customer.port}`;
 
+  async function signIn(page: Page) {
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en`);
+  }
+
   test('a phone has them in a menu', async ({ page }) => {
     const errors = watchErrors(page);
     await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto(`${base}/en`);
+    await signIn(page);
     const button = page.getByRole('button', { name: 'Menu' });
     const menu = page.getByRole('navigation', { name: 'Menu' });
     await button.press('Enter');
@@ -2319,16 +2341,32 @@ test.describe('customer: the links in the header', () => {
   });
 
   test('a computer has them in a row that fits, and no menu button', async ({ page }) => {
-    await page.goto(`${base}/en`);
-    for (const width of [1024, 1280]) {
-      await page.setViewportSize({ width, height: 800 });
-      const header = page.getByRole('banner');
-      await expect(header.getByRole('link', { name: 'Disputes' })).toBeVisible();
-      await expect(header.getByTestId('mode-switch')).toBeVisible();
-      await expect(header.getByRole('button', { name: 'Menu' })).toBeHidden();
-      const row = await header.locator('> div').evaluate((e) => [e.scrollWidth, e.clientWidth]);
-      expect(row[0]).toBeLessThanOrEqual(row[1]);
-    }
+    await signIn(page);
+    const header = page.getByRole('banner');
+    const signOut = header.getByRole('button', { name: 'Sign out' });
+    const fits = async () => {
+      for (const width of [1024, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect(header.getByRole('link', { name: 'Disputes' })).toBeVisible();
+        await expect(header.getByTestId('mode-switch')).toBeVisible();
+        await expect(header.getByRole('button', { name: 'Menu' })).toBeHidden();
+        const over = await signOut.evaluate((last) => {
+          const row = last.closest('header')!.firstElementChild!;
+          const end = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+          return last.getBoundingClientRect().right - end;
+        });
+        expect(over, `${width} pixels wide`).toBeLessThanOrEqual(0.5);
+      }
+    };
+    await fits();
+    // The other mode's words are longer, and so is many a name.
+    await header.getByTestId('mode-switch').click();
+    await page.waitForURL(`${base}/en/provider`);
+    await expect(header.getByTestId('mode-switch')).toHaveText('Back to customer mode');
+    await header.getByText('Adaeze Obi').evaluate((e) => {
+      e.textContent = 'Oluwaseun Adebayo-Williams Olanrewaju';
+    });
+    await fits();
   });
 });
 

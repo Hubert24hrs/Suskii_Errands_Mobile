@@ -207,6 +207,7 @@ export function OutcomeCard({ dispute, dict }: { dispute: Dispute; dict: Diction
                     : d.serviceChargeKept}
                 </p>
               ) : null}
+              <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">{d.refundTimes}</p>
             </>
           )
         ) : null}

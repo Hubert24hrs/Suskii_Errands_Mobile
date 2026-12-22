@@ -2455,6 +2455,42 @@
             "type": {
               "type": "integer"
             }
+          },
+          {
+            "name": "tickets_waiting",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kyc_waiting",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "withdrawals_waiting",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "exports_waiting",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "reports_waiting",
+            "type": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "meet_reports_waiting",
+            "type": {
+              "type": "integer"
+            }
           }
         ]
       },
@@ -2477,7 +2513,7 @@
         ],
         "mfa": "aal2"
       },
-      "defined_in": "20261222120480_payouts_by_hand_alarm.sql"
+      "defined_in": "20261222120510_staff_queues.sql"
     },
     {
       "name": "admin_promo_codes",
@@ -11244,7 +11280,7 @@
       "requires": {
         "authenticated": true
       },
-      "defined_in": "20261126120200_meet_v5_identity.sql"
+      "defined_in": "20261222150300_meet_child_words_wait_for_a_person.sql"
     },
     {
       "name": "meet_reorder_photos",

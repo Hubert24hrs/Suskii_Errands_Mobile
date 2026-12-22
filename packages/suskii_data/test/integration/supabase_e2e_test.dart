@@ -414,18 +414,20 @@ void main() {
         storagePath: path,
         idempotencyKey: newIdempotencyKey(),
       );
-      final done = await jobs.requestStatusChange(
+      await jobs.requestStatusChange(
         requestId,
         JobStatus.completedByProvider,
         idempotencyKey: newIdempotencyKey(),
       );
-      expect(done.status, JobStatus.completedByProvider);
+      final done = await loadJobRequestRow(provider, requestId);
+      expect(done?.status, JobStatus.completedByProvider);
     });
 
     test('customer confirms and both sides rate', () async {
-      final confirmed = await SupabaseJobProgressRepository(customer)
+      await SupabaseJobProgressRepository(customer)
           .confirmCompletion(requestId, idempotencyKey: newIdempotencyKey());
-      expect(confirmed.status, JobStatus.confirmed);
+      final confirmed = await loadJobRequestRow(customer, requestId);
+      expect(confirmed?.status, JobStatus.confirmed);
       final rating = await SupabaseRatingRepository(customer).submitRating(
         jobId: requestId,
         stars: 5,

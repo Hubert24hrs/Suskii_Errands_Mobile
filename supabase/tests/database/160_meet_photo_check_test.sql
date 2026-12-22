@@ -307,9 +307,8 @@ SELECT is((SELECT review_source || ':' || (reviewed_by IS NULL)::text FROM publi
            WHERE id = pg_temp.id('clean')), 'auto:true', 'by the system, with no person involved');
 SELECT is((SELECT array_agg(a.after) FROM audit.log a
            WHERE a.action = 'meet.photo.auto_approve' AND a.target_id = pg_temp.id('clean')::text),
-  ARRAY[jsonb_build_object('status', 'approved', 'review_source', 'auto', 'scan',
-                           pg_temp.scan(pg_temp.levels('UNLIKELY', 'POSSIBLE', 'LIKELY')))],
-  'and one audit row keeps what Google answered');
+  ARRAY[jsonb_build_object('status', 'approved', 'review_source', 'auto', 'scan', 'clean')],
+  'and one audit row says it was found clean, without what Google said about the picture');
 SELECT is(pg_temp.sees('b4622222-2222-4222-8222-464646464646', 'clean'), 'true/true',
   'another member sees it straight away');
 SELECT is(
@@ -456,8 +455,8 @@ SELECT pg_temp.status('s_clean', pg_temp.scan());
 SELECT is(pg_temp.outcome('s_clean'), '{"is": "live", "case": null}'::jsonb,
   'a clean photo status is live at once');
 SELECT is((SELECT a.after -> 'scan' FROM audit.log a WHERE a.action = 'meet.status.auto_approve'
-             AND a.target_id = pg_temp.id('s_clean')::text), pg_temp.scan(),
-  'its audit row keeps the answer too');
+             AND a.target_id = pg_temp.id('s_clean')::text), '"clean"'::jsonb,
+  'its audit row says so too');
 SELECT pg_temp.status('s_flagged', pg_temp.scan(pg_temp.one('violence', 'VERY_LIKELY')));
 SELECT is(pg_temp.outcome('s_flagged'),
   '{"is": "pending_review", "case": [{"review": "photo", "scan": "flagged", "found": ["violence"]}]}'::jsonb,

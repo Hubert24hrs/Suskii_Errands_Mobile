@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isAppError, verificationRepository } from '@/lib/repositories';
-import { VERIFICATION_TABS, tabOf } from '@/lib/supabase/verificationMappers';
+import { VERIFICATION_TABS, rowIsOutOfDate, tabOf } from '@/lib/supabase/verificationMappers';
 import type { VerificationKind, VerificationQueueItem } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Modal } from '@/components/Modal';
@@ -81,11 +81,11 @@ export function VerificationClient() {
       router.replace('/sign-in');
       return;
     }
-    // ERR_ALREADY_REVIEWED lands here and renders its dedicated dict copy.
     setActionError(errorText(e));
-    if (isAppError(e, 'ERR_SENT_AGAIN')) {
-      // The row on screen is out of date, so there is nothing left to decide in the dialog.
+    if (isAppError(e) && rowIsOutOfDate(e.code)) {
+      // Nothing is left to decide in the dialog or the drawer, and the sentence is on the page.
       setRejectTarget(null);
+      setSelectedId(null);
       refresh();
     }
   };

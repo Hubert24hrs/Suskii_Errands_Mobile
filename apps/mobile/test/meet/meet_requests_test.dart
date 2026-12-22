@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_mobile/app/router.dart';
 
 import '../support/harness.dart';
@@ -19,7 +20,7 @@ void main() {
     matching: find.text(number),
   );
 
-  Future<TestApp> openChats(WidgetTester tester) async {
+  Future<TestApp> openChats(WidgetTester tester, {int requests = 1}) async {
     final app = await TestApp.pump(
       tester,
       prefs: const <String, Object>{'welcome_seen': true},
@@ -28,6 +29,19 @@ void main() {
     app.database.meet.v5 = true;
     // No likes, so the only number on the bar is that of Chats.
     app.database.meet.likesSeen.add('meet-p-ada');
+    final first = app.database.meet.reach.single;
+    for (var i = 2; i <= requests; i++) {
+      app.database.meet.reach.add(
+        MockMeetReach(
+          id: 'meet-r-$i',
+          from: first.from,
+          to: first.to,
+          message: first.message,
+          createdAt: first.createdAt,
+          expiresAt: first.expiresAt,
+        ),
+      );
+    }
     app.container.read(routerProvider).go(AppRoutes.meet);
     await settle(tester);
     app.container.read(routerProvider).go(AppRoutes.meetChats);
@@ -48,6 +62,19 @@ void main() {
     await settle(tester);
     expect(onBar('2'), findsOneWidget);
     expect(onIcon('1'), findsNothing);
+    await app.dispose(tester);
+  });
+
+  testWidgets('a long number in large text stays on the screen', (
+    tester,
+  ) async {
+    final app = await openChats(tester, requests: 12);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await settle(tester);
+    final pill = find
+        .ancestor(of: onIcon('9+'), matching: find.byType(Container))
+        .first;
+    expect(tester.getRect(pill).right, lessThanOrEqualTo(kPhoneSize.width));
     await app.dispose(tester);
   });
 

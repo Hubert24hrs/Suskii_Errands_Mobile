@@ -101,7 +101,7 @@ function MessageBody({ message, dict }: { message: ChatMessage; dict: Dictionary
     case 'offer_card':
       return <span className="italic">{labels.offerCard}</span>;
     default:
-      return <span>{message.text ?? labels.system}</span>;
+      return <span>{message.text ?? labels.missedCall}</span>;
   }
 }
 
@@ -248,7 +248,8 @@ export function ChatClient({
                 return (
                   <li key={message.id} className="text-center">
                     <span className="inline-block rounded-pill bg-surface-muted px-md py-xs text-body-small text-ink-secondary dark:bg-surface-dark-muted dark:text-ink-dark-secondary">
-                      {message.text ?? dict.chat.messageTypes.system}
+                      {/* The server leaves a missed call without words, for each app to say. */}
+                      {message.text ?? dict.chat.messageTypes.missedCall}
                     </span>
                   </li>
                 );

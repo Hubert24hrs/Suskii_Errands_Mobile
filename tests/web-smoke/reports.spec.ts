@@ -141,6 +141,8 @@ test.describe('console: Reports', () => {
     // An errand does not go on to Meet safety, so NCMEC is a step here.
     const steps = page.getByRole('region', { name: 'Do these in order' });
     await expect(steps.getByRole('link')).toHaveAttribute('href', 'https://report.cybertip.org/');
+    // It is with them already, so no step says to escalate it.
+    await expect(steps).not.toContainText('escalate');
     await expect(whatToDo(page).getByRole('button')).toHaveText(['Mark as dealt with', 'Dismiss']);
 
     await press(page, 'Mark as dealt with');
@@ -159,6 +161,7 @@ test.describe('console: Reports', () => {
     const actions = whatToDo(page);
     await open(page, 'Hate', 'Street football');
     await expect(page.getByText('Staff took it down before.')).toBeVisible();
+    await expect(page.getByText('It is cancelled already.')).toHaveCount(0);
     await expect(page.getByText('Only for people from our side of town.')).toBeVisible();
     await expect(actions.getByRole('button')).toHaveText([
       'Take it', 'Mark as dealt with', 'Dismiss', 'Escalate',

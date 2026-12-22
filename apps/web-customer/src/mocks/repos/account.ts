@@ -2,7 +2,7 @@
 // (customer scope). All balances, refunds and resolutions are
 // server-decided; the client only requests and renders.
 
-import { doesJob, isOnErrand } from '../../lib/jobPeople';
+import { doesJob, isOnErrand, wasGivenJob } from '../../lib/jobPeople';
 import { isUsablePayoutAccount } from '../../lib/payoutAccounts';
 import { referralCodeFrom, referralShareLink } from '../../lib/referralLink';
 import { AppError, ErrorCodes } from '../errors';
@@ -287,7 +287,8 @@ export class MockDisputeRepository extends MockRepo {
   }
 
   /** What `get_my_dispute` answers this person: their side, their own
-   * evidence, a count of the other side's, and only their own amounts. */
+   * evidence, a count of the other side's, and only their own amounts. A
+   * worker has none: they are those of the business that sent them. */
   private view(dispute: Dispute): Dispute {
     const user = this.currentUser;
     const role = this.roleIn(dispute, user.id) ?? 'customer';
@@ -298,6 +299,8 @@ export class MockDisputeRepository extends MockRepo {
     const open = active && this.now().getTime() < due.getTime();
     const paths = mine.map((e) => e.storagePath).filter((p): p is string => p !== undefined);
     const outcome = dispute.outcome;
+    const job = this.db.requests[dispute.jobId];
+    const sent = job !== undefined && wasGivenJob(job, user.id);
     return {
       ...dispute,
       evidencePaths: paths.length === 0 ? undefined : paths,
@@ -311,7 +314,12 @@ export class MockDisputeRepository extends MockRepo {
           ? undefined
           : role === 'customer'
             ? { ...outcome, providerReceived: undefined }
-            : { ...outcome, serviceChargeReturned: undefined, customerReturned: undefined },
+            : {
+                ...outcome,
+                serviceChargeReturned: undefined,
+                customerReturned: undefined,
+                ...(sent ? { providerReceived: undefined, refundOnJob: undefined } : {}),
+              },
       myEvidence: mine,
       otherSideEvidenceCount: filed.length - mine.length,
       infoRequests: (this.db.disputeInfoRequests[dispute.id] ?? [])

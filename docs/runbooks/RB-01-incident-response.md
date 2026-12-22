@@ -35,6 +35,7 @@ Safety overrides everything: **any report that a person may be in danger is hand
 | Cost alarm | *suskii-prod: cost alarm* (`health?scope=cost`): AI spend, geocoding or auth email past its threshold. See [Cost and security alarms](#cost-and-security-alarms) |
 | Security alarm | *suskii-prod: security alarm* (`health?scope=security`): refused webhook signatures, new fraud flags or failed device integrity past their thresholds. Same section |
 | Money alarm | *suskii-prod: money alarm* (`health?scope=money`): a paid job with no progress for 48 hours, a payout the gateway has not answered for 24, a payout or a refund it refused for a reason of ours, a payout or a refund that has waited 24 hours for our balance, a payout nobody has paid by hand, or a dispute an hour past its deadline. Not an outage. The body's `checks` says which: `stalled_paid_jobs`, support works the list (RB-02, *Stalled paid jobs*); `stuck_payouts`, finance looks each transfer up at the gateway (RB-04, *Payout stuck at the gateway*); `held_payouts`, `payouts_waiting_for_balance` and `payouts_by_hand`, finance (RB-04, *Payout held for staff*, *The balance is too low* and *Paying providers by hand*); `refunds_waiting`, finance fixes the cause and the refund goes by itself (RB-02, *A refund the gateway refused*); `overdue_disputes`, dispute officers decide the queue (RB-02, *Disputes*) |
+| Queue alarm | *suskii-prod: work waiting for staff* (`health?scope=queues`): a ticket, an ID or business check, a withdrawal to approve, a copy of somebody's data or a report has waited for staff more than 24 hours. Not an outage. The body's `checks` says which queue. See [Cost and security alarms](#cost-and-security-alarms) |
 | Sentry | New issue spike on a function, filtered by `release` |
 | Budget alert | GCP budget at 50%, 80% or 100%, or forecast to pass 100% by the month's end; the same for the Vertex AI, Maps and `suskii-ops` budgets once their ids are set (`infra/terraform/modules/environment/budgets.tf`) |
 | Support / users | Tickets, social media, partner calls (SOS partner, gateway, KYC vendor) |
@@ -85,15 +86,16 @@ A small team will double up; the roles still need names in the incident channel.
 
 ## Cost and security alarms
 
-Two alarms beside the health check, each with its own uptime check and alert policy
+Four alarms beside the health check, each with its own uptime check and alert policy
 (`infra/terraform/modules/environment/alarms.tf`, every 15 minutes from three regions), so that
-neither can block a deploy. Read the body with the `monitoring` key, or as the database owner in
+none can block a deploy. Read the body with the `monitoring` key, or as the database owner in
 the SQL editor; both give counts and percentages only, never a person:
 
 ```sql
 select public.get_cost_alarm();      -- health?scope=cost
 select public.get_security_alarm();  -- health?scope=security
 select public.get_money_alarm();     -- health?scope=money: stalled paid jobs, overdue disputes and refunds (RB-02), payouts (RB-04)
+select public.get_queue_alarm();     -- health?scope=queues: what has waited for staff too long
 ```
 
 Each check is `ok`, `warn` (shown in the body, pages nobody), `fail` (pages) or `skipped` (a
@@ -111,6 +113,7 @@ in the incident log, so that the next problem can page.
 | `webhook_secret` | Webhooks refused since the gateway last accepted one, over the last 24 hours, by gateway (`refused_since_accepted`). One accepted webhook starts the count again | A wrong `FLW_SECRET_HASH` on a quiet platform, which refuses one or two webhooks a payment and never reaches `webhook_signatures`. Read the gateway's delivery log first: 401s from us mean the secret, no failed deliveries mean somebody else posted to the route (RB-02, Resolution E) | `ops.security_webhook_secret_refusals` (3) |
 | `fraud_flags` | New fraud flags in the window, by rule (`by_rule`), device integrity apart | Console → Risk. A burst from one rule just after the hourly sweep is often one pattern, such as one handset behind many accounts. A flag bans nobody (OD-25): suspending somebody is a person's decision | `ops.security_fraud_flags` (20) |
 | `device_integrity` | Accounts newly flagged for failing the device check. One open flag per account, so a handset failing all day is one | Many accounts on one platform at once, just after a release or a configuration change, is the verifier and not the users: read the `device-integrity` function's logs for its reasons before acting on any account. A few accounts: Console → Risk | `ops.security_integrity_failures` (10) |
+| `tickets`, `id_checks`, `withdrawals`, `exports`, `reports`, `meet_reports` | What waits for staff, by queue: how many (`waiting`), how many of those too long (`late`), and the hours of the oldest. A ticket counts from the first message nobody has answered, so a note to a colleague or taking the ticket does not start it again. An escalated report is counted and is never late. What was already old when the alarm is switched on pages at once | Console → Dashboard: each queue has a card and opens its page. The oldest first, until nothing is late. Late, and on no card you can see: it is about you, so somebody else has to do it, or it belongs to somebody who has given no country, or whose country is switched off, and a super admin finds it on the queue's own page. `exports` has no page: a super admin sends those copies from the database | `ops.queue_alarm_hours` (24). `exports` follows `ops.export_alarm_hours` where that is set: use it if the copies go out on one day of the week, or this alarm stays open and cannot page for the rest |
 
 The window is `ops.security_window_minutes` (60; 5 to 1440). A body of
 `{"status":"fail","reason":"unreachable"}` means the alarm itself could not run: the function or
@@ -119,8 +122,8 @@ the database is down, and the health check is usually failing too. An HTTP 400 w
 applied before the backend reached that project. Deploy the database and functions first (RB-14),
 then apply the infrastructure.
 Where the infrastructure has to be applied first, set the variable `SCOPED_ALARMS` to `false` on
-that `infra-<env>` environment: the cost, security and money alarms stay uncreated until it is
-removed. Unset, it is `true` and the three are created. Production needs it while `infra-prod`
+that `infra-<env>` environment: the cost, security, money and queue alarms stay uncreated until it
+is removed. Unset, it is `true` and the four are created. Production needs it while `infra-prod`
 still probes the testers' backend: set it there before any prod apply until release day, and
 record it in HANDOVER §8 item 5 (RB-08, *Cut-over*, Phase B).
 
@@ -166,7 +169,8 @@ Message template for users: *"Some people can't [do X] right now. Your money is 
 Somebody opens the console's **Dashboard** every day that a country is open, weekends included
 [A: who and when is the owner's choice], and works through *Waiting for staff*. Each card is a queue
 and opens its page. A card shows only to a role that can work it, so either one person per role
-looks, or a super admin looks for all of them.
+looks, or a super admin looks for all of them. A dash instead of a number means the count could not
+be read, so open that page and look there.
 
 | Card | Who can work it | What people have been told |
 |---|---|---|
@@ -178,13 +182,13 @@ looks, or a super admin looks for all of them.
 | Providers to pay by hand | Finance, super admin | Money a provider has earned. Shown while a country's providers are paid by hand (ADR-0066): morning and afternoon on working days, RB-04 *Paying providers by hand* |
 | Copies of personal data to send | Super admin | Within 30 days (privacy policy, section 13). There is no page: [see below](#copies-of-personal-data-every-week) |
 
-Then open two pages that have no card:
+The *Meet reports* card also counts *Content waiting* on the same page: photos and texts that wait for
+a person (RB-17 section 2). A new member cannot be found until their first photo is decided.
 
-- **Meet safety**, *Content waiting*: photos and texts that wait for a person (RB-17 section 2). A
-  new member cannot be found until their first photo is decided.
-- **Meet selfies**: people who asked for the verified tick.
+Then open **Meet selfies**, people who asked for the verified tick. It has no card.
 
-SOS, child safety, stalled paid jobs, payouts and overdue disputes also have alarms (above). Do not
+SOS, child safety, stalled paid jobs, payouts and overdue disputes also have alarms (above), and so
+has anything on these cards that has waited a day, or eight days for a copy of personal data. Do not
 wait for an alarm: this look is what keeps the promises in the last column. What cannot be finished
 the same day gets a name beside it before the day ends.
 
@@ -306,7 +310,7 @@ nothing for long, because the person can sign in again. To keep somebody out of 
    |---|---|
    | `open_dispute` | Decide the dispute |
    | `active_job` | Somebody may be on the way, or money may be held. See the list below, and RB-02 for a paid job |
-   | `balance_outstanding` | Money already earned for work done as agreed is still theirs (terms 25.4). They can withdraw it until the ban; after it, it is paid through RB-04 |
+   | `balance_outstanding` | Money already earned for work done as agreed is still theirs (terms 25.4). Unless somebody is in danger, first ask them to withdraw it, or to put their payout account right if a payout failed because of it. After the ban they can do neither: see [*Their money, after a ban*](#their-money-after-a-ban) |
    | empty | Nothing |
 
    ```sql
@@ -341,4 +345,61 @@ nothing for long, because the person can sign in again. To keep somebody out of 
 6. **To undo it**, run the same statement with `banned_until = NULL` and `'account.unbanned'`.
 
 **Never use *Delete user* in the dashboard.** Jobs, payments and the audit trail point at the account.
+
+### Their money, after a ban
+
+It is still paid, unless it is part of a dispute, a chargeback, a fraud investigation or a legal
+requirement (terms 25.4). Only the first line below happens by itself:
+
+| Money | After the ban |
+|---|---|
+| A finished job, and they have a checked payout account | Paid like any other job: the hourly run makes the payout, and RB-04 says who sends it |
+| A finished job, and they have no checked account, or the bank refused the one they have | Waits until they add another account. Staff can check an account (RB-04) but not add one |
+| A tip, or money that came back to their balance | Waits until somebody asks for a withdrawal |
+
+1. **When nobody is in danger from them, let them in for it.** Agree a time by email and undo the ban
+   (step 6 above). They add the account or withdraw, and you ban them again (steps 3 and 4). What the
+   console has suspended stays suspended all the while.
+2. **Otherwise ask for the withdrawal in their place** [A: the owner has not agreed this step yet].
+   It needs a checked account that the bank has not refused. Whoever holds the SQL editor asks, and
+   somebody else approves it: in the console it is one of the *Withdrawals to approve*, and whoever
+   asked cannot approve it. From there it is paid and written in the books like any other withdrawal,
+   and the audit log says who asked and why. For `NGN` in Nigeria or `RWF` in Rwanda:
+
+   ```sql
+   WITH theirs AS (
+     SELECT pa.user_id, pa.id AS account, c.code, c.currency_code AS currency, staff.id AS staff_id,
+            private.available_minor(pa.user_id, 'provider_earnings', c.currency_code) AS amount
+     FROM public.payout_accounts pa
+     JOIN public.countries c ON c.code = pa.country_code
+     JOIN auth.users staff ON staff.email = '<your staff email>'
+     WHERE pa.id = private.job_payout_account('<user_id>', '<NGN or RWF>')),
+   asked AS (
+     INSERT INTO public.withdrawals (user_id, source_account, payout_account_id, amount_minor,
+                                     currency, status, approvals_required)
+     SELECT user_id, 'provider_earnings', account, amount, currency, 'awaiting_approval',
+            CASE WHEN amount < private.withdrawal_limit_minor('withdrawal_second_approver_minor', code)
+                 THEN 1 ELSE 2 END
+     FROM theirs WHERE amount > 0
+     RETURNING *),
+   to_approve AS (
+     INSERT INTO public.approvals (subject_kind, subject_id, action, payload, requested_by, level)
+     SELECT 'withdrawal', a.id::text, 'withdrawal.approve',
+            jsonb_build_object('amount_minor', a.amount_minor, 'currency', a.currency), t.staff_id, n
+     FROM asked a JOIN theirs t ON t.user_id = a.user_id, generate_series(1, a.approvals_required) n
+     RETURNING subject_id)
+   SELECT a.id, a.amount_minor, a.currency, (SELECT count(*) FROM to_approve) AS people_to_approve,
+          private.audit_write('withdrawal.asked_for_them', 'public.withdrawals', a.id::text, NULL,
+                              jsonb_build_object('user_id', a.user_id, 'asked_by', t.staff_id,
+                                                 'amount_minor', a.amount_minor),
+                              'account_banned') AS audit_row
+   FROM asked a JOIN theirs t ON t.user_id = a.user_id;
+   ```
+
+   One row back means that it waits for approval. None means that there is nothing to pay, that they
+   have no checked account, or that your email is mistyped. Running it again asks for nothing twice.
+3. **No account that works, and they cannot be let in:** the amount stays in the books as theirs. The
+   owner decides with them how it is paid [A].
+
+Tell them by email what is paid, when and to which account: they are signed out and read nothing in the app.
 Deletion has its own path, 30 days after the person asks for it.

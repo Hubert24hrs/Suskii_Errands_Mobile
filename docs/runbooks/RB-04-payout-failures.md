@@ -29,7 +29,9 @@ once, by a trigger on `withdrawals`, and `payments-worker` is woken to start the
 - `kpi_payout_failures` non-zero, or climbing.
 - Providers reporting money promised and not arriving.
 - A gateway reversal webhook.
-- Withdrawals sitting in `awaiting_approval` past the SLA because nobody approved them.
+- Withdrawals sitting in `awaiting_approval` because nobody approved them. The console's dashboard
+  counts them, and after 24 hours the queue alarm fails (`health?scope=queues`, check `withdrawals`;
+  RB-01, *Cost and security alarms*). See C under *Resolution*.
 - The money alarm (`health?scope=money`) with `checks.held_payouts` failing: Flutterwave refused a
   payout for a reason of ours, and it waits for staff. See *Payout held for staff* below.
 - The same alarm with `checks.payouts_waiting_for_balance` failing: a payout has waited 24 hours for

@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { retryMeetup } from '@/lib/meetAge';
 import { meetupRepository } from '@/lib/repositories';
 import { MEETUP_TOPICS, type GeoPoint, type Meetup, type MeetupTopic } from '@/mocks/types';
 import { useMeetAge } from '@/components/MeetAge';
@@ -303,6 +304,7 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
     queryKey: ['meetups', 'list', near.data?.latitude, near.data?.longitude],
     queryFn: () => meetupRepository.listMeetups({ near: near.data }),
     enabled: tab === 'discover' && !near.isPending,
+    retry: retryMeetup,
   });
   const mine = useQuery({
     queryKey: ['meetups', 'mine'],
@@ -310,6 +312,7 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
     enabled: tab === 'mine',
   });
   const query = tab === 'discover' ? discover : mine;
+  const refusal = age.refusal(query.error);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
@@ -365,6 +368,8 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
       <div className="mt-xl">
         {query.isPending || (tab === 'discover' && near.isPending) ? (
           <StateBlock variant="loading" />
+        ) : refusal ? (
+          refusal
         ) : query.isLoadingError ? (
           <StateBlock
             variant="error"

@@ -1,7 +1,8 @@
 // Finance on the real backend: admin_finance_summary for the per-country, per-currency
 // totals, payment_exceptions (RLS: super admin and finance) for captures the webhook
-// could not apply, and resolve_payment_exception to close one with a note. All three
-// need an aal2 session and are scoped to the admin's countries by the server.
+// could not apply, resolve_payment_exception to close one with a note, and
+// staff_release_payout for a payout on hold. All of them need an aal2 session and are
+// scoped to the admin's countries by the server.
 
 import { AppError } from '@/mocks/errors';
 import {
@@ -13,8 +14,10 @@ import {
   type PaymentException,
 } from '@/mocks/repos/finance';
 
+import { heldPayoutId, type ProblemPlace } from '../paymentProblems';
 import { SupabaseAdminRepo } from './base';
 import { mapFinanceSummaryRow, mapPaymentException, sortPaymentExceptions } from './financeMappers';
+import { readProblemPlaces } from './problemPlaces';
 
 const EXCEPTION_COLUMNS =
   'id, payment_id, gateway, reference, kind, amount_minor, currency, detail, created_at, ' +
@@ -37,14 +40,22 @@ export class SupabaseFinanceRepository extends SupabaseAdminRepo {
       ascending: false,
       limit: 200,
     });
-    const names = await this.names(rows.map((r) => r['resolved_by']));
+    const problems = rows.map(mapPaymentException);
+    const open = problems.filter((p) => p.resolvedAt === undefined);
+    const [names, places] = await Promise.all([
+      this.names(rows.map((r) => r['resolved_by'])),
+      // Without it every button stays, and the server says who may use it.
+      readProblemPlaces(
+        this.gw,
+        open.map((p) => ({ id: p.id, payoutId: heldPayoutId(p.kind, p.detail), paymentId: p.paymentId })),
+      ).catch(() => new Map<string, ProblemPlace>()),
+    ]);
     return sortPaymentExceptions(
-      rows.map((row) => {
-        const view = mapPaymentException(row);
-        return view.resolvedBy
-          ? { ...view, resolvedBy: SupabaseAdminRepo.nameOf(names, view.resolvedBy) }
-          : view;
-      }),
+      problems.map((p) => ({
+        ...p,
+        place: places.get(p.id),
+        resolvedBy: p.resolvedBy && SupabaseAdminRepo.nameOf(names, p.resolvedBy),
+      })),
     );
   }
 
@@ -58,5 +69,18 @@ export class SupabaseFinanceRepository extends SupabaseAdminRepo {
       p_resolution: note,
     });
     return result === true;
+  }
+
+  /**
+   * Ends a payout that waits for staff, so that a new one is made for the same money (RB-04). The
+   * server closes its problem with it.
+   */
+  async releasePayout(payoutId: string, note: string, idempotencyKey: string): Promise<void> {
+    await this.requireRecentMfa('payments.approve');
+    await this.gw.rpc('staff_release_payout', {
+      p_idempotency_key: idempotencyKey,
+      p_payout_id: payoutId,
+      p_note: note,
+    });
   }
 }

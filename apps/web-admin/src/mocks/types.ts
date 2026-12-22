@@ -169,7 +169,10 @@ export interface AdminSession {
 // Overview metrics
 // ---------------------------------------------------------------------------
 
-/** What is waiting for staff. A count is missing when the server does not show it to this role. */
+/**
+ * What is waiting for staff. A count is missing when the server does not show it to this role, and
+ * NaN when the server did not send it to anybody.
+ */
 export interface WaitingCounts {
   ticketsWaiting?: number;
   kycWaiting?: number;

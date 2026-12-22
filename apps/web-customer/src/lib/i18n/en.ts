@@ -261,6 +261,7 @@ const en = {
     ERR_EMAIL_NOT_CONFIRMED: 'Confirm your email first. We have sent the code again.',
     ERR_WEAK_PASSWORD: 'Use at least 8 characters, with letters and numbers.',
     ERR_SAME_PASSWORD: 'That is already your password. Choose a different one, or go back to sign in.',
+    ERR_EMAIL_NOT_SENT: "We can't send emails right now. Continue with Google, or try again later.",
     // The server gives a wrong code and one past its ten minutes the same answer.
     ERR_OTP_INVALID: 'That code is not correct or has expired. Ask for a new one.',
     // The account has an authenticator, which only the console sets up.
@@ -871,7 +872,7 @@ const en = {
       voiceNote: 'Voice note',
       location: 'Location',
       offerCard: 'Offer',
-      system: 'System',
+      missedCall: 'Missed call',
     },
     read: 'Read',
     delivered: 'Delivered',
@@ -1088,6 +1089,9 @@ const en = {
       none: 'Nobody',
     },
     returnedToYou: 'Returned to you',
+    /** The gateway's own times (docs/research/flutterwave-api.md); they agree with term 13.2. */
+    refundTimes:
+      'It goes back the way you paid. A card refund can take 3 to 15 working days to show, a bank transfer 1 to 2 working days, and mobile money 1 to 7 days.',
     serviceChargeIncluded: 'Includes the {amount} service charge',
     serviceChargeKept: 'The service charge was not returned.',
     nothingReturned: 'Nothing was returned to you.',

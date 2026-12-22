@@ -115,7 +115,8 @@ $$;
 
 -- Restated from 20261024120100. Every list, page and join goes by this. While a host is on hold
 -- (`private.meet_on_hold`) their meet-ups are shown to the people going and to the host, who sees no
--- difference, and to nobody else.
+-- difference, and to nobody else. The meet-ups of a host Meet has turned away are called off, below;
+-- one that was being made at that moment is not, so it is hidden the same way.
 CREATE OR REPLACE FUNCTION private.meetup_visible_to(
   p_meetup public.meetups, p_user uuid, p_country char(2))
 RETURNS boolean
@@ -126,7 +127,9 @@ AS $$
      AND (p_meetup.host_id = p_user
           OR EXISTS (SELECT 1 FROM public.meetup_attendees a
                      WHERE a.meetup_id = p_meetup.id AND a.user_id = p_user)
-          OR NOT private.meet_on_hold(p_meetup.host_id));
+          OR NOT (private.meet_on_hold(p_meetup.host_id)
+                  OR private.meet_account_refused(p_meetup.host_id)
+                  OR private.meet_suspended_until(p_meetup.host_id) IS NOT NULL));
 $$;
 
 REVOKE ALL ON FUNCTION private.meetup_reachable_by(public.meetups, uuid, char)
@@ -237,7 +240,9 @@ REVOKE ALL ON FUNCTION private.meet_end_meetups(uuid), private.meet_turned_away_
   FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER meet_eligibility_ends_meetups AFTER INSERT OR UPDATE OF status ON public.meet_eligibility
   FOR EACH ROW EXECUTE FUNCTION private.meet_turned_away_ends_meetups();
-CREATE TRIGGER meet_suspensions_end_meetups AFTER INSERT ON public.meet_suspensions
+-- On `ends_at` as well: a permanent ban is a suspension that loses its end when the second person signs,
+-- and by then it may have run out and the person be hosting again.
+CREATE TRIGGER meet_suspensions_end_meetups AFTER INSERT OR UPDATE OF ends_at ON public.meet_suspensions
   FOR EACH ROW EXECUTE FUNCTION private.meet_turned_away_ends_meetups();
 
 -- The accounts turned away before this.

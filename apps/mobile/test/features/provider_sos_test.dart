@@ -40,7 +40,8 @@ void main() {
     expect(find.byType(SosSheet), findsOneWidget);
     expect(find.text(l10n.sosCallFirst), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('sos.send')));
-    await settle(tester);
+    // The send waits five seconds at most for a position; this phone has none.
+    await settle(tester, timeout: const Duration(seconds: 6));
     expect(find.text(l10n.sosActiveTitle), findsOneWidget);
     final alert = app.database.sosAlerts.values.singleWhere(
       (SosAlert a) => a.jobId == job,

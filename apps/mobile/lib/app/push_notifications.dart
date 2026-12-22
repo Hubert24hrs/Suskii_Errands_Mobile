@@ -12,6 +12,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import 'error_l10n.dart';
 import 'job_alerts.dart';
+import 'meet_labels.dart';
 import 'provider_standing.dart';
 import 'providers.dart';
 import 'router.dart';
@@ -35,6 +36,10 @@ abstract interface class PushMessaging {
 
   /// Pushes tapped while the app was in memory.
   Stream<Map<String, String>> get taps;
+
+  /// Pushes that come while the app is open, when Android shows nothing
+  /// itself, apart from those that ring (job_alerts.dart).
+  Stream<Map<String, String>> get arrivals;
 }
 
 // firebase_messaging 16, not 17: 17 brings Firebase's iOS SDK 13, which needs
@@ -79,6 +84,11 @@ class FirebasePushMessaging implements PushMessaging {
     FirebaseMessaging.onMessageOpenedApp.map((m) => _strings(m.data)),
     jobAlerts?.taps,
   );
+
+  @override
+  Stream<Map<String, String>> get arrivals => FirebaseMessaging.onMessage
+      .where((m) => jobAlerts == null || !isJobAlert(m.data))
+      .map((m) => _strings(m.data));
 
   static Map<String, String> _strings(Map<String, dynamic> data) =>
       data.map((k, v) => MapEntry(k, '$v'));
@@ -148,16 +158,19 @@ String _meetRoute(List<String> parts) {
   return AppRoutes.meet;
 }
 
-/// Whether [link] is one that only ever goes to a provider. `/jobs`, `/chat`
-/// and `/calls` go to either side of a job, so they say nothing about which
-/// mode the person needs, and neither do the checks of somebody's documents
-/// and payout accounts, which open in both.
-bool _isProviderLink(String? link) => switch (Uri.tryParse(link ?? '')
-    ?.pathSegments) {
-  ['provider', 'documents', ...] || ['earnings', 'payout-accounts'] => false,
-  ['provider' || 'earnings' || 'offers' || 'business', ...] => true,
-  _ => false,
-};
+/// The side [link] belongs to, or null when it does not say. `/requests` is
+/// only ever sent to the customer of an errand. `/jobs`, `/chat` and `/calls`
+/// go to either side of a job, so they say nothing about which mode the
+/// person needs, and neither do the checks of somebody's documents and payout
+/// accounts, which open in both.
+UserMode? _sideOf(String? link) =>
+    switch (Uri.tryParse(link ?? '')?.pathSegments) {
+      ['provider', 'documents', ...] || ['earnings', 'payout-accounts'] => null,
+      ['provider' || 'earnings' || 'offers' || 'business', ...] =>
+        UserMode.provider,
+      ['requests', ...] => UserMode.customer,
+      _ => null,
+    };
 
 /// The app route for a server deep link (`private.notify`'s `p_deep_link`).
 /// Server links name the thing (`/jobs/<request id>`), not a screen, so the
@@ -235,6 +248,33 @@ String routeForPushLink(String? link, UserMode mode, {String? requestId}) {
   return home;
 }
 
+/// What a push that comes while the app is open says there. The push carries
+/// no names and no amounts, and neither do these words: the page it opens
+/// has them.
+String pushNoticeText(AppLocalizations l10n, Map<String, String> data) {
+  final title = data['title_key'] ?? '';
+  switch (title) {
+    case 'notification.request.expired.title':
+      return l10n.pushErrandClosed;
+    case 'notification.request.scheduled_failed.title':
+      return l10n.pushErrandNotPublished;
+    case 'notification.payout.delayed.title':
+      return l10n.pushPayoutDelayed;
+  }
+  return switch (data['kind']) {
+    'offer_received' => l10n.pushOfferReceived,
+    'offer_countered' => l10n.pushOfferCountered,
+    'offer_accepted' => l10n.pushOfferAccepted,
+    'offer_expired' => l10n.pushOfferLost,
+    'job_assigned' => l10n.pushJobAssigned,
+    'job_status' => l10n.pushJobStatus,
+    'chat_message' => l10n.pushChatMessage,
+    'rating_received' => l10n.pushRatingReceived,
+    'call_missed' => l10n.pushCallMissed,
+    _ => MeetLabels.notification(l10n, title) ?? l10n.pushOther,
+  };
+}
+
 /// Registers this install's token for the signed-in person, keeps it fresh,
 /// and drops it on sign-out so the next person on the handset never gets the
 /// last one's alerts.
@@ -244,6 +284,7 @@ class PushRegistration {
     required this.prefs,
     required this.register,
     required this.navigate,
+    this.announce,
   });
 
   final PushMessaging messaging;
@@ -253,11 +294,15 @@ class PushRegistration {
   final Future<void> Function(String fingerprint, String token) register;
   final void Function(Map<String, String> data) navigate;
 
+  /// Says a push that came while the app is open.
+  final void Function(Map<String, String> data)? announce;
+
   static const _installIdKey = 'push.install_id';
   static const _askedKey = 'push.permission_asked';
 
   StreamSubscription<String>? _refreshes;
   StreamSubscription<Map<String, String>>? _taps;
+  StreamSubscription<Map<String, String>>? _arrivals;
   bool _launchFollowed = false;
 
   /// Not a hardware identifier: a random id minted once per install, so the
@@ -273,6 +318,7 @@ class PushRegistration {
 
   Future<void> signedIn() async {
     _taps ??= messaging.taps.listen(navigate);
+    _arrivals ??= messaging.arrivals.listen(announce);
     // Before the network calls below, so that a failed one cannot lose it.
     // Once: the launch belongs to the process, not to a session, and a later
     // sign-in without a restart, perhaps as somebody else, must not be sent
@@ -304,12 +350,17 @@ class PushRegistration {
   Future<void> dispose() async {
     await _refreshes?.cancel();
     await _taps?.cancel();
+    await _arrivals?.cancel();
   }
 }
 
 /// Opens what a tapped notification is about.
 Future<void> followPushTap(Ref ref, Map<String, String> data) =>
     ref.read(_pushTapsProvider)._follow(data);
+
+/// Says, on the page that is open, what a push that came meanwhile is about.
+void announcePush(Ref ref, Map<String, String> data) =>
+    ref.read(_pushTapsProvider)._announce(data);
 
 final _pushTapsProvider = Provider<_PushTaps>(_PushTaps.new);
 
@@ -332,19 +383,20 @@ class _PushTaps {
     if (dropped()) return;
 
     final link = data['deep_link'];
-    if (_isProviderLink(link) &&
-        _ref.read(modeControllerProvider) == UserMode.customer) {
+    final side = _sideOf(link);
+    if (side != null && _ref.read(modeControllerProvider) != side) {
+      final provider = side == UserMode.provider;
       // A provider approved since the app last looked still reads as not
       // verified here, and the first job alert can come before the app knows.
-      if (!_verified) await _ref.read(providerStandingProvider).refresh();
+      if (provider && !_verified) {
+        await _ref.read(providerStandingProvider).refresh();
+      }
       if (dropped()) return;
-      if (_verified) {
+      if (!provider || _verified) {
         try {
-          await _ref
-              .read(modeControllerProvider.notifier)
-              .switchMode(UserMode.provider);
+          await _ref.read(modeControllerProvider.notifier).switchMode(side);
         } on Object catch (error) {
-          if (!dropped()) _sayFailed(error);
+          if (!dropped()) _sayFailed(error, side);
           return;
         }
         if (dropped()) return;
@@ -360,6 +412,31 @@ class _PushTaps {
     // A tap on one of the app's own notifications is the app's navigation:
     // a call notification answers the call (see InAppLaunch).
     _ref.read(goOnProvider)(route, extra: const InAppLaunch());
+  }
+
+  /// Not said on the page it is about, which shows it already.
+  void _announce(Map<String, String> data) {
+    if (_ref.read(sessionUserIdProvider) == null) return;
+    final link = data['deep_link'];
+    final open = routeForPushLink(
+      link,
+      _sideOf(link) ?? _ref.read(modeControllerProvider),
+      requestId: data['request_id'],
+    );
+    if (link != null && _isOpen(open)) return;
+    final context = _ref
+        .read(routerProvider)
+        .routerDelegate
+        .navigatorKey
+        .currentContext;
+    if (context == null || !context.mounted) return;
+    final l10n = AppLocalizations.of(context);
+    showSNotice(
+      context,
+      pushNoticeText(l10n, data),
+      actionLabel: link == null ? null : l10n.pushNoticeOpen,
+      onAction: () => unawaited(_follow(data)),
+    );
   }
 
   /// The signed-in person's start-up data. The tap that starts the app gets
@@ -401,7 +478,7 @@ class _PushTaps {
     return at.isNotEmpty && !at.isError && '${router.state.uri}' == route;
   }
 
-  void _sayFailed(Object error) {
+  void _sayFailed(Object error, UserMode side) {
     final context = _ref
         .read(routerProvider)
         .routerDelegate
@@ -409,9 +486,12 @@ class _PushTaps {
         .currentContext;
     if (context == null || !context.mounted) return;
     final l10n = AppLocalizations.of(context);
+    final reason = localizedError(l10n, error);
     showSToast(
       context,
-      l10n.providerAlertFailed(localizedError(l10n, error)),
+      side == UserMode.provider
+          ? l10n.providerAlertFailed(reason)
+          : l10n.customerAlertFailed(reason),
       isError: true,
     );
   }
@@ -434,6 +514,7 @@ final pushRegistrationProvider = Provider<PushRegistration?>((ref) {
           'p_push_token': token,
         }),
     navigate: (data) => unawaited(followPushTap(ref, data)),
+    announce: (data) => announcePush(ref, data),
   );
   ref.onDispose(registration.dispose);
   return registration;

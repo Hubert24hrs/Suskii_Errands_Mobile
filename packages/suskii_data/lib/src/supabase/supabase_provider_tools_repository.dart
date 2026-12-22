@@ -137,6 +137,7 @@ ProviderInsights providerInsightsFromRow(Map<String, dynamic> row) =>
       acceptanceRate: SupabaseGateway.asDecimal(row['acceptance_rate']),
       completionRate: SupabaseGateway.asDecimal(row['completion_rate']),
       avgRating: SupabaseGateway.asDecimal(row['avg_rating']),
+      ratingCount: (row['rating_count'] as num?)?.toInt() ?? 0,
       fiveStarShare: SupabaseGateway.asDecimal(row['five_star_share']),
       avgResponseTimeSeconds:
           (row['avg_response_time_seconds'] as num?)?.toInt() ?? 0,

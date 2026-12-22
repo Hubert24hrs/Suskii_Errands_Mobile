@@ -249,8 +249,9 @@ function FeedRequestModal({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  // One key per intent: a retry after a failure must replay, not create a second offer.
-  const offerKey = useRef<string>(undefined);
+  // One key per offer: a retry after a failure must replay, not create a second one, and another
+  // price or message is another offer, which the server refuses under the key of the last.
+  const offerKey = useRef<{ forInput: string; key: string }>(undefined);
 
   // The live row of this thread, whoever wrote it: the provider's own offer
   // waiting on the customer, or the customer's counter waiting on them.
@@ -263,13 +264,15 @@ function FeedRequestModal({
     if (amount === null || amount <= 0) return;
     setBusy(true);
     setNotice(undefined);
-    offerKey.current ??= newIdempotencyKey();
+    const note = message.trim() || undefined;
+    const forInput = JSON.stringify([amount, currency, note]);
+    if (offerKey.current?.forInput !== forInput) offerKey.current = { forInput, key: newIdempotencyKey() };
     try {
       await providerRepository.submitOffer({
         requestId: request.id,
         amount: { amountMinor: amount, currency },
-        idempotencyKey: offerKey.current,
-        message: message.trim() || undefined,
+        idempotencyKey: offerKey.current.key,
+        message: note,
       });
       offerKey.current = undefined;
       setNotice({ text: t.offerSheet.sent, tone: 'success' });

@@ -2,10 +2,17 @@
 // The kinds are the CHECK on public.payment_exceptions, the details as the server writes them
 // (20261217120000, 20261217150000, 20261218200000, 20261219170000).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { dict } from '../src/lib/i18n.ts';
-import { PAYMENT_PROBLEM_KINDS, problemFacts, problemTextKey } from '../src/lib/paymentProblems.ts';
+import {
+  PAYMENT_PROBLEM_KINDS,
+  heldPayoutId,
+  problemFacts,
+  problemTextKey,
+  transferReference,
+} from '../src/lib/paymentProblems.ts';
 
 const words = dict.finance.exceptions;
 
@@ -54,6 +61,20 @@ test('resolving warns whenever it lets money move or ends the only alert', () =>
   }
   assert.match(words.resolveWarnings.chargeback_needs_review, /lifts the hold/);
   assert.equal(words.resolveWarnings[problemTextKey('amount_mismatch', {})], undefined);
+});
+
+test('a payout on hold is released, and closing its row never passes for that', () => {
+  assert.equal(heldPayoutId('payout_held', { payout_id: 'p1', reason: 'gateway_not_enabled' }), 'p1');
+  assert.equal(heldPayoutId('payout_held', { reason: 'gateway_not_enabled' }), undefined);
+  assert.equal(heldPayoutId('refund_failed', { payout_id: 'p1' }), undefined);
+  assert.match(words.explanations.payout_held, /release it here/);
+  assert.match(words.resolveWarnings.payout_held, /does not pay the provider/);
+});
+
+test('staff look a payout up by the name the payment company has for it', () => {
+  const worker = new URL('../../../supabase/functions/_shared/payments/provider.ts', import.meta.url);
+  const [, written] = /return `(suskii-payout-\$\{payoutId\})`;/.exec(readFileSync(worker, 'utf8'));
+  assert.equal(transferReference('p1'), written.replace('${payoutId}', 'p1'));
 });
 
 test('a kind this console does not know is named, and is not resolved lightly', () => {

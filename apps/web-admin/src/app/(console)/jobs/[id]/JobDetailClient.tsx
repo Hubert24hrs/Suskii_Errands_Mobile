@@ -182,7 +182,7 @@ export function JobDetailClient({ jobId }: { jobId: string }) {
               />
               <DetailRow label={dict.audit.columns.time} value={formatDateTime(job.createdAt)} />
             </div>
-            {mayNeedContact(job.status) ? (
+            {mayNeedContact(job) ? (
               <div className="mt-lg">
                 <PartyContacts requestId={job.id} />
               </div>

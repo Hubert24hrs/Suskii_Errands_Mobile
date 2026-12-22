@@ -3,7 +3,7 @@
 // claim on the backend — a step in the queue is already in review, and the
 // no-self-review rule is the server's — so claim() is a no-op that returns the item.
 
-import { AppError, ErrorCodes } from '@/mocks/errors';
+import { AppError, ErrorCodes, isAppError } from '@/mocks/errors';
 import type { VerificationFilter } from '@/mocks/repositories';
 import type {
   BusinessProfile,
@@ -22,6 +22,9 @@ import {
   withRememberedDecisions,
   withSiblingDocuments,
 } from './verificationMappers';
+
+/** The most rows either queue is asked for. */
+const QUEUE_LIMIT = 200;
 
 const PROVIDER_STEPS = new Set([
   'provider_facial',
@@ -58,12 +61,14 @@ const BUSINESS_REJECTION_KEYS: Record<string, string> = {
 export class SupabaseVerificationRepository extends SupabaseAdminRepo {
   /** Items decided in this session, so a drawer left open still shows the outcome. */
   private readonly decided = new Map<string, VerificationQueueItem>();
+  /** Keys a business decision has gone out under, whether or not its answer came back. */
+  private readonly businessKeys = new Set<string>();
   private readonly grants = new Map<string, DocumentViewGrant>();
 
   async listQueue(filter?: VerificationFilter): Promise<VerificationQueueItem[]> {
     const [steps, businesses] = await Promise.all([
-      this.gw.rpcRows('kyc_review_queue', { p_limit: 200 }),
-      this.gw.rpcRows('business_verification_queue', { p_limit: 200 }),
+      this.gw.rpcRows('kyc_review_queue', { p_limit: QUEUE_LIMIT }),
+      this.gw.rpcRows('business_verification_queue', { p_limit: QUEUE_LIMIT }),
     ]);
     const names = await this.names(steps.map((s) => s['user_id']));
     const live = [
@@ -80,9 +85,10 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     });
   }
 
+  /** What the page opens came from the queue, so one that is not in it any more has been decided. */
   async getItem(itemId: string): Promise<VerificationQueueItem> {
     const item = (await this.listQueue()).find((i) => i.id === itemId);
-    if (!item) throw new AppError(ErrorCodes.notFound);
+    if (!item) throw new AppError(ErrorCodes.alreadyReviewed);
     return item;
   }
 
@@ -96,19 +102,11 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     idempotencyKey: string,
     seen?: VerificationQueueItem,
   ): Promise<VerificationQueueItem> {
-    const item = await this.itemAsSeen(itemId, seen);
+    const { item, waiting } = await this.toDecide(itemId, seen);
     if (item.subjectType === 'business') {
-      await this.gw.rpc('decide_business_verification', {
-        p_idempotency_key: idempotencyKey,
-        p_organization_id: item.subjectId,
-        p_approve: true,
-      });
+      await this.decideBusiness(item, waiting, idempotencyKey, true);
     } else {
-      await this.gw.rpc('decide_kyc_step', {
-        p_idempotency_key: idempotencyKey,
-        p_step_id: item.id,
-        p_decision: 'approved',
-      });
+      await this.decideStep(item, idempotencyKey, 'approved');
     }
     return this.markDecided(item, 'approved');
   }
@@ -119,21 +117,13 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     idempotencyKey: string,
     seen?: VerificationQueueItem,
   ): Promise<VerificationQueueItem> {
-    const item = await this.itemAsSeen(itemId, seen);
+    const { item, waiting } = await this.toDecide(itemId, seen);
     if (item.subjectType === 'business') {
-      await this.gw.rpc('decide_business_verification', {
-        p_idempotency_key: idempotencyKey,
-        p_organization_id: item.subjectId,
-        p_approve: false,
-        p_reason_key: BUSINESS_REJECTION_KEYS[reasonKey] ?? 'business_rejected_other',
-      });
+      const reason = BUSINESS_REJECTION_KEYS[reasonKey] ?? 'business_rejected_other';
+      await this.decideBusiness(item, waiting, idempotencyKey, false, reason);
     } else {
-      await this.gw.rpc('decide_kyc_step', {
-        p_idempotency_key: idempotencyKey,
-        p_step_id: item.id,
-        p_decision: 'rejected',
-        p_reason_key: KYC_REJECTION_KEYS[reasonKey] ?? 'kycRejectOther',
-      });
+      const reason = KYC_REJECTION_KEYS[reasonKey] ?? 'kycRejectOther';
+      await this.decideStep(item, idempotencyKey, 'rejected', reason);
     }
     return this.markDecided(item, 'rejected', reasonKey);
   }
@@ -205,13 +195,73 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     );
   }
 
-  private async itemAsSeen(
+  /**
+   * What the officer looked at, and whether it still waits. One that has left the queue has been
+   * decided, and it may have been by this very press, with the answer lost on the way back.
+   */
+  private async toDecide(
     itemId: string,
     seen: VerificationQueueItem | undefined,
-  ): Promise<VerificationQueueItem> {
-    const item = await this.getItem(itemId);
-    if (seen && sentAgainSince(seen, item)) throw new AppError(ErrorCodes.sentAgain);
-    return item;
+  ): Promise<{ item: VerificationQueueItem; waiting: boolean }> {
+    const queue = await this.listQueue();
+    const item = queue.find((i) => i.id === itemId);
+    if (item) {
+      if (seen && sentAgainSince(seen, item)) throw new AppError(ErrorCodes.sentAgain);
+      return { item, waiting: item.status === 'in_review' };
+    }
+    if (!seen) throw new AppError(ErrorCodes.alreadyReviewed);
+    // A full queue cannot tell a decided step from one that was sent again and now waits at the end.
+    const steps = queue.filter((i) => i.status === 'in_review' && i.subjectType !== 'business');
+    if (seen.subjectType !== 'business' && steps.length >= QUEUE_LIMIT) {
+      throw new AppError('ERR_ILLEGAL_TRANSITION');
+    }
+    return { item: seen, waiting: false };
+  }
+
+  /** The server knows the key of a decision it has recorded, and refuses a step decided under another. */
+  private async decideStep(
+    item: VerificationQueueItem,
+    idempotencyKey: string,
+    decision: 'approved' | 'rejected',
+    reasonKey?: string,
+  ): Promise<void> {
+    try {
+      await this.gw.rpc('decide_kyc_step', {
+        p_idempotency_key: idempotencyKey,
+        p_step_id: item.id,
+        p_decision: decision,
+        p_reason_key: reasonKey,
+      });
+    } catch (e) {
+      throw isAppError(e, 'ERR_ILLEGAL_TRANSITION') ? new AppError(ErrorCodes.alreadyReviewed) : e;
+    }
+  }
+
+  /**
+   * decide_business_verification does not ask whether the business still waits, so a press that
+   * comes too late would undo somebody else's decision. A business that has left the queue is only
+   * looked up: it stands as this press asked when it went out before, or somebody else decided it.
+   */
+  private async decideBusiness(
+    item: VerificationQueueItem,
+    waiting: boolean,
+    idempotencyKey: string,
+    approve: boolean,
+    reasonKey?: string,
+  ): Promise<void> {
+    if (!waiting) {
+      const { verificationStatus } = await this.getBusinessProfile(item.subjectId);
+      const asAsked = verificationStatus === (approve ? 'verified' : 'rejected');
+      if (this.businessKeys.has(idempotencyKey) && asAsked) return;
+      throw new AppError(ErrorCodes.alreadyReviewed);
+    }
+    this.businessKeys.add(idempotencyKey);
+    await this.gw.rpc('decide_business_verification', {
+      p_idempotency_key: idempotencyKey,
+      p_organization_id: item.subjectId,
+      p_approve: approve,
+      p_reason_key: reasonKey,
+    });
   }
 
   private stepItem(row: Row, names: Map<string, string>): VerificationQueueItem {

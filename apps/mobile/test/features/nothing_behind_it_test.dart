@@ -71,8 +71,8 @@ void main() {
     await app.dispose(tester);
   });
 
-  // Finding 30, the same false zero as beside an offer.
-  testWidgets('a provider nobody has rated is not told 0.0', (tester) async {
+  // Finding 30, the same numbers without a job behind them as beside an offer.
+  testWidgets('a provider nobody has rated is told no average', (tester) async {
     final app = await signedIn(tester);
     await app.run(
       tester,
@@ -83,8 +83,12 @@ void main() {
     app.behavior.currentUserId = 'user-tayo';
     await goTo(tester, app, AppRoutes.providerTools);
     await reveal(tester, find.text(l10n.toolsInsightsRating));
-    expect(find.text(l10n.toolsInsightsNoRatings), findsNWidgets(2));
+    // The rating, the share of five stars and the response time.
+    expect(find.text(l10n.toolsInsightsNone), findsNWidgets(3));
     expect(find.text('0.0'), findsNothing);
+    // The platform's average, which the server sends without a rating.
+    expect(find.text('4.5'), findsNothing);
+    expect(find.text(l10n.toolsInsightsSeconds(0)), findsNothing);
     await app.dispose(tester);
   });
 

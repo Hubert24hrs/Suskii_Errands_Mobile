@@ -7,12 +7,21 @@ import { contactRefusal, mayNeedContact } from '../src/lib/contactNumber.ts';
 import { dict } from '../src/lib/i18n.ts';
 import { PERMISSIONS } from '../src/mocks/repos/permissions.ts';
 
-test('the job page offers the numbers for a paid job that is not over, and for no other', () => {
-  for (const status of ['paid_held', 'assigned', 'en_route', 'arrived', 'in_progress', 'disputed']) {
-    assert.ok(mayNeedContact(status), status);
+test('the job page offers the numbers for every job that was paid, over or not', () => {
+  // A chargeback review keeps a job's numbers in reach after it is over (staff_job_contact).
+  for (const status of [
+    'paid_held', 'assigned', 'en_route', 'arrived', 'in_progress', 'completed_by_provider', 'confirmed',
+    'settlement_pending', 'settled', 'disputed', 'refunded',
+  ]) {
+    assert.ok(mayNeedContact({ status, providerId: 'p' }), status);
   }
-  for (const status of ['draft', 'published', 'agreed', 'payment_pending', 'closed', 'refunded', 'cancelled']) {
-    assert.ok(!mayNeedContact(status), status);
+  for (const status of ['cancelled', 'closed']) {
+    assert.ok(mayNeedContact({ status, providerId: 'p' }), status);
+    // Nobody had taken it, so there was nothing to pay.
+    assert.ok(!mayNeedContact({ status }), status);
+  }
+  for (const status of ['draft', 'published', 'offers_received', 'negotiating', 'agreed', 'payment_pending', 'expired']) {
+    assert.ok(!mayNeedContact({ status, providerId: 'p' }), status);
   }
 });
 

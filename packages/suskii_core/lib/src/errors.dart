@@ -83,6 +83,10 @@ abstract final class ErrorCodes {
   /// A new password that is the one the account already has.
   static const String samePassword = 'ERR_SAME_PASSWORD';
 
+  /// The sign-in service could not hand an email to the mail service, which
+  /// happens once the day's emails are used up: nothing the person can fix.
+  static const String emailNotSent = 'ERR_EMAIL_NOT_SENT';
+
   /// The account signs in with an authenticator as well, which only staff
   /// do, and the app does not ask for its code.
   static const String secondFactorRequired = 'ERR_SECOND_FACTOR_REQUIRED';

@@ -363,6 +363,14 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
           _row(l10n.detailItemFloatLabel, request.itemFloat!.format()),
         if (request.declaredValue != null)
           _row(l10n.detailDeclaredValueLabel, request.declaredValue!.format()),
+        if (request.status == JobStatus.refunded)
+          Padding(
+            padding: const EdgeInsets.only(top: SSpacing.md),
+            child: Text(
+              '${l10n.statusRefunded}. ${l10n.refundTimes}',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
         const SizedBox(height: SSpacing.lg),
         if (request.status == JobStatus.draft)
           SButton(
@@ -422,21 +430,6 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
                   ),
                 ],
               ],
-              if (_trackableStates.contains(request.status)) ...<Widget>[
-                const SizedBox(width: SSpacing.sm),
-                Expanded(
-                  child: SButton(
-                    label: l10n.detailTrack,
-                    variant: SButtonVariant.secondary,
-                    icon: Icons.place_outlined,
-                    onPressed: () => unawaited(
-                      context.push(
-                        AppRoutes.customerRequestTrackPath(widget.jobId),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
               if (sos) ...<Widget>[
                 const SizedBox(width: SSpacing.sm),
                 IconButton.filled(
@@ -451,6 +444,17 @@ class _RequestDetailPageState extends ConsumerState<RequestDetailPage> {
               ],
             ],
           ),
+          if (_trackableStates.contains(request.status)) ...<Widget>[
+            const SizedBox(height: SSpacing.sm),
+            SButton(
+              label: l10n.detailTrack,
+              variant: SButtonVariant.secondary,
+              icon: Icons.place_outlined,
+              onPressed: () => unawaited(
+                context.push(AppRoutes.customerRequestTrackPath(widget.jobId)),
+              ),
+            ),
+          ],
         ],
         if (pins.isNotEmpty) ...<Widget>[
           const SizedBox(height: SSpacing.md),

@@ -1,7 +1,9 @@
 'use client';
 
 // The date of birth Suskii Meet asks for once, before somebody hosts or joins a meet-up. It opens
-// over the page that needs it, which keeps what was typed, and that page then goes on.
+// over the page that needs it, which keeps what was typed, and that page then goes on. Somebody it
+// turned away reads why where the meet-ups would be: the server closes the list to them, and every
+// meet-up of somebody else (20261222130000).
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -25,17 +27,55 @@ const button =
   'min-h-12 rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50';
 const text = 'text-body-large text-ink-primary dark:text-ink-dark-primary';
 const small = 'text-body-small text-ink-secondary dark:text-ink-dark-secondary';
+const card =
+  'flex flex-col items-start gap-md rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised';
+const cardTitle = 'text-title-large text-ink-primary dark:text-ink-dark-primary';
 const link = 'text-brand-primary underline underline-offset-2 dark:text-brand-secondary';
 
 export function useMeetAge(
   locale: Locale,
   dict: Dictionary,
-): { after: <T>(action: () => Promise<T>) => Promise<T | undefined>; dialog: ReactNode } {
+): {
+  after: <T>(action: () => Promise<T>) => Promise<T | undefined>;
+  dialog: ReactNode;
+  /** What stands in place of meet-ups the server would not show for their age, else undefined. */
+  refusal: (error: unknown) => ReactNode | undefined;
+} {
   const state = useQuery(stateQuery);
   const [asked, setAsked] = useState<{ done: (given: boolean) => void }>();
   const ask = () => new Promise<boolean>((done) => setAsked({ done }));
+  const eligibility = state.data?.eligibility;
   return {
     after: (action) => afterMeetAge(state.data, ask, action),
+    refusal: (error) => {
+      const closed =
+        isAppError(error, ErrorCodes.meetUnavailable) ||
+        (eligibility === 'refused' && isAppError(error, ErrorCodes.meetupNotFound));
+      if (!closed) return undefined;
+      if (state.isPending) return <StateBlock variant="loading" />;
+      // They may try once more after thirty days, and nothing opens until they do.
+      if (state.data?.v5 && eligibility === 'none') {
+        return (
+          <section className={card} data-testid="meet-age-again">
+            <h2 className={cardTitle}>{dict.meetV5.ageTitle}</h2>
+            <p className={text}>{dict.meetV5.ageBody}</p>
+            <button type="button" className={button} onClick={() => void ask()}>
+              {dict.meetV5.ageContinue}
+            </button>
+          </section>
+        );
+      }
+      const refused = eligibility === 'refused';
+      return (
+        <section className={card} data-testid="meet-turned-away">
+          <h2 className={cardTitle}>{refused ? dict.meetV5.notYetTitle : dict.meetV5.unavailableTitle}</h2>
+          {refused ? <p className={text}>{dict.meetV5.notYetBody}</p> : null}
+          <Link href={`/${locale}/support`} className={`py-sm text-body-medium ${link}`}>
+            {refused ? dict.meetV5.notYetSupport : dict.meetV5.unavailableSupport}
+          </Link>
+        </section>
+      );
+    },
     // Beside a form, never in it: a form cannot hold another one.
     dialog: asked ? (
       <MeetAgeDialog
@@ -80,7 +120,8 @@ function MeetAgeDialog({
       }
     },
     onSuccess: (answer) => {
-      void queryClient.invalidateQueries({ queryKey: ['meetV5'] });
+      // Which meet-ups somebody is shown changes with it too.
+      for (const read of ['meetV5', 'meetups']) void queryClient.invalidateQueries({ queryKey: [read] });
       if (answer === 'eligible') onDone(true);
     },
     onError: (error) => {

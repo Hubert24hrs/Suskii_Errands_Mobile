@@ -45,6 +45,37 @@ export function problemTextKey(kind: string, detail: Detail): string {
   return kind;
 }
 
+/** The payout a person can release from this row, so that a new one is made (RB-04). */
+export function heldPayoutId(kind: string, detail: Detail): string | undefined {
+  return kind === 'payout_held' ? text(detail['payout_id']) : undefined;
+}
+
+/** The name a payout has at Flutterwave: `payoutReference` in the functions' payments/provider.ts. */
+export function transferReference(payoutId: string): string {
+  return `suskii-payout-${payoutId}`;
+}
+
+/** Whose problem it is. The list shows every country's, and the server acts on it by its country. */
+export type ProblemPlace =
+  /** The country is missing when only the errand's is covered, not the payer's. */
+  | { kind: 'yours'; country?: string }
+  | { kind: 'elsewhere' }
+  /** Nothing of ours is behind it, so nothing says which country it belongs to. */
+  | { kind: 'nowhere' };
+
+/**
+ * Why the signed-in person cannot close it or release its payout, or undefined when they can.
+ * Undefined too when its place is not known: then the server says so. `scope` is null for somebody
+ * who covers every country.
+ */
+export function problemBar(
+  place: ProblemPlace | undefined,
+  scope: readonly string[] | null,
+): 'elsewhere' | 'nowhere' | undefined {
+  if (place?.kind === 'elsewhere') return 'elsewhere';
+  return place?.kind === 'nowhere' && scope !== null ? 'nowhere' : undefined;
+}
+
 export type ProblemFactKey =
   | 'reason'
   | 'why'

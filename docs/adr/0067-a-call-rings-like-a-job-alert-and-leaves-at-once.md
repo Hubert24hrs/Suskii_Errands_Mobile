@@ -33,6 +33,11 @@ A call between the two people on an errand could not be answered in practice:
    would ring for a call that is over.
 4. **A call rings for 60 seconds**, as long as the caller's app waits (`call_ring_timeout_seconds`).
    Only the untouched default is changed: a value somebody chose stays.
+5. **While the app is open, every other notice is said inside it.** Android shows no notification then,
+   so until now an offer or a message that came at that moment said nothing at all. A short message at
+   the foot of the screen names what happened and opens the page it is about; it says nothing on the
+   page that already shows it. Opening one goes to the side it belongs to: `/requests/…` to the
+   customer's, a provider's page to the provider's.
 
 Quiet hours, a person's own "push off" and the kinds that are job-critical do not change.
 

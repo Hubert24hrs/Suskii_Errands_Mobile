@@ -97,7 +97,8 @@ counts: it shows in the body and on dashboards, and never blocks a deploy or pag
 - **Upholding one about a meet-up is half of the work.** The meet-up comes down, and a report about its
   host opens in the Meet queue (subject `meetup`, priority 1, two hours), because support cannot
   suspend anybody on Meet. Decide that one as section 3 says. When a super admin upholds the first,
-  they have taken the second.
+  they have taken the second. While it is open or taken, the next report upheld about the same
+  meet-up is added to it, and it has to be taken again: read it as if it were new.
 
 `meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
@@ -153,6 +154,11 @@ The member sees "In review" whichever it is. Never tell them, or support, what G
 deleted the status, the status ran out, or the profile is gone. It is then `overturned`, with no
 reviewer and `"superseded": true`. One that also carries a member's report or a child-safety category
 stays open, because it is about the person and not only the picture.
+
+The same goes for words. A phone number in a bio closes its case when the member takes it out. **A
+bio or an answer that says its author is a child does not:** the case stays at the top of the queue
+and the profile stays hidden until you decide, whatever they write next. The queue shows the words
+the case was opened for, and the profile as it is now beside them.
 
 **The checklist.** Open each photo in the console (a signed URL of at most 300 seconds). Never
 download it, screenshot it or open it outside the console. Reject with the first reason that
@@ -342,7 +348,9 @@ The system has already, at report time:
 A permanent ban is `admin_meet_suspend` with no end date, which only a `super_admin` can request
 (a `meet_moderator` is capped at 30 days). It creates an `approvals` row (`meet_ban`) and applies
 only when a **different** `super_admin` approves it with `admin_meet_approve_ban`, which no other
-role can call (design §4.3). The four-eyes rule refuses the same person twice.
+role can call (design §4.3). The four-eyes rule refuses the same person twice. A signature still
+counts when the suspension has run out in the meantime: whatever they started to host since is called
+off with it.
 
 **Nobody can approve a permanent ban until a second `super_admin` exists.** A `meet_moderator`
 cannot approve one, and the M1 readiness item adds two `meet_moderator` accounts, not a second
@@ -390,16 +398,28 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
 ## 8. Testers and rollout
 
 1. Add testers with `admin_meet_set_tester` (super_admin, MFA, with a note).
-2. Enable `meet.v5` with the payload `{"testers_only": true}` and the M1 feature flags for NG through
-   the config-change flow. The readiness guard allows this before the checklist is complete.
+2. Open Meet to them alone. `meet.v5` goes on and keeps its payload `{"testers_only": true}`, and so do
+   its six parts, all of them **for every country at once**: a row for one country leaves the others
+   out, and RB-08's checklist refuses it. In the console that is the button of each of the seven
+   switches, signed by a second super admin. With one super admin, in the SQL editor:
+
+   ```sql
+   UPDATE public.feature_flags SET enabled = true
+   WHERE country_code IS NULL
+     AND ((key = 'meet.v5' AND payload = '{"testers_only": true}')
+          OR key IN ('meet.discovery', 'meet.nearby', 'meet.chat', 'meet.statuses', 'meet.games',
+                     'meet.photo_verification'));
+   ```
+
+   It must answer `UPDATE 7`. The readiness guard allows this before the checklist is complete.
 3. The owner completes the m1 readiness items in the console: Play's Restrict Minor Access, Child
    Safety Standards, content rating, Data safety and listing; the CSAE page and
    `childsafety@suskiierrand.com` live; two `meet_moderator` accounts with MFA; **the Supabase plan
    upgrade and working daily backups** (OD-53); counsel's answers to OD-37, OD-38 and OD-42.
-4. Only then switch `meet.v5` to general at `rollout_pct` 5, then 25, then 100. Between each step
-   watch the SLA breaches, reports per 1,000 active profiles (section 1) and the filter's false
-   positives (section 7). Hold the percentage if reviews fall behind: the rollout is the brake.
-   Lowering it, or putting `meet.v5` back to testers-only, is never refused, even while a
+4. Only then open it to everybody, in one step (OD-82): RB-08, *Opening Suskii Meet to everyone*, item
+   7. Afterwards watch the SLA breaches, reports per 1,000 active profiles (section 1) and the
+   filter's false positives (section 7) every day. If reviews fall behind, the brake is a lower
+   `rollout_pct`, or `meet.v5` back to testers-only. Neither is ever refused, even while a
    readiness item has lapsed (the staffing item lapses by itself when a moderator is disabled or
    loses their second factor); only a change that admits somebody new waits for the checklist.
 5. **To stop Meet:** disable `meet.v5` (RB-13). The guard never refuses a disable.

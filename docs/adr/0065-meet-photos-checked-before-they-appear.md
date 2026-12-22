@@ -67,8 +67,8 @@ What Google says about the service, read on 2026-12-22 under
    it; found nothing, the photo is unchecked. Flagged photos come before unchecked ones in the queue,
    and child safety and reports before both.
 6. **The member is told "In review" and nothing else.** Google's answer is kept on the photo's row,
-   which no API role can read, and in the audit row of an automatic approval. Nothing a member can
-   call returns it, their data export included.
+   which no API role can read, and goes with it; the audit row of an automatic approval says only that
+   the check found nothing. Nothing a member can call returns it, their data export included.
 7. **It uses the account Ask Suskii already has** (`VERTEX_SERVICE_ACCOUNT_JSON`), with a token that
    can call Cloud Vision and nothing else. There is no new key to keep.
 

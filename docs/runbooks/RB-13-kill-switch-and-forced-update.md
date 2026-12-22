@@ -7,17 +7,20 @@
 | Last rehearsed | **2026-10-26 on staging**: the break-glass upserts below (a flag off globally and per country, a forced update), verified through `get_bootstrap()` and `audit.log`, then backed out (rehearsal record); first rehearsed locally 2026-10-13. The console's four-eyes path is exercised on every CI run by the admin console end-to-end suite. Not rehearsed: a real device picking the change up at its next bootstrap, which needs a build pointed at staging |
 | Related | ERD §1 (`feature_flags`, `remote_config`); `get_bootstrap()`; PRD SH-35, AD-22; ai-design §6.5; RB-01, RB-10, RB-14 |
 
-**Read this first (2026-10-26): on a device, none of these switches does anything yet.** The
-mobile app and web-customer parse `feature_flags` and `min_supported_app_version` out of
-`get_bootstrap()` and no screen reads either: the concierge, voice and PSTN switches hide nothing,
-and a forced update shows no update screen (HANDOFF part 19, X.1 and X.2). The server half below is
-rehearsed and works. Until the app half lands, a bad release is stopped by halting its rollout in
-the store (RB-15), and a misbehaving feature by turning off what it calls on the server.
+**Read this first: what a switch does on a device.** From app 1.6.0, and on the website released with
+it, four switches hide what they name: `promos`, `referrals`, `trip_share` and `concierge.text`
+(*Known switches* below). Each stays hidden until the server has said that it is on, so a phone or a
+page that gets no answer shows none of them. The app asks when it starts, and again when somebody
+signs in or out or changes country, so a phone left open can go on showing the feature for a while.
+The website asks on every page that uses one. App 1.5.0 and older hide nothing.
 
-**2026-12-20 (`20261220140000`): two flags now act on a phone.** From app 1.6.0 the mobile app
-reads `promos` and `referrals` (Known switches below). The other flags still hide nothing on a
-device, and the website reads no flag at all. `voice_languages` is remote config, not a flag, and
-every build and the website read it.
+Three switches change nothing on any device yet: `concierge.voice`, `calls.pstn_fallback` and
+`kyc.verification_entry`. **Nor does a forced update**: the app and the website receive
+`min_supported_app_version`, and neither has a screen that asks for the update (HANDOFF part 19, X.2).
+
+So a bad release is stopped by halting its rollout in the store (RB-15). A feature that has to stop on
+every phone at once is stopped on the server: `concierge.text`, `meet.v5` and the switches of Meet's
+parts are enforced there. For anything else, turn off what the feature calls.
 
 **2026-12-15: the direct-to-in-app cut-over needs a forced update, and there is none yet** (ADR-0051).
 Re-checked on the `feat/remove-direct-payment` branch: both clients parse `min_supported_app_version`
@@ -35,9 +38,9 @@ them. Not rehearsed for this use.
 
 | Mechanism | Table | Reaches clients through | Takes effect |
 |---|---|---|---|
-| **Feature flag** (on/off, % rollout, per country) | `public.feature_flags` (`key`, `country_code` NULL = global, `enabled`, `rollout_pct`, `client_visible`) | `get_bootstrap()` → `feature_flags` | On the app's **next bootstrap** (cold start or resume refresh — Kimi's app decides when it re-fetches). Server-side checks that read the flag take effect immediately |
+| **Feature flag** (on/off, % rollout, per country) | `public.feature_flags` (`key`, `country_code` NULL = global, `enabled`, `rollout_pct`, `client_visible`) | `get_bootstrap()` → `feature_flags` | On the app's **next bootstrap**: when it next starts, or when somebody signs in or out or changes country. Coming back to an open app does not ask again. The website asks on every page that uses a switch. Server-side checks that read the flag take effect immediately |
 | **Remote config** (values) | `public.remote_config` (`key`, `country_code`, `value`, `client_visible`) | `get_bootstrap()` → `remote_config`, `min_supported_app_version` | Same |
-| **Forced update** | `remote_config` key `min_supported_app_version` = `{"android": "x.y.z", "ios": "x.y.z", "web": "x.y.z"}` | Bootstrap → blocking update screen (PRD SH-35) | Next bootstrap |
+| **Forced update** | `remote_config` key `min_supported_app_version` = `{"android": "x.y.z", "ios": "x.y.z", "web": "x.y.z"}` | Bootstrap → blocking update screen (PRD SH-35), which **no build has yet** | Nothing changes on a device until one has |
 | **Country off** | `public.countries.status` | Bootstrap countries list; Before User Created Hook refuses phone sign-ups for non-live/beta countries | Immediately for sign-ups; next bootstrap for apps |
 
 A country row overrides the global row for the same key. Every change to these tables is written to the hash-chained `audit.log` by trigger, with the before and after values.
@@ -48,19 +51,19 @@ A country row overrides the global row for the same key. Every change to these t
 
 | Key | Type | Effect when off | Used for |
 |---|---|---|---|
-| `concierge.text` | flag | **Enforced on the server** (2026-10-26): `concierge_start` refuses a new conversation with `ERR_FEATURE_UNAVAILABLE`, and a conversation already open answers every turn by handing off to the form. Works on every app build, flag reader or not | AI outage, cost runaway, harmful output |
-| `concierge.voice` | flag | Voice entry hidden; text concierge remains | Voice vendor outage, cost |
-| `voice_languages` | remote config; every language `false` since `20261220140000` (`{"en": false}`) | No app offers voice Ask Suskii in that language. Builds before 1.6.0 and the website go by this value alone; 1.6.0 and later offer voice only on the mock backend, whatever it says | Keep every language off until a real voice service exists (owner 2026-12-15: no voice demo). Turning one on today brings back the pretend voice session on builds before 1.6.0, whose only voice adapter is a mock, and a disabled "coming soon" voice button on the website. On 1.6.0 and later it does nothing until an app ships a real voice adapter |
+| `concierge.text` | flag | **Enforced on the server** (2026-10-26): `concierge_start` refuses a new conversation with `ERR_FEATURE_UNAVAILABLE`, and a conversation already open answers every turn by handing off to the form. Works on every app build, flag reader or not. App 1.6.0 and later and the website also hide Ask Suskii's cards, buttons and page | AI outage, cost runaway, harmful output |
+| `concierge.voice` | flag | Nothing: no build and no website reads it. Meant to hide the way into voice and leave the text | Voice vendor outage, cost, once there is a voice service |
+| `voice_languages` | remote config, not a flag; every language `false` since `20261220140000` (`{"en": false}`) | Builds before 1.6.0 offer no voice Ask Suskii in that language, and go by this value alone. App 1.6.0 and later and the website offer no voice, whatever it says | Keep every language off until a real voice service exists (owner 2026-12-15: no voice demo). Turning one on today brings back the pretend voice session on builds before 1.6.0, whose only voice adapter is a mock. On 1.6.0 and later it does nothing until an app ships a real voice adapter |
 | `promos` | flag, off since `20261220140000` | App 1.6.0 and later hide the Promos page on the profile, its route and the promo code box on the payment page, and the website hides the box. **Client-side only**: the server still takes a promo code (`preview_promo`, `start_payment`), and app builds before 1.6.0 show the page and the box whatever the flag says | On when a promotion runs (owner 2026-12-15: hidden until then) |
 | `referrals` | flag, on since `20261222130600` (OD-85) | App 1.6.0 and later and the website hide *Invite friends* (called *Referrals* before build 39), the page with a person's own code, and the app hides the invite card on Meet's Events page; from build 39 both hide the field for a friend's code at sign-up too. **Client-side only**: the server refuses nothing, and app builds before 1.6.0 show the page whatever the flag says. It pays nobody: the rate is 0 in every country, and paying a reward is its own change with two signatures | Codes or invitation links are misused |
 | `trip_share` | flag, off since `20261220170000` | App 1.6.0 and later and the website hide the *Share live trip* buttons. **Client-side only**: `create_trip_share` does not read it, and gives no link while `trip_share_base_url` is unset | On last, after the page a link opens is live and `trip_share_base_url` points at it (RB-08, *Trip sharing*) |
 | `meet.v5` | flag; its payload `{"testers_only": true}` lets in testers and nobody else, whatever the percentage | **Enforced on the server.** Meet's functions answer `ERR_FEATURE_UNAVAILABLE`, and the app shows only meet-ups. It deletes nothing: likes, matches and chats are there when it goes on again | Close all of Meet at once. Opening it is RB-08, *Opening Suskii Meet to everyone*; what else closes it is RB-17 section 8 |
 | `meet.discovery`, `meet.nearby`, `meet.chat`, `meet.statuses`, `meet.games`, `meet.photo_verification` | flags; each also needs `meet.v5` | **Enforced on the server**, that one part of Meet only | One part is misused or broken and the rest can stay |
 | `meet.vip` | flag; no row until it is first switched on | The page that sells plans is hidden. A plan somebody has bought goes on (RB-20) | Problems with the store or with prices |
-| `calls.pstn_fallback` | flag | No masked phone-call fallback | Telephony vendor problems or cost |
-| `min_supported_app_version` | remote config | Blocks versions below it | Broken or insecure app release |
+| `calls.pstn_fallback` | flag | Nothing: no build and no website reads it, and there is no masked phone call to fall back to yet | Telephony vendor problems or cost, once a number provider is contracted |
+| `min_supported_app_version` | remote config | Nothing yet: meant to block versions below it, but no build has the screen that asks for the update | Broken or insecure app release, once a build with that screen is in users' hands. Until then RB-15 |
 | `ops.outbox_max_age_seconds` | remote config (server only) | Health outbox check skipped when absent | Health tuning |
-| `kyc.verification_entry` | flag | Verification entry hidden; "temporarily unavailable" shown instead | Identity vendor outage (RB-05) |
+| `kyc.verification_entry` | flag | Nothing: no build and no website reads it. Meant to show "temporarily unavailable" in place of the way into verification | Identity vendor outage (RB-05), once a build reads it |
 
 Add a row here whenever a feature ships with a new switch. Features in Phases 3–7 (payments per method, payouts, SOS partner dispatch) each get one before launch.
 

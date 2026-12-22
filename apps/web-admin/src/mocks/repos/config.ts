@@ -86,12 +86,12 @@ export class MockConfigRepository extends MockRepo {
     );
   }
 
-  /** review_config_change's checks: nobody decides their own proposal, or signs one twice. */
-  private changeToDecide(changeId: string, adminId: string): ConfigChange {
+  /** review_config_change's checks. */
+  private changeToDecide(changeId: string, adminId: string, approve: boolean): ConfigChange {
     const change = this.db.configChanges[changeId];
     if (!change) throw new AppError(ErrorCodes.unknown);
     if (change.status !== 'proposed') throw new AppError(ErrorCodes.alreadyReviewed);
-    if (reviewBar(change, adminId)) throw new AppError(ErrorCodes.permissionDenied);
+    if (reviewBar(change, adminId, approve)) throw new AppError(ErrorCodes.permissionDenied);
     return change;
   }
 
@@ -100,7 +100,7 @@ export class MockConfigRepository extends MockRepo {
     await this.gate();
     const admin = this.requireSensitive('config.approve');
     return this.idempotent(`config.approve:${changeId}`, idempotencyKey, '', () => {
-      const change = this.changeToDecide(changeId, admin.id);
+      const change = this.changeToDecide(changeId, admin.id, true);
       const last = approvalsLeft(change) === 1;
       change.approverIds = [...(change.approverIds ?? []), admin.id];
       if (!last) return change;
@@ -121,7 +121,7 @@ export class MockConfigRepository extends MockRepo {
     await this.gate();
     const admin = this.requireSensitive('config.approve');
     return this.idempotent(`config.reject:${changeId}`, idempotencyKey, reason, () => {
-      const change = this.changeToDecide(changeId, admin.id);
+      const change = this.changeToDecide(changeId, admin.id, false);
       change.status = 'rejected';
       change.decidedByAdminId = admin.id;
       change.decidedAt = this.now();

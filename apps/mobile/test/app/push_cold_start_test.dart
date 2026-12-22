@@ -24,6 +24,10 @@ class _Messaging implements PushMessaging {
       const Stream<Map<String, String>>.empty();
 
   @override
+  Stream<Map<String, String>> get arrivals =>
+      const Stream<Map<String, String>>.empty();
+
+  @override
   Stream<String> get tokenRefreshes => const Stream<String>.empty();
 
   @override

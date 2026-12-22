@@ -14,6 +14,7 @@ class FakeMessaging implements PushMessaging {
   Map<String, String>? launch;
   final refreshes = StreamController<String>.broadcast();
   final tapped = StreamController<Map<String, String>>.broadcast();
+  final arrived = StreamController<Map<String, String>>.broadcast();
 
   @override
   Future<bool> requestPermission() async {
@@ -38,6 +39,9 @@ class FakeMessaging implements PushMessaging {
 
   @override
   Stream<Map<String, String>> get taps => tapped.stream;
+
+  @override
+  Stream<Map<String, String>> get arrivals => arrived.stream;
 }
 
 const id = '6f1c2a9e-1b2c-4d3e-8f90-123456789abc';
@@ -322,6 +326,27 @@ void main() {
       messaging.tapped.add({'deep_link': '/earnings'});
       await Future<void>.delayed(Duration.zero);
       expect(navigated.single['deep_link'], '/earnings');
+      await r.dispose();
+    });
+
+    test('one that comes while the app is open is handed on once', () async {
+      final said = <Map<String, String>>[];
+      final r = PushRegistration(
+        messaging: messaging,
+        prefs: prefs,
+        register: (_, _) async {},
+        navigate: navigated.add,
+        announce: said.add,
+      );
+      await r.signedIn();
+      await r.signedOut();
+      await r.signedIn();
+      messaging.arrived.add({'kind': 'offer_received'});
+      await Future<void>.delayed(Duration.zero);
+      expect(said, [
+        {'kind': 'offer_received'},
+      ]);
+      expect(navigated, isEmpty);
       await r.dispose();
     });
 

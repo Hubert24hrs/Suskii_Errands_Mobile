@@ -136,6 +136,14 @@ export function countriesInScope<T extends { code: string }>(
   return countries.filter((c) => allowed.has(c.code.toUpperCase()));
 }
 
+/** The same for a page's own list of country codes. */
+export function codesInScope(
+  codes: readonly string[],
+  scope: readonly string[] | null | undefined,
+): string[] {
+  return countriesInScope(codes.map((code) => ({ code })), scope).map(({ code }) => code);
+}
+
 /**
  * A staff role change is only sent when its scope makes sense: a country admin needs at least
  * one country (the database refuses otherwise), and a super admin is never scoped.

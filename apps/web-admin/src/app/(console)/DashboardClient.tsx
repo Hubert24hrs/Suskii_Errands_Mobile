@@ -37,9 +37,15 @@ function WaitingForStaff({
           const card = (
             <KpiCard
               label={dict.dashboard.waiting[queue]}
-              value={count.toLocaleString('en-GB')}
-              hint={href ? undefined : dict.dashboard.waiting.exportsHint}
-              tone={count > 0 ? 'warning' : 'neutral'}
+              value={count === null ? '—' : count.toLocaleString('en-GB')}
+              hint={
+                count === null
+                  ? dict.dashboard.waiting.notReadHint
+                  : href
+                    ? undefined
+                    : dict.dashboard.waiting.exportsHint
+              }
+              tone={count === 0 ? 'neutral' : 'warning'}
             />
           );
           return href ? (

@@ -564,7 +564,7 @@ export const FACTS: Fact[] = [
     "a": "account",
     "t": "settings",
     "s":
-      "Push notifications never say what happened: they show only the app's name and 'You have a new update. Open the app to see it.', and tapping one opens the right screen. They currently reach Android phones only, and a push that cannot be delivered within an hour is dropped, so open the app to catch up.",
+      "Push notifications never say what happened: they show only the app's name and 'You have a new update. Open the app to see it.', and tapping one opens the right screen. While the app is open, a short message inside it says what the update is about instead. They currently reach Android phones only, and a push that cannot be delivered within an hour is dropped, so open the app to catch up.",
     "w": "everyone",
     "l": false,
   },
@@ -1790,7 +1790,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_money",
     "s":
-      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, it opens Earnings, and it isn't shown if the app is open at the time, so check which payout accounts you have from the bank icon on the Earnings tab.",
+      "On Android, when a payout account is added to your account you get a push notification, unless push notifications are off or it is during your quiet hours. Like every push it only says there is an update, and it opens Earnings. If the app is open at the time, a short message inside it says so instead. The bank icon on the Earnings tab shows which payout accounts you have.",
     "w": "provider",
     "l": false,
   },

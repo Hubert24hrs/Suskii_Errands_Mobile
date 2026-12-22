@@ -84,7 +84,7 @@ function Goal({ dict }: { dict: Dictionary }) {
   const [period, setPeriod] = useState<GoalPeriod>('weekly');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const key = useRef<string>(undefined);
+  const key = useRef<{ forInput: string; key: string }>(undefined);
 
   useEffect(() => {
     if (goal.data) {
@@ -97,9 +97,10 @@ function Goal({ dict }: { dict: Dictionary }) {
     if (amount === null || amount <= 0) return;
     setBusy(true);
     setNotice(undefined);
-    key.current ??= newIdempotencyKey();
+    const forInput = JSON.stringify([amount, currency, period]);
+    if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
     try {
-      await providerToolsRepository.setEarningsGoal({ amountMinor: amount, currency }, period, key.current);
+      await providerToolsRepository.setEarningsGoal({ amountMinor: amount, currency }, period, key.current.key);
       key.current = undefined;
       setNotice({ text: t.goalSaved, tone: 'success' });
       await queryClient.invalidateQueries({ queryKey: ['provider', 'goal'] });

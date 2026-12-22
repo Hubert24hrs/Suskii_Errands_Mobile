@@ -3,11 +3,8 @@
 
 import type { JobStatus } from '../mocks/types';
 
-/**
- * Paid and not over: the only jobs `staff_job_contact` can answer for. It narrows them further,
- * to the ones that are stuck or under a chargeback review.
- */
-const PAID_AND_OPEN: ReadonlySet<JobStatus> = new Set<JobStatus>([
+/** What only a paid job can be. */
+const PAID: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'paid_held',
   'assigned',
   'en_route',
@@ -16,11 +13,20 @@ const PAID_AND_OPEN: ReadonlySet<JobStatus> = new Set<JobStatus>([
   'completed_by_provider',
   'confirmed',
   'settlement_pending',
+  'settled',
   'disputed',
+  'refunded',
 ]);
 
-export function mayNeedContact(status: JobStatus): boolean {
-  return PAID_AND_OPEN.has(status);
+/**
+ * Whether to offer the two numbers. `staff_job_contact` answers for a job that is stuck and for one
+ * under a chargeback review, and a bank can take a payment back long after the job is over. Only
+ * the server knows of a review, so every job that may have been paid has the buttons and a refusal
+ * says why. A cancelled or closed job may have been paid when somebody had taken it.
+ */
+export function mayNeedContact(job: { status: JobStatus; providerId?: string }): boolean {
+  if (job.status === 'cancelled' || job.status === 'closed') return job.providerId !== undefined;
+  return PAID.has(job.status);
 }
 
 export interface ContactRefusal {

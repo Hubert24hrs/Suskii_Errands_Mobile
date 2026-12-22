@@ -110,13 +110,14 @@ const scoped = (status: ScopedAlarm["status"], check = "ai_spend"): ScopedAlarm 
 const scopedRequest = (scope: string) => new Request(`http://localhost/health?scope=${scope}`);
 const never = () => Promise.reject(new Error("this scope must not be read"));
 
-for (const scope of ["cost", "security", "money"] as const) {
+for (const scope of ["cost", "security", "money", "queues"] as const) {
   const deps = (alarm: () => Promise<ScopedAlarm>) => ({
     getHealth: never,
     getSafetyAlarm: never,
     getCostAlarm: scope === "cost" ? alarm : never,
     getSecurityAlarm: scope === "security" ? alarm : never,
     getMoneyAlarm: scope === "money" ? alarm : never,
+    getQueueAlarm: scope === "queues" ? alarm : never,
   });
 
   Deno.test(`the ${scope} scope returns 503 when a check fails, reading only its own alarm`, async () => {
@@ -149,12 +150,13 @@ for (const scope of ["cost", "security", "money"] as const) {
   });
 }
 
-Deno.test("a failing cost, security or money alarm never fails the default scope", async () => {
+Deno.test("a failing cost, security, money or queue alarm never fails the default scope", async () => {
   const res = await createHealthHandler({
     getHealth: () => Promise.resolve(snapshot("ok")),
     getCostAlarm: () => Promise.resolve(scoped("fail")),
     getSecurityAlarm: () => Promise.resolve(scoped("fail", "webhook_signatures")),
     getMoneyAlarm: () => Promise.resolve(scoped("fail", "stalled_paid_jobs")),
+    getQueueAlarm: () => Promise.resolve(scoped("fail", "tickets")),
   })(get());
   assertEquals(res.status, 200);
 });

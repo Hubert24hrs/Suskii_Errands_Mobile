@@ -233,6 +233,55 @@ whitelists that IP on the Flutterwave dashboard.
 (no store products yet), and Ghana, Kenya, Uganda and South Africa, which stay `disabled` until each
 goes through RB-08.
 
+### Words for the owner to approve before line b (added 2026-12-22)
+
+This release changes how a few things work, and some sentences of the privacy policy and the terms
+change with it. The owner reads the words below, with counsel where they want to, and agrees or gives
+others. **Nobody changes the pages before that.** Then all of them go in together, in one commit that
+also sets the *published* dates in `privacy-policy.ts` and `terms-of-service.ts`
+(`apps/web-marketing/src/content`), before the public site is deployed at line *b* of
+[RB-08's order](runbooks/RB-08-country-go-live.md#phase-b-release-day). Google reads the policy there,
+together with the store forms.
+
+**The privacy policy:**
+
+| Section | What the release does | Words to approve |
+|---|---|---|
+| 5, *You ask the app to fill in an address* | The map has a search box, so an address somebody types is looked up too | "Your current position, the place where you put the pin on the map, or the address you type goes through our server to Google's address lookup, which returns an address or its place on the map for you to confirm or correct. We do not store what you looked up" |
+| 8, *Google Cloud* | The same | "the position or the address you look up", for "your position when you ask for an address" |
+| 14, the steps | The meet-ups somebody hosts are called off when they ask for the deletion, not after 30 days | First step, added: "The meet-ups you host that have not ended yet are cancelled at once and the people going are told. They stay cancelled if you keep your account." Third step: "the meet-ups you hosted and those you joined", for "the meet-ups you host (people going are told) and those you joined" |
+| 3, *Payouts and wallet* | Finance pays providers by hand for now (OD-89), so one person sees the account number | "(stored encrypted and shown masked, except to the member of our finance staff who pays you or checks the account)" |
+| 3, *To pay a provider* | The same | After the first sentence: "When a payout cannot go through Flutterwave, a member of our finance staff sends it by bank transfer or mobile money, and the bank or operator that carries it receives the same details. For Nigerian bank accounts we first check the name on the account." |
+| 8, *Finance officers* | The same | "Payments, payouts and withdrawals, and your full payout account number while they pay you by hand or check the account" |
+| 8, companies, a new row | The same | "The bank or mobile money operator that carries a payout we send by hand"; "Pays the provider"; "The provider's account number, bank or operator, account name and the amount" |
+| 11, payment notices | The same | "We check that payment notices really come from Flutterwave before acting on them. Payouts through Flutterwave are sent only from one fixed server, and one we send by hand is recorded with who sent it." |
+| 8, *Support agents* | Support can call both sides of a paid errand that has stopped, and decides reports about errands and meet-ups | After "while an SOS alert you raised is open": ", or while a paid errand of yours has stopped moving or its payment is being disputed at the bank". After "the chat of a job your ticket names": ", reports about an errand or a meet-up with what they are about" |
+| 8, *Meet moderators* | New photos, and some texts, wait for a person | "Reported Meet content and the evidence copied with each report, photos and texts that wait for a check, and verification selfies" |
+| 3, *Meet-ups*, and the first paragraph of 7 | Somebody who hosts or joins a meet-up gives their date of birth first | Row, added: "If you have not given Suskii Meet your date of birth, we ask for it before you host or join one (section 7)". Paragraph: "Nothing in this section is collected until you open Suskii Meet, or host or join a meet-up." |
+| 3, *Business accounts* | A business invites people by email address | Added: ", and the email address of somebody the business invites, of which we keep only a scrambled and a masked form" |
+| 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
+
+**The terms:**
+
+| Section | What the release does | Words to approve |
+|---|---|---|
+| 17.1 | People can share a code and use a friend's. No reward is paid (OD-85) | "17.1 You can share your referral code and use a friend's. A code only shows who invited you. It earns no money. If we start to pay rewards, we will publish the terms first." |
+| 7.7 | Finance pays providers by hand for now (OD-89) | "We send them to the provider's payout account, usually within one working day, or add them to the provider's balance if the payout cannot be made (section 16)." |
+| 16.6, and the line under its table | The same | "When your earnings from a job are released, we send them to your payout account, usually within one working day." Later in it: "earnings that could not be sent to your account". Under the table: "Smaller withdrawals are usually paid within one working day, and larger ones within one working day of being approved." |
+| 16.5, Nigeria | Finance may compare the name | "The name on the account is checked before we use it." |
+| 20.2 | The provider has the SOS button too | "20.2 SOS. On a job, as the customer or the provider, you can press SOS in the app." |
+| 22.6 | A meet-up can be reported | "You can report a profile, photo, status or message in the app, and a meet-up in the app or on the website, and you can block anyone." |
+
+**One question.** Section 15 of the policy says that we delete the account when we learn that somebody is
+under 18. Meet refuses them for 30 days and leaves the rest of their account as it is (OD-83). Either the
+team closes the account as well (RB-01, *Stopping an account*), or the sentence changes.
+
+**Later, at line g, and only if trip sharing is to go on** (RB-08, *Trip sharing*). Sections 5 and 8 say
+that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you
+give a trip link to sees the status of the errand, where it is going and the provider's position while
+they are on the way, have arrived or are working. No names, numbers or amounts. A link works for four
+hours at most, and stops when the job ends or when you stop sharing."
+
 ### To check before *Publish* (added 2026-12-22)
 
 [RB-08](runbooks/RB-08-country-go-live.md), *Phase B*, has the order of release day and replaces row

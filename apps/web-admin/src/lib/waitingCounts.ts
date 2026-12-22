@@ -59,13 +59,19 @@ const QUEUES: readonly QueueRule[] = [
 
 export interface WaitingCard {
   queue: WaitingQueue;
-  count: number;
+  /** Null when the server did not send it. */
+  count: number | null;
   href?: string;
 }
 
-/** A count as `admin_overview` sends it. Null or missing is "not for you", which is not zero. */
+/**
+ * A count as `admin_overview` sends it. Null is "not for you", which is not zero. A count it did
+ * not send at all is NaN: the server is older than this console, and the card has to say so,
+ * because one that is simply not there looks like a queue with nothing in it.
+ */
 export function waitingCount(value: unknown): number | undefined {
-  return typeof value === 'number' ? value : undefined;
+  if (value === null) return undefined;
+  return typeof value === 'number' ? value : Number.NaN;
 }
 
 /** The queues these roles can work, each counted over the countries on screen. */
@@ -79,6 +85,7 @@ export function waitingCards(
     if (!roles.some((role) => allowed.includes(role))) return [];
     const counts = metrics.map((m) => m[field]).filter((n) => n !== undefined);
     if (counts.length === 0) return [];
-    return [{ queue, href, count: counts.reduce((sum, n) => sum + n, 0) }];
+    const count = counts.reduce((sum, n) => sum + n, 0);
+    return [{ queue, href, count: Number.isNaN(count) ? null : count }];
   });
 }

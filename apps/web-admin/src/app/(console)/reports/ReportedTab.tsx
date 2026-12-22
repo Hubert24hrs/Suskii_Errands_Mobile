@@ -243,6 +243,9 @@ function Work({
             ...(lead.kind === 'meetup'
               ? t.steps.meetup[viewer.meetStaff ? 'meetStaff' : 'support']
               : t.steps.errand[viewer.superAdmin ? 'superAdmin' : 'support']),
+            ...(viewer.superAdmin && lead.kind === 'errand' && !escalatedAt
+              ? [shared.review.actions.waiting]
+              : []),
           ]}
           ncmec={viewer.superAdmin && lead.kind === 'errand'}
         />

@@ -1,12 +1,21 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { codesInScope } from '@/lib/access';
 import { dict } from '@/lib/i18n';
+import { newIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney } from '@/lib/money';
-import { problemFacts, problemTextKey, type ProblemFact } from '@/lib/paymentProblems';
+import {
+  heldPayoutId,
+  problemBar,
+  problemFacts,
+  problemTextKey,
+  transferReference,
+  type ProblemFact,
+} from '@/lib/paymentProblems';
 import {
   financeRepository,
   isAppError,
@@ -16,6 +25,7 @@ import {
 } from '@/lib/repositories';
 import { FINANCE_MAX_WINDOW_DAYS, RESOLUTION_MAX, RESOLUTION_MIN } from '@/mocks/repos/finance';
 import type { Money } from '@/mocks/types';
+import { CopyButton } from '@/components/CopyButton';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
@@ -29,6 +39,7 @@ import {
   useAdminSession,
 } from '../_shared';
 import { inputClass, labelClass, panelClass, primaryButton, secondaryButton } from '../_form';
+import { useSensitiveAction } from '../config/useSensitiveAction';
 
 const COUNTRIES = Object.keys(dict.finance.countries).filter((c) => c !== 'all');
 
@@ -231,6 +242,36 @@ function ProblemFacts({ row }: { row: PaymentException }) {
   );
 }
 
+/** Three refusals mean something else here than they do elsewhere in the console. */
+function refusalText(error: unknown, releasing: boolean): string {
+  const e = dict.finance.exceptions;
+  if (!releasing && isAppError(error, 'ERR_PAYMENT_NOT_FOUND')) return e.alreadyResolved;
+  if (releasing && isAppError(error, 'ERR_ILLEGAL_TRANSITION')) return e.release.notHeld;
+  if (releasing && isAppError(error, 'ERR_PERMISSION_DENIED')) return e.release.notYou;
+  return errorText(error);
+}
+
+/** What to do before a payout is released, or the provider can be paid twice (RB-04). */
+function ReleaseSteps({ payoutId }: { payoutId: string }) {
+  const r = dict.finance.exceptions.release;
+  const reference = transferReference(payoutId);
+  return (
+    <>
+      <ol className="flex list-decimal flex-col gap-sm pl-lg text-body-medium text-ink-primary dark:text-ink-dark-primary">
+        <li>{r.fixFirst}</li>
+        <li>
+          {r.lookFirst}{' '}
+          <span className="break-all font-mono text-body-small">{reference}</span>{' '}
+          <CopyButton text={reference} label={dict.common.copy} copiedLabel={dict.common.copied} />
+        </li>
+        <li>{r.stopIf}</li>
+        <li>{r.goOnIf}</li>
+      </ol>
+      <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">{r.next}</p>
+    </>
+  );
+}
+
 export function FinanceClient() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -259,11 +300,18 @@ export function FinanceClient() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
+  const { runSensitive, reauthModal } = useSensitiveAction();
+  // One key for each payout until it is released: a try whose answer was lost is the same one,
+  // also when the dialog was closed in between.
+  const releaseKeys = useRef<Record<string, string>>({});
+  const payoutId = resolving ? heldPayoutId(resolving.kind, resolving.detail) : undefined;
 
   useEffect(() => {
     const error = summaryQuery.error ?? exceptionsQuery.error;
     if (error && isSessionError(error)) router.replace('/sign-in');
   }, [summaryQuery.error, exceptionsQuery.error, router]);
+
+  const ex = dict.finance.exceptions;
 
   const openResolve = (row: PaymentException) => {
     setResolving(row);
@@ -275,31 +323,31 @@ export function FinanceClient() {
     if (!resolving) return;
     const trimmed = note.trim();
     if (trimmed.length < RESOLUTION_MIN) {
-      setResolveError(dict.finance.exceptions.noteTooShort);
+      setResolveError(ex.noteTooShort);
       return;
     }
     setBusy(true);
     setResolveError(null);
-    try {
-      await financeRepository.resolvePaymentException(resolving.id, trimmed);
+    const result = await runSensitive('payments.approve', () =>
+      payoutId === undefined
+        ? financeRepository.resolvePaymentException(resolving.id, trimmed)
+        : financeRepository.releasePayout(
+            payoutId,
+            trimmed,
+            (releaseKeys.current[payoutId] ??= newIdempotencyKey()),
+          ),
+    );
+    setBusy(false);
+    // After a refusal too: somebody else may have dealt with it first.
+    void queryClient.invalidateQueries({ queryKey: ['finance'] });
+    if (result.ok) {
+      if (payoutId !== undefined) delete releaseKeys.current[payoutId];
       setResolving(null);
-      void queryClient.invalidateQueries({ queryKey: ['finance'] });
-    } catch (e) {
-      if (isSessionError(e)) {
-        router.replace('/sign-in');
-      } else if (isAppError(e, 'ERR_PAYMENT_NOT_FOUND')) {
-        // Someone else resolved it first: refresh so the list says so.
-        setResolveError(dict.finance.exceptions.alreadyResolved);
-        void queryClient.invalidateQueries({ queryKey: ['finance'] });
-      } else {
-        setResolveError(errorText(e));
-      }
-    } finally {
-      setBusy(false);
+    } else if (result.error !== null) {
+      setResolveError(refusalText(result.error, payoutId !== undefined));
     }
   };
 
-  const ex = dict.finance.exceptions;
   const columns: Column<PaymentException>[] = [
     {
       key: 'kind',
@@ -322,7 +370,16 @@ export function FinanceClient() {
     {
       key: 'amount',
       label: ex.columns.amount,
-      render: (row) => (row.amount ? fmt(row.amount) : ex.noAmount),
+      render: (row) => (
+        <>
+          {row.amount ? fmt(row.amount) : ex.noAmount}
+          {row.place?.kind === 'yours' && row.place.country ? (
+            <span className="block text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {countryName(row.place.country)}
+            </span>
+          ) : null}
+        </>
+      ),
       className: 'tabular-nums',
     },
     {
@@ -359,12 +416,19 @@ export function FinanceClient() {
     {
       key: 'action',
       label: ex.columns.action,
-      render: (row) =>
-        !row.resolvedAt && mayResolve ? (
+      render: (row) => {
+        if (row.resolvedAt || !mayResolve) return null;
+        const bar = problemBar(row.place, sessionQuery.data?.admin.countryScope ?? null);
+        return bar ? (
+          <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+            {ex.bars[bar]}
+          </span>
+        ) : (
           <button type="button" className={secondaryButton} onClick={() => openResolve(row)}>
-            {ex.resolveCta}
+            {heldPayoutId(row.kind, row.detail) === undefined ? ex.resolveCta : ex.release.cta}
           </button>
-        ) : null,
+        );
+      },
     },
   ];
 
@@ -422,7 +486,7 @@ export function FinanceClient() {
             onChange={(e) => setDraft({ ...draft, country: e.target.value })}
           >
             <option value="">{dict.finance.countries.all}</option>
-            {COUNTRIES.map((c) => (
+            {codesInScope(COUNTRIES, sessionQuery.data?.admin.countryScope).map((c) => (
               <option key={c} value={c}>
                 {countryName(c)}
               </option>
@@ -492,7 +556,7 @@ export function FinanceClient() {
       <Modal
         open={resolving !== null}
         onClose={() => (busy ? undefined : setResolving(null))}
-        title={ex.resolveTitle}
+        title={payoutId === undefined ? ex.resolveTitle : ex.release.title}
         closeLabel={dict.common.close}
       >
         {resolving ? (
@@ -507,7 +571,9 @@ export function FinanceClient() {
               {problemWords(resolving).label} · <span className="font-mono">{resolving.reference}</span>
               {resolving.amount ? ` · ${fmt(resolving.amount)}` : ''}
             </p>
-            {problemWords(resolving).resolveWarning ? (
+            {payoutId !== undefined ? (
+              <ReleaseSteps payoutId={payoutId} />
+            ) : problemWords(resolving).resolveWarning ? (
               <p
                 role="note"
                 className="rounded-md bg-warning/10 p-md text-body-medium text-ink-primary dark:bg-warning-dark/20 dark:text-ink-dark-primary"
@@ -516,7 +582,9 @@ export function FinanceClient() {
               </p>
             ) : null}
             <label className="flex flex-col gap-xs">
-              <span className={labelClass}>{ex.noteLabel}</span>
+              <span className={labelClass}>
+                {payoutId === undefined ? ex.noteLabel : ex.release.noteLabel}
+              </span>
               <textarea
                 className={inputClass}
                 rows={4}
@@ -548,12 +616,13 @@ export function FinanceClient() {
                 className={primaryButton}
                 disabled={busy || note.trim().length < RESOLUTION_MIN}
               >
-                {ex.confirmCta}
+                {payoutId === undefined ? ex.confirmCta : ex.release.cta}
               </button>
             </div>
           </form>
         ) : null}
       </Modal>
+      {reauthModal}
     </div>
   );
 }

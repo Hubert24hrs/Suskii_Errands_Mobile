@@ -10,6 +10,7 @@ const { SupabaseProviderRepository, offerRequestFromRow } = await import('../src
 const { SupabaseRequestRepository } = await import('../src/lib/supabase/requestRepository.ts');
 const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
 const { mockBehavior } = await import('../src/mocks/behavior.ts');
+const { MockDisputeRepository } = await import('../src/mocks/repos/account.ts');
 const { MockProviderRepository } = await import('../src/mocks/repos/provider.ts');
 const { MockOfferRepository, MockRequestRepository } = await import('../src/mocks/repos/requests.ts');
 
@@ -165,6 +166,30 @@ test('the mock opens an errand to its provider at the payment, not at the agreem
   assert.deepEqual(seen, ['nothing', 'Ikoyi']);
   assert.equal(mine[0].includes('req-feed-3'), true);
   assert.deepEqual(mine[1], []);
+});
+
+// `private.dispute_summary` of 20261222150200: what a decision left is the business's money.
+test('a worker reads a decided dispute without its amounts, the business that sent them reads both', async () => {
+  mockBehavior.latencyMs = 0;
+  mockBehavior.disputeResolveDelayMs = 0;
+  const db = createMockDatabase();
+  const disputes = new MockDisputeRepository(db, mockBehavior);
+  db.requests['job-w1'] = { ...db.requests['job-w1'], providerId: 'user-ada' };
+  mockBehavior.currentUserId = 'user-chidi';
+  const { id } = await disputes.openDispute({
+    jobId: 'job-w1',
+    reasonKey: 'late',
+    idempotencyKey: 'provider-jobs-dispute',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const read = async (userId) => {
+    mockBehavior.currentUserId = userId;
+    const { outcome } = await disputes.getDispute(id);
+    return [outcome.resolutionKey, outcome.providerReceived?.amountMinor, outcome.refundOnJob?.amountMinor];
+  };
+  assert.deepEqual(await read('provider-musa'), ['partial_refund', undefined, undefined]);
+  assert.deepEqual(await read('user-ada'), ['partial_refund', 306250, 350000]);
 });
 
 test('somebody with hundreds of jobs reads them a hundred ids at a time, and no further than it shows', async () => {

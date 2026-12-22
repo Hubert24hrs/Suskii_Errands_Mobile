@@ -41,6 +41,41 @@ void showSToast(BuildContext context, String message, {bool isError = false}) {
     );
 }
 
+/// Something that happened elsewhere while the person is on this page, with
+/// the way there when there is one. It goes away by itself.
+void showSNotice(
+  BuildContext context,
+  String message, {
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
+  final scheme = Theme.of(context).colorScheme;
+  SHaptics.light();
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 8),
+        // Flutter keeps one with a button until it is closed by hand.
+        persist: false,
+        content: Row(
+          children: <Widget>[
+            Icon(
+              Icons.notifications_rounded,
+              size: 20,
+              color: scheme.onInverseSurface,
+            ),
+            const SizedBox(width: SSpacing.md),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        action: actionLabel == null || onAction == null
+            ? null
+            : SnackBarAction(label: actionLabel, onPressed: onAction),
+      ),
+    );
+}
+
 /// A failure said on the sheet or form it belongs to, directly above the
 /// button that was pressed. A toast belongs to the page, and Flutter draws
 /// the page's toasts underneath an open sheet, where a refusal looks like a

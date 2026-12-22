@@ -223,7 +223,7 @@ BEGIN
     IF v_auto THEN
       PERFORM private.audit_write('meet.status.auto_approve', 'public.meet_statuses', p_id::text,
         jsonb_build_object('state', 'processing'),
-        jsonb_build_object('state', 'live', 'review_source', 'auto', 'scan', v_scan), NULL);
+        jsonb_build_object('state', 'live', 'review_source', 'auto', 'scan', 'clean'), NULL);
       RETURN jsonb_build_object('accepted', true);
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.moderation_cases c
@@ -292,7 +292,7 @@ BEGIN
   IF v_auto THEN
     PERFORM private.audit_write('meet.photo.auto_approve', 'public.meet_photos', p_id::text,
       jsonb_build_object('status', 'processing'),
-      jsonb_build_object('status', 'approved', 'review_source', 'auto', 'scan', v_scan), NULL);
+      jsonb_build_object('status', 'approved', 'review_source', 'auto', 'scan', 'clean'), NULL);
   ELSIF NOT EXISTS (SELECT 1 FROM public.moderation_cases c
                     WHERE c.subject_kind = 'meet_photo' AND c.subject_id = p_id::text
                       AND c.status = 'open') THEN

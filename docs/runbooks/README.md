@@ -35,8 +35,8 @@ rehearsed on staging too: open 5 min 13 s after the escalation, email delivered,
 **RB-08** (the database half, with a fake country): every refusal and every signature
 rule held; `countries.approved_by` named the proposer rather than the approver (fixed).
 **RB-05** (the queue half): its queue-depth query failed from the SQL editor and its switch did not
-exist (both fixed), and **no app reads any switch at all**, which makes RB-13 inert on devices
-(HANDOFF part 19).
+exist (both fixed). No app read any switch then. From 1.6.0 the app and the website read four of
+them, and this one is still not among them (RB-13).
 
 One runbook cannot be fully rehearsed even then, and says so at the top of the file: **RB-12** needs
 spike S-11 to replace vendor limits with our own measurements. (**RB-11** was the other until Ask

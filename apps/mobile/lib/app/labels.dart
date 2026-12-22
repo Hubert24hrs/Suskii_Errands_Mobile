@@ -157,7 +157,7 @@ String documentTypeLabel(AppLocalizations l10n, String key) => switch (key) {
   'docPayoutAccount' => l10n.kycStepPayoutAccount,
   'docVehicleDocuments' => l10n.kycStepVehicleDocuments,
   'docCredentials' => l10n.kycStepCredentials,
-  _ => key,
+  _ => l10n.docOther,
 };
 
 /// What a wallet line is about. A key this version does not know still gets
@@ -314,8 +314,8 @@ String kycRejectionReasonLabel(AppLocalizations l10n, String? key) =>
       'kycRejectDocExpired' => l10n.kycRejectDocExpired,
       'kycRejectMismatch' => l10n.kycRejectMismatch,
       'kycRejectFailedLiveness' => l10n.kycRejectFailedLiveness,
-      'kycRejectOther' => l10n.kycRejectOther,
-      _ => key ?? l10n.errUnknown,
+      // A reason this version does not know still gets words.
+      _ => l10n.kycRejectOther,
     };
 
 String urgencyLabel(AppLocalizations l10n, Urgency urgency) =>

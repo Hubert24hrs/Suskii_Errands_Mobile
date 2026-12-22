@@ -135,7 +135,7 @@ const en = {
     demoHint: 'Demo build: use amina@suskii.africa with any password and any 6-digit code.',
     liveHint: 'Staff accounts only. You will need your authenticator app.',
     lockedOut:
-      'Forgot your password, or lost your authenticator app? Neither can be reset here. Ask a super admin to follow the steps in runbook RB-01.',
+      'Forgot your password, or lost your authenticator app? Neither can be reset here. Ask the owner, or whoever holds the Supabase dashboard, to follow runbook RB-01.',
     enrolTitle: 'Set up two-factor authentication',
     enrolBody:
       'Scan this code with your authenticator app (Google Authenticator, 1Password, Authy), then enter the 6-digit code it shows.',
@@ -338,6 +338,7 @@ const en = {
       payoutsByHand: 'Providers to pay by hand',
       exports: 'Copies of personal data to send',
       exportsHint: 'There is no page for this. Follow the weekly step in the runbooks.',
+      notReadHint: 'This count could not be read. Something may be waiting, so look at the list itself.',
     },
     countries: {
       all: 'All countries',
@@ -1587,7 +1588,7 @@ const en = {
           'Suspend the person for the longest time you can: from Meet in Meet safety, where you also ask for the permanent ban, and a provider from errands in the Directory.',
           'Report it to NCMEC with the report number. Attach nothing unless their form asks for it.',
           'Tell the owner the same day, with the report number only.',
-          'When all of this is done, mark it as dealt with. If you are only waiting for an answer, escalate it: it stays open, and its alarm stops.',
+          'When all of this is done, mark it as dealt with.',
         ],
       },
     },
@@ -2195,7 +2196,7 @@ const en = {
         refund_failed:
           'Flutterwave refused this refund, so the customer is still owed the money. Fix the reason below, then send it again as RB-02 says.',
         payout_held:
-          'Flutterwave refused this payout for a reason on our side, so the provider has not been paid. Fix the reason below, check the payout on Flutterwave, then follow RB-04. Never press a retry button on Flutterwave.',
+          'Flutterwave refused this payout for a reason on our side, so the provider has not been paid. Fix the reason below, look the payout up on Flutterwave, then release it here (RB-04). Never press a retry button on Flutterwave.',
         chargeback_contest:
           "The customer's bank took this payment back. Answer it on Flutterwave with the job's record (photos, PINs, chat and route), then write down here how it ended.",
         chargeback_needs_review:
@@ -2216,7 +2217,7 @@ const en = {
         refund_failed:
           'The customer is still owed this money. Resolve it only when the refund has been paid or sent again.',
         payout_held:
-          'The provider has not been paid. Resolve it only when the payout has been dealt with as RB-04 says.',
+          'This does not pay the provider: the payout stays on hold and the money alarm keeps failing. RB-04 says how a payout is released.',
         earnings_recognise_failed:
           'Resolving this lifts the hold on the job, and the next hourly run tries to pay it out again. Do it only when the reason is fixed.',
         float_release_failed:
@@ -2270,7 +2271,27 @@ const en = {
       noteTooShort: 'Write at least 3 characters.',
       confirmCta: 'Mark resolved',
       cancelCta: 'Cancel',
-      alreadyResolved: 'This exception is already resolved or no longer exists.',
+      alreadyResolved:
+        'Somebody has already resolved this, or it belongs to a country you do not cover. The list is up to date now.',
+      bars: {
+        elsewhere: 'Not in your countries. Somebody who covers that country deals with it.',
+        nowhere: 'Nothing says which country this belongs to, so somebody who covers every country deals with it.',
+      },
+      release: {
+        cta: 'Release payout',
+        title: 'Release this payout',
+        fixFirst:
+          'Fix the reason first. If you do not, the new payout is refused in the same way.',
+        lookFirst: 'On Flutterwave, open Transfers and look for this payout:',
+        stopIf: 'If it is still being sent, or has been paid, stop here. Its result arrives by itself.',
+        goOnIf:
+          'If nothing is there, or a transfer that failed, release it. Never press a retry button there.',
+        next: 'A new payout is made for the same money: for a job at the next hourly run, for a withdrawal at once.',
+        noteLabel: 'What you found and fixed',
+        notHeld:
+          'This payout is not on hold any more: somebody released it, or its result arrived. The list is up to date now.',
+        notYou: 'You cannot release this payout. If it is your own, somebody else has to.',
+      },
     },
   },
   referrals: {
@@ -2703,7 +2724,7 @@ const en = {
         proposedOne: 'You proposed this, so another super admin has to approve it.',
         proposedMany: 'You proposed this, so {n} other super admins have to approve it.',
         ownAccess: 'This change is to your own access, so another super admin has to decide it.',
-        signed: 'You have approved this. One more super admin has to approve it.',
+        signed: 'You have approved this, and one more super admin has to. You can still reject it.',
       },
     },
     rejectionReasons: {
@@ -2730,6 +2751,7 @@ const en = {
       dispute_rate: 'Dispute rate',
     },
     seriesNote: 'Last 30 days, per selected country.',
+    noOpenCountry: 'None of your countries is open yet, so there is nothing to show.',
     range: 'Lowest day: {min}. Highest day: {max}.',
     assistant: {
       title: 'Analytics assistant',

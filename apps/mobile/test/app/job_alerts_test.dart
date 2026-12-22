@@ -45,8 +45,11 @@ void main() {
     test('is loud: max importance, its own sound, the pattern, lights', () {
       final channel = jobAlertChannel();
       expect(channel.id, 'job_alerts');
-      expect(channel.name, 'Job alerts');
-      expect(channel.description, 'New jobs near you');
+      expect(channel.name, 'Job alerts and calls'); // ADR-0067
+      expect(
+        channel.description,
+        'New jobs near you, and calls about an errand',
+      );
       expect(channel.importance, Importance.max);
       expect(channel.playSound, isTrue);
       expect(channel.sound, isA<RawResourceAndroidNotificationSound>());
@@ -143,7 +146,20 @@ void main() {
 
     test('the text is the generic line, never the job', () {
       expect(jobAlertTitle, 'Suskii : Errands & Meet');
+      expect(jobAlertText(_jobPush), jobAlertBody);
       expect(jobAlertBody, 'You have a new update. Open the app to see it.');
+    });
+
+    test('a call says that it is one, as the push itself does (fcm.ts)', () {
+      expect(
+        jobAlertText(const {'kind': 'call_incoming', 'alert': 'job'}),
+        'Someone is calling you about an errand. Tap to answer.',
+      );
+      expect(
+        File('../../supabase/functions/_shared/notifications/fcm.ts')
+            .readAsStringSync(),
+        contains(callAlertBody),
+      );
     });
   });
 
@@ -226,8 +242,11 @@ void main() {
         expect(calls.first.method, 'createNotificationChannel');
         final channel = Map<String, Object?>.from(calls.first.arguments as Map);
         expect(channel['id'], 'job_alerts');
-        expect(channel['name'], 'Job alerts');
-        expect(channel['description'], 'New jobs near you');
+        expect(channel['name'], 'Job alerts and calls');
+        expect(
+          channel['description'],
+          'New jobs near you, and calls about an errand',
+        );
         expect(channel['importance'], Importance.max.value);
         expect(channel['playSound'], isTrue);
         expect(channel['sound'], 'job_alert');

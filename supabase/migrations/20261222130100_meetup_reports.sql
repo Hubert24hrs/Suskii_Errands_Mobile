@@ -894,8 +894,13 @@ END $$;
 -- is still at Meet. What follows for them is decided from Meet's own queue, by somebody who can
 -- suspend, so it becomes a report there. It keeps the host on hold and has the usual two hours; one
 -- nobody has taken pages (RB-17), and somebody who can suspend and upheld it themselves has taken it.
--- It carries the words of the reports that were upheld, never of one that was put aside. One is enough
--- for a meet-up while it waits, however often it is upheld.
+-- It carries the words of the reports that were upheld, never of one that was put aside, and when they
+-- are too many for it, the oldest go.
+--
+-- A meet-up has one while it waits, however often it is upheld: the next one's words go onto it, and it
+-- stands as a new one would. Somebody who had taken it has not read them, so they take it again. An
+-- escalated one pages nobody, and one that is being closed at that moment is too late to add to, so
+-- the next opens its own.
 ALTER TABLE public.meet_reports DROP CONSTRAINT meet_reports_subject_kind_check;
 ALTER TABLE public.meet_reports
   ADD CONSTRAINT meet_reports_subject_kind_check
@@ -915,27 +920,50 @@ DECLARE
   v_meetup text := p_report.evidence ->> 'meetup_id';
   v_taken  boolean := private.has_admin_role(
                         ARRAY['meet_moderator', 'super_admin']::public.admin_role[]);
+  v_reason text;
+  v_words  text;
+  v_live   public.meet_reports%ROWTYPE;
   v_report uuid;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.meet_reports r
-             WHERE r.origin = 'system' AND r.subject_kind = 'meetup' AND r.subject_id = v_meetup
-               AND r.status IN ('open', 'reviewing', 'escalated')) THEN
+  SELECT CASE WHEN bool_or(r.reason_code = 'child_safety') THEN 'child_safety' ELSE 'underage' END,
+         right(string_agg(r.details, E'\n\n' ORDER BY r.created_at, r.id), 2000)
+  INTO v_reason, v_words
+  FROM public.reports r
+  WHERE (r.id = p_report.id OR r.case_id = p_report.case_id) AND r.status = 'actioned'
+    AND r.reason_code IN ('underage', 'child_safety');
+
+  SELECT * INTO v_live FROM public.meet_reports r
+  WHERE r.origin = 'system' AND r.subject_kind = 'meetup' AND r.subject_id = v_meetup
+    AND r.status IN ('open', 'reviewing')
+  ORDER BY r.created_at DESC, r.id LIMIT 1
+  FOR UPDATE SKIP LOCKED;
+  IF FOUND THEN
+    IF p_report.case_id IS NULL THEN  -- `v_words` are this report's alone
+      v_words := right(concat_ws(E'\n\n', v_live.details, v_words), 2000);
+    END IF;
+    PERFORM private.audit_write('meet.report.append', 'public.meet_reports', v_live.id::text,
+      jsonb_build_object('status', v_live.status, 'taken_by', v_live.taken_by),
+      jsonb_build_object('status', CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
+                         'report_id', p_report.id), NULL);
+    UPDATE public.meet_reports r
+    SET reason_code = CASE WHEN r.reason_code = 'child_safety' THEN r.reason_code ELSE v_reason END,
+        details = nullif(v_words, ''),
+        status = CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
+        taken_by = CASE WHEN v_taken THEN p_by END,
+        taken_at = CASE WHEN v_taken THEN now() END
+    WHERE r.id = v_live.id;
     RETURN;
   END IF;
+
   INSERT INTO public.meet_reports (origin, subject_user_id, subject_profile_id, subject_kind,
                                    subject_id, reason_code, details, priority, status,
                                    taken_by, taken_at, held_subject, sla_due_at)
-  SELECT 'system', p_report.subject_user_id,
-         (SELECT mp.id FROM public.meet_profiles mp WHERE mp.user_id = p_report.subject_user_id),
-         'meetup', v_meetup,
-         CASE WHEN bool_or(r.reason_code = 'child_safety') THEN 'child_safety' ELSE 'underage' END,
-         left(string_agg(r.details, E'\n\n' ORDER BY r.created_at, r.id), 2000), 1,
-         CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
-         CASE WHEN v_taken THEN p_by END, CASE WHEN v_taken THEN now() END,
-         true, private.meet_sla_due(1::smallint, now())
-  FROM public.reports r
-  WHERE (r.id = p_report.id OR r.case_id = p_report.case_id) AND r.status = 'actioned'
-    AND r.reason_code IN ('underage', 'child_safety')
+  VALUES ('system', p_report.subject_user_id,
+          (SELECT mp.id FROM public.meet_profiles mp WHERE mp.user_id = p_report.subject_user_id),
+          'meetup', v_meetup, v_reason, v_words, 1,
+          CASE WHEN v_taken THEN 'reviewing' ELSE 'open' END,
+          CASE WHEN v_taken THEN p_by END, CASE WHEN v_taken THEN now() END,
+          true, private.meet_sla_due(1::smallint, now()))
   RETURNING id INTO v_report;
   -- `first_name` is the key `meet_erase_account` takes out.
   INSERT INTO public.meet_report_evidence (report_id, snapshot)

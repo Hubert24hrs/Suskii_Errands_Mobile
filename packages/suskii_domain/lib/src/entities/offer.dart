@@ -15,7 +15,8 @@ abstract class Offer with _$Offer {
     required String providerId,
     required String providerName,
 
-    /// The average of their ratings, 0 while nobody has rated them.
+    /// Their average rating. It says nothing while [providerRatingCount] is
+    /// 0: the server sends the platform's average from the first job on.
     required double providerRating,
     required TrustLevel providerTrustLevel,
     required Money amount,
@@ -50,6 +51,9 @@ abstract class Offer with _$Offer {
     /// Jobs this provider has finished on Suskii. Null when their card could
     /// not be read, which is not the same as none.
     int? providerJobsCompleted,
+
+    /// How many ratings [providerRating] is the average of; null as above.
+    int? providerRatingCount,
   }) = _Offer;
 
   factory Offer.fromJson(Map<String, dynamic> json) => _$OfferFromJson(json);

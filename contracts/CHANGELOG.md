@@ -6,6 +6,56 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: build 39 of 1.6.0, everything else of 2026-12-22 (`20261222120000` to `20261222150300`). One
+function changes what it does for every caller, `invite_member_by_phone`; the apps and the console of the
+same round no longer call it. Everything else adds, or refuses something that was never right.
+- **Errands.** `open_ticket` takes any subject of 1 to 120 characters in `p_category`
+  (`ERR_INVALID_ARGUMENT` otherwise), and `support_tickets.category` holds it. `requests` gains
+  `schedule_failed_at` and `schedule_failed_reason`, readable by its customer and written only by the server. A
+  published errand's `expires_at` is 24 hours later or its `scheduled_at`, whichever is later, and its customer
+  is told when it closes (`notification.request.expired.title`) and when a scheduled one could not go out
+  (`notification.request.scheduled_failed.title`). A dispute on a job somebody was sent to by their business
+  leaves `provider_received_minor` and `refund_on_job_minor` out for them.
+- **Links in notices.** A chat links to `/chat/<request id>` with `request_id` in its params, a counter-offer to a
+  provider and an accepted offer to `/offers`, and a missed call, a cancelled job or a settled top-up to a provider
+  or worker to `/provider/jobs/<request id>`. `/requests/<request id>` is only ever sent to the errand's customer. A
+  worker who is handed a job is told.
+- **Money, for the person paid.** `my_wallet_transactions` gains `rejection_reason_key`, and lists a failed job payout
+  as `payout:<id>` with status `failed`. `payout_accounts.name_check` can be `staff`; `payouts.gateway` can be `manual`
+  (ADR-0066). A payout that waits for the gateway's balance changes nothing for the apps.
+- **Money, for the console.** New: `staff_manual_payouts`, `staff_manual_payout_totals`, `staff_take_manual_payout`,
+  `staff_record_manual_payout`, `staff_unchecked_payout_accounts`, `staff_open_payout_account`,
+  `staff_confirm_payout_account`, `staff_release_payout` and `staff_job_contact`; the codes `ERR_PAYOUT_TAKEN`,
+  `ERR_PAYOUT_BLOCKED` and `ERR_BANK_REFERENCE_USED`. `approve_withdrawal` and `review_config_change` answer
+  `ERR_INVALID_ARGUMENT` when `p_approve` is null, and the person who signed first may refuse. `payment_exceptions.kind`
+  can be `payout_held` or `refund_failed`.
+- **The dashboard.** `admin_overview` returns seven more columns: `payouts_by_hand_waiting`, `tickets_waiting`,
+  `kyc_waiting`, `withdrawals_waiting`, `exports_waiting`, `reports_waiting`, `meet_reports_waiting` (integer; null when
+  the caller cannot work that queue). `GET /health` takes `scope=queues`.
+- **ID checks.** `kyc_review_queue` returns the ID photo's files on the `government_id` row.
+  `submit_identity_document` refuses a Nigerian NIN or BVN that is not eleven digits.
+- **Businesses.** New: `invite_member_by_email`. `invite_member_by_phone` answers `ERR_FEATURE_UNAVAILABLE` to
+  everybody. `my_organization_members`, `my_organization_invitations`, `accept_organization_invite` and `remove_member`
+  cover invitations by email: until one is accepted the list shows an opaque id and the masked address.
+- **Addresses.** `/geocode` also takes `{address, country_code, language}` and answers `{label, lat, lng}`, all null when
+  nothing was found.
+- **Referral codes.** The switch `referrals` is on in every country; no reward is paid. `ERR_REFERRAL_TOO_LATE` and
+  `ERR_REFERRAL_ALREADY_ATTRIBUTED` have clearer descriptions.
+- **Reports and staff decisions.** New: `report_meetup`, `user_report_queue`, `resolve_user_report`,
+  `moderation_case_detail`, `admin_meet_take_report` and `ERR_REPORT_NOT_FOUND`. `report_user` takes the fixed reasons and
+  at most 2,000 characters of details, `ERR_INVALID_ARGUMENT` otherwise. `resolve_user_report` has the outcome `escalated`;
+  every outcome but `reviewing`, and `decide_moderation_case`, answer `ERR_REAUTH_REQUIRED` without a recent code. The queues
+  and details carry `taken_by`, `taken_by_first_name` and `taken_at`, and `user_report_queue` also `escalated_at`.
+  `meet_reports.subject_kind` can be `meetup`. A member reads nine columns of their own errand reports and no meet-up report.
+- **Suskii Meet.** `meet_check_in` answers `refused` to a retry within 30 days, and `meet_get_state` answers `none` after them
+  (ADR-0064). `list_meetups` can answer `ERR_MEET_UNAVAILABLE`. `meet_get_state().unread.requests` counts message requests. A
+  cancelled meet-up that staff took down has no description and no host name. `pending_review` can be returned for a photo in
+  countries where photos are approved automatically (ADR-0065); `gateway_meet_media_ingested`, service role only, takes a
+  ninth, optional argument `p_scan`. A bio or an answer that says its author is a child stays with staff after it is edited.
+- **Client codes**, never raised by the server: `ERR_SAME_PASSWORD` (Supabase Auth's `same_password`),
+  `ERR_SECOND_FACTOR_REQUIRED` (`insufficient_aal`), and `ERR_EMAIL_NOT_SENT`, which a client recognises by the words
+  "Error sending ... email" because Supabase Auth gives a refused email no code.
+
 **MINOR**: calls, notification switches, a provider's own offers, the customer's map and the age
 question for meet-ups (2026-12-22, `20261222150000`). Two functions added; nothing removed.
 - **`my_offer_requests()` returns a set**, new, signed-in callers: one row for each of the caller's

@@ -37,6 +37,11 @@ export default {
           if (error) throw new Error(error.message);
           return data as ScopedAlarm;
         },
+        async getQueueAlarm() {
+          const { data, error } = await ctx.supabaseAdmin.rpc("get_queue_alarm");
+          if (error) throw new Error(error.message);
+          return data as ScopedAlarm;
+        },
       })(req)),
     { reporter: sentryReporterFromEnv() },
   ),

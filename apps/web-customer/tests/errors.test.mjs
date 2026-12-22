@@ -146,6 +146,15 @@ test('a lost connection is named, in each shape supabase-js gives it', () => {
   }
 });
 
+test('an email the mail service refused says so, and names the other way in', () => {
+  for (const message of ['Error sending confirmation email', 'Error sending recovery email']) {
+    assert.equal(
+      says({ name: 'AuthRetryableFetchError', status: 500, code: undefined, message }),
+      "We can't send emails right now. Continue with Google, or try again later.",
+    );
+  }
+});
+
 test('a server that answers badly is not a lost connection', () => {
   assert.equal(says({ name: 'AuthRetryableFetchError', status: 503, code: undefined, message: 'HTTP 503' }), GENERAL);
   assert.equal(says({ code: '57014', message: 'canceling statement due to statement timeout' }), GENERAL);

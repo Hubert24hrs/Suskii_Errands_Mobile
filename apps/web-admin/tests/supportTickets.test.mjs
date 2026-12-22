@@ -39,17 +39,26 @@ test('a customer who has replied comes up to the top, assigned or not', () => {
   );
 });
 
-test('of those waiting for us, the urgent and then the longest waiting come first', () => {
+test('of those waiting for us, the urgent and then the oldest come first', () => {
   const rows = [
-    ticket('new-recent', 'open', { createdAt: at(7), updatedAt: at(7) }),
-    ticket('replied-early', 'waiting_on_support', { updatedAt: at(3) }),
-    // Picked up at 9, but nobody has answered since 2.
-    ticket('new-old', 'open', { createdAt: at(2), updatedAt: at(9) }),
-    ticket('urgent', 'waiting_on_support', { priority: 'high', updatedAt: at(8) }),
+    ticket('recent', 'open', { createdAt: at(7), updatedAt: at(7) }),
+    ticket('old', 'open', { createdAt: at(2), updatedAt: at(2) }),
+    ticket('urgent', 'waiting_on_support', { priority: 'high', createdAt: at(8), updatedAt: at(8) }),
   ];
+  assert.deepEqual(sortTickets(rows).map((t) => t.id), ['urgent', 'old', 'recent']);
+});
+
+test('writing twice, or being taken by a colleague, does not send a ticket to the back', () => {
+  // A second message makes an open ticket `waiting_on_support`; both changes move `updated_at`.
+  const wroteTwice = ticket('a', 'waiting_on_support', { createdAt: at(8), updatedAt: at(12) });
+  const taken = ticket('b', 'open', { createdAt: at(9), updatedAt: at(13), assignedToAdminId: 'a1' });
+  const takenThenWrote = ticket('c', 'waiting_on_support', {
+    createdAt: at(10), updatedAt: at(14), assignedToAdminId: 'a1',
+  });
+  const untouched = ticket('d', 'open', { createdAt: at(11), updatedAt: at(11) });
   assert.deepEqual(
-    sortTickets(rows).map((t) => t.id),
-    ['urgent', 'new-old', 'replied-early', 'new-recent'],
+    sortTickets([untouched, takenThenWrote, taken, wroteTwice]).map((t) => t.id),
+    ['a', 'b', 'c', 'd'],
   );
 });
 

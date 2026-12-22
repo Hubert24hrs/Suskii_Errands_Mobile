@@ -669,6 +669,17 @@
       "client_action": "Say so, and offer another password or the way back to sign in."
     },
     {
+      "code": "ERR_EMAIL_NOT_SENT",
+      "status": "client",
+      "category": "client",
+      "surface": "client",
+      "sqlstate": null,
+      "http_status": null,
+      "retryable": true,
+      "description": "Recognised by its words, because Supabase Auth gives it no code: a 500 saying 'Error sending ... email', when the mail service refuses an email (the day's emails are used up).",
+      "client_action": "Say that emails cannot be sent right now, and offer Google sign-in or another try later. Not a lost connection."
+    },
+    {
       "code": "ERR_SECOND_FACTOR_REQUIRED",
       "status": "client",
       "category": "client",

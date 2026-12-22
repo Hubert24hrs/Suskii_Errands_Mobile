@@ -1,12 +1,17 @@
 // Unit tests for the overview's waiting counts. Run: npm test -w apps/web-admin
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+
+import './support/console.mjs';
 
 import { NAV_SECTIONS } from '../src/lib/access.ts';
 import { dict } from '../src/lib/i18n.ts';
 import { KIND_OF_STEP, VERIFICATION_TABS, tabOf } from '../src/lib/supabase/verificationMappers.ts';
 import { waitingCards, waitingCount } from '../src/lib/waitingCounts.ts';
 import { PERMISSIONS } from '../src/mocks/repos/permissions.ts';
+
+const { SupabaseMetricsRepository } = await import('../src/lib/supabase/sessionRepository.ts');
 
 const row = (over = {}) => ({
   country: 'NG', currency: 'NGN', dau: 0, activeJobs: 0, offersPerRequest: 0, openDisputes: 0, openSos: 0,
@@ -28,12 +33,54 @@ test('each role sees the queues it can work, and no others', () => {
   assert.deepEqual(queues([]), []);
 });
 
-test('nothing waiting is a zero; a count the server did not send is no card at all', () => {
+/** What the console makes of one row of `admin_overview`, read the way the page reads it. */
+async function cardsFor(answer, roles) {
+  const repository = new SupabaseMetricsRepository({ rpcRows: async () => [answer] });
+  return waitingCards(await repository.getOverview(), roles, PERMISSIONS);
+}
+
+/** The columns of the newest `admin_overview` in the migrations, in its own words. */
+function overviewColumns() {
+  const folder = new URL('../../../supabase/migrations/', import.meta.url);
+  const newest = readdirSync(folder)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => readFileSync(new URL(name, folder), 'utf8'))
+    .map((sql) => sql.match(/FUNCTION public\.admin_overview\(\)\s+RETURNS TABLE \(([\s\S]*?)\)\s+LANGUAGE/))
+    .findLast((found) => found !== null);
+  return newest[1].split(',').map((column) => column.trim().split(/\s+/)[0]);
+}
+
+test('the server sends every count the console shows, and the console shows every one it sends', async () => {
+  const columns = overviewColumns();
+  const cards = await cardsFor(Object.fromEntries(columns.map((column) => [column, 1])), ['super_admin']);
+  const notSent = cards.filter((card) => card.count === null).map((card) => card.queue);
+  assert.deepEqual(
+    notSent,
+    [],
+    'admin_overview does not send these counts: the console waits for 20261222120510_staff_queues.sql',
+  );
+  assert.equal(cards.length, columns.filter((column) => column.endsWith('_waiting')).length);
+});
+
+test('a count an older server does not send is a card that says so, to those who can work it', async () => {
+  const older = { country_code: 'NG', currency: 'NGN' };
+  const cards = await cardsFor(older, ['support_agent']);
+  assert.deepEqual(cards.map((card) => [card.queue, card.count]), [['reports', null], ['tickets', null]]);
+  assert.match(dict.dashboard.waiting.notReadHint, /could not be read/);
+  // One country short is not a total of the others.
+  assert.equal(waitingCards([row(), row({ ticketsWaiting: NaN })], ['support_agent'], PERMISSIONS)[1].count, null);
+  // Null is the server's "not for you", and shows no card.
+  assert.deepEqual(await cardsFor({ ...older, tickets_waiting: null, reports_waiting: 0 }, ['support_agent']), [
+    { queue: 'reports', href: '/reports', count: 0 },
+  ]);
+});
+
+test('nothing waiting is a zero; a count that is not for this person is no card at all', () => {
   assert.equal(waitingCount(0), 0);
   assert.equal(waitingCount(7), 7);
   // Number(null) is 0, which would say that nothing is waiting.
   assert.equal(waitingCount(null), undefined);
-  assert.equal(waitingCount(undefined), undefined);
 
   const [withdrawals] = waitingCards([row()], ['finance_officer'], PERMISSIONS);
   assert.equal(withdrawals.count, 0);

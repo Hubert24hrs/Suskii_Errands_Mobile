@@ -380,7 +380,9 @@ abstract interface class JobProgressRepository {
   /// [location], or — when it cannot be had — a [reasonCode] for a manual
   /// arrival, which the server records for any later dispute. With neither
   /// the server refuses with ERR_NOT_AT_PICKUP.
-  Future<JobRequest> requestStatusChange(
+  ///
+  /// It answers nothing: the errand itself is watched where it is shown.
+  Future<void> requestStatusChange(
     String jobId,
     JobStatus target, {
     required String idempotencyKey,
@@ -389,7 +391,7 @@ abstract interface class JobProgressRepository {
   });
 
   /// Customer confirms completion (may be auto-confirmed server-side too).
-  Future<JobRequest> confirmCompletion(
+  Future<void> confirmCompletion(
     String jobId, {
     required String idempotencyKey,
   });

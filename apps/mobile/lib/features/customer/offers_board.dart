@@ -187,20 +187,20 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
   }
 
   /// What the provider has done so far, and nothing where there is nothing
-  /// to go by: everybody starts at 0.0 stars and 100% completed. An offer the
-  /// customer countered is not ranked, and still has a provider with a record.
+  /// to go by: without ratings the server sends the platform's average, and
+  /// without jobs 100% completed. An offer the customer countered is not
+  /// ranked, and still has a provider with a record.
   List<String> _record(
     AppLocalizations l10n,
     Offer offer,
     RankedOffer? ranking,
   ) {
     final jobs = offer.providerJobsCompleted;
+    final ratings = ranking?.ratingCount ?? offer.providerRatingCount ?? 0;
+    final average = ranking?.ratingAvg ?? offer.providerRating;
     return <String>[
-      if (ranking != null && ranking.ratingCount > 0)
-        l10n.offersRatingWithCount(
-          ranking.ratingAvg.toStringAsFixed(1),
-          ranking.ratingCount,
-        ),
+      if (ratings > 0)
+        l10n.offersRatingWithCount(average.toStringAsFixed(1), ratings),
       if (jobs == 0) l10n.offersNoJobsYet,
       if (jobs != null && jobs > 0) ...<String>[
         l10n.offersJobsDone(jobs),

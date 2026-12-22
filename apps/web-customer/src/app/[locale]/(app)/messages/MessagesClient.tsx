@@ -48,7 +48,7 @@ function messagePreview(dict: Dictionary, message: ChatMessage): string {
     case 'offer_card':
       return labels.offerCard;
     case 'system':
-      return message.text ?? labels.system;
+      return message.text ?? labels.missedCall;
     default:
       return message.text ?? message.type;
   }

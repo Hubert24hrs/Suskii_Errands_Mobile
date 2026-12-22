@@ -11,18 +11,24 @@ const change = (over = {}) => ({
   approvalsRequired: 2, approverIds: [], ...over,
 });
 
-test('nobody decides their own proposal', () => {
-  assert.equal(reviewBar(change(), 'a'), 'proposed');
-  assert.equal(reviewBar(change(), 'b'), null);
+test('nobody says yes or no to their own proposal, or to their own access', () => {
+  for (const approve of [true, false]) {
+    assert.equal(reviewBar(change(), 'a', approve), 'proposed');
+    assert.equal(reviewBar(change(), 'b', approve), null);
+    const access = change({ target: 'admin_user', targetKey: 'b' });
+    assert.equal(reviewBar(access, 'b', approve), 'ownAccess');
+    assert.equal(reviewBar(access, 'c', approve), null);
+    // The same id as a key of something else is no bar.
+    assert.equal(reviewBar(change({ targetKey: 'b' }), 'b', approve), null);
+  }
 });
 
-test('nobody approves one twice, or decides about their own access', () => {
-  assert.equal(reviewBar(change({ approverIds: ['b'] }), 'b'), 'signed');
-  assert.equal(reviewBar(change({ approverIds: ['b'] }), 'c'), null);
-  assert.equal(reviewBar(change({ target: 'admin_user', targetKey: 'b' }), 'b'), 'ownAccess');
-  assert.equal(reviewBar(change({ target: 'admin_user', targetKey: 'b' }), 'c'), null);
-  // The same id as a key of something else is no bar.
-  assert.equal(reviewBar(change({ targetKey: 'b' }), 'b'), null);
+test('whoever approved a change first may still refuse it, and not approve it twice', () => {
+  const signed = change({ approverIds: ['b'] });
+  assert.equal(reviewBar(signed, 'b', true), 'signed');
+  assert.equal(reviewBar(signed, 'b', false), null);
+  assert.equal(reviewBar(signed, 'c', true), null);
+  assert.match(dict.config.approval.bars.signed, /can still reject it/);
 });
 
 test('the words follow how many approvals the change still needs', () => {

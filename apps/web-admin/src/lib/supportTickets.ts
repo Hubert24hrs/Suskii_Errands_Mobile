@@ -42,20 +42,20 @@ export function matchesTicketFilter(status: TicketStatus, filter: TicketFilter):
 const PRIORITY_RANK: Record<SupportTicketAdmin['priority'], number> = { high: 0, normal: 1, low: 2 };
 
 /**
- * The ones waiting for us first: the most urgent, then the longest waiting. A ticket nobody has
- * answered has waited since it was opened, whoever has picked it up since. The rest follow, with
- * the customer before closed, the latest activity first.
+ * The ones waiting for us first: the most urgent, then the oldest, which is the order `ticket_queue`
+ * gives them in. The time of the last change is no measure there, because a customer who writes
+ * twice or a colleague who takes the ticket would send it to the back. The rest follow, with the
+ * customer before closed, the latest activity first.
  */
 export function sortTickets(tickets: readonly SupportTicketAdmin[]): SupportTicketAdmin[] {
   const group = (t: SupportTicketAdmin) =>
     waitsForStaff(t.status) ? 0 : t.status === 'waiting_on_user' ? 1 : 2;
-  const waitingSince = (t: SupportTicketAdmin) =>
-    (t.status === 'open' ? t.createdAt : t.updatedAt).getTime();
   return [...tickets].sort((a, b) => {
     if (group(a) !== group(b)) return group(a) - group(b);
     if (group(a) !== 0) return b.updatedAt.getTime() - a.updatedAt.getTime();
     return (
-      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || waitingSince(a) - waitingSince(b)
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
+      a.createdAt.getTime() - b.createdAt.getTime()
     );
   });
 }

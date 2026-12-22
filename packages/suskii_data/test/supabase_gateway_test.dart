@@ -73,6 +73,23 @@ void main() {
       );
     });
 
+    test('an email the mail service refused is not a lost connection', () {
+      // As gotrue-dart hands over any 500: the whole body as the message.
+      for (final said in <String>[
+        '{"code":500,"error_code":"unexpected_failure",'
+            '"msg":"Error sending confirmation email"}',
+        '{"code":500,"error_code":"unexpected_failure",'
+            '"msg":"Error sending recovery email"}',
+      ]) {
+        expect(
+          mapSupabaseError(
+            AuthRetryableFetchException(message: said, statusCode: '500'),
+          ).code,
+          ErrorCodes.emailNotSent,
+        );
+      }
+    });
+
     test('a server that did not answer in time maps to ERR_NETWORK', () {
       // 2026-11-29/30: PostgREST answered get_bootstrap with this.
       expect(

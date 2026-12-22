@@ -35,8 +35,8 @@ make it appear: the app's main purpose is still errands.
 | Published standards: URL | `https://suskiierrand.com/en/legal/child-safety` |
 | What the page must do [V: help article answer/14747720] | Load without errors, be publicly reachable, mention CSAE or child safety, and name the app or developer as on Play. The page names **"Suskii : Errands & Meet"** in its first line (renamed with the Play listing on 2026-12-08, ADR-0044, and deployed once Play has approved the name), prohibits CSAE explicitly, and is in the site footer and sitemap |
 | In-app mechanism for user feedback | **Yes.** Suskii Meet → Safety centre → *Report a child-safety concern* (no subject needed, `meet_report` with subject `none` and reason `child_safety`), plus *Report* on every Meet profile, photo, status, message and game answer with the reasons *Under 18* and *Child safety*. Meet-ups and errands have it too, with the same two reasons. Reporting never leaves the app |
-| Addresses CSAM (self-certification) | **Yes.** On actual knowledge: an automatic discovery hold on the reported profile (`child_safety_report` / `underage_report`, OD-49), removal of the content, evidence preserved in restricted storage, a suspension with the phones barred (`admin_meet_suspend`, `meet_banned_devices`), per RB-17. A permanent ban needs a second admin to approve it (`admin_meet_approve_ban`), so the published page says "suspend" until two admins exist. Staff do all of this in the console's *Meet safety* page, and a child-safety report that nobody has taken sets off the safety alarm (RB-17 section 1). **This Yes assumes Owner step 3 is done** |
-| Complies with child safety laws (self-certification) | **Yes** (again assuming Owner step 3), including a process to report confirmed CSAM to NCMEC (the policy's own example) or the relevant regional authority. Today that process is RB-17: preserve, ban, and escalate to the owner the same day, who reports to NCMEC's CyberTipline (`report.cybertip.org`) and to the authority counsel names for Nigeria and for Rwanda (OD-42, `VERIFY-IN-RESEARCH`) |
+| Addresses CSAM (self-certification) | **Yes.** On actual knowledge: an automatic discovery hold on the reported profile (`child_safety_report` / `underage_report`, OD-49), removal of the content, evidence preserved in restricted storage, a suspension with the phones barred (`admin_meet_suspend`, `meet_banned_devices`), per RB-17. A permanent ban needs a second admin to approve it (`admin_meet_approve_ban`), so the published page says "suspend" until two admins exist. Staff do all of this in the console's *Meet safety* page, and a child-safety report that nobody has taken sets off the safety alarm (RB-17 section 1). **This Yes assumes Owner steps 3 and 12 are done before anybody can use Meet** |
+| Complies with child safety laws (self-certification) | **Yes** (again assuming Owner steps 3 and 12), including a process to report confirmed CSAM to NCMEC (the policy's own example) or the relevant regional authority. Today that process is RB-17: preserve, ban, and escalate to the owner the same day, who reports to NCMEC's CyberTipline (`report.cybertip.org`) and to the authority counsel names for Nigeria and for Rwanda (OD-42, `VERIFY-IN-RESEARCH`) |
 | Child safety point of contact: name | **The owner's own name** (Play asks for a named individual who can speak to the app's CSAM prevention practices [V]). Not written here because this file is public |
 | Child safety point of contact: email | `childsafety@suskiierrand.com`. It must exist before it is entered: see Owner steps |
 
@@ -153,9 +153,7 @@ For app 1.6.0 (2026-12-22). They belong inside *Phase B* of
 3. **Make reports reachable.** The section 1 self-certifications promise removal, suspension and
    reporting, which need a person and an alarm:
    - a super admin or Meet moderator with an authenticator app opens *Meet safety* in the console;
-   - the alarms watch production (RB-08, *Phase B*). The safety alarm goes off while a child-safety
-     report waits for somebody to take it, and again if it is left past its two hours (RB-17
-     section 1);
+   - the alarm comes later, on the day of the release: step 12;
    - somebody looks at the reports every day anyway (RB-01, *The queues, every day*). If the console
      cannot be opened, this shows the urgent ones (SQL editor):
 
@@ -183,4 +181,8 @@ For app 1.6.0 (2026-12-22). They belong inside *Phase B* of
 10. Main store listing: section 5. The description in
     `apps/mobile/fastlane/metadata/android/en-US/full_description.txt` names Suskii Meet; the owner
     approves the words.
-11. Send these changes for review together with the 1.6.0 build.
+11. Send these changes for review together with the 1.6.0 build (RB-08, line b).
+12. **Before *Publish*, the alarms watch production** (RB-08, line e). The safety alarm goes off while a
+    child-safety report waits for somebody to take it, and again if it is left past its two hours (RB-17
+    section 1). It cannot be done earlier: until that day the alarms watch the backend that the public
+    app uses. Meet stays closed, and nothing is published, until it is done.

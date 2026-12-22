@@ -346,16 +346,14 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
             ],
             if (theirTurn) ...<Widget>[
               const SizedBox(height: SSpacing.sm),
+              SButton(
+                label: l10n.offerAcceptCounter,
+                loading: _busy,
+                onPressed: _busy ? null : _accept,
+              ),
+              const SizedBox(height: SSpacing.sm),
               Row(
                 children: <Widget>[
-                  Expanded(
-                    child: SButton(
-                      label: l10n.offerAcceptCounter,
-                      loading: _busy,
-                      onPressed: _busy ? null : _accept,
-                    ),
-                  ),
-                  const SizedBox(width: SSpacing.sm),
                   Expanded(
                     child: SButton(
                       label: l10n.offersCounter,

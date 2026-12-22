@@ -31,6 +31,13 @@ export async function afterMeetAge<T>(
   }
 }
 
+/** For the queries that read meet-ups: a lost answer is asked for again, three times as usual. One
+ * that is gone, or closed to this person, is an answer. */
+export function retryMeetup(failures: number, error: unknown): boolean {
+  const answered = [ErrorCodes.meetUnavailable, ErrorCodes.meetupNotFound].some((code) => isAppError(error, code));
+  return !answered && failures < 3;
+}
+
 /** How old somebody born on `birthDate` (YYYY-MM-DD) is today, where they are. */
 export function ageOn(birthDate: string, today: Date): number {
   const [year, month, day] = birthDate.split('-').map(Number);

@@ -25,6 +25,11 @@ emergency services if they have not.
 That is not a reason to delay this runbook. It is the reason to have it: the fallback *is* the
 procedure right now, and it needs to be written down before somebody needs it.
 
+**During the release of 1.6.0 there are two backends** (RB-08, lines b to h of *Phase B*). The deployed
+console shows production only. An alert from somebody still on 1.5.0 is on the old backend, and so is
+the alarm email until line e: open the second console, or use the SQL, in RB-08, *Who watches the old
+backend*.
+
 **An SOS reaches the person who raised it and Suskii's staff, nobody else** (owner, 2026-12-20,
 D1). The other person on the errand learns nothing: not the alert, its status, its location or the
 desk's notes, and not that one exists. Nothing is sent to the person's trusted contacts. Raising
@@ -61,8 +66,9 @@ asks for them:
   text message confirms it yet, so it can be mistyped. The console shows no email address, and
   there is no in-app message from the desk.
 - Tell or read the trusted contacts. No staff role can read them and nothing sends them anything.
-- See a shared trip. The `trip_share` switch ships off and no staff role can read
-  `trip_share_links`.
+- See a shared trip. No staff role can read `trip_share_links`, and a link's secret part is stored
+  only as a hash. If the switch is on and the person shared their trip, ask whoever got the link to
+  open it and tell you what the map shows.
 - Hear a new alert. The console makes no sound (AD-21 asks for one; it is not built), so the SOS
   page has to be open and watched.
 - Have an acknowledged alert watched. Once somebody acknowledges, no timer, alarm or reminder looks
@@ -217,7 +223,7 @@ Do this **after** help is moving, never before. Each row says who can do it toda
 | Location with the alert | The alert itself: a point with no time or accuracy of its own, or *"No location was sent with this alert"* | Roughly where the person was when they pressed SOS, if their device shared it: from the app the position can be up to five minutes older than the alert, from the website up to 30 seconds, and it can be only approximate. Never updated |
 | Location trail | `public.job_trail(request_id)`, on the job's page: **super admins only** (and a dispute officer on a disputed job). Support agents and country admins are refused | Where the **provider** has been, recorded only while they are on the job: not the person who raised the alert, unless that is the provider. **Every staff read writes an audit row**, and the job's page reads it again every 15 seconds while it is open (rb06-16), so close the page when done |
 | Trusted contacts | **Nobody on staff.** No console screen and no staff read; the numbers are encrypted (ADR-0007) | Cannot be used today. If the person asks you to call somebody, take the number from them on the call |
-| Trip share | **Nobody on staff.** The `trip_share` switch ships off; app 1.6.0 still shows the button, and it cannot make a link | Cannot be used today |
+| Trip share | **Nobody on staff.** The `trip_share` switch ships off, and the app and the website hide *Share live trip* while it is (RB-08 has the steps that switch it on) | While it is off, nothing. Once it is on, only the person who has the link can open it: the provider's position and the destination, until the errand or the link ends |
 | Counterparty history | `fraud_flags` (the console's **Risk** page, scoped to your countries), prior reports | Context for the review, **not** grounds for an on-the-spot decision |
 | Escalation fired? | The alert's *Escalated* time (`sos_incidents.escalated_at`) | If set, nobody acknowledged in three minutes. That is a desk failure to review |
 | Who did what | The console's **Audit log** page, **super admins only**: it holds the newest 200 entries, so type `sos.` in its action filter. For anything older, Engineering reads `audit.log` by SQL where `target_table = 'public.sos_incidents'` and `target_id` is the alert's id | `sos.update_incident` for every change of status, `sos.contact_phone_read` for every *Show number* |

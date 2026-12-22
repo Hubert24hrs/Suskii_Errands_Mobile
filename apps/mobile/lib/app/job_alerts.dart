@@ -15,7 +15,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// that push itself on the [jobAlertChannelId] channel, and the channel owns
 /// the sound and the vibration. With the app open Android shows nothing, so
 /// [JobAlerts] shows it, on the same channel and with the same generic text:
-/// a lock screen learns that a job arrived, not what or where (SH-17).
+/// a lock screen learns that a job arrived, not what or where (SH-17). A call
+/// rings the same way with its own line (ADR-0067). Every other push that
+/// comes while the app is open is said inside it (push_notifications.dart).
 ///
 /// Android only. iOS push is not wired (no APNs key yet), so nothing rings
 /// there.
@@ -24,8 +26,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// is first created, and after that they belong to the user: changing one
 /// needs a new id (`job_alerts_v2`), not a new value here.
 const jobAlertChannelId = 'job_alerts';
-const jobAlertChannelName = 'Job alerts';
-const jobAlertChannelDescription = 'New jobs near you';
+const jobAlertChannelName = 'Job alerts and calls';
+const jobAlertChannelDescription =
+    'New jobs near you, and calls about an errand';
 
 /// `android/app/src/main/res/raw/job_alert.wav`, made by
 /// `tool/sounds/generate_job_alert_tone.py`. `res/raw/keep.xml` keeps it
@@ -47,6 +50,12 @@ const jobAlertSmallIcon = 'ic_stat_suskii';
 /// The push's visible text, exactly as the server sends it (fcm.ts).
 const jobAlertTitle = 'Suskii : Errands & Meet';
 const jobAlertBody = 'You have a new update. Open the app to see it.';
+const callAlertBody = 'Someone is calling you about an errand. Tap to answer.';
+
+/// Somebody is waiting on the line, so a call says that it is one, and not
+/// who or about what.
+String jobAlertText(Map<String, Object?> data) =>
+    data['kind'] == 'call_incoming' ? callAlertBody : jobAlertBody;
 
 /// Whether a push is a job alert. The server decides and the app only reads
 /// the mark, so a kind on its own never rings.
@@ -223,7 +232,7 @@ class JobAlerts {
     (id, payload) => _plugin.show(
       id: id,
       title: jobAlertTitle,
-      body: jobAlertBody,
+      body: jobAlertText(data),
       notificationDetails: jobAlertDetails(),
       payload: payload,
     ),

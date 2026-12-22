@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   NAV_SECTIONS,
+  codesInScope,
   countriesInScope,
   landingPage,
   scopeBadge,
@@ -123,6 +124,8 @@ test('countries in scope: all for an unscoped admin, the intersection otherwise'
   assert.deepEqual(countriesInScope(list, null).map((c) => c.code), ['NG', 'RW', 'KE']);
   assert.deepEqual(countriesInScope(list, ['rw', 'GH']).map((c) => c.code), ['RW']);
   assert.deepEqual(countriesInScope(list, []), []);
+  assert.deepEqual(codesInScope(['NG', 'RW'], undefined), ['NG', 'RW']);
+  assert.deepEqual(codesInScope(['NG', 'RW'], ['RW', 'KE']), ['RW']);
 });
 
 test('a country admin needs at least one country; other roles do not', () => {

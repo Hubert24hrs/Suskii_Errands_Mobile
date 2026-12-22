@@ -1,5 +1,6 @@
 // Hosting and joining a meet-up need a date of birth once Suskii Meet is on for the account; looking
-// at meet-ups never does (the owner's round of 2026-12-22, contract item 24).
+// at meet-ups asks nobody for one (the owner's round of 2026-12-22, contract item 24). Somebody who
+// gave an under-18 date is shown no meet-ups but their own.
 // Run: npm test -w apps/web-customer
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
@@ -10,17 +11,18 @@ const { SupabaseGateway } = await import('../src/lib/supabase/gateway.ts');
 const { SupabaseMeetAccessRepository, meetStateFromWire } = await import(
   '../src/lib/supabase/meetV5Repositories.ts'
 );
-const { afterMeetAge, ageOn, asksMeetAge } = await import('../src/lib/meetAge.ts');
+const { afterMeetAge, ageOn, asksMeetAge, retryMeetup } = await import('../src/lib/meetAge.ts');
 const { AppError } = await import('../src/mocks/errors.ts');
 const { createMockDatabase } = await import('../src/mocks/fixtures.ts');
 const { mockBehavior } = await import('../src/mocks/behavior.ts');
 const { MockMeetupRepository } = await import('../src/mocks/repos/meet.ts');
-const { MockMeetAccessRepository } = await import('../src/mocks/repos/meetV5.ts');
+const { MockMeetAccessRepository, meetV5Mock } = await import('../src/mocks/repos/meetV5.ts');
 
 beforeEach(() => {
   mockBehavior.latencyMs = 0;
   mockBehavior.meetOn = true;
   mockBehavior.meetAgeGiven = false;
+  meetV5Mock.checkedIn.clear();
 });
 
 const refusal = (code) => (error) => error.code === code;
@@ -114,6 +116,14 @@ test('the server may ask when the page did not know, and only once', async () =>
   assert.equal(asked, 2);
 });
 
+test('a closed or missing meet-up is an answer, a lost connection is not', () => {
+  for (const code of ['ERR_MEET_UNAVAILABLE', 'ERR_MEETUP_NOT_FOUND']) {
+    assert.equal(retryMeetup(0, new AppError(code)), false);
+  }
+  assert.equal(retryMeetup(0, new AppError('ERR_NETWORK')), true);
+  assert.equal(retryMeetup(3, new AppError('ERR_NETWORK')), false);
+});
+
 test('the mock asks as the server does, and the same join goes through afterwards', async () => {
   mockBehavior.currentUserId = 'user-ada';
   const db = createMockDatabase();
@@ -136,16 +146,26 @@ test('the mock asks as the server does, and the same join goes through afterward
   );
 });
 
-test('somebody under 18 is told no, and still looks at meet-ups', async () => {
-  mockBehavior.currentUserId = 'user-bisi';
+test('somebody under 18 is told no, and is shown no meet-ups but their own', async () => {
+  mockBehavior.currentUserId = 'user-chidi';
   const db = createMockDatabase();
   const meetups = new MockMeetupRepository(db, mockBehavior);
   const access = new MockMeetAccessRepository(db, mockBehavior);
+  assert.equal((await meetups.getMeetup('meet-2')).title, 'Morning run, Ikoyi bridge');
   const thisYear = new Date().getFullYear();
   assert.equal(await access.checkIn(`${thisYear - 15}-01-01`, 1, 'age-4'), 'refused');
   assert.equal((await access.getState()).eligibility, 'refused');
-  await assert.rejects(meetups.joinMeetup('meet-1', 'age-join-2'), refusal('ERR_MEET_UNAVAILABLE'));
-  assert.equal((await meetups.getMeetup('meet-1')).title, 'Saturday book club');
+  await assert.rejects(meetups.joinMeetup('meet-2', 'age-join-2'), refusal('ERR_MEET_UNAVAILABLE'));
+  // list_meetups and get_meetup of 20261222130000.
+  await assert.rejects(meetups.listMeetups(), refusal('ERR_MEET_UNAVAILABLE'));
+  await assert.rejects(meetups.getMeetup('meet-2'), refusal('ERR_MEETUP_NOT_FOUND'));
+  // What they were to host is called off, and names nobody to them (20261222130200).
+  const own = await meetups.getMeetup('meet-1');
+  assert.deepEqual([own.isHost, own.status], [true, 'cancelled']);
+  assert.deepEqual(await meetups.attendees('meet-1'), []);
+  mockBehavior.currentUserId = 'user-keza';
+  const open = (await meetups.listMeetups()).map((m) => m.id);
+  assert.deepEqual(open, ['meet-2']);
 });
 
 test('with Meet off nothing is asked', async () => {

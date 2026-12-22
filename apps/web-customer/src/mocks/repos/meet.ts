@@ -1,11 +1,12 @@
 // Suskii Meet on the mock backend. Mirrors MockMeetupRepository in
 // packages/suskii_data/lib/src/mock/mock_repositories.dart and the rules of
-// supabase/migrations/20261024120100_suskii_meet.sql and 20261222130100_meetup_reports.sql.
+// supabase/migrations/20261024120100_suskii_meet.sql, 20261222130000_meet_under_18_try_again.sql,
+// 20261222130100_meetup_reports.sql and 20261222130200_meetup_called_off.sql.
 
 import { AppError, ErrorCodes } from '../errors';
 import type { GeoPoint, Meetup, MeetupAttendee, MeetupDraft, MeetupReport, MeetupTopic } from '../types';
 import { MockRepo } from './base';
-import { meetEligibility } from './meetV5';
+import { meetEligibility, meetV5Mock } from './meetV5';
 
 interface StoredMeetup {
   meetup: Meetup;
@@ -91,6 +92,25 @@ export class MockMeetupRepository extends MockRepo {
     down.going.set('user-ada', this.now().toISOString());
   }
 
+  /** `private.meet_account_refused`: only what they have a part in is left to them. */
+  private get turnedAway(): boolean {
+    const eligibility = meetEligibility(this.behavior, this.currentUser.id);
+    return eligibility === 'refused' || eligibility === 'unavailable';
+  }
+
+  /** `private.meet_end_meetups`: somebody turned away hosts nothing and goes to nothing. */
+  private endForTurnedAway(): void {
+    const now = this.now().getTime();
+    for (const [uid, answer] of meetV5Mock.checkedIn) {
+      if (answer !== 'refused') continue;
+      for (const s of this.store.values()) {
+        if (Date.parse(s.meetup.endsAt) <= now) continue;
+        if (s.hostId === uid) s.meetup = { ...s.meetup, status: 'cancelled' };
+        s.going.delete(uid);
+      }
+    }
+  }
+
   /** `private.meetup_visible_to`: never across a block; somebody going sees it whatever became of
    * it; its host also sees one they called off; anybody else only while it is on. */
   private visible(s: StoredMeetup): boolean {
@@ -116,6 +136,7 @@ export class MockMeetupRepository extends MockRepo {
 
   private find(id: string): StoredMeetup {
     this.seed();
+    this.endForTurnedAway();
     const s = this.store.get(id);
     if (!s || !this.visible(s)) throw new AppError(ErrorCodes.meetupNotFound);
     return s;
@@ -123,11 +144,8 @@ export class MockMeetupRepository extends MockRepo {
 
   /** `private.meet_meetup_refusal_raise`, before the key is used: the same one goes through later. */
   private requireAge(): void {
-    const eligibility = meetEligibility(this.behavior, this.currentUser.id);
-    if (eligibility === 'refused' || eligibility === 'unavailable') {
-      throw new AppError(ErrorCodes.meetUnavailable);
-    }
-    if (eligibility === 'none' && this.behavior.meetOn) {
+    if (this.turnedAway) throw new AppError(ErrorCodes.meetUnavailable);
+    if (meetEligibility(this.behavior, this.currentUser.id) === 'none' && this.behavior.meetOn) {
       throw new AppError(ErrorCodes.meetEligibilityRequired);
     }
   }
@@ -135,6 +153,8 @@ export class MockMeetupRepository extends MockRepo {
   async listMeetups(options: { near?: GeoPoint; radiusKm?: number; topic?: MeetupTopic } = {}): Promise<Meetup[]> {
     await this.gate();
     this.seed();
+    if (this.turnedAway) throw new AppError(ErrorCodes.meetUnavailable);
+    this.endForTurnedAway();
     const now = this.now().getTime();
     const radius = options.radiusKm ?? 50;
     return [...this.store.values()]
@@ -153,6 +173,7 @@ export class MockMeetupRepository extends MockRepo {
   async myMeetups(): Promise<Meetup[]> {
     await this.gate();
     this.seed();
+    this.endForTurnedAway();
     return [...this.store.values()]
       .filter((s) => this.visible(s))
       .map((s) => this.view(s))
@@ -162,7 +183,9 @@ export class MockMeetupRepository extends MockRepo {
 
   async getMeetup(id: string): Promise<Meetup> {
     await this.gate();
-    return this.view(this.find(id));
+    const m = this.view(this.find(id));
+    if (this.turnedAway && !m.isHost && !m.isAttending) throw new AppError(ErrorCodes.meetupNotFound);
+    return m;
   }
 
   async createMeetup(draft: MeetupDraft, idempotencyKey: string): Promise<string> {
@@ -252,6 +275,7 @@ export class MockMeetupRepository extends MockRepo {
     const s = this.find(id);
     const m = this.view(s);
     if (!m.isHost && !m.isAttending) throw new AppError(ErrorCodes.meetupNotFound);
+    if (this.turnedAway) return [];
     return [
       ...(s.takenDown ? [] : [{ firstName: m.hostFirstName, isHost: true, joinedAt: m.startsAt }]),
       ...[...s.going.entries()].map(([userId, joinedAt]) => ({

@@ -36,7 +36,8 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
 
   return (
     <header className="relative z-40 border-b border-outline bg-surface-raised dark:border-outline-dark dark:bg-surface-dark-raised">
-      <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-sm px-md sm:px-lg">
+      {/* Wider than the pages from 1280 pixels on, where the person's name joins the row. */}
+      <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-sm px-md sm:px-lg xl:max-w-6xl">
         <Link
           href={`/${locale}`}
           className="flex shrink-0 items-center gap-sm text-title-large text-ink-primary dark:text-ink-dark-primary"
@@ -46,8 +47,8 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
             <Image src="/brand/suskii_logo.png" alt="" width={28} height={32} priority />
             <HolidayHat logoWidth={28} logoHeight={32} />
           </span>
-          {/* On a phone the logo stands alone, so the language links and sign-out fit on one line. */}
-          <span className="hidden sm:inline">{dict.header.appName}</span>
+          {/* The logo stands alone on a phone, and beside the links until there is room for both. */}
+          <span className="hidden sm:inline lg:hidden xl:inline">{dict.header.appName}</span>
         </Link>
         <nav className="hidden items-center gap-lg lg:flex">
           {links.map(([label, href]) => (
@@ -60,7 +61,7 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-sm sm:gap-md">
+        <div className="flex min-w-0 items-center gap-sm sm:gap-md">
           {auth.status === 'signed_in' && auth.user ? (
             <>
               <ModeSwitchButton
@@ -68,7 +69,8 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
                 dict={dict}
                 className="hidden whitespace-nowrap rounded-md px-sm py-sm text-label-large text-brand-primary hover:underline disabled:opacity-50 sm:inline dark:text-brand-secondary"
               />
-              <span className="hidden whitespace-nowrap text-body-small text-ink-secondary xl:inline dark:text-ink-dark-secondary">
+              {/* The one thing in the row that gives way. */}
+              <span className="hidden min-w-0 truncate text-body-small text-ink-secondary xl:inline dark:text-ink-dark-secondary">
                 {auth.user.displayName || auth.user.phoneE164 || auth.user.email}
               </span>
               <button

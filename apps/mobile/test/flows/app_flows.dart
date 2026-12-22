@@ -172,6 +172,11 @@ Future<TestApp> _signedInApp(
   return app;
 }
 
+/// The demo user is an approved provider, whose set-up opens with what they
+/// saved (V14). This makes them somebody who has not been through it.
+void _neverSetUp(TestApp app) =>
+    app.database.kycProfiles.remove(app.behavior.currentUserId);
+
 /// Opens the service picker on the current screen and chooses [id].
 Future<void> _pickService(WidgetTester tester, String id) async {
   await _reveal(tester, find.byKey(const Key('service-picker-field')));
@@ -1356,6 +1361,7 @@ Future<void> _createBusinessRequest(WidgetTester tester) async {
 
 Future<void> _providerOnboardsAsBusiness(WidgetTester tester) async {
   final app = await _signedInApp(tester);
+  _neverSetUp(app);
   await _go(tester, app, AppRoutes.providerOnboarding);
   // Services and state first: the company form below pushes them off screen.
   await _tap(tester, find.byKey(const Key('service-picker-field')));
@@ -1473,6 +1479,7 @@ Future<void> _suskiiMeet(WidgetTester tester) async {
 
 Future<void> _providerState(WidgetTester tester) async {
   final app = await _signedInApp(tester);
+  _neverSetUp(app);
   await _go(tester, app, AppRoutes.providerOnboarding);
   // The same picker as the request form, choosing several.
   await _tap(tester, find.byKey(const Key('service-picker-field')));
@@ -2575,6 +2582,7 @@ Future<void> _chooseProviderSkipDocs(WidgetTester tester) async {
     roleSelected: false,
     providerVerification: VerificationStatus.unverified,
   );
+  _neverSetUp(app);
   await signInThroughUi(tester);
   await _tap(tester, find.byKey(const Key('role-provider')));
   await _tap(tester, find.byKey(const Key('role-continue')));

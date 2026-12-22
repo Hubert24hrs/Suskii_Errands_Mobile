@@ -74,7 +74,7 @@ export function What({
     <Panel title={t.title}>
       {takenDown ? <p className={`text-label-large ${strong}`}>{t.takenDown}</p> : null}
       {content ? (
-        <Content content={content} />
+        <Content content={content} takenDown={takenDown} />
       ) : (
         <p className={`text-body-large ${strong}`}>{t.onlyPerson}</p>
       )}
@@ -82,18 +82,20 @@ export function What({
   );
 }
 
-function Content({ content }: { content: CaseContent }) {
+function Content({ content, takenDown }: { content: CaseContent; takenDown: boolean }) {
   const now = useServerNow();
   switch (content.kind) {
     case 'meetup': {
       const over = content.endsAt.getTime() <= now.getTime();
       const state = content.erased
         ? t.erased
-        : content.status !== 'published'
-          ? t.off
-          : over
-            ? t.over
-            : null;
+        : takenDown
+          ? null
+          : content.status !== 'published'
+            ? t.off
+            : over
+              ? t.over
+              : null;
       return (
         <>
           {state ? <p className={`text-label-large ${strong}`}>{state}</p> : null}

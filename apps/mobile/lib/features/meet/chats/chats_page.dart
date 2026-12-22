@@ -27,6 +27,7 @@ class MeetChatsPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final access = ref.watch(meetAccessProvider).value;
     final statusesOn = access?.has(MeetFeature.statuses) ?? false;
+    final requests = access?.unread?.requests ?? 0;
     final conversations = ref.watch(meetConversationsProvider);
     final chats = conversations.value ?? const <MeetConversation>[];
     final shown = ref.watch(meetChatsShownProvider);
@@ -50,10 +51,14 @@ class MeetChatsPage extends ConsumerWidget {
             key: const ValueKey<String>('meet.chats.requests'),
             tooltip: l10n.meetRequestsTitle,
             onPressed: () => context.push(AppRoutes.meetRequests),
-            icon: Badge(
-              isLabelVisible: (access?.unread?.requests ?? 0) > 0,
-              label: Text('${access?.unread?.requests ?? 0}'),
-              child: const Icon(Icons.mark_email_unread_outlined),
+            // A larger number would run off the edge of the screen. The row
+            // below says it at the size the person reads.
+            icon: MediaQuery.withNoTextScaling(
+              child: Badge(
+                isLabelVisible: requests > 0,
+                label: Text(requests > 9 ? '9+' : '$requests'),
+                child: const Icon(Icons.mark_email_unread_outlined),
+              ),
             ),
           ),
         ],

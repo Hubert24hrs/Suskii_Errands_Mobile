@@ -513,6 +513,7 @@ Offer offerFromRow(Map<String, dynamic> row, {Map<String, dynamic>? card}) {
     providerName: _cardName(card),
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
     providerRating: ((card?['rating_avg_milli'] as num?)?.toInt() ?? 0) / 1000,
+    providerRatingCount: (card?['rating_count'] as num?)?.toInt(),
     providerJobsCompleted: (card?['jobs_completed'] as num?)?.toInt(),
     providerTrustLevel: trustLevelFromWire(card?['trust_level']),
     amount: Money(SupabaseGateway.asMinorUnits(row['amount_minor']), currency),

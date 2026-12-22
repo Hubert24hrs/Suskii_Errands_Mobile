@@ -717,6 +717,8 @@ class MockOfferRepository extends _MockRepo implements OfferRepository {
               o.copyWith(
                 providerJobsCompleted:
                     db.providers[o.providerId]?.completedJobs,
+                // The jobs stand in for the ratings, as in the ranking.
+                providerRatingCount: db.providers[o.providerId]?.completedJobs,
               ),
           ]),
         );
@@ -4707,7 +4709,10 @@ class MockProviderToolsRepository extends _MockRepo
     return ProviderInsights(
       acceptanceRate: 0.86,
       completionRate: 0.97,
-      avgRating: profile?.rating ?? 0,
+      // Nobody has rated them yet: the platform's average, as on the server.
+      // The jobs stand in for the ratings here, as in the ranking.
+      avgRating: profile?.rating ?? 4.5,
+      ratingCount: profile?.completedJobs ?? 0,
       fiveStarShare: 0.71,
       avgResponseTimeSeconds: profile?.avgResponseTimeSeconds ?? 0,
       periodDays: 30,

@@ -788,7 +788,7 @@ paths:
         - workerKey: []
       summary: Uptime and dependency check for Cloud Monitoring.
       description: |
-        Five uptime checks call this. The default scope is the platform's health: 503 when any check
+        Six uptime checks call this. The default scope is the platform's health: 503 when any check
         fails, 200 with warnings in the body. `scope=safety` is RB-06's alarm: 503 while an escalated
         SOS is unacknowledged, while a child-safety report (in Meet, about a meet-up or about an
         errand) is untaken or past its two hours, while a child-safety case is past them, or while
@@ -802,25 +802,31 @@ paths:
         `ops.stalled_job_hours` (48) and support has neither checked it nor opened a review on it,
         or (ADR-0057) while a payout has waited on the gateway for `ops.stuck_payout_hours` (24)
         and finance has not checked it, or (ADR-0058) while a dispute is still open or under review
-        `ops.overdue_dispute_hours` (1) past the later of its SLA and either side's evidence window;
-        `checks.stalled_paid_jobs`, `checks.stuck_payouts` and `checks.overdue_disputes` say which.
-        All three carry counts and percentages only, never a person, a job, a payout or a dispute,
-        and answer 503 when they cannot run. The deploy smoke test reads the default scope, so no alarm
-        ever blocks a deploy.
+        `ops.overdue_dispute_hours` (1) past the later of its SLA and either side's evidence window,
+        or while a payout the gateway refused is held for staff, a payout waits to be made by hand
+        longer than `payouts.by_hand_alarm_hours` (12), or a payout or a refund waits for the
+        platform's balance or for a setting to be put right; the keys of `checks` say which.
+        `scope=queues` (`get_queue_alarm`) is 503 while a support ticket, an ID or business check, a
+        withdrawal to approve, a copy of somebody's data to send, or a report has waited for staff
+        longer than `ops.queue_alarm_hours` (24; 0 turns it off). The copies follow
+        `ops.export_alarm_hours` instead where that is set.
+        These four carry counts, hours, sums and percentages only, never a person, a job, a payout,
+        a dispute or a ticket, and answer 503 when they cannot run. The deploy smoke test reads the
+        default scope, so no alarm ever blocks a deploy.
       parameters:
         - name: scope
           in: query
           required: false
-          schema: { type: string, enum: [safety, cost, security, money] }
+          schema: { type: string, enum: [safety, cost, security, money, queues] }
       responses:
         '200':
-          description: Healthy, nobody waiting on an SOS, or a cost, security or money alarm that is ok or only warns.
+          description: Healthy, nobody waiting on an SOS, or a cost, security, money or queue alarm that is ok or only warns.
           content:
             application/json:
               schema:
                 oneOf:
                   - type: object
-                    description: The default, cost, security and money scopes.
+                    description: The default, cost, security, money and queues scopes.
                     properties:
                       status: { type: string, enum: [ok, warn] }
                       checks: { type: object, additionalProperties: true }
@@ -832,7 +838,7 @@ paths:
         '400':
           description: An unknown scope (`ERR_INVALID_ARGUMENT`). Never read as the default.
         '503':
-          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a child-safety concern is waiting, a cost or security check is past its threshold, a paid job is stalled or a payout is stuck.
+          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a child-safety concern is waiting, a cost or security check is past its threshold, a paid job is stalled, a payout is stuck, or something has waited for staff too long.
           content:
             application/json:
               schema:

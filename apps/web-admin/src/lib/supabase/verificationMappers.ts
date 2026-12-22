@@ -137,6 +137,17 @@ export function sentAgainSince(seen: VerificationQueueItem, now: VerificationQue
   return (now.uploadRefs ?? []).some((ref) => !known.has(ref));
 }
 
+const OUT_OF_DATE: readonly string[] = [
+  'ERR_SENT_AGAIN',
+  'ERR_ALREADY_REVIEWED',
+  'ERR_ILLEGAL_TRANSITION',
+];
+
+/** Whether a refusal means the row on screen is old, so the page has to read the queue again. */
+export function rowIsOutOfDate(code: string): boolean {
+  return OUT_OF_DATE.includes(code);
+}
+
 /** Whether a link still opens a document this item carries, and not one that was replaced. */
 export function grantIsCurrent(grant: DocumentViewGrant, item: VerificationQueueItem): boolean {
   if (grant.itemId !== item.id) return false;

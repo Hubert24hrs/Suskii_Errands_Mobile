@@ -66,7 +66,7 @@ function changeStatusChip(status: ConfigChangeStatus) {
   return <StatusChip label={dict.config.approval[status]} tone={tone} />;
 }
 
-/** Shown where the buttons would be, to somebody who may not decide this change. */
+/** Shown where the approve button would be, to somebody who may not press it. */
 function barText(bar: ReviewBar, change: ConfigChange): string {
   const { bars } = dict.config.approval;
   if (bar !== 'proposed') return bars[bar];
@@ -242,7 +242,8 @@ export function ConfigClient() {
   const config = configQuery.data;
   const pendingChanges = (changesQuery.data ?? []).map((change) => ({
     change,
-    bar: reviewBar(change, adminId),
+    bar: reviewBar(change, adminId, true),
+    mayReject: reviewBar(change, adminId, false) === null,
   }));
 
   const flagColumns: Column<FeatureFlag>[] = [
@@ -454,7 +455,7 @@ export function ConfigClient() {
           <StateBlock variant="empty" emptyTitle={dict.common.emptyGeneric} />
         ) : (
           <ul className="flex flex-col gap-md">
-            {pendingChanges.map(({ change, bar }) => (
+            {pendingChanges.map(({ change, bar, mayReject }) => (
               <li
                 key={change.id}
                 className="flex flex-col gap-md rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised"
@@ -491,16 +492,18 @@ export function ConfigClient() {
                     {barText(bar, change)}
                   </p>
                 ) : null}
-                {mayApprove && !bar && change.status === 'proposed' ? (
+                {mayApprove && mayReject && change.status === 'proposed' ? (
                   <div className="flex flex-wrap gap-md">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => approve(change)}
-                      className={primaryButton}
-                    >
-                      {dict.config.approval.approveChangeCta}
-                    </button>
+                    {bar ? null : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => approve(change)}
+                        className={primaryButton}
+                      >
+                        {dict.config.approval.approveChangeCta}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}

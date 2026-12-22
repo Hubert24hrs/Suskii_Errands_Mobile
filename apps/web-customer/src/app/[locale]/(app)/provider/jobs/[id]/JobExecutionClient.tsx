@@ -373,7 +373,6 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         locale={locale}
         dict={dict}
         canOpen={canDisputeGoods(job)}
-        showMoney={!given}
         className=""
       />
 

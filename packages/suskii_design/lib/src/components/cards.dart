@@ -118,8 +118,7 @@ class SOfferCard extends StatelessWidget {
                         spacing: SSpacing.md,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: <Widget>[
-                          // Nobody rates with 0: it means not rated yet.
-                          if (offer.providerRating > 0)
+                          if ((offer.providerRatingCount ?? 0) > 0)
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[

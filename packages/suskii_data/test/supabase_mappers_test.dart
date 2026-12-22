@@ -434,10 +434,12 @@ void requestMapperTests() {
           'display_name': 'Musa K.',
           'trust_level': 'trusted',
           'rating_avg_milli': 4250,
+          'rating_count': 7,
           'jobs_completed': 12,
         },
       );
       expect(offer.providerJobsCompleted, 12);
+      expect(offer.providerRatingCount, 7);
       expect(offer.id, 'offer-uuid-1');
       expect(offer.requestId, 'req-uuid-1');
       expect(offer.providerName, 'Musa K.');
@@ -456,6 +458,7 @@ void requestMapperTests() {
       expect(offer.providerTrustLevel, TrustLevel.new_);
       // Unknown, which is not the same as none.
       expect(offer.providerJobsCompleted, isNull);
+      expect(offer.providerRatingCount, isNull);
     });
 
     test('author_side says whose turn it is', () {
@@ -1612,6 +1615,7 @@ void chatMapperTests() {
       expect(insights.acceptanceRate, 0.75);
       expect(insights.completionRate, 1.0);
       expect(insights.avgRating, 4.5);
+      expect(insights.ratingCount, 2);
       expect(insights.fiveStarShare, 0.5);
       expect(insights.avgResponseTimeSeconds, 95);
     });

@@ -33,6 +33,7 @@ role and `29_payments_test` asserts it. The only doors are `public.gateway_confi
 - `get_health()` shows `payment_exceptions` failing with `refunds_failed` or `refunds_held`, or the
   money alarm (`health?scope=money`) shows `refunds_waiting`: a customer is still owed a refund. See
   *A refund the gateway refused* and *A refund whose outcome is unknown* below.
+- A customer says a refund never came, and we have it as paid: *Refunds that did not arrive* below.
 - Gateway status page, or a spike in `payments.status = 'failed'` for one method or one country.
 
 ## Impact
@@ -218,8 +219,12 @@ ten payments individually before declaring it over.
   `charge.completed` with the same event id. A card payment confirmed anyway through `verify` on
   return; a payment that settles after the app closes would not have.
 - **Card checkout opens on bank transfer.** The dashboard's Business preference → Payment methods
-  "preferred payment methods" overrides the `payment_options` we send. It is disabled on Faberon
-  (2026-12-11); if it comes back, disable it again.
+  "preferred payment methods" overrides the `payment_options` we send. It is disabled on Faberon in
+  Test mode (2026-12-11) and in Live mode (2026-12-22): each mode has its own switch. If it comes
+  back, disable it again.
+- **A partial refund is refused.** The dashboard has its own switch for them, *Allow partial refunds*
+  (Business preference). It was off in Live mode and is on since 2026-12-22. A refund less than the
+  whole payment is what a dispute with a split, and unspent goods money, need.
 - **Every webhook failing the signature.** `FLW_SECRET_HASH` does not match the dashboard's secret
   hash. Since 2026-12-18 (ADR-0053) a refused event is answered 401 and **not stored**; the function
   logs `payments.webhook.signature_invalid` with only the gateway, the body's length and its
@@ -456,8 +461,11 @@ decisions below.
 **The list.** Console → Jobs, "Paid jobs that have stopped moving" (`staff_stalled_jobs`),
 longest-stalled first, inside your countries: support agents, dispute officers, country admins and
 super admins. For each job, read its history and chat, then call the provider and then the
-customer. Each card has two notes, for two different readers: the first is for staff only, the
-second becomes the dispute's description, which both sides read.
+customer. *Show the provider's number* and *Show the customer's number* give what each typed when
+they signed up, to support agents and super admins only, and only while the job stands still or its
+chargeback is under review; each look is written to the audit log (`staff_job_contact`). Each card
+has two notes, for two different readers: the first is for staff only, the second becomes the dispute's description, which
+both sides read.
 
 - **It is moving after all** (rebooked, waiting for a part, the provider forgot to update the
   app): record a check with a note of what you were told (`staff_check_stalled_job`). The clock
@@ -691,3 +699,56 @@ The refund call's timeout is now 25 s (other calls keep 10 s), longer than the r
 Flutterwave therefore comes back as the relay's `relay_upstream_timeout`, which the adapter
 treats exactly like our own timeout, rather than as our call abandoned mid-flight. Transfers are
 unaffected: they carry a `reference`, so a repeat answers `gateway_duplicate_reference`.
+
+## Refunds that did not arrive: look every week (2026-12-22, D9)
+
+Flutterwave can accept a refund before the money has arrived, mobile money above all: its own list
+then shows it as pending (`pending-momo` [V]), and it says a refund takes 3 to 15 working days
+[S-excerpt]. We record a refund as paid once it is accepted, because the money has left our balance,
+and nothing asks about it after that. One that fails later sets off no alarm: this look is what finds
+it. Finance does it once a week, and at once for a customer who says a refund never came.
+
+1. The refunds we recorded as paid in the last five weeks, without those paid from the company's bank.
+   The amounts are in minor units, so 275000 in NGN is ₦2,750; RWF has none.
+   ```sql
+   select r.settled_at::date as recorded, r.id, r.amount_minor, r.currency,
+          r.gateway_reference as flutterwave_refund, p.gateway_charge_id as charge
+   from public.refunds r join public.payments p on p.id = r.payment_id
+   where r.status = 'succeeded' and p.gateway = 'flutterwave'
+     and r.settled_at > now() - interval '5 weeks'
+     and not exists (select 1 from ledger.transactions t
+                     where t.kind = 'adjustment' and t.idempotency_key = 'refund-by-bank:' || r.id)
+   order by r.settled_at;
+   ```
+2. In the Flutterwave dashboard, look each one up **by its own id** (`flutterwave_refund`). The charge can
+   also show an older refund that failed and has been sent again since: that one is dealt with. No id in
+   the list: ask Flutterwave, and do not go on to step 3.
+
+   | It says | What to do |
+   |---|---|
+   | completed | Nothing |
+   | pending, for up to 15 working days | Nothing yet. Look again next week |
+   | pending for longer | Ask Flutterwave what holds it, with the refund's id. **Do not send it again:** the first one can still arrive |
+   | failed | Step 3 |
+   | nothing, or another amount | RB-03. Ask Flutterwave before anybody pays anything |
+
+3. **It failed.** The customer is still owed the money. It should be back in our Flutterwave balance [A]:
+   check that first, and ask Flutterwave if it is not, because sending it again takes it out once more.
+   Then the database owner takes back that it was paid:
+   ```sql
+   do $$
+   begin
+     update public.refunds set status = 'pending', settled_at = null
+     where id = '<refund id>' and status = 'succeeded'
+       and gateway_reference = '<Flutterwave refund id>';   -- the one that failed
+     if not found then raise exception 'this is not the refund we have as paid'; end if;
+     perform public.gateway_fail_refund('<refund id>', 'failed_after_accepted');
+   end $$;
+   ```
+   Only when Flutterwave itself says **failed**. Pending is not failed, and neither is a customer who
+   has not seen the money yet: sending it again would pay them twice. If it answers that this is not the
+   refund we have as paid, stop: somebody has already sent it again or paid it from the bank.
+4. The refund is now a payment problem `refund_failed` like any other, and the health check fails until
+   it is dealt with. *A refund the gateway refused*, above, has the rest: step 4 sends it again, step 5
+   pays it from the company's bank. Tell the customer that it is late and is being sent again. The books
+   took the money out when it was first sent, and neither step takes it out a second time.

@@ -236,6 +236,8 @@ export function createMockDatabase(): MockDatabase {
     { id: 'admin-femi', name: 'Femi Adebayo', email: 'femi@suskii.africa', role: 'verification_officer', mfaEnrolled: true, active: true, createdAt: daysAgo(300) },
     { id: 'admin-kojo', name: 'Kojo Mensah', email: 'kojo@suskii.africa', role: 'support_agent', mfaEnrolled: true, active: true, createdAt: daysAgo(280) },
     { id: 'admin-zainab', name: 'Zainab Bello', email: 'zainab@suskii.africa', role: 'finance_officer', mfaEnrolled: true, active: true, createdAt: daysAgo(260) },
+    // Finance for one country only.
+    { id: 'admin-keza', name: 'Keza Uwase', email: 'keza@suskii.africa', role: 'finance_officer', roles: ['finance_officer'], countryScope: ['RW'], mfaEnrolled: true, active: true, createdAt: daysAgo(40) },
     { id: 'admin-sola', name: 'Sola Ogunleye', email: 'sola@suskii.africa', role: 'dispute_officer', mfaEnrolled: false, active: true, createdAt: daysAgo(120) },
     // A country admin (20261210170000): Nigeria and Rwanda only.
     { id: 'admin-ngozi', name: 'Ngozi Okeke', email: 'ngozi@suskii.africa', role: 'country_admin', roles: ['country_admin'], countryScope: ['NG', 'RW'], mfaEnrolled: true, active: true, createdAt: daysAgo(30) },
@@ -709,6 +711,11 @@ export function createMockDatabase(): MockDatabase {
       id: 'cc-2', target: 'feature_flag', targetKey: 'referral_boosts', summary: 'Enable referral_boosts in GH',
       proposedValue: { enabled: true }, proposedByAdminId: 'admin-amina', proposedAt: daysAgo(6),
       status: 'approved', decidedByAdminId: 'admin-zainab', decidedAt: daysAgo(5),
+    },
+    {
+      id: 'cc-3', target: 'commission', targetKey: 'KE', summary: 'KE commission 1200 → 1000 bps',
+      proposedValue: { rateBps: 1000 }, proposedByAdminId: 'admin-zainab', proposedAt: hoursAgo(5),
+      status: 'proposed', approvalsRequired: 2, approverIds: ['admin-amina'],
     },
   ];
   for (const c of changes) db.configChanges[c.id] = c;

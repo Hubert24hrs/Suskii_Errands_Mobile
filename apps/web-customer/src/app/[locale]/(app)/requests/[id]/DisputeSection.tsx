@@ -23,18 +23,8 @@ import {
 
 const REASON_KEYS = ['not_delivered', 'damaged', 'late', 'other'] as const;
 
-function DisputeCard({
-  dispute,
-  locale,
-  dict,
-  showMoney,
-}: {
-  dispute: Dispute;
-  locale: Locale;
-  dict: Dictionary;
-  showMoney: boolean;
-}) {
-  const line = showMoney ? moneyLine(dict, dispute) : undefined;
+function DisputeCard({ dispute, locale, dict }: { dispute: Dispute; locale: Locale; dict: Dictionary }) {
+  const line = moneyLine(dict, dispute);
   return (
     <Link
       href={`/${locale}/disputes/${dispute.id}`}
@@ -82,7 +72,6 @@ export function DisputeSection({
   locale,
   dict,
   canOpen,
-  showMoney = true,
   className = 'mt-xxl',
 }: {
   jobId: string;
@@ -90,8 +79,6 @@ export function DisputeSection({
   dict: Dictionary;
   /** False once the job is past disputing: only an existing dispute is shown. */
   canOpen: boolean;
-  /** Off for a worker: what a decision left is the money of the business that sent them. */
-  showMoney?: boolean;
   className?: string;
 }) {
   const router = useRouter();
@@ -140,7 +127,7 @@ export function DisputeSection({
           {dict.disputes.title}
         </h2>
         <div className="mt-lg">
-          <DisputeCard dispute={dispute} locale={locale} dict={dict} showMoney={showMoney} />
+          <DisputeCard dispute={dispute} locale={locale} dict={dict} />
         </div>
       </section>
     );

@@ -4,7 +4,7 @@
 |---|---|
 | Owner | Claude Code / ops / Verification |
 | Severity | SEV2. Not SEV1: nobody is in danger and no money is at risk. It is a growth stop, not an outage |
-| Last rehearsed | **2026-10-26, on staging**, the half that exists (rehearsal record below): two of the three things this runbook told on-call to do could not be done. The queue-depth query fails as the database owner, and the verification switch did not exist. Both fixed; **the switch still does nothing on a phone** until the app reads flags (HANDOFF part 19, X.1). The vendor half cannot be rehearsed until a contract exists |
+| Last rehearsed | **2026-10-26, on staging**, the half that exists (rehearsal record below): two of the three things this runbook told on-call to do could not be done. The queue-depth query fails as the database owner, and the verification switch did not exist. Both fixed; **the switch still does nothing on a phone or on the website**, because neither reads this one (RB-13). The vendor half cannot be rehearsed until a contract exists |
 | Related | OD-13 (selfie-check frequency), ADR-0007; PRD SH-06, SH-07, PR-02…PR-08; RB-01, RB-13 |
 
 ## Read this first
@@ -81,9 +81,9 @@ That asymmetry is the whole shape of this incident: it hurts tomorrow's business
 4. Turn off the screen that cannot work, rather than letting people fail repeatedly at it. Flip
    `kyc.verification_entry` off (RB-13's upsert, globally or for the affected country) and let the
    app show "verification is temporarily unavailable" instead of a liveness SDK that times out. A
-   user who fails three times assumes they are the problem. **As of 2026-10-26 no app reads this
-   flag (HANDOFF part 19, X.1)**: flipping it changes the server and nothing on a device, so until
-   that lands, step 4 is a support message, not a switch.
+   user who fails three times assumes they are the problem. **No app build and no website reads this
+   flag yet**, 1.6.0 included (RB-13): flipping it changes the server and nothing on a device, so until
+   one does, step 4 is a support message, not a switch.
 
 **Stop conditions.**
 

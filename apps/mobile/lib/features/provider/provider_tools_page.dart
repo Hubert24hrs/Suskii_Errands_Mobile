@@ -383,10 +383,9 @@ class _InsightsCard extends ConsumerWidget {
                       _tile(
                         theme,
                         l10n.toolsInsightsRating,
-                        // Nobody rates with 0: it means not rated yet.
-                        data.avgRating > 0
+                        data.ratingCount > 0
                             ? data.avgRating.toStringAsFixed(1)
-                            : l10n.toolsInsightsNoRatings,
+                            : l10n.toolsInsightsNone,
                       ),
                     ],
                   ),
@@ -397,14 +396,18 @@ class _InsightsCard extends ConsumerWidget {
                       _tile(
                         theme,
                         l10n.toolsInsightsFiveStar,
-                        data.avgRating > 0
+                        data.ratingCount > 0
                             ? '${(data.fiveStarShare * 100).round()}%'
-                            : l10n.toolsInsightsNoRatings,
+                            : l10n.toolsInsightsNone,
                       ),
                       _tile(
                         theme,
                         l10n.toolsInsightsResponse,
-                        l10n.toolsInsightsSeconds(data.avgResponseTimeSeconds),
+                        data.avgResponseTimeSeconds > 0
+                            ? l10n.toolsInsightsSeconds(
+                                data.avgResponseTimeSeconds,
+                              )
+                            : l10n.toolsInsightsNone,
                       ),
                       Expanded(
                         child: Text(

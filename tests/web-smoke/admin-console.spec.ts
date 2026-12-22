@@ -13,8 +13,10 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 const SUPER_ADMIN = 'amina@suskii.africa';
 const SUPPORT = 'kojo@suskii.africa';
 const FINANCE = 'zainab@suskii.africa';
+/** Finance for Rwanda only. */
+const FINANCE_RW = 'keza@suskii.africa';
 
-const lockedOut = /Ask a super admin to follow the steps in runbook RB-01/;
+const lockedOut = /Ask the owner, or whoever holds the Supabase dashboard, to follow runbook RB-01/;
 
 async function signIn(page: Page, email: string) {
   await page.goto(`${base}/sign-in`, { waitUntil: 'domcontentloaded' });
@@ -152,6 +154,18 @@ test.describe('console: what staff read and can press', () => {
     await expect(mine.getByRole('button')).toHaveCount(0);
   });
 
+  test('whoever approved a change first may refuse it, not approve it again', async ({ page }) => {
+    await signIn(page, SUPER_ADMIN);
+    await open(page, 'Countries & config', 'Configuration');
+    const signed = page.getByRole('listitem').filter({ hasText: 'You have approved this' });
+    await expect(signed.getByText('KE commission 1200 → 1000 bps')).toBeVisible();
+    await expect(signed.getByRole('button', { name: 'Approve change' })).toHaveCount(0);
+    await signed.getByRole('button', { name: 'Reject' }).click();
+    await page.getByRole('dialog', { name: 'Reject' }).getByRole('button', { name: 'Reject' }).click();
+    await enterCode(page);
+    await expect(signed).toHaveCount(0);
+  });
+
   test('a refused action says so in its own dialog, and typing keeps its place there', async ({ page }) => {
     await signIn(page, SUPER_ADMIN);
     await open(page, 'Staff & admins', 'Staff & admins');
@@ -211,12 +225,41 @@ test.describe('console: what staff read and can press', () => {
     await expect(page.getByText(/^Lowest day: [\d.]+%\. Highest day: [\d.]+%\.$/)).toBeVisible();
   });
 
+  test("figures are offered for the officer's own countries only", async ({ page }) => {
+    await signIn(page, FINANCE_RW);
+    await open(page, 'Analytics', 'Analytics');
+    await expect(page.getByText(/^Lowest day: RWF [\d,]+\. Highest day: RWF [\d,]+\.$/)).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Country' }).getByRole('button')).toHaveText(['Rwanda']);
+    await open(page, 'Finance', 'Finance');
+    await expect(page.getByLabel('Country').getByRole('option')).toHaveText(['All countries', 'Rwanda']);
+  });
+
+  test('a payout on hold is released with a note, and not closed over the provider', async ({ page }) => {
+    await signIn(page, FINANCE);
+    await open(page, 'Finance', 'Finance');
+    const held = page.getByRole('row', { name: /Payout on hold/ });
+    await expect(held.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
+    await held.getByRole('button', { name: 'Release payout' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Release this payout' });
+    await expect(dialog.getByText('suskii-payout-payout-demo-1')).toBeInViewport();
+    await expect(dialog.getByText(/^If it is still being sent, or has been paid, stop here\./)).toBeInViewport();
+    const release = dialog.getByRole('button', { name: 'Release payout' });
+    await expect(release).toBeDisabled();
+    await dialog.getByLabel('What you found and fixed').fill('Balance topped up, no transfer there');
+    await release.click();
+    await enterCode(page);
+    await expect(dialog).toHaveCount(0);
+    await expect(held.getByText('Balance topped up, no transfer there')).toBeVisible();
+    await expect(held.getByText('Resolved', { exact: true })).toBeVisible();
+    await expect(held.getByRole('button')).toHaveCount(0);
+  });
+
   test('a payment problem says what to do, and Resolve warns when money can move', async ({ page }) => {
     await signIn(page, FINANCE);
     await open(page, 'Finance', 'Finance');
     const review = page.getByRole('row', { name: /Chargeback to review/ });
     await expect(review.getByText(/Nothing is paid out on this job while this is open/)).toBeVisible();
-    await expect(page.getByRole('row', { name: /Payout on hold/ }).getByText(/then follow RB-04/)).toBeVisible();
+    await expect(page.getByRole('row', { name: /Payout on hold/ }).getByText(/then release it here/)).toBeVisible();
     await review.getByRole('button', { name: 'Resolve' }).click();
     const dialog = page.getByRole('dialog', { name: 'Resolve exception' });
     await expect(dialog.getByRole('note')).toContainText("Resolving this lifts the hold on the job's money.");
