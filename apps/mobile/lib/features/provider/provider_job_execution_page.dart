@@ -48,16 +48,6 @@ class _ProviderJobExecutionPageState
     JobStatus.confirmed,
   ];
 
-  /// States where the parties are in contact (chat CTA).
-  static const Set<JobStatus> _contactStates = <JobStatus>{
-    JobStatus.paidHeld,
-    JobStatus.assigned,
-    JobStatus.enRoute,
-    JobStatus.arrived,
-    JobStatus.inProgress,
-    JobStatus.completedByProvider,
-  };
-
   /// States in which the customer's map follows the provider (ADR-0009).
   static const Set<JobStatus> _liveStates = <JobStatus>{
     JobStatus.enRoute,
@@ -83,7 +73,10 @@ class _ProviderJobExecutionPageState
   };
 
   bool _busy = false;
-  String? _transitionKey;
+
+  /// One key per job step: a step whose answer was lost must not leave its
+  /// key to the next one.
+  final IntentKey _stepKey = IntentKey();
 
   /// One random key per PIN entry, held so a retry of the same entry
   /// replays. The PIN names the intent here, in memory, and never goes into
@@ -207,15 +200,14 @@ class _ProviderJobExecutionPageState
   }
 
   Future<void> _transition(JobStatus target) => _run(() async {
-    _transitionKey ??= newIdempotencyKey();
     await ref
         .read(jobProgressRepositoryProvider)
         .requestStatusChange(
           widget.jobId,
           target,
-          idempotencyKey: _transitionKey!,
+          idempotencyKey: _stepKey.of(target),
         );
-    _transitionKey = null;
+    _stepKey.done();
   });
 
   /// Arrival is checked against the pickup geofence on the server. The
@@ -227,12 +219,11 @@ class _ProviderJobExecutionPageState
     var reason = reading.missingReason;
     if (reason != null && !await _confirmManualArrival()) return;
     final repo = ref.read(jobProgressRepositoryProvider);
-    _transitionKey ??= newIdempotencyKey();
     try {
       await repo.requestStatusChange(
         widget.jobId,
         JobStatus.arrived,
-        idempotencyKey: _transitionKey!,
+        idempotencyKey: _stepKey.of(JobStatus.arrived),
         location: reading.point,
         reasonCode: reason,
       );
@@ -245,12 +236,12 @@ class _ProviderJobExecutionPageState
       await repo.requestStatusChange(
         widget.jobId,
         JobStatus.arrived,
-        idempotencyKey: _transitionKey!,
+        idempotencyKey: _stepKey.of(JobStatus.arrived),
         location: reading.point,
         reasonCode: reason,
       );
     }
-    _transitionKey = null;
+    _stepKey.done();
   });
 
   Future<bool> _confirmManualArrival() async {
@@ -293,10 +284,14 @@ class _ProviderJobExecutionPageState
       if (result.verified) _pinKeys.done(intent);
       if (!mounted) return;
       if (!result.verified) {
+        final l10n = AppLocalizations.of(context);
         showSToast(
           context,
-          AppLocalizations.of(context)
-              .pinAttemptsRemaining(result.attemptsRemaining),
+          // The last wrong try is where they are stuck, so it says the way
+          // on, not "0 left" (V15).
+          result.attemptsRemaining > 0
+              ? l10n.pinAttemptsRemaining(result.attemptsRemaining)
+              : l10n.errPinAttemptsExceeded,
           isError: true,
         );
         return;
@@ -455,8 +450,7 @@ class _ProviderJobExecutionPageState
         if (request.scheduledAt != null)
           _row(
             l10n.detailScheduledLabel,
-            MaterialLocalizations.of(context)
-                .formatMediumDate(request.scheduledAt!),
+            localDateTime(context, request.scheduledAt!),
           ),
         if (request.agreedPrice != null)
           _row(
@@ -578,7 +572,9 @@ class _ProviderJobExecutionPageState
           ),
         if (_rateableStates.contains(request.status))
           _RatingSection(jobId: widget.jobId),
-        if (_contactStates.contains(request.status)) ...<Widget>[
+        if (request.contactIsOpen(
+          ref.watch(serverClockProvider).now(),
+        )) ...<Widget>[
           const SizedBox(height: SSpacing.md),
           SButton(
             label: l10n.detailChat,
@@ -597,13 +593,14 @@ class _ProviderJobExecutionPageState
               context.pushInApp(AppRoutes.providerJobCallPath(widget.jobId)),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: SSpacing.xs),
-            child: Text(
-              l10n.trackingLiveHint,
-              style: theme.textTheme.bodySmall,
+          if (_liveStates.contains(request.status))
+            Padding(
+              padding: const EdgeInsets.only(top: SSpacing.xs),
+              child: Text(
+                l10n.trackingLiveHint,
+                style: theme.textTheme.bodySmall,
+              ),
             ),
-          ),
         ],
       ],
     );

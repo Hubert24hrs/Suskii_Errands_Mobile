@@ -114,12 +114,7 @@ void main() {
     List<Override> overrides = const <Override>[],
     Size size = kPhoneSize,
   }) async {
-    final app = await TestApp.pump(
-      tester,
-      size: size,
-      prefs: const <String, Object>{'welcome_seen': true},
-      overrides: overrides,
-    );
+    final app = await TestApp.pump(tester, size: size, overrides: overrides);
     await signInThroughUi(tester);
     return app;
   }

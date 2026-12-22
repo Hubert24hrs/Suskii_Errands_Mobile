@@ -108,7 +108,7 @@ export function RatingSheet({ jobId, dict }: { jobId: string; dict: Dictionary }
   if (myRatingQuery.isPending) {
     return <StateBlock variant="loading" />;
   }
-  if (myRatingQuery.isError) {
+  if (myRatingQuery.isLoadingError) {
     return (
       <StateBlock
         variant="error"

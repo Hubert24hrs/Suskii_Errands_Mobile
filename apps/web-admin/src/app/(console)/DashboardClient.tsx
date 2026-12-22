@@ -4,17 +4,55 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { landingPage } from '@/lib/access';
 import { dict } from '@/lib/i18n';
-import { metricsRepository } from '@/lib/repositories';
-import type { CountryMetrics } from '@/mocks/types';
+import { PERMISSIONS, metricsRepository } from '@/lib/repositories';
+import { waitingCards } from '@/lib/waitingCounts';
+import type { AdminRole, CountryMetrics } from '@/mocks/types';
 import { KpiCard } from '@/components/KpiCard';
 import { StateBlock } from '@/components/StateBlock';
 import { formatMoney } from '@/components/MoneyText';
-import { errorText, isSessionError } from './_shared';
+import { adminRoles, countryName, errorText, isSessionError, useAdminSession } from './_shared';
 
-function countryName(code: string): string {
-  const table = dict.dashboard.countries as Record<string, string>;
-  return table[code] ?? code;
+/** How often the overview is read again, so something new shows on a page left open. */
+const OVERVIEW_REFRESH_MS = 60_000;
+
+/** Counts can be added across countries, unlike money, so they are shown once for all of them. */
+function WaitingForStaff({
+  metrics,
+  roles,
+}: {
+  metrics: CountryMetrics[];
+  roles: readonly AdminRole[];
+}) {
+  const cards = waitingCards(metrics, roles, PERMISSIONS);
+  if (cards.length === 0) return null;
+  return (
+    <section>
+      <h2 className="mb-lg text-title-large text-ink-primary dark:text-ink-dark-primary">
+        {dict.dashboard.waiting.title}
+      </h2>
+      <div className="grid gap-lg sm:grid-cols-2 xl:grid-cols-3">
+        {cards.map(({ queue, count, href }) => {
+          const card = (
+            <KpiCard
+              label={dict.dashboard.waiting[queue]}
+              value={count.toLocaleString('en-GB')}
+              hint={href ? undefined : dict.dashboard.waiting.exportsHint}
+              tone={count > 0 ? 'warning' : 'neutral'}
+            />
+          );
+          return href ? (
+            <Link key={queue} href={href} className="block">
+              {card}
+            </Link>
+          ) : (
+            <div key={queue}>{card}</div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 function KpiGrid({ metrics }: { metrics: CountryMetrics }) {
@@ -77,10 +115,19 @@ function KpiGrid({ metrics }: { metrics: CountryMetrics }) {
 export function DashboardClient() {
   const router = useRouter();
   const [country, setCountry] = useState<string>('all');
+  const roles = adminRoles(useAdminSession().data) ?? [];
+  // Signing in leads here, and a role without the overview would only be refused.
+  const start = landingPage(roles, PERMISSIONS);
   const query = useQuery({
     queryKey: ['metrics', 'overview'],
     queryFn: () => metricsRepository.getOverview(),
+    refetchInterval: OVERVIEW_REFRESH_MS,
+    enabled: start === '/',
   });
+
+  useEffect(() => {
+    if (start !== '/') router.replace(start);
+  }, [start, router]);
 
   useEffect(() => {
     if (query.error && isSessionError(query.error)) router.replace('/sign-in');
@@ -140,11 +187,15 @@ export function DashboardClient() {
       ) : !all || all.length === 0 ? (
         <StateBlock variant="empty" emptyTitle={dict.common.emptyGeneric} />
       ) : selected ? (
-        <KpiGrid metrics={selected} />
+        <>
+          <WaitingForStaff metrics={[selected]} roles={roles} />
+          <KpiGrid metrics={selected} />
+        </>
       ) : (
         // "All countries": one KPI grid per country — money is never summed
         // across currencies.
         <div className="flex flex-col gap-xxl">
+          <WaitingForStaff metrics={all} roles={roles} />
           {all.map((m) => (
             <section key={m.country}>
               <h2 className="mb-lg text-title-large text-ink-primary dark:text-ink-dark-primary">

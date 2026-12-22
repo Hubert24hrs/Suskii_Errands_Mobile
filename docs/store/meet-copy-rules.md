@@ -63,10 +63,10 @@ The CI grep enforces exactly this list (below). The words to use instead:
   "wheel", "jackpot", "lucky draw", "win big" or casino imagery, and the odds are shown beside it
   (D7). These words are guidance rather than part of the CI list, because "spin" and "win" also
   appear innocently.
-- **No presence.** Never "online now", "active now" or "online". Only "Active today" or "Active this
-  week" (D20).
-- **No exact location.** "Nearby", "Under 5 km", "Lekki, Lagos". Never "0.4 km away" or a map of
-  people (D21).
+- **Presence is one word.** "Online", "Active today" or "Active this week". Never a clock time or how
+  many minutes ago (D20, changed by [ADR-0038](../adr/0038-meet-explore.md), 2026-12-06).
+- **No exact location.** "Nearby", "3 km away", "Lekki, Lagos": whole kilometres and never under 1.
+  Never "0.4 km away" or a map of people (D21, changed by ADR-0038).
 - **Unlocking is the privilege to reach.** Badge-locked teasers say what the card opens and that the
   owner can always decline. Never "guaranteed reply", "they'll answer" or "meet them".
 - **Lock screens carry nothing personal.** Push titles are generic: "Someone likes you", "You have a
@@ -76,8 +76,9 @@ The CI grep enforces exactly this list (below). The words to use instead:
 
 ## The Play listing and screenshots (design §8.10)
 
-- Allowed line: "Meet new people nearby — adults 18+, verified photos, private chat and group
-  meet-ups". From M2 the listing mentions optional in-app purchases.
+- Allowed line: "Meet new people nearby, adults 18+, private chat and group meet-ups". Not "verified
+  photos" ([play-console-meet-declarations.md](play-console-meet-declarations.md) section 5). From M2
+  the listing mentions optional in-app purchases.
 - Never in the listing: "earn", "money", "gifts for dates", "sugar", "sponsor", "discreet affairs",
   or anything that suggests hook-ups or paid company.
 - Screenshots use licensed or illustrative imagery, never fixture faces presented as members, and

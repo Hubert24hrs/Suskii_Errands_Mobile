@@ -173,6 +173,28 @@ class MockDatabase {
   late final Map<String, String> meetupHosts;
   late final Map<String, Map<String, DateTime>> meetupAttendees;
 
+  /// Meet-ups staff took down: cancelled, and seen only by the people going,
+  /// without the description or the host's name.
+  final Set<String> meetupsTakenDown = <String>{};
+
+  /// Hosts blocked from a meet-up report: (who blocked, the host).
+  final Set<(String, String)> meetupHostBlocks = <(String, String)>{};
+
+  /// Meet-up reports, newest last: who, about which, why, and when.
+  final List<
+    ({String by, String meetupId, String reason, String? details, DateTime at})
+  >
+  meetupReports =
+      <
+        ({
+          String by,
+          String meetupId,
+          String reason,
+          String? details,
+          DateTime at,
+        })
+      >[];
+
   /// Invitations waiting for a user: userId → invitations.
   late final Map<String, List<OrgInvitation>> orgInvitations;
 

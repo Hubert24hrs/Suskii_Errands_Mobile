@@ -78,7 +78,7 @@ export function MeetDetailClient({
       <div className="mt-lg">
         {meetup.isPending ? (
           <StateBlock variant="loading" />
-        ) : meetup.isError ? (
+        ) : meetup.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, meetup.error)}

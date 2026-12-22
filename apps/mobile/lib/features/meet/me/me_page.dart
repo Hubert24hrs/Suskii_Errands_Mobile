@@ -24,8 +24,9 @@ class MeetMePage extends ConsumerWidget {
     final yes = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
+        scrollable: true,
         title: Text(l10n.meetDeleteProfile),
-        content: Text(l10n.meetDeleteProfileBody),
+        content: const _DeleteBody(),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(d).pop(false),
@@ -63,6 +64,8 @@ class MeetMePage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final access = ref.watch(meetAccessProvider).value;
+    // Read before the delete dialog needs it, so its text does not grow.
+    ref.watch(meetEntitlementsProvider);
     final me = ref.watch(meetMyProfileProvider);
     final verifyOn = access?.has(MeetFeature.photoVerification) ?? false;
     final guidelines = access?.guidelines?.url;
@@ -208,6 +211,36 @@ class MeetMePage extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// What deleting the Meet profile does, and for somebody whose plan renews
+/// what it does not do: the store goes on charging (finding M5).
+class _DeleteBody extends ConsumerWidget {
+  const _DeleteBody();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final plan = ref.watch(meetEntitlementsProvider).value?.renewing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(l10n.meetDeleteProfileBody),
+        if (plan != null) ...<Widget>[
+          const SizedBox(height: SSpacing.md),
+          Text(
+            l10n.meetDeleteProfilePlan(
+              plan.store == 'app_store'
+                  ? l10n.meetVipStoreApple
+                  : l10n.meetVipStorePlay,
+            ),
+            key: const ValueKey<String>('meet.delete.plan'),
+          ),
+        ],
+      ],
     );
   }
 }

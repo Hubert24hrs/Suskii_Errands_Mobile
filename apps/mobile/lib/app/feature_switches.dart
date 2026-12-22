@@ -15,8 +15,8 @@ extension FeatureSwitches on AppBootstrap {
   bool get referralsOn => featureFlags['referrals'] ?? false;
 
   /// The Share live trip buttons on the tracking screen and the SOS sheet.
-  /// Off until a page exists for the link to open: the server hands back no
-  /// link before then, so the button could only say the feature is not
-  /// available (20261220170000).
+  /// Off until the server knows the page a link opens (`/en/trip` on the
+  /// website): it hands back no link before then, so the button could only say
+  /// the feature is not available (RB-08, 20261220170000).
   bool get tripShareOn => featureFlags['trip_share'] ?? false;
 }

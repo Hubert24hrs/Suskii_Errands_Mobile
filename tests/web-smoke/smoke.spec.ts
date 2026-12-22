@@ -64,6 +64,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/en/provider/business',
     '/en/provider/onboarding',
     '/en/provider/verification',
+    '/en/trip',
   ],
   marketing: [
     '/',
@@ -104,6 +105,7 @@ const routes: Record<keyof typeof apps, string[]> = {
     '/services',
     '/ai-usage',
     '/meet-verification',
+    '/meet-safety',
   ],
 };
 
@@ -316,8 +318,174 @@ test.describe('customer: referral link', () => {
     await page.waitForURL(`${base}/en`);
     await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/referrals'));
     await expect(
-      page.getByText('https://suskiierrand.com/en/referrals?code=ADA-7K2', { exact: true }),
+      page.getByText('https://suskiierrand.com/en/referrals?code=ADAK7M2Q', { exact: true }),
     ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// OD-90 (2026-12-22): a visitor in a country that is not open signed up as a Nigerian without a
+// word, and nothing on the website said which country an account was for.
+test.describe('customer: the country of a new account', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const question = (page: Page) => page.getByTestId('auth-country-question');
+  const signUp = async (page: Page) => {
+    await page.getByTestId('auth-email').fill('bisi@example.com');
+    await page.getByTestId('auth-password').fill('errands2026');
+    await page.getByTestId('auth-password-again').fill('errands2026');
+    await page.getByTestId('auth-submit').click();
+    await page.getByTestId('auth-code').fill('123456');
+    await page.getByTestId('auth-submit').click();
+  };
+
+  test.beforeEach(async ({ context }) => {
+    await context.addInitScript(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ visitorsSignIn: true, currentUserId: 'user-bisi' }),
+      ),
+    );
+  });
+
+  test.describe('from a country that is not open', () => {
+    test.use({ timezoneId: 'Africa/Nairobi', locale: 'en-KE' });
+
+    test('the form says so first, and goes on in an open one', async ({ page }) => {
+      const errors = watchErrors(page);
+      // The website itself stays open to visitors.
+      await page.goto(`${base}/en`);
+      await expect(page.getByTestId('home-services')).toBeVisible();
+      await page.goto(`${base}/en/auth`);
+      await page.getByTestId('auth-to-create').click();
+      await expect(question(page)).toContainText("Suskii isn't open in Kenya yet");
+      await expect(question(page)).toContainText("We'll open there soon. Suskii works in Nigeria and Rwanda today.");
+      await expect(page.getByTestId('auth-email')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Go on in Rwanda' }).click();
+      await expect(page.getByTestId('auth-country')).toHaveText('Country: Rwanda');
+      await expect(page.getByTestId('auth-country')).toBeFocused();
+      // Remembered while this tab is open.
+      await page.reload();
+      await page.getByTestId('auth-to-create').click();
+      await expect(page.getByTestId('auth-country')).toHaveText('Country: Rwanda');
+      await signUp(page);
+      // The account is Rwanda's.
+      await expect(page.getByTestId('contact-phone-code')).toHaveValue('RW');
+      expect(errors).toEqual([]);
+    });
+
+    test('signing in is never held up, and Google asks first', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(`${base}/en/auth`);
+      await expect(question(page)).toHaveCount(0);
+      await page.getByTestId('auth-google').click();
+      await expect(question(page)).toContainText("Suskii isn't open in Kenya yet");
+      await expect(question(page)).toContainText('If you already have an account, it keeps the country it has.');
+      await expect(page.getByTestId('auth-email')).toBeVisible();
+      await page.getByRole('button', { name: 'Go on in Nigeria' }).click();
+      await expect(page.getByTestId('contact-phone')).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  });
+
+  test.describe('from a country Suskii does not know', () => {
+    test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
+
+    test('the form asks, and the answer can be changed', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(`${base}/en/auth`);
+      await page.getByTestId('auth-to-create').click();
+      await expect(question(page)).toContainText('Where will you use Suskii?');
+      await expect(question(page)).not.toContainText("isn't open");
+      await page.getByRole('button', { name: 'Nigeria', exact: true }).click();
+      await expect(page.getByTestId('auth-country')).toHaveText('Country: Nigeria');
+      await page.getByTestId('auth-email').fill('bisi@example.com');
+      await page.getByTestId('auth-country-change').click();
+      await page.getByRole('button', { name: 'Rwanda', exact: true }).click();
+      await expect(page.getByTestId('auth-country')).toHaveText('Country: Rwanda');
+      await expect(page.getByTestId('auth-email')).toHaveValue('bisi@example.com');
+      await signUp(page);
+      await expect(page.getByTestId('contact-phone-code')).toHaveValue('RW');
+      expect(errors).toEqual([]);
+    });
+  });
+
+  test.describe('from an open country', () => {
+    test.use({ timezoneId: 'Africa/Kigali', locale: 'en-US' });
+
+    test('the form shows which, and asks nothing', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto(`${base}/en/auth`);
+      await page.getByTestId('auth-to-create').click();
+      await expect(page.getByTestId('auth-country')).toHaveText('Country: Rwanda');
+      await expect(question(page)).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  });
+});
+
+// Owner, 2026-12-22: "I didn't see where the customer should input the referral code of someone
+// who referred them and also his own referral links/codes".
+test.describe("customer: a friend's referral code", () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  // A browser that names no open country is asked for one first (below).
+  test.use({ timezoneId: 'Africa/Lagos' });
+  const as = (context: BrowserContext, behavior: Record<string, unknown>) =>
+    context.addInitScript(
+      (b) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(b)),
+      behavior,
+    );
+
+  test('comes with the invitation, through sign up, and a wrong one holds nobody up', async ({ page, context }) => {
+    await as(context, { visitorsSignIn: true, currentUserId: 'user-bisi' });
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en?code=ADAK7M2Q`);
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+    await page.getByTestId('auth-to-create').click();
+    await page.getByTestId('auth-email').fill('bisi@example.com');
+    await page.getByTestId('auth-password').fill('errands2026');
+    await page.getByTestId('auth-password-again').fill('errands2026');
+    await page.getByTestId('auth-submit').click();
+    await page.getByTestId('auth-code').fill('123456');
+    await page.getByTestId('auth-submit').click();
+
+    const question = page.getByTestId('contact-phone');
+    const code = page.getByTestId('contact-phone-friend-code');
+    await expect(code).toHaveValue('ADAK7M2Q');
+    await code.fill('ZZZZ9999');
+    await page.getByTestId('contact-phone-number').fill('0803 000 0003');
+    await page.getByTestId('contact-phone-save').click();
+    await expect(page.getByTestId('contact-phone-friend-code-error')).toHaveText("That referral code doesn't exist.");
+    await page.getByTestId('contact-phone-no-friend-code').click();
+    await expect(question).toHaveCount(0);
+
+    // Left out at sign up, it can still be added on the page about it, once.
+    await page.evaluate(() => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/referrals'));
+    await page.getByTestId('referral-friend-code').fill('https://suskiierrand.com/en/referrals?code=adak7m2q');
+    await page.getByTestId('referral-friend-add').click();
+    await expect(page.getByText('Code added', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('referral-friend')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the page shares my own, and says nothing of money while there is none', async ({ page, context }) => {
+    await as(context, { currentUserId: 'user-keza' });
+    await context.addInitScript(() => {
+      navigator.share = async (data) => {
+        (window as unknown as { shared?: string }).shared = data?.text;
+      };
+    });
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/referrals`);
+    const mine = await page.getByTestId('referral-code').innerText();
+    await page.getByTestId('referral-share').click();
+    expect(await page.evaluate(() => (window as unknown as { shared?: string }).shared)).toBe(
+      `Join me on Suskii. Use my code ${mine} when you sign up: https://suskiierrand.com/en/referrals?code=${mine}`,
+    );
+    await expect(page.getByText('Nobody has joined with your code yet.')).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText(/earn|reward|withdraw/i);
+    await page.getByTestId('referral-friend-code').fill(mine);
+    await page.getByTestId('referral-friend-add').click();
+    await expect(page.getByTestId('referral-friend-code-error')).toHaveText("You can't use your own referral code.");
     expect(errors).toEqual([]);
   });
 });
@@ -340,14 +508,14 @@ test.describe('customer: promos and referrals behind their switches', () => {
   // that sent the visitor home, so a page is checked by its own content.
   const own = {
     '/en/promos': (page: Page) => page.getByLabel('Have a code?', { exact: true }),
-    '/en/referrals': (page: Page) => page.getByTestId('referrals-rewards-note'),
+    '/en/referrals': (page: Page) => page.getByTestId('referrals-intro'),
   } as const;
 
   test('on: both home cards, both pages and the code box on the pay page', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en`);
     await expect(card(page, 'Promos')).toBeVisible();
-    await expect(card(page, 'Referrals')).toBeVisible();
+    await expect(card(page, 'Invite friends')).toBeVisible();
     await push(page, '/en/promos');
     await expect(own['/en/promos'](page)).toBeVisible();
     // Referrals comes between the Promos page and the pay page: the Promos page has a field
@@ -372,7 +540,7 @@ test.describe('customer: promos and referrals behind their switches', () => {
     // The bootstrap is in by now, so a card that is missing is missing because of its switch.
     await expect(card(page, 'My requests')).toBeVisible();
     await expect(card(page, 'Promos')).toHaveCount(0);
-    await expect(card(page, 'Referrals')).toHaveCount(0);
+    await expect(card(page, 'Invite friends')).toHaveCount(0);
     await push(page, '/en/requests/req-7/pay');
     // The ways to pay are drawn from the same bootstrap, so the box had its chance to show.
     await expect(page.locator('[data-testid^="pay-method-"]').first()).toBeVisible();
@@ -383,8 +551,8 @@ test.describe('customer: promos and referrals behind their switches', () => {
   // One switch off at a time. The two tests above turn both on or both off, so neither would
   // notice a page or a card that answers to the other one's switch.
   for (const [off, gone, kept] of [
-    ['promos', { path: '/en/promos', card: 'Promos' }, { path: '/en/referrals', card: 'Referrals' }],
-    ['referrals', { path: '/en/referrals', card: 'Referrals' }, { path: '/en/promos', card: 'Promos' }],
+    ['promos', { path: '/en/promos', card: 'Promos' }, { path: '/en/referrals', card: 'Invite friends' }],
+    ['referrals', { path: '/en/referrals', card: 'Invite friends' }, { path: '/en/promos', card: 'Promos' }],
   ] as const) {
     test(`${off} off alone: its page and card go, the other page and card stay`, async ({ page }) => {
       const errors = watchErrors(page);
@@ -404,11 +572,10 @@ test.describe('customer: promos and referrals behind their switches', () => {
   }
 });
 
-// 2026-12-20: Share live trip on the tracking page is behind the `trip_share` switch, which a
-// real server does not send, so it is off there: it returns no link while it has no address for
-// a public page to show one, so there the button could only fail. The mock sends the switch on
-// and makes a link.
-// req-8 is paid and held, a state in which the tracking page draws its plot and this button.
+// 2026-12-20: Share live trip on the tracking page is behind the `trip_share` switch. The mock
+// sends it on and makes a link to this site's own /en/trip, where the token follows the #.
+// req-8 is paid and held, a state in which the tracking page draws its plot and this button;
+// req-2 is under way, so its link has something to show.
 test.describe('customer: Share live trip behind its switch', () => {
   const base = `http://127.0.0.1:${apps.customer.port}`;
   const shareButton = (page: Page) => page.getByRole('button', { name: 'Share live trip' });
@@ -416,10 +583,40 @@ test.describe('customer: Share live trip behind its switch', () => {
   test('on: the button makes a link to copy', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/requests/req-8/track`);
+    await expect(page.getByText(/^Anyone who has the link can follow this errand/)).toBeVisible();
     await shareButton(page).click();
-    await expect(page.getByText('https://track.suskii.invalid/t/req-8', { exact: true })).toBeVisible();
+    await expect(page.getByText(`${base}/en/trip#mock-trip-req-8`)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+    await page.getByRole('button', { name: 'Stop sharing' }).click();
+    await expect(page.getByText('Stopped. The link no longer works.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
+    // A new press is a new link.
+    await shareButton(page).click();
     await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
     expect(errors).toEqual([]);
+  });
+
+  test('the link opens without an account and shows where the provider is', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/trip#${'mock-trip-req-2'.padEnd(40, '-')}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Live trip' })).toBeVisible();
+    await expect(page.getByText('The provider is working on the errand.')).toBeVisible();
+    await expect(page.getByText(/^Position from \d\d:\d\d \(just now\)\.$/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open in Google Maps' })).toHaveAttribute(
+      'href',
+      /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[\d.-]+,[\d.-]+$/,
+    );
+    await expect(page.getByText(/^This link works until \d\d:\d\d/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('a link that shows nothing says why that can be', async ({ page }) => {
+    await page.goto(`${base}/en/trip#${'0'.repeat(64)}`);
+    await expect(page.getByText('Nothing to show right now')).toBeVisible();
+    await page.goto(`${base}/en/trip`);
+    await expect(page.getByText('Nothing to show right now')).toBeVisible();
+    await expect(page.getByText(/In an emergency, call your local emergency number\.$/)).toBeVisible();
   });
 
   test('off: the tracking page has no share button', async ({ page }) => {
@@ -428,16 +625,16 @@ test.describe('customer: Share live trip behind its switch', () => {
       window.localStorage.setItem('suskii.mock.switchesOff', 'trip_share'),
     );
     await page.goto(`${base}/en`);
-    // The Referrals card is drawn from the bootstrap, so once it shows the switches are in, and
-    // the page opened next reads them from the same answer.
-    await expect(page.getByRole('heading', { name: 'Referrals', exact: true })).toBeVisible();
+    // The Invite friends card is drawn from the bootstrap, so once it shows the switches are in,
+    // and the page opened next reads them from the same answer.
+    await expect(page.getByRole('heading', { name: 'Invite friends', exact: true })).toBeVisible();
     await page.evaluate(() =>
       (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(
         '/en/requests/req-8/track',
       ),
     );
     // The plot is drawn in the same block as the button, so the button had its chance to show.
-    await expect(page.getByRole('img', { name: 'Live tracking' })).toBeVisible();
+    await expect(page.getByRole('img', { name: "Map with the provider's position" })).toBeVisible();
     await expect(shareButton(page)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -757,6 +954,464 @@ test.describe('customer: goods money', () => {
   });
 });
 
+// C14 (2026-12-22): the page asked for the money to be released and showed nothing of what the
+// provider had added as proof. The mock has no storage, so each proof is its label and time.
+test.describe("customer: the provider's proof", () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('is on the page, above the button that releases the money, and stays after it', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-11`);
+    const proof = page.getByTestId('request-proofs');
+    await expect(proof.getByRole('listitem')).toHaveText([
+      /^Photo.*Photo · received \d+ .+/,
+      /^Receipt.*Receipt · received \d+ .+/,
+    ]);
+    const confirm = page.getByRole('button', { name: 'Confirm completion' });
+    const [shown, button] = [await proof.boundingBox(), await confirm.boundingBox()];
+    expect(shown!.y + shown!.height).toBeLessThanOrEqual(button!.y);
+    await confirm.click();
+    await page.getByRole('button', { name: 'Yes, the job is done' }).click();
+    await expect(page.locator('#rate-job')).toBeVisible();
+    await expect(proof.getByRole('listitem')).toHaveCount(2);
+    expect(errors).toEqual([]);
+  });
+
+  test('says so when there is none, and when it could not be loaded', async ({ page }) => {
+    await page.goto(`${base}/en/requests/req-4`);
+    await expect(page.getByTestId('request-proofs')).toContainText(
+      "The provider didn't add any photos to this job.",
+    );
+
+    const errors = watchErrors(page);
+    await page.clock.install();
+    const set = (behavior: Record<string, unknown>) =>
+      page.evaluate((b) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(b)), behavior);
+    await set({ latencyMs: 20_000 });
+    await page.goto(`${base}/en/requests/req-11`);
+    const proof = page.getByTestId('request-proofs');
+    // The connection goes while the proof is being asked for.
+    await expect(proof).toContainText('Loading…');
+    await set({ latencyMs: 0, offline: true });
+    await expect(async () => {
+      await page.clock.fastForward(20_000);
+      await expect(proof.getByRole('alert')).toContainText("We couldn't load the proof.", { timeout: 500 });
+    }).toPass();
+    await set({ latencyMs: 0 });
+    await proof.getByRole('button', { name: 'Retry' }).click();
+    await expect(proof.getByRole('listitem')).toHaveCount(2);
+    expect(errors).toEqual([]);
+  });
+});
+
+// C13 (2026-12-22): alerts go only to the Android app, offers last 10 to 30 minutes, and the
+// website said neither. It also had Email and SMS switches, and nothing sends either.
+test.describe('customer: what reaches somebody with only the website', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('a posted request says that offers show there and last only minutes', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+    );
+    await page.goto(`${base}/en/requests/req-feed-1`);
+    await expect(page.getByText('No offers yet')).toBeVisible();
+    const note = page.getByTestId('offers-stay');
+    await expect(note).toContainText('Offers show here and last only minutes, so keep this page open.');
+    await expect(note.getByRole('link', { name: 'Get the app' })).toHaveAttribute(
+      'href',
+      /^https:\/\/play\.google\.com\/store\/apps\/details\?id=/,
+    );
+    expect(errors).toEqual([]);
+  });
+
+  test('settings offer no Email or SMS switch, and a list that did not load can be asked for again', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.clock.install();
+    const set = (behavior: Record<string, unknown>) =>
+      page.evaluate((b) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(b)), behavior);
+    await page.goto(`${base}/en`);
+    await set({ latencyMs: 0, offline: true });
+    await page.goto(`${base}/en/settings`);
+    const section = page.locator('section', { has: page.getByRole('heading', { name: 'Notifications', exact: true }) });
+    await expect(async () => {
+      await page.clock.fastForward(10_000);
+      await expect(section).toContainText('No connection. Check your network and try again.', { timeout: 500 });
+    }).toPass();
+    await set({ latencyMs: 0 });
+    await section.getByRole('button', { name: 'Retry' }).click();
+    await expect(section.getByRole('switch', { name: 'Push notifications' })).toBeVisible();
+    await expect(section.getByRole('switch', { name: 'Offers and news' })).toBeVisible();
+    await expect(section.getByRole('switch', { name: /email|sms/i })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+// C18 (2026-12-22): the server gives out a handover PIN from the assignment to the end of the work.
+// The card stood on the page before and after that, where it could only answer with an error.
+test('customer: the handover PIN is offered only while there is one', async ({ page }) => {
+  const errors = watchErrors(page);
+  const reveal = page.getByRole('button', { name: 'Reveal PIN' });
+  // Agreed, paid but nobody assigned yet, and marked done.
+  for (const id of ['req-7', 'req-8', 'req-11']) {
+    await page.goto(`http://127.0.0.1:${apps.customer.port}/en/requests/${id}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(reveal).toHaveCount(0);
+  }
+  await page.goto(`http://127.0.0.1:${apps.customer.port}/en/requests/req-2`);
+  await reveal.click();
+  await expect(page.getByText('428135').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// B16 (2026-12-22): of two messages in a row the second did not show until the page was loaded
+// again, so it was sent twice, and a closed ticket still had a box to answer in.
+test.describe('customer: a support ticket', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('shows each message as it is sent, and takes none once closed', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ supportTriageDelayMs: 3_600_000 })),
+    );
+    await page.goto(`${base}/en/support/ticket-1`);
+    const box = page.getByLabel('Write a reply');
+    for (const text of ['One more thing.', 'It was on Monday.']) {
+      await box.fill(text);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByText(text, { exact: true })).toBeVisible();
+      await expect(box).toHaveValue('');
+    }
+
+    await page.goto(`${base}/en/support/ticket-2`);
+    await expect(page.getByTestId('ticket-closed')).toHaveText(
+      'This support ticket is closed. Open a new one if you still need help.',
+    );
+    await expect(box).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // C1: the subject is sent as it is typed, and the server takes 120 characters of it.
+  test('takes a subject of 120 characters and no more', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/support`);
+    await page.getByRole('button', { name: 'New ticket' }).click();
+    const subject = page.getByLabel('Subject');
+    await subject.click();
+    await page.keyboard.insertText('n'.repeat(121));
+    await expect(subject).toHaveValue('n'.repeat(120));
+    await page.getByLabel('Tell us what happened').fill('They waited at the back gate.');
+    await page.getByRole('button', { name: 'Create ticket' }).click();
+    await expect(page.getByRole('heading', { name: 'n'.repeat(120) })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('is there as soon as it is opened', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.clock.install();
+    await page.goto(`${base}/en/support`);
+    await page.getByRole('button', { name: 'New ticket' }).click();
+    await page.getByLabel('Subject').fill('The provider went to the wrong gate');
+    await page.getByLabel('Tell us what happened').fill('They waited at the back gate.');
+    // The page's next look at the list takes a minute, so only the answer can have shown this.
+    await page.evaluate(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ latencyMs: 60_000, supportTriageDelayMs: 3_600_000 }),
+      ),
+    );
+    await page.getByRole('button', { name: 'Create ticket' }).click();
+    await page.clock.fastForward(60_000);
+    await expect(page).toHaveURL(/\/en\/support\/ticket-\d+$/);
+    await expect(page.getByRole('heading', { name: 'The provider went to the wrong gate' })).toBeVisible();
+    await expect(page.getByText('They waited at the back gate.', { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+// S1 (2026-12-22): a real backend refuses a visitor everything that is somebody's own, and the
+// website showed that refusal as it came. The mock refuses nobody, so `visitorsSignIn` turns the
+// real backend's rule on.
+test.describe('customer: a visitor', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  const go = async (page: Page, path: string) => {
+    await page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await page.waitForURL(`**${path}`);
+  };
+  const signIn = async (page: Page) => {
+    await page.waitForURL(`${base}/en/auth`);
+    await page.getByTestId('auth-email').fill('ada@example.com');
+    await page.getByTestId('auth-password').fill('errands2026');
+    await page.getByTestId('auth-submit').click();
+  };
+
+  test.beforeEach(async ({ context }) => {
+    await context.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ visitorsSignIn: true })),
+    );
+  });
+
+  test('home is open, and every page about somebody asks for sign in', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en`);
+    await expect(page.getByTestId('home-services')).toBeVisible();
+    for (const path of [
+      '/en/requests',
+      '/en/requests/req-1',
+      '/en/requests/req-1/pay',
+      '/en/messages',
+      '/en/wallet',
+      '/en/support',
+      '/en/concierge',
+      '/en/meet',
+      '/en/settings',
+      '/en/address',
+      '/en/provider',
+      '/en/provider/onboarding',
+    ]) {
+      await go(page, path);
+      await expect(page.getByTestId('sign-in-needed')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to continue');
+    }
+    await page.getByRole('link', { name: 'Back to home' }).click();
+    await page.waitForURL(`${base}/en`);
+    // The provider card did nothing at all for a visitor.
+    await page.getByTestId('dashboard-provider').click();
+    await page.waitForURL(`${base}/en/auth`);
+    expect(errors).toEqual([]);
+  });
+
+  test('signing in, with the address step on the way, ends on the page they came for', async ({ page, context }) => {
+    // After the file-wide script: this browser has not been asked for an address yet.
+    await context.addInitScript(() => window.localStorage.removeItem('suskii.addressPromptSeen'));
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/wallet`);
+    await page.getByRole('link', { name: 'Sign in or create an account' }).click();
+    await signIn(page);
+    await page.waitForURL(`${base}/en/address`);
+    await page.getByTestId('address-skip').click();
+    await page.waitForURL(`${base}/en/wallet`);
+    await expect(page.getByRole('heading', { name: 'Wallet', level: 1 })).toBeVisible();
+    // Once back, it is over: the address step opened later from Settings leads home again.
+    await go(page, '/en/address');
+    await page.getByTestId('address-skip').click();
+    await page.waitForURL(`${base}/en`);
+    expect(errors).toEqual([]);
+  });
+
+  test("the header's Sign in comes back too, to the very same address", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-1?from=email`);
+    await expect(page.getByTestId('sign-in-needed')).toBeVisible();
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+    await signIn(page);
+    await page.waitForURL(`${base}/en/requests/req-1?from=email`);
+    await expect(page.getByTestId('sign-in-needed')).toHaveCount(0);
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  // C5: a visitor could fill in the whole form, was then refused with the wrong reason, and found
+  // the form empty after signing in.
+  test('a request filled in before signing in is still there to post', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.455, longitude: 3.394 });
+    const errors = watchErrors(page);
+    const form = '/en/requests/new?service=errands_delivery';
+    await page.goto(`${base}${form}`);
+    await expect(page.getByTestId('new-request-visitor')).toContainText('Sign in to post this request.');
+    await expect(page.getByRole('button', { name: 'Publish request' })).toHaveCount(0);
+    await page.getByLabel('What do you need done?').fill('Collect a parcel from the post office.');
+    // The address search spends the allowance of an account, so it asks for one.
+    await page.getByTestId('map-search').fill('Marina, Lagos');
+    await page.getByTestId('map-search').press('Enter');
+    await expect(page.getByTestId('map-search-note')).toHaveText('Sign in first to search for an address.');
+    await page.getByTestId('map-use-my-location').click();
+    await expect(page.getByTestId('map-fallback')).toContainText('Pickup point set');
+    await page.getByLabel('Pickup / service location').fill('Post office, Marina');
+    await page.getByLabel('Landmark notes (optional)').fill('Opposite the bus stop');
+    await page.getByLabel('Destination (optional)').fill('12 Broad Street');
+    await page.getByRole('button', { name: 'Urgent', exact: true }).click();
+    await page.getByLabel('Preferred price (optional)').pressSequentially('1500');
+
+    const expectForm = async () => {
+      await expect(page.getByLabel('What do you need done?')).toHaveValue('Collect a parcel from the post office.');
+      await expect(page.getByTestId('map-fallback')).toContainText('Pickup point set');
+      await expect(page.getByLabel('Pickup / service location')).toHaveValue('Post office, Marina');
+      await expect(page.getByLabel('Landmark notes (optional)')).toHaveValue('Opposite the bus stop');
+      await expect(page.getByLabel('Destination (optional)')).toHaveValue('12 Broad Street');
+      await expect(page.getByRole('button', { name: 'Urgent', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByLabel('Preferred price (optional)')).toHaveValue('1500.00');
+    };
+    await page.getByTestId('new-request-sign-in').click();
+    await page.waitForURL(`${base}/en/auth`);
+    // Back again without signing in loses nothing either.
+    await page.goBack();
+    await page.waitForURL(`${base}${form}`);
+    await expectForm();
+    await page.getByTestId('new-request-sign-in').click();
+    await signIn(page);
+    await page.waitForURL(`${base}${form}`);
+    await expectForm();
+    await expect(page.getByTestId('new-request-visitor')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Publish request' }).click();
+    await page.waitForURL(/\/en\/requests\/(?!new)[^/]+$/);
+    await expect(page.getByText('₦1,500.00', { exact: true })).toBeVisible();
+    // Posted, so the next one starts empty.
+    await go(page, form);
+    await expect(page.getByLabel('What do you need done?')).toHaveValue('');
+    expect(errors).toEqual([]);
+  });
+
+  test('the typed address goes before a saved home, and an amount in another currency is dropped', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/new`);
+    await page.getByLabel('Pickup / service location').fill('Shop 4, Computer Village');
+    const price = page.getByLabel('Preferred price (optional)');
+    await price.pressSequentially('1500');
+    await expect(price.locator('..')).toContainText('NGN');
+    await page.getByRole('banner').getByRole('link', { name: 'Sign in' }).click();
+    // The account they sign in to is Keza's, who has a home in Kigali and pays in francs.
+    await page.evaluate(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ visitorsSignIn: true, currentUserId: 'user-keza' }),
+      ),
+    );
+    await signIn(page);
+    await page.waitForURL(`${base}/en/requests/new`);
+    await expect(price.locator('..')).toContainText('RWF');
+    // Long enough for the saved home to have arrived too.
+    await page.waitForTimeout(1000);
+    await expect(price).toHaveValue('');
+    await expect(page.getByLabel('Pickup / service location')).toHaveValue('Shop 4, Computer Village');
+    // Its pin is for the customer to set: at Keza's home it would send the provider there.
+    await expect(page.getByTestId('map-fallback')).toContainText('Set your pickup point');
+    expect(errors).toEqual([]);
+  });
+
+  // S2: signing out cleared nothing, so on a shared computer the next person's new errand could
+  // start from the last person's home address, pin and all.
+  test('the next person on this browser finds nothing of the last one', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.4459, longitude: 3.475 });
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await signIn(page);
+    await page.waitForURL(`${base}/en`);
+    await go(page, '/en/address');
+    await page.getByTestId('map-use-my-location').click();
+    await expect(page.getByTestId('address-label')).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
+    await page.getByTestId('address-save').click();
+    await page.waitForURL(`${base}/en`);
+    await go(page, '/en/requests/new');
+    const pickup = page.getByLabel('Pickup / service location');
+    const description = page.getByLabel('What do you need done?');
+    await expect(pickup).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
+    await description.fill('Water the plants at my place.');
+    await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+    await page.waitForURL(`${base}/en`);
+
+    await go(page, '/en/requests/new');
+    await expect(page.getByTestId('new-request-visitor')).toBeVisible();
+    await expect(description).toHaveValue('');
+    await expect(pickup).toHaveValue('');
+    await page.evaluate(() =>
+      window.localStorage.setItem(
+        'suskii.mock.behavior',
+        JSON.stringify({ visitorsSignIn: true, currentUserId: 'user-keza' }),
+      ),
+    );
+    await page.getByTestId('new-request-sign-in').click();
+    await signIn(page);
+    await page.waitForURL(`${base}/en/requests/new`);
+    await expect(pickup).toHaveValue('14 KN 3 Avenue, Kigali');
+    await expect(page.getByLabel('Preferred price (optional)').locator('..')).toContainText('RWF');
+    await expect(description).toHaveValue('');
+    expect(errors).toEqual([]);
+  });
+
+  test('an account that is left takes its deletion notice along', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await signIn(page);
+    await page.waitForURL(`${base}/en`);
+    await go(page, '/en/settings');
+    await page.getByRole('button', { name: 'Delete account' }).click();
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    const notice = page.getByTestId('deletion-pending');
+    await notice.getByRole('button', { name: 'Continue with deletion' }).click();
+    await page.waitForURL(`${base}/en`);
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByTestId('home-services')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+// C2 (2026-12-22): the box rebuilt its text from the parsed number after every key, so in naira
+// "1", "5", "0", "0" ended as something else. Typed one key at a time, as a person types; `fill`
+// sets the whole text at once and never saw it.
+test.describe('customer: typing an amount', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  for (const [person, currency, shown] of [
+    ['user-ada', 'NGN', '₦1,500.00'],
+    ['user-keza', 'RWF', 'RWF 1,500'],
+  ] as const) {
+    test(`${currency}: each key shows what was typed, and the request keeps the amount`, async ({ page, context }) => {
+      await context.grantPermissions(['geolocation']);
+      await context.setGeolocation({ latitude: 6.455, longitude: 3.394 });
+      await context.addInitScript(
+        (id) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: id })),
+        person,
+      );
+      const errors = watchErrors(page);
+      await page.goto(`${base}/en/requests/new`);
+      const price = page.getByLabel('Preferred price (optional)');
+      await expect(price).toBeVisible();
+      await expect(price.locator('..')).toContainText(currency);
+      for (const [key, text] of [['1', '1'], ['5', '15'], ['0', '150'], ['0', '1500']]) {
+        await price.press(key);
+        await expect(price).toHaveValue(text);
+      }
+      for (const text of ['150', '15', '1', '']) {
+        await price.press('Backspace');
+        await expect(price).toHaveValue(text);
+      }
+      await price.pressSequentially('1500');
+      // Nought is no goods money at all, not a float of nothing.
+      await page.getByLabel('Item float (optional)').pressSequentially('0');
+
+      await page.getByRole('combobox', { name: 'All services available' }).selectOption({ label: 'Errands & delivery' });
+      await page.getByLabel('What do you need done?').fill('Collect a parcel from the post office.');
+      await page.getByTestId('map-use-my-location').click();
+      await expect(page.getByText('Pickup point set')).toBeVisible();
+      await page.getByLabel('Pickup / service location').fill('Post office, Marina');
+      await page.getByRole('button', { name: 'Save draft' }).click();
+      await page.waitForURL(/\/en\/requests\/(?!new$)[^/]+$/);
+      await expect(page.getByText(shown, { exact: true })).toBeVisible();
+      await expect(page.getByText('Preferred price', { exact: true })).toBeVisible();
+      await expect(page.getByText('Item float', { exact: true })).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('kobo, a point typed on the way, and a pasted grouping comma', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/new`);
+    const price = page.getByLabel('Preferred price (optional)');
+    await price.pressSequentially('12.5');
+    await expect(price).toHaveValue('12.5');
+    // Naira has two decimals; a third is not taken.
+    await price.pressSequentially('05');
+    await expect(price).toHaveValue('12.50');
+    await price.fill('₦1,500');
+    await expect(price).toHaveValue('1500');
+    expect(errors).toEqual([]);
+  });
+});
+
 // The form sent each photo's file name as its path, so a request never had a photo anybody could
 // open. Each photo now uploads when it is picked, and the stored path is what the request keeps.
 test.describe('customer: request photos', () => {
@@ -817,6 +1472,164 @@ test.describe('customer: back from the payment page', () => {
   });
 });
 
+// B19 (2026-12-22): the number went to the server as it was typed, and the server takes only a full
+// international one, so a number written the local way was refused. The example was always Nigerian.
+test.describe("customer: somebody else's phone number, written the local way", () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  for (const { person, country, example, short, typed, saved } of [
+    { person: 'user-ada', country: 'NG', example: 'e.g. 0801 234 5678', short: '0801 234 567', typed: '0801 234 5678', saved: '+2348012345678' },
+    { person: 'user-keza', country: 'RW', example: 'e.g. 078 123 4567', short: '078 123 456', typed: '078 123 4567', saved: '+250781234567' },
+  ]) {
+    test(`a trusted contact in ${country}`, async ({ page, context }) => {
+      await context.addInitScript(
+        (id) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: id })),
+        person,
+      );
+      const errors = watchErrors(page);
+      await page.goto(`${base}/en/settings`);
+      const contacts = page.locator('section', { has: page.getByTestId('trusted-contacts-note') });
+      const number = contacts.getByLabel('Phone number');
+      await expect(contacts.getByTestId('trusted-contact-phone-code')).toHaveValue(country);
+      await expect(number).toHaveAttribute('placeholder', example);
+      await contacts.getByLabel('Name').fill('Sister');
+      await number.fill(short);
+      await contacts.getByRole('button', { name: 'Add contact' }).click();
+      await expect(contacts.getByRole('alert')).toHaveText('Enter a valid mobile number.');
+      await number.fill(typed);
+      await expect(contacts.getByRole('alert')).toHaveCount(0);
+      await contacts.getByRole('button', { name: 'Add contact' }).click();
+      await expect(contacts.getByRole('listitem').filter({ hasText: 'Sister' })).toContainText(saved);
+      await expect(number).toHaveValue('');
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("a provider's guarantor", async ({ page, context }) => {
+    await context.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+    );
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/provider/verification`);
+    await page.getByTestId('kyc-open-guarantor').click();
+    const form = page.getByTestId('kyc-form-guarantor');
+    await form.getByLabel("Guarantor's full name").fill('Bola Adeyemi');
+    await form.getByLabel('Relationship').fill('Aunt');
+    await form.getByLabel("Guarantor's phone").fill('0801 234');
+    await page.getByTestId('kyc-save-guarantor').click();
+    await expect(page.getByTestId('kyc-guarantor-phone-error')).toHaveText('Enter a valid mobile number.');
+    await form.getByLabel("Guarantor's phone").fill('0801 234 5678');
+    await page.getByTestId('kyc-save-guarantor').click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId('kyc-step-guarantor')).toContainText('In review');
+    expect(errors).toEqual([]);
+  });
+});
+
+// C3 (2026-12-22): the schedule box took a time that had passed, and the server's refusal said only
+// "Check the details you entered". Left empty, it posted the errand for as soon as possible.
+test('customer: an errand for later is sent only with a time that is still ahead', async ({ page, context }) => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 6.455, longitude: 3.394 });
+  const errors = watchErrors(page);
+  await page.clock.install({ time: new Date('2026-12-22T09:30:00') });
+  await page.goto(`${base}/en/requests/new`);
+  await page.getByRole('combobox', { name: 'All services available' }).selectOption({ label: 'Errands & delivery' });
+  await page.getByLabel('What do you need done?').fill('Collect a parcel from the post office.');
+  await page.getByTestId('map-use-my-location').click();
+  await expect(page.getByText('Pickup point set')).toBeVisible();
+  await page.getByLabel('Pickup / service location').fill('Post office, Marina');
+
+  await page.getByRole('button', { name: 'Pick date and time' }).click();
+  const time = page.getByTestId('new-request-schedule');
+  const draft = page.getByRole('button', { name: 'Save draft' });
+  const refusal = page.locator('#schedule-error');
+  await draft.click();
+  await expect(refusal).toHaveText('Pick a date and time, or choose As soon as possible.');
+  await expect(time).toBeFocused();
+  await time.fill('2026-12-21T10:00');
+  await expect(refusal).toHaveCount(0);
+  await draft.click();
+  await expect(refusal).toHaveText('That time has already passed. Pick a later one.');
+  // Ahead when it was picked, and passed by the time the button is pressed.
+  await time.fill('2026-12-22T10:00');
+  await page.clock.fastForward('45:00');
+  await draft.click();
+  await expect(refusal).toHaveText('That time has already passed. Pick a later one.');
+  await expect(page).toHaveURL(`${base}/en/requests/new`);
+
+  await time.fill('2026-12-23T10:00');
+  await draft.click();
+  await page.waitForURL(/\/en\/requests\/(?!new$)[^/]+$/);
+  await expect(page.getByText('23 Dec 2026, 10:00')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+// C12 (2026-12-22): every failed payment read "Your payment was declined. No money left your
+// account", also to somebody whose bank transfer had left when the window closed on it.
+test.describe('customer: a payment that did not go through', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  async function pay(page: Page, behavior: Record<string, unknown>) {
+    await page.addInitScript(
+      (set) => window.localStorage.setItem('suskii.mock.behavior', JSON.stringify(set)),
+      behavior,
+    );
+    await page.goto(`${base}/en/requests/req-7/pay`);
+    await page.getByTestId('pay-submit').click();
+  }
+
+  test('the window closed: it says so, and that nobody whose money has left pays twice', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.clock.install();
+    await pay(page, { paymentConfirmDelayMs: 24 * 3_600_000 });
+    await expect(page.getByText('Complete within')).toBeVisible();
+    await page.clock.fastForward('16:00');
+    const failed = page.getByTestId('pay-failed');
+    await expect(failed.getByRole('heading')).toHaveText('The payment window has closed');
+    await expect(failed).toContainText('If your bank shows the money has left, do not pay again.');
+    await expect(failed.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/en/support');
+    await expect(failed).not.toContainText(/declined|no money left/i);
+    // And a new attempt is still theirs to make.
+    await expect(page.getByTestId('pay-submit')).toHaveText(/^Try again/);
+    expect(errors).toEqual([]);
+  });
+
+  test('declined: it says that, and promises nothing about the money', async ({ page }) => {
+    const errors = watchErrors(page);
+    await pay(page, { failNextPayment: true, paymentConfirmDelayMs: 500 });
+    const failed = page.getByTestId('pay-failed');
+    await expect(failed.getByRole('heading')).toHaveText('Payment failed');
+    await expect(failed).toContainText('Your payment was declined. You can try another method.');
+    await expect(failed).not.toContainText(/no money left/i);
+    expect(errors).toEqual([]);
+  });
+});
+
+// C4 (2026-12-22): the server starts a conversation with its first message, so on Supabase an
+// empty chat had nothing to watch. tests/chatRepository.test.mjs holds that half; this is the page.
+test.describe('customer: an empty chat', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  test('the first message shows at once, in the chat and under Messages', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-9/chat`);
+    await expect(page.getByText('No messages yet. Say hello.')).toBeVisible();
+    await page.getByLabel('Type a message').fill('Which gate will you use?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('Which gate will you use?')).toBeVisible();
+    await expect(page.getByText('No messages yet. Say hello.')).toHaveCount(0);
+    await expect(page.getByLabel('Type a message')).toHaveValue('');
+    await page.evaluate(() =>
+      (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push('/en/messages'),
+    );
+    await page.waitForURL(`${base}/en/messages`);
+    await expect(page.getByText('Which gate will you use?')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
 // 2026-10-24 (part 4): what the app had and the website did not, on the customer side.
 test.describe('customer: SOS, name and theme', () => {
   const base = `http://127.0.0.1:${apps.customer.port}`;
@@ -849,6 +1662,40 @@ test.describe('customer: SOS, name and theme', () => {
     expect(errors).toEqual([]);
   });
 
+  // B2 (2026-12-22): the alert waited for the browser's location question for as long as that
+  // stayed open, with a grey button as the only sign.
+  test('SOS leaves without an answer about the location, and says when it may not have arrived', async ({ page, context }) => {
+    await context.addInitScript(() => {
+      // The question is on the screen and nobody answers it.
+      navigator.geolocation.getCurrentPosition = () => undefined;
+    });
+    await page.clock.install();
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/req-8`);
+    await page.getByTestId('sos-button').click();
+    const sheet = page.getByTestId('sos-sheet');
+    await expect(sheet.getByRole('link', { name: 'Police: 112' })).toHaveAttribute('href', 'tel:112');
+    // A connection that takes the alert and does not answer.
+    await page.evaluate(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ latencyMs: 60_000 })),
+    );
+    await page.getByTestId('sos-send').click();
+    await expect(page.getByTestId('sos-send')).toHaveText('Sending your alert…');
+    await page.clock.fastForward(5_000);
+    await page.clock.fastForward(20_000);
+    await expect(page.getByTestId('sos-failed')).toHaveText(
+      'We could not confirm your alert was sent. If you are in danger, call the emergency services now, then try again.',
+    );
+    await expect(page.getByTestId('sos-send')).toBeEnabled();
+    // It had arrived after all, so it is open and nothing failed.
+    await page.clock.fastForward(60_000);
+    await expect(sheet).toContainText("Suskii's safety team has been alerted.");
+    await expect(page.getByTestId('sos-failed')).toHaveCount(0);
+    await expect(page.getByTestId('sos-no-location')).toContainText('Your location was not sent with the alert.');
+    await expect(sheet.getByRole('link', { name: 'Police: 112' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   test('delete the account, then keep it, as the app offers', async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto(`${base}/en/auth`);
@@ -863,6 +1710,68 @@ test.describe('customer: SOS, name and theme', () => {
     await expect(page.getByTestId('deletion-pending')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+});
+
+// B2 and C17 (2026-12-22): a refresh that failed put an error message in place of a page that had
+// everything on it. The SOS sheet and the emergency numbers went with it, and so did a message
+// somebody was typing.
+test.describe('customer: a connection that goes', () => {
+  const base = `http://127.0.0.1:${apps.customer.port}`;
+
+  /** Coming back to the tab then asks for everything on the page again. */
+  const loseConnection = (page: Page) =>
+    page.evaluate(() => {
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ offline: true }));
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+
+  test('leaves the SOS sheet and the emergency numbers on the screen', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.clock.install();
+    await page.goto(`${base}/en/requests/req-8`);
+    await page.getByTestId('sos-button').click();
+    const police = page.getByTestId('sos-sheet').getByRole('link', { name: 'Police: 112' });
+    await expect(police).toBeVisible();
+    await loseConnection(page);
+    await page.getByTestId('sos-send').click();
+    // Past the last retry of what the page asked for.
+    await page.clock.runFor(30_000);
+    await expect(page.getByTestId('sos-failed')).toBeVisible();
+    await expect(police).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  for (const { path, testId } of [
+    { path: '/en/requests/req-8/track', testId: 'sos-button' },
+    { path: '/en/requests/req-7/pay', testId: 'pay-submit' },
+  ]) {
+    test(`leaves ${path} as it is`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.clock.install();
+      await page.goto(`${base}${path}`);
+      await expect(page.getByTestId(testId)).toBeVisible();
+      await loseConnection(page);
+      await page.clock.runFor(30_000);
+      await expect(page.getByTestId(testId)).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
+
+  for (const { path, label } of [
+    { path: '/en/requests/req-9/chat', label: 'Type a message' },
+    { path: '/en/support/ticket-1', label: 'Write a reply' },
+  ]) {
+    test(`leaves the message being typed on ${path}`, async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.clock.install();
+      await page.goto(`${base}${path}`);
+      await page.getByLabel(label).fill('I am at the gate.');
+      await loseConnection(page);
+      await page.clock.runFor(30_000);
+      await expect(page.getByLabel(label)).toHaveValue('I am at the gate.');
+      expect(errors).toEqual([]);
+    });
+  }
 });
 
 // 2026-12-01: email and password replace phone sign in; the role question and the home address
@@ -887,15 +1796,37 @@ test.describe('customer: email and password, role and address', () => {
     await page.getByTestId('auth-email').fill('ada@example.com');
     await page.getByTestId('auth-password').fill('short');
     await page.getByTestId('auth-submit').click();
-    await expect(page.getByTestId('auth-error')).toHaveText(
-      'That email or password is not right. Try again or use Forgot password.',
-    );
+    // S3/D8 (2026-12-22): the only word an account from before the move gets, here and below.
+    const moved =
+      'Used Suskii before this update? Please create your account again: Suskii has moved to a new home.';
+    await expect(page.getByTestId('auth-error')).toHaveText(`That email or password is not right. ${moved}`);
     await page.getByTestId('auth-forgot').click();
     await page.getByTestId('auth-email').fill('ada@example.com');
     await page.getByTestId('auth-submit').click();
     await expect(page.getByTestId('auth-subtitle')).toContainText('If ada@example.com has a Suskii account');
+    await expect(page.getByTestId('auth-subtitle')).toContainText(moved);
     await page.getByTestId('auth-code').fill('123456');
     await page.getByTestId('auth-new-password').fill('newpass2026');
+    await page.getByTestId('auth-submit').click();
+    await page.waitForURL(`${base}/en/address`);
+    expect(errors).toEqual([]);
+  });
+
+  // S5 (2026-12-22): a code goes out at most once a minute. Somebody back on the sign-in form with
+  // the code in their inbox was refused a new one, and no screen asked for the one they had.
+  test('signing in before the email is confirmed asks for the code already sent', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-to-create').click();
+    await page.getByTestId('auth-email').fill('new.person@example.com');
+    await page.getByTestId('auth-password').fill('errands2026');
+    await page.getByTestId('auth-password-again').fill('errands2026');
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-code')).toBeVisible();
+    await page.getByTestId('auth-back').click();
+    await page.getByTestId('auth-submit').click();
+    await expect(page.getByTestId('auth-error')).toHaveText('Too many attempts. Wait a minute and try again.');
+    await page.getByTestId('auth-code').fill('123456');
     await page.getByTestId('auth-submit').click();
     await page.waitForURL(`${base}/en/address`);
     expect(errors).toEqual([]);
@@ -949,7 +1880,7 @@ test.describe('customer: email and password, role and address', () => {
     await page.getByTestId('auth-password').fill('errands2026');
     await page.getByTestId('auth-submit').click();
     await page.waitForURL(`${base}/en/address`);
-    await page.getByTestId('address-allow').click();
+    await page.getByTestId('map-use-my-location').click();
     await expect(page.getByTestId('address-label')).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
     await page.getByTestId('address-save').click();
     await page.waitForURL(`${base}/en`);
@@ -964,10 +1895,62 @@ test.describe('customer: email and password, role and address', () => {
     await page.goto(`${base}/en/auth`);
     await page.getByTestId('auth-google').click();
     await page.waitForURL(`${base}/en/address`);
-    await page.getByTestId('address-allow').click();
-    await expect(page.getByTestId('address-denied')).toBeVisible();
+    await page.getByTestId('map-use-my-location').click();
+    await expect(page.getByTestId('map-location-error')).toBeVisible();
     await page.getByTestId('address-skip').click();
     await page.waitForURL(`${base}/en`);
+    expect(errors).toEqual([]);
+  });
+
+  // Owner, 2026-12-22: the address step opens on the map, with a search for a typed address. The
+  // same search sets the pickup and the destination of an errand.
+  test('a typed address is found, saved, and used for an errand', async ({ page }) => {
+    const errors = watchErrors(page);
+    const go = (path: string) =>
+      page.evaluate((url) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(url), path);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(`${base}/en/address`);
+    const search = page.getByLabel('Search for an address');
+    const note = page.getByTestId('map-search-note');
+    await expect(page.getByTestId('address-save')).toBeDisabled();
+    await search.fill('12');
+    await page.getByTestId('map-search-go').click();
+    await expect(note).toHaveText('Type the street, area and city first.');
+    await search.fill('Nowhere Street');
+    await search.press('Enter');
+    await expect(note).toContainText("We couldn't find that address.");
+    await expect(page.getByTestId('address-label')).toHaveCount(0);
+    await search.fill('Admiralty Way, Lekki');
+    await search.press('Enter');
+    await expect(note).toHaveText('Found: 12 Admiralty Way, Lekki Phase 1, Lagos');
+    await expect(page.getByTestId('address-label')).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
+    await page.getByTestId('address-save').click();
+    await page.waitForURL(`${base}/en`);
+
+    await go('/en/requests/new?service=errands_delivery');
+    const pickup = page.getByLabel('Pickup / service location');
+    const destination = page.getByLabel('Destination (optional)');
+    await expect(pickup).toHaveValue('12 Admiralty Way, Lekki Phase 1, Lagos');
+    await page.getByLabel('What do you need done?').fill('Take the parcel to my sister.');
+    await page.getByTestId('map-search').fill('Bourdillon Road');
+    // Inside the request form, which it must not send.
+    await page.getByTestId('map-search').press('Enter');
+    await expect(pickup).toHaveValue('3 Bourdillon Road, Ikoyi, Lagos');
+    await page.getByTestId('create-destination-map-toggle').click();
+    const end = page.getByTestId('create-destination-map');
+    await end.getByTestId('map-search').fill('Aminu Kano Crescent');
+    await end.getByTestId('map-search-go').click();
+    await expect(destination).toHaveValue('Aminu Kano Crescent, Wuse 2, Abuja');
+    // A destination goes to the server by its address: a pin alone would be left out unnoticed.
+    await destination.fill('');
+    await expect(page.getByRole('button', { name: 'Publish request' })).toBeDisabled();
+    await expect(destination).toHaveAccessibleDescription(/Write the address too/);
+    await destination.fill('The blue gate, Aminu Kano Crescent');
+    await page.getByRole('button', { name: 'Publish request' }).click();
+    await page.waitForURL(/\/en\/requests\/(?!new)[^/]+$/);
+    await expect(page.getByText('3 Bourdillon Road, Ikoyi, Lagos')).toBeVisible();
+    await expect(page.getByText('The blue gate, Aminu Kano Crescent')).toBeVisible();
     expect(errors).toEqual([]);
   });
 });
@@ -1039,6 +2022,28 @@ test.describe('customer: Ask Suskii', () => {
     await expect(card.getByTestId('map-fallback')).toContainText('Pickup point set');
     await expect(card.getByTestId('concierge-publish')).toBeEnabled();
     await expect(card.getByTestId('concierge-pin-choose')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // C3 (2026-12-22): the time was ahead when Ask Suskii took it down, and the card did not show it.
+  test('Post request says when the time the customer gave has passed', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.4459, longitude: 3.475 });
+    const errors = watchErrors(page);
+    await page.clock.install({ time: new Date('2026-12-22T09:30:00') });
+    await page.goto(`${base}/en/concierge`);
+    await ask(page, 'Deliver a parcel for me in an hour');
+    await ask(page, 'Yaba market, by the bus stop');
+    const card = page.getByTestId('concierge-publish-card');
+    await expect(card.getByText('22 Dec 2026, 10:30')).toBeVisible();
+    await card.getByTestId('map-use-my-location').click();
+    await expect(card.getByTestId('map-fallback')).toContainText('Pickup point set');
+    await page.clock.fastForward('01:05:00');
+    await card.getByTestId('concierge-publish').click();
+    await expect(card.getByTestId('concierge-schedule-error')).toHaveText(
+      'That time has already passed. Pick a later one.',
+    );
+    await expect(page).toHaveURL(`${base}/en/concierge`);
     expect(errors).toEqual([]);
   });
 

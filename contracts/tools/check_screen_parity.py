@@ -41,16 +41,24 @@ ALIASES = {
 PLATFORM = {
     ("auth", "signInWithIdToken"): "native Google/Apple sheet; the website redirects (signInWithProvider)",
     ("auth", "signInWithProvider"): "browser OAuth redirect; the app uses the native sheet (signInWithIdToken)",
+    ("auth", "watchSession"): "the website is open to visitors and asks the browser whether this is one; "
+                              "the app starts at sign-in",
     ("user", "changeCountry"): "a phone travels and reads the network it is on; the website has no network to read",
     ("user", "countryAtPoint"): "asked with the phone's GPS before the Meet area, which is app only (OD-39)",
+    ("bootstrap", "watchNotifications"): "the app keeps the provider's standing and listens for staff's "
+                                         "decision; the website asks the server at each mode switch",
     ("providerKyc", "watchKycProfile"): "the app streams the profile; the website reads it (getKycProfile)",
     ("providerKyc", "getKycProfile"): "the website reads the profile; the app streams it (watchKycProfile)",
     ("support", "getTickets"): "the website reads tickets; the app streams them (watchTickets)",
     ("support", "watchTickets"): "the app streams tickets; the website reads them (getTickets)",
+    ("provider", "watchMyOffers"): "the app streams a provider's offers; the website reads them (getMyOffers)",
+    ("provider", "getMyOffers"): "the website reads a provider's offers; the app streams them (watchMyOffers)",
     ("user", "getProfile"): "the website reads the profile; the app streams it (watchProfile)",
     ("user", "watchProfile"): "the app streams the profile; the website reads it (getProfile)",
     ("itemFloat", "watchItemFloat"): "the app streams a job's goods money; the website reads it with "
                                      "the job (floatReceipt, floatTopUp)",
+    ("safety", "getSharedTrip"): "a Share live trip link, made in either, opens a page of the website: "
+                                 "whoever is sent one may not have the app",
 }
 
 # Suskii Meet v5 (design §7.2, OD-39): profile building and in-Meet safety actions happen where the
@@ -65,7 +73,7 @@ PLATFORM.update({
         "saveProfile", "setArea", "setDiscoveryPrefs", "submitPhoto", "removePhoto",
         "reorderPhotos", "savePrompt", "removePrompt", "getProfile", "giveLocationConsent")},
     **{("meetSafety", m): _MEET_IN_APP for m in (
-        "report", "block", "verificationPose", "submitVerification")},
+        "report", "block", "verificationPose", "submitVerification", "accountNotices")},
     # Suskii Meet VIP and paid boosts (ADR-0047) are bought in the app through Play Billing or
     # Apple IAP (RevenueCat).
     **{("meetSubscription", m): _MEET_IN_APP for m in (
@@ -109,6 +117,11 @@ def app_calls(root: Path) -> set[tuple[str, str]]:
             held = re.escape(m.group(1))
             for c in re.finditer(r"\b" + held + r"\s*[?!]?\s*\.\s*(\w+)\s*\(", text):
                 calls.add((_norm(m.group(2)), c.group(1)))
+        # RequestRepository requests, … requests.method(   a helper in another file that is handed
+        # the repository, such as the draft behind the request form (RequestDraft)
+        for m in re.finditer(r"\b(\w+Repository)\s+(\w+)\s*[,)]", text):
+            for c in re.finditer(r"\b" + re.escape(m.group(2)) + r"\s*\.\s*(\w+)\s*\(", text):
+                calls.add((_norm(m.group(1)), c.group(1)))
         # The auth page holds the auth repository as `auth`; verification goes through `adapter`.
         for m in re.finditer(r"\b(auth|adapter)\.(\w+)\(", text):
             calls.add(({"auth": "auth", "adapter": "verification"}[m.group(1)], m.group(2)))

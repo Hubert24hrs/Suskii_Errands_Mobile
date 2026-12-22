@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -88,10 +87,6 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
         .toUpperCase();
   }
 
-  String _home() => ref.read(modeControllerProvider) == UserMode.provider
-      ? AppRoutes.providerFeed
-      : AppRoutes.customerHome;
-
   Future<void> _save() async {
     if (_saving) return;
     final l10n = AppLocalizations.of(context);
@@ -128,10 +123,8 @@ class _ContactPhonePageState extends ConsumerState<ContactPhonePage> {
       ref
         ..invalidate(authStateProvider)
         ..invalidate(bootstrapProvider);
-      context.go(
-        widget.fromSettings
-            ? AppRoutes.customerSettings
-            : widget.next ?? _home(),
+      ref.read(goOnProvider)(
+        widget.fromSettings ? AppRoutes.customerSettings : widget.next,
       );
     } on Object catch (error) {
       if (!mounted) return;

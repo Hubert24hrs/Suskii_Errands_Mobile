@@ -26,7 +26,7 @@
 >    test. Its secrets, including LiveKit and Vertex, are still in `suskii-staging`'s Secret Manager and are re-applied
 >    by the deploy.
 
-Each Supabase deploy runs, in order (§6.2): **migrations** (dry run, then apply) → **function secrets** from GCP Secret Manager → **Edge Functions** → **auth/project config** (`config push` with a generated `[remotes.deploy]` block) → **smoke test** (`/functions/v1/health` must return 200 with `release` equal to the deployed SHA).
+Each Supabase deploy runs, in order (§6.2): **Google sign-in check** (only where the website has it: asks Google whether the return address and the secret are right, and stops before anything has changed) → **migrations** (dry run, then apply) → **function secrets** from GCP Secret Manager → **Edge Functions** → **auth/project config** (`config push` with a generated `[remotes.deploy]` block) → **smoke test** (`/functions/v1/health` must return 200 with `release` equal to the deployed SHA).
 
 ## Symptoms
 
@@ -87,6 +87,18 @@ Depends on the failed step:
 3. **Data-dependent failure** (e.g. a constraint fails on real data): write a new migration that fixes data or the constraint, merge it, and let it flow through dev and staging.
 4. **Data damaged by a migration**: stop writes if needed (kill switch, RB-13), then restore per RB-09. Only the database owner and one other approver may start a restore.
 
+### "Google refuses this sign-in" or "Google refuses the secret"
+
+The deploy stopped in its first step and nothing changed (`supabase/tools/check_google_login.py`).
+
+- **`redirect_uri_mismatch`**: in Google Cloud → Google Auth Platform → Clients, open the first
+  client in `GOOGLE_CLIENT_IDS` and add the address the message names. Google may need some minutes.
+- **`invalid_client`**: the secret in GitHub is not a live secret of that client. Google shows a
+  secret once, so add a new one, save it as `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`, then disable and
+  delete the old one. Check the ending Google shows (`****abcd`) against what you copied.
+
+Then run the deploy again for the same SHA.
+
 ### Auth config push failed
 
 1. Compare the generated `[remotes.deploy]` block in the run log with the environment variables (`SITE_URL`, `ADDITIONAL_REDIRECT_URLS`, project ref).
@@ -123,7 +135,7 @@ Depends on the failed step:
 | Supabase project in the client organisation; named secret API key `monitoring`. Set `HEALTH_CHECK_API_KEY` with `python supabase/tools/set_health_key.py <project-ref> <env> infra-<env>`, which proves the key against `health` before saving it, rather than by copy and paste. A truncated or wrong-project key fails the smoke test with 401 | Supabase dashboard |
 | GitHub environment `<env>` (`dev`, `staging`, `production`) with the variables and secrets listed at the top of `_deploy-supabase.yaml`; required reviewers on `production` (needs a paid GitHub plan on a private repo, infra-cicd I-1) | GitHub → Settings → Environments |
 | App Attest capability on the iOS App ID; `IOS_APP_ID` = `<team id>.<bundle id>`; `APP_ATTEST_ENVIRONMENT` matching the build the environment serves (`development` for Xcode builds; `production` for TestFlight and App Store, with `APP_ATTEST_VALIDATION_CATEGORIES=2,4` where TestFlight builds must pass). A mismatch shows as verdict reason `environment_mismatch` | Apple Developer account; GitHub environment variables |
-| Social sign-in (optional per environment): `GOOGLE_CLIENT_IDS` with the **web** client ID first, then Android and iOS; `GOOGLE_SKIP_NONCE_CHECK=true` when an iOS client ID is listed (Supabase's instruction for native iOS); `APPLE_CLIENT_IDS` with the app bundle ID (and the Services ID if the web app offers Apple). Secrets `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` / `SUPABASE_AUTH_EXTERNAL_APPLE_SECRET` only for the web OAuth flow; the Apple one expires every 6 months (RB-10). After the first push, confirm in the dashboard that every client ID is listed | Google Cloud console, Apple Developer account; GitHub environment |
+| Social sign-in (optional per environment): `GOOGLE_CLIENT_IDS` with the **web** client ID first, then Android and iOS; `GOOGLE_SKIP_NONCE_CHECK=true` when an iOS client ID is listed (Supabase's instruction for native iOS); `APPLE_CLIENT_IDS` with the app bundle ID (and the Services ID if the web app offers Apple). Secrets `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` / `SUPABASE_AUTH_EXTERNAL_APPLE_SECRET` only for the web OAuth flow; the Apple one expires every 6 months (RB-10). The secret must belong to the **first** client ID, whose *Authorised redirect URIs* must hold `https://<project-ref>.supabase.co/auth/v1/callback`, and `ADDITIONAL_REDIRECT_URLS` must hold the website (`https://app.suskiierrand.com/**` in production). Production has a client of its own for the website, *Suskii website (production)*, listed before the one the app signs in with, because the older client still serves the previous backend. After the first push, confirm in the dashboard that every client ID is listed | Google Cloud console, Apple Developer account; GitHub environment |
 | GitHub environment `infra-<env>` with the variables listed in `infra-deploy.yaml` | GitHub → Settings → Environments |
 | Repository variables `DEPLOY_DEV_ENABLED` / `DEPLOY_STAGING_ENABLED` = `true`, and `TF_STATE_BUCKET` | GitHub → Settings → Variables |
 | First deploy watched end to end; rollback rehearsed once on staging | This runbook |

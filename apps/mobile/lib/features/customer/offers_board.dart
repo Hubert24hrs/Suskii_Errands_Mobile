@@ -141,13 +141,15 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
         !await _confirmAboveAsk(amount, offer.amount)) {
       return;
     }
-    await _run('counter', offer.id, () async {
+    // Another price or message is another counter, with its own key.
+    final intent = 'counter:${amount.minorUnits}:$message';
+    await _run(intent, offer.id, () async {
       await ref
           .read(offerRepositoryProvider)
           .counterOffer(
             offerId: offer.id,
             amount: amount,
-            idempotencyKey: _keyFor('counter', offer.id),
+            idempotencyKey: _keyFor(intent, offer.id),
             message: message.isEmpty ? null : message,
           );
     });

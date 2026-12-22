@@ -5,17 +5,11 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import '../../app/device_location.dart';
-import '../../app/error_l10n.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import 'common/meet_common.dart';
+import 'common/meetups_near.dart';
 import 'meet_labels.dart';
-
-/// Where the list is sorted from. Asked once per visit, never stored: when
-/// location is off or refused the list is simply sorted by time.
-final _meetNearProvider = FutureProvider.autoDispose<GeoPoint?>(
-  (ref) async => (await ref.watch(deviceLocationProvider).current()).point,
-);
 
 /// Suskii Meet: discover meet-ups near you, and the ones you host or joined.
 class MeetPage extends ConsumerWidget {
@@ -54,22 +48,26 @@ class _Discover extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final near = ref.watch(_meetNearProvider);
-    if (near.isLoading) return const _Loading();
-    final list = ref.watch(nearbyMeetupsProvider(near.value));
+    final list = ref.watch(meetupsAroundProvider);
     return _MeetupList(
       value: list,
-      header: const _SafetyNote(),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const _SafetyNote(),
+          if (list.value?.isNotEmpty ?? false)
+            const MeetupsNearLine(
+              padding: EdgeInsets.only(bottom: SSpacing.md),
+            ),
+        ],
+      ),
       empty: SEmptyState(
         icon: Icons.groups_outlined,
         title: l10n.meetEmptyTitle,
         message: l10n.meetEmptyBody,
       ),
-      onRefresh: () async {
-        ref.invalidate(nearbyMeetupsProvider(near.value));
-        await ref.read(nearbyMeetupsProvider(near.value).future);
-      },
-      onRetry: () => ref.invalidate(nearbyMeetupsProvider(near.value)),
+      onRefresh: () => refreshMeetupsAround(ref),
+      onRetry: () => ref.invalidate(nearbyMeetupsProvider),
     );
   }
 }
@@ -121,40 +119,33 @@ class _MeetupList extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return value.when(
-      loading: () => const _Loading(),
-      error: (Object error, _) => SErrorState(
-        title: l10n.stateErrorGeneric,
-        message: localizedError(l10n, error),
-        retryLabel: l10n.actionRetry,
-        onRetry: onRetry,
-      ),
-      data: (List<Meetup> meetups) => RefreshIndicator(
-        onRefresh: onRefresh,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            SSpacing.gutter,
-            SSpacing.lg,
-            SSpacing.gutter,
-            SSpacing.xxxl * 2,
-          ),
-          children: <Widget>[
-            if (header != null) header!,
-            if (meetups.isEmpty)
-              empty
-            else
-              for (final (int i, Meetup m) in meetups.indexed)
-                SFadeSlideIn(
-                  index: i,
-                  child: MeetupCard(meetup: m),
-                ),
-          ],
+  Widget build(BuildContext context) => MeetAsync<List<Meetup>>(
+    value: value,
+    onRetry: onRetry,
+    loading: const _Loading(),
+    data: (List<Meetup> meetups) => RefreshIndicator(
+      onRefresh: onRefresh,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          SSpacing.gutter,
+          SSpacing.lg,
+          SSpacing.gutter,
+          SSpacing.xxxl * 2,
         ),
+        children: <Widget>[
+          if (header != null) header!,
+          if (meetups.isEmpty)
+            empty
+          else
+            for (final (int i, Meetup m) in meetups.indexed)
+              SFadeSlideIn(
+                index: i,
+                child: MeetupCard(meetup: m),
+              ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _SafetyNote extends StatelessWidget {

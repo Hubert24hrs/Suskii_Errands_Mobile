@@ -46,9 +46,11 @@ audience changes that go with them, are in
   "show me" preference, declared conservatively because it can imply orientation (OD-38). Read only
   by the person's own functions; never in staff tools, analytics or anyone else's export.
 - **Photos** gain Meet profile and status photos and the optional verification selfie (deleted 30
-  days after the decision). Photos are approved by automatic checks only (owner decision,
-  2026-12-01, superseding OD-41): file type, size and dimensions, metadata stripped, exact copies
-  flagged. That changes no Data safety answer, and the privacy policy says it.
+  days after the decision). Each one is checked before anyone else sees it: file type, size and
+  dimensions, metadata stripped, exact copies flagged and, from 1.6.0, Google Cloud Vision for nudity
+  and violence. A person looks at one the check stops or could not look at (ADR-0065, 2026-12-22,
+  which replaces the approval at upload of 2026-12-01). That changes no Data safety answer, and the
+  privacy policy says it.
 - **Messages** gain Meet chat; **App activity → App interactions** (likes, winks, matches,
   reactions, game answers) is newly collected; **Other user-generated content** gains bio, prompts
   and statuses.
@@ -75,8 +77,8 @@ Entered in Play Console on 2026-12-21 (*Saved in Play Console on 2026-12-21*, be
   chooses to type: a business's contact phone (`organizations.contact_phone`), an on-site contact on
   a business request (`request_business_details`), a provider's mobile money payout number
   (`payout_accounts`, encrypted), and a phone Suskii staff may add when they open an account
-  (`admin-onboard`). Trusted contacts, a provider's guarantor and a business member invited by phone
-  are other people's numbers. The purposes were settled when the owner approved the form on
+  (`admin-onboard`). Trusted contacts, a provider's guarantor and, until build 39, a business member
+  invited by phone are other people's numbers. The purposes were settled when the owner approved the form on
   2026-12-21: app functionality is added, and both 2026-10-25 purposes are kept.
 
 **Also from build 38 (found by the 2026-12-21 release review; entered the same day, below).**
@@ -136,9 +138,21 @@ Every type is collected and none is shared. Only call audio is ephemeral, so it 
 shown on the listing. Partial deletion stays **No**: the only partial deletion the app offers is
 deleting the Meet profile, and Meet is off on production. Answer **Yes** when Meet opens there.
 
+**To change before 1.6.0 is sent for review (2026-12-22).** Meet opens to everyone on production with
+this release (OD-82), so **partial deletion becomes Yes**: a person can delete just their Meet profile
+in the app and keep their account. Nothing else in the form changes:
+
+- Google Cloud Vision, which checks Meet photos from this release on, is one more service provider
+  (*Sharing*, below).
+- An address typed to find it on the map goes through our server to Google's address lookup, as a
+  position already did, and is not stored (`geocode`). Address and precise location are declared.
+- A business invites people by email address instead of by phone. The server keeps a keyed fingerprint
+  of the address and a masked form, never the address itself. Email address is declared.
+- A referral code that pays nothing (OD-85) is not a new kind of data.
+
 Unchanged: nothing is shared, nothing else is ephemeral, data is encrypted in transit, and deletion is
-at `https://suskiierrand.com/en/delete-account` (no partial deletion offered). The listing shows "No
-data shared with third parties" and links the privacy policy at `/en/legal/privacy`.
+at `https://suskiierrand.com/en/delete-account`. The listing shows "No data shared with third parties"
+and links the privacy policy at `/en/legal/privacy`.
 
 ## Overview answers
 
@@ -164,6 +178,7 @@ the user asked for it to be sent (which Play also excludes):
 | Trusted contacts, via a trip link | The trip's route and status | User-initiated | — |
 | SOS partner (when contracted) | Position and job details during an SOS | User-initiated emergency | Counsel |
 | Google Cloud Vertex AI (Ask Suskii) | What the person types, redacted, and the errand so far | Service provider | Counsel: Vertex data-handling terms (ai-design §10) |
+| Google Cloud Vision (Suskii Meet, from 1.6.0) | Each Meet photo and its small copy, without the hidden data, a name or an account | Service provider: it looks for nudity and violence, does not keep the photo and does not train on it [V: ADR-0065] | Counsel: the same Google Cloud terms as Vertex AI |
 | LiveKit (in-app calls) | The audio of a call while it happens | Service provider; nothing stored | — |
 
 ## Data collected
@@ -174,7 +189,7 @@ the user asked for it to be sent (which Play also excludes):
 | Personal info → Email address | Yes: every account has one, typed at sign-up or from the Google account (there is no sign-in by phone) | Required (saved 2026-12-21; Optional from 2026-10-25, when phone sign-in existed) | App functionality; Account management | Supabase Auth |
 | Personal info → Phone number | Yes, never to sign in. From build 38 every account's own mobile number, typed at sign-up (OD-79, `private.contact_phones`, encrypted); also a business's contact phone, an on-site contact, a provider's mobile money payout number, a phone added when staff open an account | **Required from build 38** (saved 2026-12-21; Optional from 2026-10-25) | App functionality; Fraud prevention, security and compliance; Account management (see *From app 1.6.0* above) | `organizations`, `request_business_details`, `payout_accounts`, Supabase Auth |
 | Personal info → User IDs | Yes | Required | Account management | Account id |
-| Personal info → Address | Yes (pickup and drop-off descriptions, landmarks) | Required to post an errand | App functionality | `requests` |
+| Personal info → Address | Yes (pickup and drop-off descriptions, landmarks, the home address and other saved places) | Required to post an errand | App functionality | `requests`, `saved_places` |
 | Personal info → Other info | Yes (government ID number, for identity verification; Meet's date of birth, gender and basics) | Optional (the ID number is required for providers, and for customers only when a limit requires it) | App functionality; Fraud prevention, security and compliance | `submit_id_lookup`, `kyc` schema, `meet_profiles` |
 | Personal info → Race and ethnicity | Yes (Meet's optional ethnicity, stored only with the `meet_sensitive_data` consent) | Optional | App functionality | `meet_profiles.ethnicity` |
 | Financial info → Purchase history | Yes (jobs, payments, refunds, tips; from build 38 also Meet plans and boosts bought through Google Play) | Required | App functionality; Analytics | `payments`, ledger; `meet_billing_customers`, RevenueCat |
@@ -184,7 +199,7 @@ the user asked for it to be sent (which Play also excludes):
 | Location → Approximate location | Yes (2026-10-24): the **country** a new account is created in, inferred on the device from the mobile network, the SIM, the time zone or the region setting, with no permission, and sent once at sign-up. `VERIFY-IN-RESEARCH` whether a country-level inference counts as approximate location in Play's definition; declaring it is the conservative answer, and costs nothing because precise location is declared anyway | Required (it decides which country's rules apply) | App functionality | `lib/app/device_country.dart`, `profiles.country_code` |
 | Messages → Other in-app messages | Yes (job chat; Ask Suskii, redacted) | Optional | App functionality | `messages`, `ai_messages` |
 | Audio → Voice or sound recordings | Yes, **processed ephemerally**: the audio of an in-app call, never stored | Optional | App functionality | `call-token`, LiveKit; `calls` holds metadata only |
-| Photos and videos → Photos | Yes (ID documents, receipts, proof of delivery, request photos) | Required for some steps (KYC, proof) | App functionality; Fraud prevention, security and compliance | storage buckets |
+| Photos and videos → Photos | Yes (ID documents, receipts, proof of delivery, request photos; Meet profile and status photos and the optional verification selfie) | Required for some steps (KYC, proof) | App functionality; Fraud prevention, security and compliance | storage buckets |
 | App activity → App interactions | Yes (Meet's likes, winks, matches, reactions and game answers; the Online label) | Optional | App functionality | Meet tables, `meet_presence` |
 | App activity → Other user-generated content | Yes (errand descriptions, ratings and reviews, support tickets, disputes) | Optional per feature | App functionality | various |
 | App info and performance → Crash logs | Yes, when Sentry is configured | Collected automatically | Analytics; App functionality | `crash_reporting.dart` (no user id, no request bodies) |
@@ -235,6 +250,7 @@ voice mode is not built.
   **2026-12-21: declared again and saved** with build 38, with the owner's approval: *Mobile
   payments and digital wallets* only (payments held until the job is confirmed, providers'
   earnings and withdrawals). Play asked for no documents. *Rewards, points … and other
-  incentives* is not declared, because production has referrals and promo codes off and a
-  referral rate of 0 in Nigeria and Rwanda: declare it, and retake IARC, before either is
-  switched on. It waits in Publishing overview with the build (managed publishing).
+  incentives* is not declared, because production has promo codes off and a referral rate of 0
+  in Nigeria and Rwanda: declare it, and retake IARC, before a cash reward (a rate above 0) or a
+  promo code is switched on. Sharing and entering a referral code that pays nothing (OD-85) needs
+  neither. It waits in Publishing overview with the build (managed publishing).

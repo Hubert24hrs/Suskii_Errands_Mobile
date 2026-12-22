@@ -5,10 +5,12 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'supabase_gateway.dart';
+import 'supabase_mappers.dart';
 
 /// Suskii Meet v5 M1 over Supabase (design §6.6). Every read and write is a
 /// `meet_*` function (contracts/v1 rpc-catalog): the Meet tables have no
-/// client grant at all, so every visibility rule lives on the server.
+/// client grant at all, so every visibility rule lives on the server. The
+/// one exception is the caller's own rows of `notifications`.
 ///
 /// Arguments are literal maps at each call site, so
 /// `contracts/tools/check_frontend_calls.py` checks them against the
@@ -682,7 +684,12 @@ class SupabaseMeetSafetyRepository implements MeetSafetyRepository {
         'p_block': block,
       }, true),
     );
-    return MeetReportReceipt(reportId: row['report_id'] as String);
+    // `meet_report` answers with the id alone: what was asked is what is done,
+    // except that a concern about nobody blocks nobody.
+    return MeetReportReceipt(
+      reportId: row['report_id'] as String,
+      blocked: block && subjectKind != MeetSubjectKind.none,
+    );
   }
 
   @override
@@ -734,6 +741,20 @@ class SupabaseMeetSafetyRepository implements MeetSafetyRepository {
     });
     return VerificationPoseStatus.submitted;
   }
+
+  @override
+  Future<List<AppNotification>> accountNotices() async => <AppNotification>[
+    for (final row in await _gw.selectList(
+      'notifications',
+      'id, kind, title_key, body_key, deep_link, read_at, created_at',
+      column: 'kind',
+      value: 'meet_account',
+      orderBy: 'id',
+      ascending: false,
+      limit: 50,
+    ))
+      appNotificationFromRow(row),
+  ];
 }
 
 /// Meet photos, read per request through the authenticated object endpoint

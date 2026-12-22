@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(20);
+SELECT plan(26);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('cccccccc-1111-4111-8111-dddddddddddd', '2348000000131'),   -- customer
@@ -80,6 +80,10 @@ RESET ROLE;
 SELECT is((SELECT count(*)::int FROM public.notifications
            WHERE user_id = 'cccccccc-1111-4111-8111-dddddddddddd' AND kind = 'offer_received'), 1,
   'the customer hears about the offer');
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = 'cccccccc-1111-4111-8111-dddddddddddd' AND kind = 'offer_received'),
+  '/requests/' || (SELECT id FROM nf WHERE name = 'r')::text || '/offers',
+  'and the alert opens the offers on their request');
 
 SELECT set_config('request.jwt.claims',
   '{"sub": "cccccccc-1111-4111-8111-dddddddddddd", "role": "authenticated", "aal": "aal1"}', true);
@@ -90,6 +94,9 @@ RESET ROLE;
 SELECT is((SELECT count(*)::int FROM public.notifications
            WHERE user_id = 'cccccccc-2222-4222-8222-dddddddddddd' AND kind = 'offer_countered'), 1,
   'and the provider hears about the counter');
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = 'cccccccc-2222-4222-8222-dddddddddddd' AND kind = 'offer_countered'),
+  '/offers', 'and the alert opens their own offers, because the request page is the customer''s');
 
 SELECT set_config('request.jwt.claims',
   '{"sub": "cccccccc-2222-4222-8222-dddddddddddd", "role": "authenticated", "aal": "aal1"}', true);
@@ -118,6 +125,12 @@ SELECT public.set_job_status('key-nf-enroute-p-000001', (SELECT id FROM nf WHERE
 SELECT public.send_message('key-nf-msg-p-00000000001', (SELECT id FROM nf WHERE name = 'r'),
   'On my way.');
 RESET ROLE;
+SELECT set_config('request.jwt.claims',
+  '{"sub": "cccccccc-1111-4111-8111-dddddddddddd", "role": "authenticated", "aal": "aal1"}', true);
+SET LOCAL ROLE authenticated;
+SELECT public.send_message('key-nf-msg-c-00000000001', (SELECT id FROM nf WHERE name = 'r'),
+  'Thank you.');
+RESET ROLE;
 SELECT is((SELECT count(*)::int FROM public.notifications
            WHERE user_id = 'cccccccc-1111-4111-8111-dddddddddddd' AND kind = 'job_status'), 1,
   'the customer is told the provider set off');
@@ -129,6 +142,21 @@ SELECT is((SELECT count(*)::int FROM public.notifications
 SELECT ok((SELECT NOT (params ? 'body') FROM public.notifications
            WHERE kind = 'chat_message' LIMIT 1),
   'which does not carry the text: a preview on a lock screen is a message read by whoever holds the phone');
+-- The app finds a chat by its job, so a link with the conversation's own id opened an empty one.
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = 'cccccccc-1111-4111-8111-dddddddddddd' AND kind = 'chat_message'),
+  '/chat/' || (SELECT id FROM nf WHERE name = 'r')::text, 'the customer''s alert opens the chat of that job');
+SELECT is((SELECT deep_link FROM public.notifications
+           WHERE user_id = 'cccccccc-2222-4222-8222-dddddddddddd' AND kind = 'chat_message'),
+  '/chat/' || (SELECT id FROM nf WHERE name = 'r')::text, 'and so does the provider''s');
+SELECT is((SELECT count(*)::int FROM public.notifications
+           WHERE kind = 'chat_message' AND params ->> 'request_id' = (SELECT id FROM nf WHERE name = 'r')::text), 2,
+  'both carry the job in their params');
+SELECT is((SELECT count(*)::int FROM public.notifications n
+           JOIN public.messages m ON m.id::text = n.params ->> 'message_id'
+             AND m.conversation_id::text = n.params ->> 'conversation_id'
+           WHERE n.kind = 'chat_message'), 2,
+  'beside the message and the conversation, as before');
 
 -- ---------------------------------------------------------------------------
 -- Reading them.

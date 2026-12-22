@@ -71,6 +71,7 @@ The spec lists nine accounts. Double entry needs four more, recorded in [ADR-001
 | `platform_promo_expense` | Expense | debit | Spec |
 | `platform_referral_expense` | Expense | debit | **Added** — makes the spec's `platform_revenue − referral_commissions` reportable |
 | `chargeback_losses` | Expense | debit | **Added** — chargeback fees and unrecovered amounts |
+| `platform_bank` | Asset | debit | **Added 2026-12-22** (ADR-0066): the company's own bank account and mobile money, as far as it pays providers by hand. Below zero is what the company has advanced |
 
 Without an asset account there is nothing to debit when a customer pays, so the ledger cannot balance. Splitting it into pending and available is what makes the spec's daily reconciliation mechanical: pending must match what the gateway says it owes us, available must match the merchant balance.
 
@@ -151,6 +152,18 @@ Posted by the reconciliation job when the gateway settlement report arrives, T+1
 | `provider_earnings` | +84.60 | earnings paid out |
 | `gateway_available` | −84.10 | amount received by the provider |
 | `gateway_available` | −0.50 | transfer fee, provider bears (OD-10 default) |
+| **Sum** | **0.00** | zero-sum ✓ |
+
+#### 1d by hand. A person paid the provider (ADR-0066)
+
+The same payout, sent by staff from the company's bank with a charge of 0.50. Nothing leaves the gateway, and the charge is the platform's (ADR-0034).
+
+| Account | Amount (USD) | Why |
+|---|---:|---|
+| `provider_earnings` | +84.60 | earnings paid out |
+| `platform_bank` | −84.60 | the company advanced it |
+| `gateway_fees` | +0.50 | the bank's charge |
+| `platform_bank` | −0.50 |  |
 | **Sum** | **0.00** | zero-sum ✓ |
 
 #### 2. Tip confirmed
@@ -356,6 +369,14 @@ hold: no goods money is released and no earnings are recognised until finance de
 | `provider_earnings` | −84.60 | provider's full balance restored |
 | **Sum** | **0.00** | zero-sum ✓ |
 
+#### 8 by hand. The bank sent a payment by hand back
+
+| Account | Amount (USD) | Why |
+|---|---:|---|
+| `platform_bank` | +84.60 | back in the company's account; the charge stays spent |
+| `provider_earnings` | −84.60 | the provider's balance restored |
+| **Sum** | **0.00** | zero-sum ✓ |
+
 #### 9. Referral earnings withdrawn
 
 | Account | Amount (USD) | Why |
@@ -398,9 +419,10 @@ Exact event names and verify-response field names are `VERIFY-IN-RESEARCH` again
 1. Pull each gateway's settlement report for the previous day.
 2. **Pending ↔ gateway receivable:** sum of `gateway_pending` must equal captured-but-unsettled amounts per the report.
 3. **Available ↔ merchant balance:** `gateway_available` must equal the gateway's reported available balance.
-4. **Per-transaction match:** every capture, refund and transfer in the report maps to exactly one ledger transaction by `gateway_reference`.
-5. Post `1b`-style settlement entries for everything the report confirms.
-6. Any difference raises a finance alert and opens a reconciliation case (runbook RB-03). **The ledger is never adjusted to match silently.**
+4. **By hand ↔ the bank statement:** every line of `platform_bank` is one transfer on the company's statement, found by the payout's reference. A balance below zero is what may be taken out of the gateway's balance once that is allowed; taking it out is posted `platform_bank` + / `gateway_available` − (RB-04).
+5. **Per-transaction match:** every capture, refund and transfer in the report maps to exactly one ledger transaction by `gateway_reference`.
+6. Post `1b`-style settlement entries for everything the report confirms.
+7. Any difference raises a finance alert and opens a reconciliation case (runbook RB-03). **The ledger is never adjusted to match silently.**
 
 ## Decisions this document needs
 
@@ -420,6 +442,7 @@ OD-19 is added to [OPEN-DECISIONS.md](../OPEN-DECISIONS.md).
 - After a job reaches `CLOSED`, `held_funds` and `item_float` for that job are exactly zero.
 - `provider_earnings` credited for a job = agreed amount − commission − gateway fee + float spent + tips − tip fees.
 - Sum of refunds for a payment ≤ the payment amount.
-- A payout is posted only on a success webhook; a failed transfer posts nothing.
+- A payout is posted only on a success webhook, or, for one paid by hand, when staff record the bank's reference; a failed transfer posts nothing.
+- A payout paid by hand never touches `gateway_available`, and one the gateway sends never touches `platform_bank`.
 - A referral commission is never posted twice for the same `(request_id, referrer_id)`.
 - `platform_revenue − platform_referral_expense − platform_promo_expense` for a period matches the finance report.

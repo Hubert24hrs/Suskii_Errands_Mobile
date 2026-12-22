@@ -16,6 +16,7 @@ import {
   directoryRepository as mockDirectoryRepository,
   disputeRepository as mockDisputeRepository,
   jobsRepository as mockJobsRepository,
+  manualPayoutsRepository as mockManualPayoutsRepository,
   meetVerificationRepository as mockMeetVerificationRepository,
   onboardingRepository as mockOnboardingRepository,
   metricsRepository as mockMetricsRepository,
@@ -32,6 +33,8 @@ import {
   mockBehavior,
 } from '@/mocks/repositories';
 import { MockFinanceRepository } from '@/mocks/repos/finance';
+import { MockMeetOpeningRepository } from '@/mocks/repos/meetOpening';
+import { MockMeetSafetyRepository } from '@/mocks/repos/meetSafety';
 
 import { SupabaseAdminUsersRepository } from './supabase/adminUsersRepository';
 import { SupabaseAiUsageRepository, SupabaseServicesRepository } from './supabase/catalogueRepository';
@@ -46,6 +49,9 @@ import { SupabaseFinanceRepository } from './supabase/financeRepository';
 import { SupabaseGateway } from './supabase/gateway';
 import { SupabasePromoRepository, SupabaseReferralRepository } from './supabase/growthRepository';
 import { SupabaseJobsRepository } from './supabase/jobsRepository';
+import { SupabaseManualPayoutsRepository } from './supabase/manualPayoutsRepository';
+import { SupabaseMeetOpeningRepository } from './supabase/meetOpeningRepository';
+import { SupabaseMeetSafetyRepository } from './supabase/meetSafetyRepository';
 import { SupabaseMeetVerificationRepository } from './supabase/meetVerificationRepository';
 import { SupabaseOnboardingRepository } from './supabase/onboardingRepository';
 import { SupabasePaymentsRepository } from './supabase/paymentsRepository';
@@ -107,6 +113,9 @@ export const verificationRepository = gw
   : mockVerificationRepository;
 export const jobsRepository = gw ? new SupabaseJobsRepository(gw) : mockJobsRepository;
 export const paymentsRepository = gw ? new SupabasePaymentsRepository(gw) : mockPaymentsRepository;
+export const manualPayoutsRepository = gw
+  ? new SupabaseManualPayoutsRepository(gw)
+  : mockManualPayoutsRepository;
 export const referralRepository = gw ? new SupabaseReferralRepository(gw) : mockReferralRepository;
 export const promoRepository = gw ? new SupabasePromoRepository(gw) : mockPromoRepository;
 export const disputeRepository = gw ? new SupabaseDisputeRepository(gw) : mockDisputeRepository;
@@ -133,6 +142,14 @@ export const financeRepository = gw
 export const meetVerificationRepository = gw
   ? new SupabaseMeetVerificationRepository(gw)
   : mockMeetVerificationRepository;
+// Meet reports: what was reported, the person it is about, and what staff decided (2026-12-22).
+export const meetSafetyRepository = gw
+  ? new SupabaseMeetSafetyRepository(gw)
+  : new MockMeetSafetyRepository(mockDb, mockBehavior);
+// What has to be true before Meet opens, and who may use it before that (2026-12-22).
+export const meetOpeningRepository = gw
+  ? new SupabaseMeetOpeningRepository(gw)
+  : new MockMeetOpeningRepository(mockDb, mockBehavior);
 // Onboarding people and businesses: super admins anywhere, country admins in their countries
 // (2026-12-10).
 export const onboardingRepository = gw

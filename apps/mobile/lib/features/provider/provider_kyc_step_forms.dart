@@ -114,9 +114,9 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
     super.dispose();
   }
 
-  /// One key per submission intent (M3.14): kept on failure so a retry
-  /// replays instead of creating a second step record.
-  String? _submitKey;
+  /// One key per set of answers (M3.14): kept on failure so a retry replays
+  /// instead of creating a second step record.
+  final IntentKey _submitKey = IntentKey();
 
   Future<void> _submit(Object input) async {
     setState(() {
@@ -124,11 +124,10 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
       _error = null;
     });
     try {
-      _submitKey ??= newIdempotencyKey();
       await ref
           .read(providerKycRepositoryProvider)
-          .submitStep(widget.kind, input, idempotencyKey: _submitKey!);
-      _submitKey = null;
+          .submitStep(widget.kind, input, idempotencyKey: _submitKey.of(input));
+      _submitKey.done();
       if (mounted) Navigator.of(context).pop();
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
@@ -303,16 +302,13 @@ class _KycStepFormState extends ConsumerState<KycStepForm> {
           ),
           const SizedBox(height: SSpacing.lg),
           _buildFields(l10n),
-          if (_error != null) ...<Widget>[
-            const SizedBox(height: SSpacing.md),
-            Text(
-              localizedError(l10n, _error!),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-          ],
           const SizedBox(height: SSpacing.xl),
+          SInlineError(
+            message: switch (_error) {
+              null => null,
+              final error => localizedError(l10n, error),
+            },
+          ),
           if (widget.kind != KycStepKind.providerFacial)
             SButton(
               label: l10n.verifySubmit,

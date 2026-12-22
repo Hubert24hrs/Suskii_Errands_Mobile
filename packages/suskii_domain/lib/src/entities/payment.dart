@@ -48,7 +48,17 @@ abstract class Payment with _$Payment {
       _$PaymentFromJson(json);
 }
 
+/// [Payment.failureReasonKey] of a payment nobody finished in time
+/// (`private.expire_payments`).
+const String paymentTtlExpiredKey = 'payment_ttl_expired';
+
 extension PaymentCharge on Payment {
+  /// The window closed before the money arrived. Not a refusal: a transfer
+  /// may still be on its way.
+  bool get ranOutOfTime =>
+      status == PaymentStatus.failed &&
+      failureReasonKey == paymentTtlExpiredKey;
+
   /// The lines this payment was charged as, for showing beside a pending or
   /// failed attempt. Null when the snapshot is missing.
   PaymentQuote? get charge {

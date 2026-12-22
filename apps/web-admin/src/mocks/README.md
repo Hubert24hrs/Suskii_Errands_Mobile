@@ -22,7 +22,7 @@ mocks/
     directory.ts    Users/providers/businesses/workers/vehicles + suspend
     verification.ts Queues, claim/approve/reject, 60s document-view grants
     jobs.ts         Job search, timeline, live-map watch
-    payments.ts     Holds/settlements/payouts/withdrawals + approval flows
+    payments.ts     Holds/payouts/withdrawals + approval flows
     growth.ts       Referrals (flags, campaigns) + promos
     trust.ts        Disputes, support tickets, SOS console, risk cases
     config.ts       Config w/ approval flow, analytics, audit log, AI assistant
@@ -50,7 +50,8 @@ src/lib/
   refused by `approveWithdrawal` with `ERR_APPROVAL_REQUIRED`; the UI then
   uses `requestApproval` → `confirmApproval` by a *different* admin (same
   admin → `ERR_INVALID_STATE`); config changes use `proposeChange` →
-  `approveChange` by a different admin.
+  `approveChange` by a different admin, two of them for a commission (the
+  proposer, or somebody who has approved it already → `ERR_PERMISSION_DENIED`).
 - **Audit log** — append-only; every mutation (and session event) writes an
   entry via `db.appendAudit`. Readable by super_admin only, filterable, and
   watchable live.
@@ -61,14 +62,14 @@ src/lib/
   `admin-kojo` (support), `admin-zainab` (finance), `admin-sola` (disputes,
   MFA not yet enrolled — demo for `enforceMfa`). `switchPersona(id)` jumps
   between them without the password dance (audit-logged demo hook).
-- Metrics for NG / KE / GH. Directory: users `mu-1..8` (mu-4 suspended,
+- Metrics for NG / KE / RW / GH. Directory: users `mu-1..8` (a customer is never suspended,
   mu-7 flagged), providers `mp-1..6` (mp-4 suspended), businesses `mb-1..3`,
   workers `mw-1..3`, vehicles `mv-1..4`.
 - Verification: `vq-1..7` covering all five kinds and all four statuses.
 - Jobs `job-1..8` across the state machine with timelines + route points
   (job-1 in_progress with live position; job-5 disputed; job-7
   payment_pending).
-- Payments: holds `pay-hold-1/2`, settlement `pay-set-1`, payouts
+- Payments: holds `pay-hold-1/2`, payouts
   `pay-pay-1/2`, withdrawals `pay-wd-1` (awaiting second approval — first by
   admin-zainab), `pay-wd-2` (single_pending, below threshold — directly
   approvable), `pay-wd-3` (approved), `pay-wd-4` (single_pending, ₦45,000 —
@@ -81,15 +82,18 @@ src/lib/
   RIDEGH15 draft.
 - Disputes `disp-1` (in_review, 3 evidence refs, held ₦25,000), `disp-2`
   (open). Resolution quotes are server-computed in the repo.
-- Tickets `st-1..3`. SOS: `sos-1` active with the one location sent with it,
+- Jobs: `job-9` is paid and has not moved for two days, so it is the one whose two
+  phone numbers `jobContact` gives, with an audit entry each time.
+- Tickets: `st-1` new, `st-2` waiting for the customer, `st-3` closed, `st-4` waiting
+  for us and already assigned. SOS: `sos-1` active with the one location sent with it,
   `sos-2` acknowledged with none and no phone number on file, `sos-3` closed as a
   false alarm with a note. Changes arrive through `sosRepository.watchAlerts`;
   `contactPhone` gives the raiser's number for an open alert and writes an audit
   entry each time.
 - Risk cases `rk-1..3`. Feature flags ×5, country packs NG/KE/GH,
   commissions NG 1250 / KE 1200 / GH 1300 bps; `cc-1` is a pending GH
-  commission change (1100 bps) for the approval flow.
-- Analytics: 30-day series ×5 metrics ×3 countries (deterministic).
+  commission change (1100 bps) with one of its two approvals, for the approval flow.
+- Analytics: 30-day series ×4 metrics × NG and RW (deterministic, amounts in minor units).
 - Audit log seeded with 5 historical entries.
 
 ## Semantic notes

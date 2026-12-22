@@ -13,6 +13,7 @@ import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/dialler.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
+import 'package:suskii_mobile/app/trip_map.dart';
 import 'package:suskii_mobile/features/customer/sos_sheet.dart';
 
 import '../support/harness.dart';
@@ -162,6 +163,9 @@ class _Safety implements SafetyRepository {
     String jobId, {
     required String idempotencyKey,
   }) => inner.createTripShareLink(jobId, idempotencyKey: idempotencyKey);
+
+  @override
+  Future<void> stopTripShare(String shareId) => inner.stopTripShare(shareId);
 }
 
 /// A job the mock has under way (the provider is en route). The mock refuses
@@ -309,7 +313,6 @@ void main() {
   }) async {
     final app = await TestApp.pump(
       tester,
-      prefs: const <String, Object>{'welcome_seen': true},
       overrides: [
         deviceLocationProvider.overrideWithValue(_Location()),
         ...overrides,
@@ -806,7 +809,7 @@ void main() {
       );
       expect(find.text(l10n.trackingShareTrip), findsNothing);
       // The rest of the tracking screen is still there.
-      expect(find.text(l10n.trackingLiveHint), findsOneWidget);
+      expect(find.byType(TripMap), findsOneWidget);
       await openSos(tester);
       await send(tester);
       expect(find.text(l10n.sosActiveBody), findsOneWidget);

@@ -105,4 +105,104 @@ void main() {
     expect((await repo.listMeetups()).any((Meetup m) => m.id == id), isFalse);
     expect((await repo.myMeetups()).single.isCancelled, isTrue);
   });
+
+  group('reporting (M2)', () {
+    test('blocks the host: their meet-ups and your places go', () async {
+      // Chidi hosts meet-1 and meet-3; Kofi is going to both.
+      await repo.joinMeetup('meet-1', idempotencyKey: 'k-j1');
+      await repo.joinMeetup('meet-3', idempotencyKey: 'k-j3');
+      Future<MeetReportReceipt> report() => repo.reportMeetup(
+        'meet-1',
+        reason: MeetReportReason.scamOrMoneyRequest,
+        details: ' Asked for a deposit. ',
+        idempotencyKey: 'k-r1',
+      );
+      final receipt = await report();
+      expect(receipt.blocked, isTrue);
+      expect(db.meetupReports.single.details, 'Asked for a deposit.');
+      expect(await repo.myMeetups(), isEmpty);
+      expect((await repo.listMeetups()).map((Meetup m) => m.id), <String>[
+        'meet-2',
+      ]);
+      await expectLater(
+        repo.getMeetup('meet-1'),
+        throwsA(_code(ErrorCodes.meetupNotFound)),
+      );
+      // A lost answer is still there to be had, although the meet-up is gone.
+      expect((await report()).reportId, receipt.reportId);
+      expect(db.meetupReports, hasLength(1));
+      // The host does not see the person who blocked them either.
+      behavior.currentUserId = 'user-kofi';
+      final mine = await repo.createMeetup(draft(), idempotencyKey: 'k-c');
+      behavior.currentUserId = 'user-chidi';
+      expect(
+        (await repo.listMeetups()).map((Meetup m) => m.id),
+        isNot(contains(mine)),
+      );
+    });
+
+    test('without a block nothing leaves the lists', () async {
+      await repo.joinMeetup('meet-1', idempotencyKey: 'k-j1');
+      final receipt = await repo.reportMeetup(
+        'meet-1',
+        reason: MeetReportReason.spam,
+        block: false,
+        idempotencyKey: 'k-r1',
+      );
+      expect(receipt.blocked, isFalse);
+      expect((await repo.myMeetups()).single.id, 'meet-1');
+    });
+
+    test('not your own, and at most 20 a day', () async {
+      behavior.currentUserId = 'user-chidi';
+      await expectLater(
+        repo.reportMeetup(
+          'meet-1',
+          reason: MeetReportReason.spam,
+          idempotencyKey: 'k-own',
+        ),
+        throwsA(_code(ErrorCodes.invalidArgument)),
+      );
+      behavior.currentUserId = 'user-kofi';
+      for (var i = 0; i < 20; i++) {
+        await repo.reportMeetup(
+          'meet-1',
+          reason: MeetReportReason.spam,
+          block: false,
+          idempotencyKey: 'k-r$i',
+        );
+      }
+      await expectLater(
+        repo.reportMeetup(
+          'meet-1',
+          reason: MeetReportReason.spam,
+          idempotencyKey: 'k-r21',
+        ),
+        throwsA(_code(ErrorCodes.rateLimited)),
+      );
+    });
+  });
+
+  test(
+    'one staff took down is cancelled to those going, gone to others (M3)',
+    () async {
+      await repo.joinMeetup('meet-1', idempotencyKey: 'k-j1');
+      db.meetupsTakenDown.add('meet-1');
+      final seen = await repo.getMeetup('meet-1');
+      expect(seen.isCancelled, isTrue);
+      expect(seen.description, isEmpty);
+      expect(seen.hostFirstName, isEmpty);
+      expect(
+        (await repo.attendees('meet-1')).map((MeetupAttendee a) => a.isHost),
+        <bool>[false],
+      );
+      for (final other in <String>['user-ada', 'user-chidi']) {
+        behavior.currentUserId = other;
+        await expectLater(
+          repo.getMeetup('meet-1'),
+          throwsA(_code(ErrorCodes.meetupNotFound)),
+        );
+      }
+    },
+  );
 }

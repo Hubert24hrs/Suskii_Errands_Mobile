@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -66,25 +67,50 @@ void main() {
       );
     });
 
+    // Owner, 2026-12-22: gently not yet, for 30 days, instead of never.
     test(
-      'an under-18 date is refused, recorded, and never asked again',
+      'an under-18 date is refused for 30 days, then may be tried again',
       () async {
         behavior.currentUserId = 'user-bola';
-        final now = DateTime.now();
-        final result = await access.checkIn(
-          birthDate: DateTime(now.year - 16),
+        final start = DateTime(2026, 12, 22, 12);
+        Future<T> after<T>(Duration time, Future<T> Function() run) =>
+            withClock(Clock.fixed(start.add(time)), run);
+        Future<MeetCheckInResult> checkIn(int age) => access.checkIn(
+          birthDate: DateTime(clock.now().year - age),
           guidelinesVersion: 1,
           idempotencyKey: key(),
         );
+        Future<MeetEligibility?> eligibility() async =>
+            (await access.getState()).eligibility;
+
+        final result = await after(Duration.zero, () => checkIn(16));
         expect(result.status, MeetCheckInStatus.refused);
         expect(result.age, isNull);
-        expect((await access.getState()).eligibility, MeetEligibility.refused);
+
+        // Another date inside the 30 days gets the same answer, and does not
+        // start them again.
+        const later = Duration(days: 29);
+        expect(await after(later, eligibility), MeetEligibility.refused);
+        expect(
+          (await after(later, () => checkIn(30))).status,
+          MeetCheckInStatus.refused,
+        );
+
+        const over = Duration(days: 30);
+        expect(await after(over, eligibility), MeetEligibility.none);
+        // Only another try is allowed: nothing in Meet opens before it passes.
         await expectLater(
-          access.checkIn(
-            birthDate: DateTime(now.year - 30),
-            guidelinesVersion: 1,
-            idempotencyKey: key(),
-          ),
+          after(over, discovery.dailySet),
+          throwsA(_code(ErrorCodes.meetUnavailable)),
+        );
+        expect(
+          (await after(over, () => checkIn(30))).status,
+          MeetCheckInStatus.eligible,
+        );
+        expect(await after(over, eligibility), MeetEligibility.eligible);
+        // Somebody already in keeps the date they gave.
+        await expectLater(
+          after(over, () => checkIn(31)),
           throwsA(_code(ErrorCodes.meetAgeAlreadySet)),
         );
       },

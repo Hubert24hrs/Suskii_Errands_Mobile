@@ -40,7 +40,18 @@ export abstract class MockRepo {
     return serverNow();
   }
 
+  /** Nobody is signed in, and the mock keeps the real backend's rule about that. */
+  protected get isVisitor(): boolean {
+    return this.behavior.visitorsSignIn && !this.db.signedIn;
+  }
+
   protected get currentUser(): AppUser {
+    if (this.isVisitor) throw new AppError(ErrorCodes.unauthenticated);
+    return this.persona;
+  }
+
+  /** Whoever signs in here, signed in or not. */
+  protected get persona(): AppUser {
     const user = this.db.users[this.behavior.currentUserId];
     if (!user) throw new AppError(ErrorCodes.unauthenticated);
     return user;

@@ -25,10 +25,7 @@ void main() {
   }
 
   Future<TestApp> signedIn(WidgetTester tester, {bool meet = false}) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     if (meet) app.database.meet.v5 = true;
     await signInThroughUi(tester);
     return app;

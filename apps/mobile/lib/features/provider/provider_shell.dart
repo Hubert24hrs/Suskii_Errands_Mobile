@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -22,6 +23,18 @@ class ProviderShell extends StatelessWidget {
     return _OnlineHeartbeat(
       child: AppShellScaffold(
         navigationShell: navigationShell,
+        readOnce: <List<ProviderBase<Object?>>>[
+          <ProviderBase<Object?>>[
+            providerHomeProvider,
+            walletSummaryProvider,
+            earningsGoalProvider,
+          ],
+          <ProviderBase<Object?>>[providerJobsHistoryProvider],
+          <ProviderBase<Object?>>[
+            walletSummaryProvider,
+            walletTransactionsProvider,
+          ],
+        ],
         destinations: <ShellDestination>[
           ShellDestination(
             icon: Icons.explore_outlined,

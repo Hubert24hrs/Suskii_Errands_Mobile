@@ -5,6 +5,7 @@ import '../entities/concierge.dart';
 import '../entities/contact_phone.dart';
 import '../entities/dispute.dart';
 import '../entities/item_float.dart';
+import '../entities/meet/meet_safety.dart';
 import '../entities/meetup.dart';
 import '../entities/notification.dart';
 import '../entities/offer.dart';
@@ -88,6 +89,30 @@ class CreateRequestInput {
   final Money? preferredPrice;
   final Money? itemFloat;
   final Money? declaredValue;
+
+  /// Every field, so that a draft is replaced when any of them changes.
+  Object get _fields => (
+    categoryId,
+    isCustomCategory,
+    viaAskSuskii,
+    customCategoryLabel,
+    description,
+    mediaPaths.join('\n'),
+    pickup,
+    destination,
+    urgency,
+    scheduledAt,
+    preferredPrice,
+    itemFloat,
+    declaredValue,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is CreateRequestInput && other._fields == _fields;
+
+  @override
+  int get hashCode => _fields.hashCode;
 }
 
 abstract interface class BootstrapRepository {
@@ -288,7 +313,12 @@ abstract interface class OfferRepository {
 abstract interface class ProviderRepository {
   Future<ProviderHomeSummary> getHomeSummary();
   Stream<List<JobRequest>> watchNearbyRequests();
-  Future<List<Offer>> getMyOffers();
+
+  /// The signed-in provider's own offers across all requests, newest first.
+  /// Re-emits while it is watched, as [OfferRepository.watchOffers] does for
+  /// the customer: a counter-offer lapses in minutes, so it has to reach a
+  /// screen that is already open.
+  Stream<List<Offer>> watchMyOffers();
 
   /// Jobs assigned to the signed-in provider (from PAID_HELD onward, until
   /// terminal), newest activity first. Re-emits on every job event.
@@ -415,9 +445,12 @@ abstract interface class JobProgressRepository {
 }
 
 abstract interface class TrackingRepository {
-  /// Live provider location for an active job: the job's private Realtime
-  /// Broadcast channel (ADR-0009), one point per ping, no database read.
-  Stream<GeoPoint> watchProviderLocation(String jobId);
+  /// Where the provider of an active job is: the last place they were seen,
+  /// at once, then each position their phone sends over the job's private
+  /// Realtime channel (ADR-0009). Their phone sends one when it moves, so
+  /// while the channel is quiet the last one is asked for again. Nothing
+  /// comes before they set off.
+  Stream<LivePosition> watchProviderLocation(String jobId);
 
   /// The provider's side: [fix] goes to the job's channel for the customer's
   /// map, and a movement-gated heartbeat keeps the matching position and the
@@ -628,6 +661,9 @@ abstract interface class SafetyRepository {
     String jobId, {
     required String idempotencyKey,
   });
+
+  /// The link stops working at once, for everybody who has it.
+  Future<void> stopTripShare(String shareId);
 }
 
 /// A live masked call. The access token is minted server-side, room-scoped
@@ -1189,4 +1225,16 @@ abstract interface class MeetupRepository {
   Future<bool> leaveMeetup(String meetupId);
   Future<void> cancelMeetup(String meetupId, {required String idempotencyKey});
   Future<List<MeetupAttendee>> attendees(String meetupId);
+
+  /// Reports a meet-up and, unless [block] is false, blocks its host: their
+  /// meet-ups leave the caller's lists and the caller's places go with them.
+  /// Anybody who can see the meet-up may, in Meet or not; never the host.
+  /// Throws ERR_MEETUP_NOT_FOUND or ERR_RATE_LIMITED.
+  Future<MeetReportReceipt> reportMeetup(
+    String meetupId, {
+    required MeetReportReason reason,
+    String? details,
+    bool block = true,
+    required String idempotencyKey,
+  });
 }

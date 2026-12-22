@@ -189,9 +189,9 @@ SELECT set_eq(
         'meet_discoverable_to', 'meet_pool', 'meet_pool_loop', 'meet_collect_personal_data'],
   '"show me" is read by the owner''s own functions and the discovery predicate (and M1-PR5''s set-based pool, the same predicate), and no staff function (M1-PR8''s export reads the table for the owner and leaves `seeking` out; pgTAP 80)');
 SELECT ok(
-  NOT has_function_privilege('authenticated', 'public.gateway_meet_media_ingested(text, uuid, text, text, text, integer, integer, text)', 'EXECUTE')
+  NOT has_function_privilege('authenticated', 'public.gateway_meet_media_ingested(text, uuid, text, text, text, integer, integer, text, jsonb)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.gateway_meet_media_failed(text, uuid, text)', 'EXECUTE')
-  AND has_function_privilege('service_role', 'public.gateway_meet_media_ingested(text, uuid, text, text, text, integer, integer, text)', 'EXECUTE')
+  AND has_function_privilege('service_role', 'public.gateway_meet_media_ingested(text, uuid, text, text, text, integer, integer, text, jsonb)', 'EXECUTE')
   AND has_function_privilege('service_role', 'public.gateway_meet_media_failed(text, uuid, text)', 'EXECUTE'),
   'the media worker''s two reports are the service role''s alone');
 SELECT is(
@@ -521,10 +521,15 @@ SELECT pg_temp.act('b7411111-1111-4111-8111-747474747474');
 SET LOCAL ROLE authenticated;
 SELECT is(public.meet_set_area('key-74-a-000000052', 6.4475, 3.4706) ->> 'city_code', 'lagos',
   'a replay from the same cell returns the stored answer');
+RESET ROLE;
+-- As if it had been live: before that a wrong area is corrected at once (20261222130300, test 152).
+UPDATE public.meet_profiles SET newcomer_until = now() WHERE id = (SELECT id FROM ids WHERE name = 'a');
+SELECT pg_temp.act('b7411111-1111-4111-8111-747474747474');
+SET LOCAL ROLE authenticated;
 SELECT throws_ok($$SELECT public.meet_set_area('key-74-a-000000053', 6.5095, 3.3711)$$,
   'P0001', 'ERR_MEET_RATE_LIMITED', 'moving again within six hours is refused');
 RESET ROLE;
-UPDATE public.meet_profiles SET area_set_at = now() - interval '7 hours'
+UPDATE public.meet_profiles SET area_set_at = now() - interval '7 hours', newcomer_until = NULL
 WHERE id = (SELECT id FROM ids WHERE name = 'a');
 SELECT pg_temp.act('b7411111-1111-4111-8111-747474747474');
 SET LOCAL ROLE authenticated;
@@ -862,7 +867,7 @@ INSERT INTO public.meet_age_refusal_devices (device_fingerprint_hash, expires_at
 VALUES (sha256('phone-a-74'), now() + interval '1 day');
 SELECT ok(NOT private.meet_discoverable_to((SELECT id FROM ids WHERE name = 'b'),
                                            (SELECT id FROM ids WHERE name = 'a')),
-  'once A''s phone is barred (a sibling refused on it), A is discoverable to nobody');
+  'once A''s phone is barred (staff found somebody else on it under 18), A is discoverable to nobody');
 SELECT is(pg_temp.sees('b7422222-2222-4222-8222-747474747474'), 0, 'and nobody fetches A''s photos');
 SELECT pg_temp.act('b7411111-1111-4111-8111-747474747474');
 SET LOCAL ROLE authenticated;
@@ -1197,7 +1202,7 @@ SELECT set_eq(
 SELECT lives_ok($$SELECT private.erase_account('b7455555-5555-4555-8555-747474747474')$$, 'erasing the account refused as a minor');
 SELECT is((SELECT status || coalesce(birth_date::text, '') FROM public.meet_eligibility
            WHERE user_id = 'b7455555-5555-4555-8555-747474747474'), 'refused_minor',
-  'keeps the refusal, which holds no date and is what bars the phones that account used');
+  'keeps the refusal, which holds no date');
 
 SELECT * FROM finish();
 ROLLBACK;

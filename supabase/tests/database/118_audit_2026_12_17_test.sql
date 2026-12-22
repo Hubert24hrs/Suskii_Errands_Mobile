@@ -2,10 +2,13 @@
 -- read their summary or KYC, or find them by search; Nigeria's admin can. C.1 also: a Kenyan
 -- admin cannot sign out staff. C.2: an admin cannot approve KYC for an account they onboarded.
 -- M.2: a member Meet has held or refused cannot host or join a meet-up.
+-- 20261222130000: an account refused as under 18 finds no meet-ups either, on the day and after
+-- its 30 days, until it has passed a new check-in; one it had a part in stays open to it, so it
+-- can leave or call it off.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(11);
+SELECT plan(24);
 
 UPDATE public.countries SET status = 'beta' WHERE code IN ('NG', 'KE') AND status = 'disabled';
 
@@ -101,6 +104,60 @@ SELECT throws_ok($$SELECT public.create_meetup('key-118-meetup-minor-1', 'Brunch
   'Pancakes.', 'social', 'Brunch Spot, Lekki', 6.43, 3.47,
   now() + interval '2 days', now() + interval '2 days 2 hours', 10)$$,
   'P0001', 'ERR_MEET_UNAVAILABLE', 'nor somebody Meet refused as a minor');
+RESET ROLE;
+
+-- The one refused as a minor, with two meet-ups of other people's: one they were going to before
+-- Meet turned them away, one they were not.
+CREATE TEMP TABLE mu (name text PRIMARY KEY, id uuid);
+GRANT ALL ON mu TO authenticated;
+SELECT pg_temp.act('d1111111-1111-4111-8111-118118118118');
+SET LOCAL ROLE authenticated;
+INSERT INTO mu VALUES ('going', public.create_meetup('key-118-meetup-ok-0001', 'Chess in the park',
+  'Bring a board.', 'social', 'Freedom Park, Lagos', 6.44, 3.39,
+  now() + interval '2 days', now() + interval '2 days 2 hours', 10));
+INSERT INTO mu VALUES ('other', public.create_meetup('key-118-meetup-ok-0002', 'Sunday book swap',
+  'One in, one out.', 'learning', 'Freedom Park, Lagos', 6.44, 3.39,
+  now() + interval '3 days', now() + interval '3 days 2 hours', 10));
+RESET ROLE;
+INSERT INTO public.meetup_attendees (meetup_id, user_id)
+SELECT id, 'd5555555-5555-4555-8555-118118118118' FROM mu WHERE name = 'going';
+UPDATE public.feature_flags SET enabled = true WHERE key = 'meet.v5' AND country_code IS NULL;
+INSERT INTO private.meet_testers (user_id) VALUES ('d5555555-5555-4555-8555-118118118118');
+
+SELECT pg_temp.act('d5555555-5555-4555-8555-118118118118');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT * FROM public.list_meetups()$$, 'P0001', 'ERR_MEET_UNAVAILABLE',
+  'somebody just refused as a minor finds no meet-ups');
+SELECT throws_ok(format('SELECT public.join_meetup(%L, %L)', 'key-118-join-minor-001',
+  (SELECT id FROM mu WHERE name = 'other')), 'P0001', 'ERR_MEET_UNAVAILABLE', 'joins none');
+SELECT throws_ok(format('SELECT * FROM public.get_meetup(%L)', (SELECT id FROM mu WHERE name = 'other')),
+  'P0001', 'ERR_MEETUP_NOT_FOUND', 'and opens none from a link');
+SELECT is((SELECT is_attending FROM public.get_meetup((SELECT id FROM mu WHERE name = 'going'))), true,
+  'but one they were already going to stays open to them');
+SELECT is((SELECT count(*)::int FROM public.my_meetups()), 1, 'and in their own list');
+RESET ROLE;
+
+UPDATE public.meet_eligibility SET attested_at = now() - interval '31 days'
+WHERE user_id = 'd5555555-5555-4555-8555-118118118118';
+SELECT pg_temp.act('d5555555-5555-4555-8555-118118118118');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() ->> 'eligibility', 'none', 'after 31 days they may check in again');
+SELECT throws_ok($$SELECT * FROM public.list_meetups()$$, 'P0001', 'ERR_MEET_UNAVAILABLE',
+  'which opens nothing before they do: no list');
+SELECT throws_ok($$SELECT public.create_meetup('key-118-meetup-minor-2', 'Brunch and board games',
+  'Pancakes.', 'social', 'Brunch Spot, Lekki', 6.43, 3.47,
+  now() + interval '2 days', now() + interval '2 days 2 hours', 10)$$,
+  'P0001', 'ERR_MEET_ELIGIBILITY_REQUIRED', 'no hosting before a new date, which it asks for (20261222150000)');
+SELECT throws_ok(format('SELECT public.join_meetup(%L, %L)', 'key-118-join-minor-002',
+  (SELECT id FROM mu WHERE name = 'other')), 'P0001', 'ERR_MEET_ELIGIBILITY_REQUIRED', 'nor joining');
+SELECT throws_ok($$SELECT public.meet_save_profile('key-118-profile-minor1', 'Zed', NULL, NULL, NULL,
+  NULL, NULL, NULL)$$, 'P0001', 'ERR_MEET_UNAVAILABLE', 'and no Meet profile');
+SELECT is(public.meet_check_in('key-118-checkin-0000001', '1995-02-02', 1) ->> 'status', 'eligible',
+  'a new check-in with an adult''s date passes');
+SELECT is((SELECT count(*)::int FROM public.list_meetups() l WHERE l.id IN (SELECT id FROM mu)), 2,
+  'and then the meet-ups are there');
+SELECT is(public.join_meetup('key-118-join-minor-003', (SELECT id FROM mu WHERE name = 'other')), 1,
+  'to join as anybody can');
 RESET ROLE;
 
 SELECT * FROM finish();

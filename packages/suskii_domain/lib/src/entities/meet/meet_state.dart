@@ -36,7 +36,9 @@ enum MeetEligibility {
   @JsonValue('eligible')
   eligible,
 
-  /// Under 18 at check-in. Terminal: never offer the date again.
+  /// Under 18 at check-in. Answered for 30 days after the refusal, then
+  /// [none] again, which offers the date once more. Until a new check-in
+  /// passes nothing in Meet opens.
   @JsonValue('refused')
   refused,
 
@@ -219,8 +221,8 @@ enum MeetCheckInStatus {
   @JsonValue('eligible')
   eligible,
 
-  /// Under 18. The app shows ERR_MEET_UNDER_AGE's calm screen and never
-  /// offers the date again.
+  /// Under 18, or another try within 30 days of that answer, whatever date it
+  /// names. The app shows a calm page.
   @JsonValue('refused')
   refused,
   @JsonValue('unavailable')

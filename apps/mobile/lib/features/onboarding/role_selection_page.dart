@@ -2,14 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
-import '../../app/meet_providers.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 
@@ -47,21 +45,24 @@ class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
       _openingMeet = meet;
     });
     _key ??= newIdempotencyKey();
+    // Taken now: the router leaves this page once the account reads as having
+    // answered, which can be before the answer below arrives.
+    final answered = ref.read(roleAnsweredProvider.notifier);
+    final goOn = ref.read(goOnProvider);
     try {
       await ref
           .read(userRepositoryProvider)
           .selectInitialRole(choice, idempotencyKey: _key!);
-      ref.read(roleAnsweredProvider.notifier).set(true);
-      ref.invalidate(bootstrapProvider);
-      if (!mounted) return;
-      if (meet) {
-        await _goToMeet();
-        return;
-      }
-      context.go(
-        choice == UserMode.provider
+      answered.set(true);
+      if (mounted) ref.invalidate(bootstrapProvider);
+      // Straight on, whichever card it was: the questions still to come hold
+      // it. Waiting here for Meet's state lost the choice (M4).
+      goOn(
+        meet
+            ? AppRoutes.meet
+            : choice == UserMode.provider
             ? AppRoutes.providerOnboarding
-            : AppRoutes.customerHome,
+            : null,
       );
     } on Object catch (error) {
       if (mounted) {
@@ -78,27 +79,6 @@ class _RoleSelectionPageState extends ConsumerState<RoleSelectionPage> {
           _openingMeet = false;
         });
       }
-    }
-  }
-
-  /// As from the home screen's Meet button: Meet v5 is its own shell, entered
-  /// with go, and its router sends a newcomer to sign-up; with Meet off,
-  /// /meet is today's meet-ups page, opened over home.
-  Future<void> _goToMeet() async {
-    MeetState? access;
-    try {
-      access = await ref
-          .read(meetAccessProvider.future)
-          .timeout(const Duration(seconds: 8));
-    } on Object {
-      access = null;
-    }
-    if (!mounted) return;
-    if (access?.v5 ?? false) {
-      context.go(AppRoutes.meet);
-    } else {
-      context.go(AppRoutes.customerHome);
-      unawaited(context.push(AppRoutes.meet));
     }
   }
 

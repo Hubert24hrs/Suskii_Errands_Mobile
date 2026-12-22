@@ -170,7 +170,11 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
 
   @override
   Stream<AuthState> authStateChanges() async* {
-    yield _state;
+    // Listening again reads the profile again, as the real repository does.
+    final user = _state.user;
+    yield user == null
+        ? _state
+        : AuthState(status: _state.status, user: db.users[user.id] ?? user);
     yield* _controller.stream;
   }
 
@@ -266,8 +270,12 @@ class MockAuthRepository extends _MockRepo implements AuthRepository {
       throw const AppError(ErrorCodes.network);
     }
     if (!_strong(newPassword)) throw const AppError(ErrorCodes.weakPassword);
-    final email = _resetEmail ?? _state.user?.email;
-    if (email != null) _passwords[email.toLowerCase()] = newPassword;
+    final email = (_resetEmail ?? _state.user?.email)?.toLowerCase();
+    if (email == null) return;
+    if (_passwords[email] == newPassword) {
+      throw const AppError(ErrorCodes.samePassword);
+    }
+    _passwords[email] = newPassword;
   }
 
   /// Any non-empty token signs the demo user in: the mock has no provider to
@@ -652,13 +660,13 @@ class MockRequestRepository extends _MockRepo implements RequestRepository {
     return idempotent('cancelRequest:$jobId', idempotencyKey, () async {
       final request = db.requests[jobId];
       if (request == null) throw const AppError(ErrorCodes.unknown);
+      // As `cancel_request`: not while a payment is open.
       const cancellable = <JobStatus>{
         JobStatus.draft,
         JobStatus.published,
         JobStatus.offersReceived,
         JobStatus.negotiating,
         JobStatus.agreed,
-        JobStatus.paymentPending,
       };
       if (!cancellable.contains(request.status)) {
         throw const AppError(ErrorCodes.jobNotCancellable);
@@ -1151,13 +1159,31 @@ class MockProviderRepository extends _MockRepo implements ProviderRepository {
     return controller.stream;
   }
 
-  @override
-  Future<List<Offer>> getMyOffers() async {
-    await gate();
-    return db.offers.values
+  List<Offer> _myOffers() => List<Offer>.unmodifiable(
+    db.offers.values
         .expand((List<Offer> l) => l)
         .where((Offer o) => o.providerId == currentUser.id)
-        .toList();
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+  );
+
+  @override
+  Stream<List<Offer>> watchMyOffers() {
+    late StreamController<List<Offer>> controller;
+    StreamSubscription<Offer>? offerEvents;
+    controller = StreamController<List<Offer>>(
+      onListen: () {
+        controller.add(_myOffers());
+        offerEvents = db.offerEvents.stream.listen(
+          (_) => controller.add(_myOffers()),
+        );
+      },
+      onCancel: () {
+        unawaited(offerEvents?.cancel());
+        unawaited(controller.close());
+      },
+    );
+    return controller.stream;
   }
 
   List<JobRequest> _myActiveJobs() =>
@@ -1486,6 +1512,8 @@ class MockJobProgressRepository extends _MockRepo
     await gate();
     final request = db.requests[jobId];
     if (request == null) throw const AppError(ErrorCodes.unknown);
+    // As `private.issue_pin`: a new PIN, and all the tries back.
+    _pinAttempts.remove('$jobId:${kind.name}');
     // The mock's known PIN for both kinds (mirrors verifyHandoverPin).
     return '428135';
   }
@@ -1548,15 +1576,18 @@ class MockTrackingRepository extends _MockRepo implements TrackingRepository {
   static const _end = GeoPoint(latitude: 6.4311, longitude: 3.4359);
 
   @override
-  Stream<GeoPoint> watchProviderLocation(String jobId) {
+  Stream<LivePosition> watchProviderLocation(String jobId) {
     var step = 0;
     const totalSteps = 30;
-    return Stream<GeoPoint>.periodic(const Duration(seconds: 2), (_) {
+    return Stream<LivePosition>.periodic(const Duration(seconds: 2), (_) {
       step = (step + 1).clamp(0, totalSteps);
       final t = step / totalSteps;
-      return GeoPoint(
-        latitude: _start.latitude + (_end.latitude - _start.latitude) * t,
-        longitude: _start.longitude + (_end.longitude - _start.longitude) * t,
+      return LivePosition(
+        point: GeoPoint(
+          latitude: _start.latitude + (_end.latitude - _start.latitude) * t,
+          longitude: _start.longitude + (_end.longitude - _start.longitude) * t,
+        ),
+        at: DateTime.now(),
       );
     });
   }
@@ -1605,6 +1636,10 @@ class MockChatRepository extends _MockRepo implements ChatRepository {
   }) async {
     await gate();
     return idempotent('chatSend:$jobId', idempotencyKey, () async {
+      final job = db.requests[jobId];
+      if (job != null && !job.contactIsOpen(serverNow())) {
+        throw const AppError('ERR_CHAT_CLOSED');
+      }
       // As `send_message`: a photo or a voice note is a file uploaded into
       // this job's chat folder, and no other kind of message carries one.
       if (type == ChatMessageType.image || type == ChatMessageType.voiceNote) {
@@ -1657,7 +1692,7 @@ class MockChatRepository extends _MockRepo implements ChatRepository {
 class MockPaymentRepository extends _MockRepo implements PaymentRepository {
   MockPaymentRepository(super.db, super.behavior);
 
-  static const Duration _paymentTtl = Duration(minutes: 15);
+  static const Duration _paymentTtl = Duration(minutes: 30);
 
   final List<Timer> _timers = <Timer>[];
 
@@ -1815,11 +1850,11 @@ class MockPaymentRepository extends _MockRepo implements PaymentRepository {
       // client never marks anything itself — it watches these events.
       _timers.add(
         Timer(behavior.paymentConfirmDelay, () {
-          if (behavior.failNextPayment) {
-            behavior.failNextPayment = false;
+          final failure = behavior.takePaymentFailure();
+          if (failure != null) {
             final failed = payment.copyWith(
               status: PaymentStatus.failed,
-              failureReasonKey: 'paymentDeclined',
+              failureReasonKey: failure,
             );
             db.payments[id] = failed;
             db.paymentEvents.add(failed);
@@ -2206,11 +2241,11 @@ class MockItemFloatRepository extends _MockRepo implements ItemFloatRepository {
             current?.topUp?.status != FloatTopUpStatus.approved) {
           return;
         }
-        if (behavior.failNextPayment) {
-          behavior.failNextPayment = false;
+        final failure = behavior.takePaymentFailure();
+        if (failure != null) {
           final failed = payment.copyWith(
             status: PaymentStatus.failed,
-            failureReasonKey: 'paymentDeclined',
+            failureReasonKey: failure,
           );
           db.payments[id] = failed;
           db.paymentEvents.add(failed);
@@ -2421,26 +2456,19 @@ class MockSafetyRepository extends _MockRepo implements SafetyRepository {
     return idempotent('tripShare:$jobId', idempotencyKey, () async {
       _participantJob(jobId);
       return TripShare(
+        id: _mockId('share'),
         url: 'https://track.suskii.invalid/t/$jobId',
         expiresAt: serverNow().add(const Duration(hours: 1)),
       );
     });
   }
+
+  @override
+  Future<void> stopTripShare(String shareId) => gate();
 }
 
 class MockCallAdapter extends _MockRepo implements CallAdapter {
   MockCallAdapter(super.db, super.behavior);
-
-  /// The spec window is provider-selected → 24h after completion; the mock
-  /// approximates it with the job's in-contact states.
-  static const Set<JobStatus> _callableStates = <JobStatus>{
-    JobStatus.paidHeld,
-    JobStatus.assigned,
-    JobStatus.enRoute,
-    JobStatus.arrived,
-    JobStatus.inProgress,
-    JobStatus.completedByProvider,
-  };
 
   final Map<String, StreamController<CallEvent>> _controllers =
       <String, StreamController<CallEvent>>{};
@@ -2467,8 +2495,8 @@ class MockCallAdapter extends _MockRepo implements CallAdapter {
       if (job.customerId != user.id && job.providerId != user.id) {
         throw const AppError(ErrorCodes.permissionDenied);
       }
-      if (!_callableStates.contains(job.status)) {
-        throw const AppError(ErrorCodes.permissionDenied);
+      if (!job.contactIsOpen(serverNow())) {
+        throw const AppError('ERR_CALL_WINDOW_CLOSED');
       }
       // One active call per job (resolved server-side).
       if (_jobsInCall.contains(jobId)) {
@@ -3588,7 +3616,7 @@ class MockProviderKycRepository extends _MockRepo
         _replaceStep(current, i, verified);
       });
       return updated;
-    }, argsHash: '$input');
+    }, argsHash: '${input.hashCode}');
   }
 
   @override
@@ -4124,6 +4152,11 @@ class MockSupportRepository extends _MockRepo implements SupportRepository {
   }) async {
     await gate();
     return idempotent('createTicket', idempotencyKey, () async {
+      bool fits(String text, int max) =>
+          text.trim().isNotEmpty && text.trim().length <= max;
+      if (!fits(subject, supportSubjectMax) || !fits(body, supportBodyMax)) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
       final now = serverNow();
       final ticket = SupportTicket(
         id: _mockId('ticket'),
@@ -5052,14 +5085,20 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
   MockMeetupRepository(super.db, super.behavior);
 
   /// The stored row seen by the current user: who hosts, who is going and
-  /// how many, as `private.meetup_rows` computes them.
+  /// how many, as `private.meetup_rows` computes them. One staff took down
+  /// comes without its description or its host's name.
   Meetup _view(Meetup m, {GeoPoint? near}) {
     final uid = currentUser.id;
     final going = db.meetupAttendees[m.id] ?? const <String, DateTime>{};
     final host = db.users[db.meetupHosts[m.id]];
+    final takenDown = db.meetupsTakenDown.contains(m.id);
     return m.copyWith(
+      description: takenDown ? '' : m.description,
+      status: takenDown ? MeetupStatus.cancelled : m.status,
       attendeeCount: m.attendeeCount + going.length,
-      hostFirstName: (host?.displayName ?? m.hostFirstName).split(' ').first,
+      hostFirstName: takenDown
+          ? ''
+          : (host?.displayName ?? m.hostFirstName).split(' ').first,
       isHost: db.meetupHosts[m.id] == uid,
       isAttending: going.containsKey(uid),
       distanceKm: near == null ? null : _km(near, m.venue),
@@ -5078,9 +5117,33 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     return (math.sqrt(x * x + y * y) * r * 10).roundToDouble() / 10;
   }
 
+  /// `private.meetup_visible_to`: never across a block; somebody going sees
+  /// it whatever became of it; its host also sees one they cancelled; anybody
+  /// else only while it is on.
+  bool _visible(Meetup m) {
+    final uid = currentUser.id;
+    final host = db.meetupHosts[m.id];
+    if (host != null && _blocked(uid, host)) return false;
+    if (db.meetupAttendees[m.id]?.containsKey(uid) ?? false) return true;
+    return !db.meetupsTakenDown.contains(m.id) &&
+        (!m.isCancelled || host == uid);
+  }
+
+  /// Either has blocked the other, from a meet-up or in Meet.
+  bool _blocked(String a, String b) {
+    final (profileA, profileB) = (db.meet.profileOf[a], db.meet.profileOf[b]);
+    return db.meetupHostBlocks.contains((a, b)) ||
+        db.meetupHostBlocks.contains((b, a)) ||
+        (profileA != null &&
+            profileB != null &&
+            db.meet.isBlockedPair(profileA, profileB));
+  }
+
   Meetup _find(String id) {
     final m = db.meetups[id];
-    if (m == null) throw const AppError(ErrorCodes.meetupNotFound);
+    if (m == null || !_visible(m)) {
+      throw const AppError(ErrorCodes.meetupNotFound);
+    }
     return m;
   }
 
@@ -5095,7 +5158,9 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
     final list =
         <Meetup>[
               for (final m in db.meetups.values)
-                if (!m.isCancelled &&
+                if (_visible(m) &&
+                    !m.isCancelled &&
+                    !db.meetupsTakenDown.contains(m.id) &&
                     m.endsAt.isAfter(now) &&
                     (topic == null || m.topic == topic))
                   _view(m, near: near),
@@ -5110,9 +5175,10 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
   Future<List<Meetup>> myMeetups() async {
     await gate();
     final list =
-        <Meetup>[for (final m in db.meetups.values) _view(m)]
-            .where((m) => m.isHost || m.isAttending)
-            .toList()
+        <Meetup>[
+            for (final m in db.meetups.values)
+              if (_visible(m)) _view(m),
+          ].where((m) => m.isHost || m.isAttending).toList()
           ..sort((a, b) => b.startsAt.compareTo(a.startsAt));
     return List<Meetup>.unmodifiable(list);
   }
@@ -5231,11 +5297,12 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
       throw const AppError(ErrorCodes.meetupNotFound);
     }
     return <MeetupAttendee>[
-      MeetupAttendee(
-        firstName: m.hostFirstName,
-        isHost: true,
-        joinedAt: m.startsAt,
-      ),
+      if (!db.meetupsTakenDown.contains(meetupId))
+        MeetupAttendee(
+          firstName: m.hostFirstName,
+          isHost: true,
+          joinedAt: m.startsAt,
+        ),
       for (final entry in db.meetupAttendees[meetupId]!.entries)
         MeetupAttendee(
           firstName: (db.users[entry.key]?.displayName ?? '').split(' ').first,
@@ -5243,6 +5310,56 @@ class MockMeetupRepository extends _MockRepo implements MeetupRepository {
           joinedAt: entry.value,
         ),
     ];
+  }
+
+  /// A person's reports in a day.
+  static const int _reportsPerDay = 20;
+
+  @override
+  Future<MeetReportReceipt> reportMeetup(
+    String meetupId, {
+    required MeetReportReason reason,
+    String? details,
+    bool block = true,
+    required String idempotencyKey,
+  }) async {
+    await gate();
+    final text = details?.trim() ?? '';
+    return idempotent('report_meetup', idempotencyKey, () async {
+      _find(meetupId);
+      final uid = currentUser.id;
+      final host = db.meetupHosts[meetupId]!;
+      if (host == uid || text.length > 2000) {
+        throw const AppError(ErrorCodes.invalidArgument);
+      }
+      final now = serverNow();
+      final today = db.meetupReports.where(
+        (r) =>
+            r.by == uid && r.at.isAfter(now.subtract(const Duration(days: 1))),
+      );
+      if (today.length >= _reportsPerDay) {
+        throw const AppError(ErrorCodes.rateLimited);
+      }
+      db.meetupReports.add((
+        by: uid,
+        meetupId: meetupId,
+        reason: reason.wire,
+        details: text.isEmpty ? null : text,
+        at: now,
+      ));
+      if (block) {
+        db.meetupHostBlocks.add((uid, host));
+        // Every meet-up of this host leaves the lists, and with it the
+        // button that gives a place up, so the places go here.
+        for (final MapEntry(key: id, value: by) in db.meetupHosts.entries) {
+          if (by == host) db.meetupAttendees[id]?.remove(uid);
+        }
+      }
+      return MeetReportReceipt(
+        reportId: _mockId('meetup-report'),
+        blocked: block,
+      );
+    }, argsHash: '$meetupId|${reason.wire}|$text|$block');
   }
 }
 

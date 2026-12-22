@@ -11,7 +11,7 @@ import {
   requestRepository,
   userRepository,
 } from '@/lib/repositories';
-import type { ChatMessage, JobRequest } from '@/mocks/types';
+import type { ChatMessage, JobRequest, JobStatus } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -21,6 +21,16 @@ import {
   customerStatusLabel,
   statusTone,
 } from '../requests/_shared';
+
+/** Nobody can write the first message on these any more, so one look for a chat is enough. */
+const CHAT_CANNOT_BEGIN: ReadonlySet<JobStatus> = new Set([
+  'draft',
+  'settled',
+  'closed',
+  'cancelled',
+  'expired',
+  'refunded',
+]);
 
 /** Short preview for the last message of a thread (labeled for non-text). */
 function messagePreview(dict: Dictionary, message: ChatMessage): string {
@@ -73,8 +83,10 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
   useEffect(() => {
     if (!jobs) return;
     const unsubs = jobs.map((job) =>
-      chatRepository.watchMessages(job.id, (messages) =>
-        setMessagesByJob((prev) => ({ ...prev, [job.id]: messages })),
+      chatRepository.watchMessages(
+        job.id,
+        (messages) => setMessagesByJob((prev) => ({ ...prev, [job.id]: messages })),
+        { mayBegin: !CHAT_CANNOT_BEGIN.has(job.status) },
       ),
     );
     return () => {
@@ -105,7 +117,7 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
       <div className="mt-xxl">
         {jobsQuery.isPending ? (
           <StateBlock variant="loading" />
-        ) : jobsQuery.isError ? (
+        ) : jobsQuery.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, jobsQuery.error)}

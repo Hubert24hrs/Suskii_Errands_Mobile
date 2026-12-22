@@ -32,6 +32,7 @@ import {
 import { OffersBoard } from './OffersBoard';
 import { HandoverPinCard } from './HandoverPinCard';
 import { SosButton } from '@/components/SosButton';
+import { PROOF_STATES, ProofSection } from './ProofSection';
 import { RatingSheet } from './RatingSheet';
 import { DisputeSection } from './DisputeSection';
 import { CancelRequestButton } from './CancelRequestButton';
@@ -65,16 +66,12 @@ const IN_CONTACT: ReadonlySet<JobStatus> = new Set([
   'completed_by_provider',
 ]);
 
-/** States where the handover PINs exist (agreed onward, until confirmed). */
+/** The states in which the server hands out a PIN (`reveal_job_pin`); it refuses every other. */
 const PIN_STATES: ReadonlySet<JobStatus> = new Set([
-  'agreed',
-  'payment_pending',
-  'paid_held',
   'assigned',
   'en_route',
   'arrived',
   'in_progress',
-  'completed_by_provider',
 ]);
 
 const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
@@ -334,7 +331,7 @@ export function RequestDetailClient({
       </div>
     );
   }
-  if (mineQuery.isError) {
+  if (mineQuery.isError && job === undefined) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock
@@ -566,6 +563,8 @@ export function RequestDetailClient({
           />
         </div>
       ) : null}
+
+      {PROOF_STATES.has(job.status) ? <ProofSection jobId={job.id} dict={dict} /> : null}
 
       {float && (FLOAT_CARD_STATES.has(job.status) || job.floatTopUp || job.floatReceipt) ? (
         <FloatReceiptCard

@@ -8,6 +8,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/labels.dart';
 import '../../app/media_capture.dart';
 import '../../app/providers.dart';
 import '../customer/open_dispute_sheet.dart';
@@ -211,7 +212,7 @@ class _GoodsReceiptCardState extends ConsumerState<GoodsReceiptCard>
         Text(
           l10n.goodsTopUpRequestedProvider(
             amount,
-            goodsDateTime(context, topUp.respondBy),
+            localDateTime(context, topUp.respondBy),
           ),
           style: note,
         ),
@@ -538,12 +539,8 @@ class _GoodsReceiptSheetState extends State<_GoodsReceiptSheet> {
               padding: const EdgeInsets.only(top: SSpacing.xs),
               child: Text(_photoError!, style: error),
             ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: SSpacing.sm),
-              child: Text(_error!, key: const Key('goods-error'), style: error),
-            ),
           const SizedBox(height: SSpacing.lg),
+          SInlineError(message: _error),
           SButton(
             key: const Key('goods-submit'),
             label: over ? l10n.goodsSubmitTopUp : l10n.goodsSubmitReceipt,

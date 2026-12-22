@@ -504,12 +504,21 @@ void main() {
       expect(second.sessionId, isNot(session.sessionId));
     });
 
-    test('calls need a participant and a callable job state', () async {
+    test('calls need a participant and an assigned provider', () async {
       final adapter = MockCallAdapter(db, behavior);
-      await expectThrows(
-        () => adapter.startCall('req-5', idempotencyKey: newIdempotencyKey()),
-        ErrorCodes.permissionDenied,
-      );
+      // As `private.chat_is_open`: not on a draft, and not on a job that is
+      // agreed or paid with nobody on it yet (C18).
+      for (final status in <JobStatus>[
+        JobStatus.draft,
+        JobStatus.agreed,
+        JobStatus.paidHeld,
+      ]) {
+        db.requests['req-5'] = db.requests['req-5']!.copyWith(status: status);
+        await expectThrows(
+          () => adapter.startCall('req-5', idempotencyKey: newIdempotencyKey()),
+          'ERR_CALL_WINDOW_CLOSED',
+        );
+      }
       behavior.currentUserId = 'user-kofi';
       await expectThrows(
         () => adapter.startCall('req-2', idempotencyKey: newIdempotencyKey()),

@@ -398,16 +398,26 @@ Deno.test("a transfer's own id is written back so it can be looked up later", as
 
 Deno.test("expected notifications on our aggregates are completed quietly", async () => {
   const warnings: string[] = [];
-  const { deps: d, calls } = deps([{
-    id: 23,
-    aggregate: "payout",
-    aggregate_id: "acct-1",
-    event_type: "payout_account.verification_recorded",
-    payload: {},
-    attempts: 1,
-  }], { log: (level, event) => level === "warn" && warnings.push(event) });
+  const types = [
+    "payout_account.verification_recorded",
+    "payout.succeeded",
+    "payout.failed",
+    "payout.reversed",
+    "payout.deferred",
+  ];
+  const { deps: d, calls } = deps(
+    types.map((event_type, i) => ({
+      id: 23 + i,
+      aggregate: "payout",
+      aggregate_id: "acct-1",
+      event_type,
+      payload: {},
+      attempts: 1,
+    })),
+    { log: (level, event) => level === "warn" && warnings.push(event) },
+  );
   await createPaymentsWorker(d)();
-  assertEquals(calls, ["complete:23"]);
+  assertEquals(calls, types.map((_, i) => `complete:${23 + i}`));
   assertEquals(warnings, []);
 });
 
@@ -618,6 +628,92 @@ Deno.test("audit A.1: a transfer refused for a bad account fails the payout, so 
   await createPaymentsWorker(d)();
   assertEquals(seen, ["final:po-1:failed:console:0:gateway_account_invalid"]);
   assertEquals(calls, ["fail:2:gateway_account_invalid:false"]);
+});
+
+Deno.test("D1: a refusal of the platform's own is handed back, never recorded as the payout's failure", async () => {
+  for (
+    const reason of [
+      "gateway_insufficient_balance",
+      "gateway_not_enabled",
+      "gateway_ip_not_allowed",
+      "gateway_http_401: a key that was changed",
+    ]
+  ) {
+    const provider = new ConsolePaymentProvider("development");
+    provider.createTransfer = () => Promise.resolve({ ok: false, reason });
+    const seen: string[] = [];
+    const { deps: d, calls } = deps([payoutEvent], {
+      providers: new Map([["console", provider]]),
+      recordPayoutFinal: (id, status) => {
+        seen.push(`final:${id}:${status}`);
+        return Promise.resolve();
+      },
+    });
+    await createPaymentsWorker(d)();
+    assertEquals(seen, []);
+    // `gateway_fail_outbox` holds the payout and closes the event on such a reason (pgTAP 149).
+    assertEquals(calls, [`fail:2:${reason}:true`]);
+  }
+});
+
+Deno.test("D1: a payout that is finished or held is not sent, and its event is closed", async () => {
+  const provider = new ConsolePaymentProvider("development");
+  let sent = 0;
+  provider.createTransfer = () => {
+    sent++;
+    return Promise.resolve({ ok: false, reason: "never" });
+  };
+  const { deps: d, calls } = deps([payoutEvent], {
+    providers: new Map([["console", provider]]),
+    resolvePayoutTarget: () => Promise.reject(new Error("ERR_ILLEGAL_TRANSITION")),
+  });
+  const result = await createPaymentsWorker(d)();
+  assertEquals(result.failed, 0);
+  assertEquals(sent, 0);
+  assertEquals(calls, ["complete:2"]);
+  // Any other failure to open it is a fault, and is tried again.
+  const broken = deps([payoutEvent], { resolvePayoutTarget: () => Promise.reject(new Error("database down")) });
+  await createPaymentsWorker(broken.deps)();
+  assertEquals(broken.calls, ["fail:2:ERR_INTERNAL:true"]);
+});
+
+Deno.test("D1: a transfer that fails later keeps the gateway's reason when it is ours", async () => {
+  const seen: string[] = [];
+  const outcome = (reason?: string) => {
+    const provider = new ConsolePaymentProvider("development");
+    provider.verifyTransfer = () => Promise.resolve({ ok: true, status: "failed", reason });
+    return {
+      providers: new Map([["console", provider]]),
+      recordTransferId: () => Promise.resolve(),
+      recordPayoutFinal: (id: string, status: string, _gateway: string, _fee: number, why?: string) => {
+        seen.push(`${id}:${status}:${why}`);
+        return Promise.resolve();
+      },
+    };
+  };
+  // Asked straight after sending, and again by the reconcile pass.
+  await createPaymentsWorker(deps([payoutEvent], outcome("gateway_insufficient_balance")).deps)();
+  await createPaymentsWorker(deps([payoutEvent], outcome()).deps)();
+  const waiting = {
+    reconcileCandidates: () =>
+      Promise.resolve([{
+        kind: "payout" as const,
+        id: "po-2",
+        gateway: "console",
+        reference: "r",
+        external_id: "9",
+        country_code: "NG",
+      }]),
+    markReconciled: () => Promise.resolve(),
+  };
+  await createPaymentsWorker(deps([], { ...outcome("gateway_insufficient_balance"), ...waiting }).deps)();
+  await createPaymentsWorker(deps([], { ...outcome(), ...waiting }).deps)();
+  assertEquals(seen, [
+    "po-1:failed:gateway_insufficient_balance",
+    "po-1:failed:transfer_failed",
+    "po-2:failed:gateway_insufficient_balance",
+    "po-2:failed:transfer_failed",
+  ]);
 });
 
 Deno.test("audit A.1: a timed-out transfer is not failed, because it may exist", async () => {

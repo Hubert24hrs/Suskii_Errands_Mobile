@@ -211,7 +211,10 @@ class _SQuickReplyBarState extends State<SQuickReplyBar> {
                 padding: const EdgeInsets.symmetric(horizontal: SSpacing.lg),
                 decoration: BoxDecoration(
                   color: m.bubbleTheirs,
-                  borderRadius: SRadius.borderPill,
+                  // A pill's ends would cut into words that take several lines.
+                  borderRadius: widget.enabled
+                      ? SRadius.borderPill
+                      : SRadius.borderLg,
                 ),
                 alignment: Alignment.centerLeft,
                 child: widget.enabled
@@ -234,9 +237,17 @@ class _SQuickReplyBarState extends State<SQuickReplyBar> {
                         ),
                         onSubmitted: (_) => _send(),
                       )
-                    : Text(
-                        widget.disabledText ?? '',
-                        style: TextStyle(color: m.onPhotoMuted, fontSize: 14),
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: SSpacing.sm,
+                        ),
+                        child: Text(
+                          widget.disabledText ?? '',
+                          style: TextStyle(
+                            color: m.onBubbleTheirs,
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
               ),
             ),

@@ -70,8 +70,9 @@ AppError _mapAuth(AuthException e) {
     'otp_expired' || 'otp_disabled' => const AppError(ErrorCodes.otpInvalid),
     'invalid_credentials' => const AppError(ErrorCodes.invalidCredentials),
     'email_not_confirmed' => const AppError(ErrorCodes.emailNotConfirmed),
-    'weak_password' ||
-    'same_password' => const AppError(ErrorCodes.weakPassword),
+    'weak_password' => const AppError(ErrorCodes.weakPassword),
+    'same_password' => const AppError(ErrorCodes.samePassword),
+    'insufficient_aal' => const AppError(ErrorCodes.secondFactorRequired),
     'over_sms_send_rate_limit' ||
     'over_email_send_rate_limit' ||
     'over_request_rate_limit' ||

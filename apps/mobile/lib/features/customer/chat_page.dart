@@ -30,9 +30,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _busy = false;
 
   /// The typed message's key (M3.14): kept on failure so a retried send
-  /// replays instead of duplicating the message. A photo or a location is
-  /// its own intent with its own key, so it never touches this one.
-  String? _sendKey;
+  /// replays instead of duplicating the message, and replaced once the text
+  /// is edited. A photo or a location is its own intent with its own key, so
+  /// it never touches this one.
+  final IntentKey _sendKey = IntentKey();
 
   /// Sends one message under [key]. False when it failed, after saying why.
   Future<bool> _deliver({
@@ -75,9 +76,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _sendText() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final key = _sendKey ??= newIdempotencyKey();
-    if (await _deliver(key: key, type: ChatMessageType.text, text: text)) {
-      _sendKey = null;
+    if (await _deliver(
+      key: _sendKey.of(text),
+      type: ChatMessageType.text,
+      text: text,
+    )) {
+      _sendKey.done();
       _controller.clear();
     }
   }

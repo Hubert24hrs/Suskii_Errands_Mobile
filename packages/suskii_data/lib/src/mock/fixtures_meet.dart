@@ -92,6 +92,10 @@ class MockMeetDatabase {
       'https://suskiierrand.com/legal/meet-guidelines';
 
   final Map<String, MeetEligibility> eligibility = <String, MeetEligibility>{};
+
+  /// When an under-18 check-in was refused, by user id. Without a time the
+  /// refusal stands.
+  final Map<String, DateTime> refusedAt = <String, DateTime>{};
   final Map<String, int> acceptedGuidelines = <String, int>{};
 
   /// Ages by user id (the birth date never leaves the server; neither does
@@ -152,6 +156,10 @@ class MockMeetDatabase {
 
   final Map<String, VerificationPose> poses = <String, VerificationPose>{};
   final Set<String> biometricConsent = <String>{};
+
+  /// The safety team's notices by user id, oldest first.
+  final Map<String, List<AppNotification>> accountNotices =
+      <String, List<AppNotification>>{};
 
   /// Users with a `location` consent on record (meet_set_area needs it).
   final Set<String> locationConsent = <String>{};

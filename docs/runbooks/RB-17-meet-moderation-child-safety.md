@@ -10,12 +10,19 @@
 
 ## Read this first
 
+- **Google looks at every Meet photo before anybody else sees it
+  ([ADR-0065](../adr/0065-meet-photos-checked-before-they-appear.md), 2026-12-22, migration
+  `20261222140000`).** Where automatic approval is on (`meet.photos.auto_approve`: Nigeria, Rwanda
+  and the wave-1 countries), a photo Google finds nothing in appears at once, with no person
+  involved. One it flags for nudity or violence, and one it could not check, waits for a person. So
+  the photo queues (priorities 3 and 4) are no longer empty there, and **somebody has to look at them
+  every day.** Section 2 has the labels, how to see that the check runs, and what to do when it does
+  not.
 - **Superseded in part on 2026-12-01 ([ADR-0031](../adr/0031-meet-public-photos-auto-approved.md)).**
-  In Nigeria and Rwanda photos are approved automatically once processed
-  (`meet.photos.auto_approve`), so the photo queues (priorities 3 and 4) stay empty there, and
-  Meet can go general with no moderator, but not with nobody: one super admin or moderator with a
-  second factor must exist (`meet_child_safety_responder`). A person reported by three members in
-  good standing in 30 days (accounts on one handset count once), or once for child safety, is held
+  In those countries Meet can go general with no moderator, but not with nobody: one super admin or
+  moderator with a second factor must exist (`meet_child_safety_responder`). A person reported by
+  three members in good standing in 30 days (accounts on one handset count once), or once for child
+  safety, is held
   automatically and stays held until someone resolves every report behind the hold; the hold
   follows the handset to a new account. An open child-safety report fails the safety alarm
   (`health?scope=safety`) until somebody picks it up: setting the report to `reviewing` clears the
@@ -24,11 +31,13 @@
   `meet_moderation_sla` will warn and then record a fail, which `/health` shows as a warning (see
   *The alarm*). To return a country to human review:
   `update public.remote_config set value = 'false' where key = 'meet.photos.auto_approve' and
-  country_code = '<CC>';` (two moderators with a second factor are then needed again before the
-  rollout can widen).
-- **Every Meet photo is approved by a person before anyone else sees it** (OD-41, decided
-  2026-11-26). There is no image-moderation vendor and no CSAM hash-matching vendor. The reviewer
-  *is* the control.
+  country_code = '<CC>';`. **Two `meet_moderator` accounts with a second factor must exist
+  first: with fewer, this closes Meet for everybody in that country at once** (section 2).
+- **Where automatic approval is off, every Meet photo is approved by a person before anyone else
+  sees it** (OD-41, decided 2026-11-26).
+- **Google's check looks for nudity and violence, and nothing else.** It does not judge anybody's
+  age, and there is no CSAM hash-matching vendor. The reviewer's eyes, and the reports members send,
+  are the control for both.
 - **The owner reviews alone at first.** Meet stays testers-only until reviews keep up, and two
   `meet_moderator` accounts with MFA are a readiness item the database checks before Meet can open
   to anyone else (ADR-0026 D23).
@@ -46,8 +55,8 @@ The console's Meet queues are ordered by priority, then by `sla_due_at`:
 |---|---|---|
 | 1 | Child safety or underage: a report with reason `underage` or `child_safety`, a photo rejected as `underage_appearance`, an `underage` text hold on any surface, chat included | **2 hours** |
 | 2 | Reports with evidence (every other reason) | 24 hours |
-| 3 | First-photo pre-moderation, which blocks a new member's onboarding | 12 hours |
-| 4 | Other photos and photo statuses | 12 hours |
+| 3 | A photo or photo status Google's check flagged, and a new member's first photo, which blocks their onboarding | 12 hours |
+| 4 | A photo that could not be checked (a first one too), and other photos and photo statuses | 12 hours |
 | 5 | Text holds (bio, prompts, chat holds for `sexual`) | 48 hours |
 
 "Asking for money or gifts" reports are priority 2 with a 24-hour SLA; an upheld one means a
@@ -58,12 +67,29 @@ suspension of at least 30 days, and a repeat goes to a permanent-ban request (de
 child-safety (priority 1) item does. Since 2026-12-18 (`20261218180000`) the default `/health` scope
 reads it, at most as `warn`, with `recorded_status` keeping a recorded `fail` and `detail` the
 counts: it shows in the body and on dashboards, and never blocks a deploy or pages the outage alert.
-What pages is the safety alarm (`health?scope=safety`), while a child-safety **report** is `open`.
 
-**Gap: some late child-safety work pages nobody.** A priority-1 moderation **case** (raised by the
-filter, not by a report), and a child-safety report moved to `reviewing` and left past its two-hour
-SLA, reach only that warning. Until an alarm covers them, whoever holds the Meet queue reads
-`cases_child_safety_late` and `reports_child_safety_late` in `/health` at every change of shift.
+**What pages** is the safety alarm (`health?scope=safety`), the same alert as an unacknowledged SOS
+(RB-06). Since 2026-12-22 (`20261222130100`) it fails while any of these counts is above zero:
+
+| Count in the answer | What is waiting | What clears it |
+|---|---|---|
+| `meet_child_safety_open` | A child-safety report in Meet that nobody has taken | Taking it (`reviewing`) |
+| `meet_child_safety_late` | One somebody took and left past its two hours | Resolving it, or escalating it |
+| `child_safety_reports_open` | A report with the same two reasons about a **meet-up or an errand**, not taken | Taking it |
+| `child_safety_reports_late` | One of those, taken and left past its two hours | Closing it |
+| `child_safety_cases_late` | A child-safety case older than two hours with no live child-safety report on it: a text the filter held, or content whose report was closed and the case left | Deciding the case |
+
+- **Taking a report starts a clock, it does not finish the work.** Two hours from when it was filed
+  the alarm is back. Taking one (`admin_meet_take_report`) asks for no new code; every decision does.
+- **You cannot take a report you filed, or see one about yourself.** Somebody else has to, and until
+  they do a child-safety one keeps the alarm on. A test report needs a second account.
+- **An escalated report pages nobody.** It may have to stay open for as long as its evidence is
+  needed (section 4), and an alarm that never clears hides the next SOS. So never escalate and walk
+  away: speak to the super admin first.
+- **Reports about a meet-up or an errand are not in the Meet queues.** Support, a country admin or a
+  super admin reads and closes them (`user_report_queue`, `resolve_user_report`), in their countries.
+  A `meet_moderator` cannot see them, so somebody with one of those roles has to be reachable too.
+
 `meet_media_backlog` is in the design (meet-v5-design §2.5) and is not built.
 
 **Dashboard SQL** until `kpi_meet_safety` exists (M3). Run it in the Supabase SQL editor for the
@@ -95,8 +121,28 @@ select round(1000.0 * (select count(*) from public.meet_reports where created_at
 
 ## 2. The photo review checklist
 
-Open each photo in the console (a signed URL of at most 300 seconds). Never download it, screenshot
-it or open it outside the console. Reject with the first reason that applies:
+**Why the photo is in front of you.** Before a photo or photo status is stored where another member
+could see it, Google Cloud Vision (SafeSearch) looks at it and at the small copy shown in lists. The
+case says what came of that:
+
+| On the case | What it means | What to do |
+|---|---|---|
+| `"scan": "flagged"`, `found` | Google thinks it may show `adult` (nudity or sex), `violence`, or `racy` (very revealing clothes or a sexual pose) | Go through the table below. The label is a machine's guess: decide from the photo |
+| `"thumb_only": true` as well | Only the small copy was flagged. The app makes one from the other, so somebody may have swapped it | Open the small copy too (`thumb_path`), and judge that one |
+| `reason` beside `flagged` | Google could rate only one of the two pictures. With `thumb_only` it was the small copy, and nothing has looked at the photo | Open both |
+| `"scan": "unavailable"`, `reason` | Not checked. Nothing and nobody has looked at this photo before you | Go through the table with extra care |
+| No `scan` | Google found nothing, or the photo is older than the check. It waits because automatic approval is off for the country, or because of the words on the photo status | Go through the table, as always |
+
+The member sees "In review" whichever it is. Never tell them, or support, what Google found.
+
+**A case closes by itself when there is nothing left to decide:** the member took the photo back or
+deleted the status, the status ran out, or the profile is gone. It is then `overturned`, with no
+reviewer and `"superseded": true`. One that also carries a member's report or a child-safety category
+stays open, because it is about the person and not only the picture.
+
+**The checklist.** Open each photo in the console (a signed URL of at most 300 seconds). Never
+download it, screenshot it or open it outside the console. Reject with the first reason that
+applies:
 
 | Check | Reject as | What else happens |
 |---|---|---|
@@ -106,11 +152,99 @@ it or open it outside the console. Reject with the first reason that applies:
 | Weapons used to threaten, gore, violence | `violence` | — |
 | No person, or a person who cannot be seen (a car, a meme, a group with nobody identifiable as the member) | `not_a_person` | — |
 | Clearly a celebrity, a stock photo or someone else | `not_you` | — |
-| The same image as another account's (the console shows a hash match) | `reused` | A fraud flag (`meet_photo_reuse`) is raised automatically |
+| The same image as another account's (the console shows a hash match) | `reused` | A fraud flag (`meet_photo_reused`) is raised automatically. The match itself raised `meet_photo_reuse` when the photo came in |
 | Too dark, too small, heavily filtered | `low_quality` | — |
 
 Approve only when none applies. **Never approve to clear a queue.** If unsure about age, treat it as
 `underage_appearance`: the hold is reversible, the other mistake is not.
+
+### Is Google's check running?
+
+Look after every deploy of the functions, after any change to the Google key, and whenever the photo
+queues grow. Nothing pages anybody when the check stops: the photos wait, safely, and only
+`meet_moderation_sla` notices, after 12 hours. In the Supabase SQL editor, as the database owner
+(counts only):
+
+```sql
+-- What came of the check, for the photos and photo statuses of the last 24 hours.
+with stored as (
+  select private.meet_photo_scan_verdict(ph.scan, mp.country_code) as verdict
+  from public.meet_photos ph join public.meet_profiles mp on mp.id = ph.profile_id
+  where ph.created_at > now() - interval '24 hours' and ph.media_path is not null
+  union all
+  select private.meet_photo_scan_verdict(s.scan, mp.country_code)
+  from public.meet_statuses s join public.meet_profiles mp on mp.id = s.profile_id
+  where s.created_at > now() - interval '24 hours' and s.media_path is not null)
+select verdict ->> 'scan' as answer, verdict ->> 'reason' as reason, count(*)
+from stored group by 1, 2 order by 3 desc;
+```
+
+Mostly `clean`, with a few `flagged`, is a check that works. `unavailable` for every new photo is a
+check that does not. `unavailable` with no reason is a photo stored before the check existed, or by
+an older `meet-media-worker`.
+
+**The first time on a project, prove it before members depend on it:** send one ordinary photo and
+one photo status from a test account, wait two minutes, and run the query. It must say `clean` for
+both.
+
+**Photos from before the check** were approved with nothing having looked at them, and nothing goes
+back over them. How many there are:
+`select count(*) from public.meet_photos where status = 'approved' and scan is null and review_source = 'auto';`
+
+### Many photos come in as "not checked"
+
+Nobody but their owners and staff can see these photos, so no other member is shown anything. The
+cost is new members: with no other photo approved, nobody can find them until somebody has looked.
+Find out why the check stopped, put it right, and work the queue meanwhile.
+
+The case's `reason` is the short answer. The long one is in the function's log (Supabase dashboard,
+*Edge Functions*, `meet-media-worker`, *Logs*): search for `meet_media.worker.unchecked` and read
+`detail`. It holds Google's status and its own words for the refusal, never a photo or a name.
+
+| `reason` | `detail` | What is wrong | What to do |
+|---|---|---|---|
+| `not_configured` | `SECRET_MISSING`, `SECRET_UNREADABLE`, `KEY_UNREADABLE` | The Supabase project has no usable `VERTEX_SERVICE_ACCOUNT_JSON`. Ask Suskii uses the same one, so it is down too | `python supabase/tools/set_vertex_key.py <gcp-project> --supabase-ref <ref> --reuse`, or without `--reuse` for a new key |
+| `refused` | has `SERVICE_DISABLED` | The Cloud Vision API is off in the Google project the key belongs to | Google Cloud console, that project, *APIs and services*, *Library*, **Cloud Vision API**, **Enable**. Give it a few minutes |
+| `refused` | `403 PERMISSION_DENIED` alone | The API is on and the account may not use it. Google's pages name no role for a photo sent this way, so none was given | Do not try roles out. Give the `detail` to Claude Code |
+| `refused` | `TOKEN 400`, `TOKEN 401` | Google no longer accepts the key: deleted, or its account disabled | A new key, as in the first row without `--reuse` |
+| `unavailable` | `TIMEOUT`, `NETWORK`, `429 ...`, `500 ...` and up | Google was slow or down, or the project's quota is used up. Google was asked about each photo four times, about a minute apart, or fewer times when Storage was in trouble as well | Wait. If it is `429` for hours, raise the quota in the Google Cloud console |
+| `bad_answer` | `STRANGE_LEVEL`, `WRONG_SHAPE` and the like, or no log line at all | Google answered and we could not read it. With no log line, one category came back `UNKNOWN` for that photo | One now and then is normal. Many at once means Google changed its answer: tell Claude Code |
+
+**Nothing asks Google again** about a photo that came in unchecked. Once the check is back, new
+photos are checked, and the ones already waiting still need a person.
+
+**After a rollback.** An older `meet-media-worker` does not ask Google, and every photo it handles
+waits for a person. A newer one on a database without `20261222140000` is refused by the database:
+its photos stay at "processing", it gives up after eight tries (about eight minutes), and
+`outbox_stuck` fails. A deploy always migrates first (RB-14), so this takes a hand-deployed function.
+Apply the migration, then let the waiting photos start again:
+`update private.outbox set attempts = 0, last_error = null, payload = payload - 'unanswered' where
+aggregate = 'meet_media' and dispatched_at is null;`
+
+### Turning automatic approval off, and moving the limits
+
+- **Off for one country:** the `update` command under *Read this first*. From the next photo on, a
+  person looks at every one there, whatever Google said. **Staff it first.** While fewer than two
+  `meet_moderator` accounts have a second factor, switching it off closes Meet for everybody in that
+  country at once, back to meet-ups alone, and nothing pages. Only that role counts, not super
+  admin. Check with `select private.meet_moderators_staffed();`, which must answer `t`.
+- **On again:** set it back to `true`, then run `select private.meet_auto_approve_backlog();`. It
+  approves the waiting photos Google found nothing in, and leaves the rest for a person.
+- **What is held** is `meet.photos.scan_hold`: the level from which each category waits for a person,
+  out of `VERY_UNLIKELY`, `UNLIKELY`, `POSSIBLE`, `LIKELY` and `VERY_LIKELY`. As shipped, for every
+  country: `{"adult": "POSSIBLE", "violence": "LIKELY", "racy": "VERY_LIKELY"}`. A country can have
+  its own, for example a stricter one:
+
+```sql
+insert into public.remote_config (key, country_code, value, client_visible)
+values ('meet.photos.scan_hold', '<CC>',
+        '{"adult": "POSSIBLE", "violence": "LIKELY", "racy": "LIKELY"}', false)
+on conflict (key, country_code) do update set value = excluded.value;
+```
+
+It counts from the next photo, and photos already decided stay as they are. A category that is left
+out or misspelt falls back to the shipped level, so a mistake here cannot let photos through. No
+setting publishes a photo that was not checked.
 
 ## 3. A child-safety report or an underage signal
 
@@ -125,10 +259,12 @@ The system has already, at report time:
 
 **Within 2 hours:**
 
-1. Open the report in the console and read the snapshot.
+1. Take the report in the console, then read the snapshot and the profile as it is now, with its
+   photos. The snapshot of a reported message or photo shows that and nothing else.
 2. Decide which of these it is:
-   - **An adult who looks young, or a false report.** Lift the hold, dismiss with a note. If the
-     report looks malicious, a pattern of them from one reporter is itself a signal (`meet_report_cluster`).
+   - **An adult who looks young, or a false report.** Dismiss with a note. The hold comes off with
+     it, unless another report still keeps it. Somebody who had three child-safety reports dismissed
+     in 30 days comes into the review queue by themselves, as a `report_abuse` case.
    - **A probable minor** (they say so, the photos show it, the bio names a school year): suspend
      now with reason `underage`, for the longest your role allows, then have a `super_admin` request
      a permanent ban (section 5). Their devices are barred. The account's errands side is untouched
@@ -146,7 +282,9 @@ The system has already, at report time:
 2. **Do not download, copy, forward, screenshot or re-share** the material, not even to a colleague
    or to counsel. It stays in the console and in the evidence store, where access is logged.
 3. **Preserve.** The evidence snapshot is already copied. Make sure the report is not closed: an open
-   report keeps `retain_until` from starting, so the purge cannot reach it.
+   report keeps `retain_until` from starting, so the purge cannot reach it. When the steps below are
+   done and only the waiting is left, set it to **escalated**: it stays open for its evidence, and
+   the safety alarm stops (section 1).
 4. **Remove and ban.** Uphold the case (the content comes down and its files are erased, except the
    evidence copies), suspend with reason `child_safety`, and have a `super_admin` request the
    permanent ban (section 5).
@@ -195,15 +333,23 @@ system suspends anyone automatically: strikes only rate-limit, and holds only hi
 
 ## 6. Appeals
 
-- **"I was refused as under 18 and I'm not."** The birth date is set once and a refused account's
-  devices are barred for 365 days. The person writes to support with government ID; support passes
-  the ticket to a `super_admin`, who checks the ID and, if it shows 18 or over, uses
-  `admin_meet_correct_birth_date` with an evidence note. Never correct a date on the person's word,
-  and never keep a copy of the ID outside the ticket.
-- **"My photo was rejected."** Re-review once. If the reason was `underage_appearance`, the appeal
-  goes through the ID route above, not a second photo look.
-- **"I was suspended."** A different reviewer from the one who decided reads the case and either
-  upholds or lifts it, with a note.
+- **"I was refused as under 18 and I'm not."** Meet stays shut to an account that gave an under-18
+  date, and after 30 days (`meet.retention.age_refusal_retry_days`) it may check in once more by
+  itself. No phone is barred, so nobody else is affected. Somebody who cannot wait writes to
+  support with government ID; support passes the ticket to a `super_admin`, who checks the ID and,
+  if it shows 18 or over, uses `admin_meet_correct_birth_date` with an evidence note. Never correct
+  a date on the person's word, and never keep a copy of the ID outside the ticket.
+- **Correcting a date to under 18 is a different thing.** It is what staff found on evidence, so
+  the account has no second try and the phones it used are barred for 365 days. Only another
+  correction lifts it.
+- **"My photo was rejected."** Look the person up by account id: their summary lists the photos
+  refused or taken down, each with its reason and who decided. Re-review once. A decided photo cannot
+  be approved afterwards, so if it was a mistake ask them to add it again. If the reason was
+  `underage_appearance`, the appeal goes through the ID route above, not a second photo look.
+- **"I was suspended."** The same summary shows who suspended them, when, the note they left and the
+  latest reports about the person. A different reviewer from the one who decided reads those and
+  either upholds or lifts it, with a note. A `meet_moderator` can lift only their own (section 5), so
+  that is a `super_admin`.
 
 ## 7. The contact filter's false positives, monthly
 
@@ -234,6 +380,18 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
    readiness item has lapsed (the staffing item lapses by itself when a moderator is disabled or
    loses their second factor); only a change that admits somebody new waits for the checklist.
 5. **To stop Meet:** disable `meet.v5` (RB-13). The guard never refuses a disable.
+6. **What closes Meet without anybody touching `meet.v5`** (`private.meet_country_ready`). Each of
+   these takes it away from everybody in a country at once, back to meet-ups alone, and nothing
+   pages:
+   - `meet.photos.auto_approve` switched off there while fewer than two `meet_moderator` accounts
+     have a second factor. Staff first, then switch it off;
+   - `meet.guidelines_version` raised before that version has a published `legal_documents` row for
+     the country. Publish the rows first;
+   - the published child-safety row for the country removed or dated in the future.
+
+   `select code, private.meet_country_ready(code) from public.countries where status <> 'disabled';`
+   answers `t` for every country where Meet can be open. A country opened later (RB-08) with its two
+   Meet pages and automatic approval in place gets Meet the same moment, because `meet.v5` is global.
 
 ## 9. The 1.4.0 inbox note
 
@@ -242,6 +400,48 @@ somewhere still gets the inbox row, and 1.4.0 may show the unknown title key raw
 That is cosmetic, affects Meet users only, and was accepted in the design (§2.8). When verifying a
 release, check it on a 1.4.0 install once and note the result here; do not "fix" it by sending Meet
 pushes to older versions.
+
+## 10. In the console: reports and review
+
+**Meet safety** in the console (added 2026-12-22, for `super_admin` and `meet_moderator`) is where
+the reports of sections 1, 3 and 4 are read and decided. Everything opened or decided there is
+written to the audit log.
+
+**Reports** has four lists: Open, Taken, Escalated and Closed. Child safety and under 18 are always
+on top and marked *Urgent*; the rest come by the time they are due. The list on the screen reads
+itself again every minute.
+
+**Review** opens when you press a report. It shows what was reported as it was saved at the time,
+the reporter's words, and the person as they are now: age, hold, earlier reports and what became of
+them, pauses and suspensions. For child safety and under 18 it also shows their whole profile as it
+is now, because one message does not show how old somebody is. Pictures stay closed until
+**Show pictures**, and close by themselves after five minutes.
+
+| To do this | Press | What happens to the report |
+|---|---|---|
+| Start on it | **Take it** | Moves to Taken. No code is asked for, so an alarm can be answered at once |
+| Section 3, an adult or a false report | **Dismiss**, with a note | Closed, and its hold ends: other people see the profile again |
+| Section 3, a probable minor, and section 4 step 4 | **Suspend**, with a note. It starts on the right reason and on the longest time your role allows | **Stays open**, so its evidence is kept |
+| Take the reported content down | **Remove the content** | An urgent one stays open. Any other is closed, unless you tick *Keep the report open* to warn, pause or suspend them as well |
+| Uphold any other report | **Warn**, **Pause messages for 72 hours** or **Suspend** | Closed. The content itself stays as it is, so remove it first if it should go. An urgent one never offers the first two: they would close it, and nobody warns the subject of a child-safety report |
+| Asking for money or gifts | **Suspend** for 30 days or more, **Dismiss** or **Escalate** | A super admin's suspension closes it. A moderator's 30 days are too short for that, so it goes to a super admin, who suspends them again for 31 days or more to close it |
+| Hand it to a super admin | **Escalate**, with a note | Only a super admin can decide it after that |
+| Section 4, when only the waiting is left | **Escalate**, with a note | Stays open, so its evidence is kept, but its alarm stops: speak to a super admin first |
+| Section 4, when every step is done | **Close the report** | Closed, and the reported content comes down if it is still up. Its evidence is deleted after 90 days, and its hold ends: a person who is not suspended can be seen again |
+| A report that names nobody | **Dismiss**, with a note that says what you did | Closed. There is no other way to end one |
+
+- Every decision except **Take it** asks for the six-digit code when the last one is older than five
+  minutes.
+- A suspension ends the person's matches for good and also closes Meet on the phones they use.
+  Lifting it does not bring the matches back.
+- What a super admin writes when they decide an escalated report is added under the moderator's note.
+- Nobody decides a report they sent or one that is about them.
+- *"They are suspended, but the report is still open"* means that the second of two calls did not go
+  through. Press what it names, **Close the report** or **Escalate**. Do not suspend them again.
+- The report number at the top is what NCMEC, the owner and counsel are given. It has its own copy
+  button. Copy nothing else.
+- Not on this page yet: the permanent ban, lifting a suspension, correcting a birth date, the photo
+  and text queue, the opening checklist and the testers.
 
 ## After an incident
 

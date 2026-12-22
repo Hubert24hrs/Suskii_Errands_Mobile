@@ -1,10 +1,14 @@
 import errorPageEn from './errorPage.en';
 
+// Where Suskii is open, as this site says it (OD-90). The apps take their list from the server
+// (`countries.status`), so the day a country opens or closes this line changes with it (RB-08).
+const openIn = 'Nigeria and Rwanda';
+
 const en = {
   meta: {
-    title: 'Suskii : Errands & Meet | errands and services in Nigeria and Rwanda',
+    title: `Suskii : Errands & Meet | errands and services in ${openIn}`,
     description:
-      'Post an errand, get price offers from verified providers near you, agree a price and pay in the app. Suskii : Errands & Meet is open in Nigeria and Rwanda.',
+      `Post an errand, get price offers from verified providers near you, agree a price and pay in the app. Suskii : Errands & Meet is open in ${openIn}.`,
   },
   nav: {
     home: 'Home',
@@ -38,7 +42,7 @@ const en = {
   home: {
     heroTitle: 'Post an errand. Agree a price. Get it done.',
     heroSubtitle:
-      'Tell verified providers near you what you need. They send price offers, you pick one, and you pay in the app. Open in Nigeria and Rwanda.',
+      `Tell verified providers near you what you need. They send price offers, you pick one, and you pay in the app. Open in ${openIn}.`,
     heroPrimaryCta: 'Get the app',
     heroSecondaryCta: 'How it works',
     howTitle: 'How it works',
@@ -66,7 +70,7 @@ const en = {
     safetyCta: 'How safety works',
     meetTitle: 'Suskii Meet',
     meetBody:
-      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups. Meet is opening in stages, so profiles, matching and chat may not be open to you yet.',
+      'The social side of Suskii, for adults aged 18 and over. See people near you, match, chat privately and find local events and meet-ups.',
     meetCta: 'About Suskii Meet',
     providerTitle: 'Earn as a provider',
     providerBody:
@@ -211,7 +215,7 @@ const en = {
   },
   providers: {
     title: 'Become a provider',
-    subtitle: 'Offer your services on Suskii in Nigeria or Rwanda, and send your own price on each job.',
+    subtitle: `Offer your services on Suskii in ${openIn}, and send your own price on each job.`,
     requirementsTitle: 'What you need',
     requirements: [
       'The Suskii app, which is on Google Play for Android phones',
@@ -280,15 +284,15 @@ const en = {
     features: [
       {
         title: 'Adults only',
-        body: 'Meet is for people aged 18 and over. Before you can make a Meet profile, match or chat, you enter your date of birth, confirm you are 18 or older and accept the community guidelines. Meet-ups do not have this step.',
+        body: 'Meet is open to everyone aged 18 and over. Before you can make a Meet profile, match or chat, you enter your date of birth, and by joining you agree to the Suskii Meet terms and community guidelines. Meet-ups do not have this step.',
       },
       {
         title: 'In the Android app',
         body: 'Profiles, matching and chat are in the Suskii app for Android. The Suskii website has meet-ups and your Meet account controls.',
       },
       {
-        title: 'Opening in stages',
-        body: 'Meet is for Nigeria and Rwanda. It is being switched on in stages, so it may not be open to you yet.',
+        title: 'Photos are checked first',
+        body: 'Every photo is checked for nudity and violence before another member sees it. You can report or block anyone, and a person on our team looks at every report.',
       },
       {
         title: 'Free, with optional plans',
@@ -302,13 +306,13 @@ const en = {
     metaTitle: 'Invitation',
     title: 'Join Suskii',
     subtitle:
-      'Post an errand, get price offers from verified providers near you and agree a price. Suskii is open in Nigeria and Rwanda.',
+      `Post an errand, get price offers from verified providers near you and agree a price. Suskii is open in ${openIn}.`,
     rewardsNote:
-      'Referral rewards are not paid at the moment in Nigeria or Rwanda, so an invitation code earns nothing for now.',
+      'Referral rewards are not paid at the moment. A code only shows who invited you.',
     invitedTitle: 'You were invited to Suskii',
     codeLabel: 'Referral code',
     invitedBody:
-      'You do not need this code to join. The app does not ask for a referral code, and referral rewards are not paid at the moment.',
+      'You can join without this code. To use it, type it under "Referral code" on the page that asks for your mobile number when you sign up. If you have already signed up, you can still add it on the Invite friends page, until your first errand or job.',
     steps: [
       {
         title: 'Get the app',
@@ -316,7 +320,7 @@ const en = {
       },
       {
         title: 'Create an account',
-        body: 'Sign up with an email address and a password. We email you a 6-digit code to confirm the address. You can also sign up with Google.',
+        body: 'Sign up with an email address and a password. We email you a 6-digit code to confirm the address. You can also sign up with Google. Then we ask for your mobile number, and you can type a referral code on the same page.',
       },
       {
         title: 'Choose how you use Suskii',
@@ -330,7 +334,7 @@ const en = {
     items: [
       {
         q: 'Where is Suskii available?',
-        a: 'Suskii is open in Nigeria and Rwanda. The app is on Google Play for Android phones, and there is no iPhone app. You can also use Suskii in a web browser at app.suskiierrand.com.',
+        a: `Suskii is open in ${openIn}. The app is on Google Play for Android phones, and there is no iPhone app. You can also use Suskii in a web browser at app.suskiierrand.com.`,
       },
       {
         q: 'How is the price set?',
@@ -362,11 +366,11 @@ const en = {
       },
       {
         q: 'What is Suskii Meet?',
-        a: 'The social side of Suskii, for adults aged 18 and over. It is in the Android app and is being switched on in stages, so it may not be open to you yet.',
+        a: 'The social side of Suskii, for adults aged 18 and over. You can see people near you, match, chat privately and find local events and meet-ups. Profiles, matching and chat are in the Android app.',
       },
       {
         q: 'Do referral codes earn rewards?',
-        a: 'Not at the moment. Referral rewards are not paid in Nigeria or Rwanda for now.',
+        a: 'Not at the moment. Referral rewards are not paid for now. You can still type the code of the friend who invited you when you sign up. If you have already signed up, you can add it on the Invite friends page, until your first errand or job.',
       },
     ],
   },

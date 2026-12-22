@@ -42,7 +42,7 @@ export class SupabaseAuthRepository {
         return;
       }
       void fetchMyProfile(this.gateway)
-        .then((user) => this.applyPendingCountry(user))
+        .then((user) => this.applyPendingCountry(user).catch(() => user))
         .then((user) => onChange({ status: 'signed_in', user }))
         .catch(() => {
           // Profile unreadable (e.g. mid-signup before the row exists): the
@@ -53,15 +53,27 @@ export class SupabaseAuthRepository {
     return () => subscription.unsubscribe();
   }
 
+  /** The signed-in account's id, or null, at once and on every change. It comes
+   * from this browser's own session, so nothing waits for the profile. */
+  watchSession(onChange: (userId: string | null) => void): Unsubscribe {
+    const {
+      data: { subscription },
+    } = this.gateway.auth.onAuthStateChange((_event, session) => onChange(session?.user.id ?? null));
+    return () => subscription.unsubscribe();
+  }
+
   /** A Google or Apple sign-up has no country yet: set the one chosen before
-   * the redirect, once. Anything else passes through untouched. */
+   * the redirect. It is kept until the account has a country, so a call that
+   * fails is made again on the next page. */
   private async applyPendingCountry(user: AppUser): Promise<AppUser> {
-    if (user.countryCode || typeof window === 'undefined') return user;
+    if (typeof window === 'undefined') return user;
     const pending = window.sessionStorage.getItem(PENDING_COUNTRY_KEY);
     if (!pending) return user;
+    if (!user.countryCode) {
+      await this.gateway.rpc('set_initial_country', { p_country_code: pending });
+    }
     window.sessionStorage.removeItem(PENDING_COUNTRY_KEY);
-    await this.gateway.rpc('set_initial_country', { p_country_code: pending });
-    return fetchMyProfile(this.gateway);
+    return user.countryCode ? user : fetchMyProfile(this.gateway);
   }
 
   /** Email and password (2026-12-01). A wrong password and an email with no
@@ -176,11 +188,13 @@ export class SupabaseAuthRepository {
     }
   }
 
-  /** This browser only: signing out of the website leaves the person's other devices signed in. */
+  /** This browser only: signing out of the website leaves the person's other devices signed in.
+   * The session leaves this browser before the server is told, so a request that fails on the way
+   * has still signed them out here. */
   async signOut(): Promise<void> {
     try {
       const { error } = await this.gateway.auth.signOut({ scope: 'local' });
-      if (error) throw error;
+      if (error && (await this.gateway.currentAuthUserId()) !== undefined) throw error;
     } catch (error) {
       throw mapSupabaseError(error);
     }

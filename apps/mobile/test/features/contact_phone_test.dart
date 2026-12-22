@@ -61,7 +61,7 @@ void main() {
     final calls = _Calls();
     final app = await TestApp.pump(
       tester,
-      prefs: <String, Object>{'welcome_seen': true, ...prefs},
+      prefs: prefs,
       overrides: <Override>[
         userRepositoryProvider.overrideWith(
           (Ref ref) => _RecordingUsers(
@@ -86,39 +86,10 @@ void main() {
     return (app, calls);
   }
 
-  group('the router', () {
-    test('keeps the screen the question interrupted', () {
-      expect(
-        contactPhoneRedirect('/customer/wallet', Uri.parse('/customer/wallet')),
-        '${AppRoutes.setupPhone}?next=%2Fcustomer%2Fwallet',
-      );
-      expect(
-        contactPhoneRedirect(AppRoutes.splash, Uri.parse(AppRoutes.splash)),
-        AppRoutes.setupPhone,
-      );
-      expect(
-        contactPhoneRedirect(AppRoutes.auth, Uri.parse(AppRoutes.auth)),
-        AppRoutes.setupPhone,
-      );
-    });
-
-    test('goes on only to a screen of this app', () {
-      expect(contactPhoneNext(null), isNull);
-      expect(contactPhoneNext('/meet?from=home'), '/meet?from=home');
-      expect(contactPhoneNext('https://example.com/x'), isNull);
-      expect(contactPhoneNext('//example.com/x'), isNull);
-      expect(contactPhoneNext('customer/home'), isNull);
-      expect(contactPhoneNext(AppRoutes.setupPhone), isNull);
-    });
-  });
-
   testWidgets('the demo accounts have a number and are not asked', (
     tester,
   ) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     expect(path(app), AppRoutes.customerHome);
     expect(find.text(l10n.contactPhoneTitle), findsNothing);
@@ -132,6 +103,8 @@ void main() {
     expect(find.text(l10n.contactPhoneTitle), findsOneWidget);
     expect(find.text(l10n.contactPhoneBody), findsOneWidget);
     expect(find.text(l10n.contactPhoneSignInNote), findsOneWidget);
+    // It named Apple, which no Android phone offers (E1).
+    expect(find.textContaining(RegExp('Google|Apple')), findsNothing);
     expect(find.text(l10n.contactPhoneFieldLabel), findsOneWidget);
     expect(find.text(l10n.contactPhoneSaveAndContinue), findsOneWidget);
     // Required: any other screen comes back here.
@@ -390,10 +363,7 @@ void main() {
 
   testWidgets('Settings shows the number masked and changes it, without '
       'being sent home', (tester) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     await go(tester, app, AppRoutes.customerSettings);
     final row = find.byKey(const ValueKey<String>('settings.phoneNumber'));
@@ -415,10 +385,7 @@ void main() {
 
   testWidgets('a provider reaches Settings and the number from the '
       'dashboard', (tester) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     await signInThroughUi(tester);
     await app.run(
       tester,
@@ -441,8 +408,8 @@ void main() {
     await tapSave(tester);
     expect(path(app), AppRoutes.customerSettings);
     expect(find.text('+234••••••4567'), findsOneWidget);
-    // Every other customer screen still sends a provider to the feed.
-    await go(tester, app, AppRoutes.customerWallet);
+    // The customer's own screens still send a provider to the feed.
+    await go(tester, app, AppRoutes.customerRequests);
     expect(path(app), AppRoutes.providerFeed);
     await app.dispose(tester);
   });

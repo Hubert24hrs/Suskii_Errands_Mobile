@@ -29,6 +29,7 @@ import { SupabaseGateway, type Row } from './gateway';
 import { geoPointFromWire } from './geo';
 import { emergencyNumbersFromConfig, sosStatusFromWire } from './sosMappers';
 import { isOpenSos, sosActions } from '../sos';
+import { sortTickets, ticketStatusFromWire } from '../supportTickets';
 
 // ---------------------------------------------------------------------------
 // Disputes
@@ -377,21 +378,31 @@ export class SupabaseDisputeRepository extends SupabaseAdminRepo {
 // Support
 // ---------------------------------------------------------------------------
 
+const TICKET_COLUMNS =
+  'id, user_id, request_id, category, status, priority, assignee_id, created_at, updated_at';
+const TICKET_LIMIT = 200;
+
 export class SupabaseSupportRepository extends SupabaseAdminRepo {
-  async listTickets(status?: SupportTicketAdmin['status']): Promise<SupportTicketAdmin[]> {
-    const rows = await this.gw.selectList(
-      'support_tickets',
-      'id, user_id, request_id, category, status, priority, assignee_id, created_at',
-      { orderBy: 'created_at', ascending: false, limit: 200 },
-    );
-    const tickets = await this.tickets(rows, []);
-    return tickets.filter((t) => !status || t.status === status);
+  async listTickets(): Promise<SupportTicketAdmin[]> {
+    const [waiting, recent] = await Promise.all([
+      // Read on its own, so a ticket waiting for us cannot fall off the end of the other list.
+      this.gw.rpcRows('ticket_queue', { p_limit: TICKET_LIMIT }),
+      this.gw.selectList('support_tickets', TICKET_COLUMNS, {
+        orderBy: 'updated_at',
+        ascending: false,
+        limit: TICKET_LIMIT,
+      }),
+    ]);
+    const rows = [
+      ...new Map([...waiting, ...recent].map((row) => [String(row['id']), row])).values(),
+    ].slice(0, TICKET_LIMIT);
+    return sortTickets(await this.tickets(rows, []));
   }
 
   async getTicket(ticketId: string): Promise<SupportTicketAdmin> {
     const row = await this.gw.selectSingle(
       'support_tickets',
-      'id, user_id, request_id, category, status, priority, assignee_id, created_at',
+      TICKET_COLUMNS,
       'id',
       ticketId,
     );
@@ -445,7 +456,6 @@ export class SupabaseSupportRepository extends SupabaseAdminRepo {
     const countryOf = new Map(profiles.map((p) => [String(p['user_id']), p['country_code']]));
     return rows.map((row) => {
       const userId = String(row['user_id']);
-      const raw = String(row['status']);
       const priority = Number(row['priority'] ?? 3);
       return {
         id: String(row['id']),
@@ -453,15 +463,11 @@ export class SupabaseSupportRepository extends SupabaseAdminRepo {
         userName: SupabaseAdminRepo.nameOf(names, userId),
         country: String(countryOf.get(userId) ?? ''),
         subject: String(row['category'] ?? '').replace(/_/g, ' '),
-        status:
-          raw === 'resolved' || raw === 'closed'
-            ? 'closed'
-            : row['assignee_id']
-              ? 'assigned'
-              : 'open',
+        status: ticketStatusFromWire(row['status']),
         priority: priority <= 2 ? 'high' : priority === 3 ? 'normal' : 'low',
         assignedToAdminId: row['assignee_id'] ? String(row['assignee_id']) : undefined,
         createdAt: SupabaseGateway.asTimestamp(row['created_at']),
+        updatedAt: SupabaseGateway.asTimestamp(row['updated_at']),
         messages: messages
           .filter((m) => String(m['ticket_id']) === String(row['id']))
           .map((m) => ({

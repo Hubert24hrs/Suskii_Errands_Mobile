@@ -368,16 +368,13 @@ class _BusinessRegistrationSheetState
                   style: theme.textTheme.bodySmall,
                 ),
               ],
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: SSpacing.md),
-                Text(
-                  localizedError(l10n, _error!),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ],
               const SizedBox(height: SSpacing.lg),
+              SInlineError(
+                message: switch (_error) {
+                  null => null,
+                  final error => localizedError(l10n, error),
+                },
+              ),
               SButton(
                 key: const ValueKey<String>('business.submit'),
                 label: l10n.businessRegisterSubmit,

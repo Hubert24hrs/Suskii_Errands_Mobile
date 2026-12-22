@@ -1,7 +1,9 @@
 // Bootstrap, auth/persona, user and catalog repositories (customer scope).
 
 import { CALLING_CODES } from '../../lib/contactPhone';
+import { visitorCountry } from '../../lib/deviceCountry';
 import { syncServerClock } from '../../lib/serverClock';
+import { bootstrapWithCountry } from '../../lib/supabase/bootstrapCountry';
 import { Emitter, simulateContactPhoneInput, simulateMaskPhone } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import { kMockVoiceLanguages, type MockDatabase } from '../fixtures';
@@ -14,6 +16,7 @@ import {
   type AuthState,
   type ContactPhone,
   type CountryPack,
+  type FoundAddress,
   type GeoPoint,
   type HomePlace,
   type NearbyProviders,
@@ -49,12 +52,17 @@ export class MockBootstrapRepository extends MockRepo {
 
   async getBootstrap(): Promise<AppBootstrap> {
     await this.gate();
-    const user = this.db.users[this.behavior.currentUserId];
-    const pack =
-      this.db.countryPacks[user?.countryCode ?? 'NG'] ?? this.db.countryPacks['NG'];
-    if (pack.status === 'disabled') {
-      throw new AppError(ErrorCodes.countryNotSupported);
-    }
+    const user = this.isVisitor ? undefined : this.db.users[this.behavior.currentUserId];
+    const open = Object.values(this.db.countryPacks).filter((p) => p.status !== 'disabled');
+    const start = await bootstrapWithCountry(async (named) => {
+      const code = user?.countryCode ?? named;
+      return {
+        countries: open.map((p) => ({ code: p.countryCode, status: p.status })),
+        country_pack: open.find((p) => p.countryCode === code),
+        user: user && { country_code: user.countryCode },
+      };
+    }, visitorCountry());
+    if (start === null) throw new AppError(ErrorCodes.countryDisabled);
     // The simulated server clock: device time plus the configured skew.
     syncServerClock(new Date(Date.now() + this.behavior.serverClockSkewMs));
     const activeJob = Object.values(this.db.requests).find(
@@ -77,7 +85,9 @@ export class MockBootstrapRepository extends MockRepo {
     for (const name of switchesOff()) delete featureFlags[name];
     return {
       user,
-      countryPack: pack,
+      countryPack: start.payload['country_pack'] as CountryPack,
+      openCountries: open.map((p) => p.countryCode),
+      closedCountry: start.closedCountry,
       featureFlags,
       voiceLanguages: { ...kMockVoiceLanguages },
       minSupportedAppVersion: '0.1.0',
@@ -121,14 +131,27 @@ export class MockAuthRepository extends MockRepo {
     return this.stateEvents.subscribe(onChange);
   }
 
+  /** The signed-in user's id, or null, at once and on every change. */
+  watchSession(onChange: (userId: string | null) => void): Unsubscribe {
+    return this.authStateChanges((state) =>
+      onChange(state.status === 'signed_in' ? (state.user?.id ?? null) : null),
+    );
+  }
+
   private setState(state: AuthState): void {
     this.state = state;
+    this.db.signedIn = state.status === 'signed_in';
     this.stateEvents.emit(state);
   }
 
   /** Passwords set in this session, by email. An email without one signs the
    * demo user in with any password of 8 or more characters. */
   private readonly passwords = new Map<string, string>();
+  /** Signed up and not confirmed yet: when the last code went out. One email a minute, as on the
+   * server. */
+  private readonly unconfirmed = new Map<string, number>();
+  /** The country a sign up sent, which the new account gets. */
+  private readonly signUpCountries = new Map<string, string>();
   private resetEmail: string | undefined;
 
   private static strong(password: string): boolean {
@@ -136,8 +159,12 @@ export class MockAuthRepository extends MockRepo {
   }
 
   private signInAs(email: string): AppUser {
-    const user = this.currentUser;
-    const updated: AppUser = { ...user, email: user.email ?? email };
+    const user = this.persona;
+    const updated: AppUser = {
+      ...user,
+      email: user.email ?? email,
+      countryCode: this.signUpCountries.get(email) ?? user.countryCode,
+    };
     this.db.users[user.id] = updated;
     this.setState({ status: 'signed_in', user: updated });
     return updated;
@@ -150,29 +177,40 @@ export class MockAuthRepository extends MockRepo {
     if (password.length < 8 || (known !== undefined && known !== password)) {
       throw new AppError(ErrorCodes.invalidCredentials);
     }
+    if (this.unconfirmed.has(key)) throw new AppError(ErrorCodes.emailNotConfirmed);
     return this.signInAs(key);
   }
 
   async signUpWithPassword(
     email: string,
     password: string,
-    _options?: { countryCode?: string; language?: string },
+    options?: { countryCode?: string; language?: string },
     _captchaToken?: string,
   ): Promise<void> {
     await this.gate();
     if (!MockAuthRepository.strong(password)) throw new AppError(ErrorCodes.weakPassword);
     const key = email.trim().toLowerCase();
-    if (!this.passwords.has(key)) this.passwords.set(key, password);
+    if (this.passwords.has(key)) return;
+    this.passwords.set(key, password);
+    if (options?.countryCode) this.signUpCountries.set(key, options.countryCode);
+    this.unconfirmed.set(key, Date.now());
   }
 
   async confirmSignUp(email: string, code: string): Promise<AppUser> {
     await this.gate();
     if (!/^\d{6}$/.test(code)) throw new AppError(ErrorCodes.otpInvalid);
-    return this.signInAs(email.trim().toLowerCase());
+    const key = email.trim().toLowerCase();
+    this.unconfirmed.delete(key);
+    return this.signInAs(key);
   }
 
-  async resendSignUpCode(_email: string, _captchaToken?: string): Promise<void> {
+  async resendSignUpCode(email: string, _captchaToken?: string): Promise<void> {
     await this.gate();
+    const key = email.trim().toLowerCase();
+    const sentAt = this.unconfirmed.get(key);
+    if (sentAt === undefined) return;
+    if (Date.now() - sentAt < 60_000) throw new AppError(ErrorCodes.otpRateLimited);
+    this.unconfirmed.set(key, Date.now());
   }
 
   async requestPasswordReset(_email: string, _captchaToken?: string): Promise<void> {
@@ -183,6 +221,7 @@ export class MockAuthRepository extends MockRepo {
     await this.gate();
     if (!/^\d{6}$/.test(code)) throw new AppError(ErrorCodes.otpInvalid);
     this.resetEmail = email.trim().toLowerCase();
+    this.unconfirmed.delete(this.resetEmail);
     return this.signInAs(this.resetEmail);
   }
 
@@ -190,7 +229,9 @@ export class MockAuthRepository extends MockRepo {
     await this.gate();
     if (!MockAuthRepository.strong(password)) throw new AppError(ErrorCodes.weakPassword);
     const email = this.resetEmail ?? (this.state.status === 'signed_in' ? this.state.user?.email : undefined);
-    if (email) this.passwords.set(email.toLowerCase(), password);
+    if (!email) return;
+    if (this.passwords.get(email.toLowerCase()) === password) throw new AppError(ErrorCodes.samePassword);
+    this.passwords.set(email.toLowerCase(), password);
   }
 
   /** The mock has no provider to leave for: it signs the demo user in. */
@@ -199,7 +240,7 @@ export class MockAuthRepository extends MockRepo {
     options: { countryCode: string; redirectTo: string },
   ): Promise<void> {
     await this.gate();
-    const user = this.currentUser;
+    const user = this.persona;
     const updated: AppUser = user.countryCode ? user : { ...user, countryCode: options.countryCode };
     this.db.users[user.id] = updated;
     this.setState({ status: 'signed_in', user: updated });
@@ -382,23 +423,25 @@ export class MockCatalogRepository extends MockRepo {
 /** The home address in memory, and a geocoder that names one Lagos street (or
  * Kigali's centre) for any position. Mirrors MockPlacesRepository in Dart. */
 export class MockPlacesRepository extends MockRepo {
-  private readonly homes = new Map<string, HomePlace>();
+  private readonly homes = new Map<string, HomePlace>([
+    [
+      'user-keza',
+      { id: 'place-user-keza', label: '14 KN 3 Avenue, Kigali', point: { latitude: -1.9536, longitude: 30.0606 } },
+    ],
+  ]);
   geocodingAvailable = true;
 
   async getHomePlace(): Promise<HomePlace | null> {
     await this.gate();
-    return this.homes.get(this.behavior.currentUserId) ?? null;
+    return this.homes.get(this.currentUser.id) ?? null;
   }
 
   async setHomePlace(label: string, point: GeoPoint, _idempotencyKey: string): Promise<HomePlace> {
     await this.gate();
     if (label.trim().length < 2) throw new AppError(ErrorCodes.invalidArgument);
-    const place: HomePlace = {
-      id: this.homes.get(this.behavior.currentUserId)?.id ?? `place-${this.behavior.currentUserId}`,
-      label: label.trim(),
-      point,
-    };
-    this.homes.set(this.behavior.currentUserId, place);
+    const me = this.currentUser.id;
+    const place: HomePlace = { id: this.homes.get(me)?.id ?? `place-${me}`, label: label.trim(), point };
+    this.homes.set(me, place);
     return place;
   }
 
@@ -406,5 +449,24 @@ export class MockPlacesRepository extends MockRepo {
     await this.gate();
     if (!this.geocodingAvailable) throw new AppError(ErrorCodes.featureUnavailable);
     return point.latitude < 0 ? 'KN 3 Rd, Kigali' : '12 Admiralty Way, Lekki Phase 1, Lagos';
+  }
+
+  /** The app's mock knows the same few streets. */
+  private readonly streets: Array<[country: string, typed: string, FoundAddress]> = [
+    ['NG', 'admiralty way', { label: '12 Admiralty Way, Lekki Phase 1, Lagos', point: { latitude: 6.4459, longitude: 3.475 } }],
+    ['NG', 'bourdillon', { label: '3 Bourdillon Road, Ikoyi, Lagos', point: { latitude: 6.45, longitude: 3.43 } }],
+    ['NG', 'aminu kano', { label: 'Aminu Kano Crescent, Wuse 2, Abuja', point: { latitude: 9.077, longitude: 7.472 } }],
+    ['RW', 'kn 3', { label: 'KN 3 Rd, Kigali', point: { latitude: -1.949, longitude: 30.06 } }],
+  ];
+
+  async searchAddress(
+    address: string,
+    { countryCode }: { countryCode: string; language?: string },
+  ): Promise<FoundAddress | null> {
+    await this.gate();
+    if (!this.geocodingAvailable) throw new AppError(ErrorCodes.featureUnavailable);
+    if (this.isVisitor) throw new AppError(ErrorCodes.unauthenticated);
+    const typed = address.toLowerCase();
+    return this.streets.find(([country, street]) => country === countryCode && typed.includes(street))?.[2] ?? null;
   }
 }

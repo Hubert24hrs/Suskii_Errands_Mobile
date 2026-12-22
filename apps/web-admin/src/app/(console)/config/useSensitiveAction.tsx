@@ -63,11 +63,13 @@ export function useSensitiveAction(): {
     } catch (e) {
       if (isSessionError(e)) {
         router.replace('/sign-in');
-      } else {
+      } else if (pendingRef.current === pending) {
         setReauthError(errorText(e));
       }
       return;
     }
+    // Cancelled while the code was being checked, or already run by an earlier press of Enter.
+    if (pendingRef.current !== pending) return;
     setReauthOpen(false);
     pendingRef.current = null;
     pending.resolve(await execute(pending.purpose, pending.fn));

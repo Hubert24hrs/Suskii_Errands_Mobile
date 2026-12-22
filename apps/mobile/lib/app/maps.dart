@@ -81,7 +81,11 @@ class PickupMap extends ConsumerStatefulWidget {
     this.height = 240,
     this.onAddress,
     this.startFromLastKnown = false,
-  });
+    this.forVenue = false,
+  }) : assert(
+         !(forVenue && startFromLastKnown),
+         "a venue never starts from the host's own position",
+       );
 
   final GeoPoint? point;
   final ValueChanged<GeoPoint> onChanged;
@@ -101,6 +105,11 @@ class PickupMap extends ConsumerStatefulWidget {
   /// the pin. Callers set it once they know there is no saved home address,
   /// which comes first.
   final bool startFromLastKnown;
+
+  /// The pin is a meet-up's venue, which everybody can see. The words say
+  /// venue, and there is no "Use my location": a host planning from home
+  /// would publish their home with it.
+  final bool forVenue;
 
   @override
   ConsumerState<PickupMap> createState() => _PickupMapState();
@@ -297,6 +306,7 @@ class _PickupMapState extends ConsumerState<PickupMap> {
     final theme = Theme.of(context);
     final config = ref.watch(appConfigProvider);
     final point = widget.point;
+    final forVenue = widget.forVenue;
 
     final locateButton = OutlinedButton.icon(
       key: const ValueKey<String>('map.useMyLocation'),
@@ -325,7 +335,11 @@ class _PickupMapState extends ConsumerState<PickupMap> {
                 const SizedBox(width: SSpacing.sm),
                 Expanded(
                   child: Text(
-                    point == null ? l10n.mapPickupNeeded : l10n.mapPickupSet,
+                    point == null
+                        ? (forVenue
+                              ? l10n.meetFormMapNeeded
+                              : l10n.mapPickupNeeded)
+                        : (forVenue ? l10n.meetFormMapSet : l10n.mapPickupSet),
                     style: theme.textTheme.titleSmall,
                   ),
                 ),
@@ -333,13 +347,15 @@ class _PickupMapState extends ConsumerState<PickupMap> {
             ),
             const SizedBox(height: SSpacing.xs),
             Text(
-              l10n.mapUnavailable,
+              forVenue ? l10n.meetFormMapUnavailable : l10n.mapUnavailable,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: SSpacing.sm),
-            locateButton,
+            if (!forVenue) ...<Widget>[
+              const SizedBox(height: SSpacing.sm),
+              locateButton,
+            ],
             if (_locationError != null) ...<Widget>[
               const SizedBox(height: SSpacing.xs),
               ?_locationProblem(l10n, theme),
@@ -433,7 +449,9 @@ class _PickupMapState extends ConsumerState<PickupMap> {
         ),
         const SizedBox(height: SSpacing.sm),
         Text(
-          point == null ? l10n.mapPinNotSet : l10n.mapPickupHint,
+          point == null
+              ? (forVenue ? l10n.meetFormMapNotSet : l10n.mapPinNotSet)
+              : (forVenue ? l10n.meetFormMapHint : l10n.mapPickupHint),
           key: const ValueKey<String>('map.hint'),
           style: theme.textTheme.bodySmall?.copyWith(
             color: point == null
@@ -441,8 +459,13 @@ class _PickupMapState extends ConsumerState<PickupMap> {
                 : theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: SSpacing.xs),
-        Align(alignment: AlignmentDirectional.centerStart, child: locateButton),
+        if (!forVenue) ...<Widget>[
+          const SizedBox(height: SSpacing.xs),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: locateButton,
+          ),
+        ],
         if (_locationError != null) ...<Widget>[
           const SizedBox(height: SSpacing.xs),
           ?_locationProblem(l10n, theme),

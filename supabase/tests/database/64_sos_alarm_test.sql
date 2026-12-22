@@ -2,7 +2,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(10);
+SELECT plan(11);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('5a555555-5555-4555-8555-eeeeeeeeeeee', '2348000000151'),   -- raises the SOS
@@ -31,9 +31,13 @@ SELECT is(public.get_safety_alarm() ->> 'status', 'fail', 'and the alarm fails, 
 SELECT is((public.get_safety_alarm() ->> 'unacknowledged')::int, 1, 'with how many');
 SELECT ok((public.get_safety_alarm() ->> 'oldest_escalated_seconds')::int >= 0, 'and for how long');
 SELECT is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(public.get_safety_alarm()) k),
-  ARRAY['checked_at', 'meet_child_safety_oldest_seconds', 'meet_child_safety_open',
-        'oldest_escalated_seconds', 'status', 'unacknowledged'],
-  'and nothing else: no place, no person, no incident id leaves for the monitor (the Meet half is a count and an age too)');
+  ARRAY['checked_at', 'child_safety_cases_late', 'child_safety_reports_late',
+        'child_safety_reports_open', 'meet_child_safety_late', 'meet_child_safety_oldest_seconds',
+        'meet_child_safety_open', 'oldest_escalated_seconds', 'status', 'unacknowledged'],
+  'and nothing else: no place, no person, no incident id leaves for the monitor (child safety is counts and an age too)');
+SELECT is((SELECT count(*)::int FROM jsonb_each(public.get_safety_alarm()) e
+           WHERE jsonb_typeof(e.value) NOT IN ('number', 'null') AND e.key NOT IN ('status', 'checked_at')), 0,
+  'every one of them a number');
 
 SELECT set_config('request.jwt.claims',
   '{"sub": "5a666666-6666-4666-8666-eeeeeeeeeeee", "role": "authenticated", "aal": "aal2"}', true);

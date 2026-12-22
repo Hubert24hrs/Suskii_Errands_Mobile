@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { errorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import {
-  ErrorCodes,
-  isAppError,
   meetAccessRepository,
   settingsRepository,
   userRepository,
@@ -15,16 +14,8 @@ import type { NotificationPreferences } from '@/mocks/types';
 import { ContactPhoneForm } from '@/components/ContactPhoneForm';
 import { HomeAddressCard } from '@/components/HomeAddressCard';
 import { Modal } from '@/components/Modal';
+import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
 import { StateBlock } from '@/components/StateBlock';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
 
 /** Fallback for dict keys not yet added — renders the key path (reported missing). */
 function missingKey(dict: Dictionary, path: string): string {
@@ -145,17 +136,19 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
       <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
         {dict.settings.notificationsTitle}
       </h2>
-      {query.isPending || !prefs ? (
-        <div className="mt-lg">
-          <StateBlock variant="loading" />
-        </div>
-      ) : query.isError ? (
-        <StateBlock
-          variant="error"
-          errorMessage={errorText(dict, query.error)}
-          retryLabel={dict.common.retry}
-          onRetry={() => void query.refetch()}
-        />
+      {!prefs ? (
+        query.isError ? (
+          <StateBlock
+            variant="error"
+            errorMessage={errorText(dict, query.error)}
+            retryLabel={dict.common.retry}
+            onRetry={() => void query.refetch()}
+          />
+        ) : (
+          <div className="mt-lg">
+            <StateBlock variant="loading" />
+          </div>
+        )
       ) : (
         <div className="mt-lg flex flex-col gap-lg">
           <Toggle
@@ -164,18 +157,7 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
             checked={prefs.push}
             onChange={(push) => update({ push })}
           />
-          <Toggle
-            id="prefs-email"
-            label={dict.settings.channels.email}
-            checked={prefs.email}
-            onChange={(email) => update({ email })}
-          />
-          <Toggle
-            id="prefs-sms"
-            label={dict.settings.channels.sms}
-            checked={prefs.sms}
-            onChange={(sms) => update({ sms })}
-          />
+          {/* No Email or SMS switch while nothing sends either (C13); what is stored is kept. */}
           <Toggle
             id="prefs-marketing"
             label={dict.settings.channels.marketing}
@@ -278,7 +260,8 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
   });
 
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const phone = usePhoneNumber();
+  const [phoneError, setPhoneError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per add intent; reset after success or when the inputs change.
@@ -292,7 +275,12 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
   const contacts = query.data ?? [];
 
   const add = async () => {
-    const fingerprint = `${name}|${phone}`;
+    const { e164 } = phone;
+    if (e164 === null) {
+      setPhoneError(dict.contactPhone.invalid);
+      return;
+    }
+    const fingerprint = `${name}|${e164}`;
     const current =
       addIntent && addIntent.fingerprint === fingerprint
         ? addIntent
@@ -303,20 +291,15 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
     try {
       await settingsRepository.addTrustedContact({
         name: name.trim(),
-        phoneE164: phone.trim(),
+        phoneE164: e164,
         idempotencyKey: current.key,
       });
       setAddIntent(null);
       setName('');
-      setPhone('');
+      phone.setNumber('');
       await queryClient.invalidateQueries({ queryKey: ['settings', 'trustedContacts'] });
     } catch (e) {
-      // The 6th contact throws ERR_INVALID_STATE — show the cap note.
-      setError(
-        isAppError(e, ErrorCodes.invalidState)
-          ? dict.settings.contactLimitNote
-          : errorText(dict, e),
-      );
+      setError(errorText(dict, e));
     } finally {
       setBusy(false);
     }
@@ -355,7 +338,7 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
         <div className="mt-lg">
           <StateBlock variant="loading" />
         </div>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <StateBlock
           variant="error"
           errorMessage={errorText(dict, query.error)}
@@ -404,24 +387,20 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
               <input
                 id="contact-name"
                 type="text"
+                maxLength={80}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className={inputClass}
               />
             </div>
-            <div className="flex flex-col gap-xs">
-              <label htmlFor="contact-phone" className={labelClass}>
-                {dict.settings.contactPhone}
-              </label>
-              <input
-                id="contact-phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder={dict.auth.phoneHint}
-                className={inputClass}
-              />
-            </div>
+            <PhoneNumberField
+              dict={dict}
+              phone={phone}
+              label={dict.settings.contactPhone}
+              error={phoneError}
+              onEdit={() => setPhoneError(undefined)}
+              testId="trusted-contact-phone"
+            />
             {error ? (
               <p role="alert" className="text-body-small text-error dark:text-error-dark">
                 {error}
@@ -430,7 +409,7 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
             <div>
               <button
                 type="button"
-                disabled={busy || name.trim() === '' || phone.trim() === ''}
+                disabled={busy || name.trim() === '' || phone.number.trim() === ''}
                 onClick={() => void add()}
                 className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
               >
@@ -702,7 +681,7 @@ function PhoneNumberSection({ dict }: { dict: Dictionary }) {
 
   let value: string;
   if (phone.isPending) value = dict.common.loading;
-  else if (phone.isError) value = errorText(dict, phone.error);
+  else if (phone.isLoadingError) value = errorText(dict, phone.error);
   else value = phone.data?.masked ?? dict.settings.phoneNumberNone;
 
   return (

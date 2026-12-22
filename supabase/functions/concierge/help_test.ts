@@ -122,23 +122,20 @@ Deno.test("the page list leaves out the hidden Promos page and the customer iden
   for (const f of FACTS) assert(!/\bPromos\b/.test(f.s), f.s);
 });
 
-// 2026-12-20, for the 1.6.0 release: in the app the promo code box, the Referrals page and the
-// Events page's invite card are behind switches that are off, Meet's Passport tile and Premium's
-// "No ads" line are out of the app, a business member's account stays in the business's country,
-// and the feed also lists what a provider was told about (20261220140000).
+// 2026-12-20, for the 1.6.0 release: in the app the promo code box is behind a switch that is off,
+// Meet's Passport tile and Premium's "No ads" line are out of the app, a business member's account
+// stays in the business's country, and the feed also lists what a provider was told about
+// (20261220140000). The Referrals page and the Events page's invite card, off that day, are back:
+// see the tests of 2026-12-22.
 Deno.test("the facts match the app after the pre-release clean-up", () => {
-  assert(!PAGE_KEYS.has("referrals"));
-  assert(!/invite/i.test(PAGES.find((p) => p.key === "meet_events")!.about));
   const stale =
-    /(?:shown|shows|marked) as 'Soon'|is marked 'Soon'|Premium's '?no ads|'No ads' \(Premium\)|sharing your referral code|You enter a promo code on the payment screen|'Invite your friends' card|Not now is remembered until the app restarts|so tap Not now/i;
+    /(?:shown|shows|marked) as 'Soon'|is marked 'Soon'|Premium's '?no ads|'No ads' \(Premium\)|You enter a promo code on the payment screen|Not now is remembered until the app restarts|so tap Not now/i;
   for (const f of FACTS) assert(!stale.test(f.s), f.s);
   const expect = (query: string, pattern: RegExp, area?: string) => {
     const hits = searchHelp(query, area);
     assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
   };
   expect("where do I enter a promo code", /not running promo codes at the moment/);
-  expect("where is my referral code", /no Referrals page for now/);
-  expect("how do I invite a friend to Suskii", /no referral code or invite link/);
   expect("can I switch country if I belong to a business", /stays in that business's country/);
   expect("can I join a business in another country", /switch to that country first/);
   expect("why is a job 20 km away in my feed", /told about as a new job even if it is further away/);
@@ -239,7 +236,8 @@ Deno.test("no fact makes being matched wait for the online switch", () => {
 });
 
 Deno.test("what the apps now do is not called unavailable", () => {
-  const built = /evidence|withdraw\w* (?:a|one|the) dispute|real photo|real location|proof photos/i;
+  const built =
+    /evidence|withdraw\w* (?:a|one|the) dispute|real photo|real location|proof photos|photos on a request|referral code|report or block|Help & support|Meet-ups v2/i;
   for (const f of FACTS) assert(!(/^Not available yet/.test(f.s) && built.test(f.s)), f.s);
 });
 
@@ -309,4 +307,185 @@ Deno.test("no fact asks a provider for a police clearance", () => {
   expect("which ID can I use in Rwanda", /national ID card, the passport and the driver's licence/, "provider");
   expect("what checks must I pass to become a provider", /by default your government ID number and a photo/);
   expect("can I use my driver's licence in Rwanda", /passport and the driver's licence/);
+});
+
+// 2026-12-22, for the release after 1.6.0 (the last note at the top of knowledge.ts). Everything on
+// this list was in a fact until then.
+Deno.test("no fact says what the release after 1.6.0 changed", () => {
+  const stale = new RegExp(
+    [
+      // The app opens on sign-in, Meet opens after the last sign-up steps, and a country where Suskii
+      // is closed is said, not swapped for Nigeria.
+      "welcome screen|intro slides|in the newest version also|opens Meet straight away",
+      "falls back to Nigeria|Suskii is not live there",
+      "unlocks after 30 seconds",
+      // Signing out ends one sign-in only, and support can end all of them.
+      "ends your sign-in on every device|the way to sign out a lost phone|signed out on every device straight away",
+      // Help & support, Settings, Wallet and Referrals open in provider mode too.
+      "takes you to the job feed|only open in customer mode|Provider mode has no working",
+      "switch to customer mode (?:first|and open|on your Profile)",
+      // Referral codes are back.
+      "no Referrals page|no referral code|Entering someone's referral code",
+      // The page with the code is called Invite friends.
+      "the Referrals page|Wallet and Referrals",
+      // Switches and forms that did nothing are gone, and the request form of the app takes photos.
+      "switches for SMS and email|weekly availability|Availability hours|I need an invoice|invoice is needed",
+      "has no place for photos yet|Nobody picks a country",
+      // No time is promised for a report, and a call rings and says that it is one.
+      "reports are reviewed within|an ordinary notification rather than",
+      // A scheduled errand stays open until its own time, and a chat waits for the payment.
+      "24-hour window|expires \\(24 hours after publishing\\)|won't connect",
+      // A payout is not promised in minutes, and a failed one is listed.
+      "leaves at once|sent immediately|within minutes|share is sent automatically|If a payout fails nothing",
+      "'Instant payout' card",
+      // Five wrong PINs are solved by the customer.
+      "PIN is locked|a PIN locks|tells you to contact support|Too many wrong PIN attempts",
+      // Meet is open to everyone 18 and over, joining is one sentence of terms, and an under-18 date
+      // of birth blocks no phone.
+      "\\bin stages\\b|\\btesters\\b|phone security check",
+      "confirm you are 18|accept the community guidelines|You accept Meet's|must read and accept",
+      "for a year|cannot enter Meet again|refused and that phone",
+      // Meet's photos are checked by machine first, by a person when the machine cannot say.
+      "photos are approved automatically|without waiting for a person|rather than waiting for a person",
+      "named public venue|even when the rest of Meet is not|host approval of guests",
+      // People can be reported and blocked on an errand.
+      "no separate report button|no report or block buttons|blocking is only available inside",
+      // A ticket takes any subject, and staff answer within a business day.
+      "one of (?:these|the) words|as the subject for a report|gives no reply time",
+      // The site's contact page has the real address now.
+      "placeholder|suskii\\.example",
+      "in international format",
+    ].join("|"),
+    "i",
+  );
+  for (const f of FACTS) assert(!stale.test(f.s), f.s);
+  for (const f of FACTS) {
+    for (const [address] of f.s.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)) {
+      assert(address.endsWith("@suskiierrand.com"), f.s);
+    }
+  }
+});
+
+// The owner, 2026-12-22: people share and enter codes again, and nothing is paid for it while the
+// rate is 0.
+Deno.test("referral codes are back, and no fact or page promises money for one", () => {
+  assert(PAGE_KEYS.has("referrals"));
+  assert(/No reward is paid/.test(PAGES.find((p) => p.key === "referrals")!.about));
+  assert(/invite friends/.test(PAGES.find((p) => p.key === "meet_events")!.about));
+  const said = [...FACTS.map((f) => f.s), ...PAGES.map((p) => p.about)].filter((s) =>
+    /referral (?:code|reward)/i.test(s)
+  );
+  assert(said.length > 4);
+  for (const s of said) {
+    assert(!/\b(?:bonus|cash|win)\b/i.test(s), s);
+    if (/\b(?:earns?|rewards?|money|discount)\b/i.test(s)) {
+      assert(/\b(?:not paid|no reward|earn nothing)\b/i.test(s), s);
+    }
+  }
+  const expect = (query: string, pattern: RegExp) => {
+    const hits = searchHelp(query);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("where is my referral code", /^To invite a friend to Suskii, share your own referral code/);
+  expect("how do I invite a friend to Suskii", /on the Invite friends page/);
+  expect("where do I enter my friend's referral code", /^If a friend invited you, you can enter their referral code/);
+  expect(
+    "can I still add a referral code after I signed up",
+    /or later on the Invite friends page under 'Have a friend's code\?'/,
+  );
+  expect("how much do I earn for referring someone", /you earn nothing for referring or inviting a friend/);
+  expect("do I get a bonus for inviting friends", /^Referral rewards are not paid at the moment/);
+});
+
+Deno.test("questions about signing in, signing out and the account find what is true now", () => {
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  const lost = /^If your phone is lost or stolen, .* does not sign it out\. Write to support@suskiierrand\.com/;
+  expect("I lost my phone, how do I sign it out", lost);
+  expect("my phone was stolen", lost);
+  expect("does signing out on the website sign out my phone", /in that browser only/);
+  expect("sign out of all devices", /Support can sign your account out everywhere/);
+  // Nobody has shown that a new password ends the other sign-ins, so no fact may say so.
+  for (const f of FACTS) {
+    assert(!/new password[^.]*\b(?:signs? (?:you )?out|ends|every device|other devices)\b/i.test(f.s), f.s);
+  }
+  expect("how do I set my home address", /on a map: search for the address/);
+  expect("can I use Suskii in Kenya", /tells you so and lets you go on in a country where it is open/);
+  expect("how do I choose my country when I sign up on the website", /it lists the countries where Suskii is open/);
+  expect("I changed my mind about deleting my account", /Signing in alone does not stop the deletion/);
+  expect("what happens to my meet-ups if I delete my account", /are cancelled at once and the people going are told/);
+  expect("where is help and support in provider mode", /^In provider mode, Help & support, Settings, Wallet/, "safety");
+});
+
+Deno.test("questions about an errand, a PIN, a payout and a business find what is true now", () => {
+  const expect = (query: string, pattern: RegExp, area?: string) => {
+    const hits = searchHelp(query, area);
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect("how long is my request open", /a scheduled errand stays open until the time you chose if that is later/);
+  expect("when does my scheduled errand close", /a scheduled errand stays open until the time you chose/);
+  expect("the provider says too many wrong PINs", /gives a new PIN and a fresh count/);
+  expect("too many wrong tries for the PIN", /show you a new PIN, which starts a fresh count/, "provider");
+  expect("can I add photos to my request", /^You can add photos to a request while you fill in the form/);
+  expect("where is the errand", /about one kilometre around the pickup/, "provider");
+  expect("when do I see the customer's address", /the exact pickup address once the customer has paid/, "provider");
+  expect("which errand is my offer for", /^Each offer in My offers starts with the errand it is for/, "provider");
+  expect("can I set my working hours", /There are no working hours to set/, "provider");
+  expect("can my business get an invoice", /^Not available yet: Invoices from Suskii/);
+  expect("someone is calling me about an errand", /'Someone is calling you about an errand\. Tap to answer\.'/);
+  expect("why is there no sound when I get a call", /the channel 'Job alerts and calls'/);
+  expect("how do I stop the beeping for new jobs", /the channel 'Job alerts and calls'/, "provider");
+  expect("how do I report a provider", /tap 'Report or block' on the errand/);
+  expect("how do I block a customer", /'Block this person' is on unless you switch it off/);
+  expect("what can I write as the subject of a support ticket", /in your own words, up to 120 characters/);
+  expect("how long does a withdrawal take", /usually within one working day/);
+  expect("my payout failed", /the money is back in your balance/);
+  expect("how do I get paid", /^Your earnings are held until .* Then you get paid/, "provider");
+  expect("how do I add staff to my business", /type the person's email address and invite them/);
+  expect("invite a worker to my business", /type the person's email address and invite them/);
+  expect("how do I accept an invitation to a business", /^To accept an invitation to a business, sign in/);
+  // An invitation sends no email, so no fact may tell somebody to wait for one.
+  const invites = FACTS.filter((f) => /\binvitation|\binvite them\b/i.test(f.s));
+  assert(invites.length > 1);
+  for (const f of invites) assert(!/\b(?:emails? (?:them|you)|by email|(?<!not )send them an email)\b/i.test(f.s), f.s);
+});
+
+Deno.test("questions about Suskii Meet find what is true now", () => {
+  const expect = (query: string, pattern: RegExp) => {
+    const hits = searchHelp(query, "meet");
+    assert(hits.some((h) => pattern.test(h.statement)), `${query}: ${JSON.stringify(hits)}`);
+  };
+  expect(
+    "is Suskii Meet open to everyone",
+    /^Suskii Meet is open to everyone aged 18 and over in Nigeria and Rwanda\./,
+  );
+  expect("how do I join Meet", /tap Continue\. By joining you agree to the Suskii Meet terms and community guidelines/);
+  expect("what happens if I am under 18", /The phone is not blocked, and the account can try again after 30 days/);
+  expect("why is my photo in review", /somebody on Suskii's team looks at the photo first/);
+  expect("how do I report a meet-up", /tap 'Report this meet-up' or 'Block the host'/);
+  expect("block someone hosting an event", /tap 'Report this meet-up' or 'Block the host'/);
+  expect("how do I choose where my meet-up takes place", /marks it with a pin on the map/);
+  expect("how do I choose the venue of my meet-up", /marks it with a pin on the map/);
+  for (const q of ["how old do I have to be to use Meet", "can I use Meet if I am 17"]) {
+    expect(q, /you have to be at least 18 years old to use it, and nobody aged 17 or younger can join/);
+  }
+  for (const q of ["my selfie was refused, what now", "I got a warning from Suskii Meet"]) {
+    expect(q, /the top of the Account tab in Meet says so in words, in the app/);
+  }
+  expect(
+    "do I need to give my date of birth to join a meet-up",
+    /to host or join one you give your date of birth first/,
+  );
+  expect("where are the meet-ups I am going to", /My meet-ups lists the ones you host and the ones you are going to/);
+  expect("how long does it take to look at my report", /Suskii does not promise how long a report takes/);
+  expect("will I be told if a meet-up is taken down", /everyone going is told and the meet-up shows as cancelled/);
+});
+
+// Facts are read out to members, so none may speak of our own papers, vendors or code.
+Deno.test("no fact speaks of what only people inside the project know", () => {
+  const inside =
+    /\bPRD\b|\bbackend\b|the server supports|\bthrow\b|console sender|safety console|is contracted|\bPSTN\b|\bVoIP\b|legal pages|the terms promise|KYC vendor|\{\w+\}/i;
+  for (const f of FACTS) assert(!inside.test(f.s), f.s);
 });

@@ -7,29 +7,14 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import '../../../app/device_location.dart';
 import '../../../app/feature_switches.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/providers.dart';
 import '../../../app/router.dart';
 import '../common/meet_common.dart';
+import '../common/meetups_near.dart';
 import '../meet_labels.dart';
 import 'events_tab.dart';
-
-final _eventsPointProvider = FutureProvider.autoDispose<GeoPoint?>((ref) async {
-  try {
-    return (await ref.watch(deviceLocationProvider).current()).point;
-  } on Object {
-    return null;
-  }
-});
-
-final _eventsListProvider = FutureProvider.autoDispose<List<Meetup>>((
-  ref,
-) async {
-  final near = await ref.watch(_eventsPointProvider.future);
-  return ref.watch(nearbyMeetupsProvider(near).future);
-});
 
 String _countryName(AppLocalizations l10n, String? code) =>
     switch (code?.toUpperCase()) {
@@ -45,7 +30,8 @@ String _countryName(AppLocalizations l10n, String? code) =>
 
 /// Events (Meet redesign): what is on in the person's city. Topic chips
 /// narrow the list; "Trending" is the meet-ups most people are going to;
-/// "Near you" is the rest by day. While the `referrals` switch is on, an
+/// "Near you" (or "Upcoming", while nobody knows where that is) is all of
+/// them by day. While the `referrals` switch is on, an
 /// "Invite your friends" card shares the person's referral link. A floating
 /// Map button shows them all on a map. "+ Host" creates one.
 class MeetEventsPage extends ConsumerStatefulWidget {
@@ -65,7 +51,8 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
     final m = context.meetColors;
     final city = ref.watch(meetMyProfileProvider).value?.profile?.area?.label;
     final country = _countryName(l10n, ref.watch(selectedCountryProvider));
-    final value = ref.watch(_eventsListProvider);
+    final value = ref.watch(meetupsAroundProvider);
+    final areNear = ref.watch(meetupsAreNearProvider) ?? false;
     final referralsOn =
         ref.watch(bootstrapProvider).value?.referralsOn ?? false;
     return Scaffold(
@@ -91,7 +78,7 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
         label: Text(l10n.meetExploreMap),
       ),
       body: RefreshIndicator(
-        onRefresh: () async => ref.invalidate(_eventsListProvider),
+        onRefresh: () => refreshMeetupsAround(ref),
         child: ListView(
           padding: const EdgeInsets.only(bottom: 96),
           children: <Widget>[
@@ -143,9 +130,18 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                 ],
               ),
             ),
+            if (value.value?.isNotEmpty ?? false)
+              const MeetupsNearLine(
+                padding: EdgeInsets.fromLTRB(
+                  SSpacing.gutter,
+                  SSpacing.md,
+                  SSpacing.gutter,
+                  0,
+                ),
+              ),
             MeetAsync<List<Meetup>>(
               value: value,
-              onRetry: () => ref.invalidate(_eventsListProvider),
+              onRetry: () => ref.invalidate(nearbyMeetupsProvider),
               loading: const Column(
                 children: <Widget>[
                   SSkeletonListTile(),
@@ -211,7 +207,11 @@ class _MeetEventsPageState extends ConsumerState<MeetEventsPage> {
                       ),
                     ),
                     if (referralsOn) const _InviteCard(),
-                    _Heading(l10n.meetEventsNearYou),
+                    _Heading(
+                      areNear
+                          ? l10n.meetEventsNearYou
+                          : l10n.meetEventsUpcoming,
+                    ),
                     for (final MapEntry(key: day, value: events)
                         in byDay.entries) ...<Widget>[
                       Padding(
@@ -343,14 +343,14 @@ class MeetEventsMapPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final value = ref.watch(_eventsListProvider);
+    final value = ref.watch(meetupsAroundProvider);
     final hasMaps = ref.watch(appConfigProvider).hasMaps;
     return Scaffold(
       backgroundColor: context.meetColors.background,
       appBar: AppBar(title: Text(l10n.meetEventsMapTitle)),
       body: MeetAsync<List<Meetup>>(
         value: value,
-        onRetry: () => ref.invalidate(_eventsListProvider),
+        onRetry: () => ref.invalidate(nearbyMeetupsProvider),
         data: (list) {
           if (list.isEmpty) {
             return SEmptyState(

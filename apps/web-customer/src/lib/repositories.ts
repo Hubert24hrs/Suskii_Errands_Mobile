@@ -41,6 +41,7 @@ import {
   providerKycRepository as mockProviderKycRepository,
   providerToolsRepository as mockProviderToolsRepository,
   organizationRepository as mockOrganizationRepository,
+  mockBehavior,
 } from '@/mocks/repositories';
 
 import { SupabaseAuthRepository } from './supabase/authRepository';
@@ -89,6 +90,10 @@ export type { ErrorCode } from '@/mocks/errors';
 
 /** Null unless the flavor provides Supabase env config. */
 export const supabaseGateway = SupabaseGateway.fromEnv();
+
+/** Whether a visitor must sign in for what is somebody's own: always on a real backend, which
+ * refuses them; on the mock, where anybody may do anything, only when a test switches it on. */
+export const visitorsSignIn = (): boolean => supabaseGateway !== null || mockBehavior.visitorsSignIn;
 
 // Wired (W9.1): auth + user profile.
 export const authRepository = supabaseGateway

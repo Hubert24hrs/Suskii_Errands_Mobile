@@ -95,12 +95,18 @@ test('payment: the page follows the gateway to held funds by itself', async () =
   expect(await status()).toBe('assigned');
 });
 
-test('chat: the provider writes, the customer reads and answers', async () => {
+// C4 (2026-12-22): nobody has written yet, so there is no conversation for the page to watch: the
+// customer's own first message did not show, nor did any answer, until the page was loaded again.
+test('chat: the customer writes first, the provider answers on the open page', async () => {
+  await page.goto(`/en/requests/${requestId}/chat`);
+  await expect(page.getByText('No messages yet. Say hello.')).toBeVisible();
+  await page.getByLabel('Type a message').fill('Which gate will you use?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Which gate will you use?')).toBeVisible();
   await must('send', provider.rpc('send_message', {
     p_idempotency_key: key(), p_request_id: requestId, p_body: 'Leaving now.',
   }));
-  await page.goto(`/en/requests/${requestId}/chat`);
-  await expect(page.getByText('Leaving now.')).toBeVisible();
+  await expect(page.getByText('Leaving now.')).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Type a message').fill('See you soon.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('See you soon.')).toBeVisible();

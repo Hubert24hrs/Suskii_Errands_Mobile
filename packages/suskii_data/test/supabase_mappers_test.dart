@@ -1319,6 +1319,21 @@ void chatMapperTests() {
       expect(out.amount.isNegative, isTrue);
     });
 
+    test('keeps why staff refused a withdrawal', () {
+      final refused = walletTransactionFromFeedRow(<String, dynamic>{
+        'id': 'withdrawal:9',
+        'kind': 'payout',
+        'status': 'failed',
+        'amount_minor': -500,
+        'currency': 'NGN',
+        'description_key': 'txnWithdrawal',
+        'rejection_reason_key': 'withdrawal_name_mismatch',
+        'created_at': '2026-12-22T09:01:00.000Z',
+      });
+      expect(refused.status, WalletTransactionStatus.failed);
+      expect(refused.rejectionReasonKey, 'withdrawal_name_mismatch');
+    });
+
     test('maps every kind the feed can send', () {
       const kinds = <String, WalletTransactionKind>{
         'credit': WalletTransactionKind.credit,

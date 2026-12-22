@@ -4,7 +4,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { dialCodeOptions, mobileNumberToE164 } from '../src/lib/contactPhone.ts';
+import './support/site.mjs';
+
+const { CALLING_CODES, CONTACT_PHONE_COUNTRIES, dialCodeOptions, mobileNumberToE164 } = await import(
+  '../src/lib/contactPhone.ts'
+);
+const { default: en } = await import('../src/lib/i18n/en.ts');
 
 const e164 = (input, dialCode) => mobileNumberToE164(input, dialCode);
 
@@ -91,5 +96,14 @@ test('a country without a pack, or none at all, starts at the first open country
     const r = dialCodeOptions(country);
     assert.deepEqual(r.options.map((o) => o.countryCode), ['NG', 'RW'], country);
     assert.deepEqual(r.selected, { countryCode: 'NG', dialCode: '+234' }, country);
+  }
+});
+
+// B19 (2026-12-22): the example was Nigerian wherever somebody lived, and written in a form the
+// form did not take.
+test('each open country has an example, and it is a number the field takes', () => {
+  assert.deepEqual(Object.keys(en.contactPhone.examples).sort(), [...CONTACT_PHONE_COUNTRIES].sort());
+  for (const [country, example] of Object.entries(en.contactPhone.examples)) {
+    assert.notEqual(e164(example.replace('e.g. ', ''), CALLING_CODES[country]), null, country);
   }
 });

@@ -2,6 +2,7 @@
 // support tickets, the SOS operations console, and risk/fraud cases.
 
 import { isOpenSos, sosActions } from '../../lib/sos';
+import { sortTickets } from '../../lib/supportTickets';
 import { roundHalfEven } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
@@ -298,10 +299,10 @@ export class MockDisputeRepository extends MockRepo {
 }
 
 export class MockSupportRepository extends MockRepo {
-  async listTickets(status?: SupportTicketAdmin['status']): Promise<SupportTicketAdmin[]> {
+  async listTickets(): Promise<SupportTicketAdmin[]> {
     await this.gate();
     this.requirePermission('support.read');
-    return Object.values(this.db.tickets).filter((t) => !status || t.status === status);
+    return sortTickets(Object.values(this.db.tickets));
   }
 
   async getTicket(ticketId: string): Promise<SupportTicketAdmin> {
@@ -314,13 +315,14 @@ export class MockSupportRepository extends MockRepo {
 
   async assignTicket(ticketId: string, idempotencyKey: string): Promise<SupportTicketAdmin> {
     await this.gate();
-    const admin = this.requirePermission('support.manage');
+    const admin = this.requirePermission('support.assign');
     return this.idempotent(`support.assign:${ticketId}`, idempotencyKey, '', () => {
       const ticket = this.db.tickets[ticketId];
       if (!ticket) throw new AppError(ErrorCodes.unknown);
       if (ticket.status === 'closed') throw new AppError(ErrorCodes.invalidState);
-      ticket.status = 'assigned';
+      // Picking a ticket up does not answer it, so it keeps waiting for us.
       ticket.assignedToAdminId = admin.id;
+      ticket.updatedAt = this.now();
       this.audit('support.assign', `ticket/${ticketId}`);
       return ticket;
     });
@@ -343,6 +345,8 @@ export class MockSupportRepository extends MockRepo {
         body,
         at: this.now(),
       });
+      ticket.status = 'waiting_on_user';
+      ticket.updatedAt = this.now();
       this.audit('support.reply', `ticket/${ticketId}`);
       return ticket;
     });
@@ -356,6 +360,7 @@ export class MockSupportRepository extends MockRepo {
       if (!ticket) throw new AppError(ErrorCodes.unknown);
       if (ticket.status === 'closed') throw new AppError(ErrorCodes.invalidState);
       ticket.status = 'closed';
+      ticket.updatedAt = this.now();
       this.audit('support.close', `ticket/${ticketId}`);
       return ticket;
     });

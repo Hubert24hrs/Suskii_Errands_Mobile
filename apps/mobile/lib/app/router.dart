@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,7 +64,6 @@ import '../features/meet/statuses/status_viewer_page.dart';
 import '../features/meet/vip/meet_vip_page.dart';
 import '../features/onboarding/address_setup_page.dart';
 import '../features/onboarding/contact_phone_page.dart';
-import '../features/onboarding/onboarding_page.dart';
 import '../features/onboarding/role_selection_page.dart';
 import '../features/provider/earnings_page.dart';
 import '../features/provider/my_offers_page.dart';
@@ -80,7 +81,6 @@ import '../features/splash/splash_page.dart';
 import '../features/startup/route_not_found_page.dart';
 import '../features/startup/startup_error_page.dart';
 import '../features/verification/customer_verification_page.dart';
-import '../features/welcome/welcome_page.dart';
 import 'feature_switches.dart';
 import 'in_app_launch.dart';
 import 'meet_providers.dart';
@@ -99,15 +99,14 @@ extension LeaveScreen on BuildContext {
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String startupError = '/startup-error';
-  static const String welcome = '/welcome';
-  static const String onboarding = '/onboarding';
 
   /// First run after sign-up: "How would you like to use Suskii Errands?"
   static const String chooseRole = '/role';
   static const String auth = '/auth';
 
   /// Right after sign in: the home address from the device's position
-  /// (2026-12-01). `?from=profile` when opened from the profile.
+  /// (2026-12-01). `?next=` holds the screen the question interrupted;
+  /// `?from=profile` when opened from the profile.
   static const String setupAddress = '/setup/address';
 
   /// The account's own phone number for Suskii's safety and support team
@@ -157,7 +156,7 @@ abstract final class AppRoutes {
   static const String meet = '/meet';
 
   // Meet-ups, now Meet's Events (design §6.2). The 1.4.0 paths `/meet/new`
-  // and `/meet/<uuid>` redirect here (step 0b).
+  // and `/meet/<uuid>` redirect here ([_movedRoute]).
   static const String meetNew = '/meet/events/new';
   static const String meetDetail = '/meet/events/:id';
   static String meetDetailPath(String id) => '/meet/events/$id';
@@ -310,39 +309,106 @@ final contactPhoneAnsweredProvider =
 const Set<String> _passThroughRoutes = <String>{
   AppRoutes.splash,
   AppRoutes.startupError,
-  AppRoutes.welcome,
-  AppRoutes.onboarding,
   AppRoutes.auth,
   AppRoutes.chooseRole,
   AppRoutes.deletionPending,
 };
 
-/// The phone number question for somebody on [loc] ([location] in full),
-/// holding the screen to go on to afterwards unless it is one the router
-/// would only send home from.
-@visibleForTesting
-String contactPhoneRedirect(String loc, Uri location) =>
-    _passThroughRoutes.contains(loc)
-    ? AppRoutes.setupPhone
-    : Uri(
-        path: AppRoutes.setupPhone,
-        queryParameters: <String, String>{'next': location.toString()},
-      ).toString();
+/// The questions that hold the screen they interrupted in `next`.
+const Set<String> _questionRoutes = <String>{
+  AppRoutes.setupPhone,
+  AppRoutes.setupAddress,
+};
 
-/// [next] when it names a screen of this app other than the question itself,
+/// [question] for somebody on [location], holding the screen to go on to
+/// afterwards: this one, the one an earlier question was holding, or none
+/// when it is one the router would only send home from.
+@visibleForTesting
+String questionRedirect(String question, Uri location) {
+  final next = _questionRoutes.contains(location.path)
+      ? questionNext(location.queryParameters['next'])
+      : _passThroughRoutes.contains(location.path)
+      ? null
+      : location.toString();
+  if (next == null) return question;
+  return Uri(
+    path: question,
+    queryParameters: <String, String>{'next': next},
+  ).toString();
+}
+
+/// [next] when it names a screen of this app other than one of the questions,
 /// else null.
 @visibleForTesting
-String? contactPhoneNext(String? next) {
+String? questionNext(String? next) {
   final target = next == null ? null : Uri.tryParse(next);
   if (target == null ||
       target.hasScheme ||
       target.hasAuthority ||
       !target.path.startsWith('/') ||
-      target.path == AppRoutes.setupPhone) {
+      _questionRoutes.contains(target.path)) {
     return null;
   }
   return target.toString();
 }
+
+/// Goes on once one of the questions after sign in is answered: to `next`, or
+/// home when there is none. A question still to come takes over and holds
+/// `next` in turn. A page without tabs opens over home, because opened alone
+/// it would have no way back (M4).
+///
+/// A provider, so it can be taken before an answer is sent: the router may
+/// have left the page by the time the answer is saved. A tapped notification
+/// is followed the same way, for the same reason.
+final goOnProvider = Provider<void Function(String? next, {Object? extra})>((
+  ref,
+) {
+  return (String? next, {Object? extra}) {
+    final home = ref.read(modeControllerProvider) == UserMode.provider
+        ? AppRoutes.providerFeed
+        : AppRoutes.customerHome;
+    // The redirect is synchronous, so where `next` leads is known at once and
+    // only the last of these is ever built.
+    final router = ref.read(routerProvider)..go(next ?? home, extra: extra);
+    if (next == null || !_needsHomeBeneath(ref, router)) return;
+    router.go(home);
+    if (_questionRoutes.contains(_basePath(router))) {
+      // Provider set up opens before the address is asked for; home does not.
+      router.go(next, extra: extra);
+    } else {
+      unawaited(router.push(next, extra: extra));
+    }
+  };
+});
+
+/// The page [router] is on, or the one beneath those opened over it.
+String _basePath(GoRouter router) =>
+    router.routerDelegate.currentConfiguration.uri.path;
+
+bool _needsHomeBeneath(Ref ref, GoRouter router) {
+  final at = router.routerDelegate.currentConfiguration;
+  final path = _basePath(router);
+  if (at.isError || at.matches.first is ShellRouteMatch) return false;
+  if (_questionRoutes.contains(path) || _passThroughRoutes.contains(path)) {
+    return false;
+  }
+  // Meet, once known to be on, has its own way back to errands. Until then
+  // `/meet` waits over home, and moves on by itself when it is.
+  return !path.startsWith(AppRoutes.meet) ||
+      !(ref.read(meetAccessProvider).value?.v5 ?? false);
+}
+
+/// Pages of the account rather than of one side of the marketplace, whatever
+/// their path says: the Profile tab opens them in both modes, and support is
+/// a provider's only way to cancel a paid job (B3, V1).
+bool _isAccountRoute(String loc) => switch (loc) {
+  AppRoutes.customerWallet ||
+  AppRoutes.customerReferrals ||
+  AppRoutes.customerPromos ||
+  AppRoutes.customerSupport ||
+  AppRoutes.customerSettings => true,
+  _ => loc.startsWith('${AppRoutes.customerSupport}/'),
+};
 
 /// Triggers redirect re-evaluation when session, bootstrap or mode change.
 final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
@@ -351,7 +417,6 @@ final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
     ..listen(authStateProvider, (_, _) => notifier.value++)
     ..listen(modeControllerProvider, (_, _) => notifier.value++)
     ..listen(bootstrapProvider, (_, _) => notifier.value++)
-    ..listen(welcomeSeenProvider, (_, _) => notifier.value++)
     ..listen(deletionPromptDismissedProvider, (_, _) => notifier.value++)
     ..listen(roleAnsweredProvider, (_, _) => notifier.value++)
     ..listen(contactPhoneAnsweredProvider, (_, _) => notifier.value++)
@@ -363,6 +428,19 @@ final _routerRefreshProvider = Provider<ValueNotifier<int>>((ref) {
 
 bool _isKycFlowRoute(String loc) =>
     loc == AppRoutes.providerOnboarding || loc == AppRoutes.providerKyc;
+
+/// Where [path], from a link an older build made, is now; null when it has
+/// not moved.
+String? _movedRoute(String path) {
+  // The intro pages of builds up to 1.6.0 (38). Somebody signed in passes
+  // through sign in to their home.
+  if (path == '/welcome' || path == '/onboarding') return AppRoutes.auth;
+  // The 1.4.0 meet-up paths (old pushes, App Links, bookmarks) now live under
+  // Meet's Events.
+  if (path == '/meet/new') return AppRoutes.meetNew;
+  final meetup = RegExp(r'^/meet/([0-9a-fA-F-]{36})$').firstMatch(path);
+  return meetup == null ? null : AppRoutes.meetDetailPath(meetup.group(1)!);
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -383,22 +461,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       // pages from being claimed by the app; the rest is a route here, and
       // the gates below still apply to it.
       final path = state.uri.path;
-      if (path == '/app' || path.startsWith('/app/')) {
-        final route = path.substring('/app'.length);
+      final isAppLink = path == '/app' || path.startsWith('/app/');
+      final route = isAppLink ? path.substring('/app'.length) : path;
+      // 0b. Resolved in the same step: a redirect to an address without a
+      // route is "not found" at once, without coming back here.
+      final moved = _movedRoute(route);
+      if (isAppLink || moved != null) {
         return Uri(
-          path: route.isEmpty || route == '/' ? AppRoutes.customerHome : route,
+          path:
+              moved ??
+              (route.isEmpty || route == '/' ? AppRoutes.customerHome : route),
           query: state.uri.query.isEmpty ? null : state.uri.query,
         ).toString();
       }
-
-      // 0b. The 1.4.0 meet-up paths (old pushes, App Links, bookmarks) now
-      // live under Meet's Events.
-      final legacyMeetup = RegExp(r'^/meet/([0-9a-fA-F-]{36})$')
-          .firstMatch(path);
-      if (legacyMeetup != null) {
-        return AppRoutes.meetDetailPath(legacyMeetup.group(1)!);
-      }
-      if (path == '/meet/new') return AppRoutes.meetNew;
 
       final loc = state.matchedLocation;
       final boot = ref.read(bootstrapProvider);
@@ -417,18 +492,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         return loc == AppRoutes.startupError ? null : AppRoutes.startupError;
       }
 
-      // 3. Auth gate. Signed-out first run: welcome → onboarding → auth.
+      // 3. Auth gate. Signed out is the sign in page, always: nothing comes
+      // before it, the first time either (owner, 2026-12-22).
       final auth = ref.read(authStateProvider).value;
       final signedIn = auth?.status == AuthStatus.signedIn;
-      if (!signedIn) {
-        final welcomeSeen = ref.read(welcomeSeenProvider);
-        if (!welcomeSeen) {
-          return loc == AppRoutes.welcome ? null : AppRoutes.welcome;
-        }
-        final isPublicRoute =
-            loc == AppRoutes.auth || loc == AppRoutes.onboarding;
-        return isPublicRoute ? null : AppRoutes.auth;
-      }
+      if (!signedIn) return loc == AppRoutes.auth ? null : AppRoutes.auth;
 
       // 3b. Signed in by a reset code, new password not saved yet: stay on
       // the page that can say whether it was.
@@ -461,15 +529,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           !ref.read(contactPhoneAnsweredProvider)) {
         return loc == AppRoutes.setupPhone
             ? null
-            : contactPhoneRedirect(loc, state.uri);
+            : questionRedirect(AppRoutes.setupPhone, state.uri);
       }
       // 4d. Then the home address, asked once on this device, in customer
-      // mode. A provider finishing onboarding is not interrupted; they see
-      // it when they arrive home.
+      // mode, holding the same `next`. A provider finishing onboarding is not
+      // interrupted; they see it when they arrive home.
       if (!ref.read(addressPromptSeenProvider) &&
           ref.read(modeControllerProvider) == UserMode.customer &&
           !_isKycFlowRoute(loc)) {
-        return loc == AppRoutes.setupAddress ? null : AppRoutes.setupAddress;
+        return loc == AppRoutes.setupAddress
+            ? null
+            : questionRedirect(AppRoutes.setupAddress, state.uri);
       }
       // Not the phone number or the address page: once answered, both stay
       // open as places to change the answer from.
@@ -495,11 +565,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (!verified) return AppRoutes.providerOnboarding;
         if (mode != UserMode.provider) return AppRoutes.customerHome;
       }
-      // Settings belong to both modes: the provider dashboard opens them, and
-      // the account's phone number (OD-79) is changed there.
       if (loc.startsWith('/customer') &&
           mode == UserMode.provider &&
-          loc != AppRoutes.customerSettings) {
+          !_isAccountRoute(loc)) {
         return AppRoutes.providerFeed;
       }
 
@@ -524,14 +592,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const StartupErrorPage(),
       ),
       GoRoute(
-        path: AppRoutes.welcome,
-        builder: (context, state) => const WelcomePage(),
-      ),
-      GoRoute(
-        path: AppRoutes.onboarding,
-        builder: (context, state) => const OnboardingPage(),
-      ),
-      GoRoute(
         path: AppRoutes.chooseRole,
         builder: (context, state) => const RoleSelectionPage(),
       ),
@@ -539,13 +599,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.setupAddress,
         builder: (context, state) => AddressSetupPage(
           fromProfile: state.uri.queryParameters['from'] == 'profile',
+          next: questionNext(state.uri.queryParameters['next']),
         ),
       ),
       GoRoute(
         path: AppRoutes.setupPhone,
         builder: (context, state) => ContactPhonePage(
           fromSettings: state.uri.queryParameters['from'] == 'settings',
-          next: contactPhoneNext(state.uri.queryParameters['next']),
+          next: questionNext(state.uri.queryParameters['next']),
         ),
       ),
       GoRoute(
@@ -592,6 +653,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                     urgency: Urgency.values
                         .where((u) => u.name == q['urgency'])
                         .firstOrNull,
+                    scheduledAt: DateTime.tryParse(q['scheduledAt'] ?? ''),
                     // A link never sets the currency: the form prices in
                     // the country's own.
                     preferredPriceMinor: int.tryParse(q['priceMinor'] ?? ''),

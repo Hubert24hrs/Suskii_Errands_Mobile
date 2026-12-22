@@ -134,7 +134,7 @@ export function PayoutAccountsClient({ locale, dict }: { locale: Locale; dict: D
       <section className="mt-xl">
         {accounts.isPending ? (
           <StateBlock variant="loading" />
-        ) : accounts.isError ? (
+        ) : accounts.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, accounts.error)}
@@ -286,7 +286,7 @@ function AddPayoutAccountForm({
   };
 
   if (institutions.isPending) return <StateBlock variant="loading" />;
-  if (institutions.isError) {
+  if (institutions.isLoadingError) {
     return (
       <StateBlock
         variant="error"

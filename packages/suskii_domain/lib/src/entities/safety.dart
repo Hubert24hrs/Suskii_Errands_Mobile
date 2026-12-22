@@ -35,8 +35,13 @@ abstract class SosAlert with _$SosAlert {
 /// Shareable, expiring live-tracking link for trusted contacts
 /// (spec: safety.live_trip_share).
 class TripShare {
-  const TripShare({required this.url, required this.expiresAt});
+  const TripShare({
+    required this.id,
+    required this.url,
+    required this.expiresAt,
+  });
 
+  final String id;
   final String url;
 
   /// Server timestamp — render countdowns against the server-clock offset.

@@ -3,7 +3,7 @@
 // console observes jobs, it does not move them through the state machine.
 
 import { AppError, ErrorCodes } from '../errors';
-import type { AdminUser, JobAdminView, JobStatus, StalledJob } from '../types';
+import type { AdminUser, JobAdminView, JobParty, JobStatus, StalledJob } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
 
 // What private.stalled_paid_jobs looks for (ADR-0056): a paid job that is not done, with neither
@@ -118,6 +118,20 @@ export class MockJobsRepository extends MockRepo {
       this.audit('dispute.opened_by_staff', `dispute/${id}`);
       return id;
     });
+  }
+
+  /** staff_job_contact's checks, and the audit row before the answer. */
+  async jobContact(requestId: string, party: JobParty): Promise<string | null> {
+    await this.gate();
+    const admin = this.requirePermission('jobs.contact');
+    const job = this.jobToAct(admin, requestId);
+    if (!this.stalledFor(admin).some((s) => s.requestId === requestId)) {
+      throw new AppError('ERR_ILLEGAL_TRANSITION');
+    }
+    this.audit('job.contact_phone_read', `job/${job.id}/${party}`);
+    const person =
+      party === 'customer' ? this.db.users[job.customerId] : this.db.providers[job.providerId ?? ''];
+    return person?.phone ?? null;
   }
 
   async searchJobs(filter?: JobSearchFilter): Promise<JobAdminView[]> {

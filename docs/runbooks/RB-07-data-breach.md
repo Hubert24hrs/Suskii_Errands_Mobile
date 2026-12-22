@@ -16,6 +16,7 @@ The clock typically starts when Suskii **becomes aware** of a breach, not when t
 | Country | Regulator | Deadline | Channel | Evidence |
 |---|---|---|---|---|
 | Nigeria | Nigeria Data Protection Commission (NDPC) | **72 hours**; affected people notified immediately where the risk is high | NDPC process under the NDPA 2023 and GAID 2025 — counsel confirms the form | [S] REPORT §11 [P42]; country pack `NG.breach_notice_hours: 72` |
+| Rwanda | National Cyber Security Authority (NCSA), Data Protection Office | **48 hours**, then a written report within **72 hours**. Our privacy policy promises both (section 12), and that we tell the people affected when the law requires it | Counsel confirms the form | [V] Law 058/2021, Arts 43 and 44; country pack `RW.breach_notice_hours: 48` |
 | Kenya | Office of the Data Protection Commissioner (ODPC) | 72 hours | Counsel confirms | **[A]** REPORT §11; `KE.breach_notice_hours: 72` |
 | South Africa | Information Regulator | As soon as reasonably possible | **Information Regulator eServices portal** (mandatory since 1 Apr 2025) | [S] REPORT §11 [P46]; `ZA.breach_notice_hours: as_soon_as_reasonably_possible` |
 | Ghana | Data Protection Commission | **Counsel required** | Counsel | `GH.breach_notice_hours: counsel_required` |

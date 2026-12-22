@@ -293,6 +293,8 @@ Deno.test("failureReason: the gateway's text becomes a key and never travels its
   assertEquals(failureReason(400, "Invalid bank code"), "gateway_account_invalid");
   assertEquals(failureReason(400, "Amount is below the minimum"), "gateway_amount_limit");
   assertEquals(failureReason(400, "Transfers are not enabled for this merchant"), "gateway_not_enabled");
+  assertEquals(failureReason(400, "Not approved to use this feature"), "gateway_not_enabled");
+  assertEquals(failureReason(400, "This service needs a compliance approval"), "gateway_not_enabled");
   // Nothing recognisable: the status code alone, as before.
   assertEquals(failureReason(400, "Invalid for Jane Doe 0123456789"), "gateway_http_400");
   // A rejected key is a key problem whatever the text says.
@@ -317,6 +319,45 @@ Deno.test("transfer: a refusal says why, as a key", async () => {
     reference: "suskii-payout-po9",
   }, signal());
   assertEquals(r, { ok: false, reason: "gateway_insufficient_balance" });
+});
+
+Deno.test("D1: a transfer taken and then failed is ours only when our balance was short", async () => {
+  const cases: [string | undefined, string, string | undefined][] = [
+    [
+      "DISBURSE FAILED: Insufficient funds in customer wallet",
+      "gateway_insufficient_balance",
+      "gateway_insufficient_balance",
+    ],
+    ["Your balance is insufficient for this transfer", "gateway_insufficient_balance", "gateway_insufficient_balance"],
+    // The beneficiary bank's own words, and one from Flutterwave's sample, are about the transfer.
+    ["Transaction not permitted to beneficiary", "transfer_refused", undefined],
+    ["beneficiary_name is required", "transfer_refused", undefined],
+    [undefined, "transfer_refused", undefined],
+  ];
+  for (const [complete_message, sent, asked] of cases) {
+    const { p } = provider(() => ({
+      body: { status: "success", data: { id: 7, status: "FAILED", currency: "NGN", complete_message } },
+    }));
+    const r = await p.createTransfer({
+      payoutId: "po9",
+      amountMinor: 450000,
+      currency: "NGN",
+      countryCode: "NG",
+      rail: "bank",
+      institutionCode: "058",
+      accountNumber: "0123456781",
+      holderName: "A PROVIDER",
+      reference: "suskii-payout-po9",
+    }, signal());
+    assertEquals(r, { ok: false, reason: sent });
+    const checked = await p.verifyTransfer("7", signal());
+    assertEquals([checked.status, checked.reason], ["failed", asked]);
+  }
+  // A transfer that is not over has not failed for anything, whatever the text says.
+  const waiting = provider(() => ({
+    body: { status: "success", data: { id: 7, status: "PENDING", complete_message: "Insufficient funds" } },
+  }));
+  assertEquals((await waiting.p.verifyTransfer("7", signal())).reason, undefined);
 });
 
 Deno.test("transfer: a live key sends the reference untouched", async () => {
@@ -391,15 +432,32 @@ Deno.test("resolveAccount: Nigerian banks are checked; Rwanda and mobile money a
   assertEquals(seen.length, 1);
 });
 
-Deno.test("resolveAccount: a refusal is a wrong account; an outage is not", async () => {
-  const { p } = provider(() => ({
-    status: 400,
-    body: { status: "error", message: "Sorry, recipient account could not be validated" },
-  }));
-  assertEquals(
-    await p.resolveAccount({ countryCode: "NG", rail: "bank", institutionCode: "044", accountNumber: "1" }, signal()),
-    { ok: false, nameCheck: "failed", reason: "account_not_found" },
-  );
+Deno.test("resolveAccount: a refusal is a wrong account; an outage or a refusal of ours is not", async () => {
+  const account = { countryCode: "NG", rail: "bank" as const, institutionCode: "044", accountNumber: "1" };
+  const answered = (status: number, message: string) =>
+    provider(() => ({ status, body: { status: "error", message } })).p.resolveAccount(account, signal());
+  for (
+    const [status, message] of [
+      [400, "Sorry, recipient account could not be validated"],
+      [404, "Account not found"],
+      [422, "Invalid account"],
+    ] as const
+  ) {
+    assertEquals(await answered(status, message), { ok: false, nameCheck: "failed", reason: "account_not_found" });
+  }
+  // Telling the provider that their account is wrong would have them change a right one.
+  for (
+    const [status, message, reason] of [
+      [401, "Invalid authorization key", "gateway_http_401"],
+      [400, "This feature is not enabled for your account", "gateway_not_enabled"],
+      [400, "Please enable IP Whitelisting to access this service", "gateway_ip_not_allowed"],
+      [403, "Forbidden", "gateway_http_403"],
+      [429, "Too many requests", "gateway_http_429"],
+      [502, "Bad gateway", "gateway_http_502"],
+    ] as const
+  ) {
+    assertEquals(await answered(status, message), { ok: false, reason });
+  }
   const down = new FlutterwavePaymentProvider({
     secretKey: "FLWSECK_TEST-x",
     secretHash: "h",

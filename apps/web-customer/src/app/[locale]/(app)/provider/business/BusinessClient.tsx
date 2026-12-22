@@ -67,7 +67,7 @@ export function BusinessClient({ locale, dict }: { locale: Locale; dict: Diction
       <Invitations dict={dict} />
       {org.isPending ? (
         <StateBlock variant="loading" />
-      ) : org.isError ? (
+      ) : org.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, org.error)} retryLabel={dict.common.retry} onRetry={() => void org.refetch()} />
       ) : org.data === null ? (
         <Register dict={dict} />
@@ -381,7 +381,7 @@ function Vehicles({ dict, members }: { dict: Dictionary; members: OrgMember[] })
       <h2 className={sectionTitle}>{t.vehicles}</h2>
       {vehicles.isPending ? (
         <StateBlock variant="loading" />
-      ) : vehicles.isError ? (
+      ) : vehicles.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, vehicles.error)} retryLabel={dict.common.retry} onRetry={() => void vehicles.refetch()} />
       ) : vehicles.data.length === 0 ? (
         <p className={mutedText}>{t.vehiclesEmpty}</p>
@@ -482,7 +482,7 @@ function Dispatch({ dict, members }: { dict: Dictionary; members: OrgMember[] })
       <h2 className={sectionTitle}>{t.dispatch}</h2>
       {jobs.isPending ? (
         <StateBlock variant="loading" />
-      ) : jobs.isError ? (
+      ) : jobs.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, jobs.error)} retryLabel={dict.common.retry} onRetry={() => void jobs.refetch()} />
       ) : jobs.data.length === 0 ? (
         <p className={mutedText}>{t.dispatchEmpty}</p>

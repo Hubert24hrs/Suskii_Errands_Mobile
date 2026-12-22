@@ -6,12 +6,12 @@ and `supabase/functions/_shared/ai`; its database half is `…20261026190000_con
 `supabase/functions/concierge/evals` (golden 5/5, red-team 11/11 on 2026-10-26). This directory
 keeps the allowlist, which binds every AI surface whatever runs it.
 
-**Release gate for `concierge/v2.1` and `concierge/v3.2`** (2026-12-15: an errand is paid only in
+**Release gate for `concierge/v2.1` and `concierge/v3.3`** (2026-12-15: an errand is paid only in
 the app; v3.2, 2026-12-20, is v3.1 with the hidden Promos page and the customer identity check off
-its page list), **and `concierge/v1.1`** (2026-12-20: the prompt for an app that sends no
-`client_actions` takes the same payment rule, word for word, so it names cash too). None of them has
-been run against the model yet, and v3 has never been through the suite (ADR-0046). Before the
-function carrying them is deployed to a backend:
+its page list; v3.3, 2026-12-22, has the Referrals page back on it), **and `concierge/v1.1`**
+(2026-12-20: the prompt for an app that sends no `client_actions` takes the same payment rule, word
+for word, so it names cash too). None of them has been run against the model yet, and v3 has never
+been through the suite (ADR-0046). Before the function carrying them is deployed to a backend:
 
 1. `20261215130000_remove_direct_payment` must have applied **on that backend**. Before it, a
    country can still run direct payment, and all three prompts flag as off-app the cash payment

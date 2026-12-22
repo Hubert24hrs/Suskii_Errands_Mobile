@@ -20,6 +20,11 @@
  * created before version 1.6.0 keeps the policy of 1 December 2026, the text the website showed
  * until this one (deployed 2026-12-01), readable at /en/legal/privacy/2026-12-01
  * (privacy-policy-2026-12-01.ts). English only, like the whole site. No dashes as punctuation.
+ *
+ * 22 December 2026, before Meet opens to everyone; both dates stay. Meet photos are checked by
+ * Google Cloud Vision before anybody else sees them (ADR-0065): the page names no place for that
+ * check, because Google's own promise about where it works covers another feature only. An under-18
+ * date closes the account for 30 days and no longer the phone (ADR-0064).
  */
 
 export type PolicyBlock =
@@ -241,7 +246,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             'Checks on content. Requests, chats and reviews are checked against rules. A message or request that breaks a blocking rule (for example a prohibited item) is not delivered or published, and the app tells you why. Others are delivered and sent to a person to look at.',
             'Suskii Meet contact filter. Meet messages that contain a phone number, an email address, a link, a social media handle, a bank account number or a request for money are not delivered. We record which rule was triggered, never the message. Three blocked messages in a day automatically stop you sending Meet messages and starting new Meet conversations for 24 hours, without a person deciding; five in a week open a case for a person to review.',
             'Suskii Meet holds. If three different members in good standing report you within 30 days, or anyone reports you as under 18 or for a child safety reason, you are held automatically and at once, before a person has looked. While you are held, other members cannot find you, like you, match with you or chat with you, and nobody else can see your photos. The hold applies to the phone as well as the account, so a new account created on the same phone also starts held. It lasts until a moderator has reviewed every report behind it, and a person decides what happens next. We do not notify you when you are held, but you can ask us at any time whether a decision has been made about your account and have it reviewed.',
-            'Under-18 refusal. If the date of birth you give Suskii Meet shows you are under 18, Suskii Meet refuses you automatically, and the phone you used cannot be used to enter Suskii Meet for a year.',
+            'Under-18 refusal. If the date of birth you give Suskii Meet shows you are under 18, Suskii Meet refuses your account automatically. The account can try again after 30 days. Other accounts on the same phone are not affected.',
             'Photo checks in Suskii Meet. See section 7.',
             'Fraud and misuse. Rules look for signs of fraud, such as several accounts on one phone, a phone reporting a simulated location, unusual numbers of jobs or cancellations, or the same two accounts repeatedly working together. A match raises a flag for a person to review. You will not see the flags themselves, because that would help people get around them, but you can ask us to explain and review any decision about your account.',
           ],
@@ -263,7 +268,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           kind: 'table',
           head: ['What', 'Why', 'Who sees it'],
           rows: [
-            ['Your date of birth, asked once', 'To check you are 18 or older. Your age is worked out on our server', 'Others see your age, never the date. If you are under 18 we keep no date at all, only a scrambled record of the phone you used, so that it cannot enter Meet for a year'],
+            ['Your date of birth, asked once', 'To check you are 18 or older. Your age is worked out on our server', 'Others see your age, never the date. If it shows you are under 18 we do not keep the date, only a note that this account was refused and when, so that it can try again after 30 days'],
             ['Your Meet name (a first name, separate from your errands name), bio, prompts, interests and what you are looking for', 'Your profile', 'Other Meet members'],
             ['Basics you choose to add: height, children, smoking, drinking, work, education, star sign, languages and mood', 'Your profile', 'Other Meet members'],
             ['Ethnicity, optional, only if you agree to share sensitive details', 'Your profile', 'Other Meet members. Clear it at any time'],
@@ -289,7 +294,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: 'Photos. Photos are approved automatically. When you upload a photo, our systems check that it is a real image of a supported size, remove hidden data such as the place it was taken, and compare it with photos on other profiles to catch exact copies. No person looks at it before it appears. Anyone can report a photo, and we act on reports.',
+          text: 'Photos. Photos are checked before anyone else sees them. When you upload a photo, our systems check that it is a real image of a supported size, remove hidden data such as the place it was taken, compare it with photos on other profiles to catch exact copies, and send it to Google Cloud Vision, which looks for nudity and violence. Google processes the photo in memory, does not keep it and does not use it to train its systems. A photo that passes appears at once. If the check finds a possible problem, or cannot run, a member of our staff looks at the photo before anyone else sees it. Anyone can report a photo, and we act on reports.',
         },
         {
           kind: 'p',
@@ -374,7 +379,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
           head: ['Company', 'What it does for us', 'What it receives'],
           rows: [
             ['Supabase', 'Hosts our database, sign-in, file storage, real-time messaging and server functions', 'Everything described in this policy'],
-            ['Google Cloud', 'Runs the Ask Suskii model (Vertex AI), our payout relay and our backup jobs; keeps our backups and a protected backup copy of our encryption keys; checks that Suskii and the SOS alarm are working, with alerts that carry no personal data; and looks up addresses', 'Ask Suskii messages after numbers are removed, the request so far, and short descriptions of your recent requests when you ask about them; payout instructions; database backups; your position when you ask for an address'],
+            ['Google Cloud', 'Runs the Ask Suskii model (Vertex AI), our payout relay and our backup jobs; keeps our backups and a protected backup copy of our encryption keys; checks that Suskii and the SOS alarm are working, with alerts that carry no personal data; looks up addresses; and checks Suskii Meet photos for nudity and violence (Google Cloud Vision)', 'Ask Suskii messages after numbers are removed, the request so far, and short descriptions of your recent requests when you ask about them; payout instructions; database backups; your position when you ask for an address; and the photos you upload to Suskii Meet, without their hidden data, your name or your account number'],
             ['Google Maps Platform', 'Shows maps in the app and the web app', 'Your IP address and the map area you view'],
             ['Firebase Cloud Messaging (Google)', 'Delivers push notifications', 'Your push token and a notification that names nothing: our name, a general line and internal reference numbers'],
             ['Flutterwave', 'Card, bank and mobile money payments, refunds, payouts and bank account name checks', "The amount, references and your email address (or one made from your Suskii account number), what you enter on its page, and providers' payout details"],
@@ -405,7 +410,7 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: "Our database, files and backups are stored in London, United Kingdom, in Supabase's eu-west-2 region and Google Cloud's europe-west2 region. Our server functions may first run in a data centre near you before your data reaches London. Our websites are served from Cloudflare's network, which answers each visitor from a data centre near them. Ask Suskii's requests go to Google's Vertex AI in London, or to Google's global service when London is unavailable, which may process them in another country. In-app calls pass through LiveKit's servers while they happen and are not stored. Some of the companies in section 8 are based in the United States and may access data from there.",
+          text: "Our database, files and backups are stored in London, United Kingdom, in Supabase's eu-west-2 region and Google Cloud's europe-west2 region. Our server functions may first run in a data centre near you before your data reaches London. Our websites are served from Cloudflare's network, which answers each visitor from a data centre near them. Ask Suskii's requests go to Google's Vertex AI in London, or to Google's global service when London is unavailable, which may process them in another country. Google may also process the check of your Suskii Meet photos in another country. In-app calls pass through LiveKit's servers while they happen and are not stored. Some of the companies in section 8 are based in the United States and may access data from there.",
         },
         {
           kind: 'p',
@@ -444,7 +449,8 @@ export const privacyPolicy: { updated: string; sections: PolicySection[] } = {
             ['Evidence copied with a Suskii Meet report', '90 days, or longer when the law or an authority requires it', 'The report being closed'],
             ['Suskii Meet verification selfie', '30 days, or until an open under-18 or child safety report about you is closed, if that is later', 'The verification decision'],
             ['Suskii Meet safety records (blocked messages and warnings) and messaging pauses', '3 months', 'The event, or the end of the pause'],
-            ['A refused under-18 Suskii Meet sign-up: a scrambled record of the phone, never the date of birth', '1 year', 'The refusal'],
+            ['A note that Suskii Meet refused an account because of an under-18 date of birth, and when, never the date itself', 'Until the account gives a date of birth again, which it can do after 30 days. If it never does, no fixed period yet', 'The refusal'],
+            ['The phones of an account our staff found to belong to someone under 18: a scrambled record, never the date of birth', '1 year', "Our staff's decision"],
             ['Suskii Meet daily suggestions and daily question answers', '7 days', 'The day'],
             ['Suskii Meet profile visits, view counts, winks and pokes', '30 days', 'The day, or the visit'],
             ['Suskii Meet statuses', 'Until they expire or you remove them, then deleted a day later, unless a report about them is still open', 'The status ending'],

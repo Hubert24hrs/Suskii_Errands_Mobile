@@ -37,26 +37,30 @@ class MyOffersPage extends ConsumerWidget {
           ),
           data: (List<Offer> data) {
             final current = currentOffers(data);
-            if (current.isEmpty) {
-              return SEmptyState(
-                icon: Icons.handshake_outlined,
-                title: l10n.myOffersEmpty,
-              );
-            }
             return RefreshIndicator(
               onRefresh: () async {
                 ref.invalidate(myOffersProvider);
                 await ref.read(myOffersProvider.future);
               },
-              child: ListView.builder(
-                padding: const EdgeInsets.all(SSpacing.lg),
-                itemCount: current.length,
-                itemBuilder: (BuildContext context, int index) =>
-                    ProviderOfferCard(
-                      key: ValueKey<String>(current[index].id),
-                      offer: current[index],
+              child: current.isEmpty
+                  ? ListView(
+                      children: <Widget>[
+                        const SizedBox(height: SSpacing.xxxl),
+                        SEmptyState(
+                          icon: Icons.handshake_outlined,
+                          title: l10n.myOffersEmpty,
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(SSpacing.lg),
+                      itemCount: current.length,
+                      itemBuilder: (BuildContext context, int index) =>
+                          ProviderOfferCard(
+                            key: ValueKey<String>(current[index].id),
+                            offer: current[index],
+                          ),
                     ),
-              ),
             );
           },
         ),

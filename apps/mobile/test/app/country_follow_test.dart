@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_data/suskii_data.dart';
+import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/country_follow.dart';
 import 'package:suskii_mobile/app/providers.dart';
@@ -107,18 +110,16 @@ void main() {
     WidgetTester tester, {
     List<Override> overrides = const <Override>[],
   }) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-      overrides: overrides,
-    );
+    final app = await TestApp.pump(tester, overrides: overrides);
     await signInThroughUi(tester);
     await settle(tester);
     return app;
   }
 
   Future<void> backToTheApp(WidgetTester tester) async {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
   }
 
@@ -208,4 +209,100 @@ void main() {
     expect(app.database.users['user-second']!.countryCode, 'RW');
     await app.dispose(tester);
   });
+
+  // Somebody new with Google, whose country is set by a second call straight
+  // after the sign in, and that call was lost. Nothing made it again, so they
+  // could post no errand and join no Meet (S8).
+  group('an account without a country', () {
+    late List<(String, String)> asked;
+
+    Future<TestApp> withoutCountry(
+      WidgetTester tester, {
+      bool roleSelected = true,
+      int failures = 0,
+    }) async {
+      phoneOn(tester, 'ng');
+      asked = <(String, String)>[];
+      final app = await TestApp.pump(
+        tester,
+        overrides: [
+          userRepositoryProvider.overrideWith((ref) {
+            ref.watch(sessionUserIdProvider);
+            return _Users(
+              ref.watch(mockDatabaseProvider),
+              ref.watch(mockBehaviorProvider),
+              asked,
+              failures,
+            );
+          }),
+        ],
+      );
+      final first = app.database.users[app.behavior.currentUserId]!;
+      app.database.users['user-second'] = first.copyWith(
+        id: 'user-second',
+        countryCode: '',
+        roleSelected: roleSelected,
+      );
+      app.behavior.currentUserId = 'user-second';
+      await signInThroughUi(tester);
+      await settle(tester);
+      return app;
+    }
+
+    String country(TestApp app) =>
+        app.database.users['user-second']!.countryCode;
+
+    testWidgets('gets the one the app is showing, once', (tester) async {
+      final app = await withoutCountry(tester);
+      expect(country(app), 'NG');
+      expect(
+        app.container.read(bootstrapProvider).value?.user?.countryCode,
+        'NG',
+      );
+      await backToTheApp(tester);
+      expect(asked, hasLength(1));
+      await app.dispose(tester);
+    });
+
+    testWidgets('and when that fails too, on the way back to the app, as the '
+        'same request', (tester) async {
+      final app = await withoutCountry(tester, failures: 1);
+      expect(country(app), isEmpty);
+      await backToTheApp(tester);
+      expect(country(app), 'NG');
+      expect(asked, hasLength(2));
+      expect(asked.first, asked.last);
+      await app.dispose(tester);
+    });
+
+    testWidgets('not while the sign in may still be setting it, and in time '
+        'for Meet', (tester) async {
+      final app = await withoutCountry(tester, roleSelected: false);
+      expect(asked, isEmpty);
+      await tester.ensureVisible(find.byKey(const Key('role-meet')));
+      await tester.tap(find.byKey(const Key('role-meet')));
+      await settle(tester);
+      expect(country(app), 'NG');
+      await app.dispose(tester);
+    });
+  });
+}
+
+/// Keeps the country and the key of each change asked for, and loses the
+/// first [failures] of them.
+class _Users extends MockUserRepository {
+  _Users(super.db, super.behavior, this.asked, this.failures);
+
+  final List<(String, String)> asked;
+  final int failures;
+
+  @override
+  Future<AppUser> changeCountry(
+    String countryCode, {
+    required String idempotencyKey,
+  }) async {
+    asked.add((countryCode, idempotencyKey));
+    if (asked.length <= failures) throw const AppError(ErrorCodes.network);
+    return super.changeCountry(countryCode, idempotencyKey: idempotencyKey);
+  }
 }

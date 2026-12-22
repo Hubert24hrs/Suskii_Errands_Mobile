@@ -673,6 +673,23 @@ Deno.test("flutterwave: a transfer whose id differs from the payout's recorded t
   assertEquals(same.recorded, [`payout:${PAYOUT_REF}_PMCKDU_1:failed`]);
 });
 
+Deno.test("D1: a transfer that failed because our balance was short is recorded with that reason", async () => {
+  const payout = { id: PAYOUT_ID, gateway: "flutterwave", gatewayReference: PAYOUT_REF, gatewayTransferId: "1933" };
+  const reasons: (string | undefined)[] = [];
+  for (const complete_message of ["Insufficient funds in customer wallet", "Do not honour"]) {
+    const { deps: d } = deps({
+      providers: new Map([["flutterwave", transferGateway({ id: 1933, status: "FAILED", complete_message })]]),
+      findPayout: () => Promise.resolve(payout),
+      recordPayoutResult: (_id, _gateway, _reference, _status, _fee, reason) => {
+        reasons.push(reason);
+        return Promise.resolve();
+      },
+    });
+    assertEquals((await flwPost(createPaymentsWebhookHandler(d), transferEvent(1933))).status, 200);
+  }
+  assertEquals(reasons, ["gateway_insufficient_balance", "transfer_failed"]);
+});
+
 Deno.test("flutterwave: before a transfer id is recorded, the gateway's own reference must name the payout", async () => {
   const payout = { id: PAYOUT_ID, gateway: null, gatewayReference: null, gatewayTransferId: null };
   // The test-mode suffix is allowed for.

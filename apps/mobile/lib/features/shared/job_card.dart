@@ -69,6 +69,29 @@ class JobCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: SSpacing.sm),
+                if (job.scheduledAt != null) ...<Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: SSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          l10n.jobScheduledFor(
+                            localDateTime(context, job.scheduledAt!),
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: SSpacing.xs),
+                ],
                 Row(
                   children: <Widget>[
                     Icon(

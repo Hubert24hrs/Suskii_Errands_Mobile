@@ -20,9 +20,13 @@ import '../../app/providers.dart';
 /// row's id) and can only withdraw a row they wrote themselves. Pass only
 /// current rows ([currentOffers]); a `countered` row renders read-only.
 class ProviderOfferCard extends ConsumerStatefulWidget {
-  const ProviderOfferCard({required this.offer, super.key});
+  const ProviderOfferCard({required this.offer, this.onAccepted, super.key});
 
   final Offer offer;
+
+  /// Called once the customer's counter is accepted. The bargaining is over
+  /// then, so a sheet about it closes instead of offering a new price.
+  final VoidCallback? onAccepted;
 
   @override
   ConsumerState<ProviderOfferCard> createState() => _ProviderOfferCardState();
@@ -32,6 +36,7 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
   /// One idempotency key per (action, offer) intent, kept across retries.
   final Map<String, String> _actionKeys = <String, String>{};
   bool _busy = false;
+  String? _error;
 
   String _keyFor(String intent) =>
       _actionKeys.putIfAbsent('$intent:${widget.offer.id}', newIdempotencyKey);
@@ -39,21 +44,22 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
   Future<void> _run(
     String intent,
     Future<void> Function(String key) f, {
-    String? done,
+    VoidCallback? onDone,
   }) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await f(_keyFor(intent));
       _actionKeys.remove('$intent:${widget.offer.id}');
       ref.invalidate(myOffersProvider);
-      if (done != null && mounted) showSToast(context, done);
+      if (mounted) onDone?.call();
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
@@ -75,7 +81,13 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
     (String key) => ref
         .read(offerRepositoryProvider)
         .acceptOffer(widget.offer.id, idempotencyKey: key),
-    done: AppLocalizations.of(context).providerOfferAcceptedHeld,
+    onDone: () {
+      widget.onAccepted?.call();
+      showSToast(
+        context,
+        AppLocalizations.of(context).providerOfferAcceptedHeld,
+      );
+    },
   );
 
   Future<void> _decline() => _run(
@@ -221,6 +233,8 @@ class _ProviderOfferCardState extends ConsumerState<ProviderOfferCard> {
                   ],
                 ),
               ),
+            if (_error != null) const SizedBox(height: SSpacing.sm),
+            SInlineError(message: _error),
             if (mine) ...<Widget>[
               const SizedBox(height: SSpacing.sm),
               SButton(

@@ -24,6 +24,7 @@ import {
   mapWithdrawalAmounts,
 } from './financeMappers';
 import { SupabaseGateway, type Row } from './gateway';
+import { readPaymentRows, type PaymentRow } from './paymentRows';
 
 const PAYMENT_STATUS: Record<string, PaymentAdminStatus> = {
   unpaid: 'pending',
@@ -55,60 +56,9 @@ const WITHDRAWAL_STATUS: Record<string, PaymentAdminStatus> = {
 
 export class SupabasePaymentsRepository extends SupabaseAdminRepo {
   async listPayments(filter?: PaymentFilter): Promise<PaymentAdminView[]> {
-    const [payments, payouts, withdrawals] = await Promise.all([
-      filter?.kind && filter.kind !== 'hold' && filter.kind !== 'settlement'
-        ? Promise.resolve([])
-        : this.gw.selectList(
-            'payments',
-            'id, request_id, payer_id, kind, amount_minor, job_amount_minor, discount_minor, service_charge_bps, service_charge_minor, float_minor, float_surcharge_minor, fee_minor, currency, status, created_at',
-            { orderBy: 'created_at', ascending: false, limit: 200 },
-          ),
-      filter?.kind && filter.kind !== 'payout'
-        ? Promise.resolve([])
-        : this.gw.selectList(
-            'payouts',
-            'id, beneficiary_id, amount_minor, fee_minor, currency, status, created_at',
-            { orderBy: 'created_at', ascending: false, limit: 200 },
-          ),
-      filter?.kind && filter.kind !== 'withdrawal'
-        ? Promise.resolve([])
-        : this.gw.selectList(
-            'withdrawals',
-            'id, user_id, amount_minor, currency, status, approvals_required, created_at, decided_at',
-            { orderBy: 'created_at', ascending: false, limit: 200 },
-          ),
-    ]);
-
-    const people = [
-      ...payments.map((p) => p['payer_id']),
-      ...payouts.map((p) => p['beneficiary_id']),
-      ...withdrawals.map((w) => w['user_id']),
-    ];
-    const profiles = await this.gw.selectList('profiles', 'user_id, display_name, country_code', {
-      inColumn: 'user_id',
-      inValues: [...new Set(people.map(String))],
-    });
-    const profileOf = new Map(profiles.map((p) => [String(p['user_id']), p]));
-    const approvals = await this.gw.selectList(
-      'approvals',
-      'subject_id, approved_by, status, level, created_at, decided_at',
-      { column: 'subject_kind', value: 'withdrawal', orderBy: 'level' },
-    );
-
-    const views: PaymentAdminView[] = [
-      ...payments.map((p) => this.paymentView(p, profileOf.get(String(p['payer_id'])))),
-      ...payouts.map((p) => this.payoutView(p, profileOf.get(String(p['beneficiary_id'])))),
-      ...withdrawals.map((w) =>
-        this.withdrawalView(
-          w,
-          profileOf.get(String(w['user_id'])),
-          approvals.filter((a) => String(a['subject_id']) === String(w['id'])),
-        ),
-      ),
-    ];
-    return views
+    return (await readPaymentRows(this.gw, { kind: filter?.kind }))
+      .map((found) => this.view(found))
       .filter((v) => {
-        if (filter?.kind && v.kind !== filter.kind) return false;
         if (filter?.status && v.status !== filter.status) return false;
         if (filter?.country && v.country !== filter.country) return false;
         return true;
@@ -117,9 +67,9 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
   }
 
   async getPayment(paymentId: string): Promise<PaymentAdminView> {
-    const view = (await this.listPayments()).find((p) => p.id === paymentId);
-    if (!view) throw new AppError(ErrorCodes.notFound);
-    return view;
+    const [found] = await readPaymentRows(this.gw, { id: paymentId });
+    if (!found) throw new AppError(ErrorCodes.notFound);
+    return this.view(found);
   }
 
   /**
@@ -187,6 +137,17 @@ export class SupabasePaymentsRepository extends SupabaseAdminRepo {
       p_reason_key: reasonKey,
     });
     return this.getPayment(withdrawalId);
+  }
+
+  private view({ kind, row, profile, approvals }: PaymentRow): PaymentAdminView {
+    switch (kind) {
+      case 'hold':
+        return this.paymentView(row, profile);
+      case 'payout':
+        return this.payoutView(row, profile);
+      case 'withdrawal':
+        return this.withdrawalView(row, profile, approvals);
+    }
   }
 
   private paymentView(row: Row, profile: Row | undefined): PaymentAdminView {

@@ -437,7 +437,8 @@ Future<void> showAddContactSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (BuildContext context) => const AddContactSheet(),
+    builder: (BuildContext context) =>
+        const SingleChildScrollView(child: AddContactSheet()),
   );
 }
 
@@ -452,38 +453,43 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _phone = TextEditingController();
   bool _busy = false;
+  String? _error;
 
-  /// One key per add-contact intent (M3.14).
-  String? _addKey;
+  /// One key per contact (M3.14).
+  final IntentKey _addKey = IntentKey();
 
   Future<void> _submit() async {
     final name = _name.text.trim();
     final phone = _phone.text.trim();
     if (name.isEmpty || phone.isEmpty) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      _addKey ??= newIdempotencyKey();
       await ref
           .read(settingsRepositoryProvider)
           .addTrustedContact(
             name: name,
             phoneE164: phone,
-            idempotencyKey: _addKey!,
+            idempotencyKey: _addKey.of((name, phone)),
           );
-      _addKey = null;
+      _addKey.done();
       ref.invalidate(trustedContactsProvider);
       if (mounted) Navigator.of(context).pop();
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _edited([Object? _]) {
+    if (_error != null) setState(() => _error = null);
   }
 
   @override
@@ -517,15 +523,21 @@ class _AddContactSheetState extends ConsumerState<AddContactSheet> {
               ),
             ),
             const SizedBox(height: SSpacing.md),
-            STextField(label: l10n.settingsContactName, controller: _name),
+            STextField(
+              label: l10n.settingsContactName,
+              controller: _name,
+              onChanged: _edited,
+            ),
             const SizedBox(height: SSpacing.md),
             STextField(
               label: l10n.settingsContactPhone,
               controller: _phone,
               keyboardType: TextInputType.phone,
               hint: '+234…',
+              onChanged: _edited,
             ),
             const SizedBox(height: SSpacing.lg),
+            SInlineError(message: _error),
             SButton(
               label: l10n.settingsAddContact,
               loading: _busy,

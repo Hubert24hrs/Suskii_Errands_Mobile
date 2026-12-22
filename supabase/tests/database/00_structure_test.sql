@@ -4,7 +4,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(18);
+SELECT plan(19);
 
 -- Internal schemas are unreachable for client roles.
 SELECT is(
@@ -74,12 +74,19 @@ SELECT is(
        'public.set_online', 'public.update_provider_services',
        'public.update_provider_service_areas', 'public.heartbeat',
        'public.provider_feed',
+       -- What a provider's own offers are about, and where the provider of a running job was last
+       -- seen, for the people on it (20261222150000).
+       'public.my_offer_requests', 'public.job_live_position',
        'public.set_job_status', 'public.verify_pin', 'public.reveal_job_pin',
        'public.confirm_completion',
        'public.submit_proof', 'public.rate_job',
        'public.send_message', 'public.mark_read',
        'public.block_user', 'public.unblock_user', 'public.favorite_provider',
        'public.report_user',
+       -- A report about a meet-up, and the staff side of every errand and meet-up report
+       -- (20261222130100, M2).
+       'public.report_meetup', 'public.user_report_queue', 'public.resolve_user_report',
+       'public.moderation_case_detail',
        'public.register_organization', 'public.invite_member',
        'public.accept_organization_invite', 'public.remove_member',
        'public.set_member_options', 'public.register_vehicle',
@@ -131,6 +138,7 @@ SELECT is(
        -- The business console and provider tools (20261013120100, audit Z.9/Z.15).
        'public.my_organization', 'public.my_organization_members',
        'public.my_organization_invitations', 'public.invite_member_by_phone', 'public.assign_vehicle', 'public.org_assignable_jobs',
+       'public.invite_member_by_email',
        'public.set_availability', 'public.set_earnings_goal', 'public.my_earnings_goal',
        'public.my_provider_insights', 'public.provider_demand_heatmap', 'public.nearby_providers',
        -- Social sign-up country and Suskii Meet (20261024120000, 20261024120100).
@@ -170,6 +178,7 @@ SELECT is(
        'public.admin_meet_moderation_queue', 'public.admin_meet_decide_case',
        'public.admin_meet_decide_photo', 'public.admin_meet_report_queue',
        'public.admin_meet_report_detail', 'public.admin_meet_resolve_report',
+       'public.admin_meet_take_report',
        'public.admin_meet_suspend', 'public.admin_meet_approve_ban',
        'public.admin_meet_lift_suspension', 'public.admin_meet_correct_birth_date',
        'public.admin_meet_user_summary', 'public.admin_meet_verification_queue',
@@ -188,6 +197,14 @@ SELECT is(
        -- Stuck payouts (ADR-0057, 20261219130000): finance's list and its check, each checking for
        -- a staff session and the caller's countries inside.
        'public.staff_stuck_payouts', 'public.staff_check_stuck_payout',
+       -- Payouts held for staff (20261222120430): ends one, with the same checks and a fresh code.
+       'public.staff_release_payout',
+       -- Paying providers by hand (ADR-0066, 20261222120460 and 20261222120470): finance officers and
+       -- super admins, their own countries, never one's own; a fresh code for the four that act.
+       'public.staff_manual_payouts', 'public.staff_manual_payout_totals',
+       'public.staff_take_manual_payout', 'public.staff_record_manual_payout',
+       'public.staff_unchecked_payout_accounts', 'public.staff_open_payout_account',
+       'public.staff_confirm_payout_account',
        'public.add_payout_account', 'public.available_balance',
        -- Flutterwave (ADR-0034, 20261205120000): payout accounts managed by their owner, and the
        -- finance console's exceptions and summary, each checking the caller inside.
@@ -343,8 +360,8 @@ SELECT set_eq(
   $$SELECT attname::text FROM pg_attribute
     WHERE attrelid = 'public.notification_preferences'::regclass AND attnum > 0 AND NOT attisdropped
       AND has_column_privilege('authenticated', 'public.notification_preferences'::regclass, attnum, 'UPDATE')$$,
-  ARRAY['enabled', 'quiet_start', 'quiet_end'],
-  'notification_preferences: authenticated may update only enabled and quiet hours');
+  ARRAY['user_id', 'channel', 'category', 'enabled', 'quiet_start', 'quiet_end'],
+  'notification_preferences: the whole row, which is what an upsert writes; the policies keep it one''s own');
 
 -- The audit log cannot be rewritten through any API role (RLS matrix §10).
 SELECT is(
@@ -352,6 +369,14 @@ SELECT is(
           unnest(ARRAY['UPDATE', 'DELETE', 'TRUNCATE']) priv
    WHERE has_table_privilege(r, 'audit.log', priv)),
   0, 'no API role may update, delete or truncate audit.log');
+
+-- What Google found in a Meet photo (ADR-0065). Its owner is told "In review" and no more, so no
+-- API role may read the answer, the service role included: only the database's own functions do.
+SELECT is(
+  (SELECT count(*)::int FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
+          unnest(ARRAY['public.meet_photos', 'public.meet_statuses']) t
+   WHERE has_column_privilege(r, t, 'scan', 'SELECT')),
+  0, 'no API role may read what the photo check answered');
 
 SELECT * FROM finish();
 ROLLBACK;

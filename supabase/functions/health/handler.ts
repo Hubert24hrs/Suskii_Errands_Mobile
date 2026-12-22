@@ -28,8 +28,10 @@ export interface SafetyAlarm {
 // device integrity are. Each has its own uptime check and alert, for the same reason as safety: none
 // of them is an outage, and none may block a deploy. Counts and percentages only.
 // `?scope=money` (ADR-0056, ADR-0057): 503 while a paid job has made no progress for 48 hours,
-// until support has checked it or opened a review on it, or while a payout has waited 24 hours on
-// the gateway, until finance has checked it. Counts only.
+// until support has checked it or opened a review on it, while a payout has waited 24 hours on the
+// gateway, until finance has checked it, while one the gateway refused is held for staff, or while one
+// a person has to pay has waited 12 hours (ADR-0066). Counts, and a sum in each currency: nobody is
+// named.
 export interface ScopedAlarm {
   status: "ok" | "warn" | "fail";
   checked_at: string;

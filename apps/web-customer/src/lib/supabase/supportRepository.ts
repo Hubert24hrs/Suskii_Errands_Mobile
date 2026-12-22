@@ -13,7 +13,8 @@ import type { Unsubscribe } from '@/mocks/repos/base';
 import { SupabaseGateway, type Row } from './gateway';
 import { supportMessageFromRow, supportTicketFromRow } from './mappers';
 
-const ticketColumns = 'id, request_id, category, status, created_at';
+// updated_at moves with every reply, also one that leaves the status as it was.
+const ticketColumns = 'id, request_id, category, status, created_at, updated_at';
 const messageColumns = 'id, ticket_id, author_id, body, created_at';
 
 export class SupabaseSupportRepository {
@@ -27,9 +28,8 @@ export class SupabaseSupportRepository {
     return this.withMessages(rows);
   }
 
-  /** Emits the sorted ticket list (newest first) immediately, then on every
-   * change. Message inserts alone do not retrigger the watch (same as the
-   * Dart impl, which streams the tickets table only). */
+  /** Emits the sorted ticket list (newest first) immediately, then again on
+   * every tick: the messages it carries live in another table. */
   watchTickets(onChange: (tickets: SupportTicket[]) => void): Unsubscribe {
     let active = true;
     const emit = async (rows: Row[]): Promise<void> => {
@@ -44,8 +44,8 @@ export class SupabaseSupportRepository {
     const unsubscribe = this.gateway.watchRows(
       'support_tickets',
       ticketColumns,
-      (rows) => void emit(rows),
-      { everyMs: 30_000 },
+      emit,
+      { everyMs: 30_000, distinct: false },
     );
     return () => {
       active = false;

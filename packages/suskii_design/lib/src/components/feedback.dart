@@ -41,6 +41,62 @@ void showSToast(BuildContext context, String message, {bool isError = false}) {
     );
 }
 
+/// A failure said on the sheet or form it belongs to, directly above the
+/// button that was pressed. A toast belongs to the page, and Flutter draws
+/// the page's toasts underneath an open sheet, where a refusal looks like a
+/// dead button (B9). Takes no room while [message] is null.
+class SInlineError extends StatefulWidget {
+  const SInlineError({required this.message, super.key});
+
+  final String? message;
+
+  @override
+  State<SInlineError> createState() => _SInlineErrorState();
+}
+
+class _SInlineErrorState extends State<SInlineError> {
+  // Felt as well as read, as an error toast is.
+  @override
+  void initState() {
+    super.initState();
+    if (widget.message != null) SHaptics.warning();
+  }
+
+  @override
+  void didUpdateWidget(SInlineError oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final message = widget.message;
+    if (message != null && message != oldWidget.message) SHaptics.warning();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final message = widget.message;
+    if (message == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.error;
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: SSpacing.md),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(Icons.error_outline_rounded, size: 20, color: color),
+            const SizedBox(width: SSpacing.sm),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.bodyMedium?.copyWith(color: color),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Confirmation dialog. Returns true when the user confirms.
 Future<bool> showSConfirmDialog({
   required BuildContext context,

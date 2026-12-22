@@ -19,8 +19,15 @@ export const ErrorCodes = {
   providerBusyAsCustomer: 'ERR_PROVIDER_BUSY_AS_CUSTOMER',
   kycExpired: 'ERR_KYC_EXPIRED',
   selfieCheckRequired: 'ERR_SELFIE_CHECK_REQUIRED',
+  providerSuspended: 'ERR_PROVIDER_SUSPENDED',
+  profileNotFound: 'ERR_PROFILE_NOT_FOUND',
 
   // Marketplace
+  // A prohibited word (moderation), and somebody who blocked or was blocked.
+  contentNotAllowed: 'ERR_CONTENT_NOT_ALLOWED',
+  blocked: 'ERR_BLOCKED',
+  categoryNotFound: 'ERR_CATEGORY_NOT_FOUND',
+  offerNotFound: 'ERR_OFFER_NOT_FOUND',
   offerExpired: 'ERR_OFFER_EXPIRED',
   offerNotActive: 'ERR_OFFER_NOT_ACTIVE',
   offerNotYourTurn: 'ERR_OFFER_NOT_YOUR_TURN',
@@ -34,11 +41,17 @@ export const ErrorCodes = {
   invalidState: 'ERR_INVALID_STATE',
   // Disputes (2026-12-19): the evidence window is per side, as is the cap.
   disputeNotFound: 'ERR_DISPUTE_NOT_FOUND',
+  disputeAlreadyOpen: 'ERR_DISPUTE_ALREADY_OPEN',
+  disputeWindowClosed: 'ERR_DISPUTE_WINDOW_CLOSED',
   evidenceWindowClosed: 'ERR_EVIDENCE_WINDOW_CLOSED',
   evidenceLimitReached: 'ERR_EVIDENCE_LIMIT_REACHED',
   evidenceNotUploaded: 'ERR_EVIDENCE_NOT_UPLOADED',
   callInProgress: 'ERR_CALL_IN_PROGRESS',
   chatClosed: 'ERR_CHAT_CLOSED',
+  ratingWindowClosed: 'ERR_RATING_WINDOW_CLOSED',
+  ticketClosed: 'ERR_TICKET_CLOSED',
+  trustedContactLimit: 'ERR_TRUSTED_CONTACT_LIMIT',
+  savedPlaceLimit: 'ERR_SAVED_PLACE_LIMIT',
 
   // Money
   paymentFailed: 'ERR_PAYMENT_FAILED',
@@ -57,6 +70,9 @@ export const ErrorCodes = {
   invalidCredentials: 'ERR_INVALID_CREDENTIALS',
   emailNotConfirmed: 'ERR_EMAIL_NOT_CONFIRMED',
   weakPassword: 'ERR_WEAK_PASSWORD',
+  samePassword: 'ERR_SAME_PASSWORD',
+  // Supabase Auth's insufficient_aal: the account has an authenticator, and its code was not asked.
+  secondFactorRequired: 'ERR_SECOND_FACTOR_REQUIRED',
   verificationFailed: 'ERR_VERIFICATION_FAILED',
   verificationRequired: 'ERR_VERIFICATION_REQUIRED',
   countryNotSet: 'ERR_COUNTRY_NOT_SET',
@@ -101,6 +117,12 @@ export const ErrorCodes = {
   featureUnavailable: 'ERR_FEATURE_UNAVAILABLE',
   unsupportedLanguage: 'ERR_UNSUPPORTED_LANGUAGE',
   promoInvalid: 'ERR_PROMO_INVALID',
+  // `claim_referral_code`: somebody has one referrer, for good, and only from before their first
+  // errand or job.
+  referralCodeNotFound: 'ERR_REFERRAL_CODE_NOT_FOUND',
+  referralAlreadyAttributed: 'ERR_REFERRAL_ALREADY_ATTRIBUTED',
+  referralSelf: 'ERR_REFERRAL_SELF',
+  referralTooLate: 'ERR_REFERRAL_TOO_LATE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

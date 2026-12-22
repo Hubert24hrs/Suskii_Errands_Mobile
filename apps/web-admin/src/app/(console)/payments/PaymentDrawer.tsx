@@ -256,20 +256,23 @@ export function PaymentDrawer({
             {dict.payments.approval.twoPersonNote}
           </p>
           {mayApprove && actionable ? (
-            iAmFirstApprover ? (
-              <p className="text-body-small text-warning dark:text-warning-dark">
-                {dict.payments.approval.sameApproverNote}
-              </p>
-            ) : (
+            <>
+              {iAmFirstApprover ? (
+                <p className="text-body-small text-warning dark:text-warning-dark">
+                  {dict.payments.approval.sameApproverNote}
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-md">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void confirm(p.id)}
-                  className={primaryButton}
-                >
-                  {dict.payments.approval.approveCta}
-                </button>
+                {iAmFirstApprover ? null : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void confirm(p.id)}
+                    className={primaryButton}
+                  >
+                    {dict.payments.approval.approveCta}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={busy}
@@ -282,7 +285,7 @@ export function PaymentDrawer({
                   {dict.payments.approval.rejectCta}
                 </button>
               </div>
-            )
+            </>
           ) : null}
         </section>
       );

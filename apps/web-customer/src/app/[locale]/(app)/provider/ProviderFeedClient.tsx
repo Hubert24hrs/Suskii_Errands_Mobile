@@ -74,7 +74,7 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
 
       {summary.isPending ? (
         <StateBlock variant="loading" />
-      ) : summary.isError ? (
+      ) : summary.isLoadingError ? (
         <StateBlock
           variant="error"
           errorMessage={errorText(dict, summary.error)}

@@ -1,6 +1,7 @@
 // ReferralRepository over Supabase: the code, per-status commission totals
-// and the referral list come from the `my_referral_*` RPCs; withdrawals go
-// through `request_withdrawal` with the referral-earnings source. Mirrors
+// and the referral list come from the `my_referral_*` RPCs, a friend's code
+// goes to `claim_referral_code`; withdrawals go through `request_withdrawal`
+// with the referral-earnings source. Mirrors
 // packages/suskii_data/lib/src/supabase/supabase_referral_repository.dart.
 
 import { referralShareLink } from '@/lib/referralLink';
@@ -19,6 +20,11 @@ export class SupabaseReferralRepository {
     const code = (await this.gateway.rpc('my_referral_code')) as string;
     const summaryRows = (await this.gateway.rpc('my_referral_summary')) as Row[];
     const referrals = (await this.gateway.rpc('my_referrals')) as Row[];
+    // Who invited this person: their own row, not one of the people they invited.
+    const me = await this.gateway.currentAuthUserId();
+    const invitedBy = me
+      ? await this.gateway.selectList('referrals', 'id', { column: 'referee_id', value: me, limit: 1 })
+      : [];
     const totals = referralTotalsFromRows(summaryRows, currency);
     const now = Date.now();
     return {
@@ -35,7 +41,16 @@ export class SupabaseReferralRepository {
       earnedTotal: totals.earnedTotal,
       holding: totals.holding,
       available: totals.available,
+      hasReferrer: invitedBy.length > 0,
     };
+  }
+
+  /** Records who invited this person: once, and only before their first errand or job. */
+  async claimCode(code: string, idempotencyKey: string): Promise<void> {
+    await this.gateway.rpc('claim_referral_code', {
+      p_idempotency_key: idempotencyKey,
+      p_code: code,
+    });
   }
 
   async requestWithdrawal(

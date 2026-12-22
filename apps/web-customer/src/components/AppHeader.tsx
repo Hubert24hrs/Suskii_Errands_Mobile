@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { authRepository } from '@/lib/repositories';
+import { rememberThisPage } from '@/lib/signInReturn';
 import { ModeSwitchButton } from './ModeSwitch';
 import type { AuthState } from '@/mocks/types';
 import Image from 'next/image';
@@ -79,6 +80,7 @@ export function AppHeader({ locale, dict }: { locale: Locale; dict: Dictionary }
           ) : auth.status === 'unknown' ? null : (
             <Link
               href={`/${locale}/auth`}
+              onClick={() => rememberThisPage(locale)}
               className="whitespace-nowrap rounded-md bg-brand-primary px-md py-sm text-label-large sm:px-lg text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
             >
               {dict.header.signIn}

@@ -6,6 +6,30 @@ Every MAJOR entry must link a migration note in `HANDOFF.md`.
 
 ## [Unreleased]
 
+**MINOR**: calls, notification switches, a provider's own offers, the customer's map and the age
+question for meet-ups (2026-12-22, `20261222150000`). Two functions added; nothing removed.
+- **`my_offer_requests()` returns a set**, new, signed-in callers: one row for each of the caller's
+  own offer threads, newest first, at most 200: `thread_id`, `request_id`, `category_key`,
+  `is_custom_category`, `custom_category_label`, `description`, `urgency`, `pickup_approx_lat`,
+  `pickup_approx_lng` (rounded as in `provider_feed`), `has_destination`, `scheduled_at`,
+  `item_float_minor`, `currency`, `request_status`. The label and the description are NULL once staff
+  have taken the errand's words down, and an errand of somebody the caller blocked, or who blocked
+  them, has no row. Ask Suskii cannot call it: it is not on the AI tools' allow list.
+- **`job_live_position(p_request_id uuid)` returns a set**, new, signed-in callers on the job: `lat`,
+  `lng` and `seconds_ago` of the place the provider was last seen, at most one row, and only while the
+  errand is `en_route`, `arrived` or `in_progress`. `ERR_JOB_NOT_FOUND` for everybody else. The live
+  positions still come over the job's channel; this is what the map starts with, and what it asks
+  again when the channel is quiet. Not on the AI tools' allow list.
+- **`notification_preferences`**: UPDATE now covers `user_id`, `channel` and `category` as well as
+  `enabled`, `quiet_start` and `quiet_end`, so the row can be saved as an upsert, which is how both
+  apps save it. A row still belongs to the caller before and after.
+- **`create_meetup` and `join_meetup`** can raise `ERR_MEET_ELIGIBILITY_REQUIRED`, an existing code:
+  Meet is open for the account and it has not given a date of birth, or was refused as a minor more
+  than 30 days ago. Ask for the date with `meet_check_in` and try again. Looking at meet-ups does
+  not ask.
+- **`start_call`**, same signature: a call is given up after 60 seconds instead of 45, its push
+  leaves at once and carries `alert: "job"`, so it rings on the `job_alerts` channel (ADR-0067).
+
 **MINOR**: OD-79, answered by the owner on 2026-12-21 (`20261221120000`). Every account gives a
 phone number that Suskii's safety desk and support reach it on; signing in does not change, and
 there is still no phone sign-in. Two functions added and one column; the catalogue goes from 298

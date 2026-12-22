@@ -2,19 +2,11 @@
 // functions only — safe to import from server or client components.
 
 import type { Dictionary } from '@/lib/i18n/en';
-import { isAppError } from '@/lib/repositories';
 import type { JobStatus, ServiceCategory, Urgency } from '@/mocks/types';
 
-type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
+export { errorText } from '@/lib/errorText';
 
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-export function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
+type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 /**
  * Localized job-status label. The dict does not yet carry every lifecycle

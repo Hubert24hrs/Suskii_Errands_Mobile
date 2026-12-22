@@ -45,7 +45,9 @@ the same pull request as the iOS Meet build (Kimi's path).
 | Sensitive Info → Sensitive Info | App Functionality | The optional "show me" preference, which can imply sexual orientation (OD-38). This replaces "sensitive info: not collected" below once Meet ships on iOS |
 | Other Data → Other Data Types | App Functionality | Date of birth (age check), optional gender |
 
-Photos are approved by automatic checks only (owner decision, 2026-12-01); that changes no answer.
+Each Meet photo is checked before anyone else sees it, by our own checks and by Google Cloud Vision,
+which works for Suskii; a person looks at one the check stops or could not look at (ADR-0065). That
+changes no answer.
 The age rating stays 18+: Meet is a dating feature with user-generated content and messaging
 between strangers (`VERIFY-IN-RESEARCH` the exact questions against App Store Connect's age
 rating form on the day).

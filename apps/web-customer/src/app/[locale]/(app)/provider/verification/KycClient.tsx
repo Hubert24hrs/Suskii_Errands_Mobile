@@ -11,6 +11,7 @@ import { idTypeLabel } from '@/lib/idTypes';
 import { bucketAccepts, prepareDocumentForUpload } from '@/lib/imageUpload';
 import { idTypesFor } from '@/mocks/types';
 import type { KycStep, KycStepInput, KycStepKind, KycStepStatus, PayoutAccountResult } from '@/mocks/types';
+import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -96,7 +97,7 @@ export function KycClient({ locale, dict }: { locale: Locale; dict: Dictionary }
       <Notice text={notice?.text} tone={notice?.tone} />
       {profile.isPending ? (
         <StateBlock variant="loading" />
-      ) : profile.isError ? (
+      ) : profile.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, profile.error)} retryLabel={dict.common.retry} onRetry={() => void profile.refetch()} />
       ) : (
         <>
@@ -188,6 +189,8 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
   const [files, setFiles] = useState<Record<string, File | undefined>>({});
   const [consent, setConsent] = useState(false);
   const [resolved, setResolved] = useState<PayoutAccountResult>();
+  const phone = usePhoneNumber();
+  const [phoneError, setPhoneError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
   const key = useRef<{ forInput: string; key: string }>(undefined);
@@ -231,8 +234,8 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
           landmarkNote: v('landmark') || undefined,
         };
       case 'guarantor':
-        if (!v('name').trim() || !/^\+\d{8,15}$/.test(v('phone').trim()) || !v('relationship').trim()) return undefined;
-        return { kind: 'guarantor', fullName: v('name'), phoneE164: v('phone').trim(), relationship: v('relationship') };
+        if (!v('name').trim() || phone.e164 === null || !v('relationship').trim()) return undefined;
+        return { kind: 'guarantor', fullName: v('name'), phoneE164: phone.e164, relationship: v('relationship') };
       case 'payout_account':
         return resolved?.nameMatch ? { kind: 'payout_account', bankCode: v('bankCode'), accountNumber: v('accountNumber') } : undefined;
       case 'vehicle_documents':
@@ -254,6 +257,10 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
   }
 
   async function submit() {
+    if (step.kind === 'guarantor' && phone.e164 === null) {
+      setPhoneError(dict.contactPhone.invalid);
+      return;
+    }
     setBusy(true);
     setNotice(undefined);
     try {
@@ -347,7 +354,14 @@ function StepForm({ step, dict, onDone }: { step: KycStep; dict: Dictionary; onD
       {step.kind === 'guarantor' ? (
         <>
           <Field label={t.guarantorName} value={v('name')} onChange={set('name')} />
-          <Field label={t.guarantorPhone} type="tel" value={v('phone')} onChange={set('phone')} />
+          <PhoneNumberField
+            dict={dict}
+            phone={phone}
+            label={t.guarantorPhone}
+            error={phoneError}
+            onEdit={() => setPhoneError(undefined)}
+            testId="kyc-guarantor-phone"
+          />
           <Field label={t.relationship} value={v('relationship')} onChange={set('relationship')} />
         </>
       ) : null}

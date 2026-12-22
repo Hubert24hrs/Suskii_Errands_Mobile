@@ -1,3 +1,4 @@
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:test/test.dart';
@@ -12,7 +13,14 @@ typedef _Stream = ({
 
 /// `sos_incidents` as the signed-in [uid] reads it, and the RPCs called.
 class _Gateway implements SupabaseGateway {
-  _Gateway({this.uid = 'u1', this.rows = const <Map<String, dynamic>>[]});
+  _Gateway({
+    this.uid = 'u1',
+    this.rows = const <Map<String, dynamic>>[],
+    this.answers,
+  });
+
+  /// What the RPCs answer, one after the other; `s1` where none is given.
+  final List<Object?>? answers;
 
   final String? uid;
   final List<Map<String, dynamic>> rows;
@@ -52,7 +60,7 @@ class _Gateway implements SupabaseGateway {
     bool keepNulls = false,
   ]) async {
     calls.add((function, args));
-    return 's1';
+    return answers == null ? 's1' : answers!.removeAt(0);
   }
 
   @override
@@ -183,6 +191,51 @@ void main() {
         expect(args['p_lat'], isNull, reason: '$impossible');
         expect(args['p_lng'], isNull, reason: '$impossible');
       }
+    });
+  });
+
+  group('sharing a trip', () {
+    Map<String, Object?> share(String id, {String? token, String? url}) =>
+        <String, Object?>{
+          'share_id': id,
+          'token': token,
+          'url': url,
+          'expires_at': '2026-12-22T14:30:00Z',
+        };
+
+    test('a link whose answer was lost is made again, once, with a new '
+        'key', () async {
+      final gateway = _Gateway(
+        answers: <Object?>[
+          share('lost'),
+          share('new', token: 't', url: 'https://x.example/en/trip#t'),
+        ],
+      );
+      final result = await SupabaseSafetyRepository(gateway)
+          .createTripShareLink('r1', idempotencyKey: 'k1');
+      expect(result.id, 'new');
+      expect(result.url, 'https://x.example/en/trip#t');
+      final keys = gateway.calls.map((c) => c.$2['p_idempotency_key']).toList();
+      expect(keys, hasLength(2));
+      expect(keys.toSet(), hasLength(2));
+    });
+
+    test('without an address for the page there is no link, and it is asked '
+        'for once', () async {
+      final gateway = _Gateway(answers: <Object?>[share('s', token: 't')]);
+      await expectLater(
+        SupabaseSafetyRepository(gateway)
+            .createTripShareLink('r1', idempotencyKey: 'k1'),
+        throwsA(isA<AppError>()),
+      );
+      expect(gateway.calls, hasLength(1));
+    });
+
+    test('stopping names the link', () async {
+      final gateway = _Gateway(answers: <Object?>[true]);
+      await SupabaseSafetyRepository(gateway).stopTripShare('s1');
+      expect(gateway.calls.single.$1, 'revoke_trip_share');
+      expect(gateway.calls.single.$2, <String, Object?>{'p_share_id': 's1'});
     });
   });
 }

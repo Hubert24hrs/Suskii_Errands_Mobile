@@ -79,6 +79,8 @@ function daysFrom(base: number, days: number): Date {
 }
 
 export class MockDatabase {
+  /** Whether somebody is signed in; the auth repository says so, the others ask `isVisitor`. */
+  signedIn = false;
   users: Record<string, AppUser> = {};
   providers: Record<string, ProviderProfile> = {};
   categories: ServiceCategory[] = [];
@@ -93,6 +95,8 @@ export class MockDatabase {
   payoutAccountNumbers: Record<string, string> = {};
   walletTransactions: Record<string, WalletTransaction[]> = {};
   referrals: Record<string, ReferralSummary> = {};
+  /** Who invited whom: the new person's id to their friend's (`claim_referral_code`). */
+  referredBy: Record<string, string> = {};
   notifications: AppNotification[] = [];
   /** Accounts scheduled for erasure, by user id. */
   accountDeletions: Record<string, Date> = {};
@@ -190,7 +194,7 @@ export class MockDatabase {
         customerVerification: 'verified',
         providerVerification: 'verified',
         trustLevel: 'trusted',
-        referralCode: 'ADA-7K2',
+        referralCode: 'ADAK7M2Q',
         createdAt: daysFrom(now, -120),
       },
       // Unverified persona for the verification-gating demos.
@@ -205,6 +209,32 @@ export class MockDatabase {
         providerVerification: 'unverified',
         trustLevel: 'new',
         createdAt: daysFrom(now, -2),
+      },
+      // A customer in Rwanda, whose francs have no smaller unit.
+      'user-keza': {
+        id: 'user-keza',
+        displayName: 'Keza Uwase',
+        phoneE164: '+250788123456',
+        countryCode: 'RW',
+        preferredLanguage: 'en',
+        activeMode: 'customer',
+        customerVerification: 'unverified',
+        providerVerification: 'unverified',
+        trustLevel: 'new',
+        createdAt: daysFrom(now, -1),
+      },
+      // Just signed up: no phone number yet, and no errand or job.
+      'user-bisi': {
+        id: 'user-bisi',
+        displayName: 'Bisi Ade',
+        countryCode: 'NG',
+        preferredLanguage: 'en',
+        activeMode: 'customer',
+        customerVerification: 'unverified',
+        providerVerification: 'unverified',
+        trustLevel: 'new',
+        hasContactPhone: false,
+        createdAt: new Date(now),
       },
     };
 
@@ -387,7 +417,7 @@ export class MockDatabase {
       },
       KE: {
         countryCode: 'KE',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'KES',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -400,7 +430,7 @@ export class MockDatabase {
       },
       GH: {
         countryCode: 'GH',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'GHS',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -413,7 +443,7 @@ export class MockDatabase {
       },
       ZA: {
         countryCode: 'ZA',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'ZAR',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -425,7 +455,7 @@ export class MockDatabase {
       },
       UG: {
         countryCode: 'UG',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'UGX',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -434,6 +464,27 @@ export class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         acceptedIdTypes: ['national_id', 'passport'],
+      },
+      RW: {
+        countryCode: 'RW',
+        status: 'live',
+        currencyCode: 'RWF',
+        supportedLanguages: ['en'],
+        defaultLanguage: 'en',
+        launchCities: ['Kigali'],
+        emergencyNumbers: [
+          { labelKey: 'emergencyGeneral', number: '112' },
+          { labelKey: 'emergencyAmbulance', number: '912' },
+        ],
+        offerTtlSeconds: 600,
+        maxNegotiationRounds: 5,
+        paymentMethods: ['card', 'mobile_money'],
+        acceptedIdTypes: ['national_id', 'passport'],
+        serviceAreas: [
+          { code: 'gasabo', name: 'Gasabo (Kigali)' },
+          { code: 'kicukiro', name: 'Kicukiro (Kigali)' },
+          { code: 'nyarugenge', name: 'Nyarugenge (Kigali)' },
+        ],
       },
       US: {
         countryCode: 'US',
@@ -656,6 +707,45 @@ export class MockDatabase {
           respondBy: hoursFrom(now, 20),
         },
       },
+      // Marked done with its proof: confirming is what releases the money.
+      'req-11': {
+        id: 'req-11',
+        customerId: 'user-ada',
+        categoryId: 'errands_delivery',
+        isCustomCategory: false,
+        description: 'Take a blender to the repair shop and bring the receipt.',
+        mediaPaths: [],
+        pickup: { ...home },
+        destination: {
+          label: 'Repair shop, Admiralty Mall',
+          point: { latitude: 6.4358, longitude: 3.4471 },
+        },
+        urgency: 'standard',
+        status: 'completed_by_provider',
+        createdAt: hoursFrom(now, -5),
+        agreedPrice: { amountMinor: 350000, currency: 'NGN' },
+        providerId: 'provider-musa',
+      },
+    };
+    this.proofs = {
+      'req-11': [
+        {
+          id: 'proof-1',
+          jobId: 'req-11',
+          providerId: 'provider-musa',
+          kind: 'photo',
+          storagePath: 'req-11/proof-1.jpg',
+          createdAt: minutesFrom(now, -20),
+        },
+        {
+          id: 'proof-2',
+          jobId: 'req-11',
+          providerId: 'provider-musa',
+          kind: 'receipt',
+          storagePath: 'req-11/proof-2.pdf',
+          createdAt: minutesFrom(now, -18),
+        },
+      ],
     };
     this.offers = {
       'req-1': [
@@ -802,6 +892,15 @@ export class MockDatabase {
         gatewayReference: 'FLW-MOCK-pay-10',
         paidAt: hoursFrom(now, -3),
       },
+      'pay-11': {
+        id: 'pay-11',
+        ...charged('req-11', 350000),
+        method: 'card',
+        status: 'held',
+        createdAt: hoursFrom(now, -4),
+        gatewayReference: 'FLW-MOCK-pay-11',
+        paidAt: hoursFrom(now, -4),
+      },
     };
     this.paymentByJob = {
       'req-2': 'pay-2',
@@ -810,6 +909,7 @@ export class MockDatabase {
       'req-8': 'pay-8',
       'req-9': 'pay-9',
       'req-10': 'pay-10',
+      'req-11': 'pay-11',
     };
 
     this.jobConfirmedAt = { 'req-4': hoursFrom(now, -2) };
@@ -922,13 +1022,14 @@ export class MockDatabase {
 
     this.referrals = {
       'user-ada': {
-        code: 'ADA-7K2',
-        shareLink: referralShareLink('ADA-7K2'),
+        code: 'ADAK7M2Q',
+        shareLink: referralShareLink('ADAK7M2Q'),
         invitedCount: 14,
         activeReferrals: 5,
         earnedTotal: { amountMinor: 1245000, currency: 'NGN' },
         holding: { amountMinor: 105000, currency: 'NGN' },
         available: { amountMinor: 1140000, currency: 'NGN' },
+        hasReferrer: false,
       },
     };
 
@@ -1036,6 +1137,28 @@ export class MockDatabase {
             fromUser: false,
             aiTriage: true,
             createdAt: minutesFrom(now, -295),
+          },
+        ],
+      },
+      'ticket-2': {
+        id: 'ticket-2',
+        subject: 'Receipt shows the wrong date',
+        status: 'closed',
+        createdAt: daysFrom(now, -9),
+        messages: [
+          {
+            id: 'tmsg-3',
+            body: 'The receipt for my last errand shows the wrong date.',
+            fromUser: true,
+            aiTriage: false,
+            createdAt: daysFrom(now, -9),
+          },
+          {
+            id: 'tmsg-4',
+            body: 'Thank you for telling us. The date on your receipt is now right.',
+            fromUser: false,
+            aiTriage: false,
+            createdAt: daysFrom(now, -8),
           },
         ],
       },

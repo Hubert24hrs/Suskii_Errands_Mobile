@@ -100,6 +100,7 @@ Two design choices in this diagram do most of the privacy work:
 | 25 | Product analytics | App → PostHog (EU) | event names, pseudonymous id | TLS | PostHog | Vendor contract |
 | 26 | Crash reports | App / services → Sentry | stack traces, **scrubbed** | TLS | Sentry | Vendor contract |
 | 27 | Contact number (OD-79, 2026-12-21) | App or website → `set_contact_phone` → `private.contact_phones`; opened only for the person (masked), for the SOS desk through `sos_contact_phone` (audited before it answers) and in the person's data export | P | TLS pinned; sealed at rest (ADR-0018) with a non-unique blind index | `private` schema | Life of account; deleted on erasure |
+| 28 | Meet photo check (ADR-0065, 2026-12-22) | `meet-media-worker` → Google Cloud Vision (SafeSearch) | M (a profile photo or photo status and its small copy, hidden data removed; no name, id or path) | TLS; a token for this one service | Google: in memory only [V]. The five levels stay on the photo's row, which no API role can read | Google: not kept [V]. The levels: as long as the photo's row |
 
 ## Rules the flows impose on the build
 
@@ -124,6 +125,7 @@ Hosting is in the EU; users are in Africa. Every row below is a transfer the DPI
 |---|---|---|---|
 | Supabase | all classes at rest | EU (London provisional) | ADR-0008, pending S-01 |
 | Google Cloud (Cloud Run, BigQuery, Vertex AI) | M, P, pseudonymised analytics | EU (`europe-west2`) | Vertex regional availability unverified — S-07 blocked on billing [A] |
+| Google Cloud Vision | M (Meet photos) | Called at Google's EU address. Google's page promises EU-only processing for text detection, not for this check [V] | Cloud Data Processing Addendum [V]; ADR-0065 |
 | Smile ID | **B**, G | Vendor-stated locations | **Unverified [A]** — contract question (vendor matrix §4) |
 | Flutterwave / Paystack | F | Per country and vendor | Unverified [A] — merchant agreement |
 | LiveKit Cloud | audio (transient) | Region-pinned where possible | Unverified [A] |

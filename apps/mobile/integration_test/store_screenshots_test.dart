@@ -40,7 +40,6 @@ void main() {
         themeMode: mode,
         size: tester.view.physicalSize / tester.view.devicePixelRatio,
         pixelRatio: tester.view.devicePixelRatio,
-        prefs: const <String, Object>{'welcome_seen': true},
       );
       await binding.convertFlutterSurfaceToImage();
       await signInThroughUi(tester);

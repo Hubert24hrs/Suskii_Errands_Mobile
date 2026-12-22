@@ -8,6 +8,7 @@ import '../entities/meet/meet_safety.dart';
 import '../entities/meet/meet_state.dart';
 import '../entities/meet/meet_status.dart';
 import '../entities/meet/meet_subscription.dart';
+import '../entities/notification.dart';
 
 /// ---------------------------------------------------------------------------
 /// Suskii Meet v5, milestone M1 (design §4.2, §6.5). One interface per area;
@@ -282,6 +283,11 @@ abstract interface class MeetSafetyRepository {
     required String selfiePath,
     required String idempotencyKey,
   });
+
+  /// What the safety team wrote to the caller about their own Meet account
+  /// (a warning, a review, a photo verification), newest first. The title
+  /// and the body are text keys, never words.
+  Future<List<AppNotification>> accountNotices();
 }
 
 /// Suskii Meet VIP (design §5.6), as the server sees it. The store purchase

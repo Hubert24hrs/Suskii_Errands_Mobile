@@ -3,23 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { errorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { isAppError, supportRepository } from '@/lib/repositories';
+import { supportRepository } from '@/lib/repositories';
 import type { SupportMessage } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
-import { formatDateTime, statusLabel, statusTone } from '../SupportClient';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
+import { formatDateTime, keepTicket, MESSAGE_MAX, statusLabel, statusTone } from '../SupportClient';
 
 function MessageBubble({ message, dict }: { message: SupportMessage; dict: Dictionary }) {
   return (
@@ -104,7 +96,7 @@ export function SupportThreadClient({
     setBusy(true);
     setError(null);
     try {
-      await supportRepository.replyToTicket(ticket.id, text, current.key);
+      keepTicket(queryClient, await supportRepository.replyToTicket(ticket.id, text, current.key));
       setIntent(null);
       setBody('');
     } catch (e) {
@@ -127,7 +119,7 @@ export function SupportThreadClient({
         <div className="mt-xxl">
           <StateBlock variant="loading" />
         </div>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <div className="mt-xxl">
           <StateBlock
             variant="error"
@@ -163,37 +155,47 @@ export function SupportThreadClient({
             <div ref={bottomRef} />
           </div>
 
-          <div className="mt-xxl flex flex-col gap-md">
-            <label
-              htmlFor="ticket-reply"
-              className="text-label-large text-ink-primary dark:text-ink-dark-primary"
+          {ticket.status === 'closed' ? (
+            <p
+              data-testid="ticket-closed"
+              className="mt-xxl text-body-medium text-ink-secondary dark:text-ink-dark-secondary"
             >
-              {dict.support.replyPlaceholder}
-            </label>
-            <textarea
-              id="ticket-reply"
-              rows={3}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder={dict.support.replyPlaceholder}
-              className="rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary"
-            />
-            {error ? (
-              <p role="alert" className="text-body-small text-error dark:text-error-dark">
-                {error}
-              </p>
-            ) : null}
-            <div>
-              <button
-                type="button"
-                disabled={busy || body.trim() === ''}
-                onClick={() => void send()}
-                className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+              {dict.errors.ERR_TICKET_CLOSED}
+            </p>
+          ) : (
+            <div className="mt-xxl flex flex-col gap-md">
+              <label
+                htmlFor="ticket-reply"
+                className="text-label-large text-ink-primary dark:text-ink-dark-primary"
               >
-                {dict.support.replySend}
-              </button>
+                {dict.support.replyPlaceholder}
+              </label>
+              <textarea
+                id="ticket-reply"
+                rows={3}
+                maxLength={MESSAGE_MAX}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder={dict.support.replyPlaceholder}
+                className="rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary"
+              />
+              {error ? (
+                <p role="alert" className="text-body-small text-error dark:text-error-dark">
+                  {error}
+                </p>
+              ) : null}
+              <div>
+                <button
+                  type="button"
+                  disabled={busy || body.trim() === ''}
+                  onClick={() => void send()}
+                  className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+                >
+                  {dict.support.replySend}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
     </div>

@@ -332,7 +332,7 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
       <div className="mt-xl">
         {query.isPending || (tab === 'discover' && near.isPending) ? (
           <StateBlock variant="loading" />
-        ) : query.isError ? (
+        ) : query.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, query.error)}

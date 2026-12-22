@@ -1476,6 +1476,7 @@ WalletTransaction walletTransactionFromFeedRow(Map<String, dynamic> row) =>
       createdAt: SupabaseGateway.asTimestamp(row['created_at']),
       referenceId: row['reference_id'] as String?,
       descriptionKey: row['description_key'] as String?,
+      rejectionReasonKey: row['rejection_reason_key'] as String?,
     );
 
 /// A `provider_home_summary` row (contracts 2.0.0).

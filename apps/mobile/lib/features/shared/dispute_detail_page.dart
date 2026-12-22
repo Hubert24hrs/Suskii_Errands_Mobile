@@ -333,7 +333,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
             if (disputeIsActive(d) && d.slaDeadline != null) ...<Widget>[
               const SizedBox(height: SSpacing.xs),
               Text(
-                l10n.disputeSlaLabel(disputeDeadline(context, d.slaDeadline!)),
+                l10n.disputeSlaLabel(localDateTime(context, d.slaDeadline!)),
                 style: theme.textTheme.bodyMedium,
               ),
             ],
@@ -380,7 +380,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
               if (request.dueAt != null)
                 Text(
                   l10n.disputeInfoRequestDue(
-                    disputeDeadline(context, request.dueAt!),
+                    localDateTime(context, request.dueAt!),
                   ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -480,7 +480,7 @@ class _DisputeDetailPageState extends ConsumerState<DisputeDetailPage> {
                 const SizedBox(height: SSpacing.sm),
                 Text(
                   l10n.disputeEvidenceDue(
-                    disputeDeadline(context, d.evidenceDueAt!),
+                    localDateTime(context, d.evidenceDueAt!),
                   ),
                   style: theme.textTheme.bodySmall,
                 ),

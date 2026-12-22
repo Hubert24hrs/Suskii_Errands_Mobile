@@ -2,6 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+/// A server time as the reader's own clock shows it: the day and the hour.
+/// Timestamps arrive in UTC, which is an hour or two behind the person.
+String localDateTime(BuildContext context, DateTime at) {
+  final dates = MaterialLocalizations.of(context);
+  final local = at.toLocal();
+  return '${dates.formatMediumDate(local)}, '
+      '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+}
+
+/// The day of a server time on the reader's own calendar.
+String localDate(BuildContext context, DateTime at) =>
+    MaterialLocalizations.of(context).formatShortDate(at.toLocal());
+
 /// Enum/key → localized label helpers. Labels live in ARB files only.
 String jobStatusLabel(AppLocalizations l10n, JobStatus status) =>
     switch (status) {
@@ -147,21 +160,48 @@ String documentTypeLabel(AppLocalizations l10n, String key) => switch (key) {
   _ => key,
 };
 
-String transactionLabel(AppLocalizations l10n, String? key) => switch (key) {
-  'txnPayoutCleaning' => l10n.txnPayoutCleaning,
-  'txnTip' => l10n.txnTip,
-  'txnReferral' => l10n.txnReferral,
-  'txnRefundItemFloat' => l10n.txnRefundItemFloat,
-  'txnWithdrawal' => l10n.txnWithdrawal,
-  'txnWithdrawalAwaitingApproval' => l10n.txnWithdrawalAwaitingApproval,
-  'txnReferralWithdrawal' => l10n.txnReferralWithdrawal,
-  'txnInstantPayout' => l10n.txnInstantPayout,
-  'txnJobEarnings' => l10n.txnJobEarnings,
-  'txnFloatReimbursed' => l10n.txnFloatReimbursed,
-  'txnAdjustment' => l10n.txnAdjustment,
-  'txnChargeback' => l10n.txnChargeback,
-  _ => key ?? '',
+/// What a wallet line is about. A key this version does not know still gets
+/// words, never the key itself.
+String transactionLabel(AppLocalizations l10n, WalletTransaction transaction) =>
+    switch (transaction.descriptionKey) {
+      'txnPayoutCleaning' => l10n.txnPayoutCleaning,
+      'txnTip' => l10n.txnTip,
+      'txnReferral' => l10n.txnReferral,
+      'txnRefundItemFloat' => l10n.txnRefundItemFloat,
+      'txnWithdrawal' => l10n.txnWithdrawal,
+      'txnWithdrawalAwaitingApproval' => l10n.txnWithdrawalAwaitingApproval,
+      'txnReferralWithdrawal' => l10n.txnReferralWithdrawal,
+      'txnInstantPayout' => l10n.txnInstantPayout,
+      'txnJobEarnings' => l10n.txnJobEarnings,
+      'txnFloatReimbursed' => l10n.txnFloatReimbursed,
+      'txnAdjustment' => l10n.txnAdjustment,
+      'txnChargeback' => l10n.txnChargeback,
+      _ =>
+        transaction.kind == WalletTransactionKind.payout
+            ? l10n.txnPayout
+            : l10n.txnAdjustment,
+    };
+
+/// Null for a line that simply went through.
+String? transactionStatusLabel(
+  AppLocalizations l10n,
+  WalletTransactionStatus status,
+) => switch (status) {
+  WalletTransactionStatus.pending => l10n.txnStatusPending,
+  WalletTransactionStatus.completed => null,
+  WalletTransactionStatus.failed => l10n.txnStatusFailed,
+  WalletTransactionStatus.reversed => l10n.txnStatusReversed,
 };
+
+/// Why money the person was to receive did not reach their account: the key
+/// staff refused it with, or none when the bank did.
+String payoutFailureLabel(AppLocalizations l10n, String? reasonKey) =>
+    switch (reasonKey) {
+      null => l10n.txnPayoutFailed,
+      'withdrawal_name_mismatch' => l10n.withdrawalNameMismatch,
+      'withdrawal_account_invalid' => l10n.withdrawalAccountInvalid,
+      _ => l10n.withdrawalRejectedOther,
+    };
 
 String kycStepKindLabel(AppLocalizations l10n, KycStepKind kind) =>
     switch (kind) {

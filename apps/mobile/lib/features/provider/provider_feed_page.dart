@@ -89,7 +89,11 @@ class _ProviderFeedPageState extends ConsumerState<ProviderFeedPage> {
           children: <Widget>[
             const ProviderDashboardHeader(),
             const SizedBox(height: SSpacing.lg),
+            // Read again on every visit to the tab. One that fails on the way
+            // must not take the online switch off the screen.
             summary.when(
+              skipLoadingOnReload: true,
+              skipError: true,
               loading: () => const Column(
                 children: <Widget>[SSkeletonListTile(), SSkeletonListTile()],
               ),

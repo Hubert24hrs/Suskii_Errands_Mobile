@@ -67,6 +67,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { href: '/analytics', labelKey: 'analytics', action: 'analytics.read' },
       { href: '/audit', labelKey: 'auditLog', action: 'audit.read' },
       { href: '/meet-verification', labelKey: 'meetVerification', action: 'meetVerification.read' },
+      { href: '/meet-safety', labelKey: 'meetSafety', action: 'meetSafety.read' },
     ],
   },
 ];
@@ -90,6 +91,11 @@ export function visibleNav(
     id: section.id,
     items: section.items.filter((item) => canAny(roles, item.action, permissions)),
   })).filter((section) => section.items.length > 0);
+}
+
+/** Where these roles start: the first page they may open. A Meet moderator has no overview. */
+export function landingPage(roles: readonly AdminRole[], permissions: PermissionMatrix): string {
+  return visibleNav(roles, permissions)[0]?.items[0]?.href ?? '/';
 }
 
 export function isSuperAdmin(roles: readonly AdminRole[]): boolean {

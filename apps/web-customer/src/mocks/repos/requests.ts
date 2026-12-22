@@ -133,6 +133,11 @@ export class MockRequestRepository extends MockRepo {
   ): Promise<JobRequest> {
     await this.gate();
     return this.idempotent('createRequest', idempotencyKey, JSON.stringify(input), () => {
+      // As the server: a time that has passed, or is over 92 days ahead, is refused.
+      const ahead = input.scheduledAt && input.scheduledAt.getTime() - this.now().getTime();
+      if (ahead !== undefined && (ahead <= 0 || ahead > 92 * 86_400_000)) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
       const user = this.currentUser;
       const id = `req-${Date.now()}`;
       const request: JobRequest = {

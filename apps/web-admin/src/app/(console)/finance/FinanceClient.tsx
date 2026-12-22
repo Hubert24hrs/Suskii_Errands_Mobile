@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { formatMoney } from '@/lib/money';
+import { problemFacts, problemTextKey, type ProblemFact } from '@/lib/paymentProblems';
 import {
   financeRepository,
   isAppError,
@@ -160,11 +162,73 @@ function SummaryCard({ row }: { row: FinanceSummaryRow }) {
   );
 }
 
-function kindText(kind: string): { label: string; explanation?: string } {
+/** What a problem is called, what to do about it, and what closing it sets free. */
+function problemWords(row: PaymentException): {
+  label: string;
+  instruction?: string;
+  resolveWarning?: string;
+} {
   const e = dict.finance.exceptions;
-  const label = (e.kinds as Record<string, string>)[kind];
-  const explanation = (e.explanations as Record<string, string>)[kind];
-  return label ? { label, explanation } : { label: `${e.unknownKind}: ${kind}` };
+  const key = problemTextKey(row.kind, row.detail);
+  return {
+    label: (e.kinds as Record<string, string>)[row.kind] ?? `${e.unknownKind}: ${row.kind}`,
+    instruction: (e.explanations as Record<string, string>)[key],
+    resolveWarning: (e.resolveWarnings as Record<string, string>)[key],
+  };
+}
+
+function FactValue({ fact, currency }: { fact: ProblemFact; currency: string | undefined }) {
+  if (fact.key === 'job') {
+    return (
+      <Link
+        href={`/jobs/${encodeURIComponent(fact.value)}`}
+        className="font-mono text-brand-primary underline-offset-2 hover:underline dark:text-brand-secondary"
+      >
+        {fact.value}
+      </Link>
+    );
+  }
+  if (fact.key === 'reason') {
+    const words = (dict.finance.exceptions.reasons as Record<string, string>)[fact.value];
+    return words ? (
+      <>
+        {words} (<span className="font-mono">{fact.value}</span>)
+      </>
+    ) : (
+      <span className="font-mono">{fact.value}</span>
+    );
+  }
+  if (fact.amountMinor !== undefined && currency) {
+    return <>{fmt({ amountMinor: fact.amountMinor, currency })}</>;
+  }
+  if (fact.key === 'openedAgain') {
+    const at = new Date(fact.value);
+    return <>{Number.isNaN(at.getTime()) ? fact.value : formatDateTime(at)}</>;
+  }
+  return fact.key === 'why' || fact.key === 'lastNote' ? (
+    <>{fact.value}</>
+  ) : (
+    <span className="font-mono">{fact.value}</span>
+  );
+}
+
+function ProblemFacts({ row }: { row: PaymentException }) {
+  const facts = problemFacts(row.kind, row.detail);
+  if (facts.length === 0) return null;
+  return (
+    <dl className="flex flex-col gap-xs text-body-small">
+      {facts.map((fact) => (
+        <div key={fact.key} className="flex flex-wrap gap-xs">
+          <dt className="text-ink-secondary dark:text-ink-dark-secondary">
+            {dict.finance.exceptions.facts[fact.key]}:
+          </dt>
+          <dd className="min-w-0 break-words text-ink-primary dark:text-ink-dark-primary">
+            <FactValue fact={fact} currency={row.amount?.currency} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export function FinanceClient() {
@@ -241,15 +305,16 @@ export function FinanceClient() {
       key: 'kind',
       label: ex.columns.kind,
       render: (row) => {
-        const { label, explanation } = kindText(row.kind);
+        const { label, instruction } = problemWords(row);
         return (
           <div className="flex max-w-md flex-col gap-xs">
             <span className="text-label-large text-ink-primary dark:text-ink-dark-primary">{label}</span>
-            {explanation ? (
+            {instruction ? (
               <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                {explanation}
+                {instruction}
               </span>
             ) : null}
+            <ProblemFacts row={row} />
           </div>
         );
       },
@@ -439,9 +504,17 @@ export function FinanceClient() {
             }}
           >
             <p className="text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-              {kindText(resolving.kind).label} · <span className="font-mono">{resolving.reference}</span>
+              {problemWords(resolving).label} · <span className="font-mono">{resolving.reference}</span>
               {resolving.amount ? ` · ${fmt(resolving.amount)}` : ''}
             </p>
+            {problemWords(resolving).resolveWarning ? (
+              <p
+                role="note"
+                className="rounded-md bg-warning/10 p-md text-body-medium text-ink-primary dark:bg-warning-dark/20 dark:text-ink-dark-primary"
+              >
+                {problemWords(resolving).resolveWarning}
+              </p>
+            ) : null}
             <label className="flex flex-col gap-xs">
               <span className={labelClass}>{ex.noteLabel}</span>
               <textarea

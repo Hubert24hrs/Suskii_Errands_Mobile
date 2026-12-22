@@ -17,6 +17,7 @@ import {
   useAdminSession,
 } from '../_shared';
 import { ageDays, kindLabel, paymentStatusChip, TAB_KIND, type PaymentTab } from './_shared';
+import { ManualPayouts } from './ManualPayouts';
 import { PaymentDrawer } from './PaymentDrawer';
 import { StuckPayouts } from './StuckPayouts';
 
@@ -30,6 +31,16 @@ export function PaymentsClient() {
 
   const [tab, setTab] = useState<PaymentTab>('holds');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
+
+  // The overview links to the tab that has something waiting: that table then comes first, or it
+  // would stand far below the payouts to send by hand.
+  useEffect(() => {
+    const target = TABS.find((t) => window.location.hash === `#${t}`);
+    if (!target) return;
+    setTab(target);
+    setLinked(true);
+  }, []);
 
   const paymentsQuery = useQuery({
     queryKey: ['payments', tab],
@@ -90,13 +101,20 @@ export function PaymentsClient() {
     return <StateBlock variant="error" errorMessage={dict.errors.ERR_PERMISSION_DENIED} />;
   }
 
+  const payouts = (
+    <>
+      <ManualPayouts />
+      <StuckPayouts />
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-xl">
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.payments.title}
       </h1>
 
-      <StuckPayouts />
+      {linked ? null : payouts}
 
       <div className="flex flex-wrap gap-sm" role="tablist" aria-label={dict.payments.title}>
         {TABS.map((t) => (
@@ -135,6 +153,8 @@ export function PaymentsClient() {
           onRowClick={(p) => setSelectedId(p.id)}
         />
       )}
+
+      {linked ? payouts : null}
 
       <PaymentDrawer paymentId={selectedId} onClose={() => setSelectedId(null)} />
     </div>

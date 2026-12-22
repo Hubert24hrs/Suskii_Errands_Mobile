@@ -3,26 +3,22 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { errorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { isAppError, supportRepository } from '@/lib/repositories';
+import { supportRepository } from '@/lib/repositories';
 import type { SupportTicket, SupportTicketStatus } from '@/mocks/types';
 import { Modal } from '@/components/Modal';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 
-type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
+/** The longest subject and message the server takes (`open_ticket`, `ticket_messages`). */
+const SUBJECT_MAX = 120;
+export const MESSAGE_MAX = 4000;
 
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
+type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 export function statusLabel(dict: Dictionary, status: SupportTicketStatus): string {
   const table = dict.support.statuses as Record<string, string>;
@@ -50,6 +46,16 @@ export function formatDateTime(date: Date): string {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
+}
+
+/** Puts a ticket the server just handed back into the list both support pages read: the list's
+ * own next look is up to half a minute away. */
+export function keepTicket(queryClient: QueryClient, ticket: SupportTicket): void {
+  queryClient.setQueryData<SupportTicket[]>(['support', 'tickets'], (tickets = []) =>
+    tickets.some((t) => t.id === ticket.id)
+      ? tickets.map((t) => (t.id === ticket.id ? ticket : t))
+      : [ticket, ...tickets],
+  );
 }
 
 /** Last activity on a ticket (latest message, else creation). */
@@ -94,6 +100,7 @@ function NewTicketModal({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,6 +124,7 @@ function NewTicketModal({
         idempotencyKey: current.key,
       });
       setIntent(null);
+      keepTicket(queryClient, ticket);
       router.push(`/${locale}/support/${ticket.id}`);
     } catch (e) {
       setError(errorText(dict, e));
@@ -137,6 +145,7 @@ function NewTicketModal({
           <input
             id="ticket-subject"
             type="text"
+            maxLength={SUBJECT_MAX}
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             className="rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary"
@@ -152,6 +161,7 @@ function NewTicketModal({
           <textarea
             id="ticket-body"
             rows={4}
+            maxLength={MESSAGE_MAX}
             value={body}
             onChange={(e) => setBody(e.target.value)}
             className="rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary"
@@ -210,7 +220,7 @@ export function SupportClient({ locale, dict }: { locale: Locale; dict: Dictiona
       <div className="mt-xxl">
         {query.isPending ? (
           <StateBlock variant="loading" />
-        ) : query.isError ? (
+        ) : query.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, query.error)}

@@ -11,12 +11,17 @@
 //
 // It covers the header too, so it carries its own way out, as the app's does: signing out is the
 // only way past it without giving a number (somebody in the wrong account, or at a shared computer).
+//
+// The same page asks for the code of whoever invited them, while referrals are switched on. It is
+// optional and never holds anybody up.
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
+import { featureOn } from '@/lib/featureSwitches';
+import { keepReferralCode } from '@/lib/referralLink';
 import { authRepository, bootstrapRepository } from '@/lib/repositories';
 import type { ContactPhone } from '@/mocks/types';
 import { ContactPhoneForm } from './ContactPhoneForm';
@@ -33,19 +38,21 @@ export function ContactPhoneGate({ locale, dict }: { locale: Locale; dict: Dicti
   // Who saved a number in this visit: the bootstrap may still say there is none until it is read
   // again, and a different account signing in on this tab must still be asked.
   const [answeredBy, setAnsweredBy] = useState<string>();
+  // Whose number is saved while their friend's code still is not: the bootstrap, read again
+  // meanwhile, has nothing left to ask, and the page must not go while they correct the code.
+  const [finishing, setFinishing] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
+  // This is on every page, so the code is kept whichever page an invitation opened.
+  useEffect(() => keepReferralCode(window.location.search), []);
+
   const user = bootstrap.data?.user;
-  if (
-    !user ||
-    user.hasContactPhone !== false ||
-    user.roleSelected === false ||
-    bootstrap.data?.accountDeletionScheduledFor ||
-    answeredBy === user.id
-  ) {
-    return null;
-  }
+  const asked =
+    user?.hasContactPhone === false &&
+    user.roleSelected !== false &&
+    !bootstrap.data?.accountDeletionScheduledFor;
+  if (!user || answeredBy === user.id || (!asked && finishing !== user.id)) return null;
   const userId = user.id;
 
   async function saved(phone: ContactPhone) {
@@ -62,14 +69,10 @@ export function ContactPhoneGate({ locale, dict }: { locale: Locale; dict: Dicti
     try {
       await authRepository.signOut();
     } catch {
-      // Carried on regardless: if this browser is somehow still signed in, the bootstrap read
-      // again below names the account and the question comes straight back.
+      // Still signed in, so the question stays up on the page this opens.
     }
     setLeaving(false);
-    // The cached bootstrap still names the account that left, and the page this opens shares this
-    // layout, so nothing would read it again and the question would stay up. Every other cached
-    // answer belongs to that account too, and should not outlive it on a shared computer.
-    void queryClient.resetQueries();
+    // The question goes with the account that left, as everything else about it does (Session.tsx).
     router.push(`/${locale}`);
     router.refresh();
   }
@@ -98,9 +101,10 @@ export function ContactPhoneGate({ locale, dict }: { locale: Locale; dict: Dicti
           submitLabel={t.saveAndContinue}
           onSaved={saved}
           onBusyChange={setSaving}
+          asksFriendCode={featureOn(bootstrap.data, 'referrals')}
+          onNumberSaved={() => setFinishing(userId)}
         />
-        {/* Held while a number is being saved, as the app holds it: a save that lands after the
-            sign-out would put this account's number back into the cache the sign-out cleared. */}
+        {/* Held while a number is being saved, as the app holds it. */}
         <button
           type="button"
           data-testid="contact-phone-sign-out"

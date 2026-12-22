@@ -194,7 +194,11 @@ class CustomerHomePage extends ConsumerWidget {
                 const SizedBox(height: SSpacing.xxl),
                 SSectionHeader(title: l10n.homeActiveJobs),
                 const SizedBox(height: SSpacing.sm),
+                // Read again each time Home comes into view: what is on screen
+                // stays when that fails.
                 jobs.when(
+                  skipLoadingOnReload: true,
+                  skipError: true,
                   loading: () => const Column(
                     children: <Widget>[SSkeletonCard(), SSkeletonCard()],
                   ),

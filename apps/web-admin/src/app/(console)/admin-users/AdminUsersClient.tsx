@@ -204,6 +204,12 @@ export function AdminUsersClient() {
     setBusy(false);
   };
 
+  const closeDialogs = () => {
+    setDeactivateTarget(null);
+    setInviteOpen(false);
+    setActionError(null);
+  };
+
   const sendInvite = () => {
     const name = inviteName.trim();
     const email = inviteEmail.trim();
@@ -341,7 +347,14 @@ export function AdminUsersClient() {
         <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
           {dict.adminUsers.title}
         </h1>
-        <button type="button" onClick={() => setInviteOpen(true)} className={primaryButton}>
+        <button
+          type="button"
+          onClick={() => {
+            setActionError(null);
+            setInviteOpen(true);
+          }}
+          className={primaryButton}
+        >
           {dict.adminUsers.invite.cta}
         </button>
       </div>
@@ -374,7 +387,7 @@ export function AdminUsersClient() {
         }}
       />
 
-      {actionError !== null && selectedId === null ? (
+      {actionError !== null && selectedId === null && !inviteOpen ? (
         <p role="alert" className="text-body-medium text-error dark:text-error-dark">
           {actionError}
         </p>
@@ -463,16 +476,18 @@ export function AdminUsersClient() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  selected.active ? setDeactivateTarget(selected) : toggleActive(selected)
-                }
+                onClick={() => {
+                  setActionError(null);
+                  if (selected.active) setDeactivateTarget(selected);
+                  else toggleActive(selected);
+                }}
                 className={selected.active ? dangerButton : primaryButton}
               >
                 {selected.active ? dict.adminUsers.deactivateCta : dict.adminUsers.activateCta}
               </button>
             </div>
 
-            {actionError !== null ? (
+            {actionError !== null && deactivateTarget === null ? (
               <p role="alert" className="text-body-medium text-error dark:text-error-dark">
                 {actionError}
               </p>
@@ -483,7 +498,7 @@ export function AdminUsersClient() {
 
       <Modal
         open={deactivateTarget !== null}
-        onClose={() => setDeactivateTarget(null)}
+        onClose={closeDialogs}
         title={dict.adminUsers.deactivateCta}
         closeLabel={dict.common.close}
       >
@@ -491,6 +506,11 @@ export function AdminUsersClient() {
           <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
             {dict.adminUsers.deactivateNote}
           </p>
+          {actionError !== null ? (
+            <p role="alert" className="text-body-small text-error dark:text-error-dark">
+              {actionError}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-md">
             <button
               type="button"
@@ -514,7 +534,7 @@ export function AdminUsersClient() {
             </button>
             <button
               type="button"
-              onClick={() => setDeactivateTarget(null)}
+              onClick={closeDialogs}
               className={secondaryButton}
             >
               {dict.common.cancel}
@@ -525,7 +545,7 @@ export function AdminUsersClient() {
 
       <Modal
         open={inviteOpen}
-        onClose={() => setInviteOpen(false)}
+        onClose={closeDialogs}
         title={dict.adminUsers.invite.title}
         closeLabel={dict.common.close}
       >
@@ -594,6 +614,11 @@ export function AdminUsersClient() {
               showRequired={inviteScope.length === 0}
             />
           ) : null}
+          {actionError !== null ? (
+            <p role="alert" className="text-body-small text-error dark:text-error-dark">
+              {actionError}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-md">
             <button
               type="submit"
@@ -609,7 +634,7 @@ export function AdminUsersClient() {
             </button>
             <button
               type="button"
-              onClick={() => setInviteOpen(false)}
+              onClick={closeDialogs}
               className={secondaryButton}
             >
               {dict.common.cancel}

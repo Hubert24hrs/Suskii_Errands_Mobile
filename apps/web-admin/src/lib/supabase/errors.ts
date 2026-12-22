@@ -5,6 +5,8 @@
 
 import { AppError, ErrorCodes, type ErrorCode } from '@/mocks/errors';
 
+import { consoleCode } from './errorCodes';
+
 const WIRE_CODE = /ERR_[A-Z0-9_]+/;
 
 interface SupabaseErrorLike {
@@ -23,31 +25,8 @@ export function mapSupabaseError(error: unknown): AppError {
       details: typeof e.details === 'string' ? e.details : undefined,
     });
   }
-  switch (typeof e.code === 'string' ? e.code : '') {
-    case '42501':
-    case '403':
-      return new AppError(ErrorCodes.permissionDenied);
-    case 'PGRST301':
-    case 'PGRST302':
-    case 'PGRST303':
-    case '401':
-    case 'session_not_found':
-    case 'session_expired':
-    case 'refresh_token_not_found':
-      return new AppError(ErrorCodes.unauthenticated);
-    case 'invalid_credentials':
-    case 'user_not_found':
-      return new AppError(ErrorCodes.unauthenticated);
-    case 'mfa_verification_failed':
-    case 'mfa_challenge_expired':
-      return new AppError(ErrorCodes.mfaInvalid);
-    case 'over_request_rate_limit':
-    case 'too_many_enrolled_mfa_factors':
-      return new AppError(ErrorCodes.invalidState);
-    // Cloudflare Turnstile, when the project has captcha protection on.
-    case 'captcha_failed':
-      return new AppError('ERR_CAPTCHA_FAILED');
-  }
+  const known = consoleCode(typeof e.code === 'string' ? e.code : '');
+  if (known) return new AppError(known);
   if (error instanceof TypeError) return new AppError(ErrorCodes.network);
   return new AppError(ErrorCodes.unknown);
 }

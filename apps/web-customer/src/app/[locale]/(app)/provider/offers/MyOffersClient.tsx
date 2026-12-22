@@ -23,7 +23,7 @@ export function MyOffersClient({ locale, dict }: { locale: Locale; dict: Diction
       <h1 className={pageTitle}>{t.offers.title}</h1>
       {offers.isPending ? (
         <StateBlock variant="loading" />
-      ) : offers.isError ? (
+      ) : offers.isLoadingError ? (
         <StateBlock
           variant="error"
           errorMessage={errorText(dict, offers.error)}

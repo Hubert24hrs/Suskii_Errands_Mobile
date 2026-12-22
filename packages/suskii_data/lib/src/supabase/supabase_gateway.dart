@@ -262,6 +262,13 @@ class SupabaseGateway {
     ).where((rows) => rows != null).cast<List<Map<String, dynamic>>>();
   }
 
+  /// What [read] answers, at once and again on every tick of [refreshes]: for
+  /// a live read that needs more than [streamRows] can ask, such as an order.
+  Stream<T> streamRead<T>(
+    Future<T> Function() read, {
+    Duration every = const Duration(seconds: 15),
+  }) => _coalesced(refreshes(every: every), read);
+
   /// A tick at once, then on any broadcast on [topics], on each (re)join of
   /// one (what was missed while away), and every [every] regardless — a
   /// broadcast is a courtesy, never a guarantee. A topic the caller may not

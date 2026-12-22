@@ -10,6 +10,7 @@ import type {
   ChatMessageType,
   FloatTopUp,
   GeoPoint,
+  LivePosition,
   HandoverPinKind,
   JobRequest,
   JobStatus,
@@ -20,6 +21,7 @@ import type {
   PaymentSession,
   PaymentVerification,
   Rating,
+  SharedTrip,
   SosAlert,
   TripShare,
 } from '../types';
@@ -180,7 +182,7 @@ export class MockPaymentRepository extends MockRepo {
           this.setPayment({
             ...this.db.payments[id],
             status: 'failed',
-            failureReasonKey: 'paymentDeclined',
+            failureReasonKey: 'gateway_declined',
           });
           // Back to AGREED so the customer can re-attempt payment.
           this.setJob(jobId, { status: 'agreed' });
@@ -203,7 +205,7 @@ export class MockPaymentRepository extends MockRepo {
             this.setPayment({
               ...current,
               status: 'failed',
-              failureReasonKey: 'paymentTtlExpired',
+              failureReasonKey: 'payment_ttl_expired',
             });
             this.setJob(jobId, { status: 'agreed' });
           },
@@ -251,14 +253,17 @@ export class MockTrackingRepository extends MockRepo {
    * Live provider location for an active job (Realtime Broadcast on the
    * backend; sampled mock ticks for now). Emits every 2s for 30 steps.
    */
-  watchProviderLocation(jobId: string, onChange: (point: GeoPoint) => void): Unsubscribe {
+  watchProviderLocation(jobId: string, onChange: (position: LivePosition) => void): Unsubscribe {
     let step = 0;
     const timer = setInterval(() => {
       step = Math.min(step + 1, TRACK_STEPS);
       const t = step / TRACK_STEPS;
       onChange({
-        latitude: TRACK_START.latitude + (TRACK_END.latitude - TRACK_START.latitude) * t,
-        longitude: TRACK_START.longitude + (TRACK_END.longitude - TRACK_START.longitude) * t,
+        point: {
+          latitude: TRACK_START.latitude + (TRACK_END.latitude - TRACK_START.latitude) * t,
+          longitude: TRACK_START.longitude + (TRACK_END.longitude - TRACK_START.longitude) * t,
+        },
+        at: new Date(),
       });
       if (step >= TRACK_STEPS) clearInterval(timer);
     }, 2000);
@@ -312,8 +317,13 @@ export class MockChatRepository extends MockRepo {
     return false;
   }
 
-  /** Emits the full message list immediately, then on every change. */
-  watchMessages(jobId: string, onChange: (messages: ChatMessage[]) => void): Unsubscribe {
+  /** Emits the full message list immediately, then on every change. `mayBegin` spares the server
+   * a question and changes nothing here. */
+  watchMessages(
+    jobId: string,
+    onChange: (messages: ChatMessage[]) => void,
+    _options: { mayBegin?: boolean } = {},
+  ): Unsubscribe {
     onChange([...(this.db.chats[jobId] ?? [])]);
     return this.db.chatEvents.subscribe((changedJobId) => {
       if (changedJobId === jobId) onChange([...(this.db.chats[jobId] ?? [])]);
@@ -466,6 +476,8 @@ export class MockRatingRepository extends MockRepo {
   }
 }
 
+const PIN_STATUSES: ReadonlySet<JobStatus> = new Set(['assigned', 'en_route', 'arrived', 'in_progress']);
+
 /** States in which SOS / trip sharing make sense (agreed onward). */
 const ACTIVE_JOB_STATES: ReadonlySet<JobStatus> = new Set([
   'agreed',
@@ -477,6 +489,16 @@ const ACTIVE_JOB_STATES: ReadonlySet<JobStatus> = new Set([
   'in_progress',
   'completed_by_provider',
 ]);
+
+/** The states get_shared_trip answers in, and those in which it carries the provider's position. */
+const SHARED_TRIP_STATUSES: ReadonlySet<JobStatus> = new Set([
+  'assigned',
+  'en_route',
+  'arrived',
+  'in_progress',
+  'completed_by_provider',
+]);
+const POSITION_STATUSES: ReadonlySet<JobStatus> = new Set(['en_route', 'arrived', 'in_progress']);
 
 export class MockSafetyRepository extends MockRepo {
   constructor(db: MockDatabase, behavior: MockBehavior) {
@@ -507,10 +529,11 @@ export class MockSafetyRepository extends MockRepo {
   }): Promise<SosAlert> {
     await this.gate();
     const { jobId, idempotencyKey, location } = options;
+    // The job alone names the press, as in `raise_sos`: a retry with another position is the same.
     return this.idempotent(
       `triggerSos:${jobId}`,
       idempotencyKey,
-      location ? `${location.latitude},${location.longitude}` : '',
+      '',
       () => {
         const user = this.currentUser;
         this.participantJob(jobId);
@@ -546,11 +569,43 @@ export class MockSafetyRepository extends MockRepo {
     await this.gate();
     return this.idempotent(`tripShare:${jobId}`, idempotencyKey, '', () => {
       this.participantJob(jobId);
+      this.stoppedShares.delete(jobId);
+      const origin = typeof window === 'undefined' ? '' : window.location.origin;
       return {
-        url: `https://track.suskii.invalid/t/${jobId}`,
+        id: jobId,
+        url: `${origin}/en/trip#${`mock-trip-${jobId}`.padEnd(40, '-')}`,
         expiresAt: new Date(this.now().getTime() + 3_600_000),
       };
     });
+  }
+
+  private readonly stoppedShares = new Set<string>();
+
+  async stopTripShare(shareId: string): Promise<void> {
+    await this.gate();
+    this.stoppedShares.add(shareId);
+  }
+
+  /** The token is the permission: nothing here asks who is looking. */
+  async getSharedTrip(token: string): Promise<SharedTrip | null> {
+    await this.gate();
+    const jobId = /^mock-trip-(.+?)-*$/.exec(token)?.[1];
+    const job = jobId === undefined ? undefined : this.db.requests[jobId];
+    if (!job || this.stoppedShares.has(job.id) || !SHARED_TRIP_STATUSES.has(job.status)) return null;
+    const moving = POSITION_STATUSES.has(job.status);
+    const step = (Math.floor(this.now().getTime() / 2000) % (TRACK_STEPS + 1)) / TRACK_STEPS;
+    return {
+      status: job.status,
+      provider: moving
+        ? {
+            latitude: TRACK_START.latitude + (TRACK_END.latitude - TRACK_START.latitude) * step,
+            longitude: TRACK_START.longitude + (TRACK_END.longitude - TRACK_START.longitude) * step,
+          }
+        : undefined,
+      providerAt: moving ? this.now() : undefined,
+      destination: job.destination?.point,
+      expiresAt: new Date(this.now().getTime() + 3_600_000),
+    };
   }
 }
 
@@ -567,11 +622,14 @@ export class MockJobProgressRepository extends MockRepo {
 
   /**
    * Reveal-on-demand handover PIN (the mock's known PIN is 428135, for both
-   * kinds). PINs are never carried on the job entity.
+   * kinds). PINs are never carried on the job entity, and exist only from
+   * assignment until the work is marked done.
    */
   async revealHandoverPin(jobId: string, _kind: HandoverPinKind): Promise<string> {
     await this.gate();
-    if (!this.db.requests[jobId]) throw new AppError(ErrorCodes.unknown);
+    const status = this.db.requests[jobId]?.status;
+    if (status === undefined) throw new AppError(ErrorCodes.unknown);
+    if (!PIN_STATUSES.has(status)) throw new AppError(ErrorCodes.illegalTransition);
     return '428135';
   }
 

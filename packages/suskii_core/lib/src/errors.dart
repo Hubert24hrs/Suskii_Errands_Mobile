@@ -79,6 +79,13 @@ abstract final class ErrorCodes {
   static const String invalidCredentials = 'ERR_INVALID_CREDENTIALS';
   static const String emailNotConfirmed = 'ERR_EMAIL_NOT_CONFIRMED';
   static const String weakPassword = 'ERR_WEAK_PASSWORD';
+
+  /// A new password that is the one the account already has.
+  static const String samePassword = 'ERR_SAME_PASSWORD';
+
+  /// The account signs in with an authenticator as well, which only staff
+  /// do, and the app does not ask for its code.
+  static const String secondFactorRequired = 'ERR_SECOND_FACTOR_REQUIRED';
   static const String verificationFailed = 'ERR_VERIFICATION_FAILED';
   static const String verificationRequired = 'ERR_VERIFICATION_REQUIRED';
   static const String countryNotSet = 'ERR_COUNTRY_NOT_SET';

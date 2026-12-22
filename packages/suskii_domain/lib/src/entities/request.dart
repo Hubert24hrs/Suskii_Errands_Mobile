@@ -75,3 +75,43 @@ extension JobRequestLists on JobRequest {
     return at != null && now.difference(at) < finishedJobStaysActive;
   }
 }
+
+/// How long after the customer confirmed the two sides can still write and
+/// call (`chat_window_hours_after_confirm`, 24 unless staff change it).
+const Duration contactAfterConfirm = Duration(hours: 24);
+
+extension JobRequestContact on JobRequest {
+  /// Whether there is a conversation to read, open or closed. It starts when
+  /// a provider is on the job, which is after the payment.
+  bool get hasConversation => switch (status) {
+    JobStatus.draft ||
+    JobStatus.published ||
+    JobStatus.offersReceived ||
+    JobStatus.negotiating ||
+    JobStatus.agreed ||
+    JobStatus.paymentPending ||
+    JobStatus.paidHeld ||
+    JobStatus.cancelled ||
+    JobStatus.expired => false,
+    JobStatus.assigned ||
+    JobStatus.enRoute ||
+    JobStatus.arrived ||
+    JobStatus.inProgress ||
+    JobStatus.completedByProvider ||
+    JobStatus.confirmed ||
+    JobStatus.settlementPending ||
+    JobStatus.settled ||
+    JobStatus.closed ||
+    JobStatus.disputed ||
+    JobStatus.refunded => true,
+  };
+
+  /// Whether the two sides can write and call now, as `private.chat_is_open`:
+  /// a message or a call before or after that is refused.
+  bool contactIsOpen(DateTime now) {
+    if (status == JobStatus.disputed) return true;
+    if (!hasConversation || status.isTerminal) return false;
+    final at = finishedAt;
+    return at == null || now.difference(at) < contactAfterConfirm;
+  }
+}

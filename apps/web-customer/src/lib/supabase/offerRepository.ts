@@ -20,7 +20,8 @@ export class SupabaseOfferRepository {
   constructor(private readonly gateway: SupabaseGateway) {}
 
   /** provider id → get_provider_card row, cached for the session (ratings and
-   * trust levels drift slowly; offers arrive faster than cards change). */
+   * trust levels drift slowly; offers arrive faster than cards change). A
+   * lookup that failed is not an answer, so it is not kept. */
   private readonly providerCards = new Map<string, Row | null>();
 
   /** Emits the offer list (oldest first) immediately, then on every change. */
@@ -29,14 +30,9 @@ export class SupabaseOfferRepository {
     const unsubscribe = this.gateway.watchRows(
       'offers',
       offerColumns,
-      (rows) => {
-        void this.mapOffers(rows)
-          .then((offers) => {
-            if (active) onChange(offers);
-          })
-          .catch(() => {
-            // Keep the subscription; the next event retries the fetch.
-          });
+      async (rows) => {
+        const offers = await this.mapOffers(rows);
+        if (active) onChange(offers);
       },
       {
         column: 'request_id',
@@ -45,6 +41,8 @@ export class SupabaseOfferRepository {
         filterValue: requestId,
         topics: [`request:${requestId}:customer`],
         everyMs: 10_000,
+        // The rows are half of what is shown: a card missing now is looked up again.
+        distinct: false,
       },
     );
     return () => {
@@ -145,13 +143,20 @@ export class SupabaseOfferRepository {
     );
   }
 
+  /** The provider's card, or null when there is none to show yet: an offer nobody can see
+   * because its author's name did not load is worse than one without the name. */
   private async providerCard(providerId: string): Promise<Row | null> {
     if (this.providerCards.has(providerId)) {
       return this.providerCards.get(providerId) ?? null;
     }
-    const rows = (await this.gateway.rpc('get_provider_card', {
-      p_provider_id: providerId,
-    })) as Row[];
+    let rows: Row[];
+    try {
+      rows = (await this.gateway.rpc('get_provider_card', {
+        p_provider_id: providerId,
+      })) as Row[];
+    } catch {
+      return null;
+    }
     const card = rows.length === 0 ? null : rows[0];
     this.providerCards.set(providerId, card);
     return card;

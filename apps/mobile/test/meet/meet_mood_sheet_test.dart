@@ -17,7 +17,6 @@ void main() {
     ) async {
       final app = await TestApp.pump(
         tester,
-        prefs: const <String, Object>{'welcome_seen': true},
         size: const Size(360, 640),
         textScale: textScale,
       );

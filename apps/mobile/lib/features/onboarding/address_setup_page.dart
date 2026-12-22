@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
@@ -19,11 +18,15 @@ import '../../app/router.dart';
 /// 2026-12-01). The position comes from the device and the address from
 /// Google's geocoder; the customer always sees it and can correct it before
 /// it is saved. A location cannot sign anybody in, so nothing here gates the
-/// app: "Not now" and a refused permission both lead home.
+/// app: "Not now" and a refused permission both lead on, to the screen the
+/// question interrupted or home.
 class AddressSetupPage extends ConsumerStatefulWidget {
-  const AddressSetupPage({super.key, this.fromProfile = false});
+  const AddressSetupPage({super.key, this.fromProfile = false, this.next});
 
   final bool fromProfile;
+
+  /// The screen the question interrupted, to go on to once it is answered.
+  final String? next;
 
   @override
   ConsumerState<AddressSetupPage> createState() => _AddressSetupPageState();
@@ -98,7 +101,7 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
     if (widget.fromProfile) {
       context.leave(AppRoutes.customerProfile);
     } else {
-      context.go(AppRoutes.customerHome);
+      ref.read(goOnProvider)(widget.next);
     }
   }
 

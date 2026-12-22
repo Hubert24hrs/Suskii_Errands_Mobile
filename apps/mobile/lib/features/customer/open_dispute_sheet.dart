@@ -45,24 +45,27 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
   String _reasonKey = _reasonKeys.first;
   final TextEditingController _details = TextEditingController();
   bool _busy = false;
+  String? _error;
 
-  /// One key per dispute intent (M3.14).
-  String? _disputeKey;
+  /// One key per dispute (M3.14).
+  final IntentKey _disputeKey = IntentKey();
 
   Future<void> _submit() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      _disputeKey ??= newIdempotencyKey();
       final details = _details.text.trim();
       final dispute = await ref
           .read(disputeRepositoryProvider)
           .openDispute(
             jobId: widget.jobId,
             reasonKey: _reasonKey,
-            idempotencyKey: _disputeKey!,
+            idempotencyKey: _disputeKey.of((_reasonKey, details)),
             details: details.isEmpty ? null : details,
           );
-      _disputeKey = null;
+      _disputeKey.done();
       ref
         ..invalidate(myDisputesProvider)
         ..invalidate(disputeForJobProvider(widget.jobId));
@@ -73,15 +76,17 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
       }
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _edited([Object? _]) {
+    if (_error != null) setState(() => _error = null);
   }
 
   @override
@@ -111,7 +116,9 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
             RadioGroup<String>(
               groupValue: _reasonKey,
               onChanged: (String? value) {
-                if (value != null) setState(() => _reasonKey = value);
+                if (value == null) return;
+                _edited();
+                setState(() => _reasonKey = value);
               },
               child: Column(
                 children: <Widget>[
@@ -128,6 +135,7 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
               label: l10n.disputeDetailsHint,
               controller: _details,
               maxLines: 3,
+              onChanged: _edited,
             ),
             const SizedBox(height: SSpacing.xs),
             Text(
@@ -137,6 +145,7 @@ class _OpenDisputeSheetState extends ConsumerState<OpenDisputeSheet> {
               ),
             ),
             const SizedBox(height: SSpacing.lg),
+            SInlineError(message: _error),
             SButton(
               label: l10n.disputeSubmitCta,
               variant: SButtonVariant.danger,

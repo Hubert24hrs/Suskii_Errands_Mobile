@@ -86,11 +86,13 @@ abstract class VerificationPose with _$VerificationPose {
       _$VerificationPoseFromJson(json);
 }
 
-/// What a report looks like to the person who made it: an id and nothing
-/// else. Nothing lets a reporter read a report back.
+/// What a report looks like to the person who made it: an id, and whether
+/// the person it is about was blocked with it. Nothing lets a reporter read
+/// a report back.
 @immutable
 class MeetReportReceipt {
-  const MeetReportReceipt({required this.reportId});
+  const MeetReportReceipt({required this.reportId, this.blocked = false});
 
   final String reportId;
+  final bool blocked;
 }

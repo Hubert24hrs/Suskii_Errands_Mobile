@@ -6,8 +6,8 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
-import '../../app/device_location.dart';
 import '../../app/error_l10n.dart';
+import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import 'meet_labels.dart';
@@ -30,11 +30,13 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
   MeetupTopic _topic = MeetupTopic.social;
   late DateTime _startsAt = _defaultStart();
   int _hours = 2;
+
+  /// The venue, from the pin on the map: a public place everybody can see,
+  /// so never the host's own position.
   GeoPoint? _point;
-  bool _locating = false;
   bool _busy = false;
   Object? _error;
-  bool _needLocation = false;
+  bool _needVenue = false;
 
   /// One key per draft: a retry after a lost response is the same meet-up.
   String? _createKey;
@@ -58,19 +60,14 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
     _error = null;
   });
 
-  Future<void> _locate() async {
-    setState(() => _locating = true);
-    final reading = await ref.read(deviceLocationProvider).current();
-    if (!mounted) return;
-    setState(() {
-      _locating = false;
-      _point = reading.point;
-      _needLocation = reading.point == null;
-      if (reading.point == null) {
-        _error = const AppError('ERR_LOCATION_UNAVAILABLE');
-      }
-      _createKey = null;
-    });
+  /// The pin came to rest. The map reports the same pin again when it is
+  /// scrolled away and back; that is not another venue, and a new key for it
+  /// would publish a retry as a second meet-up.
+  void _pinned(GeoPoint point) {
+    final before = _point;
+    if (before != null && metresBetween(before, point) < 1) return;
+    _point = point;
+    _edited();
   }
 
   Future<void> _pickStart() async {
@@ -102,7 +99,7 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
   Future<void> _publish() async {
     final point = _point;
     if (point == null) {
-      setState(() => _needLocation = true);
+      setState(() => _needVenue = true);
       return;
     }
     setState(() {
@@ -142,6 +139,11 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final error = _error;
+    final problem = _needVenue && _point == null
+        ? l10n.meetFormVenueNeeded
+        : error == null
+        ? null
+        : localizedError(l10n, error);
     final ready =
         _title.text.trim().length >= 3 &&
         _venue.text.trim().length >= 2 &&
@@ -192,28 +194,14 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
             onChanged: (_) => _edited(),
           ),
           const SizedBox(height: SSpacing.sm),
-          OutlinedButton.icon(
-            key: const ValueKey<String>('meet.locate'),
-            onPressed: _locating ? null : _locate,
-            icon: Icon(
-              _point == null ? Icons.my_location_rounded : Icons.check_rounded,
-            ),
-            label: Text(
-              _point == null
-                  ? l10n.meetFormUseMyLocation
-                  : l10n.meetFormLocationSet,
+          Text(
+            l10n.meetFormVenuePublic,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          if (_needLocation && _point == null)
-            Padding(
-              padding: const EdgeInsets.only(top: SSpacing.xs),
-              child: Text(
-                l10n.meetFormLocationNeeded,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
+          const SizedBox(height: SSpacing.sm),
+          PickupMap(forVenue: true, point: _point, onChanged: _pinned),
           const SizedBox(height: SSpacing.lg),
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -253,12 +241,16 @@ class _CreateMeetPageState extends ConsumerState<CreateMeetPage> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          if (error != null) ...<Widget>[
+          // Beside the button: the map may have scrolled out of sight.
+          if (problem != null) ...<Widget>[
             const SizedBox(height: SSpacing.md),
-            Text(
-              localizedError(l10n, error),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                problem,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
               ),
             ),
           ],

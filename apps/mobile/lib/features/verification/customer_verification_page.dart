@@ -61,7 +61,7 @@ class _CustomerVerificationPageState
   /// is what audit N.1 singled out.
   String? _consentKey;
   String? _startKey;
-  String? _idLookupKey;
+  final IntentKey _idLookupKey = IntentKey();
 
   Future<void> _run(Future<void> Function() action) async {
     setState(() {
@@ -127,16 +127,16 @@ class _CustomerVerificationPageState
   }
 
   Future<void> _submitIdLookup(String sessionId) => _run(() async {
-    _idLookupKey ??= newIdempotencyKey();
+    final idNumber = _idNumberController.text.trim();
     await ref
         .read(verificationRepositoryProvider)
         .submitIdLookup(
           sessionId,
           _idType,
-          _idNumberController.text.trim(),
-          idempotencyKey: _idLookupKey!,
+          idNumber,
+          idempotencyKey: _idLookupKey.of((_idType, idNumber)),
         );
-    _idLookupKey = null;
+    _idLookupKey.done();
   });
 
   @override

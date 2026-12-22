@@ -1,5 +1,5 @@
 -- Before the 1.6.0 release (20261220140000): no voice Ask Suskii, the promos and referrals
--- switches off, a business's people kept in its country, and a feed that shows what the job
+-- switches present, a business's people kept in its country, and a feed that shows what the job
 -- alert rang for.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
@@ -62,15 +62,16 @@ SELECT ok((SELECT NOT EXISTS (SELECT 1 FROM jsonb_each(rc.value) l WHERE l.value
 SELECT is(public.get_bootstrap('NG') #>> '{remote_config,voice_languages,en}', 'false',
   'and the bootstrap an app reads says so');
 
--- The two switches app 1.6.0 reads are present and off, and an app is told so.
-SELECT is((SELECT count(*)::int FROM public.feature_flags
-           WHERE key IN ('promos', 'referrals') AND country_code IS NULL
-             AND NOT enabled AND client_visible), 2,
-  'the promos and referrals switches exist, switched off');
+-- The two switches app 1.6.0 reads are present, and an app is told what they say. Both shipped
+-- off; 20261222130600 switched referrals on (155_referrals_on_test).
+SELECT is((SELECT string_agg(key || ' ' || CASE WHEN enabled THEN 'on' ELSE 'off' END, ', ' ORDER BY key)
+           FROM public.feature_flags
+           WHERE key IN ('promos', 'referrals') AND country_code IS NULL AND client_visible),
+  'promos off, referrals on', 'the promos and referrals switches exist, and the apps are sent both');
 SELECT is(public.get_bootstrap('NG') #>> '{feature_flags,promos}', 'false',
   'the bootstrap says promos are off');
-SELECT is(public.get_bootstrap('NG') #>> '{feature_flags,referrals}', 'false',
-  'and referrals too');
+SELECT is(public.get_bootstrap('NG') #>> '{feature_flags,referrals}', 'true',
+  'and that referrals are on');
 
 -- ---------------------------------------------------------------------------
 -- 2. The feed shows what the provider was told about, however far.

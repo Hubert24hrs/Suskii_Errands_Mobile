@@ -138,6 +138,12 @@ const QUIET_EVENTS: ReadonlySet<string> = new Set([
   "payment.failed",
   "payment.expired",
   "payout.result_recorded",
+  "payout.succeeded",
+  "payout.failed",
+  "payout.reversed",
+  // The hourly run's note that a job waits, for an account to be added or its hold to end. It tries
+  // again by itself.
+  "payout.deferred",
   "payout_account.verification_recorded",
 ]);
 
@@ -262,7 +268,7 @@ async function reconcile(deps: WorkerDeps, limit: number): Promise<number> {
             checked.status,
             c.gateway,
             checked.status === "succeeded" ? checked.feeMinor ?? 0 : 0,
-            checked.status === "failed" ? "transfer_failed" : undefined,
+            checked.status === "failed" ? checked.reason ?? "transfer_failed" : undefined,
           );
           changed++;
         } else {
@@ -414,7 +420,18 @@ async function doTransfer(
     // and the event should still be waiting when it is fixed.
     return { reason: "ERR_PAYOUT_KEY_UNAVAILABLE", retry: true };
   }
-  const target = await deps.resolvePayoutTarget(payoutId);
+  let target: PayoutTarget | null;
+  try {
+    target = await deps.resolvePayoutTarget(payoutId);
+  } catch (error) {
+    // Finished, or held for staff: the database opens no account for it, and there is nothing to
+    // send. Its instruction was left behind by an earlier try, so it is closed.
+    if (error instanceof Error && error.message.includes("ERR_ILLEGAL_TRANSITION")) {
+      deps.log("warn", "payments.worker.payout_not_sendable", { payout_id: payoutId });
+      return "ignored";
+    }
+    throw error;
+  }
   if (!target) return await failPayout(deps, payoutId, "", "ERR_PAYOUT_ACCOUNT_NOT_FOUND");
 
   const chosen = pickProvider(deps, routes, target.countryCode, { payout: true });
@@ -448,6 +465,9 @@ async function doTransfer(
       deps.log("warn", "payments.worker.transfer_duplicate_reference", { payout_id: payoutId });
       return "done";
     }
+    // A refusal of the platform's own (its balance, settings, address or key) goes back the same
+    // way, and `gateway_fail_outbox` decides: it holds the payout for staff and closes the event,
+    // so nothing here has to be trusted not to send it again.
     return { reason: result.reason ?? "ERR_INTERNAL", retry: true };
   }
   if (result.transferId && deps.recordTransferId) await deps.recordTransferId(payoutId, result.transferId);
@@ -471,7 +491,7 @@ async function doTransfer(
           checked.status,
           chosen.name,
           checked.status === "succeeded" ? checked.feeMinor ?? 0 : 0,
-          checked.status === "failed" ? "transfer_failed" : undefined,
+          checked.status === "failed" ? checked.reason ?? "transfer_failed" : undefined,
         );
       }
     } catch (error) {

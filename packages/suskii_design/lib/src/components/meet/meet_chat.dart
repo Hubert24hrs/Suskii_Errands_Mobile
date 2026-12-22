@@ -146,6 +146,7 @@ class SChatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.meetColors;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final photo = SNetworkPhoto(path: photoPath);
     return InkWell(
       onTap: onTap,
@@ -193,9 +194,7 @@ class SChatTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: unread > 0
-                            ? m.onBubbleTheirs
-                            : const Color(0xFFA9B2C8),
+                        color: unread > 0 ? m.onBubbleTheirs : muted,
                         fontSize: 14,
                         fontWeight: unread > 0
                             ? FontWeight.w700
@@ -212,10 +211,7 @@ class SChatTile extends StatelessWidget {
                 if (timeLabel != null)
                   Text(
                     timeLabel!,
-                    style: const TextStyle(
-                      color: Color(0xFFA9B2C8),
-                      fontSize: 12,
-                    ),
+                    style: TextStyle(color: muted, fontSize: 12),
                   ),
                 const SizedBox(height: 6),
                 SUnreadBadge(count: unread, semanticLabel: unreadLabel),
@@ -352,8 +348,8 @@ class SChatBubble extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   seenLabel!,
-                  style: const TextStyle(
-                    color: Color(0xFFA9B2C8),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 11.5,
                   ),
                 ),
@@ -487,7 +483,10 @@ class SGameCard extends StatelessWidget {
             const SizedBox(height: SSpacing.sm),
             Text(
               statusLine!,
-              style: const TextStyle(color: Color(0xFFA9B2C8), fontSize: 13),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
           ],
         ],
@@ -576,6 +575,7 @@ class SSafetyTipCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = context.meetColors;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.all(SSpacing.lg),
       decoration: BoxDecoration(
@@ -603,11 +603,7 @@ class SSafetyTipCard extends StatelessWidget {
                 const SizedBox(height: SSpacing.xs),
                 Text(
                   body,
-                  style: const TextStyle(
-                    color: Color(0xFFA9B2C8),
-                    fontSize: 14,
-                    height: 1.4,
-                  ),
+                  style: TextStyle(color: muted, fontSize: 14, height: 1.4),
                 ),
               ],
             ),
@@ -616,7 +612,7 @@ class SSafetyTipCard extends StatelessWidget {
             IconButton(
               tooltip: dismissLabel,
               onPressed: onDismiss,
-              icon: const Icon(Icons.close_rounded, color: Color(0xFFA9B2C8)),
+              icon: Icon(Icons.close_rounded, color: muted),
             ),
         ],
       ),

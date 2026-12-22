@@ -393,5 +393,37 @@ void main() {
       );
       expect(delivery.attemptsRemaining, 4);
     });
+
+    // As `private.issue_pin`: the way on once the tries are used up (V15).
+    test('a new PIN gives the tries back, for its own kind only', () async {
+      final repo = MockJobProgressRepository(db, behavior);
+      Future<PinVerificationResult> enter(HandoverPinKind kind, String pin) =>
+          repo.verifyHandoverPin(
+            'req-p2',
+            pin,
+            kind: kind,
+            idempotencyKey: newIdempotencyKey(),
+          );
+      for (final kind in HandoverPinKind.values) {
+        for (var i = 0; i < 5; i++) {
+          expect((await enter(kind, '000000')).verified, isFalse);
+        }
+      }
+      final refused = throwsA(
+        isA<AppError>().having(
+          (e) => e.code,
+          'code',
+          ErrorCodes.pinAttemptsExceeded,
+        ),
+      );
+      await expectLater(enter(HandoverPinKind.delivery, '428135'), refused);
+
+      final pin = await repo.revealHandoverPin(
+        'req-p2',
+        kind: HandoverPinKind.delivery,
+      );
+      expect((await enter(HandoverPinKind.delivery, pin)).verified, isTrue);
+      await expectLater(enter(HandoverPinKind.pickup, pin), refused);
+    });
   });
 }

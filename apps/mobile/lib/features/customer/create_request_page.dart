@@ -9,11 +9,13 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/error_l10n.dart';
+import '../../app/labels.dart';
 import '../../app/maps.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../shared/business_registration_form.dart';
 import '../shared/service_picker.dart';
+import 'request_draft.dart';
 
 /// Optional prefill when the concierge hands off to the form (A.3) or the
 /// home category grid preselects a category. Money arrives as minor units
@@ -28,6 +30,7 @@ class CreateRequestPrefill {
     this.pickupLandmark,
     this.destinationLabel,
     this.urgency,
+    this.scheduledAt,
     this.preferredPriceMinor,
   });
 
@@ -39,6 +42,7 @@ class CreateRequestPrefill {
   final String? pickupLandmark;
   final String? destinationLabel;
   final Urgency? urgency;
+  final DateTime? scheduledAt;
 
   /// In minor units of the country's currency.
   final int? preferredPriceMinor;
@@ -80,9 +84,9 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   String? _orgId;
   bool _invoiceRequired = false;
 
-  /// One key per business-details intent, dropped whenever the business
-  /// fields change: a different business or PO is a new intent.
-  String? _businessKey;
+  /// One key per set of business details on one draft: a different business,
+  /// PO or draft is a new intent.
+  final IdempotencyKeys _businessKeys = IdempotencyKeys();
 
   /// What the draft last carried (draft id + details), so a retried publish
   /// does not send the same details twice and a draft switched back to
@@ -99,9 +103,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   int? _declaredValueMinor;
   bool _moreOpen = false;
   bool _busy = false;
-  String? _draftId;
-  String? _createKey;
-  String? _publishKey;
+  final RequestDraft _draft = RequestDraft();
 
   @override
   void initState() {
@@ -124,6 +126,13 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       _landmarkController.text = prefill.pickupLandmark ?? '';
       _destinationController.text = prefill.destinationLabel ?? '';
       _urgency = prefill.urgency ?? _urgency;
+      // Handed over in UTC; the form works on the phone's clock. A time that
+      // has passed is left for the customer to choose again.
+      final scheduledAt = prefill.scheduledAt?.toLocal();
+      if (scheduledAt != null && scheduledAt.isAfter(DateTime.now())) {
+        _urgency = Urgency.standard;
+        _scheduledAt = scheduledAt;
+      }
       final priceMinor = prefill.preferredPriceMinor;
       if (priceMinor != null && priceMinor > 0) {
         _priceMinor = priceMinor;
@@ -198,7 +207,6 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     setState(() {
       _pickupController.text = label;
       _autoPickupLabel = label;
-      _createKey = null;
     });
     // Said once, when the field first fills; a pin moved after that just
     // updates the address under it.
@@ -251,7 +259,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     return orderable.where((a) => a.organizationId == picked).firstOrNull;
   }
 
-  void _businessChanged() => setState(() => _businessKey = null);
+  /// `setState` for the business part below, which is an extension.
+  void _edit(VoidCallback change) => setState(change);
 
   String? _text(TextEditingController c) {
     final value = c.text.trim();
@@ -275,17 +284,19 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     final details = _businessDetails();
     final signature = '$draftId|$details';
     if (signature == _appliedBusiness) return;
-    if (!_forBusiness && _appliedBusiness == null) return;
-    _businessKey ??= newIdempotencyKey();
+    if (!_forBusiness &&
+        !(_appliedBusiness?.startsWith('$draftId|') ?? false)) {
+      return;
+    }
     await ref
         .read(requestRepositoryProvider)
         .setRequestBusinessDetails(
           draftId,
           details,
-          idempotencyKey: _businessKey!,
+          idempotencyKey: _businessKeys.forIntent(signature),
         );
     _appliedBusiness = signature;
-    _businessKey = null;
+    _businessKeys.done(signature);
   }
 
   Money? _money(int? minor) => minor == null ? null : Money(minor, _currency);
@@ -335,39 +346,43 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
     }
   }
 
-  Future<JobRequest> _ensureDraft() async {
-    final existing = _draftId;
-    if (existing != null) {
-      return ref.read(requestRepositoryProvider).watchJob(existing).first;
-    }
-    // One key per intent, kept in state so a retried publish replays the
-    // same create instead of making a second draft.
-    _createKey ??= newIdempotencyKey();
-    final draft = await ref
-        .read(requestRepositoryProvider)
-        .createRequest(_input(), idempotencyKey: _createKey!);
-    _draftId = draft.id;
-    return draft;
+  /// The id of a draft that says what the form says now, business included.
+  Future<String> _saved() async {
+    final id = await _draft.ensure(
+      ref.read(requestRepositoryProvider),
+      _input(),
+    );
+    await _applyBusiness(id);
+    return id;
+  }
+
+  /// The server refuses a schedule that is not ahead of it, in the same words
+  /// as any other mistake; a form left open can reach that by itself.
+  bool _refusePastSchedule(DateTime? at) {
+    if (at == null || at.isAfter(DateTime.now())) return false;
+    showSToast(
+      context,
+      AppLocalizations.of(context).createSchedulePast,
+      isError: true,
+    );
+    return true;
   }
 
   Future<void> _saveDraft() => _run(() async {
-    final draft = await _ensureDraft();
-    await _applyBusiness(draft.id);
+    if (_refusePastSchedule(_scheduledAt)) return;
+    final id = await _saved();
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createDraftSavedToast);
       // Replace, not push: the form's job is done, and Back should not land on
       // a filled-in copy of an errand that already exists.
-      context.pushReplacement(AppRoutes.customerRequestDetailPath(draft.id));
+      context.pushReplacement(AppRoutes.customerRequestDetailPath(id));
     }
   });
 
   Future<void> _publish() => _run(() async {
-    final draft = await _ensureDraft();
-    await _applyBusiness(draft.id);
-    _publishKey ??= newIdempotencyKey();
-    final published = await ref
-        .read(requestRepositoryProvider)
-        .publishRequest(draft.id, idempotencyKey: _publishKey!);
+    if (_refusePastSchedule(_scheduledAt)) return;
+    await _saved();
+    final published = await _draft.publish(ref.read(requestRepositoryProvider));
     if (mounted) {
       showSToast(context, AppLocalizations.of(context).createPublishedToast);
       context.pushReplacement(
@@ -378,27 +393,36 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
 
   Future<void> _pickSchedule() async {
     final now = DateTime.now();
+    final last = now.add(const Duration(days: 90));
+    // Open on the time already chosen (or handed over), where the picker can
+    // show it.
+    final chosen = _scheduledAt;
+    final start = chosen != null && chosen.isAfter(now) && chosen.isBefore(last)
+        ? chosen
+        : now;
     final date = await showDatePicker(
       context: context,
       firstDate: now,
-      lastDate: now.add(const Duration(days: 90)),
-      initialDate: now,
+      lastDate: last,
+      initialDate: start,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.now(),
+      initialTime: TimeOfDay.fromDateTime(start),
     );
-    if (time == null) return;
+    if (time == null || !mounted) return;
+    final at = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    if (_refusePastSchedule(at)) return;
     setState(() {
       _urgency = Urgency.standard;
-      _scheduledAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
+      _scheduledAt = at;
     });
   }
 
@@ -474,10 +498,8 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
             ),
           ],
           selected: <bool>{_forBusiness},
-          onSelectionChanged: (Set<bool> selection) {
-            _forBusiness = selection.first;
-            _businessChanged();
-          },
+          onSelectionChanged: (Set<bool> selection) =>
+              setState(() => _forBusiness = selection.first),
         ),
         if (_forBusiness) ...<Widget>[
           const SizedBox(height: SSpacing.md),
@@ -521,11 +543,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           point: _pickupPoint,
           categoryId: _isCustom ? null : _categoryId,
           onAddress: _fillPickupLabel,
-          onChanged: (GeoPoint p) => setState(() {
-            _pickupPoint = p;
-            // A moved pin is a different request: a fresh key, not a replay.
-            _createKey = null;
-          }),
+          onChanged: (GeoPoint p) => setState(() => _pickupPoint = p),
         ),
         const SizedBox(height: SSpacing.lg),
         Text(l10n.createWhenLabel, style: theme.textTheme.titleSmall),
@@ -557,8 +575,7 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
               label: Text(
                 _scheduledAt == null
                     ? l10n.createWhenSchedule
-                    : '${MaterialLocalizations.of(context).formatMediumDate(_scheduledAt!)}, '
-                          '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(_scheduledAt!))}',
+                    : localDateTime(context, _scheduledAt!),
               ),
               selected: _when == _When.schedule,
               onSelected: (_) => _pickSchedule(),
@@ -649,8 +666,7 @@ extension on _CreateRequestPageState {
     );
     if (id == null || !mounted) return;
     showSToast(context, AppLocalizations.of(context).businessRegistered);
-    _orgId = id;
-    _businessChanged();
+    _edit(() => _orgId = id);
   }
 
   Widget _buildBusiness(AppLocalizations l10n, ThemeData theme) {
@@ -721,10 +737,7 @@ extension on _CreateRequestPageState {
                       enabled: a.canOrder,
                     ),
                 ],
-                onSelected: (String? id) {
-                  _orgId = id;
-                  _businessChanged();
-                },
+                onSelected: (String? id) => _edit(() => _orgId = id),
               ),
             ),
             if (selected == null) ...<Widget>[
@@ -741,10 +754,7 @@ extension on _CreateRequestPageState {
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.createBusinessInvoice),
               value: _invoiceRequired,
-              onChanged: (bool value) {
-                _invoiceRequired = value;
-                _businessChanged();
-              },
+              onChanged: (bool value) => _edit(() => _invoiceRequired = value),
             ),
             Theme(
               data: theme.copyWith(dividerColor: Colors.transparent),
@@ -765,26 +775,22 @@ extension on _CreateRequestPageState {
                     key: const ValueKey<String>('create.business.po'),
                     label: l10n.createBusinessPo,
                     controller: _poController,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                   STextField(
                     label: l10n.createBusinessCostCenter,
                     controller: _costCenterController,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                   STextField(
                     label: l10n.createBusinessContactName,
                     controller: _contactNameController,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                   STextField(
                     label: l10n.createBusinessContactPhone,
                     controller: _contactPhoneController,
                     keyboardType: TextInputType.phone,
-                    onChanged: (_) => _businessChanged(),
                   ),
                   const SizedBox(height: SSpacing.md),
                 ],

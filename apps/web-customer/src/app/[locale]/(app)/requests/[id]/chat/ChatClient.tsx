@@ -185,7 +185,7 @@ export function ChatClient({
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isError && job === undefined) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock

@@ -69,7 +69,7 @@ class TestApp {
   }
 
   /// Builds [SuskiiApp] with zero mock latency and the given stored
-  /// preferences (for example `{'welcome_seen': true}` to skip first run).
+  /// preferences (for example `{'address_prompt_seen': false}`).
   static Future<TestApp> pump(
     WidgetTester tester, {
     Map<String, Object> prefs = const <String, Object>{},

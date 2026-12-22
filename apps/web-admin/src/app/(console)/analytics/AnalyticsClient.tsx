@@ -1,31 +1,20 @@
 'use client';
 
 // Analytics console: metric + country selectors, a 30-day SVG series, and
-// the read-only AI Admin Assistant. All five wire metrics are exposed;
-// jobs_completed and offer_acceptance_rate use the dict's requests /
-// conversion labels, the rest map by name.
+// the read-only AI Admin Assistant in the demo. The backend has no assistant
+// yet, so the panel is not offered there.
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { ANALYTICS_COUNTRIES, ANALYTICS_METRICS, figureText } from '@/lib/analyticsSeries';
 import { dict } from '@/lib/i18n';
-import { analyticsRepository } from '@/lib/repositories';
-import type { AnalyticsMetric } from '@/mocks/types';
+import { formatMoney } from '@/lib/money';
+import { analyticsRepository, usingRealBackend } from '@/lib/repositories';
 import { StateBlock } from '@/components/StateBlock';
 import { errorText, isSessionError } from '../_shared';
 import { AiAssistant } from './AiAssistant';
 import { LineChart } from './LineChart';
-
-const METRICS: { key: keyof typeof dict.analytics.metrics; wire: AnalyticsMetric }[] = [
-  { key: 'gmv', wire: 'gmv' },
-  { key: 'requests', wire: 'jobs_completed' },
-  { key: 'dau', wire: 'dau' },
-  { key: 'conversion', wire: 'offer_acceptance_rate' },
-  { key: 'dispute_rate', wire: 'dispute_rate' },
-];
-
-// Only NG/KE/GH have seeded series; the mock throws ERR_UNKNOWN otherwise.
-const COUNTRIES = ['NG', 'KE', 'GH'] as const;
 
 const chipBase =
   'rounded-pill px-lg py-sm text-label-large transition-colors duration-normal ease-standard';
@@ -35,12 +24,12 @@ const chipOff =
 
 export function AnalyticsClient() {
   const router = useRouter();
-  const [metric, setMetric] = useState<(typeof METRICS)[number]>(METRICS[0]);
-  const [country, setCountry] = useState<(typeof COUNTRIES)[number]>('NG');
+  const [metric, setMetric] = useState(ANALYTICS_METRICS[0]);
+  const [country, setCountry] = useState(ANALYTICS_COUNTRIES[0]);
 
   const seriesQuery = useQuery({
-    queryKey: ['analytics', 'series', metric.wire, country],
-    queryFn: () => analyticsRepository.getSeries(metric.wire, country),
+    queryKey: ['analytics', 'series', metric, country],
+    queryFn: () => analyticsRepository.getSeries(metric, country),
     retry: false,
   });
 
@@ -60,20 +49,20 @@ export function AnalyticsClient() {
 
       <div className="flex flex-col gap-md">
         <div className="flex flex-wrap gap-sm" role="group" aria-label={dict.analytics.title}>
-          {METRICS.map((m) => (
+          {ANALYTICS_METRICS.map((m) => (
             <button
-              key={m.key}
+              key={m}
               type="button"
-              aria-pressed={metric.key === m.key}
+              aria-pressed={metric === m}
               onClick={() => setMetric(m)}
-              className={`${chipBase} ${metric.key === m.key ? chipOn : chipOff}`}
+              className={`${chipBase} ${metric === m ? chipOn : chipOff}`}
             >
-              {dict.analytics.metrics[m.key]}
+              {dict.analytics.metrics[m]}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap gap-sm" role="group" aria-label={dict.directory.columns.country}>
-          {COUNTRIES.map((c) => (
+          {ANALYTICS_COUNTRIES.map((c) => (
             <button
               key={c}
               type="button"
@@ -105,12 +94,13 @@ export function AnalyticsClient() {
         ) : (
           <LineChart
             points={seriesQuery.data.points}
-            label={`${dict.analytics.metrics[metric.key]} — ${countryNames[country] ?? country}`}
+            label={`${dict.analytics.metrics[metric]}, ${countryNames[country] ?? country}`}
+            format={(value) => figureText(seriesQuery.data, value, formatMoney)}
           />
         )}
       </section>
 
-      <AiAssistant />
+      {usingRealBackend ? null : <AiAssistant />}
     </div>
   );
 }

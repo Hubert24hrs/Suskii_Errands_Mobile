@@ -5,15 +5,12 @@
 //
 // Money is one row per country AND currency, so nothing here ever adds NGN to RWF.
 
+import type { PaymentProblemKind } from '../../lib/paymentProblems';
 import { AppError } from '../errors';
 import type { Money } from '../types';
 import { MockRepo } from './base';
 
-export type PaymentExceptionKind =
-  | 'late_capture'
-  | 'amount_mismatch'
-  | 'currency_mismatch'
-  | 'unknown_reference';
+export type PaymentExceptionKind = PaymentProblemKind;
 
 /**
  * One (country, currency) cell of admin_finance_summary. Amounts in minor units, each one the
@@ -151,13 +148,63 @@ function seedExceptions(): PaymentException[] {
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
   return [
     {
+      id: '7',
+      gateway: 'flutterwave',
+      reference: 'suskii-payout-demo-1',
+      kind: 'payout_held',
+      amount: m(495_000, 'NGN'),
+      detail: { payout_id: 'payout-demo-1', reason: 'gateway_insufficient_balance' },
+      createdAt: hoursAgo(1),
+    },
+    {
+      id: '6',
+      paymentId: 'pay-ng-0201',
+      gateway: 'flutterwave',
+      reference: 'SKE-PAY-5C81D0',
+      kind: 'chargeback_needs_review',
+      amount: m(860_000, 'NGN'),
+      detail: {
+        request_id: 'job-9',
+        payment_kind: 'job',
+        reason_key: 'ERR_CHARGEBACK_NEEDS_REVIEW',
+        why: 'the job carries goods money',
+        chargeback_reason: 'customer_disputed',
+      },
+      createdAt: hoursAgo(4),
+    },
+    {
+      id: '5',
+      paymentId: 'pay-ng-0198',
+      gateway: 'flutterwave',
+      reference: 'refund:rf-demo-2',
+      kind: 'refund_failed',
+      amount: m(275_000, 'NGN'),
+      detail: {
+        refund_id: 'rf-demo-2',
+        reason: 'gateway_not_enabled',
+        charge_id: '900102',
+        charge_reference: 'SKE-PAY-31E7A9',
+      },
+      createdAt: hoursAgo(8),
+    },
+    {
+      id: '4',
+      paymentId: 'pay-ng-0196',
+      gateway: 'flutterwave',
+      reference: 'SKE-PAY-88F2C3',
+      kind: 'late_capture',
+      amount: m(577_500, 'NGN'),
+      detail: { status: 'held', charge_id: '900099', recorded_charge_id: '900098' },
+      createdAt: hoursAgo(12),
+    },
+    {
       id: '3',
       paymentId: 'pay-ng-0193',
       gateway: 'flutterwave',
       reference: 'SKE-PAY-7F3A21',
       kind: 'late_capture',
       amount: m(1_250_000, 'NGN'),
-      detail: { expired_at: hoursAgo(30).toISOString() },
+      detail: { status: 'refunded' },
       createdAt: hoursAgo(26),
     },
     {
@@ -167,7 +214,7 @@ function seedExceptions(): PaymentException[] {
       reference: 'SKE-PAY-19BC04',
       kind: 'amount_mismatch',
       amount: m(9_000, 'RWF'),
-      detail: { expected_minor: 12_000 },
+      detail: { expected: 12_000 },
       createdAt: hoursAgo(50),
     },
     {

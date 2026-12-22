@@ -867,7 +867,11 @@ void main() {
 
         await kyc.submitStep(
           KycStepKind.governmentId,
-          IdDocumentInput(idType: 'nin', idNumber: '9${run % 10000000000}'),
+          IdDocumentInput(
+            idType: 'nin',
+            // Eleven digits whatever the clock says, or the server refuses it.
+            idNumber: '9${(run % 10000000000).toString().padLeft(10, '0')}',
+          ),
           idempotencyKey: newIdempotencyKey(),
         );
         await provider.rpc('record_consent', <String, Object?>{

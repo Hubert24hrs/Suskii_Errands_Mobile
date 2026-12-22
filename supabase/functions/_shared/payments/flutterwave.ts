@@ -280,7 +280,9 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     // `/docs/payout-outflow/mobile-money-transfer`); harmless for a bank account.
     if (request.holderName) body.beneficiary_name = request.holderName;
 
-    const result = await this.call<{ id?: number | string; status?: string; fee?: number }>(
+    const result = await this.call<
+      { id?: number | string; status?: string; fee?: number; complete_message?: string }
+    >(
       "POST",
       "/transfers",
       body,
@@ -294,7 +296,9 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
         : { ok: false, reason: result.reason };
     }
     const status = String(result.data.status ?? "").toUpperCase();
-    if (status === "FAILED") return { ok: false, reason: "transfer_refused" };
+    if (status === "FAILED") {
+      return { ok: false, reason: ourBalanceShort(result.data.complete_message) ?? "transfer_refused" };
+    }
     return {
       ok: true,
       gatewayReference: reference,
@@ -308,7 +312,14 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
 
   async verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification> {
     const result = await this.call<
-      { id?: number | string; reference?: string; status?: string; fee?: number; currency?: string }
+      {
+        id?: number | string;
+        reference?: string;
+        status?: string;
+        fee?: number;
+        currency?: string;
+        complete_message?: string;
+      }
     >(
       "GET",
       `/transfers/${encodeURIComponent(transferId)}`,
@@ -329,6 +340,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       // against the sandbox. Without it the webhook believes a failure only when the payout's
       // recorded transfer id matches.
       reference: typeof result.data.reference === "string" ? result.data.reference : undefined,
+      reason: status === "FAILED" ? ourBalanceShort(result.data.complete_message) : undefined,
     };
   }
 
@@ -345,11 +357,12 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       signal,
     );
     if (!result.ok) {
-      // An unreachable gateway is not a wrong account: the caller retries those.
-      if (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable") {
-        return { ok: false, reason: result.reason };
-      }
-      return { ok: false, nameCheck: "failed", reason: "account_not_found" };
+      // Only a plain answer about the account is its owner's to put right. An outage, too many
+      // requests, or a refusal of our own (our key, our address, a permission) says nothing about
+      // it, so it goes back to the caller as that.
+      return /^gateway_(account_invalid|http_4(00|04|22))$/.test(result.reason)
+        ? { ok: false, nameCheck: "failed", reason: "account_not_found" }
+        : { ok: false, reason: result.reason };
     }
     const name = typeof result.data.account_name === "string" ? result.data.account_name.trim() : "";
     if (name === "") return { ok: false, nameCheck: "failed", reason: "account_not_found" };
@@ -431,6 +444,17 @@ export function chargeVerification(data: FlwCharge, expectedReference: string): 
 }
 
 /**
+ * A transfer Flutterwave took and then failed says why in `complete_message` ([V] on the transfer
+ * object and the webhook; on the lookup by analogy [A]). Only our own balance being short is read
+ * out of it, because that is ours to fix and not the provider's. Its wording is not documented [A],
+ * so anything else, a beneficiary bank's words included, stays a failed transfer.
+ */
+function ourBalanceShort(message: unknown): string | undefined {
+  const short = /insufficient[^.]*(balance|fund)|(balance|fund)[^.]*insufficient/i;
+  return typeof message === "string" && short.test(message) ? "gateway_insufficient_balance" : undefined;
+}
+
+/**
  * Flutterwave's error text, reduced to a key an operator can act on without the text itself ever
  * leaving this file. Its messages are not documented as a list, so the patterns are broad [A];
  * anything they miss stays `gateway_http_<status>`, and a rejected key (401) is always that.
@@ -455,6 +479,8 @@ export function failureReason(status: number, message: unknown): string {
     return "gateway_account_invalid";
   }
   if (/minimum|maximum|limit/.test(text)) return "gateway_amount_limit";
-  if (/not (enabled|allowed|permitted)|disabled|permission/.test(text)) return "gateway_not_enabled";
+  if (/not (enabled|allowed|permitted|approved)|disabled|permission|compliance approval/.test(text)) {
+    return "gateway_not_enabled";
+  }
   return `gateway_http_${status}`;
 }

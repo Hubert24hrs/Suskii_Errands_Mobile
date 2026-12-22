@@ -15,6 +15,9 @@ const int _meetStatusesPerDay = 3;
 const int _meetFreeRoundsPerDay = 5;
 const Duration _meetMatchWindow = Duration(hours: 24);
 
+/// How long an under-18 answer is given before the date may be tried again.
+const Duration _meetRefusalWindow = Duration(days: 30);
+
 abstract class _MockMeetRepo extends _MockRepo {
   _MockMeetRepo(super.db, super.behavior);
 
@@ -32,6 +35,19 @@ abstract class _MockMeetRepo extends _MockRepo {
       _mine ?? (throw const AppError(ErrorCodes.meetProfileIncomplete));
 
   DateTime get _now => serverNow();
+
+  /// The caller's eligibility as `meet_get_state` tells it: a refusal lasts
+  /// 30 days and then reads as [MeetEligibility.none]. That only allows
+  /// another check-in: [_require] refuses until one passes.
+  MeetEligibility get _eligibility {
+    final status = meet.eligibility[_uid] ?? MeetEligibility.none;
+    final since = meet.refusedAt[_uid];
+    return status == MeetEligibility.refused &&
+            since != null &&
+            !_now.isBefore(since.add(_meetRefusalWindow))
+        ? MeetEligibility.none
+        : status;
+  }
 
   /// `private.meet_require_access`: Meet on, eligible, current guidelines,
   /// not suspended, the feature on and (when asked) an active profile.
@@ -210,7 +226,7 @@ class MockMeetAccessRepository extends _MockMeetRepo
     return MeetState(
       v5: true,
       features: <String>[for (final f in meet.features) f.wire],
-      eligibility: meet.eligibility[_uid] ?? MeetEligibility.none,
+      eligibility: _eligibility,
       guidelines: MeetGuidelines(
         requiredVersion: meet.guidelinesVersion,
         acceptedVersion: meet.acceptedGuidelines[_uid],
@@ -292,19 +308,28 @@ class MockMeetAccessRepository extends _MockMeetRepo
         age--;
       }
       if (age > 99) throw const AppError(ErrorCodes.invalidArgument);
-      final current = meet.eligibility[_uid];
-      if (current != null && current != MeetEligibility.none) {
-        throw const AppError(ErrorCodes.meetAgeAlreadySet);
-      }
       if (guidelinesVersion != meet.guidelinesVersion) {
         throw const AppError(ErrorCodes.meetGuidelinesOutdated);
+      }
+      switch (_eligibility) {
+        case MeetEligibility.eligible:
+          throw const AppError(ErrorCodes.meetAgeAlreadySet);
+        case MeetEligibility.refused:
+          // Whatever the date says now, and the 30 days do not start again.
+          return const MeetCheckInResult(status: MeetCheckInStatus.refused);
+        case MeetEligibility.unavailable:
+          return const MeetCheckInResult(status: MeetCheckInStatus.unavailable);
+        case MeetEligibility.none:
+          break;
       }
       if (age < 18) {
         // Recorded, never the date, and answered rather than raised (D24).
         meet.eligibility[_uid] = MeetEligibility.refused;
+        meet.refusedAt[_uid] = _now;
         return const MeetCheckInResult(status: MeetCheckInStatus.refused);
       }
       meet.eligibility[_uid] = MeetEligibility.eligible;
+      meet.refusedAt.remove(_uid);
       meet.acceptedGuidelines[_uid] = guidelinesVersion;
       meet.ages[_uid] = age;
       return MeetCheckInResult(status: MeetCheckInStatus.eligible, age: age);
@@ -1858,7 +1883,10 @@ class MockMeetSafetyRepository extends _MockMeetRepo
     if (block && subject != null && me != null && subject != me) {
       _block(me, subject);
     }
-    return MeetReportReceipt(reportId: id);
+    return MeetReportReceipt(
+      reportId: id,
+      blocked: block && subjectKind != MeetSubjectKind.none,
+    );
   }, argsHash: '${subjectKind.wire}|$subjectId|${reason.wire}|$details|$block');
 
   @override
@@ -1950,4 +1978,10 @@ class MockMeetSafetyRepository extends _MockMeetRepo
     meet.poses[_uid] = pose.copyWith(status: VerificationPoseStatus.submitted);
     return VerificationPoseStatus.submitted;
   }, argsHash: '$verificationId|$selfiePath');
+
+  @override
+  Future<List<AppNotification>> accountNotices() async {
+    await gate();
+    return <AppNotification>[...?meet.accountNotices[_uid]?.reversed];
+  }
 }

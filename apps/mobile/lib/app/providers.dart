@@ -500,9 +500,11 @@ final nearbyRequestsProvider = StreamProvider<List<JobRequest>>(
   (ref) => ref.watch(providerRepositoryProvider).watchNearbyRequests(),
 );
 
-/// The signed-in provider's own offers across all requests (M8.6).
-final myOffersProvider = FutureProvider<List<Offer>>(
-  (ref) => ref.watch(providerRepositoryProvider).getMyOffers(),
+/// The signed-in provider's own offers across all requests (M8.6). Read
+/// afresh whenever a screen opens it and live while one shows it, so a
+/// customer's counter arrives before it lapses; nothing polls otherwise.
+final myOffersProvider = StreamProvider.autoDispose<List<Offer>>(
+  (ref) => ref.watch(providerRepositoryProvider).watchMyOffers(),
 );
 
 /// Active jobs assigned to the signed-in provider (M8.6).
@@ -516,9 +518,10 @@ final providerJobsHistoryProvider = FutureProvider<List<JobRequest>>(
 );
 
 /// Proofs attached to a job (M8.6 job execution).
-final jobProofsProvider = FutureProvider.family<List<Proof>, String>(
-  (ref, jobId) => ref.watch(jobProgressRepositoryProvider).getProofs(jobId),
-);
+final jobProofsProvider = FutureProvider.autoDispose
+    .family<List<Proof>, String>(
+      (ref, jobId) => ref.watch(jobProgressRepositoryProvider).getProofs(jobId),
+    );
 
 /// A proof photo's bytes, by storage path. Read through the authenticated
 /// object endpoint, so the `job-proofs` policy decides on every fetch and no
@@ -651,10 +654,13 @@ final chatMessagesProvider = StreamProvider.autoDispose
       (ref, jobId) => ref.watch(chatRepositoryProvider).watchMessages(jobId),
     );
 
-final providerLocationProvider = StreamProvider.family<GeoPoint, String>(
-  (ref, jobId) =>
-      ref.watch(trackingRepositoryProvider).watchProviderLocation(jobId),
-);
+// autoDispose: it holds the job's channel and asks the server while a page
+// shows it, and not for the rest of the session.
+final providerLocationProvider = StreamProvider.autoDispose
+    .family<LivePosition, String>(
+      (ref, jobId) =>
+          ref.watch(trackingRepositoryProvider).watchProviderLocation(jobId),
+    );
 
 final activeSosProvider = StreamProvider.family<SosAlert?, String>(
   (ref, jobId) => ref.watch(safetyRepositoryProvider).watchActiveSos(jobId),
@@ -808,7 +814,10 @@ final providerInsightsProvider = FutureProvider<ProviderInsights>(
   (ref) => ref.watch(providerToolsRepositoryProvider).getInsights(),
 );
 
-final myOrganizationProvider = FutureProvider<Organization?>(
+/// The business console's own reads are not kept between visits: a job
+/// waiting to be handed out, or a member who has just joined, has to be there
+/// the next time the page is opened.
+final myOrganizationProvider = FutureProvider.autoDispose<Organization?>(
   (ref) => ref.watch(organizationRepositoryProvider).getMyOrganization(),
 );
 
@@ -817,19 +826,20 @@ final myBusinessAccountsProvider = FutureProvider<List<BusinessAccount>>(
   (ref) => ref.watch(organizationRepositoryProvider).getMyBusinessAccounts(),
 );
 
-final myOrgInvitationsProvider = FutureProvider<List<OrgInvitation>>(
-  (ref) => ref.watch(organizationRepositoryProvider).getMyInvitations(),
-);
+final myOrgInvitationsProvider =
+    FutureProvider.autoDispose<List<OrgInvitation>>(
+      (ref) => ref.watch(organizationRepositoryProvider).getMyInvitations(),
+    );
 
-final orgMembersProvider = FutureProvider<List<OrgMember>>(
+final orgMembersProvider = FutureProvider.autoDispose<List<OrgMember>>(
   (ref) => ref.watch(organizationRepositoryProvider).getMembers(),
 );
 
-final orgVehiclesProvider = FutureProvider<List<Vehicle>>(
+final orgVehiclesProvider = FutureProvider.autoDispose<List<Vehicle>>(
   (ref) => ref.watch(organizationRepositoryProvider).getVehicles(),
 );
 
-final orgAssignableJobsProvider = FutureProvider<List<JobRequest>>(
+final orgAssignableJobsProvider = FutureProvider.autoDispose<List<JobRequest>>(
   (ref) => ref.watch(organizationRepositoryProvider).getAssignableJobs(),
 );
 

@@ -37,9 +37,10 @@ SELECT has_function('private', 'notification_alert', ARRAY['uuid', 'notification
   'the alert decision is one function, so narrowing it later is a change in one place');
 SELECT is(private.notification_alert(NULL, 'request_matched'), 'job',
   'a new job reaching a provider is a job alert');
-SELECT is((SELECT count(*)::int FROM unnest(enum_range(NULL::public.notification_kind)) AS k
-           WHERE private.notification_alert(NULL, k) IS NOT NULL), 1,
-  'and it is the only kind that rings: a chat message or a Meet like stays an ordinary push');
+SELECT is((SELECT string_agg(k::text, ',' ORDER BY k::text)
+           FROM unnest(enum_range(NULL::public.notification_kind)) AS k
+           WHERE private.notification_alert(NULL, k) IS NOT NULL), 'call_incoming,request_matched',
+  'a call rings too (20261222150000), and nothing else: a chat message or a Meet like stays an ordinary push');
 SELECT ok(NOT has_function_privilege('authenticated',
             'private.notification_alert(uuid, public.notification_kind)', 'EXECUTE')
           AND NOT has_function_privilege('anon',

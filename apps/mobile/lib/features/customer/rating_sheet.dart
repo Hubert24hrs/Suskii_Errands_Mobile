@@ -43,12 +43,10 @@ class _RatingSheetState extends ConsumerState<RatingSheet> {
   final TextEditingController _comment = TextEditingController();
   bool _busy = false;
 
-  /// Shown inside the sheet: a snackbar would land on the page underneath,
-  /// hidden by the sheet, so a refused rating looked like a dead button.
   String? _error;
 
-  /// One key per rating intent (M3.14).
-  String? _ratingKey;
+  /// One key per rating (M3.14).
+  final IntentKey _ratingKey = IntentKey();
 
   Future<void> _submit() async {
     if (_stars == 0) return;
@@ -57,15 +55,16 @@ class _RatingSheetState extends ConsumerState<RatingSheet> {
       _error = null;
     });
     try {
-      _ratingKey ??= newIdempotencyKey();
+      final tags = _tags.toList();
+      final comment = _comment.text.trim();
       await ref
           .read(ratingRepositoryProvider)
           .submitRating(
             jobId: widget.jobId,
             stars: _stars,
-            idempotencyKey: _ratingKey!,
-            tagKeys: _tags.toList(),
-            comment: _comment.text.trim().isEmpty ? null : _comment.text.trim(),
+            idempotencyKey: _ratingKey.of((_stars, tags.join(','), comment)),
+            tagKeys: tags,
+            comment: comment.isEmpty ? null : comment,
           );
       ref.invalidate(myRatingProvider(widget.jobId));
       if (mounted) {
@@ -101,59 +100,52 @@ class _RatingSheetState extends ConsumerState<RatingSheet> {
           right: SSpacing.lg,
           bottom: MediaQuery.of(context).viewInsets.bottom + SSpacing.lg,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(l10n.ratingTitle, style: theme.textTheme.titleLarge),
-            const SizedBox(height: SSpacing.sm),
-            Text(l10n.ratingPrompt, style: theme.textTheme.bodyMedium),
-            const SizedBox(height: SSpacing.md),
-            Center(
-              child: SRatingInput(
-                value: _stars,
-                semanticLabel: l10n.ratingTitle,
-                onChanged: (int v) => setState(() => _stars = v),
-              ),
-            ),
-            const SizedBox(height: SSpacing.md),
-            Wrap(
-              spacing: SSpacing.sm,
-              runSpacing: SSpacing.sm,
-              children: <Widget>[
-                for (final key in _tagKeys)
-                  FilterChip(
-                    label: Text(ratingTagLabel(l10n, key)),
-                    selected: _tags.contains(key),
-                    onSelected: (bool selected) => setState(() {
-                      if (selected) {
-                        _tags.add(key);
-                      } else {
-                        _tags.remove(key);
-                      }
-                    }),
-                  ),
-              ],
-            ),
-            const SizedBox(height: SSpacing.md),
-            STextField(label: l10n.ratingCommentHint, controller: _comment),
-            const SizedBox(height: SSpacing.lg),
-            if (_error != null) ...<Widget>[
-              Text(
-                _error!,
-                key: const Key('rating-error'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(l10n.ratingTitle, style: theme.textTheme.titleLarge),
+              const SizedBox(height: SSpacing.sm),
+              Text(l10n.ratingPrompt, style: theme.textTheme.bodyMedium),
+              const SizedBox(height: SSpacing.md),
+              Center(
+                child: SRatingInput(
+                  value: _stars,
+                  semanticLabel: l10n.ratingTitle,
+                  onChanged: (int v) => setState(() => _stars = v),
                 ),
               ),
               const SizedBox(height: SSpacing.md),
+              Wrap(
+                spacing: SSpacing.sm,
+                runSpacing: SSpacing.sm,
+                children: <Widget>[
+                  for (final key in _tagKeys)
+                    FilterChip(
+                      label: Text(ratingTagLabel(l10n, key)),
+                      selected: _tags.contains(key),
+                      onSelected: (bool selected) => setState(() {
+                        if (selected) {
+                          _tags.add(key);
+                        } else {
+                          _tags.remove(key);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: SSpacing.md),
+              STextField(label: l10n.ratingCommentHint, controller: _comment),
+              const SizedBox(height: SSpacing.lg),
+              SInlineError(message: _error),
+              SButton(
+                label: l10n.ratingSubmit,
+                loading: _busy,
+                onPressed: _busy || _stars == 0 ? null : _submit,
+              ),
             ],
-            SButton(
-              label: l10n.ratingSubmit,
-              loading: _busy,
-              onPressed: _busy || _stars == 0 ? null : _submit,
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -27,7 +27,8 @@ void main() {
       );
     });
 
-    test('unconfirmed, weak and unchanged passwords map to their codes', () {
+    test("unconfirmed, weak and unchanged passwords, and a staff account's, "
+        'map to their codes', () {
       expect(
         mapSupabaseError(
           const AuthApiException('x', code: 'email_not_confirmed'),
@@ -42,7 +43,12 @@ void main() {
       expect(
         mapSupabaseError(const AuthApiException('x', code: 'same_password'))
             .code,
-        ErrorCodes.weakPassword,
+        ErrorCodes.samePassword,
+      );
+      expect(
+        mapSupabaseError(const AuthApiException('x', code: 'insufficient_aal'))
+            .code,
+        ErrorCodes.secondFactorRequired,
       );
     });
   });

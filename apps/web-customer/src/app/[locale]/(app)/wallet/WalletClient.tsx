@@ -88,7 +88,7 @@ export function WalletClient({
       <div className="mt-xxl">
         {summaryQuery.isPending ? (
           <StateBlock variant="loading" />
-        ) : summaryQuery.isError ? (
+        ) : summaryQuery.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, summaryQuery.error)}
@@ -138,7 +138,7 @@ export function WalletClient({
         <div className="mt-lg">
           {txnsQuery.isPending ? (
             <StateBlock variant="loading" />
-          ) : txnsQuery.isError ? (
+          ) : txnsQuery.isLoadingError ? (
             <StateBlock
               variant="error"
               errorMessage={errorText(dict, txnsQuery.error)}

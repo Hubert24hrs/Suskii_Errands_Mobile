@@ -7,6 +7,8 @@ import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 
+import '../../../app/external_links.dart';
+import '../../../app/meet_labels.dart';
 import '../../../app/meet_providers.dart';
 import '../../../app/router.dart';
 import '../boost/boost_sheet.dart';
@@ -18,6 +20,7 @@ import '../shell/meet_shell.dart';
 import '../vip/meet_vip_page.dart';
 
 /// Account (Meet redesign): settings, notifications and safety at the top;
+/// anything the safety team has to tell you;
 /// your photo in a ring that fills as the profile does; today's mood;
 /// tiles for boost, verification and events; what is
 /// left to fill in; and Membership. Every setting is under Settings.
@@ -78,6 +81,8 @@ class MeetAccountPage extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.only(bottom: SSpacing.xxl),
             children: <Widget>[
+              for (final notice in ref.watch(meetAccountNoticesProvider))
+                _Notice(notice),
               const SizedBox(height: SSpacing.md),
               Center(
                 child: Semantics(
@@ -271,6 +276,99 @@ class MeetAccountPage extends ConsumerWidget {
         MeetCompletenessStep.interests => l10n.meetTodoInterests,
         MeetCompletenessStep.prompt => l10n.meetTodoPrompt,
       };
+}
+
+/// A decision of the safety team, in words, until it is put away. The push
+/// that brings somebody here never says which one it is.
+class _Notice extends ConsumerWidget {
+  const _Notice(this.notice);
+
+  final AppNotification notice;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final m = context.meetColors;
+    final access = ref.watch(meetAccessProvider).value;
+    final guidelines = access?.guidelines?.url;
+    final (
+      IconData icon,
+      String action,
+      VoidCallback? onAction,
+    ) = switch (notice.body) {
+      'notification.meet.verification.rejected' => (
+        Icons.verified_outlined,
+        l10n.meetVerifyAgain,
+        access?.has(MeetFeature.photoVerification) ?? false
+            ? () => context.push(AppRoutes.meetMeVerify)
+            : null,
+      ),
+      'notification.meet.review.overturned' => (
+        Icons.check_circle_outline_rounded,
+        '',
+        null,
+      ),
+      _ => (
+        Icons.shield_outlined,
+        l10n.meetGuidelines,
+        guidelines == null ? null : () => openExternalUrl(guidelines),
+      ),
+    };
+    return Padding(
+      key: ValueKey<String>('meet.account.notice.${notice.id}'),
+      padding: const EdgeInsets.fromLTRB(
+        SSpacing.gutter,
+        SSpacing.md,
+        SSpacing.gutter,
+        0,
+      ),
+      child: Material(
+        color: m.surface,
+        borderRadius: SRadius.borderLg,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.all(SSpacing.md),
+              child: Icon(icon, color: m.loveText),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: SSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      MeetLabels.notification(l10n, notice.title) ?? '',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: SSpacing.xs),
+                    Text(MeetLabels.notification(l10n, notice.body) ?? ''),
+                    if (onAction != null)
+                      TextButton(
+                        key: const ValueKey<String>(
+                          'meet.account.notice.action',
+                        ),
+                        onPressed: onAction,
+                        child: Text(action),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
+              key: ValueKey<String>('meet.account.notice.close.${notice.id}'),
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => unawaited(
+                ref.read(meetNoticesPutAwayProvider.notifier).add(notice.id),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Tile extends StatelessWidget {

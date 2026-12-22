@@ -6,6 +6,7 @@ import { AppHeader } from '@/components/AppHeader';
 import { DeletionPendingNotice } from '@/components/DeletionPendingNotice';
 import { RoleSelectionGate } from '@/components/RoleSelectionGate';
 import { ContactPhoneGate } from '@/components/ContactPhoneGate';
+import { SignInGate } from '@/components/SignInGate';
 
 export default async function AppLayout({
   children,
@@ -24,7 +25,11 @@ export default async function AppLayout({
       <DeletionPendingNotice locale={locale as Locale} dict={dict} />
       <RoleSelectionGate locale={locale as Locale} dict={dict} />
       <ContactPhoneGate locale={locale as Locale} dict={dict} />
-      <main>{children}</main>
+      <main>
+        <SignInGate locale={locale as Locale} dict={dict}>
+          {children}
+        </SignInGate>
+      </main>
     </Providers>
   );
 }

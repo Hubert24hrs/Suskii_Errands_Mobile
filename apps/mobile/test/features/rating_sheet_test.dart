@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:suskii_core/suskii_core.dart';
+import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/providers.dart';
@@ -61,8 +62,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.calls, 1);
-    expect(find.byKey(const Key('rating-error')), findsOneWidget);
-    expect(find.text(l10n.errRatingWindowClosed), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.widgetWithText(SInlineError, l10n.errRatingWindowClosed),
+      ),
+      findsOneWidget,
+    );
     // The sheet stays open, so the reason is read where the button was.
     expect(find.text(l10n.ratingSubmit), findsOneWidget);
   });

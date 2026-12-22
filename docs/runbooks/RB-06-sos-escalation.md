@@ -103,8 +103,9 @@ asks for them:
    still needs the console staffed, and the alert is for the minute when it is not.
 
    **The same alert fires for two other things, and its text names neither:**
-   - **An open child-safety report in Meet** (priority 1) that nobody has picked up. That is
-     RB-17, not this runbook.
+   - **A child-safety concern** waiting for somebody: a report in Meet, about a meet-up or about an
+     errand that nobody has taken, or one that was taken, or a case, past its two hours. That is
+     RB-17 section 1, not this runbook.
    - **The database cannot answer**, on purpose: not knowing whether somebody is waiting is
      treated as somebody waiting. On 2026-11-30 that is all it was
      ([INCIDENT-2026-11-30](../audit/INCIDENT-2026-11-30.md)).
@@ -112,10 +113,12 @@ asks for them:
    Open the SOS alerts page first. If it shows an escalated alert that is still *Active*, this
    runbook. If it shows none, ask Engineering which it is: `select public.get_safety_alarm();` as
    the service role, or the body of `health?scope=safety` read with the monitoring key, gives
-   `unacknowledged` (escalated SOS alerts) and `meet_child_safety_open` (Meet reports). An SOS
-   count your page does not show is an alert outside your countries: hand it to a super admin now.
-   A Meet count is RB-17. A check that could not reach the database is RB-01, and the SOS queue is
-   then checked by SQL.
+   `unacknowledged` (escalated SOS alerts), `meet_child_safety_open` and `meet_child_safety_late`
+   (Meet reports), `child_safety_reports_open` and `child_safety_reports_late` (reports about a
+   meet-up or an errand) and `child_safety_cases_late`. An SOS count your page does not show is an
+   alert outside your countries: hand it to a super admin now. Every child-safety count is RB-17
+   section 1. A check that could not reach the database is RB-01, and the SOS queue is then checked
+   by SQL.
 4. Status moves `open → acknowledged → dispatched → resolved`, with `false_alarm` as the other end.
    Every change goes through `update_sos_incident`, which writes an audit row
    (`sos.update_incident`: the status before and after, and whether a note came, not its words)

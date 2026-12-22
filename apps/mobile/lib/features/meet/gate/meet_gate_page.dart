@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,11 +16,13 @@ import '../../../app/router.dart';
 import '../common/meet_common.dart';
 import '../shell/meet_shell.dart';
 
-/// The way into Meet (design §6.3 item 1, §8.1): what it is, adults only
-/// (the date of birth is asked once and can't be changed), and the
-/// guidelines. A refusal is a calm final screen with no retry. An account
-/// that is already in but whose guidelines changed sees only the
-/// guidelines. Illustration only, never photos of people.
+/// The way into Meet (design §6.3 item 1, §8.1): what it is, the date of
+/// birth (asked once, and it can't be changed) and Continue, with one line
+/// saying that joining is agreeing to the terms and guidelines (owner,
+/// 2026-12-22: a sentence, not a page of them). Somebody under 18 is told so
+/// gently; any other refusal gives no reason. An account that is already in
+/// but whose guidelines changed is asked in the same shape as joining.
+/// Illustration only, never photos of people.
 class MeetGatePage extends ConsumerWidget {
   const MeetGatePage({super.key});
 
@@ -32,9 +37,10 @@ class MeetGatePage extends ConsumerWidget {
         onRetry: () => ref.invalidate(meetAccessProvider),
         data: (_) => const SizedBox.shrink(),
       );
-    } else if (state.eligibility == MeetEligibility.refused ||
-        state.eligibility == MeetEligibility.unavailable) {
-      body = const _Refused();
+    } else if (state.eligibility == MeetEligibility.refused) {
+      body = const _NotYet();
+    } else if (state.eligibility == MeetEligibility.unavailable) {
+      body = const _Unavailable();
     } else if (state.eligibility == MeetEligibility.eligible) {
       body = _Guidelines(guidelines: state.guidelines);
     } else {
@@ -46,7 +52,9 @@ class MeetGatePage extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         leading: IconButton(
           key: const ValueKey<String>('meet.gate.close'),
-          tooltip: AppLocalizations.of(context).meetBackToErrands,
+          // Not "Back to Errands": somebody under 18 is here too, and errands
+          // are for adults as well.
+          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
           icon: const Icon(Icons.close_rounded),
           onPressed: () => context.go(meetErrandsHome(ref)),
         ),
@@ -89,9 +97,17 @@ class _CheckIn extends ConsumerStatefulWidget {
 
 class _CheckInState extends ConsumerState<_CheckIn> {
   DateTime? _birthDate;
-  bool _adult = false;
-  bool _accept = false;
   bool _busy = false;
+
+  /// How old somebody born on [date] is today. Shown so a wrong year is
+  /// noticed before it is sent; the server decides.
+  static int _ageOn(DateTime date) {
+    final today = clock.now();
+    final hadBirthday =
+        today.month > date.month ||
+        (today.month == date.month && today.day >= date.day);
+    return today.year - date.year - (hadBirthday ? 0 : 1);
+  }
 
   Future<void> _pickDate() async {
     final now = clock.now();
@@ -114,7 +130,7 @@ class _CheckInState extends ConsumerState<_CheckIn> {
     final result = await runMeetIntent<MeetCheckInResult>(
       context,
       ref,
-      MeetIntents.checkIn,
+      MeetIntents.checkIn(date),
       (key) => ref
           .read(meetAccessRepositoryProvider)
           .checkIn(
@@ -135,7 +151,6 @@ class _CheckInState extends ConsumerState<_CheckIn> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final date = _birthDate;
-    final url = widget.guidelines?.url;
     return ListView(
       padding: const EdgeInsets.all(SSpacing.gutter),
       children: <Widget>[
@@ -149,59 +164,117 @@ class _CheckInState extends ConsumerState<_CheckIn> {
         const SizedBox(height: SSpacing.sm),
         Text(l10n.meetGateIntro, textAlign: TextAlign.center),
         const SizedBox(height: SSpacing.xxl),
-        Text(l10n.meetGateAdultsTitle, style: theme.textTheme.titleMedium),
-        const SizedBox(height: SSpacing.sm),
-        OutlinedButton.icon(
-          key: const ValueKey<String>('meet.gate.dob'),
-          onPressed: _pickDate,
-          icon: const Icon(Icons.cake_outlined),
-          label: Text(
-            date == null
-                ? l10n.meetGateDob
-                : MaterialLocalizations.of(context).formatFullDate(date),
-          ),
-        ),
-        const SizedBox(height: SSpacing.xs),
-        Text(l10n.meetGateDobNote, style: theme.textTheme.bodySmall),
-        CheckboxListTile(
-          key: const ValueKey<String>('meet.gate.adult'),
-          contentPadding: EdgeInsets.zero,
-          value: _adult,
-          onChanged: (v) => setState(() => _adult = v ?? false),
-          title: Text(l10n.meetGateConfirmAge),
-        ),
-        const SizedBox(height: SSpacing.lg),
-        Text(l10n.meetGateKind, style: theme.textTheme.titleMedium),
-        const SizedBox(height: SSpacing.sm),
-        Text(l10n.meetGateKindBody),
-        if (url != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => openExternalUrl(url),
-              child: Text(l10n.meetGuidelines),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: SSpacing.md,
+          runSpacing: SSpacing.sm,
+          children: <Widget>[
+            OutlinedButton.icon(
+              key: const ValueKey<String>('meet.gate.dob'),
+              onPressed: _pickDate,
+              icon: const Icon(Icons.cake_outlined),
+              label: Text(
+                date == null
+                    ? l10n.meetGateDob
+                    : MaterialLocalizations.of(context).formatFullDate(date),
+              ),
             ),
-          ),
-        CheckboxListTile(
-          key: const ValueKey<String>('meet.gate.accept'),
-          contentPadding: EdgeInsets.zero,
-          value: _accept,
-          onChanged: (v) => setState(() => _accept = v ?? false),
-          title: Text(l10n.meetGateAcceptGuidelines),
+            if (date != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  l10n.meetGateAge(_ageOn(date)),
+                  key: const ValueKey<String>('meet.gate.age'),
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+          ],
         ),
-        const SizedBox(height: SSpacing.lg),
+        const SizedBox(height: SSpacing.md),
+        Text(
+          l10n.meetGateDobNote,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: SSpacing.xl),
         SButton(
           key: const ValueKey<String>('meet.gate.continue'),
           label: l10n.actionContinue,
           loading: _busy,
-          onPressed: date != null && _adult && _accept ? _submit : null,
+          onPressed: date != null ? _submit : null,
+        ),
+        const SizedBox(height: SSpacing.md),
+        _TermsLine(
+          prefix: l10n.meetGateTermsPrefix,
+          url: widget.guidelines?.url,
         ),
       ],
     );
   }
 }
 
-/// Already in, but the guidelines changed: accept the new version.
+/// "By joining you agree to the Suskii Meet terms and community
+/// guidelines.", its second half a link. The page opens in the browser, as
+/// every legal link in the app does, so this page keeps what was chosen.
+class _TermsLine extends StatefulWidget {
+  const _TermsLine({required this.prefix, required this.url});
+
+  final String prefix;
+  final String? url;
+
+  @override
+  State<_TermsLine> createState() => _TermsLineState();
+}
+
+class _TermsLineState extends State<_TermsLine> {
+  late final TapGestureRecognizer _open = TapGestureRecognizer()
+    ..onTap = () {
+      final url = widget.url;
+      if (url != null) unawaited(openExternalUrl(url));
+    };
+
+  @override
+  void dispose() {
+    _open.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final base = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final linked = widget.url != null;
+    return Text.rich(
+      key: const ValueKey<String>('meet.gate.terms'),
+      TextSpan(
+        style: base,
+        children: <InlineSpan>[
+          TextSpan(text: '${widget.prefix} '),
+          TextSpan(
+            text: l10n.meetGateTermsLink,
+            style: !linked
+                ? null
+                : base?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.underline,
+                  ),
+            recognizer: linked ? _open : null,
+          ),
+          const TextSpan(text: '.'),
+        ],
+      ),
+      textAlign: TextAlign.center,
+    );
+  }
+}
+
+/// Already in, but the guidelines changed: agree to the new version, asked
+/// the same way as joining.
 class _Guidelines extends ConsumerStatefulWidget {
   const _Guidelines({required this.guidelines});
 
@@ -212,7 +285,6 @@ class _Guidelines extends ConsumerStatefulWidget {
 }
 
 class _GuidelinesState extends ConsumerState<_Guidelines> {
-  bool _accept = false;
   bool _busy = false;
 
   Future<void> _submit() async {
@@ -239,7 +311,6 @@ class _GuidelinesState extends ConsumerState<_Guidelines> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final url = widget.guidelines?.url;
     return ListView(
       padding: const EdgeInsets.all(SSpacing.gutter),
       children: <Widget>[
@@ -250,44 +321,103 @@ class _GuidelinesState extends ConsumerState<_Guidelines> {
           textAlign: TextAlign.center,
           style: theme.textTheme.headlineSmall,
         ),
-        const SizedBox(height: SSpacing.md),
-        Text(l10n.meetGateKindBody),
-        if (url != null)
-          TextButton(
-            onPressed: () => openExternalUrl(url),
-            child: Text(l10n.meetGuidelines),
-          ),
-        CheckboxListTile(
-          key: const ValueKey<String>('meet.gate.accept'),
-          contentPadding: EdgeInsets.zero,
-          value: _accept,
-          onChanged: (v) => setState(() => _accept = v ?? false),
-          title: Text(l10n.meetGateAcceptGuidelines),
-        ),
+        const SizedBox(height: SSpacing.xxl),
         SButton(
           key: const ValueKey<String>('meet.gate.continue'),
           label: l10n.actionContinue,
           loading: _busy,
-          onPressed: _accept ? _submit : null,
+          onPressed: _submit,
+        ),
+        const SizedBox(height: SSpacing.md),
+        _TermsLine(
+          prefix: l10n.meetGuidelinesTermsPrefix,
+          url: widget.guidelines?.url,
         ),
       ],
     );
   }
 }
 
-class _Refused extends ConsumerWidget {
-  const _Refused();
+/// Under 18 (owner, 2026-12-22): a gentle note, not a punishment. The server
+/// answers this for 30 days and then lets the account try again, so nothing
+/// here says never, and a mistyped year has support to go to.
+class _NotYet extends ConsumerWidget {
+  const _NotYet();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    return SEmptyState(
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Center(
       key: const ValueKey<String>('meet.gate.refused'),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(SSpacing.xl),
+        child: Column(
+          children: <Widget>[
+            // Quiet colours: in the brand's red it would read as a ban.
+            CircleAvatar(
+              radius: 36,
+              backgroundColor: scheme.surfaceContainerHighest,
+              foregroundColor: scheme.onSurfaceVariant,
+              child: const Icon(Icons.cake_outlined, size: 34),
+            ),
+            const SizedBox(height: SSpacing.lg),
+            Text(
+              l10n.meetNotYetTitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: SSpacing.sm),
+            Text(
+              l10n.meetNotYetBody,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: SSpacing.xl),
+            SButton(
+              key: const ValueKey<String>('meet.gate.back'),
+              label: l10n.meetNotYetBack,
+              variant: SButtonVariant.secondary,
+              expand: false,
+              onPressed: () => context.go(meetErrandsHome(ref)),
+            ),
+            const SizedBox(height: SSpacing.sm),
+            TextButton(
+              key: const ValueKey<String>('meet.gate.support'),
+              style: TextButton.styleFrom(
+                foregroundColor: scheme.onSurfaceVariant,
+              ),
+              onPressed: () => context.push(AppRoutes.customerSupport),
+              child: Text(
+                l10n.meetNotYetSupport,
+                textAlign: TextAlign.center,
+                style: const TextStyle(decoration: TextDecoration.underline),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Every other refusal, in the same neutral words whatever the reason.
+class _Unavailable extends StatelessWidget {
+  const _Unavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return SEmptyState(
+      key: const ValueKey<String>('meet.gate.unavailable'),
       icon: Icons.do_not_disturb_on_outlined,
       title: l10n.meetGateRefusedTitle,
       message: l10n.meetGateRefusedBody,
       actionLabel: l10n.meetContactSupport,
-      onAction: () => context.go(AppRoutes.customerSupport),
+      onAction: () => context.push(AppRoutes.customerSupport),
     );
   }
 }

@@ -439,6 +439,70 @@ final meetBlockedProvider = FutureProvider.autoDispose<List<BlockedProfile>>(
   (ref) => ref.watch(meetSafetyRepositoryProvider).blockedProfiles(),
 );
 
+/// Nothing announces a new notice, so they are read again whenever Meet's
+/// state is: once a minute while a Meet screen is open.
+final _meetNoticesProvider = FutureProvider.autoDispose<List<AppNotification>>((
+  ref,
+) async {
+  await ref.watch(meetAccessProvider.future);
+  return ref.watch(meetSafetyRepositoryProvider).accountNotices();
+});
+
+/// The notices put away on this phone, by id. Kept here rather than marked
+/// read on the server, which can only mark everything up to one of them,
+/// errands included.
+class MeetNoticesPutAway extends Notifier<Set<String>> {
+  static const String _key = 'meet_notices_put_away';
+
+  @override
+  Set<String> build() => <String>{
+    ...?ref.watch(sharedPreferencesProvider).getStringList(_key),
+  };
+
+  Future<void> add(String id) async {
+    state = <String>{...state, id};
+    await ref
+        .read(sharedPreferencesProvider)
+        .setStringList(_key, state.toList());
+  }
+}
+
+final meetNoticesPutAwayProvider =
+    NotifierProvider<MeetNoticesPutAway, Set<String>>(MeetNoticesPutAway.new);
+
+/// The newest notice with this [title], unless it was read or put away.
+AppNotification? _newestNotice(Ref ref, String title) {
+  final putAway = ref.watch(meetNoticesPutAwayProvider);
+  final n = ref
+      .watch(_meetNoticesProvider)
+      .value
+      ?.where((n) => n.title == title)
+      .firstOrNull;
+  return n == null || n.read || putAway.contains(n.id) ? null : n;
+}
+
+/// The refusal of the member's last photo verification: until they send
+/// another selfie, put it away, or are verified.
+final meetVerificationRefusedProvider = Provider.autoDispose<AppNotification?>((
+  ref,
+) {
+  final last = _newestNotice(ref, 'notification.meet.verification.title');
+  final me = ref.watch(meetMyProfileProvider).value;
+  if (me == null || (me.profile?.verified ?? false)) return null;
+  return last?.body == 'notification.meet.verification.rejected' ? last : null;
+});
+
+/// What the safety team decided about the member and no other screen says in
+/// words (finding M7): the newest warning, the newest review of something
+/// they shared, and a photo verification that was not approved.
+final meetAccountNoticesProvider = Provider.autoDispose<List<AppNotification>>(
+  (ref) => <AppNotification>[
+    ?_newestNotice(ref, 'notification.meet.warning.title'),
+    ?_newestNotice(ref, 'notification.meet.review.title'),
+    ?ref.watch(meetVerificationRefusedProvider),
+  ],
+);
+
 /// Data saver: thumbs and the primary photo only until a tap (design §8.5).
 /// A per-device preference, so it lives in shared preferences.
 class MeetDataSaver extends Notifier<bool> {

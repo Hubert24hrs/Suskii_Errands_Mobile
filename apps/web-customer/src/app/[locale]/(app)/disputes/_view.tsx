@@ -4,20 +4,12 @@
 // request page's dispute card. Mirrors apps/mobile/lib/features/shared/dispute_widgets.dart.
 
 import type { Dictionary } from '@/lib/i18n/en';
-import { isAppError } from '@/lib/repositories';
 import { formatMoney } from '@/components/MoneyText';
 import type { Dispute, DisputeStatus } from '@/mocks/types';
 
-export type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
+export { errorText } from '@/lib/errorText';
 
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-export function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
+export type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 /** A reason this build has no words for reads as "Something else", never as its code. */
 export function reasonLabel(dict: Dictionary, reasonKey: string): string {

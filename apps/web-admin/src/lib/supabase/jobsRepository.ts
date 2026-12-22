@@ -10,6 +10,7 @@ import type { JobSearchFilter, Unsubscribe } from '@/mocks/repositories';
 import type {
   GeoPoint,
   JobAdminView,
+  JobParty,
   JobStatus,
   JobTimelineEvent,
   StalledJob,
@@ -95,6 +96,18 @@ export class SupabaseJobsRepository extends SupabaseAdminRepo {
       p_note: note,
     });
     return String(id);
+  }
+
+  /**
+   * One side's phone number on a job support has to call about, or null when none was ever
+   * given. The server records every read, so this is called on a tap and never cached.
+   */
+  async jobContact(requestId: string, party: JobParty): Promise<string | null> {
+    const phone = await this.gw.rpc('staff_job_contact', {
+      p_request_id: requestId,
+      p_party: party,
+    });
+    return typeof phone === 'string' && phone !== '' ? phone : null;
   }
 
   async getJob(jobId: string): Promise<JobAdminView> {

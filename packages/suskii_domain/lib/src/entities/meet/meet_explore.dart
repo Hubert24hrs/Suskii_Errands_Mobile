@@ -834,4 +834,9 @@ class MeetEntitlements {
 
   MeetEntitlementSubscription? subscriptionFor(MeetTier tier) =>
       subscriptions.where((s) => s.entitlement == tier.wire).firstOrNull;
+
+  /// The one a store goes on charging for, which nothing done in the app
+  /// stops: not one that was cancelled and runs to its end.
+  MeetEntitlementSubscription? get renewing =>
+      subscriptions.where((s) => s.willRenew ?? s.active).firstOrNull;
 }

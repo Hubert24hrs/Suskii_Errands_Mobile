@@ -21,11 +21,19 @@ const en = {
   contactPhone: {
     title: 'Your phone number',
     body: "Suskii's safety and support team uses it to reach you, for example after an SOS alert. Providers, customers and Meet members never see it.",
-    signInNote: 'You still sign in with your email, Google or Apple account.',
+    signInNote: 'You still sign in with your email and password, or with Google.',
     fieldLabel: 'Mobile number',
     codeLabel: 'Country code',
     saveAndContinue: 'Save and continue',
     invalid: 'Enter a valid mobile number.',
+    examples: { NG: 'e.g. 0801 234 5678', RW: 'e.g. 078 123 4567' },
+  },
+  // A page about somebody's own errands or money, opened by a visitor.
+  signInNeeded: {
+    title: 'Sign in to continue',
+    body: 'This page needs a Suskii account. Sign in or create one, and we will bring you back here.',
+    action: 'Sign in or create an account',
+    home: 'Back to home',
   },
   servicePicker: {
     heading: 'All services available',
@@ -68,8 +76,8 @@ const en = {
         body: 'Your balance and transactions.',
       },
       {
-        title: 'Referrals',
-        body: 'Your referral code, to copy and share.',
+        title: 'Invite friends',
+        body: "Share your code, or add a friend's.",
       },
       {
         title: 'My requests',
@@ -148,6 +156,9 @@ const en = {
     ERR_FLOAT_TOP_UP_NOT_FOUND: 'We could not find that top-up.',
     // Raised through approve_float_receipt when a receipt and the goods money disagree.
     ERR_INVALID_AMOUNT: 'The receipt does not match the goods money. Contact support.',
+    // A prohibited word in a request, a message or a meet-up (moderation).
+    ERR_CONTENT_NOT_ALLOWED: "That isn't allowed by our community rules. Change what you wrote and try again.",
+    ERR_BLOCKED: "You can't interact with this person.",
     ERR_UPLOAD_NOT_FOUND: 'The file did not finish uploading. Try again.',
     ERR_CITY_NOT_FOUND: 'Choose a state from the list.',
     ERR_IDENTITY_ALREADY_REGISTERED: 'This ID is already linked to another account.',
@@ -162,14 +173,25 @@ const en = {
     ERR_ALREADY_IN_ORGANIZATION:
       'You already own or belong to another business. One account can have one business.',
     ERR_WORKER_NOT_ELIGIBLE: 'That worker cannot take jobs yet: they must be verified and active.',
+    ERR_VEHICLE_NOT_ALLOWED_IN_ZONE: 'That type of vehicle is not allowed in this area.',
     ERR_LOCATION_UNAVAILABLE: 'We could not get your location.',
     ERR_KYC_INCOMPLETE: 'Finish every required step before submitting for review.',
     ERR_KYC_EXPIRED: 'Your verification has expired. Renew it to go online.',
     ERR_SELFIE_CHECK_REQUIRED: 'Take a quick selfie check to go online.',
     ERR_PROVIDER_BUSY_AS_CUSTOMER: 'Finish your own active request before going online.',
+    ERR_PROVIDER_SUSPENDED: 'Your provider account is suspended. Contact support to find out more.',
+    ERR_SELF_DEALING_BLOCKED: 'You cannot offer on your own request.',
     ERR_UNAUTHENTICATED: 'Please sign in to continue.',
     ERR_PERMISSION_DENIED: 'You do not have permission for this action.',
     ERR_VERIFICATION_REQUIRED: 'Verify your identity to publish requests.',
+    ERR_VERIFICATION_FAILED: 'Verification failed. Please try again.',
+    ERR_VERIFICATION_REJECTED: 'Verification was rejected. Review the details and try again.',
+    ERR_PROFILE_NOT_FOUND: 'We could not find your account. Sign out, sign in again, or contact support.',
+    ERR_TRUSTED_CONTACT_LIMIT: 'You can have up to 5 trusted contacts.',
+    ERR_SAVED_PLACE_LIMIT: 'You have reached the limit of saved places. Remove one to add another.',
+    ERR_CATEGORY_NOT_FOUND: 'That service is not available any more. Choose another one.',
+    ERR_MEET_PROFILE_INCOMPLETE:
+      'Finish your Meet profile first: a first name, an approved photo and your area.',
     ERR_MEETUP_FULL: 'This meet-up is full.',
     ERR_MEETUP_CLOSED: 'This meet-up has started or was cancelled.',
     ERR_MEETUP_LIMIT_REACHED: 'You can host up to 3 upcoming meet-ups at a time.',
@@ -185,18 +207,29 @@ const en = {
       "The customer is talking to another provider. If that falls through, you'll be told.",
     ERR_OFFER_ALREADY_PENDING: 'An offer is already pending for this request.',
     ERR_OFFER_EXPIRED: 'This offer has expired.',
+    ERR_OFFER_NOT_FOUND: 'This offer is no longer available.',
     ERR_PRICE_OUT_OF_RANGE: 'That price is outside the allowed range for this errand.',
     ERR_PROMO_INVALID: 'This promo code is invalid, expired or already used.',
+    ERR_REFERRAL_CODE_NOT_FOUND: "That referral code doesn't exist.",
+    ERR_REFERRAL_ALREADY_ATTRIBUTED: "You've already used a referral code.",
+    ERR_REFERRAL_SELF: "You can't use your own referral code.",
+    ERR_REFERRAL_TOO_LATE: 'Referral codes can only be added when you first join.',
     ERR_CHAT_CLOSED: 'This chat is closed.',
     ERR_IDEMPOTENCY_KEY_REUSED: 'Something changed. Please check and try again.',
     ERR_COUNTRY_NOT_SUPPORTED: 'Suskii is not live in your country yet.',
+    ERR_COUNTRY_DISABLED: 'Suskii is not live in your country yet.',
     ERR_UNSUPPORTED_LANGUAGE: 'This language is not supported yet.',
     ERR_INVALID_STATE: 'This action is not available right now.',
+    ERR_RATING_WINDOW_CLOSED: 'The time to rate this job has passed.',
+    ERR_TICKET_CLOSED: 'This support ticket is closed. Open a new one if you still need help.',
+    ERR_DISPUTE_ALREADY_OPEN: 'There is already an open dispute for this job.',
+    ERR_DISPUTE_WINDOW_CLOSED: 'The time to open a dispute for this job has passed.',
     ERR_DISPUTE_NOT_FOUND: 'We could not find that dispute.',
     ERR_EVIDENCE_WINDOW_CLOSED: 'The time to add evidence has passed.',
     ERR_EVIDENCE_LIMIT_REACHED: 'You have added as many photos as a dispute allows.',
     ERR_EVIDENCE_NOT_UPLOADED: 'The photo did not finish uploading. Try again.',
     ERR_FEATURE_UNAVAILABLE: 'This feature is not available yet.',
+    ERR_FORCE_UPDATE_REQUIRED: 'There is a newer version of Suskii. Reload this page to continue.',
     ERR_CALL_IN_PROGRESS: 'A call is already in progress for this job.',
     ERR_NETWORK: 'No connection. Check your network and try again.',
     ERR_JOB_NOT_CANCELLABLE: 'This job can no longer be cancelled.',
@@ -204,26 +237,36 @@ const en = {
     ERR_INSUFFICIENT_BALANCE: 'Insufficient balance.',
     ERR_WITHDRAWAL_BELOW_MINIMUM: 'Amount is below the minimum withdrawal.',
     ERR_PAYOUT_ACCOUNT_NOT_FOUND: 'Add a payout account before withdrawing.',
-    ERR_PAYMENT_FAILED: 'Payment failed. No money left your account.',
-    ERR_PAYMENT_TTL_EXPIRED: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
+    // Never that no money left: a transfer sent near the end can still arrive (C12).
+    ERR_PAYMENT_FAILED: 'The payment did not go through. You can try again.',
+    ERR_PAYMENT_TTL_EXPIRED:
+      'The payment window has closed. The job is back at the agreed price, so you can try again. If your bank shows the money has left, do not pay again. Contact support.',
     ERR_PAYMENT_NOT_FOUND: 'We could not find that payment.',
     ERR_RATE_LIMITED: 'Too many attempts. Wait a moment and try again.',
+    ERR_OTP_RATE_LIMITED: 'Too many attempts. Wait a minute and try again.',
     ERR_CAPTCHA_FAILED: 'The security check did not pass. Try again.',
     ERR_CONSENT_REQUIRED: 'Please give consent before continuing.',
     ERR_KYC_STEP_INVALID: 'This step cannot be submitted right now.',
-    ERR_INVALID_CREDENTIALS: 'That email or password is not right. Try again or use Forgot password.',
+    // 1.6.0 started on a new server, so an account from before it is unknown here (S3, D8).
+    ERR_INVALID_CREDENTIALS:
+      'That email or password is not right. Used Suskii before this update? Please create your account again: Suskii has moved to a new home.',
     ERR_EMAIL_NOT_CONFIRMED: 'Confirm your email first. We have sent the code again.',
     ERR_WEAK_PASSWORD: 'Use at least 8 characters, with letters and numbers.',
-    ERR_OTP_INVALID: 'That code is not correct. Try again.',
+    ERR_SAME_PASSWORD: 'That is already your password. Choose a different one, or go back to sign in.',
+    // The server gives a wrong code and one past its ten minutes the same answer.
+    ERR_OTP_INVALID: 'That code is not correct or has expired. Ask for a new one.',
+    // The account has an authenticator, which only the console sets up.
+    ERR_SECOND_FACTOR_REQUIRED:
+      'This is a staff account. The Suskii team resets its password, so please ask them. It cannot be changed here.',
     ERR_PROVIDER_NOT_VERIFIED: 'Complete provider verification to use Provider mode.',
     ERR_UNKNOWN: 'Something went wrong. Please try again.',
     ERR_INTERNAL: 'Something went wrong. Please try again.',
   },
+  // For any other thing the server could not find, whatever its code (lib/errorText.ts).
+  errorNotFound: 'We could not find that. It may have been removed or closed.',
   auth: {
     title: 'Sign in to Suskii',
     subtitle: 'Sign in with your email and password, or with Google.',
-    // Kept for the trusted contacts form in settings, which still takes a phone number.
-    phoneHint: 'e.g. +234 801 234 5678',
     emailLabel: 'Email address',
     emailHint: 'e.g. ada@example.com',
     emailInvalid: 'Enter a valid email address.',
@@ -251,7 +294,8 @@ const en = {
     resetTitle: 'Set a new password',
     resetSubtitle: 'Enter your email and we will send you a code.',
     resetSend: 'Email me a code',
-    resetSent: 'If {email} has a Suskii account, a code is on its way. Check your inbox and your spam folder.',
+    resetSent:
+      'If {email} has a Suskii account, a code is on its way. Check your inbox and your spam folder. Used Suskii before this update? Please create your account again: Suskii has moved to a new home.',
     newPasswordLabel: 'New password',
     savePassword: 'Save password',
     passwordSaved: 'Password saved. You are signed in.',
@@ -266,21 +310,26 @@ const en = {
     legalAnd: 'and the',
     legalTerms: 'Terms of Service',
     legalPrivacy: 'Privacy Policy',
+    country: {
+      line: 'Country: {country}',
+      change: 'Change',
+      question: 'Where will you use Suskii?',
+      closedTitle: "Suskii isn't open in {country} yet",
+      closedBody: "We'll open there soon. Suskii works in {open} today.",
+      goOnIn: 'Go on in {country}',
+      accountKeepsIts: 'If you already have an account, it keeps the country it has.',
+    },
   },
   address: {
     title: 'Where should providers come to you?',
-    body: 'Allow location and we will fill in your address from the map. We use it only to set your pickup address, and you can change it any time.',
-    allow: 'Use my location',
-    manual: 'Type my address instead',
+    body: 'Search for your address or use your current location. We use it only to set your pickup address, and you can change it any time.',
     skip: 'Not now',
-    confirmTitle: 'Is this your address?',
     fieldLabel: 'Your address',
     fieldHint: 'Street, area and a landmark',
     save: 'Save address',
     saving: 'Saving…',
     saved: 'Address saved',
-    denied: 'Location is off for this site. Type your address, or allow location in your browser settings.',
-    noStreet: 'We found where you are but not a street address. Type it below.',
+    noStreet: "We couldn't find a street address for this spot. Type yours here.",
     homeAddress: 'Home address',
     notSet: 'Not set yet',
     change: 'Change',
@@ -385,6 +434,15 @@ const en = {
       commentLabel: 'Add a comment (optional)',
       submitCta: 'Submit rating',
     },
+    // The provider's proof, read before the money is released (C14).
+    proofs: {
+      title: 'Proof of completion',
+      none: "The provider didn't add any photos to this job.",
+      loadFailed: "We couldn't load the proof.",
+      received: 'received {time}',
+      kinds: { photo: 'Photo', receipt: 'Receipt', signature: 'Signature' },
+      photoFailed: '{kind}: could not load. Try again',
+    },
     confirmCompletion: {
       cta: 'Confirm completion',
       warning:
@@ -436,6 +494,9 @@ const en = {
   },
   newRequest: {
     title: 'New request',
+    visitorNotice: 'Sign in to post this request. What you type here is kept while you do.',
+    signInToPost: 'Sign in to post',
+    photosSignIn: 'You can add photos once you are signed in.',
     categoryLabel: 'Category',
     customLabel: 'Custom service. Describe it',
     descriptionLabel: 'What do you need done?',
@@ -444,6 +505,9 @@ const en = {
     pickupHint: 'e.g. the shop name, street and gate number',
     landmarkLabel: 'Landmark notes (optional)',
     destinationLabel: 'Destination (optional)',
+    destinationOnMap: 'Show the destination on a map',
+    destinationOffMap: 'Leave the destination off the map',
+    destinationNeedsAddress: 'Write the address too, so the provider knows which door it is.',
     urgencyLabel: 'Urgency',
     urgencyLevels: {
       flexible: 'Flexible',
@@ -454,6 +518,11 @@ const en = {
     scheduleLabel: 'Schedule (optional)',
     scheduleNow: 'As soon as possible',
     scheduleLater: 'Pick date and time',
+    scheduleProblems: {
+      missing: 'Pick a date and time, or choose As soon as possible.',
+      past: 'That time has already passed. Pick a later one.',
+      far: 'That is too far ahead. Pick a time in the next three months.',
+    },
     preferredPriceLabel: 'Preferred price (optional)',
     itemFloatLabel: 'Item float (optional)',
     itemFloatHint: 'Money the provider uses to buy items for you',
@@ -525,7 +594,13 @@ const en = {
     title: 'Offers',
     emptyTitle: 'No offers yet',
     emptyBody: 'Providers nearby will see your request and send offers.',
+    stayHere:
+      'Offers show here and last only minutes, so keep this page open. The Suskii app for Android can alert you when one arrives.',
+    getApp: 'Get the app',
     waitingForProvider: 'You countered. Waiting for the provider to answer.',
+    // While the provider's card has not loaded.
+    unnamed: 'Provider',
+    unnamedInText: 'this provider',
     pickedBanner:
       "You're negotiating with {name}. The other bids are on hold until you agree or choose another.",
     chooseAnother: 'Choose another bid',
@@ -669,18 +744,19 @@ const en = {
     successTitle: 'Payment received',
     successBody: 'Suskii holds your payment while the job is done.',
     failureTitle: 'Payment failed',
-    failureBody: 'Your payment was declined. No money left your account, so you can try another method.',
+    failureBody: 'Your payment was declined. You can try another method.',
+    // The window closed before the gateway confirmed anything. A transfer sent near the end can
+    // still arrive: the server then uses it for the job or refunds it.
+    expiredTitle: 'The payment window has closed',
+    expiredBody: 'The job is back at the agreed price, so you can try again.',
+    expiredMoneyLeft: 'If your bank shows the money has left, do not pay again.',
+    contactSupport: 'Contact support',
     tryAgain: 'Try again',
     tryAgainTotal: 'Try again ({amount})',
     // Shown before and after paying. Auto-confirm: `job_auto_confirm_hours` (default 24) after the
     // provider marks the job done; release: `settlement_hold_hours` (default 24) after that.
     heldNote:
       'Suskii holds your payment until the job is confirmed. A job you do not confirm is confirmed automatically 24 hours after the provider marks it done. The payment is released to the provider about 24 hours after the job is confirmed.',
-    ttlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
-    failureReasons: {
-      paymentDeclined: 'Your payment was declined. You can try another method.',
-      paymentTtlExpired: 'The payment window has closed. The job is back at the agreed price, so you can try again.',
-    },
     // A float top-up (money-flows 3d): its own charge, through the same checkout.
     topUp: {
       title: 'Extra for goods',
@@ -692,6 +768,7 @@ const en = {
       lapsedTitle: 'The extra was not paid',
       lapsedBody:
         'This payment did not go through and cannot be tried again. The provider is paid back the item float and may open a dispute for the rest.',
+      lapsedMoneyLeft: 'If your bank shows the money has left, let us know.',
       backToRequest: 'Back to the request',
     },
   },
@@ -708,6 +785,11 @@ const en = {
     confirmBody:
       "This alerts Suskii's safety team, with your job details and your location if your browser shares it. Suskii is not an emergency service and cannot send help itself. If you are in danger, call the emergency services first.",
     send: 'Send SOS alert',
+    sending: 'Sending your alert…',
+    sendFailed:
+      'We could not confirm your alert was sent. If you are in danger, call the emergency services now, then try again.',
+    locationNotSent:
+      "Your location was not sent with the alert. When you call the emergency services, or if Suskii's safety team contacts you, tell them where you are.",
     activeTitle: 'SOS active',
     activeBody:
       "Suskii's safety team has been alerted. If you are in danger, call the emergency services now. Stay where it is safe if you can.",
@@ -715,11 +797,9 @@ const en = {
   },
   tracking: {
     title: 'Live tracking',
-    legend: {
-      pickup: 'Pickup',
-      destination: 'Destination',
-      live: 'Live position',
-    },
+    waiting: "Waiting for the provider's position.",
+    notYet: 'The map shows the provider once they are on the way.',
+    done: 'The work is done, so the map no longer follows the provider.',
     // A position is sent only while the provider is en route, arrived or working, and only with
     // the job open on their screen (the app's job screen in front, or the website's job page).
     liveHint:
@@ -729,12 +809,53 @@ const en = {
     linkCopied: 'Link copied.',
     // The server sets the lifetime (`trip_share_ttl_minutes`), so the time comes from the link.
     linkExpires: 'This link expires at {time}.',
-    noMapNote:
-      "This is a simple drawing, not a street map. It shows your pickup point, your destination if there is one, and the provider's latest position when one is received.",
+    shareHint:
+      "Anyone who has the link can follow this errand until it ends: the provider's position and your destination. Send it only to people you trust.",
+    stopSharing: 'Stop sharing',
+    sharingStopped: 'Stopped. The link no longer works.',
+    noMapNote: 'The street map did not load, so this is a simple drawing.',
     notLiveTitle: 'Tracking is not live yet',
     // For every job the page does not track, before payment and after the job alike.
     notLiveBody:
       "You can see the provider's position here only while they are on the way, have arrived or are working.",
+  },
+  // The map of an errand, on the customer's own page and on the one a shared link opens.
+  tripMap: {
+    label: "Map with the provider's position",
+    pickup: 'Pickup',
+    destination: 'Destination',
+    provider: 'Provider',
+    seen: 'Position from {time} ({age}).',
+    justNow: 'just now',
+    oneMinute: '1 minute ago',
+    minutes: '{n} minutes ago',
+    old: "The position can stop moving when the provider's phone is locked or has no signal. That alone does not mean something is wrong.",
+  },
+  // The page a "Share live trip" link opens. Its reader has no account and knows nothing of Suskii.
+  sharedTrip: {
+    title: 'Live trip',
+    intro: 'Somebody you know is using Suskii for an errand and shared its progress with you.',
+    about: 'What is Suskii?',
+    // By job status. Only these reach the page (get_shared_trip).
+    statuses: {
+      assigned: 'The provider has the errand and has not set off yet.',
+      en_route: 'The provider is on the way.',
+      arrived: 'The provider has arrived.',
+      in_progress: 'The provider is working on the errand.',
+      completed_by_provider: 'The provider says the errand is finished.',
+    },
+    underWay: 'The errand is under way.',
+    noPosition:
+      "The provider's position shows here while they are on the way or working, with the errand open on their phone.",
+    openInMaps: 'Open in Google Maps',
+    worksUntil: 'This link works until {time}, or until the errand ends.',
+    offline: 'No connection right now. This is the last we received.',
+    failed: 'This page could not reach Suskii. Check your connection and try again.',
+    nothingTitle: 'Nothing to show right now',
+    nothingBody:
+      'The errand has not started yet or has already ended, or this link has expired or was stopped.',
+    worried:
+      'Worried about somebody? Call them. In an emergency, call your local emergency number.',
   },
   chat: {
     title: 'Chat',
@@ -804,21 +925,33 @@ const en = {
     },
     referralWithdrawal: 'Withdraw referral earnings',
   },
+  // The app's words. Nothing here may promise a reward: none is paid (owner, 2026-12-22).
   referrals: {
-    title: 'Referrals',
-    rewardsNote:
-      'Referral rewards are not paid at the moment, so sharing your code earns nothing for now.',
+    title: 'Invite friends',
+    body: 'Share your code with friends. When they join with it, you will see them here.',
     codeLabel: 'Your referral code',
-    copy: 'Copy',
-    copied: 'Code copied',
-    shareLink: 'Share link',
-    stats: {
-      invited: 'Invited',
-      joined: 'Joined',
-      earned: 'Total earned',
-    },
+    copyCode: 'Copy code',
+    codeCopied: 'Code copied',
+    linkLabel: 'Your link',
+    copyLink: 'Copy link',
+    linkCopied: 'Link copied',
+    share: 'Share',
+    shareMessage: 'Join me on Suskii. Use my code {code} when you sign up: {link}',
+    joined: 'Friends joined',
+    earned: 'Total earned',
     withdrawCta: 'Withdraw referral earnings',
-    empty: 'No referrals yet.',
+    empty: 'Nobody has joined with your code yet.',
+    // A friend's code: at sign-up, and here for somebody who did not add one then.
+    codeOptional: 'Referral code (optional)',
+    codeHelper: 'If a friend invited you, type their code or paste their link.',
+    codeInvalid: 'A code has 8 letters and numbers. Check it and try again.',
+    goOnWithout: 'Go on without a code',
+    friendTitle: "Have a friend's code?",
+    friendBody:
+      'Add the code of the person who invited you. You can do it until your first errand or job.',
+    friendLabel: "Friend's code or link",
+    friendAdd: 'Add code',
+    friendAdded: 'Code added',
   },
   promos: {
     title: 'Promos',
@@ -987,8 +1120,6 @@ const en = {
     notificationsTitle: 'Notifications',
     channels: {
       push: 'Push notifications',
-      email: 'Email',
-      sms: 'SMS',
       marketing: 'Offers and news',
     },
     quietHours: 'Quiet hours',
@@ -1003,7 +1134,6 @@ const en = {
     addContact: 'Add contact',
     contactName: 'Name',
     contactPhone: 'Phone number',
-    contactLimitNote: 'You can add up to 5 trusted contacts.',
     dataExport: 'Export my data',
     dataExportReferenceLabel: 'Export requested. Reference:',
     savedNote: 'Saved.',
@@ -1100,12 +1230,41 @@ const en = {
   },
   map: {
     pickupTitle: 'Pickup on the map',
-    pickupHint: 'Move the map so the pin sits on your pickup point.',
+    // What the pin stands for: on the card that stands in for the map, whether a point is set;
+    // under the map, how to place the pin, and that nobody has yet.
+    pickup: {
+      set: 'Pickup point set',
+      needed: 'Set your pickup point so the nearest providers can find you.',
+      hint: 'Move the map so the pin sits on your pickup point.',
+      notSet: 'The pin is not set yet. Search for the address, move the map, or tap Use my location.',
+    },
+    home: {
+      set: 'Your address is set',
+      needed: 'Set where your door is.',
+      hint: 'Move the map so the pin sits on your door.',
+      notSet: 'The pin is not set yet. Search for your address, move the map, or tap Use my location.',
+    },
+    destination: {
+      set: 'Destination set',
+      needed: 'Set where the errand ends.',
+      hint: 'Move the map so the pin sits on the destination.',
+      notSet: 'The pin is not set yet. Search for the address, move the map, or tap Use my location.',
+    },
+    searchLabel: 'Search for an address',
+    searchHint: 'Street, area and city',
+    searchGo: 'Search',
+    searching: 'Searching…',
+    searchTooShort: 'Type the street, area and city first.',
+    searchNothing:
+      "We couldn't find that address. Check the spelling, and add the area and city.",
+    searchFound: 'Found: {address}',
+    searchTooMany: 'That is too many searches for now. Try again later.',
+    searchUnavailable: "Address search isn't working right now. Try again later.",
+    searchSignIn: 'Sign in first to search for an address.',
     useMyLocation: 'Use my location',
-    pickupSet: 'Pickup point set',
-    pickupNeeded: 'Set your pickup point so the nearest providers can find you.',
-    pinNotSet: 'The pin is not set yet. Move the map to your pickup point, or tap Use my location.',
-    unavailable: "The map isn't set up on this site yet. Your current location works just as well.",
+    unavailable: "We can't show the map right now. You can still set the point here.",
+    locationDenied:
+      'Location is off for this site. Search for the address, or allow location in your browser settings.',
     locationFailed: "We couldn't get your location. Allow location and try again.",
     locationOff: 'Location is off on this device. Turn it on, then tap Use my location again.',
     nearbyOne: '1 provider near you right now',

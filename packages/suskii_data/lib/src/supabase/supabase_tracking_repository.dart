@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:suskii_domain/suskii_domain.dart';
 
 import 'supabase_gateway.dart';
@@ -7,10 +9,11 @@ import 'supabase_gateway.dart';
 /// database write per ping, and a movement-gated `heartbeat` keeps the
 /// matching position and the trip trail (`location_samples`) current.
 ///
-/// The customer does not read `location_samples` while the job runs — the RLS
-/// matrix gives participants the trail only once the job is over — so the
-/// live map is the broadcast alone. Earlier this read the table and showed
-/// nothing for the whole job (audit 2026-09-27 Y.31).
+/// The customer does not read `location_samples` while the job runs: the RLS
+/// matrix gives participants the trail only once the job is over (audit
+/// 2026-09-27 Y.31). `job_live_position` gives them its newest point, which
+/// is what the map opens with and falls back on: a phone that stands still
+/// broadcasts nothing.
 class SupabaseTrackingRepository implements TrackingRepository {
   SupabaseTrackingRepository(this._gateway, {DateTime Function()? clock})
     : _clock = clock ?? DateTime.now;
@@ -31,12 +34,64 @@ class SupabaseTrackingRepository implements TrackingRepository {
 
   static String topicFor(String jobId) => 'job:$jobId';
 
+  /// How long the channel may be quiet before the last known position is
+  /// asked for again.
+  static const Duration refreshInterval = Duration(seconds: 20);
+
   @override
-  Stream<GeoPoint> watchProviderLocation(String jobId) => _gateway
-      .broadcasts(topicFor(jobId), providerLocationEvent)
-      .map(_pointFrom)
-      .where((point) => point != null)
-      .cast<GeoPoint>();
+  Stream<LivePosition> watchProviderLocation(String jobId) {
+    final positions = StreamController<LivePosition>();
+    StreamSubscription<Map<String, dynamic>>? pings;
+    Timer? timer;
+    DateTime? newest;
+
+    void add(GeoPoint? point, DateTime at) {
+      final last = newest;
+      // The same sample asked for twice differs by the seconds it rounds to.
+      if (point == null ||
+          positions.isClosed ||
+          (last != null && at.difference(last) < const Duration(seconds: 2))) {
+        return;
+      }
+      newest = at;
+      positions.add(LivePosition(point: point, at: at));
+    }
+
+    Future<void> ask() async {
+      final last = newest;
+      if (last != null && _clock().difference(last) < refreshInterval) return;
+      try {
+        final rows = await _gateway.rpc('job_live_position', <String, Object?>{
+          'p_request_id': jobId,
+        });
+        if (rows is! List || rows.isEmpty) return;
+        final row = rows.first as Map<String, dynamic>;
+        final age = Duration(seconds: (row['seconds_ago'] as num).toInt());
+        add(_pointFrom(row), _clock().subtract(age));
+      } on Object {
+        // The next turn asks again, and the page says how old the last one is.
+      }
+    }
+
+    positions
+      ..onListen = () {
+        pings = _gateway
+            .broadcasts(topicFor(jobId), providerLocationEvent)
+            .listen(
+              (payload) => add(_pointFrom(payload), _clock()),
+              onError: positions.addError,
+            );
+        unawaited(ask());
+        timer = Timer.periodic(refreshInterval, (_) => unawaited(ask()));
+      }
+      ..onCancel = () async {
+        timer?.cancel();
+        // Not awaited: it is done only after this has returned.
+        unawaited(positions.close());
+        await pings?.cancel();
+      };
+    return positions.stream;
+  }
 
   @override
   Future<void> publishProviderLocation(String jobId, LiveFix fix) async {

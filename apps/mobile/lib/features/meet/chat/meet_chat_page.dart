@@ -50,6 +50,14 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
   StreamSubscription<MeetTyping>? _typing;
   String? _typingPeer;
 
+  /// The conversation as it was last listed. One that closes leaves the list
+  /// at once, and the other person must keep their name here, and the report
+  /// and the block with it.
+  MeetConversation? _conversation;
+
+  /// Known only once the server has refused something for it.
+  bool _closed = false;
+
   String get _id => widget.conversationId;
 
   @override
@@ -119,14 +127,23 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
       context,
       ref,
       MeetIntents.send(_id, _draftId),
-      (key) => ref
-          .read(meetChatRepositoryProvider)
-          .sendMessage(
-            conversationId: _id,
-            body: body,
-            kind: emoji ? MeetMessageKind.emoji : MeetMessageKind.text,
-            idempotencyKey: key,
-          ),
+      (key) async {
+        try {
+          return await ref
+              .read(meetChatRepositoryProvider)
+              .sendMessage(
+                conversationId: _id,
+                body: body,
+                kind: emoji ? MeetMessageKind.emoji : MeetMessageKind.text,
+                idempotencyKey: key,
+              );
+        } on AppError catch (error) {
+          if (error.code == ErrorCodes.meetConversationClosed && mounted) {
+            setState(() => _closed = true);
+          }
+          rethrow;
+        }
+      },
     );
     if (!mounted) return;
     setState(() => _sending = false);
@@ -166,7 +183,20 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
     }
   }
 
+  Future<void> _report(MeetMessage m) => showMeetReportSheet(
+    context,
+    subjectKind: MeetSubjectKind.message,
+    subjectId: '${m.id}',
+    profileId: _conversation?.profile.profileId,
+    name: _conversation?.profile.firstName,
+  );
+
   Future<void> _react(MeetMessage m) async {
+    if (_closed) {
+      // Nothing to react to any more, and still something to report.
+      if (!m.fromMe) await _report(m);
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -204,17 +234,7 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
       ),
     );
     if (choice == null || !mounted) return;
-    final c = _conversation;
-    if (choice == 'report') {
-      await showMeetReportSheet(
-        context,
-        subjectKind: MeetSubjectKind.message,
-        subjectId: '${m.id}',
-        profileId: c?.profile.profileId,
-        name: c?.profile.firstName,
-      );
-      return;
-    }
+    if (choice == 'report') return _report(m);
     final mine = m.reactions.where((r) => r.fromMe).firstOrNull;
     await runMeetIntent<bool>(context, ref, MeetIntents.react(_id, m.id), (
       key,
@@ -230,12 +250,6 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
       return true;
     });
   }
-
-  MeetConversation? get _conversation => ref
-      .read(meetConversationsProvider)
-      .value
-      ?.where((c) => c.conversationId == _id)
-      .firstOrNull;
 
   Future<void> _onMenu(String value, MeetConversation c) async {
     final l10n = AppLocalizations.of(context);
@@ -301,9 +315,10 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
     final access = ref.watch(meetAccessProvider).value;
     final conversations = ref.watch(meetConversationsProvider);
     ref.watch(meetMatchesProvider);
-    final c = conversations.value
+    final listed = conversations.value
         ?.where((c) => c.conversationId == _id)
         .firstOrNull;
+    final c = _conversation = listed ?? _conversation;
     if (c != null) _listenTyping(c.profile.profileId);
     final page = ref.watch(meetMessagesProvider(_id));
     final messages = page.value;
@@ -313,7 +328,7 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
       MeetRestrictionScope.messages,
       now,
     );
-    final closed = c?.status == MeetConversationStatus.closed;
+    final closed = _closed || c?.status == MeetConversationStatus.closed;
     final peerTyping =
         _peerTypingAt != null && now.difference(_peerTypingAt!).inSeconds < 5;
     final gamesOn = access?.has(MeetFeature.games) ?? false;
@@ -400,11 +415,12 @@ class _MeetChatPageState extends ConsumerState<MeetChatPage> {
                       value: 'game',
                       child: Text(l10n.meetPlayIcebreaker),
                     ),
-                  PopupMenuItem<String>(
-                    key: const ValueKey<String>('meet.menu.unmatch'),
-                    value: 'unmatch',
-                    child: Text(l10n.meetUnmatch),
-                  ),
+                  if (!closed)
+                    PopupMenuItem<String>(
+                      key: const ValueKey<String>('meet.menu.unmatch'),
+                      value: 'unmatch',
+                      child: Text(l10n.meetUnmatch),
+                    ),
                   PopupMenuItem<String>(
                     value: 'tips',
                     child: Text(l10n.meetSafetyTips),

@@ -9,27 +9,19 @@ import type {
   BusinessProfile,
   DocumentViewGrant,
   StepDetailField,
-  VerificationKind,
   VerificationQueueItem,
 } from '@/mocks/types';
 
 import { SupabaseAdminRepo } from './base';
 import { SupabaseGateway, type Row } from './gateway';
 import { mapBusinessProfile } from './onboardingMappers';
-import { mapStepDetails, withSiblingDocuments } from './verificationMappers';
-
-const KIND_OF_STEP: Record<string, VerificationKind> = {
-  government_id: 'id_document',
-  id_document_capture: 'id_document',
-  customer_facial: 'facial',
-  provider_facial: 'facial',
-  police_clearance: 'police_clearance',
-  vehicle_documents: 'vehicle_document',
-  address: 'provider_details',
-  guarantor: 'provider_details',
-  credentials: 'provider_details',
-  payout_account: 'provider_details',
-};
+import {
+  KIND_OF_STEP,
+  mapStepDetails,
+  sentAgainSince,
+  withRememberedDecisions,
+  withSiblingDocuments,
+} from './verificationMappers';
 
 const PROVIDER_STEPS = new Set([
   'provider_facial',
@@ -74,15 +66,13 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
       this.gw.rpcRows('business_verification_queue', { p_limit: 200 }),
     ]);
     const names = await this.names(steps.map((s) => s['user_id']));
-    const items = [
-      ...withSiblingDocuments(steps.map((row) => this.stepItem(row, names))),
+    const live = [
+      ...steps.map((row) => this.stepItem(row, names)),
       ...businesses.map((row) => this.businessItem(row)),
-      ...[...this.decided.values()],
     ];
-    const seen = new Set<string>();
-    return items.filter((item) => {
-      if (seen.has(item.id)) return false;
-      seen.add(item.id);
+    // The server puts the ID photo on the ID number's row. Borrowing it here as well keeps the
+    // two together on a backend that does not do so yet, a photo decided in this tab included.
+    return withSiblingDocuments(withRememberedDecisions(live, this.decided)).filter((item) => {
       if (filter?.kind && item.kind !== filter.kind) return false;
       if (filter?.status && item.status !== filter.status) return false;
       if (filter?.country && item.country !== filter.country) return false;
@@ -91,8 +81,6 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
   }
 
   async getItem(itemId: string): Promise<VerificationQueueItem> {
-    const decided = this.decided.get(itemId);
-    if (decided) return decided;
     const item = (await this.listQueue()).find((i) => i.id === itemId);
     if (!item) throw new AppError(ErrorCodes.notFound);
     return item;
@@ -102,8 +90,13 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     return this.getItem(itemId);
   }
 
-  async approve(itemId: string, idempotencyKey: string): Promise<VerificationQueueItem> {
-    const item = await this.getItem(itemId);
+  /** `seen` is the item as the officer had it on screen: only what they looked at is decided. */
+  async approve(
+    itemId: string,
+    idempotencyKey: string,
+    seen?: VerificationQueueItem,
+  ): Promise<VerificationQueueItem> {
+    const item = await this.itemAsSeen(itemId, seen);
     if (item.subjectType === 'business') {
       await this.gw.rpc('decide_business_verification', {
         p_idempotency_key: idempotencyKey,
@@ -124,8 +117,9 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     itemId: string,
     reasonKey: string,
     idempotencyKey: string,
+    seen?: VerificationQueueItem,
   ): Promise<VerificationQueueItem> {
-    const item = await this.getItem(itemId);
+    const item = await this.itemAsSeen(itemId, seen);
     if (item.subjectType === 'business') {
       await this.gw.rpc('decide_business_verification', {
         p_idempotency_key: idempotencyKey,
@@ -146,7 +140,8 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
 
   /**
    * A 60-second link to one document. The Edge Function runs request_document_access as
-   * the officer first, so the database audits the read before any URL exists.
+   * the officer first, so the database audits the read before any URL exists. Without
+   * `uploadRef` it opens the newest one.
    */
   async requestDocumentView(
     itemId: string,
@@ -155,7 +150,11 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
   ): Promise<DocumentViewGrant> {
     await this.requireRecentMfa('verification.view_document');
     const item = await this.getItem(itemId);
-    const ref = uploadRef ?? item.uploadRefs?.[0];
+    const refs = item.uploadRefs ?? [];
+    if (uploadRef !== undefined && !refs.includes(uploadRef)) {
+      throw new AppError(ErrorCodes.sentAgain);
+    }
+    const ref = uploadRef ?? refs[0];
     if (!ref) throw new AppError(ErrorCodes.notFound);
     const response = await this.gw.invoke('kyc-document-url', {
       upload_ref: ref,
@@ -164,6 +163,7 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     const grant: DocumentViewGrant = {
       itemId,
       viewToken: ref,
+      uploadRef: ref,
       url: String(response['url']),
       expiresAt: SupabaseGateway.asTimestamp(response['expires_at']),
     };
@@ -203,6 +203,15 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
     return mapBusinessProfile(
       await this.gw.rpc('admin_business_profile', { p_organization_id: organizationId }),
     );
+  }
+
+  private async itemAsSeen(
+    itemId: string,
+    seen: VerificationQueueItem | undefined,
+  ): Promise<VerificationQueueItem> {
+    const item = await this.getItem(itemId);
+    if (seen && sentAgainSince(seen, item)) throw new AppError(ErrorCodes.sentAgain);
+    return item;
   }
 
   private stepItem(row: Row, names: Map<string, string>): VerificationQueueItem {

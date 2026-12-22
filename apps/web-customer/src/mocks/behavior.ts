@@ -42,14 +42,34 @@ export interface MockBehavior {
   /** Mirrors `customer_verification_required` (remote config, default off):
    * verification is for service providers unless a country turns it on. */
   customerVerificationRequired: boolean;
+  /** Refuses a visitor what a real backend refuses them, and the site asks them to sign in. Off,
+   * the mock lets anybody do anything: it starts signed out and forgets its session on a reload. */
+  visitorsSignIn: boolean;
 }
 
-export const mockBehavior: MockBehavior = {
+/**
+ * What a browser test changes on the page it drives, as JSON of the switches above:
+ * `localStorage['suskii.mock.behavior'] = '{"offline":true}'`. Read at every use, so it can change
+ * while the page is open, and it wins for as long as it is there. The mock has no console to set a
+ * switch from.
+ */
+function overrides(): Partial<MockBehavior> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem('suskii.mock.behavior') ?? '{}');
+    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const defaults: MockBehavior = {
   latencyMs: 450,
   offline: false,
   failNextCalls: 0,
   currentUserId: 'user-ada',
   customerVerificationRequired: false,
+  visitorsSignIn: false,
   failLiveness: false,
   kycReviewDelayMs: 4000,
   serverClockSkewMs: 7000,
@@ -62,6 +82,13 @@ export const mockBehavior: MockBehavior = {
   providerResponseDelayMs: 4000,
   withdrawalApprovalThresholds: { NGN: 50000000, USD: 50000 },
 };
+
+export const mockBehavior: MockBehavior = new Proxy(defaults, {
+  get(target, name, receiver) {
+    const set = overrides();
+    return name in set ? set[name as keyof MockBehavior] : Reflect.get(target, name, receiver);
+  },
+});
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

@@ -2,26 +2,18 @@
 // only — safe to import from server or client components.
 
 import type { Dictionary } from '@/lib/i18n/en';
-import { isAppError } from '@/lib/repositories';
 import type {
   WalletTransaction,
   WalletTransactionKind,
   WalletTransactionStatus,
 } from '@/mocks/types';
 
+export { errorText } from '@/lib/errorText';
+
 /** The payout accounts query, read by the payout accounts page and the withdrawal sheet. */
 export const PAYOUT_ACCOUNTS_KEY = ['payoutAccounts'] as const;
 
 type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-export function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
 
 /**
  * Localized transaction-kind label. The dict table does not yet carry every

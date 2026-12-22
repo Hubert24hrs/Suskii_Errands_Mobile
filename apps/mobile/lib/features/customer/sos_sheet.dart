@@ -68,6 +68,10 @@ class _SosSheetState extends ConsumerState<SosSheet> {
   /// The number the phone could not open its dialler for.
   String? _dialFailed;
 
+  /// How sharing the trip went: what to say, and whether it is a failure.
+  String? _shareNote;
+  bool _shareFailed = false;
+
   Future<void> _trigger() async {
     // Read before the first await: the send goes on if the sheet is closed
     // while it is under way.
@@ -160,24 +164,28 @@ class _SosSheetState extends ConsumerState<SosSheet> {
       copied = false;
     }
     if (mounted) {
-      showSToast(
-        context,
-        copied ? AppLocalizations.of(context).sosTripShared : share.url,
+      setState(
+        () => _shareNote = copied
+            ? AppLocalizations.of(context).sosTripShared
+            : share.url,
       );
     }
   });
 
   Future<void> _run(Future<void> Function() action) async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _shareNote = null;
+      _shareFailed = false;
+    });
     try {
       await action();
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
-        );
+        setState(() {
+          _shareNote = localizedError(AppLocalizations.of(context), error);
+          _shareFailed = true;
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -333,6 +341,16 @@ class _SosSheetState extends ConsumerState<SosSheet> {
             ),
             if (active != null && shareOn) ...<Widget>[
               const SizedBox(height: SSpacing.md),
+              if (_shareFailed)
+                SInlineError(message: _shareNote)
+              else if (_shareNote != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: SSpacing.md),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(_shareNote!, style: theme.textTheme.bodyMedium),
+                  ),
+                ),
               SButton(
                 label: l10n.sosShareTrip,
                 variant: SButtonVariant.secondary,

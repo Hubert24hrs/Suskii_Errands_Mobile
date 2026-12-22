@@ -3,7 +3,7 @@
 // server-decided; the client only requests and renders.
 
 import { isUsablePayoutAccount } from '../../lib/payoutAccounts';
-import { referralShareLink } from '../../lib/referralLink';
+import { referralCodeFrom, referralShareLink } from '../../lib/referralLink';
 import { AppError, ErrorCodes } from '../errors';
 import type { MockDatabase } from '../fixtures';
 import type { MockBehavior } from '../behavior';
@@ -125,17 +125,59 @@ export class MockReferralRepository extends MockRepo {
   async getSummary(): Promise<ReferralSummary> {
     await this.gate();
     const currency = this.currency();
-    return (
-      this.db.referrals[this.currentUser.id] ?? {
-        code: 'NEW-USER',
-        shareLink: referralShareLink('NEW-USER'),
-        invitedCount: 0,
-        activeReferrals: 0,
-        earnedTotal: { amountMinor: 0, currency },
-        holding: { amountMinor: 0, currency },
-        available: { amountMinor: 0, currency },
-      }
-    );
+    const me = this.currentUser.id;
+    const code = this.codeOf(me);
+    const summary = this.db.referrals[me] ?? {
+      code,
+      shareLink: referralShareLink(code),
+      invitedCount: 0,
+      activeReferrals: 0,
+      earnedTotal: { amountMinor: 0, currency },
+      holding: { amountMinor: 0, currency },
+      available: { amountMinor: 0, currency },
+    };
+    const joined = Object.values(this.db.referredBy).filter((id) => id === me).length;
+    return {
+      ...summary,
+      invitedCount: summary.invitedCount + joined,
+      activeReferrals: summary.activeReferrals + joined,
+      hasReferrer: me in this.db.referredBy,
+    };
+  }
+
+  /** Somebody's code: the fixtures', else eight of the server's letters and digits, always the
+   * same ones for one person. */
+  codeOf(userId: string): string {
+    const given = this.db.referrals[userId]?.code;
+    if (given !== undefined) return given;
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let mix = 7;
+    for (const char of userId) mix = (mix * 31 + char.charCodeAt(0)) % 2147483647;
+    let code = '';
+    for (let i = 0; i < 8; i++) {
+      mix = (mix * 31 + i) % 2147483647;
+      code += alphabet[mix % alphabet.length];
+    }
+    return code;
+  }
+
+  /** The server's checks, in its order. */
+  async claimCode(code: string, idempotencyKey: string): Promise<void> {
+    await this.gate();
+    const wanted = code.trim().toUpperCase();
+    await this.idempotent('claimReferralCode', idempotencyKey, wanted, () => {
+      const me = this.currentUser.id;
+      if (referralCodeFrom(wanted) !== wanted) throw new AppError(ErrorCodes.referralCodeNotFound);
+      if (me in this.db.referredBy) throw new AppError(ErrorCodes.referralAlreadyAttributed);
+      const hasWorked = Object.values(this.db.requests).some(
+        (r) => (r.customerId === me && r.status !== 'draft') || r.providerId === me,
+      );
+      if (hasWorked) throw new AppError(ErrorCodes.referralTooLate);
+      const friend = Object.keys(this.db.users).find((id) => this.codeOf(id) === wanted);
+      if (friend === undefined) throw new AppError(ErrorCodes.referralCodeNotFound);
+      if (friend === me) throw new AppError(ErrorCodes.referralSelf);
+      this.db.referredBy[me] = friend;
+    });
   }
 
   async requestWithdrawal(
@@ -332,7 +374,7 @@ export class MockDisputeRepository extends MockRepo {
         const existing = this.db.disputes[jobId];
         if (existing) return existing;
         if (!DISPUTABLE.has(job.status)) {
-          throw new AppError(ErrorCodes.invalidState);
+          throw new AppError(ErrorCodes.disputeWindowClosed);
         }
         const dispute: Dispute = {
           id: `disp-${Date.now()}`,
@@ -527,10 +569,20 @@ export class MockSupportRepository extends MockRepo {
     return this.sorted();
   }
 
-  /** Emits the sorted ticket list immediately, then on every change. */
+  /** Emits the sorted ticket list after a first look, then on every change. */
   watchTickets(onChange: (tickets: SupportTicket[]) => void): Unsubscribe {
-    onChange(this.sorted());
-    return this.db.supportEvents.subscribe(() => onChange(this.sorted()));
+    let active = true;
+    this.getTickets().then(
+      (tickets) => {
+        if (active) onChange(tickets);
+      },
+      () => {},
+    );
+    const unsubscribe = this.db.supportEvents.subscribe(() => onChange(this.sorted()));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }
 
   async createTicket(options: {
@@ -541,6 +593,9 @@ export class MockSupportRepository extends MockRepo {
     await this.gate();
     const { subject, body, idempotencyKey } = options;
     return this.idempotent('createTicket', idempotencyKey, `${subject}|${body}`, () => {
+      if (subject.length < 1 || subject.length > 120 || body.length < 1 || body.length > 4000) {
+        throw new AppError(ErrorCodes.invalidArgument);
+      }
       const now = this.now();
       const ticket: SupportTicket = {
         id: `ticket-${Date.now()}`,
@@ -558,7 +613,8 @@ export class MockSupportRepository extends MockRepo {
         ],
       };
       this.db.tickets[ticket.id] = ticket;
-      this.db.supportEvents.emit(ticket);
+      // Not announced, here or in a reply: on the server a page learns of what it sent from the
+      // answer, and of everything else when it next looks.
       this.scheduleTriageReply(ticket.id);
       return ticket;
     });
@@ -573,9 +629,8 @@ export class MockSupportRepository extends MockRepo {
     return this.idempotent(`replyTicket:${ticketId}`, idempotencyKey, body, () => {
       const ticket = this.db.tickets[ticketId];
       if (!ticket) throw new AppError(ErrorCodes.unknown);
-      if (ticket.status === 'closed' || ticket.status === 'resolved') {
-        throw new AppError(ErrorCodes.invalidState);
-      }
+      // A reply to a resolved ticket opens it again; only a closed one takes none.
+      if (ticket.status === 'closed') throw new AppError(ErrorCodes.ticketClosed);
       const message = {
         id: `tmsg-${Date.now()}`,
         body,
@@ -589,7 +644,6 @@ export class MockSupportRepository extends MockRepo {
         messages: [...ticket.messages, message],
       };
       this.db.tickets[ticketId] = updated;
-      this.db.supportEvents.emit(updated);
       this.scheduleTriageReply(ticketId);
       return updated;
     });
@@ -658,7 +712,7 @@ export class MockSettingsRepository extends MockRepo {
     return [...(this.db.trustedContacts[this.currentUser.id] ?? [])];
   }
 
-  /** Up to 5 contacts; the 6th throws ERR_INVALID_STATE. */
+  /** As `add_trusted_contact`: a number in E.164, and up to 5 contacts. */
   async addTrustedContact(options: {
     name: string;
     phoneE164: string;
@@ -671,9 +725,10 @@ export class MockSettingsRepository extends MockRepo {
       idempotencyKey,
       `${name}|${phoneE164}`,
       () => {
+        if (!/^\+[1-9][0-9]{6,14}$/.test(phoneE164)) throw new AppError(ErrorCodes.invalidArgument);
         const list = (this.db.trustedContacts[this.currentUser.id] ??= []);
         if (list.length >= MAX_TRUSTED_CONTACTS) {
-          throw new AppError(ErrorCodes.invalidState);
+          throw new AppError(ErrorCodes.trustedContactLimit);
         }
         const contact: TrustedContact = {
           id: `tc-${Date.now()}`,

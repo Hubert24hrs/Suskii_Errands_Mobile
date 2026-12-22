@@ -102,48 +102,56 @@ class _NoOrganization extends ConsumerWidget {
     final theme = Theme.of(context);
     final invitations =
         ref.watch(myOrgInvitationsProvider).value ?? const <OrgInvitation>[];
-    return ListView(
-      padding: const EdgeInsets.all(SSpacing.lg),
-      children: <Widget>[
-        if (invitations.isNotEmpty) ...<Widget>[
-          _SectionHeader(title: l10n.orgInvitations),
-          for (final invitation in invitations) ...<Widget>[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(SSpacing.md),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        l10n.orgInvitationBody(
-                          invitation.organizationName,
-                          businessRoleLabel(l10n, invitation.role),
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref
+          ..invalidate(myOrgInvitationsProvider)
+          ..invalidate(myOrganizationProvider);
+        await ref.read(myOrgInvitationsProvider.future);
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        children: <Widget>[
+          if (invitations.isNotEmpty) ...<Widget>[
+            _SectionHeader(title: l10n.orgInvitations),
+            for (final invitation in invitations) ...<Widget>[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(SSpacing.md),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          l10n.orgInvitationBody(
+                            invitation.organizationName,
+                            businessRoleLabel(l10n, invitation.role),
+                          ),
+                          style: theme.textTheme.bodyMedium,
                         ),
-                        style: theme.textTheme.bodyMedium,
                       ),
-                    ),
-                    const SizedBox(width: SSpacing.sm),
-                    SButton(
-                      label: l10n.orgInvitationAccept,
-                      expand: false,
-                      onPressed: () => _accept(context, ref, invitation),
-                    ),
-                  ],
+                      const SizedBox(width: SSpacing.sm),
+                      SButton(
+                        label: l10n.orgInvitationAccept,
+                        expand: false,
+                        onPressed: () => _accept(context, ref, invitation),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: SSpacing.sm),
+              const SizedBox(height: SSpacing.sm),
+            ],
+            const SizedBox(height: SSpacing.lg),
           ],
-          const SizedBox(height: SSpacing.lg),
+          SEmptyState(
+            icon: Icons.business_outlined,
+            title: l10n.orgNoneTitle,
+            message: l10n.orgNoneBody,
+            actionLabel: l10n.orgRegister,
+            onAction: () => _register(context, ref),
+          ),
         ],
-        SEmptyState(
-          icon: Icons.business_outlined,
-          title: l10n.orgNoneTitle,
-          message: l10n.orgNoneBody,
-          actionLabel: l10n.orgRegister,
-          onAction: () => _register(context, ref),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -507,144 +515,156 @@ class _OrgBody extends ConsumerWidget {
       for (final m in members) m.userId: m.displayName,
     };
 
-    return ListView(
-      padding: const EdgeInsets.all(SSpacing.lg),
-      children: <Widget>[
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(SSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(organization.name, style: theme.textTheme.titleLarge),
-                const SizedBox(height: SSpacing.sm),
-                Wrap(
-                  spacing: SSpacing.sm,
-                  children: <Widget>[
-                    Chip(
-                      label: Text(
-                        verificationStatusLabel(
-                          l10n,
-                          organization.verificationStatus,
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref
+          ..invalidate(myOrganizationProvider)
+          ..invalidate(orgMembersProvider)
+          ..invalidate(orgVehiclesProvider)
+          ..invalidate(orgAssignableJobsProvider);
+        // Every member may read this one. The jobs to hand out are refused to
+        // a worker, and their section says so itself.
+        await ref.read(myOrganizationProvider.future);
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(SSpacing.lg),
+        children: <Widget>[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(SSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(organization.name, style: theme.textTheme.titleLarge),
+                  const SizedBox(height: SSpacing.sm),
+                  Wrap(
+                    spacing: SSpacing.sm,
+                    children: <Widget>[
+                      Chip(
+                        label: Text(
+                          verificationStatusLabel(
+                            l10n,
+                            organization.verificationStatus,
+                          ),
                         ),
                       ),
-                    ),
-                    if (business?.suspended ?? false)
-                      Chip(label: Text(l10n.businessSuspended)),
-                    Chip(
-                      label: Text(
-                        organization.payoutAccountSet
-                            ? l10n.orgPayoutReady
-                            : l10n.orgPayoutMissing,
+                      if (business?.suspended ?? false)
+                        Chip(label: Text(l10n.businessSuspended)),
+                      Chip(
+                        label: Text(
+                          organization.payoutAccountSet
+                              ? l10n.orgPayoutReady
+                              : l10n.orgPayoutMissing,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: SSpacing.sm),
-                if (business != null) ...<Widget>[
-                  if (business.businessType != null)
-                    Text(
-                      businessTypeLabel(l10n, business.businessType!),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  if (business.registrationMasked != null)
-                    Text(
-                      l10n.businessRegistrationMasked(
-                        business.registrationMasked!,
-                      ),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                ],
-                if (organization.verificationStatus !=
-                    VerificationStatus.verified)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: SSpacing.sm),
-                    child: Text(
-                      l10n.businessVerificationNote,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    ],
                   ),
-                Text(
-                  l10n.orgMembersCount(organization.memberCount),
-                  style: theme.textTheme.bodyMedium,
-                ),
-                Text(
-                  l10n.orgVehiclesCount(organization.activeVehicleCount),
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ],
+                  const SizedBox(height: SSpacing.sm),
+                  if (business != null) ...<Widget>[
+                    if (business.businessType != null)
+                      Text(
+                        businessTypeLabel(l10n, business.businessType!),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    if (business.registrationMasked != null)
+                      Text(
+                        l10n.businessRegistrationMasked(
+                          business.registrationMasked!,
+                        ),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                  ],
+                  if (organization.verificationStatus !=
+                      VerificationStatus.verified)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: SSpacing.sm),
+                      child: Text(
+                        l10n.businessVerificationNote,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  Text(
+                    l10n.orgMembersCount(organization.memberCount),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  Text(
+                    l10n.orgVehiclesCount(organization.activeVehicleCount),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: SSpacing.lg),
-        _SectionHeader(
-          title: l10n.orgMembers,
-          actionLabel: l10n.orgInvite,
-          onAction: () => _inviteMember(context, ref),
-        ),
-        if (membersAsync.isLoading && members.isEmpty)
-          const SSkeletonListTile()
-        else if (membersAsync.hasError && members.isEmpty)
-          SErrorState(
-            title: l10n.stateErrorGeneric,
-            message: localizedError(l10n, membersAsync.error!),
-            retryLabel: l10n.actionRetry,
-            onRetry: () => ref.invalidate(orgMembersProvider),
-          )
-        else if (members.isEmpty)
-          SEmptyState(icon: Icons.group_outlined, title: l10n.orgMembersEmpty)
-        else
-          for (final member in members) ...<Widget>[
-            _memberTile(context, ref, member, theme, locale),
-            const SizedBox(height: SSpacing.sm),
-          ],
-        const SizedBox(height: SSpacing.lg),
-        _SectionHeader(
-          title: l10n.orgVehicles,
-          actionLabel: l10n.orgVehicleAdd,
-          onAction: () => _addVehicle(context, ref),
-        ),
-        if (vehiclesAsync.isLoading && vehicles.isEmpty)
-          const SSkeletonListTile()
-        else if (vehiclesAsync.hasError && vehicles.isEmpty)
-          SErrorState(
-            title: l10n.stateErrorGeneric,
-            message: localizedError(l10n, vehiclesAsync.error!),
-            retryLabel: l10n.actionRetry,
-            onRetry: () => ref.invalidate(orgVehiclesProvider),
-          )
-        else if (vehicles.isEmpty)
-          SEmptyState(
-            icon: Icons.two_wheeler_outlined,
-            title: l10n.orgVehiclesEmpty,
-          )
-        else
-          for (final vehicle in vehicles) ...<Widget>[
-            _vehicleTile(context, ref, vehicle, memberNames, theme, l10n),
-            const SizedBox(height: SSpacing.sm),
-          ],
-        const SizedBox(height: SSpacing.lg),
-        _SectionHeader(title: l10n.orgDispatch),
-        if (jobsAsync.isLoading && jobs.isEmpty)
-          const SSkeletonListTile()
-        else if (jobsAsync.hasError && jobs.isEmpty)
-          SErrorState(
-            title: l10n.stateErrorGeneric,
-            message: localizedError(l10n, jobsAsync.error!),
-            retryLabel: l10n.actionRetry,
-            onRetry: () => ref.invalidate(orgAssignableJobsProvider),
-          )
-        else if (jobs.isEmpty)
-          SEmptyState(
-            icon: Icons.local_shipping_outlined,
-            title: l10n.orgDispatchEmpty,
-          )
-        else
-          for (final job in jobs) ...<Widget>[
-            _jobTile(context, ref, job, theme, locale, l10n),
-            const SizedBox(height: SSpacing.sm),
-          ],
-      ],
+          const SizedBox(height: SSpacing.lg),
+          _SectionHeader(
+            title: l10n.orgMembers,
+            actionLabel: l10n.orgInvite,
+            onAction: () => _inviteMember(context, ref),
+          ),
+          if (membersAsync.isLoading && members.isEmpty)
+            const SSkeletonListTile()
+          else if (membersAsync.hasError && members.isEmpty)
+            SErrorState(
+              title: l10n.stateErrorGeneric,
+              message: localizedError(l10n, membersAsync.error!),
+              retryLabel: l10n.actionRetry,
+              onRetry: () => ref.invalidate(orgMembersProvider),
+            )
+          else if (members.isEmpty)
+            SEmptyState(icon: Icons.group_outlined, title: l10n.orgMembersEmpty)
+          else
+            for (final member in members) ...<Widget>[
+              _memberTile(context, ref, member, theme, locale),
+              const SizedBox(height: SSpacing.sm),
+            ],
+          const SizedBox(height: SSpacing.lg),
+          _SectionHeader(
+            title: l10n.orgVehicles,
+            actionLabel: l10n.orgVehicleAdd,
+            onAction: () => _addVehicle(context, ref),
+          ),
+          if (vehiclesAsync.isLoading && vehicles.isEmpty)
+            const SSkeletonListTile()
+          else if (vehiclesAsync.hasError && vehicles.isEmpty)
+            SErrorState(
+              title: l10n.stateErrorGeneric,
+              message: localizedError(l10n, vehiclesAsync.error!),
+              retryLabel: l10n.actionRetry,
+              onRetry: () => ref.invalidate(orgVehiclesProvider),
+            )
+          else if (vehicles.isEmpty)
+            SEmptyState(
+              icon: Icons.two_wheeler_outlined,
+              title: l10n.orgVehiclesEmpty,
+            )
+          else
+            for (final vehicle in vehicles) ...<Widget>[
+              _vehicleTile(context, ref, vehicle, memberNames, theme, l10n),
+              const SizedBox(height: SSpacing.sm),
+            ],
+          const SizedBox(height: SSpacing.lg),
+          _SectionHeader(title: l10n.orgDispatch),
+          if (jobsAsync.isLoading && jobs.isEmpty)
+            const SSkeletonListTile()
+          else if (jobsAsync.hasError && jobs.isEmpty)
+            SErrorState(
+              title: l10n.stateErrorGeneric,
+              message: localizedError(l10n, jobsAsync.error!),
+              retryLabel: l10n.actionRetry,
+              onRetry: () => ref.invalidate(orgAssignableJobsProvider),
+            )
+          else if (jobs.isEmpty)
+            SEmptyState(
+              icon: Icons.local_shipping_outlined,
+              title: l10n.orgDispatchEmpty,
+            )
+          else
+            for (final job in jobs) ...<Widget>[
+              _jobTile(context, ref, job, theme, locale, l10n),
+              const SizedBox(height: SSpacing.sm),
+            ],
+        ],
+      ),
     );
   }
 
@@ -782,6 +802,17 @@ class _OrgBody extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall,
                   ),
+                  if (job.scheduledAt != null) ...<Widget>[
+                    const SizedBox(height: SSpacing.xs),
+                    Text(
+                      l10n.jobScheduledFor(
+                        localDateTime(context, job.scheduledAt!),
+                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (price != null) ...<Widget>[
                     const SizedBox(height: SSpacing.xs),
                     Text(

@@ -52,7 +52,7 @@ class _AvailabilityCardState extends ConsumerState<_AvailabilityCard> {
   final Map<int, (int, int)?> _days = <int, (int, int)?>{};
   bool _seeded = false;
   bool _busy = false;
-  String? _saveKey;
+  final IntentKey _saveKey = IntentKey();
 
   void _seedFrom(List<AvailabilitySlot> slots) {
     if (_seeded) return;
@@ -74,11 +74,14 @@ class _AvailabilityCardState extends ConsumerState<_AvailabilityCard> {
               endMinutes: entry.value!.$2 * 60,
             ),
       ];
-      _saveKey ??= newIdempotencyKey();
       await ref
           .read(providerToolsRepositoryProvider)
-          .setAvailability(slots, idempotencyKey: _saveKey!);
-      _saveKey = null;
+          .setAvailability(
+            slots,
+            // Spelled out, because two equal lists are not equal.
+            idempotencyKey: _saveKey.of('$slots'),
+          );
+      _saveKey.done();
       ref.invalidate(availabilityProvider);
       if (mounted) {
         showSToast(
@@ -303,12 +306,16 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
   final TextEditingController _amount = TextEditingController();
   GoalPeriod _period = GoalPeriod.weekly;
   bool _busy = false;
-  String? _goalKey;
+  String? _error;
+  final IntentKey _goalKey = IntentKey();
 
   Future<void> _save() async {
     final major = double.tryParse(_amount.text.trim());
     if (major == null || major <= 0) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       // The wallet may not have loaded yet; the country pack always has. Falling straight to NGN
       // scaled a Rwandan's goal by naira's exponent, 100x too large (audit 2026-12-17, W.2).
@@ -316,28 +323,30 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
           ref.read(walletSummaryProvider).value?.available.currencyCode ??
           ref.read(bootstrapProvider).value?.countryPack.currencyCode ??
           'NGN';
-      _goalKey ??= newIdempotencyKey();
+      final target = Money.fromMajorAmount(major, currency);
       await ref
           .read(providerToolsRepositoryProvider)
           .setEarningsGoal(
-            Money.fromMajorAmount(major, currency),
+            target,
             _period,
-            idempotencyKey: _goalKey!,
+            idempotencyKey: _goalKey.of((target, _period)),
           );
-      _goalKey = null;
+      _goalKey.done();
       ref.invalidate(earningsGoalProvider);
       if (mounted) Navigator.of(context).pop();
     } on Object catch (error) {
       if (mounted) {
-        showSToast(
-          context,
-          localizedError(AppLocalizations.of(context), error),
-          isError: true,
+        setState(
+          () => _error = localizedError(AppLocalizations.of(context), error),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _edited([Object? _]) {
+    if (_error != null) setState(() => _error = null);
   }
 
   @override
@@ -357,42 +366,48 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
           right: SSpacing.lg,
           bottom: MediaQuery.of(context).viewInsets.bottom + SSpacing.lg,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(l10n.toolsGoalSet, style: theme.textTheme.titleLarge),
-            const SizedBox(height: SSpacing.md),
-            STextField(
-              label: l10n.toolsGoalAmount,
-              controller: _amount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(l10n.toolsGoalSet, style: theme.textTheme.titleLarge),
+              const SizedBox(height: SSpacing.md),
+              STextField(
+                label: l10n.toolsGoalAmount,
+                controller: _amount,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: _edited,
               ),
-            ),
-            const SizedBox(height: SSpacing.md),
-            SegmentedButton<GoalPeriod>(
-              segments: <ButtonSegment<GoalPeriod>>[
-                ButtonSegment<GoalPeriod>(
-                  value: GoalPeriod.weekly,
-                  label: Text(l10n.toolsGoalWeekly),
-                ),
-                ButtonSegment<GoalPeriod>(
-                  value: GoalPeriod.monthly,
-                  label: Text(l10n.toolsGoalMonthly),
-                ),
-              ],
-              selected: <GoalPeriod>{_period},
-              onSelectionChanged: (Set<GoalPeriod> s) =>
-                  setState(() => _period = s.first),
-            ),
-            const SizedBox(height: SSpacing.lg),
-            SButton(
-              label: l10n.toolsGoalSet,
-              loading: _busy,
-              onPressed: _busy ? null : _save,
-            ),
-          ],
+              const SizedBox(height: SSpacing.md),
+              SegmentedButton<GoalPeriod>(
+                segments: <ButtonSegment<GoalPeriod>>[
+                  ButtonSegment<GoalPeriod>(
+                    value: GoalPeriod.weekly,
+                    label: Text(l10n.toolsGoalWeekly),
+                  ),
+                  ButtonSegment<GoalPeriod>(
+                    value: GoalPeriod.monthly,
+                    label: Text(l10n.toolsGoalMonthly),
+                  ),
+                ],
+                selected: <GoalPeriod>{_period},
+                onSelectionChanged: (Set<GoalPeriod> s) => setState(() {
+                  _period = s.first;
+                  _error = null;
+                }),
+              ),
+              const SizedBox(height: SSpacing.lg),
+              SInlineError(message: _error),
+              SButton(
+                label: l10n.toolsGoalSet,
+                loading: _busy,
+                onPressed: _busy ? null : _save,
+              ),
+            ],
+          ),
         ),
       ),
     );

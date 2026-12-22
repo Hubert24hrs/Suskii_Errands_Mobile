@@ -5,11 +5,10 @@ import type { AppBootstrap } from '@/mocks/types';
  * - `promos`: the promo code box on the pay page. The Promos page and its home card need it
  *   too, but only the mock backend draws them: no real backend can list an account's promos or
  *   redeem a code outside a payment yet (`mockOnly` in components/FeatureSwitch.tsx).
- * - `referrals`: the Referrals page.
- * - `trip_share`: the Share live trip button on the tracking page. The server does not send it,
- *   so it is off: no `feature_flags` row names it. Turning it on takes that row with
- *   `client_visible` true, `trip_share_base_url` set (`create_trip_share` returns no link while
- *   it is unset), and a public page that shows a shared trip, which does not exist yet.
+ * - `referrals`: the Referrals page, and a friend's code beside the phone number at sign-up.
+ * - `trip_share`: the Share live trip button on the tracking page. The server sends it off
+ *   until `trip_share_base_url` names the page a link opens (`https://<this site>/en/trip#`,
+ *   app/[locale]/trip): `create_trip_share` returns no link while that is unset (RB-08).
  */
 export type FeatureSwitch = 'promos' | 'referrals' | 'trip_share';
 

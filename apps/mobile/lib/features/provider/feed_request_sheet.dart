@@ -47,6 +47,7 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
   int? _amountMinor;
   String? _offerKey;
   bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -57,16 +58,22 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await action();
     } on Object catch (error) {
       if (mounted) {
-        final l10n = AppLocalizations.of(context);
-        showSToast(context, localizedError(l10n, error), isError: true);
+        final message = localizedError(AppLocalizations.of(context), error);
         if (error is AppError && error.code == ErrorCodes.providerNotVerified) {
+          // The sheet gives way to the steps, so the reason goes on the page.
           Navigator.of(context).pop();
+          showSToast(context, message, isError: true);
           unawaited(context.push(AppRoutes.providerOnboarding));
+        } else {
+          setState(() => _error = message);
         }
       }
     } finally {
@@ -125,8 +132,8 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
         ref.watch(categoriesProvider).value ?? const <ServiceCategory>[];
     final serviceLabel = serviceNameById(l10n, categories, job.categoryId);
 
-    final myOffers = ref.watch(myOffersProvider).value ?? const <Offer>[];
-    final liveOffer = _liveOffer(myOffers);
+    final myOffers = ref.watch(myOffersProvider);
+    final liveOffer = _liveOffer(myOffers.value ?? const <Offer>[]);
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -146,8 +153,7 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
                   child: Text(serviceLabel, style: theme.textTheme.titleMedium),
                 ),
                 Text(
-                  MaterialLocalizations.of(context)
-                      .formatShortDate(job.createdAt),
+                  localDate(context, job.createdAt),
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -160,6 +166,11 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
               _row(l10n.createLandmarkLabel, job.pickup.landmarkNote!),
             if (job.destination != null)
               _row(l10n.detailDestinationLabel, job.destination!.label),
+            if (job.scheduledAt != null)
+              _row(
+                l10n.detailScheduledLabel,
+                localDateTime(context, job.scheduledAt!),
+              ),
             if (job.preferredPrice != null)
               _row(
                 l10n.detailPriceLabel,
@@ -170,7 +181,11 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
               ProviderOfferCard(
                 key: ValueKey<String>(liveOffer.id),
                 offer: liveOffer,
+                onAccepted: Navigator.of(context).pop,
               )
+            else if (!myOffers.hasValue && !myOffers.hasError)
+              // Not the composer yet: there may be a negotiation to answer.
+              const SSkeletonCard()
             else
               _composer(l10n, theme),
           ],
@@ -193,6 +208,7 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
             setState(() {
               _amountMinor = value;
               _offerKey = null;
+              _error = null;
             });
           },
         ),
@@ -200,9 +216,13 @@ class _FeedRequestSheetState extends ConsumerState<FeedRequestSheet> {
         STextField(
           label: l10n.offersCounterMessageLabel,
           controller: _messageController,
-          onChanged: (_) => _offerKey = null,
+          onChanged: (_) => setState(() {
+            _offerKey = null;
+            _error = null;
+          }),
         ),
         const SizedBox(height: SSpacing.md),
+        SInlineError(message: _error),
         SButton(
           label: l10n.offerComposerSend,
           loading: _busy,

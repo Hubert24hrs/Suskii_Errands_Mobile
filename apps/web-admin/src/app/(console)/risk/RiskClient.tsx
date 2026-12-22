@@ -29,9 +29,9 @@ function riskStatusChip(status: RiskStatus) {
   return <StatusChip label={label} tone={tone} />;
 }
 
-/** Kind labels — dict.risk.kinds covers the full RiskCaseKind union. */
+/** A rule the server adds before this console knows it still reads as its own key. */
 function riskKindLabel(kind: RiskCase['kind']): string {
-  return dict.risk.kinds[kind];
+  return (dict.risk.kinds as Record<string, string>)[kind] ?? kind;
 }
 
 function RiskDetail({

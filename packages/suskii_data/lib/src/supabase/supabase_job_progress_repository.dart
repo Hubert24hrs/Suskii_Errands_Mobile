@@ -108,7 +108,7 @@ class SupabaseJobProgressRepository implements JobProgressRepository {
       'p_request_id': jobId,
       'p_kind': kind.name,
       'p_storage_path': storagePath,
-      'p_device_captured_at': capturedAt?.toIso8601String(),
+      'p_device_captured_at': capturedAt?.toUtc().toIso8601String(),
       'p_lat': lat,
       'p_lng': lng,
     });

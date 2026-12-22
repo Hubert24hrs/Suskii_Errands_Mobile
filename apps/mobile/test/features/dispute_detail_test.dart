@@ -9,6 +9,7 @@ import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/error_l10n.dart';
+import 'package:suskii_mobile/app/labels.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/features/shared/dispute_detail_page.dart';
 import 'package:suskii_mobile/features/shared/dispute_widgets.dart';
@@ -455,18 +456,18 @@ void main() {
       final due = _opened.add(const Duration(hours: 48));
       final hour = MaterialLocalizations.of(context)
           .formatTimeOfDay(TimeOfDay.fromDateTime(due.toLocal()));
-      expect(disputeDeadline(context, due), endsWith(hour));
+      expect(localDateTime(context, due), endsWith(hour));
       expect(
         find.text(
           l10n.disputeSlaLabel(
-            disputeDeadline(context, _opened.add(const Duration(hours: 24))),
+            localDateTime(context, _opened.add(const Duration(hours: 24))),
           ),
         ),
         findsOneWidget,
       );
       await reveal(tester, const Key('dispute-add-photos'));
       expect(
-        find.text(l10n.disputeEvidenceDue(disputeDeadline(context, due))),
+        find.text(l10n.disputeEvidenceDue(localDateTime(context, due))),
         findsOneWidget,
       );
     });

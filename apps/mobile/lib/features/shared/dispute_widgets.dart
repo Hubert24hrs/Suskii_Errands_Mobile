@@ -9,15 +9,6 @@ bool disputeIsActive(Dispute dispute) =>
     dispute.status == DisputeStatus.open ||
     dispute.status == DisputeStatus.inReview;
 
-/// A deadline in the reader's own time, with the hour: a question can leave a
-/// side 24 hours, and the server's timestamps are UTC.
-String disputeDeadline(BuildContext context, DateTime at) {
-  final dates = MaterialLocalizations.of(context);
-  final local = at.toLocal();
-  return '${dates.formatMediumDate(local)}, '
-      '${dates.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
-}
-
 /// Who opened [dispute], as the person reading it would say it. Support opens
 /// a review of a paid job that stopped moving, and neither side did that.
 String disputeOpenedByLabel(AppLocalizations l10n, Dispute dispute) =>

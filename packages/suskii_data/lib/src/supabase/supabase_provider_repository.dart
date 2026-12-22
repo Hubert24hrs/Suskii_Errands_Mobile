@@ -18,6 +18,10 @@ class SupabaseProviderRepository implements ProviderRepository {
 
   final SupabaseGateway _gateway;
 
+  static const String _offerColumns =
+      'id, thread_id, request_id, provider_id, author_side, amount_minor, '
+      'currency, message, status, round, expires_at, created_at';
+
   @override
   Future<ProviderHomeSummary> getHomeSummary() async {
     // One call (CR-20260923-05, contracts 2.0.0): online, standing, today's
@@ -81,21 +85,25 @@ class SupabaseProviderRepository implements ProviderRepository {
         .toList(growable: false);
   }
 
+  // Offers are broadcast per thread (`request:<id>:provider:<id>`), never to a
+  // provider's own topic, so the timer brings a counter here, at the pace the
+  // customer's board refreshes. Only the newest: an offer lapses in minutes,
+  // and an open page must not fetch months of them every few seconds.
   @override
-  Future<List<Offer>> getMyOffers() async {
+  Stream<List<Offer>> watchMyOffers() => _gateway.streamRead(() async {
     final rows = await _gateway.selectList(
       'offers',
-      'id, thread_id, request_id, provider_id, author_side, amount_minor, '
-          'currency, message, status, round, expires_at, created_at',
+      _offerColumns,
       column: 'provider_id',
       value: _gateway.currentAuthUserId!,
       orderBy: 'created_at',
       ascending: false,
+      limit: 200,
     );
     // The provider's own offers — the display card is the caller's own, so
     // no get_provider_card lookup.
     return rows.map((row) => offerFromRow(row)).toList(growable: false);
-  }
+  }, every: const Duration(seconds: 10));
 
   @override
   Stream<List<JobRequest>> watchMyJobs() => _gateway
@@ -171,8 +179,7 @@ class SupabaseProviderRepository implements ProviderRepository {
     });
     final row = await _gateway.selectSingle(
       'offers',
-      'id, thread_id, request_id, provider_id, author_side, amount_minor, '
-          'currency, message, status, round, expires_at, created_at',
+      _offerColumns,
       column: 'id',
       value: SupabaseGateway.asId(id),
     );

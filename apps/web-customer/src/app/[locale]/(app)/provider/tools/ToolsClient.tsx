@@ -62,7 +62,7 @@ function Insights({ dict }: { dict: Dictionary }) {
       <h2 className={sectionTitle}>{t.insights}</h2>
       {insights.isPending ? (
         <StateBlock variant="loading" />
-      ) : insights.isError ? (
+      ) : insights.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, insights.error)} retryLabel={dict.common.retry} onRetry={() => void insights.refetch()} />
       ) : (
         <>
@@ -174,7 +174,7 @@ function Heatmap({ dict }: { dict: Dictionary }) {
       <h2 className={sectionTitle}>{t.heatmap}</h2>
       {zones.isPending ? (
         <StateBlock variant="loading" />
-      ) : zones.isError ? (
+      ) : zones.isLoadingError ? (
         <StateBlock variant="error" errorMessage={errorText(dict, zones.error)} retryLabel={dict.common.retry} onRetry={() => void zones.refetch()} />
       ) : zones.data.length === 0 ? (
         <p className={mutedText}>{t.heatmapEmpty}</p>

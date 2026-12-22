@@ -398,6 +398,9 @@ Four exception kinds, all in the console's payment exceptions list (finance and 
     (audit 2026-12-19b, A.10). The booking takes the job's share back and the hold ends, so
     approval no longer stops a withdrawal the balance does not cover. Reject one the provider's
     available balance no longer covers.
+  - Choose *Other* as the reason when rejecting for either (2026-12-22): the provider's wallet now
+    gives the reason that was chosen, and the other three say something is wrong with the provider
+    or their account. RB-04 has the rest.
   - A chargeback on a **tip** on the same job no longer lowers the hold: it takes back the tip,
     not the job's earnings.
   - The payout run leaves a job waiting only when that job has something to pay and a hold is

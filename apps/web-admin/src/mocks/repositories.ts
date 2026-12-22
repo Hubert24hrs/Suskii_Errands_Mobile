@@ -32,6 +32,7 @@ import {
 } from './repos/config';
 import { MockAdminUsersRepository } from './repos/adminUsers';
 import { MockAiUsageRepository, MockServicesRepository } from './repos/catalogue';
+import { MockManualPayoutsRepository } from './repos/manualPayouts';
 import { MockMeetVerificationRepository } from './repos/meetVerification';
 import { MockOnboardingRepository } from './repos/onboarding';
 
@@ -69,6 +70,7 @@ export {
   MockAdminUsersRepository,
   MockServicesRepository,
   MockAiUsageRepository,
+  MockManualPayoutsRepository,
   MockMeetVerificationRepository,
   MockOnboardingRepository,
 };
@@ -81,6 +83,7 @@ export const directoryRepository = new MockDirectoryRepository(db, mockBehavior)
 export const verificationRepository = new MockVerificationRepository(db, mockBehavior);
 export const jobsRepository = new MockJobsRepository(db, mockBehavior);
 export const paymentsRepository = new MockPaymentsRepository(db, mockBehavior);
+export const manualPayoutsRepository = new MockManualPayoutsRepository(db, mockBehavior);
 export const referralRepository = new MockReferralRepository(db, mockBehavior);
 export const promoRepository = new MockPromoRepository(db, mockBehavior);
 export const disputeRepository = new MockDisputeRepository(db, mockBehavior);

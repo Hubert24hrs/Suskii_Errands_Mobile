@@ -12,10 +12,7 @@ import '../support/harness.dart';
 /// reveal appeared only after leaving the round and opening it again.
 void main() {
   testWidgets('the reveal arrives on a round held open', (tester) async {
-    final app = await TestApp.pump(
-      tester,
-      prefs: const <String, Object>{'welcome_seen': true},
-    );
+    final app = await TestApp.pump(tester);
     app.database.meet.v5 = true;
     await signInThroughUi(tester);
     app.container.read(routerProvider).go(AppRoutes.meetGamePath('meet-r-1'));

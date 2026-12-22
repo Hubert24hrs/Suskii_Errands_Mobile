@@ -125,7 +125,7 @@ export function MeetAccountClient({ locale, dict }: { locale: Locale; dict: Dict
         </Link>
       </div>
     );
-  } else if (me.isError) {
+  } else if (me.isLoadingError) {
     body = (
       <StateBlock
         variant="error"

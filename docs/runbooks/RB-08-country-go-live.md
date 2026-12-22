@@ -328,14 +328,63 @@ drain needs.
 
 ### Phase B: release day
 
+**The order for 1.6.0** (2026-12-22; owner's decisions OD-82, OD-88, OD-89, OD-90). Each line starts
+when the one above it is done, and **e to h happen on one day**. Until *Publish*, only the team uses
+production, so anything before it can still be put right quietly.
+
+- **a. Production runs the release** and passes its smoke test (step 4, RB-14).
+- **b. The public site and the staff console are deployed**, the console against production (step 6).
+  Open the privacy policy, the terms, the child safety page and the Meet guidelines on a phone, and
+  read what they say about Meet. Then the build and the store forms go to Google for review (RB-15):
+  Google reads the policy together with the forms, and managed publishing holds everything back until
+  *Publish*.
+- **c. Somebody can pay providers in every open country** ([Rwanda below](#rwanda-on-the-day)):
+  `payouts.by_hand` is on for the country, and the person who pays has opened *Payments* in the
+  console (RB-04).
+- **d. One real errand in each open country** on the build that will be published: paid, confirmed,
+  paid out and recorded. One more is paid and refunded (HANDOVER §8). Allow two days: a payout falls
+  due 24 hours after the customer confirms (`settlement_hold_hours`).
+- **e. The alarms watch production** (step 4, *Monitoring follows the users*). An SOS, a child-safety
+  report or a payout that waits reaches a person only through them, so Meet does not open and nothing
+  is published before this has finished. They can watch one backend at a time, and from here nothing
+  watches the old one: that is why the rest follows the same day.
+- **f. Meet opens to everyone:** [its checklist](#opening-suskii-meet-to-everyone).
+- **g. Publish the app, and move the customer website to production with it** (step 6), when nobody is
+  in the middle of an errand on the old backend (step 1 returns no row).
+- **h. The people on 1.5.0 are told**, as soon as the new version can be downloaded (step 6).
+
+Ask Suskii is not in the order. It goes on when the steps in RB-11 are done, before or after.
+
 4. **The backends.**
    - **Production** (new project): `deploy-production` applies every migration, this one included,
      then the functions (RB-14). Nothing needs draining there.
    - **The testers' backend**, if it is retired at launch (OD-33; the owner's plan):
      - Do not migrate it.
      - Confirm step 1 returns no rows, so nobody is mid-errand.
-     - Then retire it as HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into
-       production, so pause it once the new build is out.
+     - **Do not pause it that day.** 1.5.0 talks to it, and an app whose backend is paused tells people
+       to check their network. Make it ask for the update instead, on the day of the release, when
+       Google Play offers the new version to everybody and the customer website is on production (line
+       g): the website calls the same function. On that project only, save what this returns:
+
+       ```sql
+       SELECT pg_get_functiondef(
+         'public.get_bootstrap(character, public.device_platform)'::regprocedure);
+       ```
+
+       and then run this. 1.5.0 opens on "Please update the app to continue." from its next start, and
+       nobody can begin an errand there. To undo it, run the text you saved.
+
+       ```sql
+       CREATE OR REPLACE FUNCTION public.get_bootstrap(
+         p_country_code char(2) DEFAULT NULL, p_platform public.device_platform DEFAULT NULL)
+       RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+       BEGIN
+         RAISE EXCEPTION 'ERR_FORCE_UPDATE_REQUIRED' USING ERRCODE = 'P0001';
+       END $$;
+       ```
+
+     - Keep it running like that for some weeks [A: how long is the owner's choice], then retire it as
+       HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into production.
    - **Monitoring follows the users.** Until the new build is out, `infra-prod` keeps naming the
      testers' backend, so its health check and SOS alarm still cover the people on the public app.
      That backend answers 400 to the cost, security and money alarms' scopes (`alarms.tf`), so set
@@ -361,7 +410,7 @@ drain needs.
        the old check, usually an alert policy: find it in Cloud Monitoring (Alerting), take the old
        check out of it, and apply once more;
      - once an `apply` has finished cleanly, all five alarms watch production and nothing watches
-       the testers' backend, so pause it the same day, and not before;
+       the testers' backend, so it has to ask for the update the same day (above), and not before;
      - This path has never run against Google. Checked offline on 2026-12-20 with Terraform 1.16.3,
        the pinned `google` 8.3.0 and a hand-written state: a new host forces each check's
        replacement, `+/-` here and `-/+` without `create_before_destroy`; the policies change in
@@ -383,15 +432,30 @@ drain needs.
      - The quote shows it, but tell them before they pay.
 
 5. **Deploy the concierge** only after the migration on that backend (its prompts flag the cash
-   payment that direct mode asked for), and only if the eval gate passed.
+   payment that direct mode asked for), and only if the eval gate passed. A new project has it
+   deployed and switched off: RB-11, *Switching Ask Suskii on*.
 
-6. **Release the app and the website.** Promote the new build (RB-15), then raise
-   `min_supported_app_version` to it (RB-13), but never above a version that is available in the
-   stores. Then run `web-deploy` and publish the rewritten terms. See the known gap above: until the
-   update screen exists, tell users to update.
+6. **Release the websites and the app.**
+   - **First the public site and the console** (line b).
+     `python supabase/tools/set_app_backend.py <production ref> web-production`, then `web-deploy` for
+     `web-marketing` and `web-admin`. Not `all`, and not `web-customer` before line g: it would be
+     built against production too. The rewritten terms are published with the first. Check that
+     `openIn` in `apps/web-marketing/src/lib/i18n/en.ts` names the countries that are open.
+   - **Then the app and the customer website together** (line g). Publish the new build (RB-15) and run
+     `web-deploy` for `web-customer`: from here on people make their accounts on production. When
+     Google Play offers the build to everybody, raise `min_supported_app_version` to it (RB-13), never
+     above a version that is available in the stores. See the known gap above: until the update screen
+     exists, tell users to update.
+   - **Then the users' notice**, `docs/store/notice-to-1-5-0-users.md`. Everybody with an account on
+     the old backend gets it by email the same day, once, after a phone in each open country has been
+     offered the new version. It has to say that **people create their account again, because the old
+     account and its password do not work in the new version**: the sign-in page says so only after a
+     password has failed. The owner approves the words and the sending, and sends it from the mailbox
+     that answers `support@suskiierrand.com`. It does not go through Resend, whose daily limit the
+     new sign-ups need (OD-88), and staging sends no email that day.
 
 7. **Afterwards:**
-   - One supervised, real, low-value payment and payout in each country (HANDOVER §8 item 10).
+   - Look at the queues every day from now on (RB-01, *The queues, every day*).
    - On any backend that was migrated with float jobs in flight, find those left without a receipt
      (OD-72 (c)). Support asks each provider to file a first receipt from the job screen:
 
@@ -407,7 +471,85 @@ drain needs.
    - Record the date, the counts from step 1 and anything that surprised you in `HANDOFF.md`, and
      fill in *Last rehearsed* above.
 
-**Backout.** Before the migration runs on a backend, a country there can be put back to `direct` by
+### Rwanda on the day
+
+Rwanda opens together with Nigeria if somebody there can pay the providers by hand (OD-90). Before the
+day that person has:
+
+- an ordinary Suskii account with the email they will use as staff, and never a provider account,
+  because money must not reach the person who sends it;
+- a finance officer's access for Rwanda only. Two super admins do that by proposal. With one, nobody
+  can sign it, so the owner names the person and the insert of step 0 is run with
+  `ARRAY['finance_officer']::public.admin_role[]` and `ARRAY['RW']::char(2)[]`;
+- their email in the Cloudflare Access policy of the console (`infra/web/README.md`);
+- an authenticator app, which the console asks for at the first sign-in.
+
+**If that is not ready, Nigeria opens alone** and Rwanda follows with one switch and no new app. On
+production, before *Publish* (SQL editor; it stops if somebody already has an account there):
+
+```sql
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.profiles p WHERE p.country_code = 'RW') THEN
+    RAISE EXCEPTION 'Somebody already has an account in Rwanda: look first';
+  END IF;
+  UPDATE public.countries SET status = 'disabled' WHERE code = 'RW';
+END $$;
+```
+
+Then `openIn` (step 6) becomes `'Nigeria'` and `web-marketing` is deployed again. People in Rwanda get
+the notice's own text for them. To open Rwanda later, set the status to `'beta'`, put the line back
+and deploy.
+
+### Opening Suskii Meet to everyone
+
+The owner's decision (OD-82): Meet is open to every adult in the open countries from the first public
+release, in one step. It opens when all of this is true **on production**, and not before:
+
+1. **The alarms watch production** (line e). A child-safety report has to reach somebody within two
+   hours, also at night.
+2. **Google's check answers.** With Meet open to testers only (RB-17 section 8, steps 1 and 2), send
+   one photo and one photo status from a test account. Both must say `clean` (RB-17 section 2, *Is
+   Google's check running?*). Until it answers, every photo waits for a person, and a new member
+   cannot be found before somebody has looked.
+3. **Staff can act on what comes in.** A second test account reports the first. Somebody else finds it
+   in *Meet safety*, takes it, decides it and closes it. What waits under *Content waiting* can be
+   allowed or removed there too. Nobody can handle their own report, and a child-safety one keeps the
+   alarm on until it is dealt with, so finish it the same hour.
+4. **The opening checklist is ticked** (console, *Meet safety*, *Opening checklist*), each item by
+   somebody who has just looked, with a note that says what they saw. The two public pages count only
+   after line b.
+5. **Nothing is missing.** This must return no row:
+
+   ```sql
+   SELECT 'checklist' AS what, s.item AS missing FROM private.meet_readiness_state() s
+   WHERE 'm1' = ANY (s.gates) AND NOT s.done
+   UNION ALL
+   SELECT 'country not ready', c.code::text FROM public.countries c
+   WHERE c.status IN ('beta', 'live') AND NOT private.meet_country_ready(c.code)
+   UNION ALL
+   SELECT 'switch with a country of its own', f.key || ' ' || f.country_code FROM public.feature_flags f
+   WHERE f.key LIKE 'meet.%' AND f.country_code IS NOT NULL
+   UNION ALL
+   SELECT 'setting the workers need', n FROM unnest(ARRAY['edge_functions_url', 'worker_api_key']) n
+   WHERE NOT EXISTS (SELECT 1 FROM vault.secrets v WHERE v.name = n)
+   UNION ALL
+   SELECT 'job', 'meet-media-dispatch'
+   WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'meet-media-dispatch' AND j.active);
+   ```
+
+6. **Open it** (RB-17 section 8). Then, on a phone in each open country, join with a new account that is
+   not a tester, add a photo and see other people.
+
+**Paid plans** open after that, when their own list is complete (RB-20, *Switching `meet.vip` on*).
+
+**To close Meet again**, at any moment and for everybody: switch `meet.v5` off (RB-17 section 8). It
+is never refused, and nothing is deleted. Close it if nobody can look at reports for a night, or if
+Google's check stops and the photos pile up faster than people can look.
+
+### Backout of the cut-over
+
+Before the migration runs on a backend, a country there can be put back to `direct` by
 another approved change. Once it has run, it cannot: the CHECK refuses `direct`, and `confirm_hire`
 and its kin are dropped. From then on, fix forward. A broken app release is stopped in the store
 (RB-15 §7).

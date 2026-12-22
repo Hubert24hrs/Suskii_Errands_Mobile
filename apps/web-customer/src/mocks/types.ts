@@ -12,6 +12,18 @@ export interface GeoPoint {
   longitude: number;
 }
 
+/** Where a typed address is, and what the map calls it (`placesRepository.searchAddress`). */
+export interface FoundAddress {
+  label: string;
+  point: GeoPoint;
+}
+
+/** Where the provider of a running job was last seen, and when, on this device's clock. */
+export interface LivePosition {
+  point: GeoPoint;
+  at: Date;
+}
+
 /** The customer's home address (`my_home_place`), the default pickup. */
 export interface HomePlace {
   id: string;
@@ -714,6 +726,8 @@ export interface ReferralSummary {
   earnedTotal: Money;
   holding: Money;
   available: Money;
+  /** Somebody invited this person: they cannot add another code. */
+  hasReferrer: boolean;
 }
 
 /**
@@ -890,8 +904,19 @@ export interface SosAlert {
 
 /** Shareable, expiring live-tracking link for trusted contacts. */
 export interface TripShare {
+  id: string;
   url: string;
   /** Server timestamp — render countdowns against the clock offset. */
+  expiresAt: Date;
+}
+
+/** What a trip link shows whoever holds it: no names, no address in words, nothing once the errand ends. */
+export interface SharedTrip {
+  status: JobStatus;
+  /** The provider's last position on this errand, while they are on the way or at work. */
+  provider?: GeoPoint;
+  providerAt?: Date;
+  destination?: GeoPoint;
   expiresAt: Date;
 }
 
@@ -1022,6 +1047,11 @@ export interface ActiveJobBanner {
 /** Everything the app shell needs on cold start. */
 export interface AppBootstrap {
   countryPack: CountryPack;
+  /** Where Suskii is open, by country code. */
+  openCountries: string[];
+  /** Where this visitor is, when Suskii is not open there: `countryPack` is then the first open
+   * country's. Never set for an account that has a country. */
+  closedCountry?: string;
   featureFlags: Record<string, boolean>;
   /**
    * Per-language voice-concierge availability (OD-17). Absent/false means

@@ -87,7 +87,7 @@ export function ProviderJobsClient({ locale, dict }: { locale: Locale; dict: Dic
         <h2 className={sectionTitle}>{t.history}</h2>
         {history.isPending ? (
           <StateBlock variant="loading" />
-        ) : history.isError ? (
+        ) : history.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, history.error)}

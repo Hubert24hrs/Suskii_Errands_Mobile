@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:suskii_core/suskii_core.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_mobile/app/push_notifications.dart';
 import 'package:suskii_mobile/app/router.dart';
@@ -108,9 +109,18 @@ void main() {
         routeForPushLink('/referrals', UserMode.customer),
         AppRoutes.customerReferrals,
       );
+      // A reply from support, and what staff decided about the account: each
+      // opens in the mode the person is in (V1).
+      for (final mode in UserMode.values) {
+        expect(routeForPushLink('/support/$id', mode), '/customer/support/$id');
+      }
       expect(
-        routeForPushLink('/support/$id', UserMode.customer),
-        '/customer/support/$id',
+        routeForPushLink('/account', UserMode.customer),
+        AppRoutes.customerProfile,
+      );
+      expect(
+        routeForPushLink('/account', UserMode.provider),
+        AppRoutes.providerProfile,
       );
       expect(
         routeForPushLink('/provider/jobs/$id', UserMode.provider),
@@ -162,6 +172,31 @@ void main() {
         expect(routeForPushLink('/meet/chats', mode), AppRoutes.meet);
       }
     });
+
+    test(
+      'what only a provider can open is never the way in for a customer',
+      () {
+        // Followed in customer mode only when the app could not switch, because
+        // the person is not a provider (V6).
+        for (final (String link, String page) in <(String, String)>[
+          // Money a referral earned, or a payout account of theirs.
+          ('/earnings', AppRoutes.customerWallet),
+          ('/offers', AppRoutes.customerHome),
+          ('/business', AppRoutes.customerHome),
+          ('/provider/jobs/$id', AppRoutes.customerHome),
+          ('/provider/requests/$id', AppRoutes.customerHome),
+          // Being checked comes before being a provider.
+          ('/provider/documents', AppRoutes.providerKyc),
+        ]) {
+          expect(routeForPushLink(link, UserMode.customer), page, reason: link);
+        }
+        // What the server sends a provider for a new errand nearby.
+        expect(
+          routeForPushLink('/provider/requests/$id', UserMode.provider),
+          AppRoutes.providerFeed,
+        );
+      },
+    );
 
     test('a verification decision opens the provider checklist', () {
       // decide_kyc_step links to /verify, and the only steps a person can
@@ -239,6 +274,21 @@ void main() {
       messaging.launch = {'deep_link': '/jobs/$id'};
       final r = make();
       await r.signedIn();
+      expect(navigated, [
+        {'deep_link': '/jobs/$id'},
+      ]);
+      await r.dispose();
+    });
+
+    test('a failed registration does not lose the launch', () async {
+      messaging.launch = {'deep_link': '/jobs/$id'};
+      final r = PushRegistration(
+        messaging: messaging,
+        prefs: prefs,
+        register: (_, _) => throw const AppError(ErrorCodes.network),
+        navigate: navigated.add,
+      );
+      await expectLater(r.signedIn(), throwsA(isA<AppError>()));
       expect(navigated, [
         {'deep_link': '/jobs/$id'},
       ]);

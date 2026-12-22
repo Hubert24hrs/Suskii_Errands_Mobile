@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(27);
+SELECT plan(30);
 -- The photo the request attaches is uploaded first: create_request checks it exists (20261218150400).
 INSERT INTO storage.objects (bucket_id, name) VALUES
   ('request-media', 'f1111111-1111-4111-8111-111111111111/parcel.jpg');
@@ -77,8 +77,8 @@ SELECT throws_ok(
 
 SELECT is(public.publish_request((SELECT id FROM r), 'key-publish-000000000000001'),
   'published'::public.job_status, 'a verified customer publishes their draft');
-SELECT ok((SELECT expires_at IS NOT NULL FROM public.requests WHERE id = (SELECT id FROM r)),
-  'publishing starts the request TTL');
+SELECT is((SELECT expires_at FROM public.requests WHERE id = (SELECT id FROM r)),
+  now() + interval '24 hours', 'publishing starts the request TTL, a day for an errand with no day of its own');
 SELECT is(public.publish_request((SELECT id FROM r), 'key-publish-000000000000001'),
   'published'::public.job_status, 'publishing twice with one key replays');
 SELECT throws_ok(
@@ -139,6 +139,22 @@ WHERE id = (SELECT id FROM r);
 SELECT is(private.expire_requests(), 1, 'the expiry job closes a request nobody took');
 SELECT is((SELECT status FROM public.requests WHERE id = (SELECT id FROM r)), 'expired'::public.job_status,
   'and marks it expired');
+
+-- C15: an errand published ahead of its day is still there when the day comes.
+SET LOCAL ROLE authenticated;
+CREATE TEMP TABLE r3 AS
+  SELECT 'saturday' AS name, public.create_request('key-create-0000000000000004', 'personal_assistance',
+           'Clean the flat on Saturday', 'Yaba', p_scheduled_at => now() + interval '5 days') AS id
+  UNION ALL
+  SELECT 'tonight', public.create_request('key-create-0000000000000005', 'personal_assistance',
+           'Collect a cake tonight', 'Yaba', p_scheduled_at => now() + interval '3 hours');
+SELECT public.publish_request(id, 'key-publish-00000000-' || name) FROM r3;
+RESET ROLE;
+SELECT is((SELECT r.expires_at FROM public.requests r JOIN r3 ON r3.id = r.id WHERE r3.name = 'saturday'),
+  now() + interval '5 days', 'an errand five days away takes offers until its time');
+SELECT is((SELECT r.expires_at FROM public.requests r JOIN r3 ON r3.id = r.id WHERE r3.name = 'tonight'),
+  now() + interval '24 hours', 'and one a few hours away keeps the whole day');
+SELECT is(private.expire_requests(), 0, 'so the expiry job closes neither');
 
 SELECT * FROM finish();
 ROLLBACK;

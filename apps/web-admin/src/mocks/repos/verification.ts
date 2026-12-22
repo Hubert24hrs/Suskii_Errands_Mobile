@@ -11,6 +11,7 @@ import type {
   VerificationQueueItem,
   VerificationQueueStatus,
 } from '../types';
+import { sentAgainSince } from '../../lib/supabase/verificationMappers';
 import { MockRepo } from './base';
 
 export interface VerificationFilter {
@@ -57,11 +58,15 @@ export class MockVerificationRepository extends MockRepo {
     });
   }
 
-  async approve(itemId: string, idempotencyKey: string): Promise<VerificationQueueItem> {
+  async approve(
+    itemId: string,
+    idempotencyKey: string,
+    seen?: VerificationQueueItem,
+  ): Promise<VerificationQueueItem> {
     await this.gate();
     this.requirePermission('verification.review');
     return this.idempotent(`verification.approve:${itemId}`, idempotencyKey, '', () => {
-      const item = this.requireReviewable(itemId);
+      const item = this.requireReviewable(itemId, seen);
       item.status = 'approved';
       item.reviewedAt = this.now();
       this.setSubjectVerification(item, 'verified');
@@ -74,6 +79,7 @@ export class MockVerificationRepository extends MockRepo {
     itemId: string,
     reasonKey: string,
     idempotencyKey: string,
+    seen?: VerificationQueueItem,
   ): Promise<VerificationQueueItem> {
     await this.gate();
     this.requirePermission('verification.review');
@@ -82,7 +88,7 @@ export class MockVerificationRepository extends MockRepo {
       idempotencyKey,
       reasonKey,
       () => {
-        const item = this.requireReviewable(itemId);
+        const item = this.requireReviewable(itemId, seen);
         item.status = 'rejected';
         item.reviewedAt = this.now();
         item.decisionReasonKey = reasonKey;
@@ -101,18 +107,23 @@ export class MockVerificationRepository extends MockRepo {
   async requestDocumentView(
     itemId: string,
     idempotencyKey: string,
+    uploadRef?: string,
   ): Promise<DocumentViewGrant> {
     await this.gate();
     this.requireSensitive('verification.view_document');
     return this.idempotent(
       `verification.view_document:${itemId}`,
       idempotencyKey,
-      '',
+      uploadRef ?? '',
       () => {
         const item = this.db.verificationQueue[itemId];
         if (!item) throw new AppError(ErrorCodes.unknown);
+        if (uploadRef !== undefined && !item.uploadRefs?.includes(uploadRef)) {
+          throw new AppError(ErrorCodes.sentAgain);
+        }
         const grant: DocumentViewGrant = {
           itemId,
+          uploadRef: uploadRef ?? item.uploadRefs?.[0],
           viewToken: globalThis.crypto.randomUUID(),
           url: `https://docs.suskii.invalid/v/${globalThis.crypto.randomUUID()}`,
           expiresAt: new Date(this.now().getTime() + DOCUMENT_VIEW_TTL_MS),
@@ -180,9 +191,13 @@ export class MockVerificationRepository extends MockRepo {
     };
   }
 
-  private requireReviewable(itemId: string): VerificationQueueItem {
+  private requireReviewable(
+    itemId: string,
+    seen: VerificationQueueItem | undefined,
+  ): VerificationQueueItem {
     const item = this.db.verificationQueue[itemId];
     if (!item) throw new AppError(ErrorCodes.unknown);
+    if (seen && sentAgainSince(seen, item)) throw new AppError(ErrorCodes.sentAgain);
     if (item.status === 'approved' || item.status === 'rejected') {
       throw new AppError(ErrorCodes.alreadyReviewed);
     }

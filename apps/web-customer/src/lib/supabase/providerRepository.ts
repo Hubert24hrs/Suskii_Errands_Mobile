@@ -186,17 +186,16 @@ export class SupabaseProviderRepository {
       unsubscribe = this.gateway.watchRows(
         'jobs',
         'request_id',
-        (rows) => {
-          void Promise.all(
+        async (rows) => {
+          const jobs = await Promise.all(
             rows.map((row) => loadJobRequestRow(this.gateway, SupabaseGateway.asId(row['request_id']))),
-          ).then((jobs) => {
-            if (!active) return;
-            onChange(
-              jobs
-                .filter((j): j is JobRequest => j !== null && !isTerminalJobStatus(j.status))
-                .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
-            );
-          });
+          );
+          if (!active) return;
+          onChange(
+            jobs
+              .filter((j): j is JobRequest => j !== null && !isTerminalJobStatus(j.status))
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
+          );
         },
         // A job's status lives on its request, so every tick reloads them.
         { column: 'provider_id', value: me, filterColumn: 'provider_id', filterValue: me, topics: [`user:${me}`], distinct: false },

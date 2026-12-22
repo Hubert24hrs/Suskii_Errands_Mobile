@@ -30,8 +30,12 @@ once, by a trigger on `withdrawals`, and `payments-worker` is woken to start the
 - Providers reporting money promised and not arriving.
 - A gateway reversal webhook.
 - Withdrawals sitting in `awaiting_approval` past the SLA because nobody approved them.
-- The money alarm (`health?scope=money`) with `checks.stuck_payouts` failing: a payout has waited
-  24 hours on the gateway. See *Payout stuck at the gateway* below.
+- The money alarm (`health?scope=money`) with `checks.held_payouts` failing: Flutterwave refused a
+  payout for a reason of ours, and it waits for staff. See *Payout held for staff* below.
+- The same alarm with `checks.stuck_payouts` failing: a payout has waited 24 hours on the gateway. See
+  *Payout stuck at the gateway* below.
+- The same alarm with `checks.payouts_by_hand` failing: a payout that a person has to send has waited
+  12 hours. See *Paying providers by hand* below.
 
 ## Impact
 
@@ -56,12 +60,16 @@ person on the other end may have planned around it.
 
 **Stop conditions.**
 
-- **Never pay a provider out-of-band** and reconcile later. It reliably produces a double payment.
-- **Never mark a payout `succeeded` by hand.** That posts settlement. The only door is
-  `public.gateway_record_payout_result`, granted to `service_role`.
+- **Never send a provider money that the console does not list under *Pay providers by hand*,** and
+  reconcile later. It reliably produces a double payment, because a payout that Flutterwave sends can
+  still go through.
+- **Never mark a payout that Flutterwave sends `succeeded` by hand.** That posts settlement. The only
+  door is `public.gateway_record_payout_result`, granted to `service_role`, and since 2026-12-22 the
+  database refuses to record such a payout as paid by hand.
 - **Never decrypt or read a payout account's ciphertext.** It is granted to nobody, deliberately
-  (ADR-0007). Name enquiry and verification are the supported operations; if you find yourself
-  wanting the raw account number, the thing you actually want is a gateway-side lookup.
+  (ADR-0007). A person sees an account number in one place only: the console, for a payout they have
+  taken or an account they are checking (*Paying providers by hand*), and each time is in the audit
+  log. Wanting it for anything else, the thing you actually want is a gateway-side lookup.
 - **Never approve your own withdrawal**, and never approve to clear a queue. Four eyes means two
   people who both looked.
 
@@ -69,7 +77,7 @@ person on the other end may have planned around it.
 
 | Check | Where | Healthy looks like |
 |---|---|---|
-| Which rail | `payouts.rail` grouped with status | Failures concentrated on one rail points at the rail, not at us |
+| Which rail | `payout_accounts.rail`, joined on `payouts.payout_account_id`, grouped with status | Failures concentrated on one rail points at the rail, not at us |
 | Name mismatch | `payout_accounts` verification state | Verified and name-matched before any transfer |
 | Shared account flag | `payout_accounts`, blind index collisions | **Flagged, not refused.** Two people may genuinely share one, and refusing strands somebody with no way to be paid |
 | Balance actually available | `private.available_minor(user)` | Subtracts referral commissions that are posted but still `holding` |
@@ -86,8 +94,21 @@ person on the other end may have planned around it.
    name mismatch, limit.
 2. If it is the account, the provider must fix it. `add_payout_account` takes the new one; the old
    one stays for the record. Do not edit the existing row.
-3. Re-drive the payout. `private.record_payout_result` takes the answer back; the instruction is
-   emitted by `private.create_payout`.
+   A job's automatic payout goes only to a verified account in a country that uses the payout's
+   currency (2026-12-22, `20261222120300`), the default one first. With none, no payout is made: the
+   job stays `settlement_pending`, and each hourly run writes `payout.deferred` to `private.outbox`
+   with `ERR_PAYOUT_ACCOUNT_NOT_FOUND`, or `ERR_PAYOUT_ACCOUNT_ON_HOLD` while a new account waits
+   out its hold. An account is added for the country the provider is in. One who moved country with
+   a job unpaid, and has no account where they did it, moves back in the app, adds one, and can
+   move again.
+3. There is nothing to send again: a payout that failed is over, and a new one is made for the job or
+   the withdrawal. A **withdrawal** ends with its payout, and the provider asks again. A **job** is
+   still owed. If its payout failed because of the account (`gateway_account_invalid`,
+   `transfer_refused` or `transfer_failed`), it waits until the account changes (2026-12-22,
+   `20261222120430`): the provider makes another verified account the default, or removes this one and
+   adds it again so that it is checked again, and the next hourly run pays. Or they withdraw the
+   amount from the wallet, where it is available all the time. They are told of the account once.
+   After any other failure the next hourly run makes a new payout by itself.
 
 **B. A payout reversed after succeeding.**
 
@@ -104,15 +125,22 @@ Usually not a fault: it means nobody approved them. Check the threshold is what 
 intends, check the approvers exist and have the role, and check they have `aal2` — every admin verb
 requires MFA at the database level, so an approver without it will find the button does nothing.
 
+Above the second threshold two different people must approve, so with one officer it waits for a
+second finance officer or a super admin. The one who has signed cannot sign again but can refuse it
+(2026-12-22, `20261222120300`), which gives the amount back to the provider's balance.
+
 **D. Systemic failure on one rail.**
 
-Stop dispatch, tell providers the delay and the expected resolution, and re-drive in a controlled
-batch once the rail is confirmed healthy. Watch the first ten individually.
+Stop dispatch, tell providers the delay and the expected resolution, and let the hourly run pay again
+once the rail is confirmed healthy. Watch the first ten individually.
 
 ## Backout
 
-Re-driving a payout is safe: the instruction carries an idempotency key and the gateway
-de-duplicates. If dispatch was paused, resume only after a successful controlled batch.
+Sending the same payout again pays nobody twice, because the reference is the same, but it does not
+help either: a refused transfer keeps its reference, so Flutterwave only answers that it has seen it.
+A payout that is held or finished cannot be sent again at all (2026-12-22). What helps is a new
+payout, and that is made only once the old one is over. If dispatch was paused, resume only after a
+successful controlled batch.
 
 ## Communication
 
@@ -138,8 +166,8 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   `gateway_fees`; the provider receives the whole payout. OD-10's provider-borne fee is superseded.
 - **Where account numbers live.** Sealed with the `payout_account` data key (ADR-0018, RB-16). The
   worker opens one through `gateway_payout_target` / `gateway_payout_account_target`, which write a
-  `payout_account.opened` row to `audit.log` every time. Nobody else opens one; if you think you need
-  to, you want the transfer lookup instead.
+  `payout_account.opened` row to `audit.log` every time. Staff open one only through the console, to
+  pay or check it by hand, with the same row. For anything else you want the transfer lookup instead.
 - **Finding a transfer.** `payouts.gateway_reference` is our reference (in test mode with
   Flutterwave's `_PMCKDU_1` suffix, which makes a test transfer resolve in about a minute);
   `payouts.gateway_transfer_id` is Flutterwave's id, which `GET /v3/transfers/:id` takes. The worker
@@ -170,10 +198,8 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   `services-flw-relay` for the environment, then
   `gcloud run services update flw-relay --project <project> --region europe-west2 --image <digest>`, and still set
   `FLW_RELAY_IMAGE` to the same digest so a recreated relay starts on it. Done on staging
-  2026-12-17 (revision `flw-relay-00002`). A payout stuck with
-  `gateway_ip_not_allowed` retries by itself only until `claim_outbox` gives up after 8 attempts;
-  after that, reset the event once the whitelist is right: `UPDATE private.outbox SET attempts = 0,
-  last_error = NULL WHERE event_type = 'payout.requested' AND dispatched_at IS NULL AND id = <id>`.
+  2026-12-17 (revision `flw-relay-00002`). A payout refused with `gateway_ip_not_allowed` is held
+  (*Payout held for staff* below): release it once the whitelist is right.
   **Staging, 2026-12-09**: the relay is live (`https://flw-relay-l4ia2adgca-nw.a.run.app`, outbound IP
   `35.246.102.218`, secrets set); the Flutterwave whitelist is the owner's.
   The dashboard's whitelist page said "Not approved to use this feature" (2026-12-09), so the
@@ -240,11 +266,14 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   `gateway_insufficient_balance` (top up the Flutterwave balance in that currency),
   `gateway_account_invalid` (the provider's account number or bank is wrong),
   `gateway_amount_limit`, `gateway_duplicate_reference`, `gateway_not_enabled` (transfers are not
-  switched on for the account), and `gateway_http_<status>` for anything else. Every refusal is
-  retried, up to eight attempts, and then counts in `outbox_stuck`, which fails the health check.
-  That is deliberate: the money stays reserved and a person decides.
-- **Returning the money when a payout cannot go** (a refusal that will not clear by itself, such as
-  the whitelist or a wrong account). Find the event and the payout, then stop the retries and fail
+  switched on for the account), and `gateway_http_<status>` for anything else. A wrong account fails
+  the payout at once. The platform's own four (`gateway_insufficient_balance`, `gateway_not_enabled`,
+  `gateway_ip_not_allowed`, `gateway_http_401`) hold it for staff at once (*Payout held for staff*
+  below). Everything else is retried, up to eight attempts, and then counts in `outbox_stuck`, which
+  fails the health check. That is deliberate: the money stays reserved and a person decides.
+- **Returning the money when a payout cannot go** (a refusal that will not clear by itself and has
+  used its eight tries). A held payout is not one of these: release it instead. Look the payout up on
+  Flutterwave first, as for a held one. Then find the event and the payout, stop the retries and fail
   the payout; failing posts nothing, so the amount is available to the provider again and they are
   told:
   ```sql
@@ -254,13 +283,25 @@ de-duplicates. If dispatch was paused, resume only after a successful controlled
   select private.record_payout_result('<payout id>', 'failed', 'flutterwave', null, 0, '<reason key>');
   ```
   The withdrawal fails with the payout. If the cause was the provider's account, ask them to fix it
-  in the app and withdraw again; if it was ours (whitelist, balance), fix that first.
+  in the app and withdraw again; if it was ours, fix that first. With one of the platform's own four
+  reasons the second statement holds the payout instead of failing it.
+  **The reason key decides what the provider sees** (2026-12-22): use the one in `last_error`, not
+  one of your own. A failed job payout is listed in their wallet as failed, unless its reason is the
+  platform's own (`gateway_insufficient_balance`, `gateway_not_enabled`, `gateway_ip_not_allowed`,
+  `gateway_http_401` or `gateway_relay_*`), which is not theirs to fix.
   A payout with **no `withdrawal_id`** came from the settled-job sweep (`payout-settled-jobs`, at
-  minute 29), and the job is still owed: the next sweep creates a new payout for it. So fix the
-  cause, or change the country's `payout_providers`, before failing it, or set
-  `auto_payout_settled_jobs` to `false` meanwhile; otherwise the new payout fails the same way.
+  minute 29), and the job is still owed: the next sweep creates a new payout for it, unless the
+  reason key is one about the account (A.3 above). So fix the cause, or change the country's
+  `payout_providers`, before failing it, or set `auto_payout_settled_jobs` to `false` meanwhile;
+  otherwise the new payout fails the same way.
 - **Pausing payouts** without stopping withdrawals: `remote_config.auto_payout_settled_jobs` = `false`
   stops the settled-job sweep; settled jobs wait and pay out when it is turned back on.
+- **What the provider sees** (2026-12-22, `20261222120230`). The wallet lists a failed job payout
+  once for each job, account and reason, dated from the first try, so an hourly retry adds nothing.
+  A refused withdrawal carries the reason the officer chose in the console. The provider reads that
+  the name does not match, or that the account is not valid, so choose those only when they are
+  true. *Suspected fraud* and *Other* both read as a general refusal. The reason itself still reaches
+  their phone, so *Suspected fraud* is not a secret.
 
 ## Staging check (2026-12-06)
 
@@ -313,6 +354,171 @@ being name-checked is retried as before. Fix: the provider adds or picks a verif
 again. Note: if a finance officer's `approve_withdrawal` triggers this, its answer still says `approved`;
 reload the row.
 
+## Paying providers by hand (2026-12-22, ADR-0066)
+
+Flutterwave does not send transfers for us yet. Until it does, a person sends each payout from the
+company's bank account (Nigeria) or mobile money (Rwanda) and writes down in the console how it ended.
+This part needs no knowledge of the systems.
+
+**Who.** Finance officers and super admins, for the people of their own countries. The console asks for a
+fresh code before it shows a number or records an answer. Nobody pays themselves: somebody else has to.
+
+**Every working day, morning and afternoon:** console, Payments, *Pay providers by hand*. The payout
+waiting longest is at the top. For each one:
+
+1. Press **I'm paying this now**. It is yours from then on, and the others see your name on it. The
+   account number is shown for a short time.
+2. In the bank app or mobile money, type the number and the exact amount. **Compare the name the app
+   shows with the name in the console before you confirm.** In the description write the words the
+   console gives you (`SUSKII` and twelve characters): they tie the line on the statement to its payout.
+3. One payout is one transfer. Never put two together, never round, and never take the charge off the
+   amount: the charge is ours.
+4. Say what happened:
+
+   | Button | When | What follows |
+   |---|---|---|
+   | **I have sent it** | The money has left the account. Give the reference from the receipt and the charge | The provider reads that they have been paid |
+   | **I did not send it** | Nothing left the account. Say why | It is back on the list for anybody |
+   | **Wrong account, or another name** | The bank refused the account, or shows somebody else's name, and nothing was sent | The provider is asked for another account, and is paid only after they have changed it |
+
+5. If the bank sends the money back later: *Show finished ones*, **It came back**. The amount is in the
+   provider's balance in the app again and they can withdraw it. It does not return to the list by itself.
+
+**Not sure whether you sent it** (the app closed, the phone died)? Look for the description on the bank
+statement first. If it is there, record it with its reference. Send it only if it is not there. The
+payout stays yours until you answer, and nobody else can take it. If the person who took it is away, a
+super admin asks them and answers for them.
+
+**Never:**
+
+- pay anybody who is not on this list, or a payout you have not taken. A payout under *Payouts the
+  gateway has not answered*, or a `payout_held` problem, is still Flutterwave's;
+- send again because the provider says that nothing has arrived. Ask the bank, with the reference. If the
+  money came back, record that;
+- write an account number in a note.
+
+**On hold.** Some payouts cannot be taken, and the console says why:
+
+| The console says | Means | It ends when |
+|---|---|---|
+| The customer's bank is taking this payment back | A chargeback on the job is under review | Finance settles the chargeback (RB-02) |
+| Money this provider was paid before has to come back first | Their balance no longer covers the payout | They earn it again, or the payout is ended (below) |
+| This money is for you | It is your own | Somebody else pays it |
+
+If a chargeback arrives after you took the payout and you have already sent the money, record it as sent.
+It is written down all the same, and finance gets a `chargeback_needs_review` problem that says so.
+
+A payout can also leave the list by itself: the provider removed that account before anybody took it. The
+money is still theirs, and it comes back to the list with the account they have next.
+
+**Accounts whose name nobody has checked** (Nigeria). Flutterwave normally checks the name on a bank
+account within a minute. Where it does not, the account appears here after ten minutes, and money owed to
+that person appears in the list above only once the account is checked. Type the number into the bank app
+as if you were sending money, read the name, and stop there. The same words in another order are the same
+person. Another family name is not: say so, and the provider is asked for another account.
+
+**The alarm.** `health?scope=money`, `checks.payouts_by_hand`, says how many wait, how many somebody has
+taken, and how much in each currency. It warns from the first one and fails when the oldest has waited
+12 hours, a payout somebody took and has not answered for included. One that is on hold is counted and
+does not make it fail. The hours are `payouts.by_hand_alarm_hours` in `remote_config`; 0 turns it off.
+
+### For the database owner
+
+**The switch.** `payouts.by_hand` in `remote_config`, for one country or, without a country, for all of
+them; the country's own row wins. It decides for the payouts made after it. Those that exist keep the way
+they were made with, in both directions.
+
+```sql
+insert into public.remote_config (key, country_code, value, client_visible)
+values ('payouts.by_hand', 'NG', 'true', false)
+on conflict (key, country_code) do update set value = excluded.value;
+```
+
+**A payout Flutterwave refused** cannot be turned into one paid by hand. Prove on Flutterwave's dashboard
+that nothing was sent, then release it (*Payout held for staff* below). With the switch on, the payout
+that replaces it is paid by hand.
+
+**A payout that stays on hold for good**, for example after a lost chargeback: write to the provider
+first, because the app only tells them that it failed. Then end it. Nothing is posted, and the next hourly
+run pays whatever their balance still holds, or closes the job.
+
+```sql
+select private.record_payout_result('<payout id>', 'failed', 'manual', null, 0, 'charged_back');
+```
+
+**The company's money.** What customers paid stays in the Flutterwave balance, and what the company sends
+comes out of its own bank. The books keep that apart as `platform_bank`: below zero is what the company has
+advanced, which the console shows as *The company has advanced*. When Flutterwave lets the company take
+money out, and it has arrived in the bank, write it down once, in minor units (kobo; whole francs):
+
+```sql
+select ledger.post('adjustment', 'NGN', 'bank-from-flutterwave:<date>', jsonb_build_array(
+  jsonb_build_object('owner_kind', 'platform', 'account_type', 'platform_bank', 'amount_minor', <amount>),
+  jsonb_build_object('owner_kind', 'platform', 'account_type', 'gateway_available', 'amount_minor', -<amount>)));
+```
+
+**When Flutterwave can send again.** Set the switch to `false`. New payouts go to Flutterwave at the next
+hourly run, and those on the list are still paid by hand. Watch the first ten (Resolution D), and look at
+the list once more the next day: it should be empty.
+
+**What is written where.** The payout's `gateway` is `manual` and its `gateway_reference` is the bank's
+reference, which no other payout can carry. Who took it, when, how it ended and the notes are in
+`private.manual_payout_steps`; what staff saw on an account is in `private.payout_account_checks`. The
+person paid can see neither.
+
+## Payout held for staff (2026-12-22)
+
+The money alarm (`health?scope=money`) with `checks.held_payouts` failing means Flutterwave refused at
+least one payout for a reason that is the platform's to fix. The alarm fails at once, on the first one.
+
+| Reason (`by_reason`, and the reason of the problem in the console) | What to fix |
+|---|---|
+| `gateway_insufficient_balance` | The Flutterwave balance in that currency is too low. Top it up |
+| `gateway_not_enabled` | Settings, Business preferences, Security, Transfer preferences must be "Enable Transfers via API only", and the account approved for transfers |
+| `gateway_ip_not_allowed` | The relay's address is missing from the whitelist (*Flutterwave* above) |
+| `gateway_http_401` | The secret key is wrong or was changed |
+
+**What has already happened.** The payout is held where it is and nothing sends it again: a refused
+transfer keeps its reference at Flutterwave, so another try would say nothing new. Its amount stays set
+aside, the hourly run makes no second payout for the job, and the provider has been told once that the
+payout is delayed. The console lists it under the payment problems as `payout_held`, with the payout's
+id. The same happens when Flutterwave takes a transfer and fails it later because our balance was short.
+
+**What to do**, a finance officer or a super admin:
+
+1. Fix the cause in the table. Releasing first only gets the next payout refused the same way.
+2. Look the payout up on Flutterwave's dashboard, under Transfers, by its reference
+   `suskii-payout-<payout id>`. Expect nothing, or a transfer that failed. **If one is still processing
+   or went through, stop**: do not release the payout. Its result arrives by itself and ends the hold.
+3. **Never press Retry on the dashboard.** That sends money for a payout we are about to replace.
+4. Release the payout with a note of what the dashboard showed and what was fixed (3 to 500
+   characters). From a staff session that is `staff_release_payout(<key>, '<payout id>', '<note>')`: a
+   fresh code, your own countries, and never a payout of your own. Where the console has no button for
+   it yet, the database owner runs this in the SQL editor:
+   ```sql
+   select private.release_held_payout('<payout id>', null, '<what you found and fixed>');
+   ```
+5. Nothing else. The old payout is over, and the next one is a new payout with a reference of its own.
+   A job is paid at the next hourly run (minute 29). A withdrawal goes out again at once; if the
+   provider's balance no longer covers it, it ends as failed instead and they are told.
+
+If the cause cannot be fixed soon and a provider needs the amount back in the wallet, add a fourth
+argument, `false`: a withdrawal then ends as failed instead of going out again. For a job it changes
+nothing.
+
+**The list**, for the database owner:
+
+```sql
+select h.payout_id, h.reason_key, h.held_at, p.status, p.amount_minor, p.currency,
+       p.gateway_transfer_id, p.request_id, p.withdrawal_id
+from private.payout_holds h join public.payouts p on p.id = h.payout_id
+where h.ended_at is null order by h.held_at;
+```
+
+Closing the `payout_held` problem in the console without releasing the payout changes nothing: the
+payout stays held and the alarm keeps failing. An earlier try that got no clear answer is written on the
+problem ("What happened"), and then step 2 matters most.
+
 ## Payout stuck at the gateway (2026-12-19, ADR-0057)
 
 The money alarm (`health?scope=money`, the alert *suskii-prod: money alarm*) with
@@ -325,7 +531,8 @@ been checked or answered. `checks.stalled_paid_jobs` in the same body is RB-02's
 
 Nothing else catches this. The worker asks the gateway about every `submitted` or `pending` payout
 every five minutes, for ever, and a non-final answer is not an error. `outbox_stuck` sees only an
-instruction the gateway refused. `payouts.last_reconciled_at` moves on every attempt to ask, an
+instruction that used up its tries, and a payout held for staff has its own check (above) and is not
+counted here. `payouts.last_reconciled_at` moves on every attempt to ask, an
 error included, so it says when we last asked and not that anything happened.
 
 **What the worker's logs say** (since 2026-12-19). Each time the five-minute reconcile asks about a
@@ -365,8 +572,9 @@ transfer id. Finance officers and super admins, in a step-up session. For each p
 
 **Never fail a stuck payout by hand because the alarm fired.** A transfer the gateway has accepted
 can still complete, and failing the payout releases the amount: the provider can withdraw it again
-and be paid twice. Nothing in the console marks a payout succeeded or failed, deliberately, and a
-check changes nothing but the clock: no status, no ledger posting, no notification.
+and be paid twice. Nothing in the console marks a payout that Flutterwave sends succeeded or failed,
+deliberately (one paid by hand is never in this list), and a check changes nothing but the clock: no
+status, no ledger posting, no notification.
 
 **Until the console with the screen is deployed** (built on branch `fix/app-findings-2026-12-19`),
 read the list as the database owner in the SQL editor:

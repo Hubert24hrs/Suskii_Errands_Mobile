@@ -9,6 +9,7 @@ import 'package:suskii_domain/suskii_domain.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
 import 'package:suskii_mobile/app/device_location.dart';
 import 'package:suskii_mobile/app/labels.dart';
+import 'package:suskii_mobile/app/maps.dart';
 import 'package:suskii_mobile/app/providers.dart';
 import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/app/secure_screen.dart';
@@ -42,7 +43,8 @@ final Map<String, Flow> appFlows = <String, Flow>{
   'address from GPS: refused, the app goes on and offers typing':
       _addressDenied,
   'an App Link opens the screen it names': _appLink,
-  'first run: welcome, onboarding, sign-in': _firstRun,
+  'first run opens on sign in, and so do links to the old intro pages':
+      _firstRun,
   'identity verification: consent, liveness, ID lookup': _verifyIdentity,
   'provider KYC: photograph a document and upload it': _providerKycUpload,
   'mode switch to provider and back': _modeSwitch,
@@ -164,11 +166,7 @@ Future<TestApp> _signedInApp(
   WidgetTester tester, {
   List<Override> overrides = const <Override>[],
 }) async {
-  final app = await TestApp.pump(
-    tester,
-    prefs: const <String, Object>{'welcome_seen': true},
-    overrides: overrides,
-  );
+  final app = await TestApp.pump(tester, overrides: overrides);
   await signInThroughUi(tester);
   expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
   return app;
@@ -271,16 +269,23 @@ Future<void> _appLink(WidgetTester tester) async {
 }
 
 Future<void> _firstRun(WidgetTester tester) async {
+  // Nothing stored on the phone, and nothing before the sign in page.
   final app = await TestApp.pump(tester);
-  await tester.tap(find.byKey(const ValueKey<String>('welcome.continue')));
-  await settle(tester);
-  for (var i = 0; i < 3; i++) {
-    await tester.tap(find.byKey(const ValueKey<String>('onboarding.next')));
-    await settle(tester);
-  }
+  final router = app.container.read(routerProvider);
+  expect(router.state.uri.path, AppRoutes.auth);
   expect(find.byKey(const ValueKey<String>('auth.email')), findsOneWidget);
+  const oldIntroLinks = <String>['/welcome', '/onboarding', '/app/welcome'];
+  for (final link in oldIntroLinks) {
+    await _go(tester, app, link);
+    expect(router.state.uri.path, AppRoutes.auth, reason: link);
+    expect(find.byKey(const ValueKey<String>('auth.email')), findsOneWidget);
+  }
   await signInThroughUi(tester);
   expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
+  for (final link in oldIntroLinks) {
+    await _go(tester, app, link);
+    expect(router.state.uri.path, AppRoutes.customerHome, reason: link);
+  }
   await app.dispose(tester);
 }
 
@@ -1412,12 +1417,6 @@ Future<void> _acceptInvitation(WidgetTester tester) async {
 
 Future<void> _googleSignIn(WidgetTester tester) async {
   final app = await TestApp.pump(tester);
-  await tester.tap(find.byKey(const ValueKey<String>('welcome.continue')));
-  await settle(tester);
-  for (var i = 0; i < 3; i++) {
-    await tester.tap(find.byKey(const ValueKey<String>('onboarding.next')));
-    await settle(tester);
-  }
   await _tap(tester, find.byKey(const ValueKey<String>('auth.google')));
   await settle(tester, timeout: const Duration(seconds: 5));
   expect(find.byKey(const ValueKey<String>('home.newRequest')), findsOneWidget);
@@ -1461,8 +1460,12 @@ Future<void> _suskiiMeet(WidgetTester tester) async {
   await _go(tester, app, AppRoutes.meetNew);
   await _enter(tester, l10n.meetFormTitle, 'Sunday picnic');
   await _enter(tester, l10n.meetFormVenue, 'Muri Okunola Park');
-  await _tap(tester, find.byKey(const ValueKey<String>('meet.locate')));
-  expect(find.text(l10n.meetFormLocationSet), findsOneWidget);
+  // The pin on the map, as moving it reports: there is no Maps key here.
+  tester
+      .widget<PickupMap>(find.byType(PickupMap))
+      .onChanged(const GeoPoint(latitude: 6.4338, longitude: 3.4290));
+  await settle(tester);
+  expect(find.text(l10n.meetFormMapSet), findsOneWidget);
   await _tap(tester, find.byKey(const ValueKey<String>('meet.publish')));
   await settle(tester, timeout: const Duration(seconds: 5));
   expect(find.text('Sunday picnic'), findsOneWidget);
@@ -1558,10 +1561,7 @@ Future<void> _providerDashboard(WidgetTester tester) async {
 }
 
 Future<void> _chooseRole(WidgetTester tester) async {
-  final app = await TestApp.pump(
-    tester,
-    prefs: const <String, Object>{'welcome_seen': true},
-  );
+  final app = await TestApp.pump(tester);
   // An account created after the role screen shipped, not yet answered.
   final me = app.behavior.currentUserId;
   app.database.users[me] = app.database.users[me]!.copyWith(
@@ -1592,10 +1592,7 @@ Future<void> _chooseRole(WidgetTester tester) async {
 /// The third card (owner, 2026-12-08): a customer account that opens in
 /// Meet, where the person signs up.
 Future<void> _chooseMeet(WidgetTester tester) async {
-  final app = await TestApp.pump(
-    tester,
-    prefs: const <String, Object>{'welcome_seen': true},
-  );
+  final app = await TestApp.pump(tester);
   final me = app.behavior.currentUserId;
   app.database.users[me] = app.database.users[me]!.copyWith(
     roleSelected: false,
@@ -2104,8 +2101,14 @@ Future<void> _meetOffKeepsMeetups(WidgetTester tester) async {
   await _go(tester, app, AppRoutes.meetDiscover);
   expect(_path(app), AppRoutes.meet);
   // The 1.4.0 address of a meet-up opens it under Events.
-  await _go(tester, app, '/meet/6f1c2a9e-1b2c-4d3e-8f90-123456789abc');
-  expect(_path(app), '/meet/events/6f1c2a9e-1b2c-4d3e-8f90-123456789abc');
+  const meetup = '/meet/6f1c2a9e-1b2c-4d3e-8f90-123456789abc';
+  const moved = '/meet/events/6f1c2a9e-1b2c-4d3e-8f90-123456789abc';
+  await _go(tester, app, meetup);
+  expect(_path(app), moved);
+  // The same link as an App Link, two moves in one.
+  await _go(tester, app, AppRoutes.meet);
+  await _go(tester, app, '/app$meetup');
+  expect(_path(app), moved);
   await app.dispose(tester);
 }
 
@@ -2158,7 +2161,7 @@ Future<void> _meetReportAndBlock(WidgetTester tester) async {
   await settle(tester);
   await _tap(tester, find.byKey(const ValueKey<String>('meet.report.send')));
   await settle(tester);
-  _expectToast(l10n.meetReportConfirm);
+  _expectToast(l10n.meetReportSent);
   expect(app.database.meet.isBlockedPair('meet-p-ada', 'meet-p-tobi'), isTrue);
   await app.dispose(tester);
 }
@@ -2425,11 +2428,7 @@ Future<TestApp> _atSignIn(
   WidgetTester tester, {
   Map<String, Object> prefs = const <String, Object>{},
   List<Override> overrides = const <Override>[],
-}) => TestApp.pump(
-  tester,
-  prefs: <String, Object>{'welcome_seen': true, ...prefs},
-  overrides: overrides,
-);
+}) => TestApp.pump(tester, prefs: prefs, overrides: overrides);
 
 Future<void> _type(WidgetTester tester, String key, String value) async {
   await tester.enterText(find.byKey(ValueKey<String>(key)), value);

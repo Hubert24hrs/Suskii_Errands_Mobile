@@ -58,6 +58,13 @@ class CheckScreenParityTest(unittest.TestCase):
         code, lines = self.run_cli()
         self.assertEqual(code, 0, lines)
 
+    def test_a_repository_handed_to_a_helper_as_a_typed_parameter_is_followed(self):
+        self.app("class Draft { Future<void> save(RequestRepository requests, Input input) =>\n"
+                 "    requests.createRequest(input); }\n", "b")
+        self.website("export const G = () => requestRepository.createRequest(i);\n", "B")
+        code, lines = self.run_cli()
+        self.assertEqual(code, 0, lines)
+
     def test_a_listed_method_level_difference_is_not_a_gap(self):
         self.app("f(ref) => ref.read(userRepositoryProvider).watchProfile();\n", "b")
         code, lines = self.run_cli()
