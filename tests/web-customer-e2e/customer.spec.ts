@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { PICKUP, SERVICE_KEY } from './env';
-import { client, createProvider, createUser, must, signedIn } from './seed';
+import { approveProvider, client, createProvider, createUser, must, signedIn } from './seed';
 import { signedInPage, type TrackedPage } from './session';
 
 const service = client(SERVICE_KEY);
@@ -28,7 +28,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   const providerEmail = `e2e-web-cp-${run}@suskii.test`;
-  await createProvider(providerEmail, `Tunde Web ${run}`);
+  await approveProvider(await createProvider(providerEmail, `Tunde Web ${run}`));
   provider = await signedIn(providerEmail);
   await must('services', provider.rpc('update_provider_services', { p_category_keys: ['plumbing'] }));
   await must('areas', provider.rpc('update_provider_service_areas', { p_city_codes: ['lagos'] }));
@@ -95,12 +95,18 @@ test('payment: the page follows the gateway to held funds by itself', async () =
   expect(await status()).toBe('assigned');
 });
 
-test('chat: the provider writes, the customer reads and answers', async () => {
+// C4 (2026-12-22): nobody has written yet, so there is no conversation for the page to watch: the
+// customer's own first message did not show, nor did any answer, until the page was loaded again.
+test('chat: the customer writes first, the provider answers on the open page', async () => {
+  await page.goto(`/en/requests/${requestId}/chat`);
+  await expect(page.getByText('No messages yet. Say hello.')).toBeVisible();
+  await page.getByLabel('Type a message').fill('Which gate will you use?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Which gate will you use?')).toBeVisible();
   await must('send', provider.rpc('send_message', {
     p_idempotency_key: key(), p_request_id: requestId, p_body: 'Leaving now.',
   }));
-  await page.goto(`/en/requests/${requestId}/chat`);
-  await expect(page.getByText('Leaving now.')).toBeVisible();
+  await expect(page.getByText('Leaving now.')).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Type a message').fill('See you soon.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('See you soon.')).toBeVisible();
@@ -147,7 +153,7 @@ test('the PIN on the customer screen is the one that starts the work', async () 
     p_lat: PICKUP.latitude, p_lng: PICKUP.longitude,
   }));
   await page.goto(`/en/requests/${requestId}`);
-  await page.getByRole('button', { name: 'Reveal PIN' }).click();
+  await page.getByRole('button', { name: 'Show PIN' }).click();
   const pin = (await page.locator('span.tracking-widest').first().textContent())!.trim();
   expect(pin).toMatch(/^\d{6}$/);
   const verified = (await must('verify', provider.rpc('verify_pin', {

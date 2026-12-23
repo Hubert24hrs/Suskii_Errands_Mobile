@@ -1,86 +1,103 @@
 'use client';
 
-// The phone number field and its save (OD-79), shared by the question after sign-up and by
-// Settings: a calling code beside a number as people write one, read as E.164 here so a typo is
-// caught before the server is asked. The server stays the judge (`set_contact_phone`).
+// The account's own phone number and its save (OD-79), shared by the question after sign-up and
+// by Settings. The server stays the judge (`set_contact_phone`). After sign-up it also takes the
+// code of whoever invited this person, which is optional: the number is saved whatever becomes
+// of it.
 
-import { useId, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import type { Dictionary } from '@/lib/i18n/en';
-import { dialCodeOptions, mobileNumberToE164 } from '@/lib/contactPhone';
-import { FALLBACK_COUNTRY } from '@/lib/deviceCountry';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { bootstrapRepository, ErrorCodes, isAppError, userRepository } from '@/lib/repositories';
+import { forgetReferralCode, keptReferralCode } from '@/lib/referralLink';
+import { ErrorCodes, isAppError, userRepository } from '@/lib/repositories';
 import type { ContactPhone } from '@/mocks/types';
 import { errorText } from '@/app/[locale]/(app)/requests/_shared';
-
-const fieldClass =
-  'rounded-md border border-outline bg-surface-raised px-md py-sm text-body-large text-ink-primary outline-none transition-colors duration-normal ease-standard focus:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:text-ink-dark-primary';
+import { FriendCodeField, claimFriendCode } from './FriendCodeField';
+import { PhoneNumberField, usePhoneNumber } from './PhoneNumberField';
 
 export function ContactPhoneForm({
   dict,
   submitLabel,
   onSaved,
+  newAccount = false,
   onBusyChange,
+  asksFriendCode = false,
+  onNumberSaved,
 }: {
   dict: Dictionary;
   submitLabel: string;
   onSaved: (phone: ContactPhone) => void | Promise<void>;
+  /** The question after sign-up, and not the change in Settings. */
+  newAccount?: boolean;
   /** Told when a save starts and ends, so the question after sign-up holds its Sign out meanwhile. */
   onBusyChange?: (busy: boolean) => void;
+  /** Also asks who invited this person, starting from the code of the link they came through. */
+  asksFriendCode?: boolean;
+  /** Told as soon as the number is saved, before a friend's code is checked. */
+  onNumberSaved?: () => void;
 }) {
   const t = dict.contactPhone;
-  const ids = useId();
-  const bootstrap = useQuery({
-    queryKey: ['bootstrap'],
-    queryFn: () => bootstrapRepository.getBootstrap(),
-    retry: false,
-  });
-  const country =
-    bootstrap.data?.user?.countryCode || bootstrap.data?.countryPack.countryCode || FALLBACK_COUNTRY;
-  const { options, selected } = useMemo(() => dialCodeOptions(country), [country]);
-  // Until somebody picks a code, the account's own country's stands, even if it arrives late.
-  const [picked, setPicked] = useState<string>();
-  const code = options.find((o) => o.countryCode === picked) ?? selected;
-  const [number, setNumber] = useState('');
+  const number = usePhoneNumber({ newAccount });
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   // One key per number: a retry of the same number replays it, and a corrected number is a new
   // intent with a key of its own, because the server claims a key together with the number.
   const [intent, setIntent] = useState<{ key: string; e164: string } | null>(null);
+  const [friendCode, setFriendCode] = useState(() => (asksFriendCode ? keptReferralCode() : ''));
+  const [friendCodeError, setFriendCodeError] = useState<string>();
+  // The number already saved here, so another try with a friend's code does not save it again.
+  const [saved, setSaved] = useState<{ e164: string; phone: ContactPhone } | null>(null);
 
   function changeBusy(value: boolean) {
     setBusy(value);
     onBusyChange?.(value);
   }
 
-  async function save() {
+  async function save({ withoutCode = false } = {}) {
     if (busy) return;
-    const e164 = mobileNumberToE164(number, code.dialCode);
+    const { e164 } = number;
     if (e164 === null) {
       setError(t.invalid);
       return;
     }
-    const current = intent?.e164 === e164 ? intent : { key: newIdempotencyKey(), e164 };
-    setIntent(current);
     changeBusy(true);
     setError(undefined);
+    setFriendCodeError(undefined);
     let phone: ContactPhone;
-    try {
-      phone = await userRepository.setContactPhone(e164, current.key);
-    } catch (e) {
-      setError(isAppError(e, ErrorCodes.invalidArgument) ? t.invalid : errorText(dict, e));
-      changeBusy(false);
-      return;
+    if (saved?.e164 === e164) {
+      phone = saved.phone;
+    } else {
+      const current = intent?.e164 === e164 ? intent : { key: newIdempotencyKey(), e164 };
+      setIntent(current);
+      try {
+        phone = await userRepository.setContactPhone(e164, current.key);
+      } catch (e) {
+        setError(isAppError(e, ErrorCodes.invalidArgument) ? t.invalid : errorText(dict, e));
+        changeBusy(false);
+        return;
+      }
+      setIntent(null);
+      setSaved({ e164, phone });
+      onNumberSaved?.();
     }
-    setIntent(null);
-    setNumber('');
+    if (asksFriendCode) {
+      if (!withoutCode && friendCode.trim() !== '') {
+        const problem = await claimFriendCode(dict, friendCode);
+        if (problem !== undefined) {
+          setFriendCodeError(problem);
+          changeBusy(false);
+          return;
+        }
+      }
+      // Added or left out: it is not asked for again.
+      forgetReferralCode();
+    }
+    setSaved(null);
+    number.setNumber('');
     changeBusy(false);
     await onSaved(phone);
   }
 
-  const numberId = `${ids}-number`;
-  const errorId = `${ids}-error`;
   return (
     <form
       noValidate
@@ -90,49 +107,29 @@ export function ContactPhoneForm({
       }}
       className="flex flex-col gap-lg"
     >
-      <div className="flex flex-col gap-xs">
-        <label htmlFor={numberId} className="text-label-large text-ink-primary dark:text-ink-dark-primary">
-          {t.fieldLabel}
-        </label>
-        <div className="flex gap-sm">
-          <select
-            aria-label={t.codeLabel}
-            data-testid="contact-phone-code"
-            value={code.countryCode}
-            onChange={(e) => {
-              setPicked(e.target.value);
-              setError(undefined);
-            }}
-            className={fieldClass}
-          >
-            {options.map((o) => (
-              <option key={o.countryCode} value={o.countryCode}>
-                {`${o.countryCode} ${o.dialCode}`}
-              </option>
-            ))}
-          </select>
-          <input
-            id={numberId}
-            data-testid="contact-phone-number"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            value={number}
-            onChange={(e) => {
-              setNumber(e.target.value);
-              if (error) setError(undefined);
-            }}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-            className={`min-w-0 flex-1 ${fieldClass}`}
-          />
-        </div>
-        {error ? (
-          <p id={errorId} role="alert" data-testid="contact-phone-error" className="text-body-small text-error dark:text-error-dark">
-            {error}
-          </p>
-        ) : null}
-      </div>
+      <PhoneNumberField
+        dict={dict}
+        phone={number}
+        label={t.fieldLabel}
+        error={error}
+        onEdit={() => setError(undefined)}
+        testId="contact-phone"
+        autoComplete="tel"
+      />
+      {asksFriendCode ? (
+        <FriendCodeField
+          label={dict.referrals.codeOptional}
+          helper={dict.referrals.codeHelper}
+          value={friendCode}
+          onChange={(value) => {
+            setFriendCode(value);
+            setFriendCodeError(undefined);
+          }}
+          error={friendCodeError}
+          disabled={busy}
+          testId="contact-phone-friend-code"
+        />
+      ) : null}
       <button
         type="submit"
         data-testid="contact-phone-save"
@@ -141,6 +138,17 @@ export function ContactPhoneForm({
       >
         {submitLabel}
       </button>
+      {friendCodeError !== undefined ? (
+        <button
+          type="button"
+          data-testid="contact-phone-no-friend-code"
+          disabled={busy}
+          onClick={() => void save({ withoutCode: true })}
+          className="rounded-md border border-outline px-xl py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:border-brand-primary disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary"
+        >
+          {dict.referrals.goOnWithout}
+        </button>
+      ) : null}
     </form>
   );
 }

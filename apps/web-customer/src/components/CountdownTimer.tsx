@@ -9,11 +9,14 @@ function remainingMs(deadline: string, clockOffsetMs: number): number {
 export function CountdownTimer({
   deadline,
   clockOffsetMs = 0,
+  label,
   expiredLabel,
   className,
 }: {
   deadline: string;
   clockOffsetMs?: number;
+  /** Read before the time and gone with it, so what follows the end stands alone. */
+  label?: string;
   expiredLabel: string;
   className?: string;
 }) {
@@ -35,8 +38,11 @@ export function CountdownTimer({
   const seconds = totalSeconds % 60;
 
   return (
-    <span className={className} role="timer">
-      {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-    </span>
+    <>
+      {label ? `${label} ` : null}
+      <span className={className} role="timer">
+        {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
+      </span>
+    </>
   );
 }

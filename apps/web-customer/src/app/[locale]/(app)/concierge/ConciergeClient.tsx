@@ -17,7 +17,6 @@ import {
   bootstrapRepository,
   catalogRepository,
   conciergeRepository,
-  supabaseGateway,
 } from '@/lib/repositories';
 import type { AiUsage, ConciergeDraft, ConciergeMessage, ServiceCategory } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
@@ -311,10 +310,6 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
   // Only the latest reply's card is live: an older proposal has been answered.
   const lastMessage = messages[messages.length - 1];
   const lastAssistantId = lastMessage?.role === 'assistant' ? lastMessage.id : undefined;
-  // Voice is the mock's demo and has no route on the website. A real backend's
-  // `voice_languages` says `en: true`, which used to put a dead button on this page.
-  const voiceAvailable =
-    supabaseGateway === null && bootstrapQuery.data?.voiceLanguages[locale] === true;
   const emergencyNumbers = bootstrapQuery.data?.countryPack.emergencyNumbers ?? [];
 
   return (
@@ -409,19 +404,6 @@ export function ConciergeClient({ locale, dict }: { locale: Locale; dict: Dictio
           >
             {dict.concierge.send}
           </button>
-          {voiceAvailable ? (
-            // Voice route is not built yet — the entry point stays disabled
-            // with a tooltip instead of linking to a 404.
-            <button
-              type="button"
-              disabled
-              title={dict.comingSoon.title}
-              aria-label={`${dict.concierge.voice.label}: ${dict.comingSoon.title}`}
-              className="rounded-md border border-outline px-md py-md text-label-large text-ink-secondary disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-secondary"
-            >
-              {dict.concierge.voice.label}
-            </button>
-          ) : null}
         </div>
       </form>
     </div>

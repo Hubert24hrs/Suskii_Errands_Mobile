@@ -230,6 +230,7 @@ export class MockConciergeRepository extends MockRepo {
         isCustomCategory: isCustom,
         customCategoryLabel: isCustom ? text.slice(0, 40) : undefined,
         description: text,
+        scheduledAt: lower.includes('in an hour') ? new Date(this.now().getTime() + 3_600_000) : undefined,
         missingSlots: ['pickup_label'],
       };
       reply = 'Got it. Where should this happen? Tell me the pickup or service location.';

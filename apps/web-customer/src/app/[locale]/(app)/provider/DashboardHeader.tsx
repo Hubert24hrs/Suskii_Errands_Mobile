@@ -209,6 +209,7 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
           open={withdrawOpen}
           onClose={() => setWithdrawOpen(false)}
           dict={dict}
+          source="wallet"
           currency={summary.available.currency}
           title={dict.wallet.withdrawal.title}
           confirmCta={dict.wallet.withdrawal.confirmCta}
@@ -216,7 +217,7 @@ export function DashboardHeader({ locale, dict }: { locale: Locale; dict: Dictio
           onSubmit={(amountMinor, idempotencyKey) =>
             walletRepository.requestWithdrawal({ amountMinor, currency: summary.available.currency }, idempotencyKey)
           }
-          onSuccess={() => void queryClient.invalidateQueries({ queryKey: ['wallet'] })}
+          onSettled={() => void queryClient.invalidateQueries({ queryKey: ['wallet'] })}
         />
       ) : null}
     </section>

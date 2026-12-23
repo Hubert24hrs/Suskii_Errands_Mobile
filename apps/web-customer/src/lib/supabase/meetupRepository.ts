@@ -1,7 +1,8 @@
 // Suskii Meet over Supabase. Every read and write is a function
 // (list_meetups, get_meetup, my_meetups, create_meetup, join_meetup,
-// leave_meetup, cancel_meetup, meetup_attendees); the tables have no client
-// grant. Mirrors packages/suskii_data/lib/src/supabase/supabase_meetup_repository.dart.
+// leave_meetup, cancel_meetup, meetup_attendees, report_meetup); the tables
+// have no client grant. Mirrors
+// packages/suskii_data/lib/src/supabase/supabase_meetup_repository.dart.
 
 import { AppError, ErrorCodes } from '@/mocks/errors';
 import type {
@@ -9,6 +10,7 @@ import type {
   Meetup,
   MeetupAttendee,
   MeetupDraft,
+  MeetupReport,
   MeetupTopic,
 } from '@/mocks/types';
 
@@ -102,5 +104,17 @@ export class SupabaseMeetupRepository {
       isHost: r['is_host'] === true,
       joinedAt: r['joined_at'] as string,
     }));
+  }
+
+  /** Whether its host is blocked now. The server finds the host: a meet-up never names them. */
+  async reportMeetup(id: string, report: MeetupReport, idempotencyKey: string): Promise<boolean> {
+    const result = (await this.gateway.rpc('report_meetup', {
+      p_idempotency_key: idempotencyKey,
+      p_meetup_id: id,
+      p_reason_code: report.reason,
+      p_details: report.details,
+      p_block: report.block,
+    })) as Row;
+    return result['blocked'] === true;
   }
 }

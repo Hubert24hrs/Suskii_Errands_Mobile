@@ -41,6 +41,9 @@ const PAYABLE: ReadonlySet<JobStatus> = new Set(['agreed', 'payment_pending']);
 /** A goods top-up with a payment behind it: to pay, paid, or lapsed unpaid. */
 const TOP_UP_SHOWN: ReadonlySet<FloatTopUpStatus> = new Set(['approved', 'paid', 'expired']);
 
+/** Why a payment failed when its window closed, as private.expire_payments writes it. */
+const WINDOW_CLOSED = 'payment_ttl_expired';
+
 /** Baseline fetch (resolves unknown ids) + live updates via watchJob. */
 function useJob(jobId: string) {
   const query = useQuery({
@@ -213,6 +216,24 @@ function PaymentCharge({ dict, payment }: { dict: Dictionary; payment: Payment }
 }
 
 /**
+ * A transfer sent near the end of the window can arrive after it, so the bank may say paid while
+ * this page does not. Somebody in that position must not pay a second time.
+ */
+function MoneyLeft({ dict, locale, text }: { dict: Dictionary; locale: Locale; text: string }) {
+  return (
+    <p className="mt-sm text-body-medium font-semibold text-ink-primary dark:text-ink-dark-primary">
+      {text}{' '}
+      <Link
+        href={`/${locale}/support`}
+        className="inline-block py-md text-brand-primary underline dark:text-brand-secondary"
+      >
+        {dict.payment.contactSupport}
+      </Link>
+    </p>
+  );
+}
+
+/**
  * The extra goods money the customer approved (money-flows 3d): its own payment, created by
  * respond_float_top_up and finished on the same gateway page as the job's, long after the job
  * was paid. Every figure is the payment's own; nothing is added up here. A top-up that lapses
@@ -220,6 +241,7 @@ function PaymentCharge({ dict, payment }: { dict: Dictionary; payment: Payment }
  */
 function FloatTopUpPayment({
   dict,
+  locale,
   job,
   topUp,
   paymentId,
@@ -227,6 +249,7 @@ function FloatTopUpPayment({
   backHref,
 }: {
   dict: Dictionary;
+  locale: Locale;
   job: JobRequest;
   topUp: FloatTopUp;
   paymentId: string;
@@ -340,6 +363,7 @@ function FloatTopUpPayment({
         >
           <h2 className="text-title-large text-error dark:text-error-dark">{t.lapsedTitle}</h2>
           <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">{t.lapsedBody}</p>
+          <MoneyLeft dict={dict} locale={locale} text={t.lapsedMoneyLeft} />
           <div className="mt-lg">{back}</div>
         </section>
       </div>
@@ -369,10 +393,10 @@ function FloatTopUpPayment({
           <>
             {payment?.expiresAt ? (
               <p className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-                {dict.payment.ttlLabel}{' '}
                 <CountdownTimer
                   deadline={payment.expiresAt.toISOString()}
                   clockOffsetMs={serverClockOffsetMs()}
+                  label={dict.payment.ttlLabel}
                   expiredLabel={t.lapsedTitle}
                   className="font-semibold text-warning dark:text-warning-dark"
                 />
@@ -623,7 +647,7 @@ export function PayClient({
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isError && job === undefined) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock
@@ -679,6 +703,7 @@ export function PayClient({
     return (
       <FloatTopUpPayment
         dict={dict}
+        locale={locale}
         job={job}
         topUp={topUp}
         paymentId={topUp.paymentId}
@@ -732,11 +757,11 @@ export function PayClient({
           </p>
           {payment.expiresAt && !underReview ? (
             <p className="mt-md text-body-medium text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.payment.ttlLabel}{' '}
               <CountdownTimer
                 deadline={payment.expiresAt.toISOString()}
                 clockOffsetMs={serverClockOffsetMs()}
-                expiredLabel={dict.payment.failureTitle}
+                label={dict.payment.ttlLabel}
+                expiredLabel={dict.payment.expiredTitle}
                 className="font-semibold text-warning dark:text-warning-dark"
               />
             </p>
@@ -815,6 +840,7 @@ export function PayClient({
   // --- Checkout, first attempt or after a failed one: what paying would charge,
   // line by line from the server, then the method and the pay button. ---
   const failed = payment?.status === 'failed';
+  const windowClosed = failed && payment?.failureReasonKey === WINDOW_CLOSED;
   const total = quote.data?.total;
   const canPay =
     PAYABLE.has(job.status) &&
@@ -834,13 +860,19 @@ export function PayClient({
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
       {header}
       {failed ? (
-        <section className="mt-xxl rounded-lg border border-error bg-error/10 p-xl dark:border-error-dark dark:bg-error-dark/20">
+        <section
+          data-testid="pay-failed"
+          className="mt-xxl rounded-lg border border-error bg-error/10 p-xl dark:border-error-dark dark:bg-error-dark/20"
+        >
           <h2 className="text-title-large text-error dark:text-error-dark">
-            {dict.payment.failureTitle}
+            {windowClosed ? dict.payment.expiredTitle : dict.payment.failureTitle}
           </h2>
           <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">
-            {dict.payment.failureBody}
+            {windowClosed ? dict.payment.expiredBody : dict.payment.failureBody}
           </p>
+          {windowClosed ? (
+            <MoneyLeft dict={dict} locale={locale} text={dict.payment.expiredMoneyLeft} />
+          ) : null}
         </section>
       ) : null}
       <section className="mt-xxl rounded-lg border border-outline bg-surface-raised p-xl dark:border-outline-dark dark:bg-surface-dark-raised">

@@ -146,7 +146,7 @@ export function PromosClient({ dict }: { dict: Dictionary }) {
       <div className="mt-xxl">
         {promosQuery.isPending ? (
           <StateBlock variant="loading" />
-        ) : promosQuery.isError ? (
+        ) : promosQuery.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, promosQuery.error)}

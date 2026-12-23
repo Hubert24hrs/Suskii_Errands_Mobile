@@ -25,6 +25,7 @@ const cardHrefs = [
 const switched: Partial<
   Record<(typeof cardHrefs)[number], { feature: FeatureSwitch; mockOnly?: boolean }>
 > = {
+  '/concierge': { feature: 'concierge.text' },
   '/referrals': { feature: 'referrals' },
   '/promos': { feature: 'promos', mockOnly: true },
 };

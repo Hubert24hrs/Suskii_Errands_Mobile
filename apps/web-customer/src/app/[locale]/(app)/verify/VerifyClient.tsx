@@ -1,20 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { errorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { isAppError, verificationRepository } from '@/lib/repositories';
+import { verificationRepository } from '@/lib/repositories';
 import type { LivenessSession, VerificationSession } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
 
 /** Fallback for dict keys not yet added — renders the key path (reported missing). */
 function missingKey(dict: Dictionary, path: string): string {

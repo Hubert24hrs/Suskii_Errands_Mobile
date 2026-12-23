@@ -13,8 +13,10 @@ import { WithdrawalModal } from './WithdrawalModal';
 import {
   errorText,
   formatDateTime,
+  isUndone,
+  notSentText,
   signedAmountMinor,
-  walletKindLabel,
+  walletLineLabel,
   walletTxnStatusLabel,
   walletTxnStatusTone,
 } from './_shared';
@@ -88,7 +90,7 @@ export function WalletClient({
       <div className="mt-xxl">
         {summaryQuery.isPending ? (
           <StateBlock variant="loading" />
-        ) : summaryQuery.isError ? (
+        ) : summaryQuery.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, summaryQuery.error)}
@@ -138,7 +140,7 @@ export function WalletClient({
         <div className="mt-lg">
           {txnsQuery.isPending ? (
             <StateBlock variant="loading" />
-          ) : txnsQuery.isError ? (
+          ) : txnsQuery.isLoadingError ? (
             <StateBlock
               variant="error"
               errorMessage={errorText(dict, txnsQuery.error)}
@@ -150,32 +152,45 @@ export function WalletClient({
           ) : (
             <>
               <ul className="flex flex-col gap-md">
-                {txns.map((txn) => (
-                  <li
-                    key={txn.id}
-                    className="flex flex-wrap items-center justify-between gap-md rounded-lg border border-outline bg-surface-raised p-lg transition-colors duration-normal ease-standard dark:border-outline-dark dark:bg-surface-dark-raised"
-                  >
-                    <div>
-                      <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
-                        {walletKindLabel(dict, txn.kind)}
-                      </p>
-                      <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                        {formatDateTime(txn.createdAt)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-md">
-                      <MoneyText
-                        amountMinor={signedAmountMinor(txn)}
-                        currency={txn.amount.currency}
-                        className="text-title-large text-ink-primary dark:text-ink-dark-primary"
-                      />
-                      <StatusChip
-                        label={walletTxnStatusLabel(dict, txn.status)}
-                        tone={walletTxnStatusTone(txn.status)}
-                      />
-                    </div>
-                  </li>
-                ))}
+                {txns.map((txn) => {
+                  const notSent = notSentText(dict, txn);
+                  return (
+                    <li
+                      key={txn.id}
+                      data-testid={`wallet-line-${txn.id}`}
+                      className="rounded-lg border border-outline bg-surface-raised p-lg transition-colors duration-normal ease-standard dark:border-outline-dark dark:bg-surface-dark-raised"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-md">
+                        <div>
+                          <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+                            {walletLineLabel(dict, txn)}
+                          </p>
+                          <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                            {formatDateTime(txn.createdAt)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-md">
+                          <MoneyText
+                            amountMinor={signedAmountMinor(txn)}
+                            currency={txn.amount.currency}
+                            className={`text-title-large ${
+                              isUndone(txn)
+                                ? 'text-ink-secondary line-through dark:text-ink-dark-secondary'
+                                : 'text-ink-primary dark:text-ink-dark-primary'
+                            }`}
+                          />
+                          <StatusChip
+                            label={walletTxnStatusLabel(dict, txn.status)}
+                            tone={walletTxnStatusTone(txn.status)}
+                          />
+                        </div>
+                      </div>
+                      {notSent ? (
+                        <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">{notSent}</p>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
               {txnsQuery.hasNextPage ? (
                 <button
@@ -197,6 +212,7 @@ export function WalletClient({
           open={withdrawOpen}
           onClose={() => setWithdrawOpen(false)}
           dict={dict}
+          source="wallet"
           currency={summary.available.currency}
           title={dict.wallet.withdrawal.title}
           confirmCta={dict.wallet.withdrawal.confirmCta}
@@ -207,7 +223,7 @@ export function WalletClient({
               idempotencyKey,
             )
           }
-          onSuccess={() => void queryClient.invalidateQueries({ queryKey: ['wallet'] })}
+          onSettled={() => void queryClient.invalidateQueries({ queryKey: ['wallet'] })}
         />
       ) : null}
     </div>

@@ -23,15 +23,7 @@ import {
 
 const REASON_KEYS = ['not_delivered', 'damaged', 'late', 'other'] as const;
 
-function DisputeCard({
-  dispute,
-  locale,
-  dict,
-}: {
-  dispute: Dispute;
-  locale: Locale;
-  dict: Dictionary;
-}) {
+function DisputeCard({ dispute, locale, dict }: { dispute: Dispute; locale: Locale; dict: Dictionary }) {
   const line = moneyLine(dict, dispute);
   return (
     <Link
@@ -60,6 +52,11 @@ function DisputeCard({
           {dict.disputes.jobCardInDispute}
         </p>
       ) : null}
+      {dispute.canSubmitEvidence && dispute.evidenceDueAt ? (
+        <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
+          {fill(dict.disputes.evidenceDue, { date: formatDateTime(dispute.evidenceDueAt) })}
+        </p>
+      ) : null}
       {line ? (
         <p className="mt-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">{line}</p>
       ) : null}
@@ -75,12 +72,14 @@ export function DisputeSection({
   locale,
   dict,
   canOpen,
+  className = 'mt-xxl',
 }: {
   jobId: string;
   locale: Locale;
   dict: Dictionary;
   /** False once the job is past disputing: only an existing dispute is shown. */
   canOpen: boolean;
+  className?: string;
 }) {
   const router = useRouter();
   const [dispute, setDispute] = useState<Dispute | undefined>(undefined);
@@ -123,7 +122,7 @@ export function DisputeSection({
 
   if (dispute) {
     return (
-      <section className="mt-xxl">
+      <section className={className}>
         <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
           {dict.disputes.title}
         </h2>
@@ -137,7 +136,7 @@ export function DisputeSection({
   if (!canOpen) return null;
 
   return (
-    <section className="mt-xxl">
+    <section className={className}>
       <button
         type="button"
         onClick={() => {

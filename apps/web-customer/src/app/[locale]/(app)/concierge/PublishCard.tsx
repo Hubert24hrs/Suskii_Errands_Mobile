@@ -16,9 +16,11 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isAppError, placesRepository, requestRepository } from '@/lib/repositories';
+import { scheduleProblem } from '@/lib/schedule';
+import { serverNow } from '@/lib/serverClock';
 import type { ConciergeDraft, CreateRequestInput, GeoPoint } from '@/mocks/types';
 import { PickupMap } from '@/components/PickupMap';
-import { errorText, urgencyLabel } from '../requests/_shared';
+import { errorText, formatDateTime, urgencyLabel } from '../requests/_shared';
 
 const rowLabelClasses = 'text-label-small text-ink-secondary dark:text-ink-dark-secondary';
 const rowValueClasses = 'text-body-medium text-ink-primary dark:text-ink-dark-primary';
@@ -89,10 +91,13 @@ export function PublishCard({
   const [foundAddress, setPinAddress] = useState<string | undefined>(undefined);
   const pinAddress = foundAddress ?? (pin === undefined ? (home?.label ?? undefined) : undefined);
 
+  // Until it is known where the pin is going, a tap would post the errand from the spot before.
+  const [pinWaiting, setPinWaiting] = useState(false);
   const [pending, setPending] = useState(false);
   const [publishedId, setPublishedId] = useState<string | null>(null);
   const [verificationRequired, setVerificationRequired] = useState(false);
   const [pinNeeded, setPinNeeded] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   // A custom service is only posted with its label (the server refuses one
   // without); the form asks for it. The function already sends these to the
@@ -121,6 +126,13 @@ export function PublishCard({
       setPinNeeded(true);
       return;
     }
+    // The time was ahead when Ask Suskii took it down, and may have passed on the open card.
+    const problem =
+      createdId.current === null && draft.scheduledAt
+        ? scheduleProblem(draft.scheduledAt, serverNow())
+        : null;
+    setScheduleError(problem && dict.newRequest.scheduleProblems[problem]);
+    if (problem) return;
     setPending(true);
     setError(null);
     setVerificationRequired(false);
@@ -171,16 +183,23 @@ export function PublishCard({
         {draft.urgency !== undefined ? (
           <SummaryRow label={dict.requests.detail.urgency} value={urgencyLabel(dict, draft.urgency)} />
         ) : null}
+        {draft.scheduledAt !== undefined ? (
+          <SummaryRow label={dict.requests.detail.schedule} value={formatDateTime(draft.scheduledAt)} />
+        ) : null}
       </dl>
 
       {draft.requestId === undefined && publishedId === null ? (
         <div className="mt-md">
           <PickupMap
             dict={dict}
+            showSearch
             point={point}
-            areas={[]}
             onChange={movePin}
             onAddress={setPinAddress}
+            onWaiting={setPinWaiting}
+            onNoAddress={(left) => {
+              if (left) setPinAddress(undefined);
+            }}
             startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null}
           />
           {pinAddress !== undefined ? (
@@ -202,7 +221,7 @@ export function PublishCard({
           <button
             type="button"
             data-testid="concierge-publish"
-            disabled={pending || pinMissing}
+            disabled={pending || pinMissing || pinWaiting}
             onClick={() => void post()}
             className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
           >
@@ -223,6 +242,12 @@ export function PublishCard({
       {pinNeeded ? (
         <p role="alert" className="mt-md text-body-medium text-error dark:text-error-dark">
           {dict.concierge.publishCard.pinNeeded}
+        </p>
+      ) : null}
+
+      {scheduleError ? (
+        <p role="alert" data-testid="concierge-schedule-error" className="mt-md text-body-medium text-error dark:text-error-dark">
+          {scheduleError}
         </p>
       ) : null}
 

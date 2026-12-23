@@ -28,8 +28,13 @@ export function spotsLeft(m: Meetup): number {
   return Math.max(0, m.capacity - m.attendeeCount);
 }
 
+export function isOver(m: Meetup): boolean {
+  return Date.parse(m.endsAt) <= Date.now();
+}
+
 export function badge(dict: Dictionary, m: Meetup): string {
   if (m.status === 'cancelled') return dict.meet.cancelled;
+  if (isOver(m)) return dict.meet.finished;
   if (m.isHost) return dict.meet.youHost;
   if (m.isAttending) return dict.meet.youGoing;
   if (m.attendeeCount >= m.capacity) return dict.meet.full;
@@ -47,6 +52,3 @@ export function currentPosition(): Promise<GeoPoint | undefined> {
     );
   });
 }
-
-/** The app's Play listing: web to app is allowed, never app to web (OD-39). */
-export const PLAY_LISTING = 'https://play.google.com/store/apps/details?id=com.suskiierrands.app';

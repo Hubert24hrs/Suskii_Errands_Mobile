@@ -8,8 +8,10 @@ import { simulateCustomerCharge, simulateJobEarnings, type MockBehavior } from '
 import type {
   ChatMessage,
   ChatMessageType,
+  ErrandReportReason,
   FloatTopUp,
   GeoPoint,
+  LivePosition,
   HandoverPinKind,
   JobRequest,
   JobStatus,
@@ -20,9 +22,13 @@ import type {
   PaymentSession,
   PaymentVerification,
   Rating,
+  SharedTrip,
   SosAlert,
   TripShare,
+  UserReport,
 } from '../types';
+import { doesJob } from '../../lib/jobPeople';
+import { TRIP_SHARE_STATUSES } from '../../lib/sharedTrip';
 import { MockRepo, type Unsubscribe } from './base';
 
 const PAYMENT_TTL_MS = 15 * 60_000;
@@ -180,7 +186,7 @@ export class MockPaymentRepository extends MockRepo {
           this.setPayment({
             ...this.db.payments[id],
             status: 'failed',
-            failureReasonKey: 'paymentDeclined',
+            failureReasonKey: 'gateway_declined',
           });
           // Back to AGREED so the customer can re-attempt payment.
           this.setJob(jobId, { status: 'agreed' });
@@ -203,7 +209,7 @@ export class MockPaymentRepository extends MockRepo {
             this.setPayment({
               ...current,
               status: 'failed',
-              failureReasonKey: 'paymentTtlExpired',
+              failureReasonKey: 'payment_ttl_expired',
             });
             this.setJob(jobId, { status: 'agreed' });
           },
@@ -251,14 +257,17 @@ export class MockTrackingRepository extends MockRepo {
    * Live provider location for an active job (Realtime Broadcast on the
    * backend; sampled mock ticks for now). Emits every 2s for 30 steps.
    */
-  watchProviderLocation(jobId: string, onChange: (point: GeoPoint) => void): Unsubscribe {
+  watchProviderLocation(jobId: string, onChange: (position: LivePosition) => void): Unsubscribe {
     let step = 0;
     const timer = setInterval(() => {
       step = Math.min(step + 1, TRACK_STEPS);
       const t = step / TRACK_STEPS;
       onChange({
-        latitude: TRACK_START.latitude + (TRACK_END.latitude - TRACK_START.latitude) * t,
-        longitude: TRACK_START.longitude + (TRACK_END.longitude - TRACK_START.longitude) * t,
+        point: {
+          latitude: TRACK_START.latitude + (TRACK_END.latitude - TRACK_START.latitude) * t,
+          longitude: TRACK_START.longitude + (TRACK_END.longitude - TRACK_START.longitude) * t,
+        },
+        at: new Date(),
       });
       if (step >= TRACK_STEPS) clearInterval(timer);
     }, 2000);
@@ -312,8 +321,13 @@ export class MockChatRepository extends MockRepo {
     return false;
   }
 
-  /** Emits the full message list immediately, then on every change. */
-  watchMessages(jobId: string, onChange: (messages: ChatMessage[]) => void): Unsubscribe {
+  /** Emits the full message list immediately, then on every change. `mayBegin` spares the server
+   * a question and changes nothing here. */
+  watchMessages(
+    jobId: string,
+    onChange: (messages: ChatMessage[]) => void,
+    _options: { mayBegin?: boolean } = {},
+  ): Unsubscribe {
     onChange([...(this.db.chats[jobId] ?? [])]);
     return this.db.chatEvents.subscribe((changedJobId) => {
       if (changedJobId === jobId) onChange([...(this.db.chats[jobId] ?? [])]);
@@ -364,11 +378,15 @@ export class MockChatRepository extends MockRepo {
       () => {
         const job = this.db.requests[jobId];
         if (!job) throw new AppError(ErrorCodes.unknown);
-        if (job.customerId !== this.currentUser.id && job.providerId !== this.currentUser.id) {
+        if (job.customerId !== this.currentUser.id && !doesJob(job, this.currentUser.id)) {
           throw new AppError(ErrorCodes.permissionDenied);
         }
         if (!this.isChatOpen(job)) throw new AppError(ErrorCodes.chatClosed);
         this.validatePayload(type, payload);
+        // The trigger on `messages`: between these two nobody writes, not even a worker sent by one.
+        if (job.providerId && this.isBlockedPair(job.customerId, job.providerId)) {
+          throw new AppError(ErrorCodes.blocked);
+        }
         const message: ChatMessage = {
           id: `msg-${Date.now()}`,
           jobId,
@@ -438,8 +456,7 @@ export class MockRatingRepository extends MockRepo {
         const job = this.db.requests[jobId];
         if (!job) throw new AppError(ErrorCodes.unknown);
         const isCustomer = job.customerId === user.id;
-        const isProvider = job.providerId === user.id;
-        if (!isCustomer && !isProvider) {
+        if (!isCustomer && !doesJob(job, user.id)) {
           throw new AppError(ErrorCodes.permissionDenied);
         }
         if (!RATEABLE.has(job.status) || stars < 1 || stars > 5) {
@@ -453,7 +470,7 @@ export class MockRatingRepository extends MockRepo {
           id: `rating-${Date.now()}`,
           jobId,
           raterId: user.id,
-          rateeId: isCustomer ? (job.providerId as string) : job.customerId,
+          rateeId: isCustomer ? ((job.workerId ?? job.providerId) as string) : job.customerId,
           stars,
           tagKeys,
           comment,
@@ -466,17 +483,17 @@ export class MockRatingRepository extends MockRepo {
   }
 }
 
-/** States in which SOS / trip sharing make sense (agreed onward). */
-const ACTIVE_JOB_STATES: ReadonlySet<JobStatus> = new Set([
-  'agreed',
-  'payment_pending',
-  'paid_held',
+const PIN_STATUSES: ReadonlySet<JobStatus> = new Set(['assigned', 'en_route', 'arrived', 'in_progress']);
+
+/** The states get_shared_trip answers in, and those in which it carries the provider's position. */
+const SHARED_TRIP_STATUSES: ReadonlySet<JobStatus> = new Set([
   'assigned',
   'en_route',
   'arrived',
   'in_progress',
   'completed_by_provider',
 ]);
+const POSITION_STATUSES: ReadonlySet<JobStatus> = new Set(['en_route', 'arrived', 'in_progress']);
 
 export class MockSafetyRepository extends MockRepo {
   constructor(db: MockDatabase, behavior: MockBehavior) {
@@ -487,11 +504,8 @@ export class MockSafetyRepository extends MockRepo {
     const user = this.currentUser;
     const job = this.db.requests[jobId];
     if (!job) throw new AppError(ErrorCodes.unknown);
-    if (job.customerId !== user.id && job.providerId !== user.id) {
+    if (job.customerId !== user.id && !doesJob(job, user.id)) {
       throw new AppError(ErrorCodes.permissionDenied);
-    }
-    if (!ACTIVE_JOB_STATES.has(job.status)) {
-      throw new AppError(ErrorCodes.invalidState);
     }
     return job;
   }
@@ -507,12 +521,14 @@ export class MockSafetyRepository extends MockRepo {
   }): Promise<SosAlert> {
     await this.gate();
     const { jobId, idempotencyKey, location } = options;
+    // The job alone names the press, as in `raise_sos`: a retry with another position is the same.
     return this.idempotent(
       `triggerSos:${jobId}`,
       idempotencyKey,
-      location ? `${location.latitude},${location.longitude}` : '',
+      '',
       () => {
         const user = this.currentUser;
+        // As `raise_sos`: anybody on the errand, whatever its state.
         this.participantJob(jobId);
         const existing = this.db.sosAlerts[jobId];
         if (existing && existing.status === 'active') return existing;
@@ -545,12 +561,76 @@ export class MockSafetyRepository extends MockRepo {
   async createTripShareLink(jobId: string, idempotencyKey: string): Promise<TripShare> {
     await this.gate();
     return this.idempotent(`tripShare:${jobId}`, idempotencyKey, '', () => {
-      this.participantJob(jobId);
+      if (!TRIP_SHARE_STATUSES.has(this.participantJob(jobId).status)) {
+        throw new AppError(ErrorCodes.invalidState);
+      }
+      this.stoppedShares.delete(jobId);
+      const origin = typeof window === 'undefined' ? '' : window.location.origin;
       return {
-        url: `https://track.suskii.invalid/t/${jobId}`,
+        id: jobId,
+        url: `${origin}/en/trip#${`mock-trip-${jobId}`.padEnd(40, '-')}`,
         expiresAt: new Date(this.now().getTime() + 3_600_000),
       };
     });
+  }
+
+  private readonly stoppedShares = new Set<string>();
+
+  async stopTripShare(shareId: string): Promise<void> {
+    await this.gate();
+    this.stoppedShares.add(shareId);
+  }
+
+  /** The token is the permission: nothing here asks who is looking. */
+  async getSharedTrip(token: string): Promise<SharedTrip | null> {
+    await this.gate();
+    const jobId = /^mock-trip-(.+?)-*$/.exec(token)?.[1];
+    const job = jobId === undefined ? undefined : this.db.requests[jobId];
+    if (!job || this.stoppedShares.has(job.id) || !SHARED_TRIP_STATUSES.has(job.status)) return null;
+    const moving = POSITION_STATUSES.has(job.status);
+    const step = (Math.floor(this.now().getTime() / 2000) % (TRACK_STEPS + 1)) / TRACK_STEPS;
+    return {
+      status: job.status,
+      provider: moving
+        ? {
+            latitude: TRACK_START.latitude + (TRACK_END.latitude - TRACK_START.latitude) * step,
+            longitude: TRACK_START.longitude + (TRACK_END.longitude - TRACK_START.longitude) * step,
+          }
+        : undefined,
+      providerAt: moving ? this.now() : undefined,
+      destination: job.destination?.point,
+      expiresAt: new Date(this.now().getTime() + 3_600_000),
+    };
+  }
+
+  async reportUser({ idempotencyKey, ...report }: UserReport & { idempotencyKey: string }): Promise<void> {
+    await this.gate();
+    // As the server's claim: the words are not part of it, so new words need a new key.
+    await this.idempotent('reportUser', idempotencyKey, `${report.userId}|${report.requestId}|${report.reason}`, () => {
+      const reporterId = this.currentUser.id;
+      if (report.userId === reporterId) throw new AppError(ErrorCodes.invalidArgument);
+      this.db.userReports.push({ ...report, reporterId });
+      return true;
+    });
+  }
+
+  async blockUser(userId: string, _reason?: ErrandReportReason): Promise<void> {
+    await this.gate();
+    const me = this.currentUser.id;
+    if (userId === me) throw new AppError(ErrorCodes.invalidArgument);
+    const mine = (this.db.blocks[me] ??= []);
+    if (!mine.includes(userId)) mine.push(userId);
+  }
+
+  async unblockUser(userId: string): Promise<void> {
+    await this.gate();
+    const me = this.currentUser.id;
+    this.db.blocks[me] = (this.db.blocks[me] ?? []).filter((id) => id !== userId);
+  }
+
+  async hasBlocked(userId: string): Promise<boolean> {
+    await this.gate();
+    return Boolean(this.db.blocks[this.currentUser.id]?.includes(userId));
   }
 }
 
@@ -566,13 +646,21 @@ export class MockJobProgressRepository extends MockRepo {
   }
 
   /**
-   * Reveal-on-demand handover PIN (the mock's known PIN is 428135, for both
-   * kinds). PINs are never carried on the job entity.
+   * Reveal-on-demand handover PIN, for the customer alone (`reveal_job_pin`). PINs are never
+   * carried on the job entity, and exist only from assignment until the work is marked done.
+   * Asking again issues another PIN and starts the count of wrong tries over.
    */
-  async revealHandoverPin(jobId: string, _kind: HandoverPinKind): Promise<string> {
+  async revealHandoverPin(jobId: string, kind: HandoverPinKind): Promise<string> {
     await this.gate();
-    if (!this.db.requests[jobId]) throw new AppError(ErrorCodes.unknown);
-    return '428135';
+    const job = this.db.requests[jobId];
+    if (!job || job.customerId !== this.currentUser.id) throw new AppError(ErrorCodes.requestNotFound);
+    if (!PIN_STATUSES.has(job.status)) throw new AppError(ErrorCodes.illegalTransition);
+    if (kind === 'delivery' && !job.destination) throw new AppError(ErrorCodes.jobNotFound);
+    const held = this.handoverPin(jobId, kind);
+    if (held.shown) held.pin = String((Number(held.pin) * 7 + 111_111) % 1_000_000).padStart(6, '0');
+    held.shown = true;
+    held.wrongTries = 0;
+    return held.pin;
   }
 
   /**
@@ -623,7 +711,7 @@ export class MockItemFloatRepository extends MockRepo {
    * without a receipt may still file its first one. */
   private floatJob(jobId: string, path: string | undefined): JobRequest & { itemFloat: Money } {
     const job = this.db.requests[jobId];
-    if (!job || job.providerId !== this.currentUser.id) throw new AppError(ErrorCodes.jobNotFound);
+    if (!job || !doesJob(job, this.currentUser.id)) throw new AppError(ErrorCodes.jobNotFound);
     const firstAfterConfirm = job.status === 'confirmed' && !job.floatReceipt;
     if (job.status !== 'in_progress' && job.status !== 'completed_by_provider' && !firstAfterConfirm) {
       throw new AppError(ErrorCodes.illegalTransition);

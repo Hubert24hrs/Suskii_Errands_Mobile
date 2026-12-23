@@ -10,7 +10,10 @@ const CALLING_CODE = /^[1-9][0-9]{0,3}$/;
 const E164_DIGITS = /^[1-9][0-9]{6,14}$/;
 
 /** Digits after the calling code where the number has a fixed length. */
-const NATIONAL_LENGTHS: Readonly<Record<string, number>> = { '234': 10, '250': 9 };
+const NATIONAL_LENGTHS: Readonly<Record<string, number>> = { '234': 10, '250': 9, '225': 10 };
+
+/** Côte d'Ivoire: the first 0 is part of the number and stays after +225. */
+const KEEPS_ITS_ZERO = '225';
 
 /** Calling codes of the countries with a country pack, as `countries.calling_code` stores them. */
 export const CALLING_CODES: Readonly<Record<string, string>> = {
@@ -22,9 +25,6 @@ export const CALLING_CODES: Readonly<Record<string, string>> = {
   RW: '250',
   CI: '225',
 };
-
-/** The countries open today, whose calling codes the field always offers. */
-export const CONTACT_PHONE_COUNTRIES: readonly string[] = ['NG', 'RW'];
 
 export interface DialCode {
   countryCode: string;
@@ -38,14 +38,14 @@ export interface DialCode {
  *
  * Spaces, dots, dashes and brackets are ignored. A number that starts with `+` is already
  * international, and a leading `00` stands for `+`. Anything else is a national number: it loses
- * one trunk `0` and takes `dialCode`.
+ * one trunk `0`, except in Côte d'Ivoire, and takes `dialCode`.
  *
- * After the calling code come exactly 10 digits for Nigeria (+234) and 9 for Rwanda (+250), and 6
- * to 12 for any other code chosen beside the field. A number typed with `+` or `00` is recognised
- * as Nigerian or Rwandan by its first digits; with any other code it is held to what the server
- * itself accepts, 7 to 15 digits in all, because where its calling code ends cannot be told
- * without a table of every country's. The server stays authoritative; this only spares a round
- * trip.
+ * After the calling code come exactly 10 digits for Nigeria (+234) and Côte d'Ivoire (+225) and 9
+ * for Rwanda (+250), and 6 to 12 for any other code chosen beside the field. A number typed with
+ * `+` or `00` is recognised as one of those three by its first digits; with any other code it is
+ * held to what the server itself accepts, 7 to 15 digits in all, because where its calling code
+ * ends cannot be told without a table of every country's. The server stays authoritative; this only
+ * spares a round trip.
  */
 export function mobileNumberToE164(input: string, dialCode: string): string | null {
   const typed = input.replace(IGNORED_IN_NUMBER, '');
@@ -59,7 +59,7 @@ export function mobileNumberToE164(input: string, dialCode: string): string | nu
     const chosen = dialCode.trim().replace('+', '');
     if (!CALLING_CODE.test(chosen)) return null;
     code = chosen;
-    digits = chosen + (typed.startsWith('0') ? typed.slice(1) : typed);
+    digits = chosen + (typed.startsWith('0') && chosen !== KEEPS_ITS_ZERO ? typed.slice(1) : typed);
   }
   if (!E164_DIGITS.test(digits)) return null;
   code ??= Object.keys(NATIONAL_LENGTHS).find((c) => digits.startsWith(c));
@@ -71,15 +71,12 @@ export function mobileNumberToE164(input: string, dialCode: string): string | nu
 }
 
 /**
- * The calling codes offered beside the field: the countries open today, and the account's own
- * country when it is another one with a pack. `selected` is the account's own, else the first.
+ * The calling codes offered beside the field: those of every country with a pack, because somebody
+ * whose country is not open uses Suskii in one that is, with the number they have. `selected` is
+ * the one of `country`, else the first.
  */
-export function dialCodeOptions(accountCountry: string): { options: DialCode[]; selected: DialCode } {
-  const country = accountCountry.trim().toUpperCase();
-  const options: DialCode[] = [];
-  for (const code of new Set([...CONTACT_PHONE_COUNTRIES, country])) {
-    const dial = CALLING_CODES[code];
-    if (dial !== undefined) options.push({ countryCode: code, dialCode: `+${dial}` });
-  }
-  return { options, selected: options.find((o) => o.countryCode === country) ?? options[0] };
+export function dialCodeOptions(country: string): { options: DialCode[]; selected: DialCode } {
+  const wanted = country.trim().toUpperCase();
+  const options = Object.entries(CALLING_CODES).map(([countryCode, code]) => ({ countryCode, dialCode: `+${code}` }));
+  return { options, selected: options.find((o) => o.countryCode === wanted) ?? options[0] };
 }

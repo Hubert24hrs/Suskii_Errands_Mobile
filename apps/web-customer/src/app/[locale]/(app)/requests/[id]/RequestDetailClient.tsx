@@ -2,21 +2,25 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { doesJob } from '@/lib/jobPeople';
 import {
   bootstrapRepository,
   catalogRepository,
   isAppError,
   jobProgressRepository,
   requestRepository,
+  userRepository,
 } from '@/lib/repositories';
-import { REQUEST_MEDIA_BUCKETS } from '@/lib/privateObjects';
 import type { JobRequest, JobStatus } from '@/mocks/types';
+import { HelpWithErrand } from '@/components/HelpWithErrand';
 import { MoneyText } from '@/components/MoneyText';
-import { PrivateImage } from '@/components/PrivateImage';
+import { ReportOrBlock } from '@/components/ReportOrBlock';
+import { RequestPhotos } from '@/components/RequestPhotos';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { Timeline } from '@/components/Timeline';
@@ -24,7 +28,7 @@ import {
   categoryLabel,
   errorText,
   formatDateTime,
-  mediaName,
+  openPins,
   customerStatusLabel,
   statusTone,
   urgencyLabel,
@@ -32,6 +36,7 @@ import {
 import { OffersBoard } from './OffersBoard';
 import { HandoverPinCard } from './HandoverPinCard';
 import { SosButton } from '@/components/SosButton';
+import { PROOF_STATES, ProofSection } from './ProofSection';
 import { RatingSheet } from './RatingSheet';
 import { DisputeSection } from './DisputeSection';
 import { CancelRequestButton } from './CancelRequestButton';
@@ -63,18 +68,7 @@ const IN_CONTACT: ReadonlySet<JobStatus> = new Set([
   'arrived',
   'in_progress',
   'completed_by_provider',
-]);
-
-/** States where the handover PINs exist (agreed onward, until confirmed). */
-const PIN_STATES: ReadonlySet<JobStatus> = new Set([
-  'agreed',
-  'payment_pending',
-  'paid_held',
-  'assigned',
-  'en_route',
-  'arrived',
-  'in_progress',
-  'completed_by_provider',
+  'disputed',
 ]);
 
 const DISPUTABLE: ReadonlySet<JobStatus> = new Set([
@@ -325,16 +319,28 @@ export function RequestDetailClient({
     queryFn: () => bootstrapRepository.getBootstrap(),
   });
 
+  const meQuery = useQuery({
+    queryKey: ['user', 'me'],
+    queryFn: () => userRepository.getProfile(),
+  });
+
   const job = live ?? mineQuery.data?.find((r) => r.id === jobId);
 
-  if (mineQuery.isPending && live === undefined) {
+  // A job I do for somebody else, opened from an old link: the buttons here are the customer's.
+  const router = useRouter();
+  const forOthers = job !== undefined && doesJob(job, meQuery.data?.id);
+  useEffect(() => {
+    if (forOthers) router.replace(`/${locale}/provider/jobs/${jobId}`);
+  }, [forOthers, router, locale, jobId]);
+
+  if (forOthers || (mineQuery.isPending && live === undefined)) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock variant="loading" />
       </div>
     );
   }
-  if (mineQuery.isError) {
+  if (mineQuery.isError && job === undefined) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock
@@ -370,6 +376,7 @@ export function RequestDetailClient({
   const allDone = job.status === 'settled' || job.status === 'closed';
   const categories = categoriesQuery.data ?? [];
   const float = job.itemFloat && job.itemFloat.amountMinor > 0 ? job.itemFloat : undefined;
+  const pins = openPins(job);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
@@ -379,6 +386,14 @@ export function RequestDetailClient({
         </h1>
         <StatusChip label={customerStatusLabel(dict, job.status)} tone={statusTone(job.status)} />
       </div>
+      {job.status === 'refunded' ? (
+        <p
+          className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary"
+          data-testid="request-refund-times"
+        >
+          {dict.disputes.refundTimes}
+        </p>
+      ) : null}
 
       {milestone !== null ? (
         <div className="mt-xxl">
@@ -407,9 +422,6 @@ export function RequestDetailClient({
               label={dict.requests.detail.onsiteContact}
               value={[business.onsiteContactName, business.onsiteContactPhone].filter(Boolean).join(' · ')}
             />
-          ) : null}
-          {business?.invoiceRequired ? (
-            <SummaryRow label={dict.requests.detail.invoice} value={dict.requests.detail.invoiceRequested} />
           ) : null}
           <SummaryRow
             label={dict.newRequest.categoryLabel}
@@ -497,26 +509,7 @@ export function RequestDetailClient({
           </p>
         </div>
 
-        {job.mediaPaths.length > 0 ? (
-          <div className="mt-lg">
-            <p className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
-              {dict.requests.detail.photos}
-            </p>
-            <ul className="mt-xs flex flex-wrap gap-sm">
-              {job.mediaPaths.map((path, index) => (
-                <li key={`${path}-${index}`}>
-                  <PrivateImage
-                    buckets={REQUEST_MEDIA_BUCKETS}
-                    path={path}
-                    alt={mediaName(path)}
-                    label={mediaName(path)}
-                    testId={`request-photo-${index}`}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <RequestPhotos paths={job.mediaPaths} dict={dict} className="mt-lg" />
       </section>
 
       {job.status === 'draft' ? (
@@ -539,33 +532,33 @@ export function RequestDetailClient({
         </section>
       ) : null}
 
-      {IN_CONTACT.has(job.status) ? (
-        <section className="mt-xxl flex flex-wrap gap-md">
+      <section className="mt-xxl flex flex-wrap gap-md empty:hidden">
+        {IN_CONTACT.has(job.status) ? (
           <Link
             href={`/${locale}/requests/${job.id}/chat`}
             className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
           >
             {dict.chat.title}
           </Link>
+        ) : null}
+        {IN_CONTACT.has(job.status) && job.status !== 'disputed' ? (
           <Link
             href={`/${locale}/requests/${job.id}/track`}
             className="rounded-md border border-outline px-xl py-md text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
           >
             {dict.tracking.title}
           </Link>
-          <SosButton jobId={job.id} dict={dict} />
-        </section>
-      ) : null}
+        ) : null}
+        <SosButton job={job} dict={dict} />
+      </section>
 
-      {PIN_STATES.has(job.status) ? (
+      {pins.length > 0 ? (
         <div className="mt-xxl">
-          <HandoverPinCard
-            jobId={job.id}
-            hasDestination={job.destination !== undefined}
-            dict={dict}
-          />
+          <HandoverPinCard jobId={job.id} kinds={pins} dict={dict} />
         </div>
       ) : null}
+
+      {PROOF_STATES.has(job.status) ? <ProofSection jobId={job.id} dict={dict} /> : null}
 
       {float && (FLOAT_CARD_STATES.has(job.status) || job.floatTopUp || job.floatReceipt) ? (
         <FloatReceiptCard
@@ -604,6 +597,17 @@ export function RequestDetailClient({
           <CancelRequestButton jobId={job.id} dict={dict} />
         </section>
       ) : null}
+
+      {job.status !== 'draft' ? (
+        <HelpWithErrand
+          job={job}
+          service={categoryLabel(dict, categories, job.categoryId)}
+          locale={locale}
+          dict={dict}
+          className="mt-xxl"
+        />
+      ) : null}
+      <ReportOrBlock job={job} dict={dict} className="mt-xl" />
     </div>
   );
 }

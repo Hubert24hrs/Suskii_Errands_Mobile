@@ -22,7 +22,7 @@ test('an account with no phone number is asked for one, once', async ({ browser 
   const gate = page.getByTestId('contact-phone');
   await expect(gate).toBeVisible();
   await expect(gate.getByText('Your phone number')).toBeVisible();
-  await expect(gate.getByText('You still sign in with your email, Google or Apple account.')).toBeVisible();
+  await expect(gate.getByText('You still sign in with your email and password, or with Google.')).toBeVisible();
   // The account is Nigerian, so the field starts at +234.
   await expect(page.getByTestId('contact-phone-code')).toHaveValue('NG');
 

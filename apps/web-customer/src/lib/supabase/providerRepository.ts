@@ -19,10 +19,12 @@ import {
   type JobStatus,
   type Money,
   type Offer,
+  type OfferRequest,
   type PinVerificationResult,
   type Proof,
   type ProofKind,
   type ProviderHomeSummary,
+  type UnpaidJob,
   type UploadBucket,
 } from '@/mocks/types';
 
@@ -50,6 +52,10 @@ function moneyOrUndefined(value: unknown, currency: string): Money | undefined {
   return value == null ? undefined : { amountMinor: SupabaseGateway.asMinorUnits(value), currency };
 }
 
+/** A point the server rounded to two decimals. */
+const approx = (lat: unknown, lng: unknown): GeoPoint | undefined =>
+  typeof lat === 'number' && typeof lng === 'number' ? { latitude: lat, longitude: lng } : undefined;
+
 /** A `provider_home_summary` row (contracts 2.0.0). */
 export function providerHomeSummaryFromRow(row: Row): ProviderHomeSummary {
   const currency = (row['currency'] as string | null) ?? 'NGN';
@@ -76,13 +82,13 @@ export function providerHomeSummaryFromRow(row: Row): ProviderHomeSummary {
 
 /** A `provider_feed` row: an area label and an approximate point, never the exact pickup. */
 export function jobRequestFromFeedRow(row: Row): JobRequest {
-  const currency = (row['currency'] as string | null) ?? 'NGN';
+  const stated = (row['currency'] as string | null) ?? undefined;
+  const currency = stated ?? 'NGN';
   const isCustom = row['is_custom_category'] === true;
-  const approx = (lat: unknown, lng: unknown): GeoPoint | undefined =>
-    typeof lat === 'number' && typeof lng === 'number' ? { latitude: lat, longitude: lng } : undefined;
   return {
     id: SupabaseGateway.asId(row['request_id']),
     customerId: '',
+    currency: stated,
     categoryId: isCustom ? 'custom' : ((row['category_key'] as string | null) ?? 'custom'),
     isCustomCategory: isCustom,
     description: (row['description'] as string | null) ?? '',
@@ -104,6 +110,25 @@ export function jobRequestFromFeedRow(row: Row): JobRequest {
   };
 }
 
+/** A `my_offer_requests` row. */
+export function offerRequestFromRow(row: Row): OfferRequest {
+  const isCustom = row['is_custom_category'] === true;
+  return {
+    threadId: SupabaseGateway.asId(row['thread_id']),
+    requestId: SupabaseGateway.asId(row['request_id']),
+    categoryId: isCustom ? 'custom' : ((row['category_key'] as string | null) ?? 'custom'),
+    isCustomCategory: isCustom,
+    customCategoryLabel: (row['custom_category_label'] as string | null) ?? undefined,
+    description: (row['description'] as string | null) ?? undefined,
+    urgency: urgencyFromWire(row['urgency']),
+    status: jobStatusFromWire(row['request_status']),
+    hasDestination: row['has_destination'] === true,
+    area: approx(row['pickup_approx_lat'], row['pickup_approx_lng']),
+    scheduledAt: row['scheduled_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['scheduled_at']),
+    itemFloat: moneyOrUndefined(row['item_float_minor'], (row['currency'] as string | null) ?? 'NGN'),
+  };
+}
+
 /** A `proofs` row. */
 export function proofFromRow(row: Row): Proof {
   const kind = row['kind'];
@@ -116,6 +141,24 @@ export function proofFromRow(row: Row): Proof {
     createdAt: SupabaseGateway.asTimestamp(row['server_received_at']),
     capturedAt:
       row['device_captured_at'] == null ? undefined : SupabaseGateway.asTimestamp(row['device_captured_at']),
+  };
+}
+
+/** How many ids go into one read: they travel in the address, which has a length the server cuts at. */
+const IDS_PER_READ = 100;
+
+const newestFirst = (a: JobRequest, b: JobRequest) => b.createdAt.getTime() - a.createdAt.getTime();
+
+/** The payment assigns the job in the same transaction (`mark_paid_held`). */
+const isPaid = (job: Row) => job['assigned_at'] != null;
+
+function unpaidJobFromRow(row: Row): UnpaidJob {
+  return {
+    requestId: SupabaseGateway.asId(row['request_id']),
+    agreedPrice: {
+      amountMinor: SupabaseGateway.asMinorUnits(row['agreed_amount_minor']),
+      currency: String(row['currency']),
+    },
   };
 }
 
@@ -178,28 +221,54 @@ export class SupabaseProviderRepository {
     return rows.map((row) => offerFromRow(row));
   }
 
-  watchMyJobs(onChange: (jobs: JobRequest[]) => void): Unsubscribe {
+  /** What the provider's offers are about, newest first. */
+  async getMyOfferRequests(): Promise<OfferRequest[]> {
+    return ((await this.gateway.rpc('my_offer_requests')) as Row[]).map(offerRequestFromRow);
+  }
+
+  /** The jobs this person does, newest first: the ones whose offer was theirs, and the ones a
+   * business gave them (V4). One read, because an ordinary job names the same person twice. */
+  private myJobRows(me: string, limit?: number): Promise<Row[]> {
+    return this.gateway.selectList('jobs', 'request_id, assigned_at, agreed_amount_minor, currency', {
+      anyOf: ['provider_id', 'worker_id'],
+      anyValue: me,
+      orderBy: 'created_at',
+      ascending: false,
+      limit,
+    });
+  }
+
+  /** The errands of these jobs. One the customer has not paid for cannot be read (`requests_read_own`). */
+  private async requestsOf(jobs: Row[]): Promise<JobRequest[]> {
+    const ids = jobs.filter(isPaid).map((row) => SupabaseGateway.asId(row['request_id']));
+    const requests: JobRequest[] = [];
+    for (let i = 0; i < ids.length; i += IDS_PER_READ) {
+      const rows = await this.gateway.selectList('requests', requestRowColumns, {
+        inColumn: 'id',
+        inValues: ids.slice(i, i + IDS_PER_READ),
+      });
+      requests.push(...rows.map((row) => jobRequestFromRow(row)));
+    }
+    return requests;
+  }
+
+  watchMyJobs(onChange: (jobs: JobRequest[], unpaid: UnpaidJob[]) => void): Unsubscribe {
     let active = true;
     let unsubscribe: Unsubscribe = () => {};
     void this.gateway.currentAuthUserId().then((me) => {
       if (!me || !active) return;
-      unsubscribe = this.gateway.watchRows(
-        'jobs',
-        'request_id',
-        (rows) => {
-          void Promise.all(
-            rows.map((row) => loadJobRequestRow(this.gateway, SupabaseGateway.asId(row['request_id']))),
-          ).then((jobs) => {
-            if (!active) return;
-            onChange(
-              jobs
-                .filter((j): j is JobRequest => j !== null && !isTerminalJobStatus(j.status))
-                .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
-            );
-          });
+      unsubscribe = this.gateway.refreshes(
+        // A job's status lives on its request, so every look reads those.
+        async () => {
+          const rows = await this.myJobRows(me, 200);
+          const requests = await this.requestsOf(rows);
+          if (!active) return;
+          onChange(
+            requests.filter((job) => !isTerminalJobStatus(job.status)).sort(newestFirst),
+            rows.filter((row) => !isPaid(row)).map(unpaidJobFromRow),
+          );
         },
-        // A job's status lives on its request, so every tick reloads them.
-        { column: 'provider_id', value: me, filterColumn: 'provider_id', filterValue: me, topics: [`user:${me}`], distinct: false },
+        { topics: [`user:${me}`] },
       );
     });
     return () => {
@@ -211,18 +280,13 @@ export class SupabaseProviderRepository {
   async getMyJobsHistory(limit = 20): Promise<JobRequest[]> {
     const me = await this.gateway.currentAuthUserId();
     if (!me) throw new AppError(ErrorCodes.unauthenticated);
-    const jobs = await this.gateway.selectList('jobs', 'request_id', { column: 'provider_id', value: me });
-    if (jobs.length === 0) return [];
-    const rows = await this.gateway.selectList('requests', requestRowColumns, {
-      inColumn: 'id',
-      inValues: jobs.map((row) => SupabaseGateway.asId(row['request_id'])),
-      orderBy: 'created_at',
-      ascending: false,
-    });
-    return rows
-      .map((row) => jobRequestFromRow(row))
-      .filter((request) => isTerminalJobStatus(request.status))
-      .slice(0, limit);
+    const jobs = await this.myJobRows(me);
+    const history: JobRequest[] = [];
+    for (let i = 0; i < jobs.length && history.length < limit; i += IDS_PER_READ) {
+      const requests = await this.requestsOf(jobs.slice(i, i + IDS_PER_READ));
+      history.push(...requests.filter((job) => isTerminalJobStatus(job.status)));
+    }
+    return history.sort(newestFirst).slice(0, limit);
   }
 
   /**

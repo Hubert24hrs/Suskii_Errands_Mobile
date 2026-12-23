@@ -31,7 +31,7 @@ export const requestRowColumns =
   'destination_landmark_note, scheduled_at, preferred_price_minor, ' +
   'item_float_minor, declared_value_minor, currency, expires_at, ' +
   'created_at, picked_thread_id, service_categories(key), ' +
-  'jobs(provider_id, agreed_amount_minor, currency, tip_minor, ' +
+  'jobs(provider_id, worker_id, agreed_amount_minor, currency, tip_minor, ' +
   'item_float_spent_minor, item_float_receipt_path, item_float_approved_at), ' +
   // One top-up per job (UNIQUE request_id). Its payment is named by the
   // foreign key, and RLS leaves it null for anybody but the payer.
@@ -104,7 +104,6 @@ export class SupabaseRequestRepository {
       p_cost_center: optional(input.costCenter),
       p_onsite_contact_name: optional(input.onsiteContactName),
       p_onsite_contact_phone: optional(input.onsiteContactPhone)?.replace(/[\s-]/g, ''),
-      p_invoice_required: input.invoiceRequired ?? false,
     });
   }
 
@@ -112,7 +111,7 @@ export class SupabaseRequestRepository {
   async getRequestBusinessDetails(jobId: string): Promise<RequestBusinessDetails | null> {
     const row = await this.gateway.selectSingle(
       'request_business_details',
-      'organization_id, po_reference, cost_center, onsite_contact_name, onsite_contact_phone, invoice_required, organizations(legal_name)',
+      'organization_id, po_reference, cost_center, onsite_contact_name, onsite_contact_phone, organizations(legal_name)',
       'request_id',
       jobId,
     );
@@ -126,10 +125,11 @@ export class SupabaseRequestRepository {
       costCenter: text(row['cost_center']),
       onsiteContactName: text(row['onsite_contact_name']),
       onsiteContactPhone: text(row['onsite_contact_phone']),
-      invoiceRequired: row['invoice_required'] === true,
     };
   }
 
+  /** Every errand the server shows this person, so also the ones they do for others: the
+   * provider's chat finds its job here. `ownErrands` keeps the ones they ordered. */
   async getMyActiveJobs(): Promise<JobRequest[]> {
     const rows = await this.gateway.selectList('requests', requestRowColumns, {
       inColumn: 'status',
@@ -144,9 +144,7 @@ export class SupabaseRequestRepository {
     cursor?: string;
     limit?: number;
   }): Promise<JobRequest[]> {
-    // Cursor is the last row's created_at (ISO-8601) — an opaque page token.
-    // (The mock uses the last row's id instead; no screen passes a cursor
-    // today.)
+    // The cursor is the last row's created_at (ISO-8601).
     const rows = await this.gateway.selectList('requests', requestRowColumns, {
       inColumn: 'status',
       inValues: TERMINAL_STATUSES,
@@ -164,12 +162,14 @@ export class SupabaseRequestRepository {
    * in the same transaction as a requests status change, so re-reading the
    * joins on each requests event stays consistent. Media are immutable after
    * creation, but cheap to re-read here (one job only). */
-  watchJob(jobId: string, onChange: (job: JobRequest) => void): Unsubscribe {
+  watchJob(jobId: string, onChange: (job: JobRequest) => void, onMissing?: () => void): Unsubscribe {
     let active = true;
     const load = async (): Promise<void> => {
       try {
         const job = await loadJobRequestRow(this.gateway, jobId);
-        if (active && job !== null) onChange(job);
+        if (!active) return;
+        if (job !== null) onChange(job);
+        else onMissing?.();
       } catch {
         // Keep the subscription; the next event retries the fetch.
       }

@@ -52,21 +52,18 @@ export class SupabaseUserRepository {
   watchProfile(onChange: (user: AppUser) => void): Unsubscribe {
     let active = true;
     const emit = async (): Promise<void> => {
-      try {
-        const user = await fetchMyProfile(this.gateway);
-        if (active) onChange(user);
-      } catch {
-        // Signed out or profile not readable yet; the next event retries.
-      }
+      const user = await fetchMyProfile(this.gateway);
+      if (active) onChange(user);
     };
-    void emit();
+    // Signed out or profile not readable yet; the watch below asks again.
+    emit().catch(() => {});
     let channelSub: Unsubscribe = () => {};
     void this.gateway.currentAuthUserId().then((userId) => {
       if (!active || !userId) return;
       channelSub = this.gateway.watchRows(
         'profiles',
         profileRowColumns,
-        () => void emit(),
+        emit,
         { filterColumn: 'user_id', filterValue: userId, everyMs: 30_000 },
       );
     });

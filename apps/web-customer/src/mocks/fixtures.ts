@@ -26,14 +26,15 @@ import type {
   ProviderProfile,
   Rating,
   ReferralSummary,
+  RequestBusinessDetailsInput,
   ServiceCategory,
   SosAlert,
   SupportTicket,
   TrustedContact,
+  UserReport,
   VerificationSession,
   WalletSummary,
   WalletTransaction,
-  AvailabilitySlot,
   EarningsGoal,
   OrgInvitation,
   OrgMember,
@@ -79,6 +80,8 @@ function daysFrom(base: number, days: number): Date {
 }
 
 export class MockDatabase {
+  /** Whether somebody is signed in; the auth repository says so, the others ask `isVisitor`. */
+  signedIn = false;
   users: Record<string, AppUser> = {};
   providers: Record<string, ProviderProfile> = {};
   categories: ServiceCategory[] = [];
@@ -93,6 +96,8 @@ export class MockDatabase {
   payoutAccountNumbers: Record<string, string> = {};
   walletTransactions: Record<string, WalletTransaction[]> = {};
   referrals: Record<string, ReferralSummary> = {};
+  /** Who invited whom: the new person's id to their friend's (`claim_referral_code`). */
+  referredBy: Record<string, string> = {};
   notifications: AppNotification[] = [];
   /** Accounts scheduled for erasure, by user id. */
   accountDeletions: Record<string, Date> = {};
@@ -150,13 +155,20 @@ export class MockDatabase {
   // Provider mode (the same signed-in person, switched to provider).
   kycProfiles: Record<string, ProviderKycProfile> = {};
   proofs: Record<string, Proof[]> = {};
-  availability: Record<string, AvailabilitySlot[]> = {};
   earningsGoals: Record<string, EarningsGoal> = {};
-  organizations: Record<string, Organization> = {};
+  organizations: Record<string, Omit<Organization, 'myRole'>> = {};
   orgMembers: Record<string, OrgMember[]> = {};
+  /** `public.request_business_details`: the errands placed for a business. */
+  requestBusiness: Record<string, RequestBusinessDetailsInput> = {};
   /** Invitations waiting for each user. */
   orgInvitations: Record<string, OrgInvitation[]> = {};
   vehicles: Record<string, Vehicle[]> = {};
+  /** `public.blocks`: the people each user blocked. A block counts for both of them. */
+  blocks: Record<string, string[]> = {};
+  /** `public.reports`: what people on an errand told staff about the other one. */
+  userReports: (UserReport & { reporterId: string })[] = [];
+  /** The handover PINs asked for or tried so far, by `<job>:<kind>`. */
+  handoverPins: Record<string, { pin: string; shown: boolean; wrongTries: number }> = {};
   /** Org-accepted jobs awaiting dispatch, per organization. */
   orgAssignableJobs: Record<string, string[]> = {};
 
@@ -190,7 +202,7 @@ export class MockDatabase {
         customerVerification: 'verified',
         providerVerification: 'verified',
         trustLevel: 'trusted',
-        referralCode: 'ADA-7K2',
+        referralCode: 'ADAK7M2Q',
         createdAt: daysFrom(now, -120),
       },
       // Unverified persona for the verification-gating demos.
@@ -201,10 +213,49 @@ export class MockDatabase {
         countryCode: 'NG',
         preferredLanguage: 'en',
         activeMode: 'customer',
+        signupRole: 'provider',
         customerVerification: 'unverified',
         providerVerification: 'unverified',
         trustLevel: 'new',
         createdAt: daysFrom(now, -2),
+      },
+      // A customer in Rwanda, whose francs have no smaller unit.
+      'user-keza': {
+        id: 'user-keza',
+        displayName: 'Keza Uwase',
+        phoneE164: '+250788123456',
+        countryCode: 'RW',
+        preferredLanguage: 'en',
+        activeMode: 'customer',
+        customerVerification: 'unverified',
+        providerVerification: 'unverified',
+        trustLevel: 'new',
+        createdAt: daysFrom(now, -1),
+      },
+      // Works for SwiftErrands Ltd, and on his own.
+      'provider-musa': {
+        id: 'provider-musa',
+        displayName: 'Musa Bello',
+        countryCode: 'NG',
+        preferredLanguage: 'en',
+        activeMode: 'provider',
+        customerVerification: 'verified',
+        providerVerification: 'verified',
+        trustLevel: 'verified',
+        createdAt: daysFrom(now, -200),
+      },
+      // Just signed up: no phone number yet, and no errand or job.
+      'user-bisi': {
+        id: 'user-bisi',
+        displayName: 'Bisi Ade',
+        countryCode: 'NG',
+        preferredLanguage: 'en',
+        activeMode: 'customer',
+        customerVerification: 'unverified',
+        providerVerification: 'unverified',
+        trustLevel: 'new',
+        hasContactPhone: false,
+        createdAt: new Date(now),
       },
     };
 
@@ -255,9 +306,10 @@ export class MockDatabase {
         kind: 'individual',
         serviceCategoryIds: ['errands_delivery'],
         serviceAreaIds: ['lagos-ikeja'],
-        rating: 3.8,
-        completedJobs: 44,
-        cancellationRate: 0.18,
+        // Nobody has rated him and he has finished nothing yet.
+        rating: 0,
+        completedJobs: 0,
+        cancellationRate: 0,
         avgResponseTimeSeconds: 420,
         online: false,
         verificationStatus: 'suspended',
@@ -387,7 +439,7 @@ export class MockDatabase {
       },
       KE: {
         countryCode: 'KE',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'KES',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -400,7 +452,7 @@ export class MockDatabase {
       },
       GH: {
         countryCode: 'GH',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'GHS',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -413,7 +465,7 @@ export class MockDatabase {
       },
       ZA: {
         countryCode: 'ZA',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'ZAR',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -425,7 +477,7 @@ export class MockDatabase {
       },
       UG: {
         countryCode: 'UG',
-        status: 'beta',
+        status: 'disabled',
         currencyCode: 'UGX',
         supportedLanguages: ['en'],
         defaultLanguage: 'en',
@@ -434,6 +486,27 @@ export class MockDatabase {
         offerTtlSeconds: 600,
         maxNegotiationRounds: 5,
         acceptedIdTypes: ['national_id', 'passport'],
+      },
+      RW: {
+        countryCode: 'RW',
+        status: 'live',
+        currencyCode: 'RWF',
+        supportedLanguages: ['en'],
+        defaultLanguage: 'en',
+        launchCities: ['Kigali'],
+        emergencyNumbers: [
+          { labelKey: 'emergencyGeneral', number: '112' },
+          { labelKey: 'emergencyAmbulance', number: '912' },
+        ],
+        offerTtlSeconds: 600,
+        maxNegotiationRounds: 5,
+        paymentMethods: ['card', 'mobile_money'],
+        acceptedIdTypes: ['national_id', 'passport'],
+        serviceAreas: [
+          { code: 'gasabo', name: 'Gasabo (Kigali)' },
+          { code: 'kicukiro', name: 'Kicukiro (Kigali)' },
+          { code: 'nyarugenge', name: 'Nyarugenge (Kigali)' },
+        ],
       },
       US: {
         countryCode: 'US',
@@ -656,6 +729,45 @@ export class MockDatabase {
           respondBy: hoursFrom(now, 20),
         },
       },
+      // Marked done with its proof: confirming is what releases the money.
+      'req-11': {
+        id: 'req-11',
+        customerId: 'user-ada',
+        categoryId: 'errands_delivery',
+        isCustomCategory: false,
+        description: 'Take a blender to the repair shop and bring the receipt.',
+        mediaPaths: [],
+        pickup: { ...home },
+        destination: {
+          label: 'Repair shop, Admiralty Mall',
+          point: { latitude: 6.4358, longitude: 3.4471 },
+        },
+        urgency: 'standard',
+        status: 'completed_by_provider',
+        createdAt: hoursFrom(now, -5),
+        agreedPrice: { amountMinor: 350000, currency: 'NGN' },
+        providerId: 'provider-musa',
+      },
+    };
+    this.proofs = {
+      'req-11': [
+        {
+          id: 'proof-1',
+          jobId: 'req-11',
+          providerId: 'provider-musa',
+          kind: 'photo',
+          storagePath: 'req-11/proof-1.jpg',
+          createdAt: minutesFrom(now, -20),
+        },
+        {
+          id: 'proof-2',
+          jobId: 'req-11',
+          providerId: 'provider-musa',
+          kind: 'receipt',
+          storagePath: 'req-11/proof-2.pdf',
+          createdAt: minutesFrom(now, -18),
+        },
+      ],
     };
     this.offers = {
       'req-1': [
@@ -696,7 +808,7 @@ export class MockDatabase {
           requestId: 'req-1',
           providerId: 'provider-tunde',
           providerName: 'Tunde Bakare',
-          providerRating: 3.8,
+          providerRating: 0,
           providerTrustLevel: 'new',
           amount: { amountMinor: 500000, currency: 'NGN' },
           status: 'expired',
@@ -802,6 +914,15 @@ export class MockDatabase {
         gatewayReference: 'FLW-MOCK-pay-10',
         paidAt: hoursFrom(now, -3),
       },
+      'pay-11': {
+        id: 'pay-11',
+        ...charged('req-11', 350000),
+        method: 'card',
+        status: 'held',
+        createdAt: hoursFrom(now, -4),
+        gatewayReference: 'FLW-MOCK-pay-11',
+        paidAt: hoursFrom(now, -4),
+      },
     };
     this.paymentByJob = {
       'req-2': 'pay-2',
@@ -810,6 +931,7 @@ export class MockDatabase {
       'req-8': 'pay-8',
       'req-9': 'pay-9',
       'req-10': 'pay-10',
+      'req-11': 'pay-11',
     };
 
     this.jobConfirmedAt = { 'req-4': hoursFrom(now, -2) };
@@ -850,6 +972,17 @@ export class MockDatabase {
           type: 'system',
           text: 'Payment confirmed. Chat is now open.',
           createdAt: hoursFrom(now, -1),
+        },
+      ],
+      // A job the demo person does for somebody else (`job-p1`, below).
+      'job-p1': [
+        {
+          id: 'msg-p1-1',
+          jobId: 'job-p1',
+          senderId: 'user-chidi',
+          type: 'text',
+          text: 'The gate is the blue one. Call me when you get there.',
+          createdAt: minutesFrom(now, -40),
         },
       ],
     };
@@ -918,17 +1051,46 @@ export class MockDatabase {
           createdAt: daysFrom(now, -2),
         },
       ],
+      // A withdrawal staff refused, and a payment his bank turned away.
+      'provider-musa': [
+        {
+          id: 'txn-m1',
+          kind: 'payout',
+          status: 'failed',
+          amount: { amountMinor: 60000000, currency: 'NGN' },
+          descriptionKey: 'txnWithdrawal',
+          rejectionReasonKey: 'withdrawal_name_mismatch',
+          createdAt: daysFrom(now, -1),
+        },
+        {
+          id: 'txn-m2',
+          kind: 'payout',
+          status: 'failed',
+          amount: { amountMinor: 1050000, currency: 'NGN' },
+          descriptionKey: 'txnWithdrawal',
+          createdAt: daysFrom(now, -3),
+        },
+        {
+          id: 'txn-m3',
+          kind: 'credit',
+          status: 'completed',
+          amount: { amountMinor: 1050000, currency: 'NGN' },
+          descriptionKey: 'txnJobEarnings',
+          createdAt: daysFrom(now, -4),
+        },
+      ],
     };
 
     this.referrals = {
       'user-ada': {
-        code: 'ADA-7K2',
-        shareLink: referralShareLink('ADA-7K2'),
+        code: 'ADAK7M2Q',
+        shareLink: referralShareLink('ADAK7M2Q'),
         invitedCount: 14,
         activeReferrals: 5,
         earnedTotal: { amountMinor: 1245000, currency: 'NGN' },
         holding: { amountMinor: 105000, currency: 'NGN' },
         available: { amountMinor: 1140000, currency: 'NGN' },
+        hasReferrer: false,
       },
     };
 
@@ -1039,6 +1201,28 @@ export class MockDatabase {
           },
         ],
       },
+      'ticket-2': {
+        id: 'ticket-2',
+        subject: 'Receipt shows the wrong date',
+        status: 'closed',
+        createdAt: daysFrom(now, -9),
+        messages: [
+          {
+            id: 'tmsg-3',
+            body: 'The receipt for my last errand shows the wrong date.',
+            fromUser: true,
+            aiTriage: false,
+            createdAt: daysFrom(now, -9),
+          },
+          {
+            id: 'tmsg-4',
+            body: 'Thank you for telling us. The date on your receipt is now right.',
+            fromUser: false,
+            aiTriage: false,
+            createdAt: daysFrom(now, -8),
+          },
+        ],
+      },
     };
 
     this.notificationPrefs = {};
@@ -1133,11 +1317,12 @@ export class MockDatabase {
         categoryId: 'shopping',
         isCustomCategory: false,
         description: 'Buy a carton of noodles and two crates of eggs from Shoprite.',
-        mediaPaths: [],
+        mediaPaths: ['user-chidi/list.jpg'],
         pickup: { label: 'Lekki Phase 1', point: { latitude: 6.448, longitude: 3.472 } },
         urgency: 'urgent',
         status: 'published',
         createdAt: minutesFrom(now, -14),
+        scheduledAt: hoursFrom(now, 26),
         preferredPrice: ngn(500000),
         itemFloat: ngn(2500000),
       },
@@ -1164,7 +1349,7 @@ export class MockDatabase {
         categoryId: 'errands_delivery',
         isCustomCategory: false,
         description: 'Collect documents from a law firm on Broad Street and deliver to Victoria Island.',
-        mediaPaths: [],
+        mediaPaths: ['user-chidi/envelope.jpg'],
         pickup: {
           label: 'Broad Street, Lagos Island',
           point: { latitude: 6.4531, longitude: 3.3958 },
@@ -1208,6 +1393,40 @@ export class MockDatabase {
         createdAt: daysFrom(now, -3),
         agreedPrice: ngn(400000),
         providerId: 'user-ada',
+      },
+      // Won by a business, which gave it to one of its workers.
+      'job-w1': {
+        id: 'job-w1',
+        customerId: 'user-chidi',
+        categoryId: 'errands_delivery',
+        isCustomCategory: false,
+        description: 'Take three boxes of samples to a shop in Balogun Market.',
+        mediaPaths: [],
+        pickup: { label: 'Allen Avenue, Ikeja', point: { latitude: 6.6018, longitude: 3.3515 } },
+        destination: { label: 'Balogun Market, Lagos Island', point: { latitude: 6.4549, longitude: 3.3874 } },
+        urgency: 'standard',
+        status: 'assigned',
+        createdAt: hoursFrom(now, -3),
+        agreedPrice: ngn(700000),
+        providerId: 'provider-swift',
+        workerId: 'provider-musa',
+      },
+      // The same worker, already at it, with goods to buy.
+      'job-w2': {
+        id: 'job-w2',
+        customerId: 'user-chidi',
+        categoryId: 'errands_delivery',
+        isCustomCategory: false,
+        description: 'Buy printer paper in Computer Village and bring it to the front desk.',
+        mediaPaths: [],
+        pickup: { label: 'Computer Village, Ikeja', point: { latitude: 6.595, longitude: 3.342 } },
+        urgency: 'standard',
+        status: 'in_progress',
+        createdAt: hoursFrom(now, -4),
+        agreedPrice: ngn(600000),
+        itemFloat: ngn(1200000),
+        providerId: 'provider-swift',
+        workerId: 'provider-musa',
       },
     };
     Object.assign(this.requests, feed, jobs);
@@ -1255,7 +1474,8 @@ export class MockDatabase {
       userId: 'user-ada',
       kind: 'individual',
       serviceCategoryIds: ['errands_delivery', 'shopping'],
-      serviceAreaIds: ['lagos'],
+      // Two, as older versions of the app let people choose.
+      serviceAreaIds: ['lagos', 'ogun'],
       vehicleType: 'motorcycle',
       overallStatus: 'verified',
       submittedForReviewAt: daysFrom(now, -40),
@@ -1293,11 +1513,6 @@ export class MockDatabase {
       ).map((kind) => step(kind, 'not_started')),
     };
 
-    this.availability['user-ada'] = [
-      { dayOfWeek: 1, startMinutes: 8 * 60, endMinutes: 18 * 60 },
-      { dayOfWeek: 3, startMinutes: 8 * 60, endMinutes: 18 * 60 },
-      { dayOfWeek: 5, startMinutes: 10 * 60, endMinutes: 20 * 60 },
-    ];
     this.earningsGoals['user-ada'] = { target: ngn(15000000), period: 'weekly', progress: ngn(9200000) };
 
     this.organizations['org-swift'] = {
@@ -1312,8 +1527,29 @@ export class MockDatabase {
     this.orgMembers['org-swift'] = [
       { userId: 'provider-swift', displayName: 'SwiftErrands Ltd', role: 'owner', verificationStatus: 'verified', jobsCompleted: 1820 },
       { userId: 'provider-musa', displayName: 'Musa Bello', role: 'worker', verificationStatus: 'verified', jobsCompleted: 312 },
-      { userId: 'provider-tunde', displayName: 'Tunde Bakare', role: 'worker', verificationStatus: 'suspended', jobsCompleted: 44 },
+      { userId: 'provider-tunde', displayName: 'Tunde Bakare', role: 'worker', verificationStatus: 'suspended', jobsCompleted: 0 },
     ];
+    // The business `job-p1` is for.
+    this.organizations['org-marina'] = {
+      id: 'org-marina',
+      name: 'Marina Supplies Ltd',
+      ownerId: 'user-chidi',
+      verificationStatus: 'unverified',
+      payoutAccountSet: false,
+      memberCount: 1,
+      activeVehicleCount: 0,
+    };
+    this.orgMembers['org-marina'] = [
+      { userId: 'user-chidi', displayName: 'Chidi Eze', role: 'owner', verificationStatus: 'unverified', jobsCompleted: 0 },
+    ];
+    this.requestBusiness['job-p1'] = {
+      requestId: 'job-p1',
+      organizationId: 'org-marina',
+      poReference: 'PO-1182',
+      costCenter: 'Legal',
+      onsiteContactName: 'Mrs Okafor',
+      onsiteContactPhone: '+2347012345678',
+    };
     this.vehicles['org-swift'] = [
       { id: 'veh-1', organizationId: 'org-swift', type: 'motorcycle', plate: 'LND •••• 4KJ', assignedWorkerId: 'provider-musa', documentExpiry: daysFrom(now, 120) },
       { id: 'veh-2', organizationId: 'org-swift', type: 'car', plate: 'KJA •••• 7AB', documentExpiry: daysFrom(now, 20) },

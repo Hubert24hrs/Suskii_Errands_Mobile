@@ -13,6 +13,8 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { referralCodeInQuery } from '@/lib/referralLink';
+import { AppError, ErrorCodes } from '@/mocks/errors';
 import { mapSupabaseError } from './errors';
 
 export type Row = Record<string, unknown>;
@@ -21,6 +23,10 @@ export type Unsubscribe = () => void;
 export interface SelectListOptions {
   column?: string;
   value?: unknown;
+  /** Rows in which any of these columns holds `anyValue`, each row once. The value goes into the
+   * filter as it is, so it must be an id and never typed text. */
+  anyOf?: string[];
+  anyValue?: string;
   inColumn?: string;
   inValues?: unknown[];
   ltColumn?: string;
@@ -40,8 +46,12 @@ export class SupabaseGateway {
     if (!url || !anonKey) return null;
     // PKCE: a sign-in that comes back from Google carries a one-time code in the query, which
     // supabase-js exchanges on load with a verifier only this browser holds, rather than the
-    // tokens themselves in the URL. The emailed six-digit codes are unaffected.
-    return new SupabaseGateway(createClient(url, anonKey, { auth: { flowType: 'pkce' } }));
+    // tokens themselves in the URL. The emailed six-digit codes are unaffected. An invitation
+    // link has a `code` in its query as well, which is not Supabase's to exchange.
+    const invited = typeof window !== 'undefined' && referralCodeInQuery(window.location.search) !== null;
+    return new SupabaseGateway(
+      createClient(url, anonKey, { auth: { flowType: 'pkce', detectSessionInUrl: !invited } }),
+    );
   }
 
   get auth(): SupabaseClient['auth'] {
@@ -56,21 +66,28 @@ export class SupabaseGateway {
     return session?.user.id;
   }
 
+  /** A failure as the code the screens have words for. Refused with nobody signed in, the reason
+   * is that, not a permission this person lacks. */
+  private async failure(error: unknown): Promise<AppError> {
+    const mapped = mapSupabaseError(error);
+    if (mapped.code !== ErrorCodes.permissionDenied) return mapped;
+    return (await this.currentAuthUserId()) ? mapped : new AppError(ErrorCodes.unauthenticated);
+  }
+
   /** Calls an Edge Function with the session's bearer token and a JSON body.
    * A non-2xx answer leaves as an AppError carrying the function's
-   * `{error: {code}}` when it has one. */
+   * `{error: {code}}` when it has one; no answer at all is a lost connection. */
   async invokeFunction(name: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const { data, error } = await this.client.functions.invoke(name, { body });
     if (error) {
-      let code: string | undefined;
       const context = (error as { context?: unknown }).context;
-      if (context instanceof Response) {
-        try {
-          const payload = (await context.clone().json()) as { error?: { code?: unknown } };
-          if (typeof payload?.error?.code === 'string') code = payload.error.code;
-        } catch {
-          // Not JSON: the code stays unknown.
-        }
+      if (!(context instanceof Response)) throw mapSupabaseError(error);
+      let code: string | undefined;
+      try {
+        const payload = (await context.clone().json()) as { error?: { code?: unknown } };
+        if (typeof payload?.error?.code === 'string') code = payload.error.code;
+      } catch {
+        // Not JSON: the code stays unknown.
       }
       throw mapSupabaseError({ message: code ?? '', code: undefined });
     }
@@ -98,7 +115,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return data;
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -118,7 +135,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return data as Row | null;
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -132,6 +149,9 @@ export class SupabaseGateway {
       let query = this.client.from(table).select(columns);
       if (options.column !== undefined) {
         query = query.eq(options.column, options.value as string);
+      }
+      if (options.anyOf !== undefined) {
+        query = query.or(options.anyOf.map((column) => `${column}.eq.${options.anyValue}`).join(','));
       }
       if (options.inColumn !== undefined) {
         query = query.in(options.inColumn, options.inValues as string[]);
@@ -149,7 +169,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -172,7 +192,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return count ?? 0;
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -191,7 +211,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -212,7 +232,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -222,12 +242,13 @@ export class SupabaseGateway {
    * rule 9), so a broadcast on one of `topics` says "look again" and the
    * timer covers whatever no broadcast announces. `distinct` (the default)
    * calls back only when the rows differ; a caller that uses the read as a
-   * trigger and reloads something else turns it off.
+   * trigger and reloads something else turns it off. Rows count as seen once
+   * `onChange` is done with them: one that fails gets them again next time.
    */
   watchRows(
     table: string,
     columns: string,
-    onChange: (rows: Row[]) => void,
+    onChange: (rows: Row[]) => void | Promise<void>,
     options: SelectListOptions & {
       filterColumn?: string;
       filterValue?: unknown;
@@ -242,8 +263,8 @@ export class SupabaseGateway {
       const rows = await this.selectList(table, columns, options);
       const encoded = JSON.stringify(rows);
       if (distinct && encoded === last) return;
+      await onChange(rows);
       last = encoded;
-      onChange(rows);
     }, options);
   }
 
@@ -253,11 +274,17 @@ export class SupabaseGateway {
    * `everyMs` regardless: a broadcast is a courtesy, never a guarantee. One
    * read at a time; ticks during a read fold into one more. A failed read
    * waits for the next tick. A topic the caller may not join is refused by
-   * `private.may_join_topic` and the timer still runs.
+   * `private.may_join_topic` and the timer still runs. `nudges` is for a
+   * change this page makes itself: it is handed the call that reads again,
+   * and returns the call that lets go of it.
    */
   refreshes(
     read: () => Promise<void>,
-    { topics = [], everyMs = 15_000 }: { topics?: string[]; everyMs?: number } = {},
+    {
+      topics = [],
+      everyMs = 15_000,
+      nudges,
+    }: { topics?: string[]; everyMs?: number; nudges?: (again: () => void) => Unsubscribe } = {},
   ): Unsubscribe {
     let active = true;
     let reading = false;
@@ -292,6 +319,7 @@ export class SupabaseGateway {
     const leaves = topics.map((topic) =>
       this.listen(topic, { onMessage: () => void run(), onJoined: () => void run() }),
     );
+    if (nudges) leaves.push(nudges(() => void run()));
     return () => {
       active = false;
       clearInterval(timer);
@@ -404,7 +432,7 @@ export class SupabaseGateway {
       // whose answer was lost: clients cannot overwrite or delete objects, so a retry must not
       // fail on it. Only for names a caller chose once for one intent.
       if (options.existingIsUploaded && isStorageDuplicate(error)) return;
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 
@@ -419,7 +447,7 @@ export class SupabaseGateway {
       if (error) throw error;
       return data;
     } catch (error) {
-      throw mapSupabaseError(error);
+      throw await this.failure(error);
     }
   }
 

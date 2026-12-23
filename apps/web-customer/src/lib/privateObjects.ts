@@ -11,6 +11,10 @@ export const RECEIPT_BUCKETS = ['receipts'] as const;
 /** A request's photos: `request-media/<customer id>/<file>`. */
 export const REQUEST_MEDIA_BUCKETS = ['request-media'] as const;
 
+/** What the provider adds to show the work is done: `job-proofs/<request id>/<file>`, a photo or
+ * a PDF, readable by both sides of the job. */
+export const JOB_PROOF_BUCKETS = ['job-proofs'] as const;
+
 /** A photo in a job's chat: `chat-media/<request id>/<file>`, the folder send_message checks. */
 export const CHAT_MEDIA_BUCKETS = ['chat-media'] as const;
 

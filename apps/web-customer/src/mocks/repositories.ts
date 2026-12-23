@@ -41,6 +41,7 @@ import {
   MockMeetAccessRepository,
   MockMeetProfileRepository,
   MockMeetSafetyRepository,
+  MockMeetSubscriptionRepository,
 } from './repos/meetV5';
 import {
   MockMediaUploadRepository,
@@ -112,6 +113,7 @@ export const meetupRepository = new MockMeetupRepository(db, mockBehavior);
 export const meetAccessRepository = new MockMeetAccessRepository(db, mockBehavior);
 export const meetProfileRepository = new MockMeetProfileRepository(db, mockBehavior);
 export const meetSafetyRepository = new MockMeetSafetyRepository(db, mockBehavior);
+export const meetSubscriptionRepository = new MockMeetSubscriptionRepository(db, mockBehavior);
 export const providerRepository = new MockProviderRepository(db, mockBehavior);
 export const providerJobRepository = new MockProviderJobRepository(db, mockBehavior);
 export const mediaUploadRepository = new MockMediaUploadRepository(db, mockBehavior);

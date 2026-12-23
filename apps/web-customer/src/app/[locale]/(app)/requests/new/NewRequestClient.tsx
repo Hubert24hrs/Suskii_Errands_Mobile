@@ -8,6 +8,12 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { isUploadableImage, prepareImageForUpload } from '@/lib/imageUpload';
+import { ADDRESS_MIN_MOVE_METRES, metresBetween } from '@/lib/pinAddressLookup';
+import { forgetRequestDraft, keepRequestDraft, keptRequestDraft, type RequestDraft } from '@/lib/requestDraft';
+import { scheduleProblem } from '@/lib/schedule';
+import { serverNow } from '@/lib/serverClock';
+import { onLeavingToSignIn, rememberThisPage, thisPage } from '@/lib/signInReturn';
+import { useAddressText } from '@/lib/useAddressText';
 import {
   bootstrapRepository,
   catalogRepository,
@@ -20,6 +26,7 @@ import {
 import type { CreateRequestInput, GeoPoint, Urgency } from '@/mocks/types';
 import { MoneyField } from '@/components/MoneyField';
 import { MoneyText } from '@/components/MoneyText';
+import { useIsVisitor, useSession } from '@/components/Session';
 import { StateBlock } from '@/components/StateBlock';
 import { categoryDescription, categoryLabel, errorText } from '../_shared';
 import { PickupMap } from '@/components/PickupMap';
@@ -77,6 +84,8 @@ const labelClasses = 'text-label-large text-ink-primary dark:text-ink-dark-prima
 export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const visitor = useIsVisitor();
+  const signedIn = useSession().status === 'signed_in';
 
   // Ordering for a business (2026-12-10): the request is created as today,
   // then set_request_business_details names the business before publishing.
@@ -99,7 +108,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [costCenter, setCostCenter] = useState('');
   const [onsiteName, setOnsiteName] = useState('');
   const [onsitePhone, setOnsitePhone] = useState('');
-  const [invoiceRequired, setInvoiceRequired] = useState(false);
   const [businessFields, setBusinessFields] = useState<BusinessFieldValues>(emptyBusinessFields);
   const registerIntent = useIntentKey();
   const register = useMutation({
@@ -124,6 +132,9 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     queryFn: () => bootstrapRepository.getBootstrap(),
   });
   const currency = bootstrapQuery.data?.countryPack.currencyCode ?? 'NGN';
+  // Signed in, while the page knows no more than a visitor was told: the account may be in another
+  // country, where 1500 is another amount.
+  const toldAsVisitor = signedIn && bootstrapQuery.data?.user === undefined;
 
   const [categoryId, setCategoryId] = useState('');
   const [serviceQuery, setServiceQuery] = useState('');
@@ -132,37 +143,46 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const [customLabel, setCustomLabel] = useState('');
   const isCustom = categoryId === 'custom';
   const [description, setDescription] = useState('');
-  const [pickupLabel, setPickupLabel] = useState('');
+  const [pickupLabel, setPickupLabel, fillPickupLabel, pickupPin] = useAddressText();
   // Where the pickup is on the map: matching finds the nearest providers to
   // this point, and without it a request reaches nobody (ADR-0022).
   const [pickupPoint, setPickupPoint] = useState<GeoPoint | undefined>();
-  // The text the home address or "Use my location" last put in the pickup
-  // field: filled again only while it still says that, so typing is never lost.
-  const autoPickupLabel = useRef<string | undefined>(undefined);
-  const fillPickupLabel = (label: string) => {
-    setPickupLabel((current) => {
-      if (current.trim() !== '' && current.trim() !== autoPickupLabel.current) return current;
-      autoPickupLabel.current = label;
-      return label;
-    });
-  };
   // The saved home address is the default pickup (2026-12-01), applied once
   // while nothing has been set by hand: a typed address with the home's
   // coordinates would send the request to the wrong place, because matching
   // uses the point. Mirrors _applyHome in create_request_page.dart.
   // A pickup already named (Ask Suskii's, handed to the form) keeps its name
   // and starts its pin at home: without that the map sat on its default centre.
+  // One that somebody typed before signing in is theirs, and gets no pin but
+  // the one they set.
+  const [keptPickup, setKeptPickup] = useState(false);
   const homeQuery = useQuery({ queryKey: ['homePlace'], queryFn: () => placesRepository.getHomePlace() });
   useEffect(() => {
     const home = homeQuery.data;
-    if (!home || pickupPoint !== undefined) return;
+    if (!home || pickupPoint !== undefined || keptPickup) return;
     setPickupPoint(home.point);
-    if (pickupLabel.trim() === '') fillPickupLabel(home.label);
+    fillPickupLabel(home.label, { saved: true });
     // Only when the saved address arrives, read against what the form holds then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeQuery.data]);
+  // Where the pin is, while the field names another place, or that it is for the customer to check
+  // where the map has no address for it. Matching and the provider's way there go by the pin, so
+  // they are told. At home is as near as the same address. As _pinNotice in create_request_page.dart.
+  const savedHome = homeQuery.data;
+  const pinAtHome =
+    savedHome != null &&
+    pickupPoint !== undefined &&
+    metresBetween(pickupPoint, savedHome.point) < ADDRESS_MIN_MOVE_METRES;
+  const pinElsewhere =
+    pickupPoint === undefined || (pinAtHome && pickupLabel.includes(savedHome.label.trim()))
+      ? undefined
+      : pickupPin.elsewhere;
+  const pinAt = pinElsewhere?.at;
   const [landmark, setLandmark] = useState('');
-  const [destinationLabel, setDestinationLabel] = useState('');
+  const [destinationLabel, setDestinationLabel, fillDestinationLabel, destinationPin] = useAddressText();
+  // Where the errand ends, when the customer shows it: the provider can then open the way there.
+  const [destinationPoint, setDestinationPoint] = useState<GeoPoint | undefined>();
+  const [destinationOnMap, setDestinationOnMap] = useState(false);
   const [urgency, setUrgency] = useState<Urgency>('standard');
   // A service chosen on the home page arrives as ?service=<key> and starts
   // selected; Ask Suskii's "Open the form" card also sends what it gathered
@@ -183,12 +203,102 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   }, []);
   const [scheduleMode, setScheduleMode] = useState<'now' | 'later'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const scheduleBox = useRef<HTMLInputElement>(null);
   const [preferredPriceMinor, setPreferredPriceMinor] = useState<number | null>(null);
   const [itemFloatMinor, setItemFloatMinor] = useState<number | null>(null);
   const [declaredValueMinor, setDeclaredValueMinor] = useState<number | null>(null);
   const [photos, setPhotos] = useState<PhotoUpload[]>([]);
   const photoIds = useRef(0);
   const [verificationRequired, setVerificationRequired] = useState(false);
+
+  // A visitor fills in the form and signs in to post it: what they typed is kept as they leave for
+  // the sign-in page, however they leave, and is here again when they come back.
+  const [keptAmounts, setKeptAmounts] = useState<RequestDraft>();
+  const keepForm = useRef<() => void>(() => undefined);
+  keepForm.current = () =>
+    keepRequestDraft(thisPage(), {
+      accountType,
+      categoryId,
+      customLabel,
+      description,
+      pickupLabel,
+      pickupPoint,
+      landmark,
+      destinationLabel,
+      destinationPoint,
+      urgency,
+      scheduleMode,
+      scheduledAt,
+      // Those not back yet go along again.
+      currency: keptAmounts?.currency ?? currency,
+      preferredPriceMinor: preferredPriceMinor ?? keptAmounts?.preferredPriceMinor ?? null,
+      itemFloatMinor: itemFloatMinor ?? keptAmounts?.itemFloatMinor ?? null,
+      declaredValueMinor: declaredValueMinor ?? keptAmounts?.declaredValueMinor ?? null,
+    });
+  useEffect(() => onLeavingToSignIn(() => keepForm.current()), []);
+  // After the two effects above, so what was typed goes before a saved home and the link's answers.
+  useEffect(() => {
+    const kept = keptRequestDraft(thisPage());
+    if (!kept) return;
+    setAccountType(kept.accountType);
+    setCategoryId(kept.categoryId);
+    setCustomLabel(kept.customLabel);
+    setDescription(kept.description);
+    if (kept.pickupPoint || kept.pickupLabel.trim() !== '') {
+      setKeptPickup(true);
+      setPickupLabel(kept.pickupLabel);
+      setPickupPoint(kept.pickupPoint);
+      // The effect above may have put it at the saved home, whose address is not this pin's.
+      pickupPin.forget();
+    }
+    setLandmark(kept.landmark);
+    setDestinationLabel(kept.destinationLabel);
+    setDestinationPoint(kept.destinationPoint);
+    setDestinationOnMap(kept.destinationPoint !== undefined);
+    setUrgency(kept.urgency);
+    setScheduleMode(kept.scheduleMode);
+    setScheduledAt(kept.scheduledAt);
+    const amounts = [kept.preferredPriceMinor, kept.itemFloatMinor, kept.declaredValueMinor];
+    if (amounts.some((minor) => minor !== null)) setKeptAmounts(kept);
+  }, []);
+  // The amounts wait for the currency of whoever signed in, and are dropped in another one. Until
+  // then nothing is posted, which would be without them.
+  const settledCurrency =
+    bootstrapQuery.isSuccess && bootstrapQuery.fetchStatus === 'idle' && !toldAsVisitor
+      ? currency
+      : undefined;
+  const [droppedCurrency, setDroppedCurrency] = useState<string>();
+  useEffect(() => {
+    if (!keptAmounts || settledCurrency === undefined) return;
+    setKeptAmounts(undefined);
+    if (keptAmounts.currency !== settledCurrency) {
+      setDroppedCurrency(keptAmounts.currency);
+      return;
+    }
+    setPreferredPriceMinor((now) => now ?? keptAmounts.preferredPriceMinor);
+    setItemFloatMinor((now) => now ?? keptAmounts.itemFloatMinor);
+    setDeclaredValueMinor((now) => now ?? keptAmounts.declaredValueMinor);
+  }, [keptAmounts, settledCurrency]);
+  const currencyAwaited = keptAmounts !== undefined || toldAsVisitor;
+  const amountsFailed = currencyAwaited && settledCurrency === undefined && !bootstrapQuery.isFetching;
+  const amountsNote = amountsFailed
+    ? keptAmounts
+      ? dict.newRequest.amountsNotBack
+      : errorText(dict, bootstrapQuery.error)
+    : keptAmounts
+      ? dict.newRequest.amountsComingBack
+      : toldAsVisitor
+        ? dict.common.loading
+        : droppedCurrency && preferredPriceMinor === null && itemFloatMinor === null && declaredValueMinor === null
+          ? dict.newRequest.amountsInOtherCurrency
+              .replace('{typed}', droppedCurrency)
+              .replace('{currency}', currency)
+          : undefined;
+  const signInToPost = () => {
+    rememberThisPage(locale);
+    router.push(`/${locale}/auth`);
+  };
 
   // Rounded to ~100 m so dragging the map does not refetch on every frame.
   const nearKey = pickupPoint
@@ -216,6 +326,9 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   // a failed publish replays the create (same draft) and publishes under a stable key.
   const publishStepIntent = useIntentKey();
 
+  // Nought is no amount here: the server refuses a price or goods money of nothing.
+  const amountOf = (minor: number | null) =>
+    minor === null || minor === 0 ? undefined : { amountMinor: minor, currency };
   const buildInput = (): CreateRequestInput => ({
     categoryId,
     isCustomCategory: isCustom ? true : undefined,
@@ -227,20 +340,15 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       landmarkNote: landmark.trim() === '' ? undefined : landmark.trim(),
     },
     destination:
-      destinationLabel.trim() === '' ? undefined : { label: destinationLabel.trim() },
+      destinationLabel.trim() === ''
+        ? undefined
+        : { label: destinationLabel.trim(), point: destinationPoint },
     urgency,
     scheduledAt:
       scheduleMode === 'later' && scheduledAt !== '' ? new Date(scheduledAt) : undefined,
-    preferredPrice:
-      preferredPriceMinor === null
-        ? undefined
-        : { amountMinor: preferredPriceMinor, currency },
-    itemFloat:
-      itemFloatMinor === null ? undefined : { amountMinor: itemFloatMinor, currency },
-    declaredValue:
-      declaredValueMinor === null
-        ? undefined
-        : { amountMinor: declaredValueMinor, currency },
+    preferredPrice: amountOf(preferredPriceMinor),
+    itemFloat: amountOf(itemFloatMinor),
+    declaredValue: amountOf(declaredValueMinor),
     mediaPaths: photos.flatMap((p) => (p.status === 'uploaded' && p.path ? [p.path] : [])),
   });
 
@@ -252,7 +360,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     costCenter,
     onsiteContactName: onsiteName,
     onsiteContactPhone: onsitePhone,
-    invoiceRequired,
   });
   const draftBusinessIntent = useIntentKey();
   const publishBusinessIntent = useIntentKey();
@@ -278,6 +385,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     onSuccess: (draft) => {
       draftIntent.reset();
       draftBusinessIntent.reset();
+      forgetRequestDraft();
       router.push(`/${locale}/requests/${draft.id}`);
     },
   });
@@ -295,6 +403,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       publishIntent.reset();
       publishBusinessIntent.reset();
       publishStepIntent.reset();
+      forgetRequestDraft();
       router.push(`/${locale}/requests/${published.id}`);
     },
     onError: (error) => {
@@ -308,7 +417,11 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
   const photosFailed = photos.some((p) => p.status === 'failed');
   const photosDone = photos.filter((p) => p.status === 'uploaded').length;
 
+  // The server takes a destination by its address, so a pin alone would be left out unnoticed.
+  const destinationNeedsAddress = destinationPoint !== undefined && destinationLabel.trim() === '';
+
   const canSubmit =
+    !currencyAwaited &&
     photosUploading === 0 &&
     !photosFailed &&
     categoryId !== '' &&
@@ -316,9 +429,21 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
     description.trim() !== '' &&
     pickupLabel.trim() !== '' &&
     pickupPoint !== undefined &&
+    !pickupPin.waiting &&
+    !destinationNeedsAddress &&
+    !destinationPin.waiting &&
     (!isBusiness || (selectedBusiness !== undefined && !selectedBusiness.suspended));
-  const busy = saveDraft.isPending || publish.isPending;
+  // Also once it is made: its own page is on the way, and pressed again this would make another.
+  const busy =
+    saveDraft.isPending || publish.isPending || saveDraft.isSuccess || publish.isSuccess;
   const actionError = saveDraft.error ?? publish.error;
+  /** Looked at when a button is pressed: a time that was ahead when it was picked may have passed. */
+  const send = (action: { mutate: () => void }) => {
+    const problem = scheduleMode === 'later' ? scheduleProblem(new Date(scheduledAt), serverNow()) : null;
+    setScheduleError(problem && dict.newRequest.scheduleProblems[problem]);
+    if (problem) scheduleBox.current?.focus();
+    else action.mutate();
+  };
   const band = priceBandQuery.data;
 
   const updatePhoto = (id: number, patch: Partial<PhotoUpload>) =>
@@ -363,7 +488,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       </div>
     );
   }
-  if (categoriesQuery.isError || bootstrapQuery.isError) {
+  if (categoriesQuery.isLoadingError || bootstrapQuery.isLoadingError) {
     return (
       <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
         <StateBlock
@@ -401,12 +526,29 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
         {dict.newRequest.title}
       </h1>
+      {visitor ? (
+        <div
+          data-testid="new-request-visitor"
+          className="mt-lg flex flex-wrap items-center justify-between gap-md rounded-md border border-brand-primary/40 bg-surface-raised p-lg dark:bg-surface-dark-raised"
+        >
+          <p className="min-w-0 flex-1 text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {dict.newRequest.visitorNotice}
+          </p>
+          <button
+            type="button"
+            onClick={signInToPost}
+            className="min-h-12 text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+          >
+            {dict.header.signIn}
+          </button>
+        </div>
+      ) : null}
 
       <form
         className="mt-xxl flex flex-col gap-xl"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSubmit && !busy) publish.mutate();
+          if (canSubmit && !busy && !visitor) send(publish);
         }}
       >
         <fieldset className="flex flex-col gap-xs" data-testid="new-request-account-type">
@@ -438,7 +580,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           >
             {businessQuery.isPending ? (
               <StateBlock variant="loading" />
-            ) : businessQuery.isError ? (
+            ) : businessQuery.isLoadingError ? (
               <p role="alert" className="text-body-medium text-error dark:text-error-dark">
                 {errorText(dict, businessQuery.error)}
               </p>
@@ -523,15 +665,6 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
                     </label>
                   ))}
                 </div>
-                <label className="flex items-center gap-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
-                  <input
-                    type="checkbox"
-                    data-testid="new-request-business-invoice"
-                    checked={invoiceRequired}
-                    onChange={(e) => setInvoiceRequired(e.target.checked)}
-                  />
-                  {dict.newRequest.invoiceRequired}
-                </label>
               </>
             )}
           </section>
@@ -597,6 +730,8 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           <textarea
             id="description"
             rows={4}
+            // The four texts stop where the server does (`requests`, its CHECKs).
+            maxLength={2000}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={dict.newRequest.descriptionHint}
@@ -611,22 +746,42 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           <input
             id="pickup"
             type="text"
+            maxLength={200}
             value={pickupLabel}
             onChange={(e) => setPickupLabel(e.target.value)}
             placeholder={dict.newRequest.pickupHint}
             className={inputClasses}
           />
+          {pickupPin.missing ? (
+            <p role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.address.noStreet}
+            </p>
+          ) : null}
+          {pinElsewhere ? (
+            <p role="status" data-testid="pin-notice" className="text-body-small text-brand-primary">
+              {pinAtHome
+                ? dict.newRequest.pinStillAtHome
+                : pinAt === undefined
+                  ? dict.newRequest.pinCheck
+                  : dict.newRequest.pinIsAt.replace('{address}', () => pinAt)}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-xs">
           <span className={labelClasses}>{dict.map.pickupTitle}</span>
           <PickupMap
             dict={dict}
+            showSearch
             point={pickupPoint}
-            areas={nearbyQuery.data?.areas ?? []}
+            areas={nearbyQuery.data?.areas}
             onChange={setPickupPoint}
+            // Searched for by name, so it is the address now, whatever the field said of the last pin.
+            onFound={(found) => fillPickupLabel(found, { overTyped: true })}
             onAddress={fillPickupLabel}
-            startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null}
+            onWaiting={pickupPin.onWaiting}
+            onNoAddress={pickupPin.onNoAddress}
+            startFromLastKnown={homeQuery.isSuccess && homeQuery.data == null && !keptPickup}
           />
           {nearbyQuery.data ? (
             <p data-testid="create-nearby" className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
@@ -647,6 +802,7 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           <input
             id="landmark"
             type="text"
+            maxLength={300}
             value={landmark}
             onChange={(e) => setLandmark(e.target.value)}
             className={inputClasses}
@@ -660,10 +816,43 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           <input
             id="destination"
             type="text"
+            maxLength={200}
             value={destinationLabel}
             onChange={(e) => setDestinationLabel(e.target.value)}
+            aria-describedby={destinationNeedsAddress ? 'destination-needs-address' : undefined}
             className={inputClasses}
           />
+          {destinationNeedsAddress ? (
+            <p id="destination-needs-address" className="text-body-small text-brand-primary">
+              {dict.newRequest.destinationNeedsAddress}
+            </p>
+          ) : null}
+          {destinationOnMap ? (
+            <div data-testid="create-destination-map">
+              <PickupMap
+                dict={dict}
+                words={dict.map.destination}
+                showSearch
+                point={destinationPoint}
+                onChange={setDestinationPoint}
+                onFound={(found) => fillDestinationLabel(found, { overTyped: true })}
+                onAddress={fillDestinationLabel}
+                onWaiting={destinationPin.onWaiting}
+                onNoAddress={destinationPin.onNoAddress}
+              />
+            </div>
+          ) : null}
+          <button
+            type="button"
+            data-testid="create-destination-map-toggle"
+            onClick={() => {
+              setDestinationPoint(undefined);
+              setDestinationOnMap(!destinationOnMap);
+            }}
+            className="w-fit py-xs text-label-large text-brand-primary underline-offset-2 hover:underline"
+          >
+            {destinationOnMap ? dict.newRequest.destinationOffMap : dict.newRequest.destinationOnMap}
+          </button>
         </div>
 
         <fieldset className="flex flex-col gap-xs">
@@ -694,7 +883,10 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
               <button
                 key={mode}
                 type="button"
-                onClick={() => setScheduleMode(mode)}
+                onClick={() => {
+                  setScheduleMode(mode);
+                  setScheduleError(null);
+                }}
                 aria-pressed={scheduleMode === mode}
                 className={`rounded-pill px-lg py-sm text-label-large transition-colors duration-normal ease-standard ${
                   scheduleMode === mode
@@ -708,11 +900,24 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           </div>
           {scheduleMode === 'later' ? (
             <input
+              ref={scheduleBox}
               type="datetime-local"
+              aria-label={dict.newRequest.scheduleLater}
+              aria-invalid={scheduleError ? true : undefined}
+              aria-describedby={scheduleError ? 'schedule-error' : undefined}
+              data-testid="new-request-schedule"
               value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
+              onChange={(e) => {
+                setScheduledAt(e.target.value);
+                setScheduleError(null);
+              }}
               className={`${inputClasses} mt-sm`}
             />
+          ) : null}
+          {scheduleError ? (
+            <p id="schedule-error" role="alert" className="text-body-small text-error dark:text-error-dark">
+              {scheduleError}
+            </p>
           ) : null}
         </fieldset>
 
@@ -814,17 +1019,23 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
                 .replace('{total}', String(photos.length))}
             </p>
           ) : null}
-          <label className="w-fit cursor-pointer rounded-md border border-outline px-md py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted">
-            {dict.newRequest.photosAdd}
-            <input
-              type="file"
-              multiple
-              accept="image/*"
-              className="hidden"
-              data-testid="new-request-photo-input"
-              onChange={(e) => void onPhotos(e)}
-            />
-          </label>
+          {visitor ? (
+            <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.newRequest.photosSignIn}
+            </p>
+          ) : (
+            <label className="w-fit cursor-pointer rounded-md border border-outline px-md py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted">
+              {dict.newRequest.photosAdd}
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                className="hidden"
+                data-testid="new-request-photo-input"
+                onChange={(e) => void onPhotos(e)}
+              />
+            </label>
+          )}
           {photosUploading > 0 ? (
             <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
               {dict.newRequest.photosWait}
@@ -833,6 +1044,25 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
             <p className="text-body-small text-error dark:text-error-dark">{dict.newRequest.photosFix}</p>
           ) : null}
         </div>
+
+        {amountsNote ? (
+          <div
+            role={amountsFailed ? 'alert' : 'status'}
+            data-testid="new-request-amounts-note"
+            className="flex flex-wrap items-center gap-md text-body-medium text-ink-primary dark:text-ink-dark-primary"
+          >
+            <p>{amountsNote}</p>
+            {amountsFailed ? (
+              <button
+                type="button"
+                onClick={() => void bootstrapQuery.refetch()}
+                className="min-h-12 text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+              >
+                {dict.common.retry}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {verificationRequired ? (
           <div className="rounded-md border border-warning bg-warning/10 p-lg dark:border-warning-dark dark:bg-warning-dark/20">
@@ -854,23 +1084,34 @@ export function NewRequestClient({ locale, dict }: { locale: Locale; dict: Dicti
           </p>
         ) : null}
 
-        <div className="flex flex-wrap gap-md">
+        {visitor ? (
           <button
             type="button"
-            disabled={!canSubmit || busy}
-            onClick={() => saveDraft.mutate()}
-            className="rounded-md border border-outline px-xl py-md text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+            data-testid="new-request-sign-in"
+            onClick={signInToPost}
+            className="min-h-12 w-fit rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong"
           >
-            {dict.newRequest.saveDraft}
+            {dict.newRequest.signInToPost}
           </button>
-          <button
-            type="submit"
-            disabled={!canSubmit || busy}
-            className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
-          >
-            {dict.newRequest.publish}
-          </button>
-        </div>
+        ) : (
+          <div className="flex flex-wrap gap-md">
+            <button
+              type="button"
+              disabled={!canSubmit || busy}
+              onClick={() => send(saveDraft)}
+              className="rounded-md border border-outline px-xl py-md text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
+            >
+              {dict.newRequest.saveDraft}
+            </button>
+            <button
+              type="submit"
+              disabled={!canSubmit || busy}
+              className="rounded-md bg-brand-primary px-xl py-md text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
+            >
+              {dict.newRequest.publish}
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );

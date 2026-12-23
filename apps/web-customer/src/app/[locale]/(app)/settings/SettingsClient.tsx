@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { errorText } from '@/lib/errorText';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import {
-  ErrorCodes,
-  isAppError,
   meetAccessRepository,
   settingsRepository,
   userRepository,
@@ -14,17 +13,10 @@ import {
 import type { NotificationPreferences } from '@/mocks/types';
 import { ContactPhoneForm } from '@/components/ContactPhoneForm';
 import { HomeAddressCard } from '@/components/HomeAddressCard';
+import { MeetPlanNote } from '@/components/MeetPlanNote';
 import { Modal } from '@/components/Modal';
+import { PhoneNumberField, usePhoneNumber } from '@/components/PhoneNumberField';
 import { StateBlock } from '@/components/StateBlock';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
 
 /** Fallback for dict keys not yet added — renders the key path (reported missing). */
 function missingKey(dict: Dictionary, path: string): string {
@@ -40,10 +32,10 @@ function formatDate(date: Date): string {
   return new Intl.DateTimeFormat('en-NG', { dateStyle: 'long' }).format(date);
 }
 
-/** 'HH:MM' → minutes since midnight (quiet hours wire format). */
-function toMinutes(hhmm: string): number {
+/** 'HH:MM' → minutes since midnight (quiet hours wire format). Undefined for an emptied field. */
+function toMinutes(hhmm: string): number | undefined {
   const [h, m] = hhmm.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
+  return hhmm === '' ? undefined : h * 60 + m;
 }
 
 function toHhmm(minutes: number | undefined): string {
@@ -97,8 +89,12 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
     queryFn: () => settingsRepository.getNotificationPreferences(),
   });
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+  // Its own state: while somebody picks another time the field is empty, and quiet hours still on.
+  const [quietOn, setQuietOn] = useState(false);
   useEffect(() => {
-    if (query.data) setPrefs(query.data);
+    if (!query.data) return;
+    setPrefs(query.data);
+    setQuietOn(query.data.quietStartMinutes !== undefined);
   }, [query.data]);
 
   const [busy, setBusy] = useState(false);
@@ -106,7 +102,8 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
   // One key per save intent; reset after success or when the prefs change.
   const [intent, setIntent] = useState<{ key: string; fingerprint: string } | null>(null);
 
-  const quietEnabled = prefs?.quietStartMinutes !== undefined;
+  const quietIncomplete =
+    quietOn && (prefs?.quietStartMinutes === undefined || prefs.quietEndMinutes === undefined);
   // Meet's categories, shown only to accounts Meet v5 is on for (as in the app's
   // Meet notification settings). Until set they follow the push setting.
   const meet = useQuery({
@@ -145,17 +142,19 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
       <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
         {dict.settings.notificationsTitle}
       </h2>
-      {query.isPending || !prefs ? (
-        <div className="mt-lg">
-          <StateBlock variant="loading" />
-        </div>
-      ) : query.isError ? (
-        <StateBlock
-          variant="error"
-          errorMessage={errorText(dict, query.error)}
-          retryLabel={dict.common.retry}
-          onRetry={() => void query.refetch()}
-        />
+      {!prefs ? (
+        query.isError ? (
+          <StateBlock
+            variant="error"
+            errorMessage={errorText(dict, query.error)}
+            retryLabel={dict.common.retry}
+            onRetry={() => void query.refetch()}
+          />
+        ) : (
+          <div className="mt-lg">
+            <StateBlock variant="loading" />
+          </div>
+        )
       ) : (
         <div className="mt-lg flex flex-col gap-lg">
           <Toggle
@@ -164,18 +163,7 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
             checked={prefs.push}
             onChange={(push) => update({ push })}
           />
-          <Toggle
-            id="prefs-email"
-            label={dict.settings.channels.email}
-            checked={prefs.email}
-            onChange={(email) => update({ email })}
-          />
-          <Toggle
-            id="prefs-sms"
-            label={dict.settings.channels.sms}
-            checked={prefs.sms}
-            onChange={(sms) => update({ sms })}
-          />
+          {/* No Email or SMS switch while nothing sends either (C13); what is stored is kept. */}
           <Toggle
             id="prefs-marketing"
             label={dict.settings.channels.marketing}
@@ -209,21 +197,22 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
             <Toggle
               id="prefs-quiet-enabled"
               label={dict.settings.quietHours}
-              checked={quietEnabled}
-              onChange={(enabled) =>
+              checked={quietOn}
+              onChange={(enabled) => {
+                setQuietOn(enabled);
                 update(
                   enabled
                     ? { quietStartMinutes: 22 * 60, quietEndMinutes: 7 * 60 }
                     : { quietStartMinutes: undefined, quietEndMinutes: undefined },
-                )
-              }
+                );
+              }}
             />
-            {!quietEnabled ? (
-              <span className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                {dict.settings.quietOff}
+            {!quietOn || quietIncomplete ? (
+              <span role="status" className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                {quietOn ? dict.settings.quietBoth : dict.settings.quietOff}
               </span>
             ) : null}
-            {quietEnabled ? (
+            {quietOn ? (
               <div className="flex flex-wrap items-center gap-lg">
                 <label htmlFor="quiet-from" className="flex items-center gap-sm text-body-medium text-ink-primary dark:text-ink-dark-primary">
                   {dict.settings.quietFrom}
@@ -257,7 +246,7 @@ function NotificationsSection({ dict }: { dict: Dictionary }) {
           <div>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || quietIncomplete}
               onClick={() => void save()}
               className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
             >
@@ -278,7 +267,8 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
   });
 
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const phone = usePhoneNumber();
+  const [phoneError, setPhoneError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per add intent; reset after success or when the inputs change.
@@ -292,7 +282,12 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
   const contacts = query.data ?? [];
 
   const add = async () => {
-    const fingerprint = `${name}|${phone}`;
+    const { e164 } = phone;
+    if (e164 === null) {
+      setPhoneError(dict.contactPhone.invalid);
+      return;
+    }
+    const fingerprint = `${name}|${e164}`;
     const current =
       addIntent && addIntent.fingerprint === fingerprint
         ? addIntent
@@ -303,20 +298,15 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
     try {
       await settingsRepository.addTrustedContact({
         name: name.trim(),
-        phoneE164: phone.trim(),
+        phoneE164: e164,
         idempotencyKey: current.key,
       });
       setAddIntent(null);
       setName('');
-      setPhone('');
+      phone.setNumber('');
       await queryClient.invalidateQueries({ queryKey: ['settings', 'trustedContacts'] });
     } catch (e) {
-      // The 6th contact throws ERR_INVALID_STATE — show the cap note.
-      setError(
-        isAppError(e, ErrorCodes.invalidState)
-          ? dict.settings.contactLimitNote
-          : errorText(dict, e),
-      );
+      setError(errorText(dict, e));
     } finally {
       setBusy(false);
     }
@@ -355,7 +345,7 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
         <div className="mt-lg">
           <StateBlock variant="loading" />
         </div>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <StateBlock
           variant="error"
           errorMessage={errorText(dict, query.error)}
@@ -404,24 +394,20 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
               <input
                 id="contact-name"
                 type="text"
+                maxLength={80}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className={inputClass}
               />
             </div>
-            <div className="flex flex-col gap-xs">
-              <label htmlFor="contact-phone" className={labelClass}>
-                {dict.settings.contactPhone}
-              </label>
-              <input
-                id="contact-phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder={dict.auth.phoneHint}
-                className={inputClass}
-              />
-            </div>
+            <PhoneNumberField
+              dict={dict}
+              phone={phone}
+              label={dict.settings.contactPhone}
+              error={phoneError}
+              onEdit={() => setPhoneError(undefined)}
+              testId="trusted-contact-phone"
+            />
             {error ? (
               <p role="alert" className="text-body-small text-error dark:text-error-dark">
                 {error}
@@ -430,7 +416,7 @@ function TrustedContactsSection({ dict }: { dict: Dictionary }) {
             <div>
               <button
                 type="button"
-                disabled={busy || name.trim() === '' || phone.trim() === ''}
+                disabled={busy || name.trim() === '' || phone.number.trim() === ''}
                 onClick={() => void add()}
                 className="rounded-md bg-brand-primary px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
               >
@@ -481,9 +467,16 @@ function DataSection({ dict }: { dict: Dictionary }) {
           </button>
         </div>
         {exportRef ? (
-          <p className="break-all rounded-md bg-surface-muted px-md py-sm font-mono text-body-small text-ink-secondary dark:bg-surface-dark-muted dark:text-ink-dark-secondary">
-            {exportRef}
-          </p>
+          <div
+            role="status"
+            className="flex flex-col gap-xs rounded-md bg-surface-muted px-md py-sm text-body-small text-ink-secondary dark:bg-surface-dark-muted dark:text-ink-dark-secondary"
+          >
+            <p>
+              {dict.settings.dataExportReferenceLabel}{' '}
+              <span className="break-all font-mono">{exportRef}</span>
+            </p>
+            <p>{dict.settings.dataExportNote}</p>
+          </div>
         ) : null}
         {error ? (
           <p role="alert" className="text-body-small text-error dark:text-error-dark">
@@ -557,6 +550,7 @@ function DeleteAccountSection({ dict }: { dict: Dictionary }) {
           <p className="text-body-large text-ink-primary dark:text-ink-dark-primary">
             {dict.settings.deleteConfirmBody}
           </p>
+          <MeetPlanNote dict={dict} />
           {error ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">
               {error}
@@ -702,7 +696,7 @@ function PhoneNumberSection({ dict }: { dict: Dictionary }) {
 
   let value: string;
   if (phone.isPending) value = dict.common.loading;
-  else if (phone.isError) value = errorText(dict, phone.error);
+  else if (phone.isLoadingError) value = errorText(dict, phone.error);
   else value = phone.data?.masked ?? dict.settings.phoneNumberNone;
 
   return (

@@ -2,19 +2,11 @@
 // functions only — safe to import from server or client components.
 
 import type { Dictionary } from '@/lib/i18n/en';
-import { isAppError } from '@/lib/repositories';
-import type { JobStatus, ServiceCategory, Urgency } from '@/mocks/types';
+import type { HandoverPinKind, JobRequest, JobStatus, ServiceCategory, Urgency } from '@/mocks/types';
+
+export { errorText } from '@/lib/errorText';
 
 type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
-
-/** Maps any error to localized copy; unknown codes fall back to ERR_INTERNAL. */
-export function errorText(dict: Dictionary, error: unknown): string {
-  if (isAppError(error)) {
-    const table = dict.errors as Record<string, string>;
-    return table[error.code] ?? dict.errors.ERR_INTERNAL;
-  }
-  return dict.errors.ERR_INTERNAL;
-}
 
 /**
  * Localized job-status label. The dict does not yet carry every lifecycle
@@ -104,8 +96,13 @@ export function formatDateTime(date: Date): string {
   }).format(date);
 }
 
-/** A photo chip label from a stored mock path (file name only). */
-export function mediaName(path: string): string {
-  const segments = path.split('/');
-  return segments[segments.length - 1] || path;
+/**
+ * The handover PINs that can still be asked for (`reveal_job_pin`): from the assignment to the end
+ * of the work. The pickup PIN is spent once it has started the work.
+ */
+export function openPins(job: Pick<JobRequest, 'status' | 'destination'>): HandoverPinKind[] {
+  const before = job.status === 'assigned' || job.status === 'en_route' || job.status === 'arrived';
+  const kinds: HandoverPinKind[] = before ? ['pickup'] : [];
+  if (job.destination && (before || job.status === 'in_progress')) kinds.push('delivery');
+  return kinds;
 }

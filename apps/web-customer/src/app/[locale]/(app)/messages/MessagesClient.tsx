@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
+import { doesJob } from '@/lib/jobPeople';
 import {
   catalogRepository,
   chatRepository,
   requestRepository,
   userRepository,
 } from '@/lib/repositories';
-import type { ChatMessage, JobRequest } from '@/mocks/types';
+import type { ChatMessage, JobRequest, JobStatus } from '@/mocks/types';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import {
@@ -19,8 +20,19 @@ import {
   errorText,
   formatDateTime,
   customerStatusLabel,
+  statusLabel,
   statusTone,
 } from '../requests/_shared';
+
+/** Nobody can write the first message on these any more, so one look for a chat is enough. */
+const CHAT_CANNOT_BEGIN: ReadonlySet<JobStatus> = new Set([
+  'draft',
+  'settled',
+  'closed',
+  'cancelled',
+  'expired',
+  'refunded',
+]);
 
 /** Short preview for the last message of a thread (labeled for non-text). */
 function messagePreview(dict: Dictionary, message: ChatMessage): string {
@@ -36,15 +48,16 @@ function messagePreview(dict: Dictionary, message: ChatMessage): string {
     case 'offer_card':
       return labels.offerCard;
     case 'system':
-      return message.text ?? labels.system;
+      return message.text ?? labels.missedCall;
     default:
       return message.text ?? message.type;
   }
 }
 
 export function MessagesClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
-  // No chats-list mock call exists yet — threads are derived from the
-  // customer's own jobs (active + history) and per-job watchMessages.
+  // No chats-list mock call exists yet — threads are derived from the errands
+  // the server shows this person, ordered or done for somebody else (active +
+  // history), and per-job watchMessages.
   const jobsQuery = useQuery({
     queryKey: ['requests', 'mine'],
     queryFn: async () => {
@@ -73,8 +86,10 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
   useEffect(() => {
     if (!jobs) return;
     const unsubs = jobs.map((job) =>
-      chatRepository.watchMessages(job.id, (messages) =>
-        setMessagesByJob((prev) => ({ ...prev, [job.id]: messages })),
+      chatRepository.watchMessages(
+        job.id,
+        (messages) => setMessagesByJob((prev) => ({ ...prev, [job.id]: messages })),
+        { mayBegin: !CHAT_CANNOT_BEGIN.has(job.status) },
       ),
     );
     return () => {
@@ -90,7 +105,7 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
       const unread = meId
         ? messages.some((m) => m.senderId !== meId && m.senderId !== 'system' && !m.readAt)
         : false;
-      return { job, last, unread };
+      return { job, last, unread, forOthers: doesJob(job, meId) };
     })
     .sort((a, b) => b.last.createdAt.getTime() - a.last.createdAt.getTime());
 
@@ -105,7 +120,7 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
       <div className="mt-xxl">
         {jobsQuery.isPending ? (
           <StateBlock variant="loading" />
-        ) : jobsQuery.isError ? (
+        ) : jobsQuery.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, jobsQuery.error)}
@@ -120,10 +135,11 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
           />
         ) : (
           <ul className="flex flex-col gap-lg">
-            {threads.map(({ job, last, unread }) => (
+            {threads.map(({ job, last, unread, forOthers }) => (
               <li key={job.id}>
                 <Link
-                  href={`/${locale}/requests/${job.id}/chat`}
+                  href={`/${locale}/${forOthers ? 'provider/jobs' : 'requests'}/${job.id}/chat`}
+                  data-testid={`thread-${job.id}`}
                   className="block rounded-lg border border-outline bg-surface-raised p-xl transition-colors duration-normal ease-standard hover:border-brand-primary dark:border-outline-dark dark:bg-surface-dark-raised dark:hover:border-brand-secondary"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-md">
@@ -139,7 +155,7 @@ export function MessagesClient({ locale, dict }: { locale: Locale; dict: Diction
                       ) : null}
                       {unread ? <span className="sr-only">{dict.messages.unread}</span> : null}
                       <StatusChip
-                        label={customerStatusLabel(dict, job.status)}
+                        label={(forOthers ? statusLabel : customerStatusLabel)(dict, job.status)}
                         tone={statusTone(job.status)}
                       />
                     </div>

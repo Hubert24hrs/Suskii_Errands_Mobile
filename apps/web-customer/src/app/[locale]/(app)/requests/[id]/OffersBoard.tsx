@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { PLAY_LISTING } from '@/lib/appLinks';
 import type { Dictionary } from '@/lib/i18n/en';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { countLabel, providerRecord } from '@/lib/providerRecord';
 import { serverClockOffsetMs } from '@/lib/serverClock';
 import {
   catalogRepository,
@@ -29,11 +31,6 @@ import { errorText } from '../_shared';
 function offerStatusLabel(dict: Dictionary, status: Offer['status']): string {
   const table = dict.offers.statuses as Record<string, string>;
   return table[status] ?? status;
-}
-
-/** Fills a `{count}` dict template, picking the singular form for 1. */
-function countLabel(one: string, many: string, count: number): string {
-  return (count === 1 ? one : many).replace('{count}', String(count));
 }
 
 function OfferCard({
@@ -77,6 +74,7 @@ function OfferCard({
     offer.status === 'withdrawn' ||
     offer.status === 'declined';
   const roundsLeft = offer.round < maxRounds;
+  const record = providerRecord(dict, offer, rank);
 
   const run = async (action: () => Promise<unknown>, keyName: string): Promise<boolean> => {
     setBusy(true);
@@ -121,15 +119,16 @@ function OfferCard({
       <div className="flex flex-wrap items-center justify-between gap-md">
         <div>
           <p className="text-title-large text-ink-primary dark:text-ink-dark-primary">
-            {offer.providerName}
+            {offer.providerName || dict.offers.unnamed}
           </p>
-          <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-            ★ {rank ? rank.ratingAvg.toFixed(2) : offer.providerRating}
-            {rank
-              ? ` · ${countLabel(dict.offers.ratingCountLabelOne, dict.offers.ratingCountLabel, rank.ratingCount)}`
-              : ''}{' '}
-            · {offer.providerTrustLevel}
-          </p>
+          {record !== '' ? (
+            <p
+              data-testid={`offer-record-${offer.id}`}
+              className="text-body-small text-ink-secondary dark:text-ink-dark-secondary"
+            >
+              {record}
+            </p>
+          ) : null}
         </div>
         <StatusChip
           label={offerStatusLabel(dict, offer.status)}
@@ -150,9 +149,6 @@ function OfferCard({
           ) : null}
           {rank.factors.cheapest ? (
             <StatusChip label={dict.offers.factorBestPrice} tone="info" />
-          ) : null}
-          {rank.factors.newProvider ? (
-            <StatusChip label={dict.offers.factorNewProvider} tone="info" />
           ) : null}
           {rank.distanceKm !== undefined ? (
             <span
@@ -413,6 +409,20 @@ export function OffersBoard({ job, dict }: { job: JobRequest; dict: Dictionary }
       <h2 className="text-title-large text-ink-primary dark:text-ink-dark-primary">
         {dict.offers.title}
       </h2>
+      {/* Nothing reaches somebody who has only the website: no email, no text, no browser alert. */}
+      <p
+        data-testid="offers-stay"
+        className="mt-sm text-body-medium text-ink-secondary dark:text-ink-dark-secondary"
+      >
+        {dict.offers.stayHere}{' '}
+        <a
+          href={PLAY_LISTING}
+          rel="noopener noreferrer"
+          className="inline-block py-sm text-brand-primary underline dark:text-brand-secondary"
+        >
+          {dict.offers.getApp}
+        </a>
+      </p>
       {ranked !== undefined && ranked.length > 0 ? (
         <>
           <div className="mt-md flex w-fit rounded-md border border-outline p-xs dark:border-outline-dark" role="tablist">
@@ -445,7 +455,10 @@ export function OffersBoard({ job, dict }: { job: JobRequest; dict: Dictionary }
           className="mt-lg rounded-lg border border-outline p-lg dark:border-outline-dark"
         >
           <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
-            {dict.offers.pickedBanner.replace('{name}', pickedOffer.providerName)}
+            {dict.offers.pickedBanner.replace(
+              '{name}',
+              pickedOffer.providerName || dict.offers.unnamedInText,
+            )}
           </p>
           {releaseError ? (
             <p role="alert" className="mt-sm text-body-small text-error dark:text-error-dark">

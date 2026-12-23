@@ -671,6 +671,7 @@ export function jobRequestFromRow(row: Row, mediaPaths: string[] = []): JobReque
         : moneyOrNull(jobRow['agreed_amount_minor'], currency),
     tip: jobRow === null ? undefined : moneyOrNull(jobRow['tip_minor'], currency),
     providerId: (jobRow?.['provider_id'] as string | null) ?? undefined,
+    workerId: (jobRow?.['worker_id'] as string | null) ?? undefined,
     expiresAt:
       row['expires_at'] == null
         ? undefined
@@ -700,6 +701,8 @@ export function offerFromRow(row: Row, card?: Row | null): Offer {
     // rating_avg_milli is an integer milli-rating (4250 → 4.25 stars).
     providerRating:
       (typeof ratingMilli === 'number' ? Math.trunc(ratingMilli) : 0) / 1000,
+    providerRatingCount: (card?.['rating_count'] as number | null | undefined) ?? undefined,
+    providerJobsCompleted: (card?.['jobs_completed'] as number | null | undefined) ?? undefined,
     providerTrustLevel: trustLevelFromWire(card?.['trust_level']),
     amount: {
       amountMinor: SupabaseGateway.asMinorUnits(row['amount_minor']),
@@ -920,6 +923,8 @@ export function payoutNameCheckFromWire(value: unknown): PayoutNameCheck | undef
     case 'matched':
     case 'not_available':
     case 'failed':
+    // Checked by a person, where the gateway cannot look the name up: verified like any other.
+    case 'staff':
       return value;
     default:
       return undefined;
@@ -1193,6 +1198,7 @@ export function walletTransactionFromFeedRow(row: Row): WalletTransaction {
     createdAt: SupabaseGateway.asTimestamp(row['created_at']),
     referenceId: (row['reference_id'] as string | null) ?? undefined,
     descriptionKey,
+    rejectionReasonKey: (row['rejection_reason_key'] as string | null) ?? undefined,
   };
 }
 
@@ -1358,6 +1364,7 @@ export function supportTicketFromRow(
   return {
     id: SupabaseGateway.asId(row['id']),
     subject: (row['category'] as string | null) ?? '',
+    jobId: (row['request_id'] as string | null) ?? undefined,
     status: supportTicketStatusFromWire(row['status']),
     createdAt: SupabaseGateway.asTimestamp(row['created_at']),
     messages,

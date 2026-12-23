@@ -6,7 +6,7 @@ import { expect, test, type Browser, type BrowserContext } from '@playwright/tes
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import { SERVICE_KEY } from './env';
-import { SEED_FILE, client, must, signedIn, type Seed } from './seed';
+import { SEED_FILE, approveProvider, client, must, signedIn, type Seed } from './seed';
 import { signedInPage, type TrackedPage } from './session';
 
 const seed = (): Seed => JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
@@ -72,6 +72,8 @@ test('a provider picks a service and a state, by code', async ({ browser }) => {
   const areas = (await must('areas', service.from('provider_service_areas')
     .select('cities(code)').eq('provider_id', provider.id))) as unknown as Array<{ cities: { code: string } }>;
   expect(areas.map((a) => a.cities.code)).toEqual(['lagos']);
+  // The rest of this file is a provider at work, who has been approved by then.
+  await approveProvider(provider.id);
 });
 
 test('going online starts the heartbeat, so matching can find them', async ({ browser }) => {
@@ -155,18 +157,10 @@ test('the customer accepts and pays; the provider runs the job to completion', a
   await expect.poll(status).toBe('completed_by_provider');
 });
 
-test('tools: the week and the goal are saved on the server', async ({ browser }) => {
+test('tools: the goal is saved on the server', async ({ browser }) => {
   const page = await as(browser, 'provider');
   const { provider } = seed();
   await page.goto('/en/provider/tools');
-  const hours = page.getByTestId('tools-availability');
-  await hours.getByRole('button', { name: 'Add hours' }).click();
-  await hours.getByRole('button', { name: 'Save hours' }).click();
-  await expect(hours.getByText('Hours saved.')).toBeVisible();
-  const slots = (await must('slots', service.from('availability_schedules')
-    .select('weekday, start_time, end_time').eq('provider_id', provider.id))) as Array<Record<string, unknown>>;
-  expect(slots).toEqual([{ weekday: 1, start_time: '09:00:00', end_time: '17:00:00' }]);
-
   const goal = page.getByTestId('tools-goal');
   await goal.getByLabel('Goal amount').fill('50000');
   await goal.getByRole('button', { name: 'Save goal' }).click();

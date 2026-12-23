@@ -12,8 +12,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { retryMeetup } from '@/lib/meetAge';
+import { metresBetween } from '@/lib/pinAddressLookup';
 import { meetupRepository } from '@/lib/repositories';
 import { MEETUP_TOPICS, type GeoPoint, type Meetup, type MeetupTopic } from '@/mocks/types';
+import { useMeetAge } from '@/components/MeetAge';
+import { PickupMap } from '@/components/PickupMap';
 import { StateBlock } from '@/components/StateBlock';
 import { StatusChip } from '@/components/StatusChip';
 import { errorText } from '../../requests/_shared';
@@ -25,12 +29,17 @@ import {
   inputClasses,
   meetupWhen,
   primaryButton,
-  secondaryButton,
 } from '../_shared';
 
 type Tab = 'discover' | 'mine';
 
 function MeetupCard({ locale, dict, m }: { locale: Locale; dict: Dictionary; m: Meetup }) {
+  // How many are going says nothing once it is off, and one our team took down comes without its
+  // host's name.
+  const about = [
+    m.status === 'cancelled' ? '' : fill(dict.meet.going, { count: m.attendeeCount }),
+    m.hostFirstName ? fill(dict.meet.hostedBy, { name: m.hostFirstName }) : '',
+  ].filter(Boolean);
   return (
     <li>
       <Link
@@ -59,8 +68,7 @@ function MeetupCard({ locale, dict, m }: { locale: Locale; dict: Dictionary; m: 
             : ''}
         </p>
         <p className="mt-sm text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-          {fill(dict.meet.going, { count: m.attendeeCount })} ·{' '}
-          {fill(dict.meet.hostedBy, { name: m.hostFirstName })}
+          {about.join(' · ')}
         </p>
       </Link>
     </li>
@@ -75,7 +83,26 @@ function defaultStart(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** The form, and beside it the date of birth Meet asks for before somebody hosts. */
 export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary }) {
+  const age = useMeetAge(locale, dict);
+  return (
+    <>
+      <MeetupForm locale={locale} dict={dict} afterAge={age.after} />
+      {age.dialog}
+    </>
+  );
+}
+
+function MeetupForm({
+  locale,
+  dict,
+  afterAge,
+}: {
+  locale: Locale;
+  dict: Dictionary;
+  afterAge: ReturnType<typeof useMeetAge>['after'];
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
@@ -88,7 +115,6 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
   const [capacity, setCapacity] = useState(10);
   const [key, setKey] = useState(() => newIdempotencyKey());
   const [error, setError] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
 
   const edited = () => {
     setKey(newIdempotencyKey());
@@ -99,35 +125,31 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
     mutationFn: () => {
       if (!venue) throw new Error('venue');
       const startsAt = new Date(start);
-      return meetupRepository.createMeetup(
-        {
-          title: title.trim(),
-          description: description.trim(),
-          topic,
-          venueName: venueName.trim(),
-          venue,
-          startsAt: startsAt.toISOString(),
-          endsAt: new Date(startsAt.getTime() + hours * 3_600_000).toISOString(),
-          capacity,
-        },
-        key,
-      );
+      const draft = {
+        title: title.trim(),
+        description: description.trim(),
+        topic,
+        venueName: venueName.trim(),
+        venue,
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + hours * 3_600_000).toISOString(),
+        capacity,
+      };
+      return afterAge(() => meetupRepository.createMeetup(draft, key));
     },
     onSuccess: (id) => {
+      if (id === undefined) return;
       void queryClient.invalidateQueries({ queryKey: ['meetups'] });
       router.push(`/${locale}/meet/events/${id}`);
     },
     onError: (e) => setError(errorText(dict, e)),
   });
 
-  async function locate() {
-    setLocating(true);
-    const point = await currentPosition();
-    setLocating(false);
+  // The map says where its pin is each time it comes to rest, also when nobody moved it.
+  const placeVenue = (point: GeoPoint) => {
+    if (!venue || metresBetween(venue, point) > 1) edited();
     setVenue(point);
-    setKey(newIdempotencyKey());
-    setError(point ? null : dict.meet.formLocationFailed);
-  }
+  };
 
   const ready = title.trim().length >= 3 && venueName.trim().length >= 2 && !create.isPending;
 
@@ -137,7 +159,7 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
       onSubmit={(e) => {
         e.preventDefault();
         if (!venue) {
-          setError(dict.meet.formLocationNeeded);
+          setError(dict.meet.formVenueNeeded);
           return;
         }
         create.mutate();
@@ -201,15 +223,20 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
           }}
         />
       </label>
-      <button
-        type="button"
-        className={secondaryButton}
-        onClick={() => void locate()}
-        disabled={locating}
-        data-testid="meet-locate"
-      >
-        {venue ? `✓ ${dict.meet.formLocationSet}` : dict.meet.formUseMyLocation}
-      </button>
+      {/* Never the host's own position: it would put their home on a page everybody can open. */}
+      <div className="flex flex-col gap-sm">
+        <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+          {dict.meet.formVenuePublic}
+        </p>
+        <PickupMap
+          dict={dict}
+          words={dict.map.venue}
+          point={venue}
+          onChange={placeVenue}
+          showSearch
+          offerMyLocation={false}
+        />
+      </div>
       <div className="grid gap-lg sm:grid-cols-3">
         <label className="flex flex-col gap-xs text-label-large text-ink-primary dark:text-ink-dark-primary">
           {dict.meet.formStart}
@@ -271,12 +298,14 @@ export function CreateForm({ locale, dict }: { locale: Locale; dict: Dictionary 
 export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const [tab, setTab] = useState<Tab>('discover');
   const [creating, setCreating] = useState(false);
+  const age = useMeetAge(locale, dict);
 
   const near = useQuery({ queryKey: ['meetups', 'near'], queryFn: currentPosition, staleTime: 300_000 });
   const discover = useQuery({
     queryKey: ['meetups', 'list', near.data?.latitude, near.data?.longitude],
     queryFn: () => meetupRepository.listMeetups({ near: near.data }),
     enabled: tab === 'discover' && !near.isPending,
+    retry: retryMeetup,
   });
   const mine = useQuery({
     queryKey: ['meetups', 'mine'],
@@ -284,6 +313,7 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
     enabled: tab === 'mine',
   });
   const query = tab === 'discover' ? discover : mine;
+  const refusal = age.refusal(query.error);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-lg py-xxxl">
@@ -294,10 +324,17 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
             {dict.meet.subtitle}
           </p>
         </div>
-        <button type="button" className={primaryButton} onClick={() => setCreating((c) => !c)} data-testid="meet-create">
+        <button
+          type="button"
+          className={primaryButton}
+          // Before the form, not after it has been filled in.
+          onClick={() => (creating ? setCreating(false) : void age.after(async () => setCreating(true)))}
+          data-testid="meet-create"
+        >
           {dict.meet.create}
         </button>
       </div>
+      {age.dialog}
 
       {creating ? (
         <div className="mt-xl">
@@ -332,7 +369,9 @@ export function EventsClient({ locale, dict }: { locale: Locale; dict: Dictionar
       <div className="mt-xl">
         {query.isPending || (tab === 'discover' && near.isPending) ? (
           <StateBlock variant="loading" />
-        ) : query.isError ? (
+        ) : refusal ? (
+          refusal
+        ) : query.isLoadingError ? (
           <StateBlock
             variant="error"
             errorMessage={errorText(dict, query.error)}

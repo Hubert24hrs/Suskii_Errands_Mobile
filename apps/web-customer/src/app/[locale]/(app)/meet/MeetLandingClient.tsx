@@ -8,12 +8,13 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
+import { PLAY_LISTING } from '@/lib/appLinks';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { meetAccessRepository } from '@/lib/repositories';
 import { StateBlock } from '@/components/StateBlock';
 import { EventsClient } from './events/EventsClient';
-import { PLAY_LISTING, card, primaryButton, secondaryButton } from './_shared';
+import { card, primaryButton, secondaryButton } from './_shared';
 
 export function MeetLandingClient({ locale, dict }: { locale: Locale; dict: Dictionary }) {
   const state = useQuery({
@@ -28,7 +29,7 @@ export function MeetLandingClient({ locale, dict }: { locale: Locale; dict: Dict
       </div>
     );
   }
-  if (state.isError || !state.data.v5) return <EventsClient locale={locale} dict={dict} />;
+  if (state.isLoadingError || !state.data.v5) return <EventsClient locale={locale} dict={dict} />;
 
   const t = dict.meetV5;
   return (

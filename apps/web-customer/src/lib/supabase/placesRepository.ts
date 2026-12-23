@@ -2,7 +2,7 @@
 // Edge Function. Mirrors packages/suskii_data/lib/src/supabase/
 // supabase_places_repository.dart.
 
-import type { GeoPoint, HomePlace } from '@/mocks/types';
+import type { FoundAddress, GeoPoint, HomePlace } from '@/mocks/types';
 
 import type { SupabaseGateway } from './gateway';
 
@@ -39,5 +39,19 @@ export class SupabasePlacesRepository {
     });
     const label = answer['label'];
     return typeof label === 'string' && label.trim() !== '' ? label.trim() : null;
+  }
+
+  /** Where a typed address is, in one country only. Null when nothing matches it. */
+  async searchAddress(
+    address: string,
+    { countryCode, language }: { countryCode: string; language?: string },
+  ): Promise<FoundAddress | null> {
+    const { label, lat, lng } = await this.gateway.invokeFunction('geocode', {
+      address,
+      country_code: countryCode,
+      ...(language ? { language } : {}),
+    });
+    if (typeof label !== 'string' || typeof lat !== 'number' || typeof lng !== 'number') return null;
+    return { label, point: { latitude: lat, longitude: lng } };
   }
 }

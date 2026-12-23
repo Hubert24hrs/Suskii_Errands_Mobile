@@ -2,7 +2,7 @@
 
 // The customer/provider switch. The server records the active mode
 // (`set_active_mode`) and refuses provider mode until verification is done,
-// which sends the person to set it up instead.
+// which sends the person to set it up instead. A visitor is sent to sign in.
 
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -10,14 +10,22 @@ import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
 import { ErrorCodes, isAppError, userRepository } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
+import { rememberThisPage } from '@/lib/signInReturn';
+import { useIsVisitor } from './Session';
 
 export function useModeSwitch(locale: Locale) {
   const router = useRouter();
   const pathname = usePathname();
+  const visitor = useIsVisitor();
   const inProvider = pathname.startsWith(`/${locale}/provider`);
   const [switching, setSwitching] = useState(false);
 
   async function switchTo(mode: 'customer' | 'provider') {
+    if (visitor) {
+      rememberThisPage(locale);
+      router.push(`/${locale}/auth`);
+      return;
+    }
     setSwitching(true);
     try {
       await userRepository.setActiveMode(mode, newIdempotencyKey());
