@@ -65,9 +65,20 @@ as an operator) returns true, and the app shows VIP after `sync`.
 
 ## Test path (internal testing)
 
-Play Billing only works in a build Google Play delivered, so: upload to internal testing, add the
-tester's Google account under License testing in Play Console, install from the Play link, buy.
-License-tester renewals are accelerated (a monthly plan renews every few minutes) which exercises
+Play Billing only works in a build Google Play delivered, so: upload to internal testing, tick the
+tester's list on Play Console's *Licence testing* page (*Manage account*, then *Licence testing*) and
+save, install from the Play link, buy.
+
+**Without that tick the purchase is real.** Being on the internal testing track is not enough:
+"Users incur actual charges for test track purchases unless the user is a license tester"
+([Google](https://developer.android.com/google/play/billing/test/setup) `[V]`, read 2026-12-23). The
+page belongs to the developer account, not to the app, so it did not come along when the app moved to
+the organisation account: **on 2026-12-23 no list was ticked there** ("Suskii internal" is the one to
+tick). Before paying, look at Google's own payment sheet: it must name a **test card**. If it names a
+real card, cancel.
+
+A test week or month lasts five minutes and a test year thirty, and a plan renews at most six times
+([Google](https://developer.android.com/google/play/billing/test/subscriptions) `[V]`), which exercises
 RENEWAL and EXPIRATION events quickly.
 
 ## Switching `meet.vip` on
@@ -90,8 +101,12 @@ items are not ticked.
 
 1. **For the testers, before release day** (RB-08, line d). Check first that Google Play has a price
    for every plan and boost in each open country (Monetize, then each product): one without a price
-   there cannot be bought there. The buyer is on Play's *License testing* list, so the store charges
-   nothing, is on `private.meet_testers`, and has the build that Play delivers.
+   there cannot be bought there. Looked at on 2026-12-23: the seven plans (175 countries) and the three
+   boosts (174) are active; VIP costs NGN 10,500 a week in Nigeria and USD 6.99 in Rwanda, the 30 minute
+   boost NGN 1,880 and USD 1.25. Rwanda has no currency of its own in Google Play and stands in the
+   price table under *Other countries/regions (USD)*. The owner agreed to this step on 2026-12-23. The
+   buyer is on Play's *Licence testing* list (*Test path* above: check it each time), so the store
+   charges nothing, is on `private.meet_testers`, and has the build that Play delivers.
 
    ```sql
    DO $$

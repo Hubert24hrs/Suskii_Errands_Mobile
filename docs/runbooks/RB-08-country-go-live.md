@@ -283,6 +283,8 @@ or email to active users, and support. Do not assume the forced update works.
 The drain takes up to `job_auto_confirm_hours` plus `chat_window_hours_after_confirm`. Both default
 to 24 in the code (`coalesce(…, 24)` in `20260918120300_jobs` and `20260918120600_chat_and_realtime`),
 so check `remote_config` for overrides. Jobs still `in_progress` take as long as their errands.
+**With nothing open there is nothing to wait for:** if step 1 returns no row right after step 2 is in
+force, line e can follow the same day. On 2026-12-23 at 03:01 UTC step 1 returned none.
 
 **What users cannot do during Phase A.** Once step 2 applies, nobody in a switched country can hire.
 On build 35, Pay needs an in-app checkout the build does not have, and on the testers' backend there
@@ -351,7 +353,10 @@ backend, *the old backend* below, until line h.
 - **d. One real errand in each open country** on the build that will be published: paid, confirmed,
   paid out and recorded. One more is paid and refunded (HANDOVER §8). In Rwanda one is paid with MTN
   and one with Airtel. During each errand the two people call each other once in the app. Allow two
-  days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). **In the
+  days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). An errand's
+  country is the customer's, not the pickup's, and no screen moves an account to a country its owner is
+  not in, so for a test from another country both accounts are moved in the database and moved back
+  afterwards: never with an errand open or an offer waiting, and with a row in `audit.log`. **In the
   same days:**
   - **a few providers in each open country** sign up in the build that will be published, are approved
     in the console, choose their services and their area, and have been online once. Without them the
@@ -360,7 +365,7 @@ backend, *the old backend* below, until line h.
   - the test purchases of the paid plans (RB-20, *Switching `meet.vip` on*), if the plans are to open
     on the same day as Meet (OD-87);
   - Phase A on the old backend. Start it at least 48 hours before release day, or line e has to wait
-    for it.
+    for it, unless step 1 returns no row right after step 2.
 - **e. The alarms watch production** (step 4, *Monitoring follows the users*), **and only when Phase A
   has run and step 1 returns no row**. They can watch one backend at a time, and from here only a
   person watches the old one, so nobody may be in the middle of an errand there. An SOS, a
@@ -589,8 +594,17 @@ WHERE id = '<alert id>' AND status IN ('open', 'acknowledged', 'dispatched');
 
 ### Rwanda on the day
 
-Rwanda opens together with Nigeria if somebody there can pay the providers by hand (OD-90). Before the
-day that person has:
+Rwanda opens together with Nigeria if somebody can pay the providers there by hand (OD-90). **From
+launch day that is the owner, from their own MTN Rwanda line** (OD-95, 2026-12-23), with the super admin's
+access they already have. Two things are tried before the day:
+
+- the line sends a small amount while it is in Nigeria. MTN Rwanda's pages do not say whether Mobile
+  Money works abroad;
+- the police headquarters in Kigali answer on their full number, because 112 is a number inside Rwanda
+  and an SOS from there reaches staff in Nigeria. The site of the Rwanda National Police gives
+  +250 788 311 155 [V: [police.gov.rw](https://www.police.gov.rw/), read 2026-12-23].
+
+When somebody in Rwanda takes the payments over, that person first has:
 
 - an ordinary Suskii account with the email they will use as staff, and never a provider account,
   because money must not reach the person who sends it;
