@@ -108,10 +108,16 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     enabled: executing,
   });
 
-  const requiredProofs = Object.entries(
-    categories.data?.find((c) => c.id === job?.categoryId)?.proofRequirements ?? {},
-  ) as [ProofKind, number][];
-  const proofKinds: ProofKind[] = requiredProofs.length > 0 ? requiredProofs.map(([k]) => k) : ['photo'];
+  const category = categories.data?.find((c) => c.id === job?.categoryId);
+  const requiredProofs = Object.entries(category?.proofRequirements ?? {}) as [ProofKind, number][];
+  // A service staff switched off is not in the list, while the server still asks for its proofs on
+  // the errands that carry on: every kind can be added then.
+  const proofKinds: ProofKind[] =
+    requiredProofs.length > 0
+      ? requiredProofs.map(([kind]) => kind)
+      : categories.data && !category
+        ? ['photo', 'receipt', 'signature']
+        : ['photo'];
   // Not until both lists are here: a proof already added would read as missing.
   const missing = categories.data && proofs.data ? missingProofs(requiredProofs, proofs.data) : undefined;
 
@@ -150,8 +156,13 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       } else if (isAppError(error, ErrorCodes.proofRequired) && error.details === 'float_receipt') {
         // requests_require_float_receipt: the goods receipt comes before completion.
         setNotice({ text: t.float.completeFirst, tone: 'error' });
-      } else if (isAppError(error, ErrorCodes.proofRequired) && job?.destination && missing?.length === 0) {
-        // Every photo is there, so what the server misses is the PIN of the delivery.
+      } else if (
+        isAppError(error, ErrorCodes.proofRequired) &&
+        error.details === undefined &&
+        job?.destination &&
+        missing?.length === 0
+      ) {
+        // The PIN of the delivery is the one refusal the server sends without saying what it misses.
         setNotice({ text: t.deliveryPinFirst, tone: 'error' });
       } else {
         setNotice({ text: errorText(dict, error), tone: 'error' });
@@ -212,7 +223,10 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         given={given}
         autoApproveHours={bootstrap.data?.floatAutoApproveHours}
         topUpMaxBps={bootstrap.data?.floatTopUpMaxBps}
-        onUpdated={setJob}
+        onUpdated={(updated) => {
+          setNotice(undefined);
+          setJob(updated);
+        }}
       />
     ) : null;
 
@@ -364,6 +378,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
               jobId={job.id}
               kinds={proofKinds}
               missing={missing ?? []}
+              goodsMoney={float !== undefined}
               dict={dict}
               proofs={proofs.data ?? []}
               onAdded={() => {
@@ -373,7 +388,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
               editable={job.status === 'in_progress'}
             />
             {job.status === 'in_progress' && job.destination ? (
-              <PinForm jobId={job.id} kind="delivery" dict={dict} />
+              <PinForm jobId={job.id} kind="delivery" dict={dict} onVerified={() => setNotice(undefined)} />
             ) : null}
             {floatSection}
             {job.status === 'in_progress' ? (
@@ -541,7 +556,17 @@ function useLiveLocation(
 }
 
 /** A verified pickup PIN moves the job to in progress; the job watch picks that up. */
-function PinForm({ jobId, kind, dict }: { jobId: string; kind: HandoverPinKind; dict: Dictionary }) {
+function PinForm({
+  jobId,
+  kind,
+  dict,
+  onVerified,
+}: {
+  jobId: string;
+  kind: HandoverPinKind;
+  dict: Dictionary;
+  onVerified?: () => void;
+}) {
   const t = dict.provider.execution;
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -557,6 +582,7 @@ function PinForm({ jobId, kind, dict }: { jobId: string; kind: HandoverPinKind; 
       const result = await providerJobRepository.verifyHandoverPin(jobId, pin, kind, key);
       if (result.verified) {
         setNotice({ text: t.pinVerified, tone: 'success' });
+        onVerified?.();
       } else {
         const left = result.attemptsRemaining;
         const text =
@@ -601,6 +627,7 @@ function ProofSection({
   jobId,
   kinds,
   missing,
+  goodsMoney,
   dict,
   proofs,
   onAdded,
@@ -609,6 +636,8 @@ function ProofSection({
   jobId: string;
   kinds: ProofKind[];
   missing: [ProofKind, number][];
+  /** The customer prepaid the goods, so a receipt is also sent for that money, further down. */
+  goodsMoney: boolean;
   dict: Dictionary;
   proofs: { id: string; kind: ProofKind; createdAt: Date }[];
   onAdded: () => void;
@@ -685,6 +714,7 @@ function ProofSection({
               .map(([kind, count]) => fill((count === 1 ? t.proofCountOne : t.proofCount)[kind], { count }))
               .join(', '),
           })}
+          {goodsMoney && missing.some(([kind]) => kind === 'receipt') ? ` ${t.proofReceiptToo}` : null}
         </p>
       ) : null}
       {editable ? (

@@ -1160,6 +1160,7 @@ test.describe('provider mode', () => {
     await page.getByTestId('pin-input-delivery').fill('428135');
     await page.getByTestId('pin-verify-delivery').click();
     await expect(page.getByTestId('pin-delivery').getByText('PIN verified.')).toBeVisible();
+    await expect(page.getByText('Verify the delivery PIN before you mark the job complete.')).toHaveCount(0);
     await page.getByTestId('job-complete').click();
     await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
     await expect(sharing).toHaveCount(0);
@@ -1735,6 +1736,7 @@ test.describe('provider mode', () => {
     await page.getByTestId('float-receipt-submit').click();
     await expect(page.getByText('Receipt sent. The customer is asked to approve it.')).toBeVisible();
     await expect(page.getByText('Receipt sent: ₦12,000.00. Waiting for the customer to approve it.')).toBeVisible();
+    await expect(page.getByText('Send the receipt for the goods before you mark the job complete.')).toHaveCount(0);
     await page.getByTestId('job-complete').click();
     await expect(page.getByText('Waiting for the customer to confirm the job is done.')).toBeVisible();
     expect(errors).toEqual([]);

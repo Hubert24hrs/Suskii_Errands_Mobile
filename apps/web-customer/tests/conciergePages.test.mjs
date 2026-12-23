@@ -42,6 +42,18 @@ test('every card goes to a page of this website and says what it is called', () 
   assert.equal(conciergePage(undefined), undefined);
 });
 
+test('a card opens the page that has what it names, not the one that says "get the app"', () => {
+  const path = (key) => conciergePage(key).path;
+  for (const key of ['meet_account', 'meet_settings', 'meet_privacy', 'meet_blocked']) {
+    assert.equal(path(key), '/meet/account', key);
+  }
+  assert.equal(path('meet_notifications'), '/settings');
+  assert.equal(path('meet_event_new'), '/meet/events');
+  for (const key of ['meet_chats', 'meet_explore', 'meet_photos', 'meet_verify']) {
+    assert.equal(path(key), '/meet', key);
+  }
+});
+
 test('open_page:<key> is read with its key; anything else opens nothing', () => {
   const wallet = conciergeMessageFromRow(row({ proposed_action: 'open_page:wallet' }));
   assert.equal(wallet.proposedAction, 'open_page');

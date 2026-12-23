@@ -155,6 +155,7 @@ const providerEn = {
     addProof: 'Add {kind}',
     proofAdded: 'Proof added.',
     proofsMissing: 'Still needed: {list}.',
+    proofReceiptToo: 'Add the receipt here as well as sending it for the goods.',
     proofCount: { photo: '{count} photos', receipt: '{count} receipts', signature: '{count} signatures' },
     proofCountOne: { photo: '{count} photo', receipt: '{count} receipt', signature: '{count} signature' },
     markComplete: 'Mark the job complete',
