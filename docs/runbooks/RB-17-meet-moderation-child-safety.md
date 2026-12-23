@@ -424,6 +424,9 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
    ```
 
    It must answer `UPDATE 7`. The readiness guard allows this before the checklist is complete.
+   **On production since 2026-12-23, 16:43 UTC:** two testers, the store reviewers' account and the
+   owner's (OD-94), and the seven switches on. The website's Meet page opens for the reviewers'
+   account.
 3. The owner completes the m1 readiness items in the console (*Opening checklist*): Play's Restrict
    Minor Access, Child Safety Standards, content rating, Data safety and listing; the child safety and
    guidelines pages and `childsafety@suskiierrand.com` live; **the Supabase plan upgrade and working
