@@ -27,7 +27,7 @@ gate the rest.
 | **Google Cloud** | Projects `suskii-ops`, `suskii-dev`, `suskii-staging`, `suskii-prod` under the builder's Google account, **no organisation**; billing account "Suskii Errands" on the builder's card (its id: the Cloud console's Billing page, and `BILLING_ACCOUNT_ID` on each `infra-<env>` environment, `infra/terraform/README.md`) | Add the client as Owner on all four projects, link them to a client billing account, then remove the builder. Better: the client creates a Cloud Identity organisation and the projects move into it. Firebase (push) lives in `suskii-prod` and moves with it | Everything server-side outside Supabase |
 | **Supabase** | Organisation "Suskii Errands" (**Free**) in the builder's account: `suskii-dev` (paused), `suskii-staging`, `suskii-prod` (the testers' sandbox) | Invite the client as Owner, transfer ownership, and put the plan on the client's card (Pro for production) | The database |
 | **Cloudflare** | The builder's account: the zone, three Workers sites, the admin console's Access policy (the owner's email only), Email Routing for `privacy@` and `support@` | Moves with the domain (above) | |
-| **Resend** (email) | The builder's existing Resend account; the domain is verified there | The client opens their own account, verifies the domain again (new DKIM records), and the sandbox's SMTP setting gets the new key. **Free plan by the owner's decision (OD-88): 100 emails a day, staging included**; above that sign-up emails are refused until midnight UTC. Change it to Pro on Resend's billing page, no deploy needed | Sign-in emails |
+| **Resend** (email) | The builder's existing Resend account; the domain is verified there | The client opens their own account, verifies the domain again (new DKIM records), and the sandbox's SMTP setting gets the new key. **Free plan by the owner's decision (OD-88): 100 emails a day, staging included**; above that sign-up emails are refused until midnight UTC. The owner changes it to Pro on Resend's billing page on 24 December, before *Publish* (OD-104); no deploy needed | Sign-in emails |
 | **LiveKit Cloud** (calls) | Created by the owner for go-live item 6 (free Build plan) | The client opens their own project, creates a key, and runs `infra/tools/set_livekit_credentials.py` | In-app calls |
 | **Termii** (SMS) | Signed up 2026-10-26 under the workspace name "Tech Tribe Institute", **paused** by the owner; wallet empty | The sender ID "Suskii" needs the client's CAC certificate, business licence and network letters, 2–4 weeks [S: Termii]. Open it in the client's name | Phone sign-in |
 | **Android signing** | Upload key at `C:\Users\HP\suskii-signing\upload.jks` on the builder's machine; the password is the builder's. Play App Signing holds the real app key | Hand the keystore and password over through a password manager, never in chat or email. If it is lost, Play can reset the upload key | Every Android release |
@@ -295,7 +295,9 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
    makes a new account that day. So staging sends none, and somebody looks at Resend's usage page
    during the day. The people on 1.5.0 get no email (OD-98). If it comes close to the
    limit shown there, change the plan to Pro on its billing page. Signing in with Google needs no
-   email.
+   email. **Changed on 23 December (OD-104): everybody is told at once, so the owner changes the plan to
+   Pro in the afternoon before *Publish*.** On the free plan nobody could sign up with an email, or get a
+   new password, once the day's 100 emails were used.
 7. **Play's Data safety form says Yes to partial deletion**, because Meet opens with this release
    (`docs/store/play-data-safety.md`). Saved on 2026-12-23; it goes out with the release.
 8. **Meet**: RB-08, *Opening Suskii Meet to everyone*.
@@ -305,8 +307,10 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
 
 **Not needed for *Publish*, and not to be forgotten:**
 
-- **Ask Suskii is off** until the steps in [RB-11](runbooks/RB-11-model-swap-and-rollback.md),
-  *Switching Ask Suskii on*, are done.
+- **Ask Suskii is on** since 23 December, 19:27 UTC (OD-101). Its budget is 2 US dollars a day for
+  everybody together, about 100 answers; past it people are handed to the request form until the next
+  day. The console's *AI usage* page shows how much is used and has the switch
+  ([RB-11](runbooks/RB-11-model-swap-and-rollback.md)).
 - **Airtel Money in Rwanda.** Flutterwave's own pages give two different codes for it, and ours
   (`MPS`, in `config.server.mobile_money_operators`) has not been used with real money. Before
   Flutterwave itself pays providers there, make one supervised payout to an Airtel number and one to

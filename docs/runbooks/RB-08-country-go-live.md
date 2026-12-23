@@ -370,7 +370,10 @@ backend, *the old backend* below, until line h.
   **In the same days:**
   - **a few providers in each open country** sign up in the build that will be published, are approved
     in the console, choose their services and their area, and have been online once. Without them the
-    first customer gets no offer: production starts empty;
+    first customer gets no offer: production starts empty. **Not done before this release (OD-102):** the
+    owner publishes without providers and tells everybody at once. So look at the applications several
+    times a day from the first day on, and tell each new provider to add their name and to allow
+    notifications: the phone then rings for an errand within 30 km, also while the app is closed;
   - items 2 to 5 of [Meet's checklist](#opening-suskii-meet-to-everyone), which need no alarm;
   - the test purchases of the paid plans (RB-20, *Switching `meet.vip` on*), if the plans are to open
     on the same day as Meet (OD-87);
@@ -389,7 +392,8 @@ backend, *the old backend* below, until line h.
 - **g. Publish the app, and move the customer website to production with it** (step 6). Run step 1 once
   more just before: it must still return no row.
 - **h. The old backend asks for the update** (step 4), as soon as Google Play offers the new version to
-  everybody and the customer website is on production. Somebody looks at it once more the next day.
+  everybody and the customer website is on production. From then on its numbers are looked at once a
+  day until it is deleted (OD-103; [*Who watches the old backend*](#who-watches-the-old-backend), item 4).
 - **i. The people on 1.5.0 get no email** (OD-98). The old version itself asks them to update, for 30
   days (line h).
 
@@ -571,8 +575,9 @@ show.
    UNION ALL SELECT 'disputes', count(*) FROM public.disputes WHERE status IN ('open', 'under_review');
    ```
 
-   Look once more the day after line h. Then remove the second console
-   (`git worktree remove ../console-old-backend`).
+   After line h run it once a day for as long as the old backend exists (OD-103). It reads numbers and
+   nobody's name, address or message. A number that is not zero is looked at by the owner. Keep the second
+   console for that, and remove it with the old backend (`git worktree remove ../console-old-backend`).
 
 **An SOS there when that console does not open.** In the SQL editor of the old backend, as the database
 owner. Who needs help, how to reach them, and where they were when they asked:

@@ -8042,3 +8042,11 @@ fallback. **When a prompt grows, look at `ai.limits.concierge` too**, and run th
 
 **Decisions of the evening:** OD-98 to OD-101. **Not tried with real money:** a card, USSD, a refund, and any
 payment in Rwanda. **Not tried at all on production:** a call between two phones, *Restore purchases*.
+
+**Later the same evening.** The provider's side went through on a phone, on staging: a whole errand with the
+customer on the website, a withdrawal, and a new provider's way in. The alert for a new errand rang on
+production with build 39 itself, also with the app closed. Nothing has to be repaired before the release
+(`docs/audit/AUDIT-2026-12-22.md`). **Before a test on a phone, compare the commit of the app on it with the
+commit of the release**: the staging app was some hours older than build 39, and one page had to be tried
+again. **Decisions OD-102 to OD-104:** the release does not wait for providers and everybody is told, the
+old backend's numbers are looked at once a day, and Resend goes to Pro before *Publish*.
