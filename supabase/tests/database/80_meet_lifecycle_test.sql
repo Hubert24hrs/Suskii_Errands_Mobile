@@ -460,8 +460,8 @@ SELECT lives_ok($$SELECT private.erase_account('b8066666-6666-4666-8666-80808080
 SELECT ok((SELECT status = 'refused_minor' AND birth_date IS NULL FROM public.meet_eligibility
            WHERE user_id = 'b8066666-6666-4666-8666-808080808080'),
   'and the refusal survives that too, still with no date');
-SELECT ok(private.meet_device_refused('b8077777-7777-4777-8777-808080808080'),
-  'so the phone M used is still barred to the next account on it');
+SELECT ok(NOT private.meet_device_refused('b8077777-7777-4777-8777-808080808080'),
+  'and the phone M used is free for the next account on it: only a bar staff put on it counts');
 
 -- ---------------------------------------------------------------------------
 -- A suspension exports as the app shows it: a child-safety review is not named (OD-49).

@@ -3725,9 +3725,12 @@
         },
         "UPDATE": {
           "authenticated": [
+            "category",
+            "channel",
             "enabled",
             "quiet_end",
-            "quiet_start"
+            "quiet_start",
+            "user_id"
           ]
         }
       },
@@ -6840,12 +6843,98 @@
           },
           "nullable": false,
           "server_default": true
+        },
+        {
+          "name": "kind",
+          "type": {
+            "type": "string"
+          },
+          "nullable": false,
+          "server_default": true
+        },
+        {
+          "name": "meetup_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "case_id",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "evidence",
+          "type": {
+            "type": "object"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "evidence_until",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "taken_by",
+          "type": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "taken_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "escalated_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "held_subject",
+          "type": {
+            "type": "boolean"
+          },
+          "nullable": false,
+          "server_default": true
         }
       ],
       "privileges": {
         "SELECT": {
           "authenticated": [
-            "*"
+            "created_at",
+            "details",
+            "id",
+            "reason_code",
+            "reporter_id",
+            "request_id",
+            "resolved_at",
+            "status",
+            "subject_user_id"
           ]
         }
       },
@@ -7337,6 +7426,23 @@
           "type": {
             "type": "string",
             "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "schedule_failed_at",
+          "type": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nullable": true,
+          "server_default": false
+        },
+        {
+          "name": "schedule_failed_reason",
+          "type": {
+            "type": "string"
           },
           "nullable": true,
           "server_default": false

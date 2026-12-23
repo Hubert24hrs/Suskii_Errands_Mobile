@@ -35,34 +35,34 @@ rehearsed on staging too: open 5 min 13 s after the escalation, email delivered,
 **RB-08** (the database half, with a fake country): every refusal and every signature
 rule held; `countries.approved_by` named the proposer rather than the approver (fixed).
 **RB-05** (the queue half): its queue-depth query failed from the SQL editor and its switch did not
-exist (both fixed), and **no app reads any switch at all**, which makes RB-13 inert on devices
-(HANDOFF part 19).
+exist (both fixed). No app read any switch then. From 1.6.0 the app and the website read four of
+them, and this one is still not among them (RB-13).
 
-Two runbooks cannot be fully rehearsed even then, and say so at the top of the file rather than
-pretending otherwise: **RB-11** needs the AI service that Vertex billing blocks, and **RB-12** needs
-spike S-11 to replace vendor limits with our own measurements. Two more describe a vendor that does
+One runbook cannot be fully rehearsed even then, and says so at the top of the file: **RB-12** needs
+spike S-11 to replace vendor limits with our own measurements. (**RB-11** was the other until Ask
+Suskii was built: its test cases ran on 2026-10-26.) Two more describe a vendor that does
 not exist yet and mark those steps inline: **RB-05** (`[VENDOR]`, no identity vendor contracted) and
 **RB-06** (`[PARTNER]`, no SOS partner, so escalation is a telephone call today).
 
 | # | Runbook | Phase | Trigger it covers |
 |---|---|---|---|
-| [RB-01](RB-01-incident-response.md) | Incident response and severity ladder | 2 | Any production incident; defines SEV levels, comms, roles. **Written**. Since 2026-12-18 it also says what to do when the *cost alarm* (`health?scope=cost`: AI spend, geocoding, auth email) or the *security alarm* (`health?scope=security`: refused webhook signatures, new fraud flags, failed device integrity) fires, and for the Vertex AI, Maps and forecast budget alerts. Incident records go in `docs/audit/INCIDENT-<date>.md`; the first is [2026-11-30](../audit/INCIDENT-2026-11-30.md), the health probe that starved the sandbox, which added a diagnosis row here and a note to RB-06 that the SOS alarm also fires when the database is unreachable |
+| [RB-01](RB-01-incident-response.md) | Incident response and severity ladder | 2 | Any production incident; defines SEV levels, comms, roles. **Written**. It also holds the routine steps: the daily look at the queues, the weekly copies of personal data, a member of staff who is locked out, and stopping an account. Since 2026-12-18 it also says what to do when the *cost alarm* (`health?scope=cost`: AI spend, geocoding, auth email) or the *security alarm* (`health?scope=security`: refused webhook signatures, new fraud flags, failed device integrity) fires, and for the Vertex AI, Maps and forecast budget alerts. Incident records go in `docs/audit/INCIDENT-<date>.md`; the first is [2026-11-30](../audit/INCIDENT-2026-11-30.md), the health probe that starved the sandbox, which added a diagnosis row here and a note to RB-06 that the SOS alarm also fires when the database is unreachable |
 | [RB-02](RB-02-payment-failures.md) | Payment failures and stuck jobs | 5 | Gateway outage, webhook gap, `payment_pending` pile-up. **Written** |
 | [RB-03](RB-03-reconciliation-mismatch.md) | Reconciliation mismatch | 5 | Daily ledger vs gateway settlement mismatch. **Written** |
 | [RB-04](RB-04-payout-failures.md) | Payout and withdrawal failures | 5 | Failed or reversed transfers, frozen balances. **Written** |
 | [RB-05](RB-05-kyc-vendor-outage.md) | KYC vendor outage | 4 | Vendor unavailable; queueing and the no-auto-approve rule. **Written**; vendor steps marked `[VENDOR]` because none is contracted |
 | [RB-06](RB-06-sos-escalation.md) | SOS escalation | 4 | SOS raised; acknowledgement, dispatch, follow-up. **Written**; with no partner contracted, every escalation is a phone call |
-| [RB-07](RB-07-data-breach.md) | Data breach and regulator notification | 2 | Per-country clocks (NG 72 h, ZA eServices portal, KE, GH, UG). **Written** |
-| [RB-08](RB-08-country-go-live.md) | Country go-live | 10 | Running the checklist and flipping a pack to `live`. **Written** |
+| [RB-07](RB-07-data-breach.md) | Data breach and regulator notification | 2 | Per-country clocks (NG 72 h, RW 48 h, ZA eServices portal, KE, GH, UG). **Written** |
+| [RB-08](RB-08-country-go-live.md) | Country go-live | 10 | Running the checklist and flipping a pack to `live`; the release day of 1.6.0, with the order, Meet's opening to everyone and what to do if Rwanda is not ready. **Written** |
 | [RB-09](RB-09-backup-restore.md) | Backup restore drill (daily and logical backups; no PITR, ADR-0061) | 2 | Rehearsed restore; documented RPO/RTO. **Written** |
 | [RB-10](RB-10-key-rotation.md) | Key rotation | 2 | Rotating envelope-encryption keys and vendor secrets (ADR-0007). **Written** |
-| [RB-11](RB-11-model-swap-and-rollback.md) | Model swap and rollback | 7 | Changing an LLM model ID in remote config (ADR-0006). **Written**; the eval gate cannot run until the AI service exists |
+| [RB-11](RB-11-model-swap-and-rollback.md) | Ask Suskii: switching on, model swap and rollback | 7 | Switching Ask Suskii on for a project, and changing an LLM model ID in remote config (ADR-0006). **Written** |
 | [RB-12](RB-12-realtime-saturation.md) | Realtime or quota saturation | 3 | Connection and message limits, Enterprise quota. **Written**; thresholds are the vendor's, our own load is unmeasured until S-11 runs |
 | [RB-13](RB-13-kill-switch-and-forced-update.md) | Forced update and kill switch | 2 | Disabling a feature or forcing a client upgrade. **Written** |
 | [RB-14](RB-14-backend-deploy-and-rollback.md) | Backend deploy failed or release rollback | 2 | Red deploy run, unhealthy release, failed migration; one-time environment setup checklist. **Written** |
 | [RB-15](RB-15-store-release.md) | Mobile store release, and a broken release in the field | 10 | Signing, building and uploading to Play and the App Store; halting a rollout. **Written 2026-09-28**; cannot be rehearsed until the store accounts exist (client action 9). The native release builds compile in CI (`mobile-native`, `mobile-ios`, since 2026-09-28) |
 | [RB-16](RB-16-field-encryption-keys.md) | Field-encryption keys: escrow, rotation, a missing key, a failed integrity check | 2 | Vault KEK and wrapped data keys (ADR-0018). **Written 2026-09-29**; escrow needs GCP Secret Manager (action 1), and the whole procedure must be rehearsed on staging before any real access note exists |
-| [RB-17](RB-17-meet-moderation-child-safety.md) | Meet moderation and child safety | Meet v5 M1 | The review queues and SLAs, the photo checklist, a child-safety report, suspected CSAM, two-person bans, appeals, the filter's monthly false-positive review, the tester rollout (ADR-0026). **Draft 2026-11-26**, written before M1 exists; the CSAM reporting route waits on counsel (OD-42) |
+| [RB-17](RB-17-meet-moderation-child-safety.md) | Meet moderation and child safety | Meet v5 M1 | The review queues and SLAs, the photo checklist, a child-safety report, suspected CSAM, two-person bans, appeals, the filter's monthly false-positive review, the tester rollout (ADR-0026). Written 2026-11-26, brought up to date 2026-12-22; the CSAM reporting route waits on counsel (OD-42) |
 | RB-18 | Play Billing, RTDN, clawback and monthly reconciliation | Meet v5 M2 | Not written; lands in M2-PR1 with ADR-0028's acceptance |
 | RB-19 | Meet call billing and disconnect | Meet v5 M3 | Not written; lands in M3-PR1 with spike S-16 and ADR-0029 |
 | [RB-20](RB-20-meet-vip-subscriptions.md) | Meet VIP: a purchase did not unlock VIP, or VIP did not end (RevenueCat) | ADR-0035 | Written 2026-12-06; not rehearsed |

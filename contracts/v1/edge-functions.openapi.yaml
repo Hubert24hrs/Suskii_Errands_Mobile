@@ -434,30 +434,48 @@ paths:
       operationId: geocode
       security:
         - supabaseJwt: []
-      summary: Turn the device's position into an address the customer confirms (Google Geocoding API).
-      description: >
-        Reverse geocoding with a server-side key, for the address step after sign-in and "Use my
-        location" on the request form, in the app and on the website (CORS open: the token is a
-        bearer header, never a cookie). The most specific result that is not a bare plus code, without
-        the country. `label` is null where Google has no address. Nothing is stored or logged but the
-        outcome; the customer keeps the address with `set_home_place`. `503 ERR_FEATURE_UNAVAILABLE`
-        when no key is configured or Google refuses it, `502` when Google cannot be reached, `429
-        ERR_RATE_LIMITED` past the account's hourly allowance (`geocode.hourly_per_user`, default 30):
-        in every case the client asks the customer to type the address.
+      summary: The address of the device's position, or where a typed address is (Google Geocoding API).
+      description: |
+        With a server-side key, for the address step after sign-in, the request form and any map with a
+        pin, in the app and on the website (CORS open: the token is a bearer header, never a cookie).
+
+        `{lat, lng}` answers `{label}`: the most specific result that is not a bare plus code, without
+        the country, or null where Google has no address.
+
+        `{address, country_code}` (2026-12-22) answers `{label, lat, lng}`: Google's best match in that
+        country that is a place, for the customer to confirm on the map. All three are null when nothing
+        was found, which includes a match no closer than the whole country or a state. Send it when the
+        customer presses search, never while they type: half an address can match the wrong place, and
+        every call counts.
+
+        Nothing is stored or logged but the outcome; the customer keeps the address with
+        `set_home_place`. `503 ERR_FEATURE_UNAVAILABLE` when no key is configured or Google refuses it,
+        `502` when Google cannot be reached, `429 ERR_RATE_LIMITED` past the account's hourly allowance
+        (`geocode.hourly_per_user`, default 30, one count for both forms) or the platform's daily one:
+        in every case the customer carries on by typing the address or moving the pin.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [lat, lng]
-              properties:
-                lat: { type: number, minimum: -90, maximum: 90 }
-                lng: { type: number, minimum: -180, maximum: 180 }
-                language: { type: string, description: 'BCP 47 language for the address, e.g. en (both apps are English only); anything malformed is en' }
+              oneOf:
+                - type: object
+                  title: A position
+                  required: [lat, lng]
+                  properties:
+                    lat: { type: number, minimum: -90, maximum: 90 }
+                    lng: { type: number, minimum: -180, maximum: 180 }
+                    language: { type: string, description: 'BCP 47 language for the address, e.g. en (both apps are English only); anything malformed is en' }
+                - type: object
+                  title: A typed address
+                  required: [address, country_code]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 200, description: 'After trimming. A control character, a line break included, is refused.' }
+                    country_code: { type: string, pattern: '^[A-Z]{2}$', description: 'A country the platform knows, open there yet or not; any other is ERR_INVALID_ARGUMENT.' }
+                    language: { type: string, description: 'As above.' }
       responses:
         '200':
-          description: The address, or null.
+          description: The address of the position, or the typed address and its point. Null for nothing found.
           content:
             application/json:
               schema:
@@ -465,6 +483,8 @@ paths:
                 required: [label]
                 properties:
                   label: { type: [string, 'null'], maxLength: 200 }
+                  lat: { type: [number, 'null'], description: 'Only for a typed address.' }
+                  lng: { type: [number, 'null'], description: 'Only for a typed address.' }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
@@ -746,11 +766,16 @@ paths:
         the payload's `thumb_id`). For each photo it downloads the upload and its thumbnail from
         `meet-inbox/<uid>/`, checks the magic bytes (JPEG, PNG or WebP; never animated) and the
         dimensions (320-4096 px a side, the thumbnail 160-480), strips metadata byte by byte
-        (JPEG APP1-APP15 and COM, PNG text, eXIf and tIME chunks, WebP EXIF and XMP), writes
+        (JPEG APP1-APP15 and COM, PNG text, eXIf and tIME chunks, WebP EXIF and XMP), asks Google
+        Cloud Vision (SafeSearch) what both pictures show (ADR-0065), asks
+        `gateway_meet_media_waiting` whether the photo still waits for its files, writes
         both to `meet-media/<profile_id>/p|pt/<photo_id>.<ext>`, a path with no auth uid in it,
-        reports through `gateway_meet_media_ingested` and then deletes the inbox copies. A file
-        it cannot use is reported through `gateway_meet_media_failed` with its reason and not
-        retried; Storage or database trouble is retried. Not callable by an app.
+        reports through `gateway_meet_media_ingested` with Google's answer, or why there is none,
+        and then deletes the inbox copies. The database decides who sees the photo: one with
+        nothing found appears at once where `meet.photos.auto_approve` is on, any other waits for a
+        person. A file it cannot use is reported through `gateway_meet_media_failed` with its reason
+        and not retried; Storage or database trouble is retried, and Google is asked up to four
+        times about a photo it gives no answer about. Not callable by an app.
       responses:
         '200': { description: Batch processed. }
         '401': { $ref: '#/components/responses/Error' }
@@ -763,9 +788,11 @@ paths:
         - workerKey: []
       summary: Uptime and dependency check for Cloud Monitoring.
       description: |
-        Five uptime checks call this. The default scope is the platform's health: 503 when any check
+        Six uptime checks call this. The default scope is the platform's health: 503 when any check
         fails, 200 with warnings in the body. `scope=safety` is RB-06's alarm: 503 while an escalated
-        SOS is unacknowledged, or while that cannot be known. It carries counts and an age only.
+        SOS is unacknowledged, while a child-safety report (in Meet, about a meet-up or about an
+        errand) is untaken or past its two hours, while a child-safety case is past them, or while
+        that cannot be known. It carries counts and ages only.
         `scope=cost` (`get_cost_alarm`) is 503 while AI spend is past `ops.cost_fail_pct` of the
         day's or the month's `ai.budget`, geocoding past that share of `geocode.daily_platform`, or
         auth email past `ops.cost_auth_emails_per_hour`. `scope=security` (`get_security_alarm`) is
@@ -775,25 +802,32 @@ paths:
         `ops.stalled_job_hours` (48) and support has neither checked it nor opened a review on it,
         or (ADR-0057) while a payout has waited on the gateway for `ops.stuck_payout_hours` (24)
         and finance has not checked it, or (ADR-0058) while a dispute is still open or under review
-        `ops.overdue_dispute_hours` (1) past the later of its SLA and either side's evidence window;
-        `checks.stalled_paid_jobs`, `checks.stuck_payouts` and `checks.overdue_disputes` say which.
-        All three carry counts and percentages only, never a person, a job, a payout or a dispute,
-        and answer 503 when they cannot run. The deploy smoke test reads the default scope, so no alarm
-        ever blocks a deploy.
+        `ops.overdue_dispute_hours` (1) past the later of its SLA and either side's evidence window,
+        or while a payout the gateway refused is held for staff, the gateway has paid a payout that
+        had already ended, a payout waits to be made by hand, or for staff to check the account, longer
+        than `payouts.by_hand_alarm_hours` (12), or a payout or a refund waits for the platform's
+        balance or for a setting to be put right; the keys of `checks` say which.
+        `scope=queues` (`get_queue_alarm`) is 503 while a support ticket, an ID or business check, a
+        withdrawal to approve, a copy of somebody's data to send, or a report has waited for staff
+        longer than `ops.queue_alarm_hours` (24; 0 turns it off). The copies follow
+        `ops.export_alarm_hours` instead where that is set.
+        These four carry counts, hours, sums and percentages only, never a person, a job, a payout,
+        a dispute or a ticket, and answer 503 when they cannot run. The deploy smoke test reads the
+        default scope, so no alarm ever blocks a deploy.
       parameters:
         - name: scope
           in: query
           required: false
-          schema: { type: string, enum: [safety, cost, security, money] }
+          schema: { type: string, enum: [safety, cost, security, money, queues] }
       responses:
         '200':
-          description: Healthy, nobody waiting on an SOS, or a cost, security or money alarm that is ok or only warns.
+          description: Healthy, nobody waiting on an SOS, or a cost, security, money or queue alarm that is ok or only warns.
           content:
             application/json:
               schema:
                 oneOf:
                   - type: object
-                    description: The default, cost, security and money scopes.
+                    description: The default, cost, security, money and queues scopes.
                     properties:
                       status: { type: string, enum: [ok, warn] }
                       checks: { type: object, additionalProperties: true }
@@ -805,7 +839,7 @@ paths:
         '400':
           description: An unknown scope (`ERR_INVALID_ARGUMENT`). Never read as the default.
         '503':
-          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a cost or security check is past its threshold, a paid job is stalled or a payout is stuck.
+          description: A check failed, the database is unreachable, an escalated SOS is unacknowledged, a child-safety concern is waiting, a cost or security check is past its threshold, a paid job is stalled, a payout is stuck, or something has waited for staff too long.
           content:
             application/json:
               schema:
@@ -816,3 +850,9 @@ paths:
                   checks: { type: object, additionalProperties: true }
                   unacknowledged: { type: integer }
                   oldest_escalated_seconds: { type: integer, nullable: true }
+                  meet_child_safety_open: { type: integer }
+                  meet_child_safety_oldest_seconds: { type: integer, nullable: true }
+                  meet_child_safety_late: { type: integer }
+                  child_safety_reports_open: { type: integer }
+                  child_safety_reports_late: { type: integer }
+                  child_safety_cases_late: { type: integer }

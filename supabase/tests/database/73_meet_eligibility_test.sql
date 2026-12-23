@@ -2,17 +2,19 @@
 --
 -- What has to hold: the date is taken once and the age computed where the person is, a
 -- 29 February birthday falling on 1 March in other years; somebody under 18 is refused with no
--- birth date stored anywhere, every device they used is barred for a year, and the refusal is
--- returned rather than raised, so it survives; another account on a barred phone, or a phone
--- that failed integrity, gets "unavailable"; the guidelines version is enforced and can be
--- brought up to date; the record outlives the Meet profile; and with the flag off nothing works.
--- Review of PR #121: an under-18 date is recorded even on a barred phone or one that failed
--- integrity, a phone the refused account registers later is barred too, and an infinite date is
--- an invalid argument rather than an unmapped error.
+-- birth date stored anywhere, and the refusal is returned rather than raised, so it survives; a
+-- phone staff barred, or one that failed integrity, gets "unavailable"; the guidelines version is
+-- enforced and can be brought up to date; the record outlives the Meet profile; and with the flag
+-- off nothing works.
+-- Review of PR #121: an under-18 date is recorded even on a phone that failed integrity, and an
+-- infinite date is an invalid argument rather than an unmapped error.
+-- 20261222130000 (owner, 2026-12-22): an under-18 date bars no phone. The account waits 30 days
+-- (`meet.retention.age_refusal_retry_days`) and may then try again; until it passes, Meet stays
+-- shut to it, and a refusal staff recorded on evidence has no second try.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(85);
+SELECT plan(103);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('b7311111-1111-4111-8111-737373737373', '2348000007301'),   -- A: adult, tester
@@ -24,6 +26,7 @@ INSERT INTO auth.users (id, phone) VALUES
   ('b7377777-7777-4777-8777-737373737373', '2348000007307'),   -- N: not a tester
   ('b7399999-9999-4999-8999-737373737373', '2348000007309'),   -- O: the oldest
   ('b73aaaaa-aaaa-4aaa-8aaa-737373737373', '2348000007310'),   -- L: adult on a phone M adds later
+  ('b73ccccc-cccc-4ccc-8ccc-737373737373', '2348000007312'),   -- Q: staff found them to be 15
   ('b73bbbbb-bbbb-4bbb-8bbb-737373737373', '2348000007311');   -- J: 16, on a phone that failed integrity
 UPDATE public.profiles SET country_code = 'NG' WHERE user_id::text LIKE 'b73%-737373737373';
 INSERT INTO auth.users (id, email)
@@ -217,11 +220,8 @@ SELECT ok(
 SELECT is((SELECT count(*)::int FROM public.consents
            WHERE user_id = 'b7322222-2222-4222-8222-737373737373'), 0,
   'and no consent is recorded for somebody refused');
-SELECT is(
-  (SELECT count(*)::int FROM public.meet_age_refusal_devices
-   WHERE device_fingerprint_hash IN (sha256('phone-m1'), sha256('phone-m2'))
-     AND expires_at BETWEEN now() + interval '364 days' AND now() + interval '366 days'),
-  2, 'both of their phones are barred for 365 days (meet.retention.age_refusal_device_days)');
+SELECT is((SELECT count(*)::int FROM public.meet_age_refusal_devices), 0,
+  'and no phone is barred: the refusal is this account''s and nobody else''s');
 SELECT set_eq(
   $$SELECT column_name::text FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'meet_age_refusal_devices'$$,
@@ -231,8 +231,8 @@ SELECT set_eq(
 SELECT pg_temp.act('b7322222-2222-4222-8222-737373737373');
 SET LOCAL ROLE authenticated;
 SELECT is(public.meet_check_in('key-73-m-0000000002', (SELECT d FROM dates WHERE name = 'adult'), 1),
-  '{"status": "unavailable", "age": null}'::jsonb,
-  'a retry with an adult''s date gets unavailable');
+  '{"status": "refused", "age": null}'::jsonb,
+  'a retry with an adult''s date gets the same answer');
 SELECT is(public.meet_check_in('key-73-m-0000000001', (SELECT d FROM dates WHERE name = 'minor'), 1),
   '{"status": "refused", "age": null}'::jsonb, 'a replay of the first key still says refused');
 SELECT is(public.meet_get_state() ->> 'eligibility', 'refused', 'meet_get_state says refused');
@@ -244,57 +244,127 @@ SELECT is(
    WHERE user_id = 'b7322222-2222-4222-8222-737373737373'),
   'refused_minor', 'the refusal stands, still with no date');
 
--- Another account on the same phone.
+-- Another account on the same phone: a parent's, a brother's, a phone shared or sold.
 SELECT pg_temp.act('b7333333-3333-4333-8333-737373737373');
 SET LOCAL ROLE authenticated;
-SELECT is(public.meet_get_state() ->> 'eligibility', 'unavailable',
-  'an account on a barred phone sees unavailable before it starts');
+SELECT is(public.meet_get_state() ->> 'eligibility', 'none',
+  'an adult on the phone M used can start as anybody can');
 SELECT is(public.meet_check_in('key-73-s-0000000001', (SELECT d FROM dates WHERE name = 'adult'), 1),
-  '{"status": "unavailable", "age": null}'::jsonb, 'and gets unavailable when it tries');
+  '{"status": "eligible", "age": 30}'::jsonb, 'and checks in');
 RESET ROLE;
-SELECT is((SELECT count(*)::int FROM public.meet_eligibility
-           WHERE user_id = 'b7333333-3333-4333-8333-737373737373'), 0,
-  'with no record written for it: nothing is known about that person');
 
--- A phone the refused account signs in on afterwards. The refusal could only list the phones it
--- saw, so this one is barred because the refused account uses it.
+-- A phone the refused account signs in on afterwards is as free as the others.
 INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
 VALUES ('b7322222-2222-4222-8222-737373737373', 'android', sha256('phone-m3'));
-SELECT ok(NOT EXISTS (SELECT 1 FROM public.meet_age_refusal_devices
-                      WHERE device_fingerprint_hash = sha256('phone-m3')),
-  'a phone M registers after the refusal is not in the refusal''s list');
 SELECT pg_temp.act('b73aaaaa-aaaa-4aaa-8aaa-737373737373');
 SET LOCAL ROLE authenticated;
-SELECT is(public.meet_get_state() ->> 'eligibility', 'unavailable',
-  'yet another account on it sees unavailable');
-SELECT is(public.meet_check_in('key-73-l-0000000001', (SELECT d FROM dates WHERE name = 'adult'), 1),
-  '{"status": "unavailable", "age": null}'::jsonb, 'and gets unavailable when it checks in');
+SELECT is(public.meet_check_in('key-73-l-0000000001', (SELECT d FROM dates WHERE name = 'adult'), 1)
+            ->> 'status', 'eligible', 'so is a phone M registers later');
 RESET ROLE;
-SELECT is((SELECT count(*)::int FROM public.meet_eligibility
-           WHERE user_id = 'b73aaaaa-aaaa-4aaa-8aaa-737373737373'), 0, 'with nothing recorded about it');
 
-UPDATE public.meet_age_refusal_devices SET expires_at = now() - interval '1 minute'
-WHERE device_fingerprint_hash = sha256('phone-m1');
-SELECT ok(private.meet_device_refused('b7333333-3333-4333-8333-737373737373'),
-  'the listed bar lapsing is not enough while M, refused less than a year ago, still uses the phone');
-ALTER TABLE public.meet_eligibility DISABLE TRIGGER meet_eligibility_touch;
-UPDATE public.meet_eligibility SET updated_at = now() - interval '366 days'
+-- Thirty days, counted from the refusal and from nothing that happens to the row afterwards.
+SELECT is((SELECT value -> 'age_refusal_retry_days' FROM public.remote_config
+           WHERE key = 'meet.retention' AND country_code IS NULL), '30'::jsonb,
+  'the wait is a setting, and it says 30 days');
+UPDATE public.meet_eligibility SET attested_at = now() - interval '29 days'
 WHERE user_id = 'b7322222-2222-4222-8222-737373737373';
-ALTER TABLE public.meet_eligibility ENABLE TRIGGER meet_eligibility_touch;
-SELECT ok(NOT private.meet_device_refused('b73aaaaa-aaaa-4aaa-8aaa-737373737373'),
-  'a year after the refusal, the phones the refused account registered later are free too');
-SELECT pg_temp.act('b7333333-3333-4333-8333-737373737373');
+SELECT pg_temp.act('b7322222-2222-4222-8222-737373737373');
 SET LOCAL ROLE authenticated;
-SELECT is(public.meet_check_in('key-73-s-0000000002', (SELECT d FROM dates WHERE name = 'adult'), 1)
-            ->> 'status', 'eligible', 'once the bar expires, the same phone can check in');
+SELECT is(public.meet_get_state() ->> 'eligibility', 'refused', 'after 29 days M is still refused');
+SELECT is(public.meet_check_in('key-73-m-0000000003', (SELECT d FROM dates WHERE name = 'adult'), 1)
+            ->> 'status', 'refused', 'and so is any date they try');
+RESET ROLE;
+SELECT is((SELECT attested_at FROM public.meet_eligibility
+           WHERE user_id = 'b7322222-2222-4222-8222-737373737373'), now() - interval '29 days',
+  'trying does not start the wait again');
+UPDATE public.meet_eligibility SET attested_at = now() - interval '31 days'
+WHERE user_id = 'b7322222-2222-4222-8222-737373737373';
+SELECT pg_temp.act('b7322222-2222-4222-8222-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() ->> 'eligibility', 'none', 'after 31 days M may try once more');
+SELECT is(public.meet_get_state() -> 'guidelines' -> 'accepted_version', 'null'::jsonb,
+  'and is shown the guidelines again, as anybody new is');
+SELECT throws_ok($$SELECT public.meet_get_my_profile()$$, 'P0001', 'ERR_MEET_UNAVAILABLE',
+  'the wait being over opens nothing by itself');
+SELECT is(public.meet_check_in('key-73-m-0000000004', (SELECT d FROM dates WHERE name = 'minor'), 1),
+  '{"status": "refused", "age": null}'::jsonb, 'an under-18 date is refused as the first one was');
+SELECT is(public.meet_get_state() ->> 'eligibility', 'refused', 'and the wait starts again');
+RESET ROLE;
+SELECT ok((SELECT status = 'refused_minor' AND birth_date IS NULL AND attested_at = now()
+           FROM public.meet_eligibility WHERE user_id = 'b7322222-2222-4222-8222-737373737373'),
+  'the new refusal replaced the old one, again with no date');
+UPDATE public.remote_config SET value = value || '{"age_refusal_retry_days": 0}'::jsonb
+WHERE key = 'meet.retention' AND country_code IS NULL;
+UPDATE public.meet_eligibility SET attested_at = now() - interval '23 hours'
+WHERE user_id = 'b7322222-2222-4222-8222-737373737373';
+SELECT pg_temp.act('b7322222-2222-4222-8222-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() ->> 'eligibility', 'refused',
+  'no setting makes the wait shorter than a day');
+RESET ROLE;
+UPDATE public.remote_config SET value = value || '{"age_refusal_retry_days": 30}'::jsonb
+WHERE key = 'meet.retention' AND country_code IS NULL;
+UPDATE public.meet_eligibility SET attested_at = now() - interval '31 days'
+WHERE user_id = 'b7322222-2222-4222-8222-737373737373';
+SELECT pg_temp.act('b7322222-2222-4222-8222-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_check_in('key-73-m-0000000005', (SELECT d FROM dates WHERE name = 'adult'), 1),
+  '{"status": "eligible", "age": 30}'::jsonb, 'an adult''s date after the wait is judged afresh');
+SELECT is(public.meet_get_state() ->> 'eligibility', 'eligible', 'and M is in');
+RESET ROLE;
+SELECT ok((SELECT birth_date = (SELECT d FROM dates WHERE name = 'adult') AND method = 'self_declared'
+           FROM public.meet_eligibility WHERE user_id = 'b7322222-2222-4222-8222-737373737373')
+          AND EXISTS (SELECT 1 FROM public.consents
+                      WHERE user_id = 'b7322222-2222-4222-8222-737373737373' AND kind = 'meet_terms'
+                        AND granted),
+  'with the date and the guidelines consent every check-in records');
+
+-- A refusal staff recorded on evidence is not undone by typing another date.
+INSERT INTO public.meet_eligibility (user_id, status, method, guidelines_version, attested_at)
+VALUES ('b73ccccc-cccc-4ccc-8ccc-737373737373', 'refused_minor', 'support_corrected', 1,
+        now() - interval '400 days');
+SELECT pg_temp.act('b73ccccc-cccc-4ccc-8ccc-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() ->> 'eligibility', 'refused',
+  'somebody staff found to be under 18 stays refused, however long ago');
+SELECT is(public.meet_check_in('key-73-q-0000000001', (SELECT d FROM dates WHERE name = 'adult'), 1)
+            ->> 'status', 'refused', 'whatever date they type');
+RESET ROLE;
+SELECT ok((SELECT status = 'refused_minor' AND method = 'support_corrected'
+           FROM public.meet_eligibility WHERE user_id = 'b73ccccc-cccc-4ccc-8ccc-737373737373'),
+  'and the staff record is untouched');
+UPDATE public.meet_eligibility SET status = 'revoked', revoked_reason = 'test'
+WHERE user_id = 'b73ccccc-cccc-4ccc-8ccc-737373737373';
+SELECT pg_temp.act('b73ccccc-cccc-4ccc-8ccc-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_check_in('key-73-q-0000000002', (SELECT d FROM dates WHERE name = 'adult'), 1)
+            ->> 'status', 'unavailable', 'an account whose check-in was withdrawn is told nothing but unavailable');
 RESET ROLE;
 
--- An eligible adult whose phone is barred later is shut out too.
-UPDATE public.meet_age_refusal_devices SET expires_at = now() + interval '365 days'
-WHERE device_fingerprint_hash = sha256('phone-m1');
+-- A phone staff barred (`admin_meet_correct_birth_date` to a date under 18) still counts until it
+-- expires, for an account that is in and for one that is not.
+INSERT INTO public.meet_age_refusal_devices (device_fingerprint_hash, expires_at)
+VALUES (sha256('phone-m1'), now() + interval '365 days'),
+       (sha256('phone-n'), now() + interval '365 days');
 SELECT throws_ok(
   $$SELECT private.meet_require_access('b7333333-3333-4333-8333-737373737373', 'meet.v5', false)$$,
   'P0001', 'ERR_MEET_UNAVAILABLE', 'a barred device shuts out an eligible account on it');
+INSERT INTO public.user_devices (user_id, platform, device_fingerprint_hash)
+VALUES ('b7355555-5555-4555-8555-737373737373', 'android', sha256('phone-n'));
+SELECT pg_temp.act('b7355555-5555-4555-8555-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_get_state() ->> 'eligibility', 'unavailable',
+  'an account on it that has not checked in sees unavailable before it starts');
+SELECT is(public.meet_check_in('key-73-k-0000000000', (SELECT d FROM dates WHERE name = 'adult'), 1),
+  '{"status": "unavailable", "age": null}'::jsonb, 'and gets unavailable when it tries');
+RESET ROLE;
+SELECT is((SELECT count(*)::int FROM public.meet_eligibility
+           WHERE user_id = 'b7355555-5555-4555-8555-737373737373'), 0,
+  'with no record written for it: nothing is known about that person');
+UPDATE public.meet_age_refusal_devices SET expires_at = now() - interval '1 minute';
+SELECT ok(NOT private.meet_device_refused('b7333333-3333-4333-8333-737373737373')
+          AND NOT private.meet_device_refused('b7355555-5555-4555-8555-737373737373'),
+  'and once it expires the phone is free again');
 
 -- Device integrity (L3).
 SELECT pg_temp.act('b7344444-4444-4444-8444-737373737373');
@@ -328,14 +398,32 @@ SELECT is(
    WHERE user_id = 'b73bbbbb-bbbb-4bbb-8bbb-737373737373'),
   'refused_minor', 'but the account is marked refused_minor, with no date: the declaration is not lost');
 SELECT is((SELECT count(*)::int FROM public.meet_age_refusal_devices
-           WHERE device_fingerprint_hash = sha256('phone-j')), 1, 'and its phone is barred');
-UPDATE public.user_devices SET integrity_verdict = '{"status": "pass", "platform": "android"}'
-WHERE user_id = 'b73bbbbb-bbbb-4bbb-8bbb-737373737373';
+           WHERE device_fingerprint_hash = sha256('phone-j')), 0, 'and its phone is not barred');
 SELECT pg_temp.act('b73bbbbb-bbbb-4bbb-8bbb-737373737373');
 SET LOCAL ROLE authenticated;
 SELECT is(public.meet_check_in('key-73-j-0000000002', (SELECT d FROM dates WHERE name = 'adult'), 1),
   '{"status": "unavailable", "age": null}'::jsonb,
-  'so once the verdict passes, an adult''s date from the same account is still unavailable');
+  'an adult''s date on that phone gets the same unavailable, so trying dates there teaches nothing');
+RESET ROLE;
+UPDATE public.meet_eligibility SET attested_at = now() - interval '31 days'
+WHERE user_id = 'b73bbbbb-bbbb-4bbb-8bbb-737373737373';
+SELECT pg_temp.act('b73bbbbb-bbbb-4bbb-8bbb-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_check_in('key-73-j-0000000003', (SELECT d FROM dates WHERE name = 'adult'), 1)
+            ->> 'status', 'unavailable', 'nor does the end of the wait let that phone in');
+RESET ROLE;
+SELECT is((SELECT status FROM public.meet_eligibility
+           WHERE user_id = 'b73bbbbb-bbbb-4bbb-8bbb-737373737373'), 'refused_minor',
+  'and the refusal is not replaced by a check-in that was not judged');
+UPDATE public.meet_eligibility SET attested_at = now() - interval '1 day'
+WHERE user_id = 'b73bbbbb-bbbb-4bbb-8bbb-737373737373';
+UPDATE public.user_devices SET integrity_verdict = '{"status": "pass", "platform": "android"}'
+WHERE user_id = 'b73bbbbb-bbbb-4bbb-8bbb-737373737373';
+SELECT pg_temp.act('b73bbbbb-bbbb-4bbb-8bbb-737373737373');
+SET LOCAL ROLE authenticated;
+SELECT is(public.meet_check_in('key-73-j-0000000004', (SELECT d FROM dates WHERE name = 'adult'), 1),
+  '{"status": "refused", "age": null}'::jsonb,
+  'once the verdict passes, an adult''s date from the same account is refused for the rest of the wait');
 SELECT is(public.meet_get_state() ->> 'eligibility', 'refused', 'and meet_get_state says refused');
 RESET ROLE;
 

@@ -36,6 +36,17 @@ variable "money_alarm_period" {
   }
 }
 
+variable "queue_alarm_period" {
+  description = "How often the queue alarm (health?scope=queues: tickets, ID checks, withdrawals, copies of data and reports waiting for staff) is probed. Its threshold is a day, so 900 s loses nothing."
+  type        = string
+  default     = "900s"
+
+  validation {
+    condition     = contains(["60s", "300s", "600s", "900s"], var.queue_alarm_period)
+    error_message = "queue_alarm_period must be one of the periods Cloud Monitoring accepts: 60s, 300s, 600s or 900s."
+  }
+}
+
 variable "vertex_billing_service_ids" {
   description = "Cloud Billing service ids (services/XXXX-XXXX-XXXX) the Vertex AI budget watches. Empty skips that budget. Read each id from the billing console (Billing > Pricing, or the Cloud Billing Catalog API) before setting it: an id that matches nothing is a budget that never fires."
   type        = list(string)

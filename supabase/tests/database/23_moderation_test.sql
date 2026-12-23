@@ -5,7 +5,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(47);
+SELECT plan(48);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('7c111111-1111-4111-8111-dddddddddddd', '2348000000161'),   -- customer
@@ -137,8 +137,9 @@ RESET ROLE;
 -- ---------------------------------------------------------------------------
 -- The reviewer. Upholding takes the content down; nothing here touches the account.
 -- ---------------------------------------------------------------------------
-SELECT set_config('request.jwt.claims',
-  '{"sub": "7c333333-3333-4333-8333-dddddddddddd", "role": "authenticated", "aal": "aal2"}', true);
+SELECT set_config('request.jwt.claims', format(
+  '{"sub": "7c333333-3333-4333-8333-dddddddddddd", "role": "authenticated", "aal": "aal2",
+    "amr": [{"method": "totp", "timestamp": %s}]}', extract(epoch FROM now())::bigint), true);
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*)::int FROM public.moderation_queue()), 1, 'the reviewer sees the queue');
 INSERT INTO md VALUES ('case', (SELECT id FROM public.moderation_queue() LIMIT 1));
@@ -146,6 +147,10 @@ SELECT throws_ok(
   $$SELECT public.decide_moderation_case('key-md-dec-missing-0001',
       '00000000-0000-4000-8000-000000000000'::uuid, true)$$,
   'P0001', 'ERR_MODERATION_CASE_NOT_FOUND', 'a case that does not exist is said so plainly');
+SELECT throws_ok(
+  format($$SELECT public.decide_moderation_case('key-md-dec-null-000001', %L, NULL)$$,
+         (SELECT id FROM md WHERE name = 'case')),
+  '22023', 'ERR_INVALID_ARGUMENT', 'an answer that is neither yes nor no decides nothing');
 SELECT is(public.decide_moderation_case('key-md-dec-uphold-0001',
             (SELECT id FROM md WHERE name = 'case'), true),
   'upheld'::public.moderation_case_status, 'the reviewer upholds the hold');
@@ -219,8 +224,9 @@ SELECT is((SELECT count(*)::int FROM public.messages), 1,
   'the other party reads it in the meantime, because nothing has been decided yet');
 RESET ROLE;
 
-SELECT set_config('request.jwt.claims',
-  '{"sub": "7c333333-3333-4333-8333-dddddddddddd", "role": "authenticated", "aal": "aal2"}', true);
+SELECT set_config('request.jwt.claims', format(
+  '{"sub": "7c333333-3333-4333-8333-dddddddddddd", "role": "authenticated", "aal": "aal2",
+    "amr": [{"method": "totp", "timestamp": %s}]}', extract(epoch FROM now())::bigint), true);
 SET LOCAL ROLE authenticated;
 SELECT is(public.decide_moderation_case('key-md-dec-msg-0000001',
             (SELECT id FROM public.moderation_queue() LIMIT 1), true),

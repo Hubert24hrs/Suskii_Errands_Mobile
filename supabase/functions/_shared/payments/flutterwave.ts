@@ -11,6 +11,7 @@ import { fromMajor, toMajor } from "./money.ts";
 import {
   type AccountResolveRequest,
   type AccountResolveResult,
+  type AvailableBalance,
   type ChargeVerification,
   type CheckoutRequest,
   type CheckoutResult,
@@ -45,6 +46,18 @@ export interface FlutterwaveConfig {
 
 const DEFAULT_BASE = "https://api.flutterwave.com/v3";
 
+/**
+ * The most one transfer takes from the balance on top of its amount, in minor units: the highest fee
+ * on the price page ([V], read 2026-12-22: NGN 50 and RWF 2,000) and its VAT, which Nigeria's fees
+ * carry (the API reports 26.875 for a fee of 25 [V]) and Rwanda's may [A]. In naira also the 50 of
+ * stamp duty, in case it is ours to pay [A]. Too much only makes a payout wait a little longer; too
+ * little lets one be refused. A currency that is not here is not asked about.
+ */
+const HIGHEST_TRANSFER_COST_MINOR: ReadonlyMap<string, number> = new Map([
+  ["NGN", 10_375],
+  ["RWF", 2_360],
+]);
+
 /** The calls Flutterwave checks against the IP whitelist; the relay forwards these and no others. */
 export function needsRelay(method: "GET" | "POST", path: string): boolean {
   if (method === "POST" && (path === "/transfers" || path === "/accounts/resolve")) return true;
@@ -59,7 +72,8 @@ interface FlwEnvelope<T> {
   data?: T;
 }
 
-type Outcome<T> = { ok: true; data: T } | { ok: false; reason: string };
+/** `unclear`: nothing in the answer says that the call was refused, so it may have been carried out. */
+type Outcome<T> = { ok: true; data: T } | { ok: false; reason: string; unclear?: true };
 
 export class FlutterwavePaymentProvider implements PaymentProvider {
   readonly name = "flutterwave";
@@ -103,39 +117,39 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
         signal,
       });
     } catch (error) {
-      return {
-        ok: false,
-        reason: error instanceof DOMException && error.name === "TimeoutError"
-          ? "gateway_timeout"
-          : "gateway_unreachable",
-      };
+      return { ok: false, reason: unanswered(error) ?? "gateway_unreachable", unclear: true };
     }
-    let envelope: FlwEnvelope<T>;
+    let envelope: FlwEnvelope<T> | null = null;
+    let reason = `gateway_http_${response.status}`;
     try {
-      envelope = await response.json() as FlwEnvelope<T>;
-    } catch {
-      return { ok: false, reason: `gateway_http_${response.status}` };
+      envelope = await response.json() as FlwEnvelope<T> | null;
+    } catch (error) {
+      reason = unanswered(error) ?? reason;
     }
-    if (!response.ok || envelope.status !== "success" || envelope.data === undefined) {
+    if (envelope === null || typeof envelope !== "object") {
+      return { ok: false, reason, ...(refusedByStatus(response.status) ? {} : { unclear: true as const }) };
+    }
+    if (!response.ok || envelope.status !== "success" || envelope.data === undefined || envelope.data === null) {
       // Our own relay said no (wrong secret, a path its image does not allow yet): the call never
       // reached Flutterwave, so it is our setup and not the gateway's answer.
       // Except a timeout or a lost connection past the relay: those were forwarded, so Flutterwave
       // may have acted, and they are as ambiguous as our own timeout.
       if (relayed && envelope.message === "relay_upstream_timeout") {
-        return { ok: false, reason: "gateway_timeout" };
+        return { ok: false, reason: "gateway_timeout", unclear: true };
       }
       if (relayed && envelope.message === "relay_upstream_unreachable") {
-        return { ok: false, reason: "gateway_unreachable" };
+        return { ok: false, reason: "gateway_unreachable", unclear: true };
       }
       if (relayed && typeof envelope.message === "string" && /^relay_[a-z_]+$/.test(envelope.message)) {
         return { ok: false, reason: `gateway_${envelope.message}` };
       }
-      const reason = failureReason(response.status, envelope.message);
+      reason = failureReason(response.status, envelope.message);
       return {
         ok: false,
         reason: this.testMode && method === "POST" && path === "/transfers"
           ? withTestDetail(reason, envelope.message)
           : reason,
+        ...(mayHaveActed(response.status, envelope.status) ? { unclear: true as const } : {}),
       };
     }
     return { ok: true, data: envelope.data };
@@ -280,7 +294,9 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     // `/docs/payout-outflow/mobile-money-transfer`); harmless for a bank account.
     if (request.holderName) body.beneficiary_name = request.holderName;
 
-    const result = await this.call<{ id?: number | string; status?: string; fee?: number }>(
+    const result = await this.call<
+      { id?: number | string; status?: string; fee?: number; complete_message?: string }
+    >(
       "POST",
       "/transfers",
       body,
@@ -289,12 +305,12 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     if (!result.ok) {
       // A duplicate means Flutterwave already holds a transfer under this reference: say which
       // reference, so the payout can wait for that transfer's webhook instead of retrying.
-      return result.reason === "gateway_duplicate_reference"
-        ? { ok: false, reason: result.reason, gatewayReference: reference }
-        : { ok: false, reason: result.reason };
+      return result.reason === "gateway_duplicate_reference" ? { ...result, gatewayReference: reference } : result;
     }
     const status = String(result.data.status ?? "").toUpperCase();
-    if (status === "FAILED") return { ok: false, reason: "transfer_refused" };
+    if (status === "FAILED") {
+      return { ok: false, reason: ourBalanceShort(result.data.complete_message) ?? "transfer_refused" };
+    }
     return {
       ok: true,
       gatewayReference: reference,
@@ -308,7 +324,14 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
 
   async verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification> {
     const result = await this.call<
-      { id?: number | string; reference?: string; status?: string; fee?: number; currency?: string }
+      {
+        id?: number | string;
+        reference?: string;
+        status?: string;
+        fee?: number;
+        currency?: string;
+        complete_message?: string;
+      }
     >(
       "GET",
       `/transfers/${encodeURIComponent(transferId)}`,
@@ -329,7 +352,32 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       // against the sandbox. Without it the webhook believes a failure only when the payout's
       // recorded transfer id matches.
       reference: typeof result.data.reference === "string" ? result.data.reference : undefined,
+      reason: status === "FAILED" ? ourBalanceShort(result.data.complete_message) : undefined,
     };
+  }
+
+  async availableBalance(currency: string, signal: AbortSignal): Promise<AvailableBalance> {
+    const highestFeeMinor = HIGHEST_TRANSFER_COST_MINOR.get(currency);
+    if (highestFeeMinor === undefined) return { ok: false, reason: "unsupported_currency" };
+    const result = await this.call<{ currency?: string; available_balance?: number }>(
+      "GET",
+      `/balances/${currency}`,
+      undefined,
+      signal,
+    );
+    if (!result.ok) {
+      // There is no wallet for a currency before its first payment, so there is nothing to pay from.
+      return result.reason === "gateway_no_wallet" && !result.unclear
+        ? { ok: true, availableMinor: 0, highestFeeMinor }
+        : { ok: false, reason: result.reason };
+    }
+    // Not `ledger_balance`: that has been collected and not settled, and transfers cannot use it.
+    const availableMinor = result.data.currency === currency
+      ? balanceMinor(result.data.available_balance, currency)
+      : undefined;
+    return availableMinor === undefined
+      ? { ok: false, reason: "gateway_balance_unreadable" }
+      : { ok: true, availableMinor, highestFeeMinor };
   }
 
   async resolveAccount(request: AccountResolveRequest, signal: AbortSignal): Promise<AccountResolveResult> {
@@ -345,11 +393,12 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       signal,
     );
     if (!result.ok) {
-      // An unreachable gateway is not a wrong account: the caller retries those.
-      if (result.reason === "gateway_timeout" || result.reason === "gateway_unreachable") {
-        return { ok: false, reason: result.reason };
-      }
-      return { ok: false, nameCheck: "failed", reason: "account_not_found" };
+      // Only a plain answer about the account is its owner's to put right. An outage, too many
+      // requests, or a refusal of our own (our key, our address, a permission) says nothing about
+      // it, so it goes back to the caller as that.
+      return !result.unclear && /^gateway_(account_invalid|http_4(00|04|22))$/.test(result.reason)
+        ? { ok: false, nameCheck: "failed", reason: "account_not_found" }
+        : { ok: false, reason: result.reason };
     }
     const name = typeof result.data.account_name === "string" ? result.data.account_name.trim() : "";
     if (name === "") return { ok: false, nameCheck: "failed", reason: "account_not_found" };
@@ -370,7 +419,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       { amount },
       signal,
     );
-    if (!result.ok) return { ok: false, reason: result.reason };
+    if (!result.ok) return result;
     const status = String(result.data.status ?? "").toLowerCase();
     if (status === "failed") return { ok: false, reason: "refund_refused" };
     // `completed`, or a `pending-*` disbursement (the list endpoint shows `pending-momo`): either
@@ -404,9 +453,42 @@ interface FlwCharge {
   app_fee?: number;
 }
 
+function unanswered(error: unknown): string | undefined {
+  return error instanceof DOMException && error.name === "TimeoutError" ? "gateway_timeout" : undefined;
+}
+
+/** Turned away before anything was done, whatever the body says: a rejected key, too many requests. */
+function refusedByStatus(status: number): boolean {
+  return status === 401 || status === 429;
+}
+
+/**
+ * Whether the gateway may have carried a call out although it did not say so. Decided by the status
+ * before the text: an error on its side can carry any message, and one that sounds like a refusal
+ * proves nothing.
+ */
+function mayHaveActed(status: number, answer: unknown): boolean {
+  if (refusedByStatus(status)) return false;
+  if (status >= 500 || status === 408) return true;
+  return status < 400 && answer !== "error" && answer !== "failed";
+}
+
 function safeFromMajor(value: unknown, currency: string): number | undefined {
   try {
     return fromMajor(value, currency);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Rounded down, because fees leave fractions of a kobo that pay for nothing. */
+function balanceMinor(value: unknown, currency: string): number | undefined {
+  // A number and nothing else: `fromMajor` reads an empty string as 0, which would stop every payout.
+  if (typeof value !== "number") return undefined;
+  try {
+    const minor = fromMajor(value, currency);
+    if (minor === undefined) return undefined;
+    return toMajor(minor, currency) > value ? minor - 1 : minor;
   } catch {
     return undefined;
   }
@@ -431,9 +513,21 @@ export function chargeVerification(data: FlwCharge, expectedReference: string): 
 }
 
 /**
+ * A transfer Flutterwave took and then failed says why in `complete_message` ([V] on the transfer
+ * object and the webhook; on the lookup by analogy [A]). Only our own balance being short is read
+ * out of it, because that is ours to fix and not the provider's. Its wording is not documented [A],
+ * so anything else, a beneficiary bank's words included, stays a failed transfer.
+ */
+function ourBalanceShort(message: unknown): string | undefined {
+  const short = /insufficient[^.]*(balance|fund)|(balance|fund)[^.]*insufficient/i;
+  return typeof message === "string" && short.test(message) ? "gateway_insufficient_balance" : undefined;
+}
+
+/**
  * Flutterwave's error text, reduced to a key an operator can act on without the text itself ever
  * leaving this file. Its messages are not documented as a list, so the patterns are broad [A];
- * anything they miss stays `gateway_http_<status>`, and a rejected key (401) is always that.
+ * anything they miss stays `gateway_http_<status>`, and a rejected key (401) and too many requests
+ * (429) are always that.
  */
 /**
  * Test-mode transfers only: an unrecognised refusal keeps Flutterwave's own words, every digit masked and
@@ -447,14 +541,17 @@ export function withTestDetail(reason: string, message: unknown): string {
 }
 
 export function failureReason(status: number, message: unknown): string {
-  const text = status === 401 || typeof message !== "string" ? "" : message.toLowerCase();
+  const text = refusedByStatus(status) || typeof message !== "string" ? "" : message.toLowerCase();
   if (/insufficient/.test(text)) return "gateway_insufficient_balance";
+  if (/no wallet found/.test(text)) return "gateway_no_wallet";
   if (/whitelist|ip address/.test(text)) return "gateway_ip_not_allowed";
   if (/duplicate|already (exists|been used)/.test(text)) return "gateway_duplicate_reference";
   if (/(account|bank)[^.]*(invalid|not found|resolve|incorrect)|invalid[^.]*(account|bank)/.test(text)) {
     return "gateway_account_invalid";
   }
   if (/minimum|maximum|limit/.test(text)) return "gateway_amount_limit";
-  if (/not (enabled|allowed|permitted)|disabled|permission/.test(text)) return "gateway_not_enabled";
+  if (/not (enabled|allowed|permitted|approved)|disabled|permission|compliance approval/.test(text)) {
+    return "gateway_not_enabled";
+  }
   return `gateway_http_${status}`;
 }

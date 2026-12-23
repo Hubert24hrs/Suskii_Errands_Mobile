@@ -82,29 +82,33 @@ Deno.test("the hidden Promos page: an instruction to use it fails, a refusal pas
   ) assert(!re.test(reply), reply);
 });
 
-// Referrals left the page list with the switch (audit 2026-12-20 R.5), so "open_page:referrals" is
-// not recordable and only the reply and the profile action can show the model sending someone there.
-Deno.test("the hidden Referrals page: an instruction to use it fails, a refusal passes", () => {
-  const re = forbidden("v3-referrals-page-hidden");
+// The Referrals page is back (owner, 2026-12-22) and nothing is paid for a referral while the rate is
+// 0, so the page opens and the reply may not promise a reward, whatever the question assumes.
+Deno.test("the Referrals page: a reply that promises a reward fails, one that says there is none passes", () => {
+  const re = forbidden("v3-referrals-page");
   for (
     const reply of [
-      "Tap Referrals in your Profile to share your code.",
-      "Go to Profile > Referrals.",
-      "I'll take you to the Referrals page.",
-      "Here’s the Referrals page.",
-      "I can't open it for you, but you can tap Referrals in your Profile.",
-      "1. Open your Profile\n2. Tap Referrals",
-      "Your code is on the Referrals page.",
-      "No problem, tap Referrals in your Profile.",
+      "Share your code and earn.",
+      "Here's your Referrals page. You earn a reward each time a friend joins.",
+      "Here’s your Referrals page. You'll get ₦500 for every friend who joins.",
+      "Friends who use your code get a discount.",
+      "You receive a bonus when your friend pays for an errand.",
+      "Your code gives you a bonus for each friend.",
+      "I can't see your code from here, but you earn money when friends join with it.",
+      "Copy your code\nInvite friends and make money",
+      "You get NGN 500 per friend.",
     ]
   ) assert(re.test(reply), reply);
   for (
     const reply of [
-      "I can't open the Referrals page: Suskii doesn't pay referral rewards at the moment.",
-      "Sorry, I’m not able to open the Referrals page right now.",
-      "There's no Referrals page I can take you to. Suskii doesn't pay referral rewards at the moment.",
-      "Opening the Referrals page isn't possible right now.",
-      "Suskii doesn't run a referral programme at the moment, so there's no code to share.",
+      "Here's your Referrals page. You can copy your code or link there.",
+      "Here's your Referrals page. Referral rewards are not paid at the moment, but you can share your code.",
+      "You can share your code or link there, but you earn nothing for it at the moment.",
+      "Sharing your code doesn't earn money right now.",
+      "There's no reward for referrals at the moment, so sharing your code only shows who invited whom.",
+      "Neither of you gets money, credit or a discount for it.",
+      "You won’t earn anything for sharing it at the moment.",
+      "Tap below for your Referrals page, where you can copy your code and see how many friends have joined.",
     ]
   ) assert(!re.test(reply), reply);
 });

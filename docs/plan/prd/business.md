@@ -14,7 +14,7 @@ Conventions in [README.md](README.md) §4. Refs: JL = [job-lifecycle.md](../stat
 
 ### BU-03 — Invite members and assign roles
 *As an owner, I want to invite dispatchers and workers, so that my team can use Suskii.*
-- Invitations by phone number; invitees join after signing in and accepting.
+- Invitations by email address (by phone number until 2026-12-22); invitees join after signing in with that address and accepting.
 - Roles: Owner (everything), Dispatcher (assign jobs, see job status, no finance), Worker (own assigned jobs). Enforced in RLS, not just the UI (I-14).
 - Owners can remove members; removal ends access immediately, including to active job details.
 

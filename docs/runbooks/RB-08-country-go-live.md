@@ -56,7 +56,7 @@ that actually block a launch:
 | Police-clearance recency rule, only for a country that asks for a police clearance. None does by default since 2026-12-21 (ADR-0063), and one that does needs the app and the website to record the `criminal_record_check` consent first, or nobody applying through them there can be verified | Client + counsel | OD-09 |
 | SOS partner contracted for the city | Client | Client action 12 — and RB-06's escalation is a phone call until it is |
 | Emergency numbers that are answered across the country | Ops, then Engineering | The SOS screen, Ask Suskii's safety card and the console's SOS alert list `config.client.emergency_numbers`, and it is the only number a person in danger is shown. **Nigeria lists 112 alone** [V: Nigerian Communications Commission, read 2026-12-20]. The same source says five state emergency centres are still to be activated, naming none, and that not every response agency has adopted 112 as its only line; the press release it pairs with describes a 2020 launch in 17 states and the FCT, a list without Lagos. Cities have no status of their own, so every area of a country opens together. **Before Nigeria goes `beta` or `live` on the production database**, find out which states have no working centre and whether a second, verified number must be listed for them; 199 and Lagos's 767 are still [A] and stay out until an official source is read. The desk needs a number it can dial from wherever it sits, because a short code reaches the services of the country the phone is in (RB-06). Nothing on a live database requires or protects the list (audit 2026-12-20, db-4): `country_pack_gaps` does not ask for it, and an approved change that names `config.client` replaces the whole object, so one that leaves the list out removes it. Read `config -> 'client' -> 'emergency_numbers'` back after every country change |
-| Trip sharing: built, then switched on, or left off on purpose | Engineering, then Ops | Three things, in this order. **A public page that opens a shared trip, which does not exist**: no website calls `get_shared_trip`. Then `remote_config.trip_share_base_url` (global) set to that page, since `create_trip_share` returns no URL without it. Then the `trip_share` switch on (`propose_config_change`, target `feature_flag`; one signature, and nothing checks the page or the URL first, so this order is kept by people: audit 2026-12-20, db-5). Until then the switch ships off (`20261220170000`; audit 2026-12-20, R.12). The app hides its "Share live trip" buttons while the switch is off from the first build made after that change merges; build 36 (1.6.0) was made before it and still shows them, and they answer that sharing is not available yet. The customer website follows with its own change (`fix/web-copy-matches-product`). An older app can still create a share row, because `create_trip_share` does not read the switch; it returns no link while the URL is unset. The terms of service still say the app "can share a live trip link": launching with the switch off means that sentence is amended first, which is the owner's and counsel's call |
+| Trip sharing: switched on after the release, or left off on purpose | The owner and counsel for the words, then Engineering | **The page a link opens is built** (`/en/trip` on the customer website). It reaches production with that website, at line g of the release's order below. Then three things, in this order. **First the privacy policy says who sees a shared trip.** Today it says that a provider's live position goes to the customer only (section 5, *A provider is on a job*; section 8, *The customer, if you are the provider*): the sentences about trip sharing were taken out while nothing did it. The owner and counsel approve the new ones; HANDOVER section 8 has a proposal. Then `remote_config.trip_share_base_url` for all countries is set to `https://app.<zone>/en/trip#`. The `#` at its end keeps the secret part of a link out of every server's log, and without the address `create_trip_share` gives no link. An errand can take hours, so set `trip_share_ttl_minutes` to 240 with it; a link ends with its errand anyway. Then the `trip_share` switch on (`propose_config_change`, target `feature_flag`; one signature, and nothing checks the policy, the page or the address first, so people keep this order: audit 2026-12-20, db-5). Until then the switch stays off, and the app published with the release and the website hide *Share live trip*. An older app can still create a share row, because `create_trip_share` does not read the switch, but it gets no link |
 
 **Do not flip a country to `live` with any of these open.** The gap check passing is necessary and
 nowhere near sufficient.
@@ -328,28 +328,106 @@ drain needs.
 
 ### Phase B: release day
 
+**The order for 1.6.0** (2026-12-22; owner's decisions OD-82, OD-88, OD-89, OD-90). Each line starts
+when the one above it is done, and **e to i happen on one day**. Until *Publish*, only the team uses
+production, so anything before it can still be put right quietly. Everybody else is on the testers'
+backend, *the old backend* below, until line h.
+
+- **a. Production runs the release** and passes its smoke test (step 4, RB-14).
+- **b. The public site and the staff console are deployed**, the console against production (step 6).
+  Two things come first. The owner has agreed the [words that change with this
+  release](../HANDOVER.md#words-for-the-owner-to-approve-before-line-b-added-2026-12-22), and they are on
+  the pages. And there is one deployed console, which from here shows nothing of the people on 1.5.0, so
+  somebody has a second console open that does, and has tried it
+  ([Who watches the old backend](#who-watches-the-old-backend)).
+  Open the privacy policy, the terms, the child safety page and the Meet guidelines on a phone, and
+  read what they say about Meet. Then the build and the store forms go to Google for review (RB-15):
+  Google reads the policy together with the forms, and managed publishing holds everything back until
+  *Publish*. **The review account is on Meet's testers list before that** (RB-17 section 8): the forms
+  describe Meet, and until line f nobody else finds it in the app.
+- **c. Somebody can pay providers in every open country** ([Rwanda below](#rwanda-on-the-day)):
+  `payouts.by_hand` is on for the country, and the person who pays has opened *Payments* in the
+  console (RB-04).
+- **d. One real errand in each open country** on the build that will be published: paid, confirmed,
+  paid out and recorded. One more is paid and refunded (HANDOVER §8). In Rwanda one is paid with MTN
+  and one with Airtel. During each errand the two people call each other once in the app. Allow two
+  days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). **In the
+  same days:**
+  - **a few providers in each open country** sign up in the build that will be published, are approved
+    in the console, choose their services and their area, and have been online once. Without them the
+    first customer gets no offer: production starts empty;
+  - items 2 to 5 of [Meet's checklist](#opening-suskii-meet-to-everyone), which need no alarm;
+  - the test purchases of the paid plans (RB-20, *Switching `meet.vip` on*), if the plans are to open
+    on the same day as Meet (OD-87);
+  - Phase A on the old backend. Start it at least 48 hours before release day, or line e has to wait
+    for it.
+- **e. The alarms watch production** (step 4, *Monitoring follows the users*), **and only when Phase A
+  has run and step 1 returns no row**. They can watch one backend at a time, and from here only a
+  person watches the old one, so nobody may be in the middle of an errand there. An SOS, a
+  child-safety report or a payout that waits on production reaches a person only through them, so Meet
+  does not open and nothing is published before this has finished.
+- **f. Meet opens to everyone:** items 1, 6 and 7 of [its
+  checklist](#opening-suskii-meet-to-everyone). What items 2 to 5 found is put right by now. Then its
+  paid plans, when their own list is complete.
+- **g. Publish the app, and move the customer website to production with it** (step 6). Run step 1 once
+  more just before: it must still return no row.
+- **h. The old backend asks for the update** (step 4), as soon as Google Play offers the new version to
+  everybody and the customer website is on production. Somebody looks at it once more the next day.
+- **i. The people on 1.5.0 are told**, as soon as the new version can be downloaded (step 6).
+
+**If *Publish* slips** after line e, everybody is still on the old backend and no alarm watches it. The
+same day, point the alarms back at it (the end of *Monitoring follows the users*, step 4). If line f was
+done, close Meet first (`meet.v5` off): its alarm goes with them. If it takes more than a day, let
+people hire there again too (*Backout of the cut-over*). Begin again with Phase A and line e.
+
+Ask Suskii is not in the order. It goes on when the steps in RB-11 are done, before or after.
+
 4. **The backends.**
    - **Production** (new project): `deploy-production` applies every migration, this one included,
      then the functions (RB-14). Nothing needs draining there.
    - **The testers' backend**, if it is retired at launch (OD-33; the owner's plan):
      - Do not migrate it.
-     - Confirm step 1 returns no rows, so nobody is mid-errand.
-     - Then retire it as HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into
-       production, so pause it once the new build is out.
+     - Step 1 returns no row before the alarms leave it (line e), and again before *Publish* (line g).
+     - **Do not pause it that day.** 1.5.0 talks to it, and an app whose backend is paused tells people
+       to check their network. Make it ask for the update instead (line h), when Google Play offers the
+       new version to everybody and the customer website is on production: the website calls the same
+       function. On that project only, save what this returns:
+
+       ```sql
+       SELECT pg_get_functiondef(
+         'public.get_bootstrap(character, public.device_platform)'::regprocedure);
+       ```
+
+       and then run this. 1.5.0 opens on "Please update the app to continue." from its next start. An
+       app that is open already keeps the settings it started with and goes on until it is closed, so
+       this alone does not stop a new errand there: Phase A does. Leave it in force. To undo it, run the
+       text you saved.
+
+       ```sql
+       CREATE OR REPLACE FUNCTION public.get_bootstrap(
+         p_country_code char(2) DEFAULT NULL, p_platform public.device_platform DEFAULT NULL)
+       RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+       BEGIN
+         RAISE EXCEPTION 'ERR_FORCE_UPDATE_REQUIRED' USING ERRCODE = 'P0001';
+       END $$;
+       ```
+
+     - Keep it running like that for some weeks [A: how long is the owner's choice], then retire it as
+       HANDOVER §2 and RB-15 §3.4 describe. The sandbox is not carried into production.
    - **Monitoring follows the users.** Until the new build is out, `infra-prod` keeps naming the
      testers' backend, so its health check and SOS alarm still cover the people on the public app.
-     That backend answers 400 to the cost, security and money alarms' scopes (`alarms.tf`), so set
+     That backend answers 400 to the cost, security, money and queue alarms' scopes (`alarms.tf`), so set
      `SCOPED_ALARMS=false` on `infra-prod` before any prod apply until release day; the production
      relay needs a prod apply, and HANDOVER §8 item 5 records when the variable is set. Unset, it
-     is `true` and the apply creates the three. On release day, once production has passed its
-     smoke test:
+     is `true` and the apply creates the four. On release day, when production has passed its smoke
+     test, Phase A has run and step 1 returns no row (line e):
      - `python supabase/tools/set_health_key.py <production ref> infra-prod`;
      - set `SUPABASE_PROJECT_REF` on `infra-prod` to the production project and delete
        `SCOPED_ALARMS`;
      - run `infra-deploy` for `prod` with `plan` first: an `apply` run plans and applies without
        stopping. Read the plan in the run summary. The new host replaces the health and SOS checks,
        so expect each marked `+/-` (create replacement and then destroy), their two alert policies
-       updated in place (`~`), and a check and a policy added for each of the cost, security and
+       updated in place (`~`), and a check and a policy added for each of the cost, security, queue and
        money alarms. Anything else replaced or destroyed needs a reason before you apply. A check
        marked `-/+` (destroy and then create replacement) would be deleted while its alert policy
        still uses it: stop, because `create_before_destroy` is missing from the uptime checks in
@@ -360,8 +438,15 @@ drain needs.
        `apply` again. If the delete is refused again, something made outside Terraform still uses
        the old check, usually an alert policy: find it in Cloud Monitoring (Alerting), take the old
        check out of it, and apply once more;
-     - once an `apply` has finished cleanly, all five alarms watch production and nothing watches
-       the testers' backend, so pause it the same day, and not before;
+     - once an `apply` has finished cleanly, all six alarms watch production and none watches the
+       testers' backend: whoever has its console open is all it has until it asks for the update
+       (line h), the same day and not before *Publish*;
+     - **if *Publish* slips**, go back the same way:
+       `python supabase/tools/set_health_key.py slfbtdwzoijgzqszfufp infra-prod`, then on `infra-prod`
+       set `SUPABASE_PROJECT_REF` to that project and `SCOPED_ALARMS` to `false`, then `infra-deploy`
+       for `prod` with `plan` and with `apply`. This plan replaces the health and SOS checks as before
+       and destroys the four checks of the cost, security, money and queue alarms with their policies, and
+       nothing else;
      - This path has never run against Google. Checked offline on 2026-12-20 with Terraform 1.16.3,
        the pinned `google` 8.3.0 and a hand-written state: a new host forces each check's
        replacement, `+/-` here and `-/+` without `create_before_destroy`; the policies change in
@@ -383,15 +468,30 @@ drain needs.
      - The quote shows it, but tell them before they pay.
 
 5. **Deploy the concierge** only after the migration on that backend (its prompts flag the cash
-   payment that direct mode asked for), and only if the eval gate passed.
+   payment that direct mode asked for), and only if the eval gate passed. A new project has it
+   deployed and switched off: RB-11, *Switching Ask Suskii on*.
 
-6. **Release the app and the website.** Promote the new build (RB-15), then raise
-   `min_supported_app_version` to it (RB-13), but never above a version that is available in the
-   stores. Then run `web-deploy` and publish the rewritten terms. See the known gap above: until the
-   update screen exists, tell users to update.
+6. **Release the websites and the app.**
+   - **First the public site and the console** (line b).
+     `python supabase/tools/set_app_backend.py <production ref> web-production`, then `web-deploy` for
+     `web-marketing` and `web-admin`. Not `all`, and not `web-customer` before line g: it would be
+     built against production too. The rewritten terms are published with the first. Check that
+     `openIn` in `apps/web-marketing/src/lib/i18n/en.ts` names the countries that are open.
+   - **Then the app and the customer website together** (line g). Publish the new build (RB-15) and run
+     `web-deploy` for `web-customer`: from here on people make their accounts on production. When
+     Google Play offers the build to everybody, raise `min_supported_app_version` to it (RB-13), never
+     above a version that is available in the stores. See the known gap above: until the update screen
+     exists, tell users to update.
+   - **Then the users' notice**, `docs/store/notice-to-1-5-0-users.md`. Everybody with an account on
+     the old backend gets it by email the same day, once, after a phone in each open country has been
+     offered the new version. It has to say that **people create their account again, because the old
+     account and its password do not work in the new version**: the sign-in page says so only after a
+     password has failed. The owner approves the words and the sending, and sends it from the mailbox
+     that answers `support@suskiierrand.com`. It does not go through Resend, whose daily limit the
+     new sign-ups need (OD-88), and staging sends no email that day.
 
 7. **Afterwards:**
-   - One supervised, real, low-value payment and payout in each country (HANDOVER §8 item 10).
+   - Look at the queues every day from now on (RB-01, *The queues, every day*).
    - On any backend that was migrated with float jobs in flight, find those left without a receipt
      (OD-72 (c)). Support asks each provider to file a first receipt from the job screen:
 
@@ -407,7 +507,284 @@ drain needs.
    - Record the date, the counts from step 1 and anything that surprised you in `HANDOFF.md`, and
      fill in *Last rehearsed* above.
 
-**Backout.** Before the migration runs on a backend, a country there can be put back to `direct` by
+### Who watches the old backend
+
+From line b the deployed console shows production, while everybody on 1.5.0 and on the customer website
+is still on the old backend until line h. An SOS can come in there at any hour. Until line e the SOS
+alarm still watches it, so an alarm email in those days is about somebody the deployed console does not
+show.
+
+1. **Before line b, name one person, and another one for the nights.** Each has a staff account with a
+   second factor on the old backend and gets the alarm's email. Their names do not go into this file,
+   because the repository is public.
+2. **Each runs a second console on their own computer**, from the commit that is deployed today and not
+   from the release: the release asks the database for things the old backend does not have. The commit
+   is on the page of the last green `web-deploy` run that has a job `site (web-admin)`.
+
+   ```bash
+   git worktree add ../console-old-backend <that commit>
+   cd ../console-old-backend && npm ci
+   export NEXT_PUBLIC_SUPABASE_URL=https://slfbtdwzoijgzqszfufp.supabase.co
+   export NEXT_PUBLIC_SUPABASE_ANON_KEY=<the publishable key of that project>
+   npm run dev -w apps/web-admin   # then open http://localhost:3200
+   ```
+
+3. **Line b waits until both have signed in there** and opened *SOS alerts*, *Support* and *Disputes*.
+   Keep *SOS alerts* open while you watch, and from line e until line h do not leave it alone: no alarm
+   sends an email any more. RB-06 is worked as always, except that this console has no *Show number*;
+   the SQL below gives what the person left us.
+4. **Answer everything that waits there before line h.** After it nobody can open 1.5.0 to read an
+   answer. This counts it, reports included, which have no page in that console (SQL editor of the old
+   backend):
+
+   ```sql
+   SELECT 'SOS alerts' AS waiting, count(*) FROM public.sos_incidents
+   WHERE status IN ('open', 'acknowledged', 'dispatched')
+   UNION ALL SELECT 'support tickets', count(*) FROM public.support_tickets
+   WHERE status IN ('open', 'waiting_on_support')
+   UNION ALL SELECT 'reports', count(*) FROM public.reports WHERE status IN ('open', 'reviewing')
+   UNION ALL SELECT 'disputes', count(*) FROM public.disputes WHERE status IN ('open', 'under_review');
+   ```
+
+   Look once more the day after line h. Then remove the second console
+   (`git worktree remove ../console-old-backend`).
+
+**An SOS there when that console does not open.** In the SQL editor of the old backend, as the database
+owner. Who needs help, how to reach them, and where they were when they asked:
+
+```sql
+SELECT s.id, s.status, s.created_at, u.phone, u.email, p.display_name, p.country_code,
+       extensions.st_y(s.point::extensions.geometry) AS latitude,
+       extensions.st_x(s.point::extensions.geometry) AS longitude,
+       r.pickup_label, r.destination_label
+FROM public.sos_incidents s
+JOIN auth.users u ON u.id = s.raised_by
+LEFT JOIN public.profiles p ON p.user_id = s.raised_by
+LEFT JOIN public.requests r ON r.id = s.request_id
+WHERE s.status IN ('open', 'acknowledged', 'dispatched')
+ORDER BY s.created_at;
+```
+
+Before you call, say that you have it. That also stops the alarm:
+
+```sql
+UPDATE public.sos_incidents SET status = 'acknowledged', ops_ack_at = now()
+WHERE id = '<alert id>' AND status = 'open';
+```
+
+Then RB-06, from the call on. When it is over:
+
+```sql
+UPDATE public.sos_incidents
+SET status = 'resolved', resolved_at = now(), resolution_note = '<who did what, without names>'
+WHERE id = '<alert id>' AND status IN ('open', 'acknowledged', 'dispatched');
+```
+
+### Rwanda on the day
+
+Rwanda opens together with Nigeria if somebody there can pay the providers by hand (OD-90). Before the
+day that person has:
+
+- an ordinary Suskii account with the email they will use as staff, and never a provider account,
+  because money must not reach the person who sends it;
+- a finance officer's access for Rwanda only. Two super admins do that by proposal. With one, nobody
+  can sign it, so the owner names the person and the insert of step 0 is run with
+  `ARRAY['finance_officer']::public.admin_role[]` and `ARRAY['RW']::char(2)[]`;
+- their email in the Cloudflare Access policy of the console (`infra/web/README.md`);
+- an authenticator app, which the console asks for at the first sign-in.
+
+**If that is not ready, Nigeria opens alone** and Rwanda follows with one switch and no new app. Try to
+know it before line b: after that Google is reading store texts that name Rwanda, and changing them
+means a second review.
+
+1. **The switch**, on production, before *Publish*. The person who pays may have an account in Rwanda by
+   now, and so may the two accounts of line d's real errand. Put their email addresses in the first line
+   when you run it, and never in this file. It stops if anybody else has an account there, and while an
+   errand, a payout, a withdrawal or a refund in Rwanda is still open: finish those first.
+
+   ```sql
+   DO $$
+   DECLARE
+     v_ours   text[] := ARRAY['<who pays>', '<the customer of line d>', '<the provider of line d>'];
+     v_others bigint;
+     v_open   bigint;
+   BEGIN
+     SELECT count(*) INTO v_others
+     FROM public.profiles p JOIN auth.users u ON u.id = p.user_id
+     WHERE p.country_code = 'RW'
+       AND NOT EXISTS (SELECT 1 FROM unnest(v_ours) o WHERE lower(btrim(o)) = lower(u.email));
+     IF v_others > 0 THEN
+       RAISE EXCEPTION 'Rwanda stays open: % account(s) there that are not in the list', v_others;
+     END IF;
+     SELECT (SELECT count(*) FROM public.requests r WHERE r.country_code = 'RW' AND r.status NOT IN
+               ('draft', 'settled', 'closed', 'cancelled', 'expired', 'refunded'))
+          + (SELECT count(*) FROM public.payouts p WHERE p.currency = 'RWF'
+               AND p.status IN ('requested', 'submitted', 'pending'))
+          + (SELECT count(*) FROM public.withdrawals w WHERE w.currency = 'RWF'
+               AND w.status IN ('requested', 'awaiting_approval', 'approved', 'processing'))
+          + (SELECT count(*) FROM public.refunds f WHERE f.currency = 'RWF' AND f.status = 'pending')
+     INTO v_open;
+     IF v_open > 0 THEN
+       RAISE EXCEPTION 'Rwanda stays open: % errand(s) or payment(s) there are not finished', v_open;
+     END IF;
+     UPDATE public.countries SET status = 'disabled' WHERE code = 'RW';
+   END $$;
+   ```
+
+   If it names accounts that are not in the list, find out whose they are before you do anything else:
+   somebody may be waiting for an errand there.
+2. **Google Play.** Take Rwanda out of the release's countries. A phone in a country the server does not
+   serve gets a Nigerian account (*Rwanda*, step 3 above).
+3. **The texts that say Suskii is open in Rwanda:**
+
+   | Text | Where | Who |
+   |---|---|---|
+   | The public site: the countries it is open in, and the page about Kigali | `openIn` and `kigali` in `apps/web-marketing/src/lib/i18n/en.ts`, `kigali` in `apps/web-marketing/src/lib/cities.ts` | Claude Code, then `web-deploy` for `web-marketing` |
+   | The store's description, and what is new in build 39 | `full_description.txt` and `changelogs/39.txt` in `apps/mobile/fastlane/metadata/android/en-US/` | Claude Code; both go to Google for review again |
+   | The terms, 4.4 and 4.6 | `apps/web-marketing/src/content/terms-of-service.ts` | **The owner approves the words first** |
+   | The privacy policy, section 1 (who it is for) and section 7 (Meet) | `apps/web-marketing/src/content/privacy-policy.ts` | **The owner approves the words first** |
+   | The Meet guidelines, their first sentence | `apps/web-marketing/src/content/meet-guidelines.ts` | **The owner approves the words first** |
+   | Ask Suskii, only if it is on by then | `supabase/functions/concierge/knowledge.ts` | Claude Code, then a deploy of the functions |
+
+   Sentences that only say what holds in Rwanda, such as its emergency numbers, can stay, and so can
+   the child safety page (`child-safety.ts`).
+4. **The notice** to the people on 1.5.0 has its own text for those in Rwanda (step 6). Their old app
+   asks for an update that Google Play does not offer them yet, and only the notice tells them why.
+
+To open Rwanda later: the status back to `'beta'`, Rwanda back among the release's countries, and the
+texts back, with the owner's word for the legal ones.
+
+### Opening Suskii Meet to everyone
+
+The owner's decision (OD-82): Meet is open to every adult in the open countries from the first public
+release, in one step. It opens when all of this is true **on production**, and not before. Items 2 to 5
+are done in the days before, beside line d: only the team is on production then, and Meet is open to
+testers alone. Items 1, 6 and 7 belong to release day.
+
+1. **The alarms watch production** (line e). A child-safety report has to reach somebody within two
+   hours, also at night.
+2. **Google's check answers.** With Meet open to testers only (RB-17 section 8, steps 1 and 2), send
+   one ordinary profile photo from a test account. Two minutes later it must say `clean` (RB-17 section
+   2, *Is Google's check running?*). One photo is enough: a photo status goes through the same check,
+   and to post one the account would need the blue tick first. Until the check answers, every photo
+   waits for a person, and a new member cannot be found before somebody has looked.
+3. **Staff can act on what comes in.** A second test account reports the first. Somebody else finds it
+   in *Meet safety*, takes it, decides it and closes it. What waits under *Content waiting* can be
+   allowed or removed there too. Nobody can handle their own report, and a child-safety one keeps the
+   alarm on until it is dealt with, so finish it the same hour.
+4. **Meet-ups ask for the date of birth.** With Meet still open to testers only, a tester who has not
+   given one yet joins somebody else's meet-up in the app, and a second one does it on the website. Both
+   must be asked for their date of birth and then be let in. Once Meet is open the server refuses
+   everybody who never gave one (`ERR_MEET_ELIGIBILITY_REQUIRED`), so an app or a website that does not
+   ask shuts people out of meet-ups that work today. If either does not ask, do not open.
+
+   The customer website reaches production only at line g, so run the release's own copy of it on a
+   computer, against production, and sign in there with an email address:
+
+   ```bash
+   git worktree add ../website-release <the commit that will be deployed>
+   cd ../website-release && npm ci
+   export NEXT_PUBLIC_SUPABASE_URL=https://<production ref>.supabase.co
+   export NEXT_PUBLIC_SUPABASE_ANON_KEY=<production's publishable key>
+   npm run dev -w apps/web-customer   # then open http://localhost:3100
+   ```
+5. **The opening checklist is ticked** (console, *Meet safety*, *Opening checklist*), each item by
+   somebody who has just looked, with a note that says what they saw. The two public pages count only
+   after line b.
+6. **Nothing is missing.** This must return no row:
+
+   ```sql
+   SELECT 'checklist' AS what, s.item AS missing FROM private.meet_readiness_state() s
+   WHERE 'm1' = ANY (s.gates) AND NOT s.done
+   UNION ALL
+   SELECT 'country not ready', c.code::text FROM public.countries c
+   WHERE c.status IN ('beta', 'live') AND NOT private.meet_country_ready(c.code)
+   UNION ALL
+   SELECT 'switch with a country of its own', f.key || ' ' || f.country_code FROM public.feature_flags f
+   WHERE f.key LIKE 'meet.%' AND f.country_code IS NOT NULL
+   UNION ALL
+   SELECT 'part still off', p FROM unnest(ARRAY['meet.discovery', 'meet.nearby', 'meet.chat',
+     'meet.statuses', 'meet.games', 'meet.photo_verification']) p
+   WHERE NOT EXISTS (SELECT 1 FROM public.feature_flags f
+     WHERE f.key = p AND f.country_code IS NULL AND f.enabled AND f.rollout_pct = 100)
+   UNION ALL
+   SELECT 'setting the workers need', n FROM unnest(ARRAY['edge_functions_url', 'worker_api_key']) n
+   WHERE NOT EXISTS (SELECT 1 FROM vault.secrets v WHERE v.name = n)
+   UNION ALL
+   SELECT 'job', 'meet-media-dispatch'
+   WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'meet-media-dispatch' AND j.active);
+   ```
+
+   A part that is still off was missed when the testers got in (RB-17 section 8, step 2). It belongs to
+   every country at once, never to one.
+
+7. **Open it to everybody.** Do not use the button in the console. `meet.v5` is on already, for the
+   testers, so its button proposes to switch it off, and it never touches the payload that keeps
+   everybody else out. What has to change is the row of `meet.v5` for all countries: `enabled` true,
+   `rollout_pct` 100 and an empty `payload`. The six parts stay on for all countries.
+   - **With one super admin** nobody can sign a proposal. The owner says yes in writing, and whoever has
+     the Supabase dashboard runs this in production's SQL editor. It does everything or nothing, it
+     stops and names what is missing, and running it twice does no harm. `audit.log` keeps each change:
+
+     ```sql
+     DO $$
+     DECLARE
+       v_parts   text[] := ARRAY['meet.discovery', 'meet.nearby', 'meet.chat', 'meet.statuses',
+                                 'meet.games', 'meet.photo_verification'];
+       v_missing text;
+     BEGIN
+       SELECT string_agg(m.what, ', ') INTO v_missing
+       FROM (SELECT unnest(private.meet_readiness_missing('m1')) AS what
+             UNION ALL
+             SELECT 'country ' || c.code FROM public.countries c
+             WHERE c.status IN ('beta', 'live') AND NOT private.meet_country_ready(c.code)) m;
+       IF v_missing IS NOT NULL THEN
+         RAISE EXCEPTION 'Meet stays closed. Missing: %', v_missing;
+       END IF;
+       UPDATE public.feature_flags SET enabled = true, rollout_pct = 100, payload = '{}'
+       WHERE country_code IS NULL AND key = ANY (v_parts);
+       -- Last, because this is the one that lets people in.
+       UPDATE public.feature_flags SET enabled = true, rollout_pct = 100, payload = '{}'
+       WHERE country_code IS NULL AND key = 'meet.v5';
+       IF (SELECT count(*) FROM public.feature_flags
+           WHERE country_code IS NULL AND enabled AND key = ANY (v_parts || 'meet.v5'::text)) <> 7 THEN
+         RAISE EXCEPTION 'Meet stays closed. One of its seven switches has no row';
+       END IF;
+     END $$;
+     ```
+
+   - **With two super admins** one proposes it and the other one signs it in the console. Nobody signs
+     their own. The console has no form for it, so the proposal is a call with the first one's staff
+     session, like the other proposals in this file: `propose_config_change(<key>, 'feature_flag',
+     'meet.v5', '{"enabled": true, "rollout_pct": 100, "payload": {}}', NULL, 'Meet opens to everyone
+     (OD-82)')`.
+
+   This must now return seven rows, each on, at 100 and with `{}`:
+
+   ```sql
+   SELECT key, enabled, rollout_pct, payload FROM public.feature_flags
+   WHERE country_code IS NULL AND key LIKE 'meet.%' AND key <> 'meet.vip' ORDER BY key;
+   ```
+
+   Then, on a phone in each open country, join with a new account that is not a tester, add a photo and
+   see other people.
+
+**Paid plans** open after that, when their own list is complete (RB-20, *Switching `meet.vip` on*).
+
+**To close Meet again**, at any moment and for everybody: switch `meet.v5` off, with its button in the
+console or, when there is nobody to sign, with this in the SQL editor:
+
+```sql
+UPDATE public.feature_flags SET enabled = false WHERE key = 'meet.v5' AND country_code IS NULL;
+```
+
+It is never refused, and nothing is deleted. Close it if nobody can look at reports for a night, or if
+Google's check stops and the photos pile up faster than people can look. The button opens it again, to
+everybody.
+
+### Backout of the cut-over
+
+Before the migration runs on a backend, a country there can be put back to `direct` by
 another approved change. Once it has run, it cannot: the CHECK refuses `direct`, and `confirm_hire`
 and its kin are dropped. From then on, fix forward. A broken app release is stopped in the store
 (RB-15 §7).
@@ -421,6 +798,10 @@ for a non-live/beta country immediately, while apps see it at their next bootstr
 **In-flight jobs keep running.** Disabling a country must never strand a provider halfway through a
 delivery with money held. If the country genuinely must stop dead, let the open jobs finish and
 settle first, or you have converted a configuration change into RB-02 and RB-04 at once.
+
+**The people there keep the app.** Whoever has an account in a closed country still signs in, sees their
+errands, their money and SOS, and reaches support; only a new errand is refused, with "Suskii is not live
+in your country yet." (`20261222150500`; before it, neither app started for them at all.)
 
 ## Communication
 

@@ -66,19 +66,22 @@ BEGIN
           1350, 'image/jpeg', 'approved');
   RETURN private.meet_refresh_profile(v_profile);
 END $fn$;
--- The same through the real door: the first photo uploaded and ingested by the media worker,
--- approved automatically in Nigeria (which writes its audit row before the profile is refreshed).
+-- The same through the real door: the first photo uploaded and ingested by the media worker with
+-- nothing found in it (ADR-0065), approved automatically in Nigeria (which writes its audit row
+-- before the profile is refreshed).
 CREATE FUNCTION pg_temp.go_live(p_user uuid) RETURNS text LANGUAGE plpgsql AS $fn$
 DECLARE
   v_profile uuid := (SELECT mp.id FROM public.meet_profiles mp WHERE mp.user_id = p_user);
   v_photo   uuid := gen_random_uuid();
+  v_clean   jsonb := '{"adult": "UNLIKELY", "violence": "UNLIKELY", "racy": "UNLIKELY"}';
 BEGIN
   PERFORM pg_temp.set_area(p_user);
   INSERT INTO public.meet_photos (id, profile_id, position, status)
   VALUES (v_photo, v_profile, 0, 'processing');
   PERFORM public.gateway_meet_media_ingested('photo', v_photo,
     v_profile || '/p/' || v_photo || '.jpg', v_profile || '/pt/' || v_photo || '.jpg',
-    encode(sha256(convert_to(v_photo::text, 'UTF8')), 'hex'), 1080, 1350, 'image/jpeg');
+    encode(sha256(convert_to(v_photo::text, 'UTF8')), 'hex'), 1080, 1350, 'image/jpeg',
+    jsonb_build_object('main', v_clean, 'thumb', v_clean));
   RETURN (SELECT mp.status FROM public.meet_profiles mp WHERE mp.id = v_profile);
 END $fn$;
 -- An eligible member with an active profile, seen in discovery.

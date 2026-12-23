@@ -72,6 +72,8 @@ export interface TransferResult {
   status?: "submitted" | "pending" | "succeeded" | "failed";
   feeMinor?: number;
   reason?: string;
+  /** As in `RefundResult`: the transfer may have been made, so nothing may end its payout. */
+  unclear?: true;
 }
 
 /** A bank name enquiry: does this account exist, and whose is it? */
@@ -113,6 +115,12 @@ export interface RefundResult {
   ok: boolean;
   gatewayReference?: string;
   reason?: string;
+  /**
+   * Set when the answer does not say that the refund was refused: a lost connection, an error on the
+   * gateway's side, an answer nobody can read. It may have been made all the same, so nothing may
+   * send it again.
+   */
+  unclear?: true;
 }
 
 export interface WebhookVerification {
@@ -180,6 +188,11 @@ export interface PayoutInstitution {
   rail: "bank" | "mobile_money";
 }
 
+/** What transfers in one currency can be paid from now, and the most one of them costs on top. */
+export type AvailableBalance =
+  | { ok: true; availableMinor: number; highestFeeMinor: number }
+  | { ok: false; reason: string };
+
 export interface PaymentProvider {
   readonly name: string;
   createCheckout(request: CheckoutRequest, signal: AbortSignal): Promise<CheckoutResult>;
@@ -200,6 +213,11 @@ export interface PaymentProvider {
   verifyCharge(gatewayReference: string, signal: AbortSignal, chargeId?: string): Promise<ChargeVerification>;
   verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification>;
   listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]>;
+  /**
+   * Whether there is enough to pay with, asked before a transfer is sent. An answer that is not `ok`,
+   * and a gateway that has no such question, mean that nobody knows; never that there is nothing.
+   */
+  availableBalance?(currency: string, signal: AbortSignal): Promise<AvailableBalance>;
 }
 
 /**

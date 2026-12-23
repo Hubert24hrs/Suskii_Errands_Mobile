@@ -105,6 +105,15 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
 
+      # The website's Google sign-in depends on an entry in Google Cloud that nothing here can
+      # see. Ask Google before changing anything, so that a wrong secret or return address stops
+      # the deploy instead of meeting people as Google's error page (2026-12-22).
+      - name: Google accepts the website's sign-in settings
+        if: inputs.mode == 'full'
+        env:
+          GOOGLE_CLIENT_IDS: ${{ vars.GOOGLE_CLIENT_IDS }}
+        run: python3 supabase/tools/check_google_login.py
+
       - uses: supabase/setup-cli@46f7f98c7f948ad727d22c1e67fab04c223a0520 # v3.0.0
         with:
           version: 2.117.0

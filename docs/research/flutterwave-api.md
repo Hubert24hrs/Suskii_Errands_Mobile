@@ -52,6 +52,20 @@ staging country pack pays out through the console provider until it exists.
 
 ---
 
+## Settlement, balances and fees (read 2026-12-22 on flutterwave.com's support pages and in the live dashboard)
+
+- **When the money is usable** [V]: a local payment in Nigeria or Rwanda settles the **next business day**, an international card after five. Weekends and public holidays do not count: Friday's payment settles on Monday. — [settlement schedule](https://flutterwave.com/ng/support/payments/settlement-schedule)
+- **Two balances per currency** [V]: the *collection* balance is money received and not usable yet; the *payout* balance (the API's `available_balance`) is what a transfer takes from. With "settle to payout balance" a settlement lands there by itself, one balance for each currency. — [settle to payout balance](https://flutterwave.com/ng/support/payments/manual-settlements), [one balance per currency](https://flutterwave.com/ng/support/payments/settlement-in-different-currencies)
+- **So a transfer can come before its own money.** A job is payable 24 hours after it is confirmed; over a weekend its payment has not settled by then, and a transfer is refused for want of balance although the books are right (audit 2026-12-22, D16). `GET /v3/balances/{currency}` answers "No wallet found for specified currency" before the first payment in that currency.
+- **Adding money** [V]: naira by bank transfer from the dashboard; any other currency only by moving it from another Flutterwave balance. — [top up](https://flutterwave.com/ng/support/payments/top-up-your-available-balance)
+- **What a transfer costs us** [V]: naira ₦10 up to 5,000, ₦25 up to 50,000, ₦50 above. Rwanda **RWF 500 for each mobile money transfer**, RWF 2,000 to a bank. — [transfer fees](https://flutterwave.com/ng/support/pricing/pricing-for-transfers-and-payouts). On a small job in Rwanda that is more than our commission, which is why OD-90 keeps a question open for the day Flutterwave pays there.
+- **Refunds** [V]: a card refund reaches the customer in 3 to 15 business days, a bank-transfer refund in 24 to 48 business hours. "Allow partial refunds" is a setting of the live account and was off: a partial refund would have been refused. On since 2026-12-22.
+- **The live account, read after a reload on 2026-12-22:** activated, all nine onboarding steps approved; cards, bank transfer and USSD in Nigeria and mobile money in Rwanda switched on; fees charged to the merchant (ADR-0034); preferred payment methods off; collections by API and checkout; transfers "via API only"; settlement to the payout balance; no payout rules.
+- **Not opened for this account yet:** the Balances and Transfers pages answer that compliance approval is required, and adding money by bank transfer answers that the account is not approved to use the feature. Whether a transfer by API works is therefore unknown until one is made. Support was asked on 2026-12-22; until they have opened it, providers are paid by hand (OD-89, ADR-0066, RB-04).
+- **Unproven on the live account:** Rwanda mobile money collection, the account name check (`accounts/resolve`), any transfer.
+
+---
+
 # Flutterwave API (v3) — research for the server-side adapter
 
 Researched 2026-12-05 for the `payments-webhook` / `payments-worker` Flutterwave adapter (NGN, RWF).
@@ -189,6 +203,10 @@ Short URL aliases used below:
 ## 9. Balances
 
 - [V] `GET /v3/balances/{currency}` → `{"status":"success","message":"Wallet balance fetched","data":{"currency":"NGN","available_balance":2168880,"ledger_balance":253125.82}}` — `NODE/documentation/misc.md` "Get balances per currency". All balances: `GET /v3/balances`.
+- [V] `available_balance` is what transfers are taken from; `ledger_balance` is collected and not settled yet. Before the first payment in a currency the answer is `status: "error"`, "No wallet found for specified currency" (API description, read 2026-12-22). With which HTTP status: **VERIFY-IN-RESEARCH**; the adapter reads the words on any answer that is a clear refusal.
+- [V] A payment reaches the available balance on the **next business day**; weekends and public holidays do not count, and international cards take five business days (help centre, settlement schedule and settlement in different currencies, read 2026-12-22). There is one balance for each currency.
+- [V] The highest transfer fees are NGN 50 and RWF 2,000 (price page, read 2026-12-22). The adapter allows for 7.5% VAT, which the sample fee of 26.875 in §7 carries, and NGN 50 of stamp duty; and for 18% VAT in Rwanda. Whether the stamp duty and Rwanda's VAT are taken from the balance is [A].
+- What the endpoint answers in test mode: **VERIFY-IN-RESEARCH**. If a test account has no balance, its payouts wait like real ones.
 
 ## 10. Test mode
 

@@ -17,9 +17,8 @@ All surfaces run on the mock data layer (`packages/suskii_data` mocks; `src/mock
 |---|---|---|
 | `/splash` — SplashPage | SH-35 (partial) | Bootstrap gate; no dedicated forced-update screen |
 | `/startup-error` — StartupErrorPage | SH-34, SH-35 (partial) | Bootstrap failure (offline, disabled country, force update) |
-| `/welcome` — WelcomePage | SH-01 | Country picker; status from server-style country pack |
-| `/onboarding` — OnboardingPage | SH-01 | Language selection, intro |
-| `/auth` — AuthPage | SH-02, SH-03, SH-04 | Phone/email OTP; social buttons disabled "coming soon" per SH-04 |
+| `/country-closed` — ClosedCountryPage | SH-01 | Before `/auth`, signed out only, while the server does not list the phone's country as open |
+| `/auth` — AuthPage | SH-01, SH-02, SH-03, SH-04 | The first screen since 2026-12-22, when the welcome and intro pages were removed; email and password, Google, Apple |
 | `/auth/mfa` — MfaPromptPage | SH-09 (placeholder) | Acknowledge-only prompt once per session (M2 placeholder) |
 | `/verify/customer` — CustomerVerificationPage | SH-06, SH-07 | Consent + liveness flow simulated; vendor SDK is a mock seam |
 | `/customer/home` — CustomerHomePage (shell tab) | CU-01 (entry), SH-08 (active-job banner) | Greeting, active jobs, category grid |

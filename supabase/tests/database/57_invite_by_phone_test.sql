@@ -1,11 +1,13 @@
--- Audit Z.20: inviting by phone tells a business owner nothing about whether the number has an
--- account. A number with one and a number without one get the same answer, the same row in the
--- member list and the same count; the invitation waits for the number to sign up and is claimed
--- when its owner first looks at their invitations.
+-- Audit Z.20: a business owner learns nothing about whether a phone number has an account. A number
+-- with one and a number without one have the same row in the member list and the same count; the
+-- invitation waits for the number to sign up and is claimed when its owner first looks at their
+-- invitations. Nobody can send one any more (C16 and D6, 20261222130500: a business invites by
+-- email address, 154_invite_by_email_test), so the two here are written as the function used to
+-- write them, and what is left of the old kind still works: listed, withdrawn, claimed, accepted.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = extensions, public;
-SELECT plan(20);
+SELECT plan(23);
 
 INSERT INTO auth.users (id, phone) VALUES
   ('f1111111-1111-4111-8111-575757575757', '2348000005701'),   -- the owner
@@ -34,17 +36,45 @@ SELECT pg_temp.act('f1111111-1111-4111-8111-575757575757');
 SET LOCAL ROLE authenticated;
 INSERT INTO iv VALUES ('org', public.register_organization('key-iv-org-000000001',
   'Invite Test Ltd', 'RC575757')::text);
-INSERT INTO iv VALUES ('id_has', public.invite_member_by_phone('key-iv-has-000000001',
-  pg_temp.v('org')::uuid, '+234 800 000 5702', 'worker')::text);
-INSERT INTO iv VALUES ('id_none', public.invite_member_by_phone('key-iv-none-00000001',
-  pg_temp.v('org')::uuid, '+234 800 000 5799', 'worker')::text);
 
-SELECT ok(pg_temp.v('id_has') IS NOT NULL AND pg_temp.v('id_none') IS NOT NULL,
-  'both invitations are accepted: no error for the number without an account');
+-- App build 38 still has the form. Everybody gets one answer, whatever they send.
+SELECT throws_ok(format($$SELECT public.invite_member_by_phone('key-iv-has-000000001', %L, %L,
+  'worker')$$, pg_temp.v('org'), a.phone), 'P0001', 'ERR_FEATURE_UNAVAILABLE',
+  'the owner cannot invite by phone: ' || a.what)
+FROM (VALUES ('+234 800 000 5702', 'a number with an account'),
+             ('+234 800 000 5799', 'a number without one'),
+             ('0803 not a phone', 'not a number at all')) a (phone, what);
+SELECT is((SELECT member_count FROM public.my_organization()), 1, 'and nothing is kept');
+RESET ROLE;
+SELECT pg_temp.act('f2222222-2222-4222-8222-575757575757');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(format($$SELECT public.invite_member_by_phone('key-iv-out-000000001', %L,
+  '+2348000005799', 'worker')$$, pg_temp.v('org')), 'P0001', 'ERR_FEATURE_UNAVAILABLE',
+  'and somebody outside the business gets the same answer');
+RESET ROLE;
+
+-- Two invitations from before the change: a number with an account is a member row still to be
+-- accepted, a number without one waits in the private table.
+INSERT INTO public.organization_members (organization_id, user_id, role, invited_by)
+VALUES (pg_temp.v('org')::uuid, 'f2222222-2222-4222-8222-575757575757', 'worker',
+        'f1111111-1111-4111-8111-575757575757');
+INSERT INTO private.org_phone_invitations (organization_id, phone_bidx, phone_masked, role,
+                                           invited_by)
+VALUES (pg_temp.v('org')::uuid, private.blind_index('org_invite_phone', '+2348000005799'),
+        private.mask_phone('+2348000005799'), 'worker', 'f1111111-1111-4111-8111-575757575757');
+INSERT INTO iv VALUES
+  ('id_has', private.org_invitation_id(pg_temp.v('org')::uuid,
+             'user:f2222222-2222-4222-8222-575757575757')::text),
+  ('id_none', private.org_invitation_id(pg_temp.v('org')::uuid,
+              'phone:' || encode(private.blind_index('org_invite_phone', '+2348000005799'), 'hex'))::text);
+
+SELECT pg_temp.act('f1111111-1111-4111-8111-575757575757');
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*)::int FROM public.my_organization_members()
+           WHERE user_id IN (pg_temp.v('id_has')::uuid, pg_temp.v('id_none')::uuid)), 2,
+  'both invitations are listed');
 SELECT isnt(pg_temp.v('id_has'), 'f2222222-2222-4222-8222-575757575757',
   'the account''s user id is not handed back');
-SELECT is(public.invite_member_by_phone('key-iv-none-00000001', pg_temp.v('org')::uuid,
-  '+2348000005799', 'worker')::text, pg_temp.v('id_none'), 'a retry is the same invitation');
 
 SELECT is(
   (SELECT role::text || '|' || status::text || '|' || verification_status::text || '|'
@@ -70,11 +100,12 @@ SELECT is((SELECT member_count FROM public.my_organization()), 3,
 SELECT ok(public.remove_member(pg_temp.v('org')::uuid, pg_temp.v('id_none')::uuid),
   'the owner withdraws the invitation to the number without an account');
 SELECT is((SELECT member_count FROM public.my_organization()), 2, 'and it is gone');
-INSERT INTO iv VALUES ('id_none2', public.invite_member_by_phone('key-iv-none-00000002',
-  pg_temp.v('org')::uuid, '+2348000005799', 'dispatcher')::text);
-SELECT is(pg_temp.v('id_none2'), pg_temp.v('id_none'),
-  'invited again, it comes back under the same id');
 RESET ROLE;
+-- One more, so there is one to claim below.
+INSERT INTO private.org_phone_invitations (organization_id, phone_bidx, phone_masked, role,
+                                           invited_by)
+VALUES (pg_temp.v('org')::uuid, private.blind_index('org_invite_phone', '+2348000005799'),
+        private.mask_phone('+2348000005799'), 'dispatcher', 'f1111111-1111-4111-8111-575757575757');
 
 SET LOCAL ROLE authenticated;
 SELECT throws_ok($$SELECT * FROM private.org_phone_invitations$$, '42501', NULL,

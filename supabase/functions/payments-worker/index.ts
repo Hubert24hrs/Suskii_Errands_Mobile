@@ -61,6 +61,20 @@ const run = createPaymentsWorker({
   async fail(id, reasonKey, retry) {
     rpcOrThrow((await admin.rpc("gateway_fail_outbox", { p_id: id, p_reason_key: reasonKey, p_retry: retry })).error);
   },
+  async defer(id, reasonKey, waitMinutes) {
+    const { error } = await admin.rpc("gateway_defer_outbox", {
+      p_id: id,
+      p_reason_key: reasonKey,
+      p_wait_minutes: waitMinutes,
+    });
+    // A database older than this worker cannot put an event off (PGRST202, no such function). It
+    // goes back the way it did then: tried again a minute later, and stuck after eight tries.
+    if (error?.code === "PGRST202") {
+      rpcOrThrow((await admin.rpc("gateway_fail_outbox", { p_id: id, p_reason_key: reasonKey, p_retry: true })).error);
+      return;
+    }
+    rpcOrThrow(error);
+  },
   async checkoutContext(paymentId) {
     const { data, error } = await admin.from("payments").select("payer_id, expires_at, status, checkout_url")
       .eq("id", paymentId).maybeSingle();

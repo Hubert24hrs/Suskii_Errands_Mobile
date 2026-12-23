@@ -34,9 +34,12 @@ const TITLE = "Suskii : Errands & Meet";
 const BODY = "You have a new update. Open the app to see it.";
 // A push that arrives an hour late is noise; the in-app inbox still has it.
 const TTL = "3600s";
+// Somebody is waiting on the line. The text says that and not who or about what (SH-17), and the push
+// is dropped with the call: the server gives one up after a minute.
+const CALL = { body: "Someone is calling you about an errand. Tap to answer.", ttl: "60s" };
 
-// A job alert (ADR-0059). Read 2026-12-19 from the v1 reference (projects.messages,
-// AndroidNotification): `sound` names a file in res/raw, `channel_id` must already have been created
+// A job alert (ADR-0059), and a call (ADR-0067). Read 2026-12-19 from the v1 reference
+// (projects.messages, AndroidNotification): `sound` names a file in res/raw, `channel_id` must already have been created
 // by the app or FCM falls back to the manifest's default channel, and on Android 8+ the channel's own
 // importance, sound and vibration win over these fields, which only drive Android 7. The app creates
 // `job_alerts` with the same sound and pattern (apps/mobile/lib/app/job_alerts.dart).
@@ -71,6 +74,8 @@ export class FcmSender implements NotificationSender {
     const accessToken = await this.tokens.get(signal);
     const url = `https://fcm.googleapis.com/v1/projects/${this.options.serviceAccount.project_id}/messages:send`;
 
+    const { body: text, ttl } = message.kind === "call_incoming" ? CALL : { body: BODY, ttl: TTL };
+
     let sent = 0;
     let lastReason = "fcm_failed";
     for (const device of devices) {
@@ -80,11 +85,11 @@ export class FcmSender implements NotificationSender {
         body: JSON.stringify({
           message: {
             token: device.pushToken,
-            notification: { title: TITLE, body: BODY },
+            notification: { title: TITLE, body: text },
             data,
             android: message.alert === "job"
-              ? { priority: "high", ttl: TTL, notification: JOB_ALERT }
-              : { priority: message.urgent ? "high" : "normal", ttl: TTL },
+              ? { priority: "high", ttl, notification: JOB_ALERT }
+              : { priority: message.urgent ? "high" : "normal", ttl },
           },
         }),
         signal,

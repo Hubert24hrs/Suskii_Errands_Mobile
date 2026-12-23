@@ -89,6 +89,7 @@ BEGIN
                             'admin_meet_moderation_queue', 'admin_meet_decide_case',
                             'admin_meet_decide_photo', 'admin_meet_report_queue',
                             'admin_meet_report_detail', 'admin_meet_resolve_report',
+                            'admin_meet_take_report',    -- 20261222130400, tested in 153
                             'admin_meet_suspend', 'admin_meet_approve_ban',
                             'admin_meet_lift_suspension', 'admin_meet_correct_birth_date',
                             'admin_meet_user_summary',
@@ -99,6 +100,7 @@ BEGIN
                             -- M1-PR6 (20261126120500), tested in 78.
                             'meet_conversations', 'meet_messages', 'meet_send_message',
                             'meet_mark_read', 'meet_react_to_message',
+                            'meet_ended_chats',          -- 20261222150700, tested in 178
                             -- M1-PR7 (20261126120600), tested in 79.
                             'meet_post_status', 'meet_delete_status', 'meet_status_ring',
                             'meet_view_status', 'meet_status_viewers', 'meet_game_catalogue',
@@ -163,8 +165,8 @@ SELECT is((SELECT count(*)::int FROM public.feature_flags
            WHERE key LIKE 'meet.%' AND NOT client_visible), 0,
   'all seven are client-visible (design 3.3)');
 SELECT is((SELECT count(*)::int FROM public.remote_config
-           WHERE key LIKE 'meet.%' AND country_code IS NULL), 49,
-  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch, the tier catalogue, the six perk settings, the renewal grace, Explore''s three and ADR-0047''s paid boosts');
+           WHERE key LIKE 'meet.%' AND country_code IS NULL), 50,
+  'the 32 M1 remote-config keys exist, the two M1-PR4 added, the two of ADR-0031, ADR-0035''s sandbox switch, the tier catalogue, the six perk settings, the renewal grace, Explore''s three, ADR-0047''s paid boosts and ADR-0065''s photo limits');
 SELECT set_eq(
   $$SELECT key FROM public.remote_config WHERE key LIKE 'meet.%' AND NOT client_visible$$,
   ARRAY['meet.require_device_integrity', 'meet.limits.new_conversations_per_day',
@@ -172,8 +174,9 @@ SELECT set_eq(
         'meet.area.min_update_hours', 'meet.contact_filter', 'meet.retention',
         'meet.notify.max_social_per_hour', 'meet.moderation.sla_hours',
         'meet.moderation.restrict_hours', 'meet.risk', 'meet.reports.auto_hold',
-        'meet.vip.accept_sandbox', 'meet.vip.renewal_grace_minutes', 'meet.boost.paid'],
-  'exactly the nine the design marks "server", M1-PR4''s two, ADR-0031''s hold rule, ADR-0035''s sandbox switch, the renewal grace and ADR-0047''s product map stay out of the apps');
+        'meet.vip.accept_sandbox', 'meet.vip.renewal_grace_minutes', 'meet.boost.paid',
+        'meet.photos.scan_hold'],
+  'exactly the nine the design marks "server", M1-PR4''s two, ADR-0031''s hold rule, ADR-0035''s sandbox switch, the renewal grace, ADR-0047''s product map and ADR-0065''s photo limits stay out of the apps');
 SELECT ok((SELECT b -> 'remote_config' ? 'meet.min_client_version'
                   AND NOT b -> 'remote_config' ? 'meet.contact_filter'
                   AND (b -> 'feature_flags' ->> 'meet.v5')::boolean IS FALSE
@@ -210,7 +213,7 @@ SELECT set_eq(
     'meet_daily_set', 'meet_get_profile', 'meet_nearby', 'meet_swipe', 'meet_send_signal',
     'meet_likes_summary', 'meet_matches', 'meet_unmatch',
     'meet_conversations', 'meet_messages', 'meet_send_message', 'meet_mark_read',
-    'meet_react_to_message',
+    'meet_react_to_message', 'meet_ended_chats',
     'meet_post_status', 'meet_delete_status', 'meet_status_ring', 'meet_view_status',
     'meet_status_viewers', 'meet_game_catalogue', 'meet_start_game', 'meet_answer_game',
     'meet_get_round', 'meet_daily_question', 'meet_answer_daily_question',
@@ -218,6 +221,7 @@ SELECT set_eq(
     'meet_verification_pose', 'meet_submit_verification',
     'admin_meet_moderation_queue', 'admin_meet_decide_case', 'admin_meet_decide_photo',
     'admin_meet_report_queue', 'admin_meet_report_detail', 'admin_meet_resolve_report',
+    'admin_meet_take_report',
     'admin_meet_suspend', 'admin_meet_approve_ban', 'admin_meet_lift_suspension',
     'admin_meet_correct_birth_date', 'admin_meet_user_summary',
     'admin_meet_verification_queue', 'admin_meet_decide_verification',
