@@ -231,7 +231,9 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
    with OD-79's phone number at sign-up (`changelogs/38.txt`). **Superseded again 2026-12-22**: the
    launch build is **39** (`changelogs/39.txt`). The production release saved in Play Console on
    21 December holds 38, so put 39 in its place before anything is sent for review. Promote 39, never
-   36, 37 or 38.
+   36, 37 or 38. **That came too late**: the upload of 39 on 23 December sent the saved release with 38
+   along (step 4), and Google approved it nine minutes later. It stands under *Changes ready to
+   publish*: **do not press *Publish* while 38 is in it.** A draft with 39 is saved beside it.
 2. **Green main.** `frontend-ci`, `mobile-native`, `mobile-ios` and `backend-db` green on the commit.
 3. **Staging first.** Actions → `mobile-release` → environment `staging`, platforms `both`,
    track `internal`. Install from the internal track and TestFlight; run the smoke list in §5.
@@ -239,6 +241,14 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
    pubspec's version) or run the workflow with `prod`. Android lands on the chosen track —
    `production` uploads as a **draft**, so a person starts the rollout in Play Console. iOS lands
    in TestFlight; submit for review from App Store Connect.
+   **An upload to Play sends more than the build.** With it goes, for review, everything that is saved
+   in Play Console and not sent yet: a release, the store text, the declarations, whatever the track of
+   the upload [V, 2026-12-23: submission 15, source *API*, at the minute build 39 reached internal
+   testing]. Google's default for that call is to cancel a review that is running and submit all
+   changes ([`changesInReviewBehavior`](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)),
+   and `changesNotSentForReview` is there for the time after a rejection. So open *Publishing overview*
+   before every upload: under *Changes not yet submitted for review* stands only what may go. Managed
+   publishing keeps what Google approves behind *Publish*, so it stays on.
 5. **Roll out gradually.** Play: staged rollout 5% → 20% → 50% → 100%, a day apart, watching
    crash-free sessions and support tickets. App Store: phased release for automatic updates.
    **1.6.0 is the exception and goes to everybody at once (100%)**: 1.5.0 stops working the same day,

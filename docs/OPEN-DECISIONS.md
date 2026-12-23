@@ -122,7 +122,7 @@ that checklist includes counsel's answers to OD-37, OD-38 and OD-42 (M1) and OD-
 | OD-48 | Text statuses for Members in M1, before VIP exists? | **Yes, text only.** Photo statuses need photo verification and pre-moderation. Posting becomes a Silver (VIP) perk when `meet.vip` is on | Proposed | Owner | M1-PR7 | ADR-0026 D13 |
 | OD-49 | An automatic discovery hold on underage and child-safety reports, against OD-25's "nothing automatic" | **Yes**: a reversible visibility hold, not a sanction. Suspensions stay human decisions | Proposed, and **in force as the default** (built in M1-PR4). Not answered by the owner's 2026-12-01 decision, which did not mention it. ADR-0031 adds a threshold hold on top as Claude Code's implementation; that extension is OD-60 | Owner | M1-PR4 | ADR-0026 D16; **ADR-0031** |
 | OD-50 | The Meet restricted-terms list and the Pidgin, Yoruba, Igbo and Hausa number words in the contact filter | Seeded as data, every term `[A]`, until counsel signs the terms (as OD-24) and native speakers review the number words. The filter's test vectors mark each such word `[A]`. The same reviewers confirm the Meet first-name rule: since the review of M1-PR3 each letter may carry up to two combining accents after NFC, which covers a tone over ọ or ẹ; whether any Yoruba, Igbo or Hausa spelling needs more is `[A]` | Open | Counsel + native speakers | m1 readiness | Design §8.2; `contracts/v1/fixtures/meet/contact_filter_cases.json` |
-| OD-51 | Revenue on the personal payments profile before OD-29 is settled | Decision 4 supersedes OD-29 **for in-app digital goods only**; the financial-features declaration stays "none". Either accept revenue on the personal profile with monthly report downloads (RB-18), or wait for the organisation account | Open | Owner | m2 readiness | ADR-0028; design §10.1 risk 4 |
+| OD-51 | Revenue on the personal payments profile before OD-29 is settled | Decision 4 supersedes OD-29 **for in-app digital goods only**; the financial-features declaration stays "none". Either accept revenue on the personal profile with monthly report downloads (RB-18), or wait for the organisation account | **Answered 2026-12-23** (Resolved, below) | Owner | m2 readiness | ADR-0028; design §10.1 risk 4 |
 | OD-52 | Does a block made in Meet also apply to errands? | **Yes.** `is_blocked_pair` is unchanged and applies everywhere; `blocks.source` records where the block was made | Proposed | Owner | M1-PR4 | Design §8.4 |
 | OD-53 | A Supabase plan upgrade and working backups before Meet leaves testers (revisits OD-33) | **Required.** Both are readiness items the database enforces before `meet.v5` goes beyond testers and before purchases: photos fill the Free plan's storage at about 600 profiles, and balances and purchase tokens are money-equivalent records | Proposed (enforced by the readiness guard) | Owner | m1 readiness | ADR-0026 D23; design §2.11 |
 
@@ -242,7 +242,7 @@ owner can answer. Each has a default in force today.
 | OD-80 | When in-app payment may start | Payment from 14 days after a notice to current users (terms decision D-O3, 2026-12-18) | **Answered 2026-12-21** (Resolved, below) | Owner | Before 1.6.0 is published | Release review 2026-12-21 |
 | OD-81 | What a provider must send to be verified | Since ADR-0062 (2026-12-20): the ID number, a photo of the document and a police clearance certificate, each checked by an officer. **No client records the `criminal_record_check` consent** that `submit_police_clearance` requires (found 2026-12-21; staging has never recorded one), so the police step could never be completed and nobody could be verified | **Answered 2026-12-21** (Resolved, below) | Owner | Before providers sign up on production | `20261012130000_sealed_pii.sql` (the consent check), `20261220160000_provider_verification_by_officer.sql` (the default steps) |
 
-## Raised while preparing build 39 (OD-82 to OD-93, 2026-12-22 and 2026-12-23)
+## Raised while preparing build 39 (OD-82 to OD-94, 2026-12-22 and 2026-12-23)
 
 | ID | Topic | Default we were building | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|
@@ -258,6 +258,7 @@ owner can answer. Each has a default in force today.
 | OD-91 | The sentences of the privacy policy, the terms, the Meet guidelines and the Play listing that change with 1.6.0, and what happens to the account of somebody under 18 | The pages of 21 December; section 15 of the policy deleted every such account | **Answered 2026-12-23** (Resolved, below) | Owner | Before the build goes to Google for review | `docs/HANDOVER.md` section 8 |
 | OD-92 | What happens to the accounts and data on the previous backend | Nothing was promised | **Answered 2026-12-23** (Resolved, below) | Owner | Before the notice to people on 1.5.0 is sent | `docs/store/notice-to-1-5-0-users.md` |
 | OD-93 | Whether *Share live trip* is switched on with this release | Off: the policy said that only the customer sees where the provider is | **Answered 2026-12-23** (Resolved, below) | Owner | After the customer website is on production | RB-08, *Trip sharing* |
+| OD-94 | Whether Google's reviewer sees Suskii Meet before it opens to everyone | Meet stays closed until release day, and the reviewer is told nothing about it | **Answered 2026-12-23** (Resolved, below) | Owner | Before the build and the store forms go to Google | RB-17 section 8; RB-15 row 25 |
 
 ## Resolved
 
@@ -302,9 +303,11 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 | OD-91 | **All approved as proposed** (owner, 2026-12-23; the sentences stand numbered in the go-live guide). On somebody under 18: when our staff learn that an account belongs to one, it is closed and its data deleted; a date of birth typed into Suskii Meet closes only Suskii Meet, for 30 days, because a date can also be typed wrong | 2026-12-23 | `apps/web-marketing/src/content`; ADR-0064 for the 30 days |
 | OD-92 | **The previous backend stays for 30 days after 1.6.0 is out, then it is deleted**, and the notice to its users says so (owner, 2026-12-23) | 2026-12-23 | `docs/store/notice-to-1-5-0-users.md`. The deletion itself is asked for again on the day |
 | OD-93 | **Yes, once the customer website is on production** (owner, 2026-12-23) | 2026-12-23 | Privacy policy sections 5 and 8; RB-08, *Trip sharing*, for the order of the three steps |
+| OD-51 | **Meet's revenue goes to the organisation account's payments profile** (owner, 2026-12-23). The app has belonged to that Play account since 2026-12-04 | 2026-12-23 | `owner_od51_revenue` on Meet's opening checklist, ticked by the owner in the console; RB-20 |
+| OD-94 | **Yes, for two accounts only: the reviewer's and the owner's** (owner, 2026-12-23). The store page and the forms describe Meet, so the reviewer has to be able to find it. It opens to everybody on release day, as decided in OD-82 | 2026-12-23 | `private.meet_testers`; the seven switches stay on testers only until line f of RB-08, *Phase B* |
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-18** (tax on referral payouts; referrals are off on production),
 the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
 webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
 the default is built. OD-77 and OD-78 were answered on 2026-12-19, OD-79, OD-12, OD-80 and OD-81 on 2026-12-21, OD-82 to OD-90 on
-2026-12-22, OD-91 to OD-93 on 2026-12-23.
+2026-12-22, OD-51 and OD-91 to OD-94 on 2026-12-23.

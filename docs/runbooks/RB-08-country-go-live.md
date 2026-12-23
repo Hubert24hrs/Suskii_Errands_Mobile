@@ -351,7 +351,10 @@ backend, *the old backend* below, until line h.
 - **d. One real errand in each open country** on the build that will be published: paid, confirmed,
   paid out and recorded. One more is paid and refunded (HANDOVER §8). In Rwanda one is paid with MTN
   and one with Airtel. During each errand the two people call each other once in the app. Allow two
-  days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). **In the
+  days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). An errand's
+  country is the customer's, not the pickup's, and no screen moves an account to a country its owner is
+  not in, so for a test from another country both accounts are moved in the database and moved back
+  afterwards: never with an errand open or an offer waiting, and with a row in `audit.log`. **In the
   same days:**
   - **a few providers in each open country** sign up in the build that will be published, are approved
     in the console, choose their services and their area, and have been online once. Without them the
