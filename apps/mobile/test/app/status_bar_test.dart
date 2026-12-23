@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:suskii_mobile/app/in_app_launch.dart';
 import 'package:suskii_mobile/app/router.dart';
 import 'package:suskii_mobile/features/customer/call_page.dart';
 import 'package:suskii_mobile/features/shared/photo_viewer.dart';
