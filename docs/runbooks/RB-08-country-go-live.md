@@ -477,6 +477,9 @@ Ask Suskii is not in the order. It goes on when the steps in RB-11 are done, bef
      `web-marketing` and `web-admin`. Not `all`, and not `web-customer` before line g: it would be
      built against production too. The rewritten terms are published with the first. Check that
      `openIn` in `apps/web-marketing/src/lib/i18n/en.ts` names the countries that are open.
+     The same day, run `web-deploy` for `web-customer` with *Deploy* switched off. It builds the site
+     against production, reports its size and changes nothing: a fault found now has days to be
+     mended, and on line g's day it would hold up the launch.
    - **Then the app and the customer website together** (line g). Publish the new build (RB-15) and run
      `web-deploy` for `web-customer`: from here on people make their accounts on production. When
      Google Play offers the build to everybody, raise `min_supported_app_version` to it (RB-13), never
@@ -492,6 +495,10 @@ Ask Suskii is not in the order. It goes on when the steps in RB-11 are done, bef
 
 7. **Afterwards:**
    - Look at the queues every day from now on (RB-01, *The queues, every day*).
+   - Some weeks later, in the next build and website: take out the sentences that begin "Used Suskii
+     before this update?" (`authResetSentNote` and `errInvalidCredentials` in `app_en.arb`, and the same
+     two in the website's `en.ts`). They are for the people of 1.5.0, and read wrongly once nobody comes
+     from there any more.
    - On any backend that was migrated with float jobs in flight, find those left without a receipt
      (OD-72 (c)). Support asks each provider to file a first receipt from the job screen:
 

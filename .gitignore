@@ -99,3 +99,6 @@ coverage/
 # Playwright (tests/web-smoke)
 test-results/
 playwright-report/
+
+# What a picture test writes when it fails; the pictures to compare with are in goldens/
+apps/mobile/test/**/failures/

@@ -264,7 +264,7 @@ together with the store forms.
 | 10, *Evidence copied with a Suskii Meet report* | The words such a hold is about are kept for the moderator, also when the profile is deleted | "Evidence copied with a Suskii Meet report, and the words of a bio or an answer that says its author is under 18"; "The report or the review being closed" |
 | 7, *The other person's copy* | A chat closes for both people when one of them deletes their Meet profile. Nobody can read it afterwards, and it can still be reported from the safety centre | "The other person's copy. When you delete your Meet profile or your account, your chats close for both of you. We keep a copy for 30 days, so that what was said can still be reported, and then delete it for both of you.", for the first two sentences |
 | 3, *Business accounts* | A business invites people by email address | Added: ", and the email address of somebody the business invites, of which we keep only a scrambled and a masked form" |
-| 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
+| 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment or a withdrawal in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
 
 **The terms:**
 
@@ -286,9 +286,11 @@ together with the store forms.
 | The same, the line about under 18 | Somebody's own words can hold their profile | "A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically." |
 
 All of these words are also in the second tab of the owner's go-live guide, numbered, so that the owner can
-answer by number. Number 26 there is a question about section 15 of the policy, with suggested words.
+answer by number. Number 26 there is a question about section 15 of the policy, with suggested words, and
+number 45 is the sentence about trip sharing below.
 
-**Later, at line g, and only if trip sharing is to go on** (RB-08, *Trip sharing*). Sections 5 and 8 say
+**For trip sharing, which goes on once the customer website is live (line g), if the owner agrees** (RB-08's
+table, *Trip sharing*). It goes into the pages with the others. Sections 5 and 8 say
 that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you
 give a trip link to sees the status of the errand, where it is going and the provider's position while
 they are on the way, have arrived or are working. No names, numbers or amounts. A link works for four
@@ -327,11 +329,11 @@ hours at most, and stops when the job ends or when you stop sharing."
    the finding *customer*: the whole price goes back and the service charge stays (ADR-0054). Wait
    until the money is back on the card, in the bank or in the wallet it came from. The status in the
    console is not enough, and a mobile money refund can take up to 7 days.
-6. **Emails.** The free Resend plan sends 100 a day, from 00:00 to 24:00 UTC, staging included, and
-   refuses the next one (OD-88). Everybody on 1.5.0 makes a new account that day. So staging sends
-   none, the notice to those people does not go through Resend, and somebody looks at Resend's usage
-   page during the day. If it passes 80, change the plan to Pro on its billing page. Signing in with
-   Google needs no email.
+6. **Emails.** The Resend plan has a daily limit that staging shares (OD-88), and everybody on 1.5.0
+   makes a new account that day. So staging sends none, the notice to those people does not go
+   through Resend, and somebody looks at Resend's usage page during the day. If it comes close to the
+   limit shown there, change the plan to Pro on its billing page. Signing in with Google needs no
+   email.
 7. **Play's Data safety form says Yes to partial deletion**, because Meet opens with this release
    (`docs/store/play-data-safety.md`). Change it before the release is sent for review.
 8. **Meet**: RB-08, *Opening Suskii Meet to everyone*.

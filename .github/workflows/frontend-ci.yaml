@@ -80,7 +80,7 @@ jobs:
   # verified them until this job, because until this commit they were not in the repository at
   # all (audit 2026-09-22d, W.5). `next build` type-checks as it compiles, so a build is the
   # cheapest thing that catches a broken page. It is not a substitute for tests: each app's unit
-  # tests run after its build (web-marketing has none, hence --if-present).
+  # tests run after its build.
   web:
     runs-on: ubuntu-latest
     strategy:
