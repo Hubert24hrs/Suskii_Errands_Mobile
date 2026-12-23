@@ -27,6 +27,8 @@ export const ErrorCodes = {
   alreadyReviewed: 'ERR_ALREADY_REVIEWED',
   /** Made here, not by the server: the officer's screen was older than the queue. */
   sentAgain: 'ERR_SENT_AGAIN',
+  /** Made here: the link was given, but the document behind it did not arrive. */
+  fileNotOpened: 'ERR_FILE_NOT_OPENED',
 
   // Onboarding (admin-onboard)
   accountExists: 'ERR_ACCOUNT_EXISTS',

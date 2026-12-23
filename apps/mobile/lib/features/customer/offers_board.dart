@@ -283,7 +283,13 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        Text(l10n.offersPickedBanner(picked.providerName)),
+                        Text(
+                          l10n.offersPickedBanner(
+                            picked.providerName.trim().isEmpty
+                                ? l10n.offersUnnamedInText
+                                : picked.providerName,
+                          ),
+                        ),
                         const SizedBox(height: SSpacing.sm),
                         SButton(
                           key: const ValueKey<String>('offers.chooseAnother'),
@@ -360,6 +366,7 @@ class _OffersBoardState extends ConsumerState<OffersBoard> {
             for (final Offer offer in ordered) ...<Widget>[
               SOfferCard(
                 offer: offer,
+                unnamedLabel: l10n.offersUnnamed,
                 acceptLabel: l10n.offersAccept,
                 counterLabel: l10n.offersCounter,
                 declineLabel: l10n.offersDecline,

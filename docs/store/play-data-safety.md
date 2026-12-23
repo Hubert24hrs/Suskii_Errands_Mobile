@@ -135,12 +135,12 @@ sent for review. Against the form published on 2026-12-03, these answers changed
   above) to Fraud prevention, security and compliance.
 
 Every type is collected and none is shared. Only call audio is ephemeral, so it is disclosed but not
-shown on the listing. Partial deletion stays **No**: the only partial deletion the app offers is
-deleting the Meet profile, and Meet is off on production. Answer **Yes** when Meet opens there.
+shown on the listing.
 
-**To change before 1.6.0 is sent for review (2026-12-22).** Meet opens to everyone on production with
-this release (OD-82), so **partial deletion becomes Yes**: a person can delete just their Meet profile
-in the app and keep their account. Nothing else in the form changes:
+**Changed for 1.6.0 (saved 2026-12-23, goes out with the release).** Meet opens to everyone on
+production with this release (OD-82), so **partial deletion is Yes**: a person can delete just their
+Meet profile in the app and keep their account. The form then asks for an address about it, which is the
+delete-account page: it says how. Nothing else in the form changed:
 
 - Google Cloud Vision, which checks Meet photos from this release on, is one more service provider
   (*Sharing*, below).

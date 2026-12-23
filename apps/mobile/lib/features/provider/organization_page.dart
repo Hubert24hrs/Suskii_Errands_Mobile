@@ -12,6 +12,12 @@ import '../../app/labels.dart';
 import '../../app/providers.dart';
 import '../shared/business_registration_form.dart';
 
+/// Somebody who signed up with an email may not have given a name.
+String _memberName(AppLocalizations l10n, OrgMember member) =>
+    member.displayName.trim().isEmpty
+    ? l10n.orgMemberUnnamed
+    : member.displayName;
+
 String _fmtDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
@@ -338,7 +344,7 @@ class _OrgBody extends ConsumerWidget {
             for (final worker in workers)
               ListTile(
                 leading: const Icon(Icons.engineering_outlined),
-                title: Text(worker.displayName),
+                title: Text(_memberName(l10n, worker)),
                 onTap: () => Navigator.of(sheetContext).pop(worker.userId),
               ),
           ],
@@ -434,7 +440,7 @@ class _OrgBody extends ConsumerWidget {
             .where((a) => a.organizationId == organization.id)
             .firstOrNull;
     final memberNames = <String, String>{
-      for (final m in members) m.userId: m.displayName,
+      for (final m in members) m.userId: _memberName(l10n, m),
     };
 
     return RefreshIndicator(
@@ -627,7 +633,10 @@ class _OrgBody extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(member.displayName, style: theme.textTheme.titleSmall),
+                  Text(
+                    _memberName(l10n, member),
+                    style: theme.textTheme.titleSmall,
+                  ),
                   const SizedBox(height: SSpacing.xs),
                   Text(
                     l10n.orgMemberJobs(member.jobsCompleted),

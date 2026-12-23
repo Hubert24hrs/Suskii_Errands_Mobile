@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:suskii_core/suskii_core.dart';
@@ -48,17 +49,22 @@ class MeetFrame extends ConsumerWidget {
     final ambient = Theme.of(context);
     final doodle =
         !immersive && ambient.extension<SuskiiColors>()?.doodleInk != null;
-    final framed = Theme(
-      data: !doodle
-          ? SAppTheme.dark()
-          : ambient.brightness == Brightness.dark
-          ? SAppTheme.dark(doodle: true)
-          : SAppTheme.light(doodle: true),
-      child: MeetPhotoScope(
-        loader: ref.watch(meetPhotoLoaderProvider),
-        session: ref.watch(sessionUserIdProvider) ?? '',
-        dataSaver: ref.watch(meetDataSaverProvider),
-        child: child,
+    final theme = !doodle
+        ? SAppTheme.dark()
+        : ambient.brightness == Brightness.dark
+        ? SAppTheme.dark(doodle: true)
+        : SAppTheme.light(doodle: true);
+    final framed = AnnotatedRegion<SystemUiOverlayStyle>(
+      // For its pages without a top bar: a status is dark in a light app.
+      value: SAppTheme.statusBar(theme.brightness),
+      child: Theme(
+        data: theme,
+        child: MeetPhotoScope(
+          loader: ref.watch(meetPhotoLoaderProvider),
+          session: ref.watch(sessionUserIdProvider) ?? '',
+          dataSaver: ref.watch(meetDataSaverProvider),
+          child: child,
+        ),
       ),
     );
     return secure ? SecureScreen(child: framed) : framed;

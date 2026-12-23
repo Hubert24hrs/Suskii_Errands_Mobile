@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../components/doodle.dart';
 import '../tokens/colors.dart';
@@ -21,6 +22,18 @@ abstract final class SAppTheme {
     _darkScheme(),
     doodle ? SuskiiColors.darkDoodle : SuskiiColors.dark,
   );
+
+  /// The phone's own clock and battery, readable at the top of a page of
+  /// [page] brightness.
+  static SystemUiOverlayStyle statusBar(Brightness page) =>
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: page == Brightness.light
+            ? Brightness.dark
+            : Brightness.light,
+        // iOS asks for the page's brightness, Android for the icons'.
+        statusBarBrightness: page,
+      );
 
   static const PageTransitionsTheme _transitions = PageTransitionsTheme(
     builders: <TargetPlatform, PageTransitionsBuilder>{
@@ -168,6 +181,9 @@ abstract final class SAppTheme {
               )
             : extra.background,
         foregroundColor: scheme.onSurface,
+        // Flutter reads a see-through bar as black and would draw the phone's
+        // clock white, on paper.
+        systemOverlayStyle: statusBar(scheme.brightness),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,

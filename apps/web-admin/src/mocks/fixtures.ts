@@ -24,7 +24,6 @@ import type {
   DisputeCase,
   DisputeInfoRequestAdmin,
   DisputeStaffNote,
-  DocumentViewGrant,
   FeatureFlag,
   JobAdminView,
   JobChatMessage,
@@ -155,7 +154,6 @@ export class MockDatabase {
   // Verification
   verificationQueue: Record<string, VerificationQueueItem> = {};
   /** Document view grants by viewToken. */
-  documentViewGrants: Record<string, DocumentViewGrant> = {};
   /** Meet selfies; only `submitted` ones are in the queue. */
   meetVerifications: Record<string, MeetVerificationItem & { status: 'submitted' | 'approved' | 'rejected'; reasonCode?: string }> = {};
 

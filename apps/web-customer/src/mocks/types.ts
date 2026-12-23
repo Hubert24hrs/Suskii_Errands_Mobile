@@ -1391,7 +1391,6 @@ export interface ProviderOnboardingInput {
   serviceCategoryIds: string[];
   serviceAreaIds: string[];
   vehicleType?: VehicleType;
-  businessName?: string;
 }
 
 /** Step input, typed per kind (the mobile `submitStep(kind, Object input)`). */

@@ -10,6 +10,7 @@ import {
   catalogRepository,
   organizationRepository,
   providerKycRepository,
+  userRepository,
 } from '@/lib/repositories';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import type {
@@ -48,6 +49,7 @@ const VEHICLES: VehicleType[] = ['walking', 'bicycle', 'motorcycle', 'tricycle',
 interface Saved {
   profile: ProviderKycProfile;
   businesses: BusinessAccount[];
+  name: string;
 }
 
 /**
@@ -59,11 +61,12 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
   const saved = useQuery({
     queryKey: ['provider', 'setup'],
     queryFn: async (): Promise<Saved> => {
-      const [profile, businesses] = await Promise.all([
+      const [profile, businesses, user] = await Promise.all([
         providerKycRepository.getKycProfile(),
         organizationRepository.getMyBusinessAccounts(),
+        userRepository.getProfile(),
       ]);
-      return { profile, businesses };
+      return { profile, businesses, name: user.displayName.trim() };
     },
     staleTime: Infinity,
     gcTime: 0,
@@ -97,7 +100,7 @@ export function OnboardingClient({ locale, dict }: { locale: Locale; dict: Dicti
 }
 
 function SetupForm({
-  saved: { profile, businesses },
+  saved: { profile, businesses, name: savedName },
   categories,
   areas,
   locale,
@@ -122,6 +125,10 @@ function SetupForm({
   const owned = businesses.find((b) => b.role === 'owner');
   const providerBusiness = businesses.find((b) => b.isProvider && b.role === 'owner');
   const [kind, setKind] = useState<ProviderKind>(owned?.isProvider ? 'business' : profile.kind);
+  // Customers read it on every offer. Signing up with an email never asks for one (only Google
+  // brings it), so somebody who works on their own gives it here; a business has its own.
+  const [name, setName] = useState(savedName);
+  const nameOnFile = useRef(savedName);
   // A business already registered to order errands is the same company: start
   // from its details. The registration number is sealed, so it is typed again.
   const [business, setBusiness] = useState<BusinessFieldValues>(() => ({
@@ -157,13 +164,16 @@ function SetupForm({
       serviceCategoryIds: services,
       serviceAreaIds: states,
       vehicleType: approved ? undefined : vehicle || undefined,
-      businessName: registering && !approved ? business.legalName.trim() || undefined : undefined,
     };
     const forInput = JSON.stringify(input);
     if (key.current?.forInput !== forInput) key.current = { forInput, key: newIdempotencyKey() };
     setBusy(true);
     setNotice(undefined);
     try {
+      if (kind === 'individual' && name.trim() !== nameOnFile.current) {
+        queryClient.setQueryData(['user', 'me'], await userRepository.updateDisplayName(name));
+        nameOnFile.current = name.trim();
+      }
       await providerKycRepository.saveOnboarding(input, key.current.key);
       key.current = undefined;
       if (registering) {
@@ -222,6 +232,20 @@ function SetupForm({
             ))}
           </div>
         </fieldset>
+        {kind === 'individual' ? (
+          <label className="flex flex-col gap-xs">
+            <span className={labelClass}>{t.name}</span>
+            <input
+              data-testid="onboarding-name"
+              autoComplete="name"
+              value={name}
+              maxLength={80}
+              onChange={(e) => setName(e.target.value)}
+              className={inputClass}
+            />
+            <span className={mutedText}>{t.nameHint}</span>
+          </label>
+        ) : null}
         {kind === 'business' && providerBusiness ? (
           <p
             data-testid="onboarding-business-status"
@@ -345,7 +369,11 @@ function SetupForm({
             type="button"
             data-testid="onboarding-save"
             disabled={
-              busy || services.length === 0 || states.length === 0 || (registering && !businessFieldsComplete(business))
+              busy ||
+              services.length === 0 ||
+              states.length === 0 ||
+              (kind === 'individual' && name.trim() === '') ||
+              (registering && !businessFieldsComplete(business))
             }
             onClick={() => void save()}
             className={btnPrimary}

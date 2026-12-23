@@ -203,6 +203,54 @@ void main() {
     await app.dispose(tester);
   });
 
+  // Signing up with an email never asked for a name, so a customer read "You're
+  // negotiating with ." and an offer card with nobody on it.
+  testWidgets('somebody without a name gives one before they can go on', (
+    tester,
+  ) async {
+    final app = await signedIn(tester);
+    final db = app.database;
+    final me = app.behavior.currentUserId;
+    db.users[me] = db.users[me]!.copyWith(displayName: '');
+    await app.run(
+      tester,
+      () => app.container
+          .read(authRepositoryProvider)
+          .signInWithPassword('ada@example.com', 'letters-and-1'),
+    );
+    await saved(tester, app);
+    await goTo(tester, app, AppRoutes.providerOnboarding);
+    expect(find.text(l10n.providerNameHelp), findsOneWidget);
+
+    final name = find.byKey(const ValueKey<String>('onboarding.name'));
+    final next = find.widgetWithText(SButton, l10n.actionContinue);
+    for (final nothing in <String>['', '   ']) {
+      await tester.enterText(name, nothing);
+      await settle(tester);
+      expect(tester.widget<SButton>(next).onPressed, isNull);
+    }
+    // A business is known to customers by its own name.
+    await tapOn(tester, find.text(l10n.providerKindBusiness));
+    expect(name, findsNothing);
+    await tapOn(tester, find.text(l10n.providerKindIndividual));
+
+    await tester.enterText(name, ' Chidi Obi ');
+    await settle(tester);
+    await tapOn(tester, next);
+    expect(db.users[me]!.displayName, 'Chidi Obi');
+    expect(stored(app).serviceCategoryIds, hasLength(2));
+    await app.dispose(tester);
+  });
+
+  testWidgets('a name already given is there', (tester) async {
+    final app = await signedIn(tester);
+    await saved(tester, app);
+    final given = app.database.users[app.behavior.currentUserId]!.displayName;
+    await goTo(tester, app, AppRoutes.providerOnboarding);
+    expect(find.widgetWithText(TextField, given), findsOneWidget);
+    await app.dispose(tester);
+  });
+
   testWidgets('nothing can be saved before it has been read', (tester) async {
     final app = await signedIn(tester);
     await saved(tester, app);

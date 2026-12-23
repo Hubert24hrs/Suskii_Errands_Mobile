@@ -28,6 +28,7 @@ const en = {
     submit: 'Submit',
     yes: 'Yes',
     no: 'No',
+    noName: 'No name',
     loadMore: 'Load more',
     remove: 'Remove',
     copy: 'Copy',
@@ -68,6 +69,7 @@ const en = {
     ERR_ALREADY_REVIEWED: 'Another admin already reviewed this item.',
     ERR_SENT_AGAIN:
       'This person has sent something new since you opened it. Look at the new one before you decide.',
+    ERR_FILE_NOT_OPENED: 'The document could not be opened. Try again in a moment.',
     ERR_NOT_FOUND: 'This record does not exist or was removed.',
     ERR_MFA_INVALID: 'That authenticator code is not correct. Try again.',
     ERR_MFA_REQUIRED: 'Two-factor authentication is required for this account.',
@@ -498,8 +500,11 @@ const en = {
       viewDocumentNumberedCta: 'View document {n}',
       noIdPhoto:
         'There is no ID photo here yet. Compare the number with the photo before you approve it.',
-      shortLivedNotice: 'Document access expires in 60 seconds and is logged.',
-      tokenExpired: 'Access expired. Request a new document link.',
+      shortLivedNotice: 'The document stays open for 60 seconds. Every opening is logged.',
+      timeUp: 'The 60 seconds are over. Press View document to see it again.',
+      pictureLabel: 'The document they sent',
+      resizeCta: 'Make the picture larger or smaller',
+      openPdf: 'Open the PDF in a new tab',
     },
     // The server's own step names, where one console tab holds more than one of them.
     stepKinds: {
@@ -518,6 +523,7 @@ const en = {
       title: 'What the person typed',
       notice: 'Check it against the document before you approve. Opening it is logged.',
       showCta: 'Show details',
+      hideCta: 'Hide details',
       none: 'Nothing is on file for this step. A rejected ID number is not kept, so the person has to send it again.',
       fields: {
         id_type: 'ID type',

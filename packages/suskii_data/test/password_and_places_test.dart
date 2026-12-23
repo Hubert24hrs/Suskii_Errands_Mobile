@@ -4,6 +4,24 @@ import 'package:suskii_data/suskii_data.dart';
 import 'package:suskii_domain/suskii_domain.dart';
 import 'package:test/test.dart';
 
+/// Answers a sign up with [answer], or takes it when there is none.
+class _SignUpGateway implements SupabaseGateway, GoTrueClient {
+  _SignUpGateway(this.answer);
+
+  final Object? answer;
+
+  @override
+  GoTrueClient get auth => this;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      invocation.memberName == #signUp
+      ? answer == null
+            ? Future<AuthResponse>.value(AuthResponse())
+            : Future<AuthResponse>.error(answer!)
+      : super.noSuchMethod(invocation);
+}
+
 /// Email and password sign in and the home address (2026-12-01).
 void main() {
   late MockDatabase db;
@@ -49,6 +67,56 @@ void main() {
         mapSupabaseError(const AuthApiException('x', code: 'insufficient_aal'))
             .code,
         ErrorCodes.secondFactorRequired,
+      );
+    });
+  });
+
+  group('signing up with an email that already has an account', () {
+    Future<void> signUp(Object? answer) =>
+        SupabaseAuthRepository(_SignUpGateway(answer))
+            .signUpWithPassword('ada@example.com', 'letters-and-1');
+
+    // On our projects GoTrue says so, and the page read "Something went wrong.
+    // Please try again." instead of what to do.
+    test('completes like a new one', () async {
+      await signUp(null);
+      await signUp(
+        const AuthApiException(
+          'User already registered',
+          statusCode: '422',
+          code: 'user_already_exists',
+        ),
+      );
+    });
+
+    test('and any other refusal is still said', () async {
+      await expectLater(
+        signUp(
+          const AuthApiException('x', statusCode: '422', code: 'weak_password'),
+        ),
+        throwsA(
+          isA<AppError>().having(
+            (AppError e) => e.code,
+            'code',
+            ErrorCodes.weakPassword,
+          ),
+        ),
+      );
+      await expectLater(
+        signUp(
+          const AuthApiException(
+            'x',
+            statusCode: '422',
+            code: 'signup_disabled',
+          ),
+        ),
+        throwsA(
+          isA<AppError>().having(
+            (AppError e) => e.code,
+            'code',
+            ErrorCodes.unknown,
+          ),
+        ),
       );
     });
   });

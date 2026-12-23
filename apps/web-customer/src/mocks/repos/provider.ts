@@ -312,6 +312,17 @@ export class MockProviderRepository extends MockRepo {
   }
 }
 
+/** `set_job_status`: within 150 metres of the pickup, as the crow flies. */
+function atPickup(job: JobRequest, position: GeoPoint | undefined): boolean {
+  const pickup = job.pickup?.point;
+  if (!pickup || !position) return false;
+  const metresPerDegree = 111_320;
+  const north = (position.latitude - pickup.latitude) * metresPerDegree;
+  const east =
+    (position.longitude - pickup.longitude) * metresPerDegree * Math.cos((pickup.latitude * Math.PI) / 180);
+  return Math.hypot(north, east) <= 150;
+}
+
 /**
  * The provider's side of job execution: the state machine runs here the way
  * `set_job_status`, `verify_pin` and `submit_proof` run it server-side.
@@ -355,7 +366,7 @@ export class MockProviderJobRepository extends MockRepo {
           in_progress: 'completed_by_provider',
         };
         if (allowed[job.status] !== target) throw new AppError(ErrorCodes.illegalTransition);
-        if (target === 'arrived' && !options.location && !options.reasonCode) {
+        if (target === 'arrived' && !options.reasonCode && !atPickup(job, options.location)) {
           throw new AppError(ErrorCodes.notAtPickup);
         }
         if (target === 'completed_by_provider') {

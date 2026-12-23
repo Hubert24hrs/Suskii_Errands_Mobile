@@ -216,19 +216,32 @@ test('release day: every alarm Terraform adds or takes away is named', () => {
   }
 });
 
-test('release day: the owner agrees the new words of the policy and the terms before the site is deployed', () => {
+test('release day: the words the owner approved are on the pages, with one date on all four places', () => {
   const { lines, at } = releaseOrder();
   const [, link] = lines[at(/the staff console are deployed/)].match(/\(\.\.\/HANDOVER\.md#([^)]+)\)/);
   const handover = readFileSync(new URL('../HANDOVER.md', folder), 'utf8').replaceAll('\r\n', '\n');
-  // The link has to open the list, so it is found by its anchor.
-  const list = handover
+  // The link has to open what it names, so it is found by its anchor.
+  const approved = handover
     .split('\n### ')
     .find((part) => anchor(part.slice(0, part.indexOf('\n'))) === link);
-  assert.ok(list, `HANDOVER has no heading #${link}`);
-  for (const place of ['| 5, *You ask the app to fill in an address* |', '| 14, the steps |', '| 17.1 |']) {
-    assert.ok(list.includes(place), `${place} is on the owner's list`);
+  assert.ok(approved, `HANDOVER has no heading #${link}`);
+  assert.match(approved, /The four dates .* are the day the pages go up/s);
+  const page = (name) =>
+    readFileSync(new URL(`../../web-marketing/src/content/${name}.ts`, import.meta.url), 'utf8');
+  const policy = page('privacy-policy');
+  const terms = page('terms-of-service');
+  for (const words of [
+    'or the address you type goes through our server',
+    'are cancelled at once and the people going are told',
+    'Anyone you give a trip link to',
+    'only closes Suskii Meet for that account for 30 days',
+  ]) {
+    assert.ok(policy.includes(words), `the policy says "${words}"`);
   }
-  assert.match(list, /Nobody changes the pages before that/);
+  assert.ok(terms.includes('17.1 You can share your referral code'));
+  const dates = [...`${policy}${terms}`.matchAll(/_DATE = '([^']+)';/g)].map(([, day]) => day);
+  assert.equal(dates.length, 4);
+  assert.equal(new Set(dates).size, 1, String(dates));
 });
 
 test("release day: Meet's checklist does not wait for a line that waits for Meet", () => {

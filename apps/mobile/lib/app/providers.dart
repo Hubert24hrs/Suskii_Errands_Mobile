@@ -389,7 +389,9 @@ final bootstrapProvider = FutureProvider<AppBootstrap>((ref) async {
     final boot = await ref
         .watch(bootstrapRepositoryProvider)
         .getBootstrap(countryCode: ref.watch(selectedCountryProvider));
-    firstLoad.done = true;
+    firstLoad
+      ..done = true
+      ..clock = (ServerClock()..sync(boot.serverTime));
     return boot;
   } on AppError catch (error) {
     if (firstLoad.done || error.code != ErrorCodes.network) rethrow;
@@ -434,6 +436,11 @@ final _bootstrapLoadedProvider = Provider<_BootstrapLoaded>(
 
 class _BootstrapLoaded {
   bool done = false;
+
+  /// Set the moment the answer arrives. A page that asks for the time minutes
+  /// later must not count those minutes into the offset: every deadline would
+  /// show them as time that is left.
+  ServerClock clock = ServerClock();
 }
 
 /// The same code as the error it wraps, so the startup page localizes it
@@ -617,13 +624,11 @@ final voiceConciergeAdapterProvider = Provider<VoiceConciergeAdapter>((ref) {
   );
 });
 
-/// Server-time clock, synced from bootstrap `serverTime`. Every countdown
+/// Server-time clock, synced when the bootstrap arrived. Every countdown
 /// (offer TTL, request expiry) renders against this, never raw device time.
 final serverClockProvider = Provider<ServerClock>((ref) {
-  final clock = ServerClock();
-  final boot = ref.watch(bootstrapProvider).value;
-  if (boot != null) clock.sync(boot.serverTime);
-  return clock;
+  ref.watch(bootstrapProvider);
+  return ref.read(_bootstrapLoadedProvider).clock;
 });
 
 /// ---------------------------------------------------------------------------

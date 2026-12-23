@@ -131,8 +131,12 @@ const providerEn = {
     arrivalNote: 'We check your location against the pickup when you mark arrival.',
     manualTitle: 'Mark arrival without your location?',
     manualBody: "We couldn't get your location. Pick a reason; it is recorded on the job.",
+    tooFarTitle: 'Are you at the pickup?',
+    tooFarBody:
+      'Your location is not at the pickup point. If you are in the right place, pick a reason; it is recorded on the job.',
     reasons: {
       gps_unavailable: 'My location is not working',
+      outside_geofence: 'I am at the pickup, but my location is not exact',
       customer_moved: 'The customer changed the pickup',
       building_access: 'I am at the building entrance',
     },
@@ -263,6 +267,7 @@ const providerEn = {
     members: 'Team',
     membersCount: '{count} members',
     membersEmpty: 'No team members yet.',
+    memberUnnamed: 'No name yet',
     memberJobs: '{count} jobs',
     memberEarnings: 'Earned {amount}',
     invited: 'Invited',
@@ -309,6 +314,8 @@ const providerEn = {
     individual: 'On my own',
     business: 'As a business',
     businessName: 'Business name',
+    name: 'Your name',
+    nameHint: 'Customers see this name on your offers.',
     businessIntro:
       'Register your company. Suskii verifies the business before it can send offers to customers.',
     businessRegistered: 'Business registered. It can send offers once Suskii has verified it.',

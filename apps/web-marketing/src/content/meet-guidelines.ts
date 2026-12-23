@@ -133,10 +133,10 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
         {
           kind: 'list',
           items: [
-            'You can report any profile, photo, status, message, game answer or meet-up. The person is never told who reported them.',
+            'You can report any profile, photo, status, message or meet-up. The person is never told who reported them.',
             'A report keeps a copy of what you reported, and for a message the ten messages before it, so the evidence survives even if the other person deletes their account.',
             'Blocking is immediate. You disappear from each other everywhere in Suskii, any match and chat between you closes, and they are not told.',
-            'A report that someone may be under 18, or a child-safety report, takes that profile out of discovery straight away, automatically.',
+            'A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically.',
             'Reports go to the Suskii safety team, child-safety reports first.',
             'If several different members report the same person, that person is held out of discovery automatically until the safety team has looked at the reports.',
           ],

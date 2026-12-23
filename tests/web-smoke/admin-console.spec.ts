@@ -48,6 +48,66 @@ test.describe('console: what staff read and can press', () => {
   test.skip(({ isMobile }) => isMobile, 'the console is wider than a phone');
   test.describe.configure({ timeout: 60_000 });
 
+  test('an ID is looked at and decided in one place, and does not stay on the screen', async ({ page }) => {
+    const held = await picturesHeld(page);
+    await page.clock.install();
+    await signIn(page, SUPER_ADMIN);
+    await open(page, 'Verification', 'Verification');
+    const row = page.getByRole('row').filter({ hasText: 'Ngozi Bello' });
+    await row.getByRole('button', { name: 'Claim' }).click();
+    await expect(row.getByRole('button', { name: 'Approve' })).toBeVisible();
+    await row.getByText('Ngozi Bello').click();
+    const drawer = page.getByRole('dialog', { name: 'Ngozi Bello' });
+
+    // The number they typed: one press shows it, the next one puts it away.
+    await drawer.getByRole('button', { name: 'Show details' }).click();
+    await enterCode(page);
+    await expect(drawer.getByText('12345678901')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Hide details' }).click();
+    await expect(drawer.getByText('12345678901')).toHaveCount(0);
+
+    // The document itself, not an address that could be copied, and larger when it is pressed.
+    await drawer.getByRole('button', { name: 'View document' }).click();
+    const document = drawer.getByTestId('verification-document');
+    const picture = document.locator('img');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(drawer).not.toContainText('://');
+    const width = async () => (await picture.boundingBox())!.width;
+    const small = await width();
+    await document.click();
+    await expect(document).toHaveAttribute('aria-pressed', 'true');
+    expect(await width()).toBeGreaterThan(small);
+
+    // A minute later nobody's ID is left on the screen or in the page.
+    await page.clock.fastForward('01:01');
+    await expect(document).toHaveCount(0);
+    await expect(drawer.getByText('The 60 seconds are over.')).toBeVisible();
+    expect(await held()).toBe(0);
+
+    // Escape closes the window on top only, and nothing opened here is open the next time.
+    await drawer.getByRole('button', { name: 'Show details' }).click();
+    await expect(drawer.getByText('12345678901')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Reject' }).click();
+    const reject = page.getByRole('dialog', { name: 'Reject' });
+    await expect(reject).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(reject).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await row.getByText('Ngozi Bello').click();
+    await expect(drawer.getByRole('button', { name: 'Show details' })).toBeVisible();
+    await expect(drawer.getByText('12345678901')).toHaveCount(0);
+
+    await drawer.getByRole('button', { name: 'View document' }).click();
+    await expect(picture).toBeVisible();
+    await drawer.getByRole('button', { name: 'Approve' }).click();
+    await expect(drawer).toHaveCount(0);
+    expect(await held()).toBe(0);
+    await expect(row).toContainText('Approved');
+  });
+
   test('sign-in names a wrong address, and says who can help on both steps', async ({ page }) => {
     await page.goto(`${base}/sign-in`, { waitUntil: 'domcontentloaded' });
     await page.getByLabel('Work email').fill('nobody@example.com');

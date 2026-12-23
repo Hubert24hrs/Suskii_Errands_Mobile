@@ -58,6 +58,7 @@ Future<void> _pump(
   WidgetTester tester, {
   String? picked,
   bool askSuskii = true,
+  String firstName = 'Ada Stores',
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -67,7 +68,7 @@ Future<void> _pump(
         ),
         offersProvider('r1').overrideWith(
           (ref) => Stream<List<Offer>>.value(<Offer>[
-            _offer('a', 't-a', 'Ada Stores', UserMode.customer),
+            _offer('a', 't-a', firstName, UserMode.customer),
             _offer('b', 't-b', 'Bola Errands', UserMode.provider),
           ]),
         ),
@@ -102,6 +103,18 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey<String>('offers.onHold.b')),
+      findsOneWidget,
+    );
+  });
+
+  // 2026-12-23, on staging: "You're negotiating with ."
+  testWidgets('a picked bid without a name is from this provider', (
+    tester,
+  ) async {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    await _pump(tester, picked: 't-a', firstName: '');
+    expect(
+      find.text(l10n.offersPickedBanner(l10n.offersUnnamedInText)),
       findsOneWidget,
     );
   });

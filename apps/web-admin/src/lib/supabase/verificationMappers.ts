@@ -3,7 +3,7 @@
 // description for the answer steps). Pure and import-free at runtime, so `node --test` loads it.
 
 import type {
-  DocumentViewGrant,
+  OpenedDocument,
   StepDetailField,
   VerificationKind,
   VerificationQueueItem,
@@ -148,9 +148,9 @@ export function rowIsOutOfDate(code: string): boolean {
   return OUT_OF_DATE.includes(code);
 }
 
-/** Whether a link still opens a document this item carries, and not one that was replaced. */
-export function grantIsCurrent(grant: DocumentViewGrant, item: VerificationQueueItem): boolean {
-  if (grant.itemId !== item.id) return false;
-  if (grant.uploadRef === undefined || item.uploadRefs === undefined) return true;
-  return item.uploadRefs.includes(grant.uploadRef);
+/** Whether what was opened is still a document this item carries, and not one that was replaced. */
+export function documentIsCurrent(opened: OpenedDocument, item: VerificationQueueItem): boolean {
+  if (opened.itemId !== item.id) return false;
+  if (opened.uploadRef === undefined || item.uploadRefs === undefined) return true;
+  return item.uploadRefs.includes(opened.uploadRef);
 }

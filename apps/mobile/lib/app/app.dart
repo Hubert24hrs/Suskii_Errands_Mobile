@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_design/suskii_design.dart';
 import 'package:suskii_l10n/suskii_l10n.dart';
@@ -40,12 +41,17 @@ class SuskiiApp extends ConsumerWidget {
               themeMode: themeMode,
               // Each page carries the wallpaper in its transition; this is the
               // one behind pages that open without a transition of their own.
-              builder: (context, child) => SHolidayScope(
-                hat: hat,
-                child: SDoodleBackground(
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
+              // The phone's clock follows the theme on pages without a top bar.
+              builder: (context, child) =>
+                  AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: SAppTheme.statusBar(Theme.of(context).brightness),
+                    child: SHolidayScope(
+                      hat: hat,
+                      child: SDoodleBackground(
+                        child: child ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
               locale: locale,
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,

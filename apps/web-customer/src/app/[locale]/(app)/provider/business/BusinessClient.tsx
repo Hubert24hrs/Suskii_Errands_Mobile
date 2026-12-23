@@ -40,6 +40,11 @@ type Feedback = { text: string; tone: 'success' | 'error' } | undefined;
 const VEHICLE_TYPES: VehicleType[] = ['motorcycle', 'tricycle', 'car', 'van', 'truck', 'bicycle'];
 
 /** One idempotency key per intent, reused while that intent is retried. */
+/** Somebody who signed up with an email may not have given a name. */
+function memberName(member: OrgMember, dict: Dictionary): string {
+  return member.displayName.trim() || dict.provider.business.memberUnnamed;
+}
+
 function useKeys() {
   const keys = useRef<Record<string, string>>({});
   return {
@@ -284,7 +289,9 @@ function Members({
           {members.map((m) => (
             <li key={m.userId} className="flex flex-wrap items-center justify-between gap-sm">
               <div className="flex flex-col">
-                <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">{m.displayName}</span>
+                <span className="text-body-large text-ink-primary dark:text-ink-dark-primary">
+                  {memberName(m, dict)}
+                </span>
                 <span className={mutedText}>
                   {t.roles[m.role]}
                   {m.invited ? '' : ` · ${fill(t.memberJobs, { count: m.jobsCompleted })}`}
@@ -381,7 +388,10 @@ function Vehicles({ dict, manages, members }: { dict: Dictionary; manages: boole
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Feedback>();
   const workers = members.filter((m) => m.role === 'worker' && !m.invited);
-  const driver = (v: Vehicle) => members.find((m) => m.userId === v.assignedWorkerId)?.displayName ?? t.vehicleUnassigned;
+  const driver = (v: Vehicle) => {
+    const member = members.find((m) => m.userId === v.assignedWorkerId);
+    return member ? memberName(member, dict) : t.vehicleUnassigned;
+  };
 
   async function add() {
     const intent = `vehicle:${type}:${plate.trim()}`;
@@ -456,7 +466,7 @@ function Vehicles({ dict, manages, members }: { dict: Dictionary; manages: boole
                     <option value="">{t.vehicleUnassigned}</option>
                     {workers.map((m) => (
                       <option key={m.userId} value={m.userId}>
-                        {m.displayName}
+                        {memberName(m, dict)}
                       </option>
                     ))}
                   </select>
@@ -555,7 +565,7 @@ function Dispatch({ dict, members }: { dict: Dictionary; members: OrgMember[] })
                   <option value="">{t.dispatchPick}</option>
                   {verified.map((m) => (
                     <option key={m.userId} value={m.userId}>
-                      {m.displayName}
+                      {memberName(m, dict)}
                     </option>
                   ))}
                 </select>

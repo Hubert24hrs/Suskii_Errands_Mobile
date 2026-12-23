@@ -58,7 +58,11 @@ import {
   floatReceiptOutstanding,
 } from './ProviderFloatSection';
 
-const MANUAL_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
+/** Why arrival is marked without a position at the pickup. A dispute reads the reason, so each of the
+ * two cases offers only what can be true in it. */
+const NO_POSITION_REASONS = ['gps_unavailable', 'customer_moved', 'building_access'] as const;
+const TOO_FAR_REASONS = ['outside_geofence', 'customer_moved', 'building_access'] as const;
+type ArrivalReason = (typeof NO_POSITION_REASONS | typeof TOO_FAR_REASONS)[number];
 
 /** When the customer can follow whoever does the job, as `get_shared_trip` and the app have it. */
 const LIVE_STATUSES: ReadonlySet<string> = new Set(['en_route', 'arrived', 'in_progress']);
@@ -81,8 +85,9 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
   const [unreadable, setUnreadable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' }>();
-  const [manualOpen, setManualOpen] = useState(false);
-  const [reason, setReason] = useState<(typeof MANUAL_REASONS)[number]>('gps_unavailable');
+  // Asked while there is no position at the pickup: none at all, or the one the server refused.
+  const [unmatched, setUnmatched] = useState<{ location?: GeoPoint }>();
+  const [reason, setReason] = useState<ArrivalReason>();
   // One key per intent, kept across retries of that intent.
   const keys = useRef<Record<string, string>>({});
   const keyFor = (intent: string) => (keys.current[intent] ??= newIdempotencyKey());
@@ -123,11 +128,11 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       });
       delete keys.current[intent];
       setJob(updated);
-      setManualOpen(false);
+      setUnmatched(undefined);
       await queryClient.invalidateQueries({ queryKey: ['provider'] });
     } catch (error) {
       if (target === 'arrived' && isAppError(error, ErrorCodes.notAtPickup)) {
-        setManualOpen(true);
+        askForReason(extra.location);
       } else if (isAppError(error, ErrorCodes.proofRequired) && error.details === 'float_receipt') {
         // requests_require_float_receipt: the goods receipt comes before completion.
         setNotice({ text: t.float.completeFirst, tone: 'error' });
@@ -139,10 +144,18 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     }
   }
 
+  function askForReason(location?: GeoPoint) {
+    setReason(location ? undefined : 'gps_unavailable');
+    setUnmatched({ location });
+  }
+
   async function arrive() {
+    // Finding the position can take ten seconds, and the button shows that it was pressed.
+    setBusy(true);
     const fix = await currentPosition();
     if (!fix) {
-      setManualOpen(true);
+      setBusy(false);
+      askForReason();
       return;
     }
     await transition('arrived', { location: fix.point });
@@ -374,7 +387,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         ) : null}
         {executing ? null : floatSection}
 
-        <Notice text={notice?.text} tone={notice?.tone} />
+        {unmatched ? null : <Notice text={notice?.text} tone={notice?.tone} />}
       </section>
 
       <DisputeSection
@@ -385,11 +398,21 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
         className=""
       />
 
-      <Modal open={manualOpen} onClose={() => setManualOpen(false)} title={t.manualTitle} closeLabel={dict.common.close}>
+      <Modal
+        open={unmatched !== undefined}
+        onClose={() => setUnmatched(undefined)}
+        title={unmatched?.location ? t.tooFarTitle : t.manualTitle}
+        closeLabel={dict.common.close}
+      >
         <div className="flex flex-col gap-md">
-          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{t.manualBody}</p>
-          <fieldset className="flex flex-col gap-sm">
-            {MANUAL_REASONS.map((code) => (
+          <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+            {unmatched?.location ? t.tooFarBody : t.manualBody}
+          </p>
+          <fieldset
+            aria-label={unmatched?.location ? t.tooFarTitle : t.manualTitle}
+            className="flex flex-col gap-sm"
+          >
+            {(unmatched?.location ? TOO_FAR_REASONS : NO_POSITION_REASONS).map((code) => (
               <label key={code} className="flex items-center gap-sm text-body-medium">
                 <input type="radio" name="arrival-reason" checked={reason === code} onChange={() => setReason(code)} />
                 {t.reasons[code]}
@@ -399,12 +422,13 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
           <button
             type="button"
             data-testid="job-arrived-manual"
-            disabled={busy}
-            onClick={() => void transition('arrived', { reasonCode: reason })}
+            disabled={busy || reason === undefined}
+            onClick={() => void transition('arrived', { location: unmatched?.location, reasonCode: reason })}
             className={btnPrimary}
           >
             {t.confirmArrival}
           </button>
+          <Notice text={notice?.text} tone={notice?.tone} />
         </div>
       </Modal>
 

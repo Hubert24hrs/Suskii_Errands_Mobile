@@ -49,7 +49,7 @@ export function VerificationClient() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<VerificationQueueItem | null>(null);
   const [rejectReason, setRejectReason] = useState(REJECTION_REASON_KEYS[0]);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ text: string; itemId: string } | null>(null);
 
   // One idempotency key per (action, submission) intent; deleted after success. A step sent
   // again keeps its id, and a key remembered for the earlier one would answer for the new one.
@@ -76,16 +76,19 @@ export function VerificationClient() {
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['verification'] });
 
-  const onMutationError = (e: unknown) => {
+  /** An answer may arrive after the officer has opened somebody else. */
+  const closeIfOpen = (itemId: string) => setSelectedId((id) => (id === itemId ? null : id));
+
+  const onMutationError = (e: unknown, itemId: string) => {
     if (isSessionError(e)) {
       router.replace('/sign-in');
       return;
     }
-    setActionError(errorText(e));
+    setActionError({ text: errorText(e), itemId });
     if (isAppError(e) && rowIsOutOfDate(e.code)) {
       // Nothing is left to decide in the dialog or the drawer, and the sentence is on the page.
-      setRejectTarget(null);
-      setSelectedId(null);
+      setRejectTarget((target) => (target?.id === itemId ? null : target));
+      closeIfOpen(itemId);
       refresh();
     }
   };
@@ -112,9 +115,10 @@ export function VerificationClient() {
     onSuccess: (_result, item) => {
       delete intentKeys.current[`approve:${submission(item)}`];
       setActionError(null);
+      closeIfOpen(item.id);
       refresh();
     },
-    onError: onMutationError,
+    onError: (e, item) => onMutationError(e, item.id),
   });
 
   const reject = useMutation({
@@ -129,9 +133,10 @@ export function VerificationClient() {
       delete intentKeys.current[`reject:${submission(item)}:${reasonKey}`];
       setActionError(null);
       setRejectTarget(null);
+      closeIfOpen(item.id);
       refresh();
     },
-    onError: onMutationError,
+    onError: (e, { item }) => onMutationError(e, item.id),
   });
 
   const columns: Column<VerificationQueueItem>[] = [
@@ -272,7 +277,7 @@ export function VerificationClient() {
 
       {actionError && rejectTarget === null ? (
         <p role="alert" className="text-body-small text-error dark:text-error-dark">
-          {actionError}
+          {actionError.text}
         </p>
       ) : null}
 
@@ -301,19 +306,18 @@ export function VerificationClient() {
 
       {/* Before the reject modal, so the modal opened from it sits on top. */}
       <VerificationDrawer
+        key={selectedId ?? 'closed'}
         itemId={selectedId}
         onClose={() => setSelectedId(null)}
         actions={(() => {
           const item = queue.find((i) => i.id === selectedId);
-          if (!item || !mayReview || item.subjectType !== 'business' || item.status !== 'in_review') {
-            return null;
-          }
+          if (!item || !mayReview || item.status !== 'in_review') return null;
           return (
             <div className="flex flex-wrap gap-sm">
               <button
                 type="button"
                 disabled={approve.isPending}
-                onClick={() => approve.mutate(item, { onSuccess: () => setSelectedId(null) })}
+                onClick={() => approve.mutate(item)}
                 className="rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
               >
                 {dict.verification.approveCta}
@@ -329,9 +333,9 @@ export function VerificationClient() {
               >
                 {dict.verification.rejectCta}
               </button>
-              {actionError && rejectTarget === null ? (
+              {actionError?.itemId === item.id && rejectTarget === null ? (
                 <p role="alert" className="w-full text-body-small text-error dark:text-error-dark">
-                  {actionError}
+                  {actionError.text}
                 </p>
               ) : null}
             </div>
@@ -368,7 +372,7 @@ export function VerificationClient() {
           </div>
           {actionError ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">
-              {actionError}
+              {actionError.text}
             </p>
           ) : null}
           <div className="flex gap-md">

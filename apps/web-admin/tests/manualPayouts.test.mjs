@@ -127,6 +127,22 @@ test('an account waiting for its name check names who added it and whose name th
   assert.equal(view.nameCheck, 'not_available');
 });
 
+test('somebody who has not given a name yet is never shown as an empty space', () => {
+  // An account that signed up with an email starts with an empty name, not with none.
+  const payout = mapManualPayout(
+    row({ provider_name: '', taken_by: ME, taken_by_name: ' ', finished_by_name: '' }),
+  );
+  assert.equal(payout.providerName, '—');
+  assert.equal(payout.takenByName, undefined);
+  assert.equal(payout.finishedByName, undefined);
+  const account = mapUncheckedAccount({
+    account_id: 'a1', created_at: '2026-12-23T09:00:00Z', country_code: 'NG', person_id: OTHER,
+    person_name: '', holder_name: 'TEST PROVIDER', rail: 'bank', institution_name: 'Test Bank',
+    account_masked: '******6789', name_check: null, currency: 'NGN', waiting_minor: 0,
+  });
+  assert.equal(account.personName, '—');
+});
+
 test('a Rwandan mobile money number is typed the way the phone menus take it', () => {
   assert.equal(numberAtHome('mobile_money', 'RW', '250780000002'), '0780000002');
   assert.equal(numberAtHome('mobile_money', 'KE', '254700000002'), '254700000002');

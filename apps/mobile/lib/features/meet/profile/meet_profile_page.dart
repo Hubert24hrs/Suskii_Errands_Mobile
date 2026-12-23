@@ -49,6 +49,10 @@ class _MeetProfilePageState extends ConsumerState<MeetProfilePage> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
+        // Their photo stands behind the phone's clock.
+        systemOverlayStyle: details == null
+            ? null
+            : SAppTheme.statusBar(Brightness.dark),
         actions: <Widget>[
           if (details != null)
             MeetPersonMenu(

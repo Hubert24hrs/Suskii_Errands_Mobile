@@ -98,10 +98,9 @@ src/lib/
 
 ## Semantic notes
 
-- **Document viewing**: `requestDocumentView(itemId)` returns a 60s
-  `viewToken` + opaque URL, role-gated (verification_officer/super_admin),
-  reauth-gated, audit-logged. `validateDocumentView` enforces the TTL —
-  expired tokens throw `ERR_SESSION_EXPIRED` and are destroyed.
+- **Document viewing**: `requestDocumentView(itemId)` returns the document
+  itself (never a link), role-gated (verification_officer/super_admin),
+  reauth-gated, audit-logged. The page takes it off the screen after 60s.
 - **Dispute resolution**: `getResolutionQuote(id, action, pct?)` returns
   exact Money amounts (integer, half-even rounding); `resolveDispute`
   applies them — refund actions move the job to `refunded`, release/reject

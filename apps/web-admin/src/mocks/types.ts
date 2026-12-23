@@ -337,15 +337,13 @@ export interface StepDetailField {
   value: string;
 }
 
-/** Short-lived (60s) document viewing grant. Every issue is audit-logged. */
-export interface DocumentViewGrant {
+/** Somebody's document, opened to be looked at once. Every opening is audit-logged. */
+export interface OpenedDocument {
   itemId: string;
-  viewToken: string;
-  /** Opaque URL — no stable deep link to the document bytes. */
-  url: string;
-  /** Which of the item's documents it opens, when the item names them. */
+  /** The document itself and never its link, so the browser keeps no copy of it. */
+  file: Blob;
+  /** Which of the item's documents it is, when the item names them. */
   uploadRef?: string;
-  expiresAt: Date;
 }
 
 // ---------------------------------------------------------------------------

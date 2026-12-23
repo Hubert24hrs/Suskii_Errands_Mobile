@@ -7,7 +7,7 @@ import { AppError, ErrorCodes, isAppError } from '@/mocks/errors';
 import type { VerificationFilter } from '@/mocks/repositories';
 import type {
   BusinessProfile,
-  DocumentViewGrant,
+  OpenedDocument,
   StepDetailField,
   VerificationQueueItem,
 } from '@/mocks/types';
@@ -63,7 +63,6 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
   private readonly decided = new Map<string, VerificationQueueItem>();
   /** Keys a business decision has gone out under, whether or not its answer came back. */
   private readonly businessKeys = new Set<string>();
-  private readonly grants = new Map<string, DocumentViewGrant>();
 
   async listQueue(filter?: VerificationFilter): Promise<VerificationQueueItem[]> {
     const [steps, businesses] = await Promise.all([
@@ -129,15 +128,16 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
   }
 
   /**
-   * A 60-second link to one document. The Edge Function runs request_document_access as
-   * the officer first, so the database audits the read before any URL exists. Without
-   * `uploadRef` it opens the newest one.
+   * One document. The Edge Function runs request_document_access as the officer first, so the
+   * database audits the read before any link exists, and that link lasts 60 seconds. The page
+   * gets the file and never the link (gateway.privateFileAt). Without `uploadRef` it opens the
+   * newest one.
    */
   async requestDocumentView(
     itemId: string,
     _idempotencyKey: string,
     uploadRef?: string,
-  ): Promise<DocumentViewGrant> {
+  ): Promise<OpenedDocument> {
     await this.requireRecentMfa('verification.view_document');
     const item = await this.getItem(itemId);
     const refs = item.uploadRefs ?? [];
@@ -150,15 +150,9 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
       upload_ref: ref,
       reason_code: 'kyc_review',
     });
-    const grant: DocumentViewGrant = {
-      itemId,
-      viewToken: ref,
-      uploadRef: ref,
-      url: String(response['url']),
-      expiresAt: SupabaseGateway.asTimestamp(response['expires_at']),
-    };
-    this.grants.set(grant.viewToken, grant);
-    return grant;
+    const file = await this.gw.privateFileAt(String(response['url']));
+    if (!file) throw new AppError(ErrorCodes.fileNotOpened);
+    return { itemId, uploadRef: ref, file };
   }
 
   /**
@@ -176,16 +170,6 @@ export class SupabaseVerificationRepository extends SupabaseAdminRepo {
         p_reason_code: 'kyc_review',
       }),
     );
-  }
-
-  async validateDocumentView(viewToken: string): Promise<DocumentViewGrant> {
-    const grant = this.grants.get(viewToken);
-    if (!grant) throw new AppError(ErrorCodes.notFound);
-    if (grant.expiresAt.getTime() <= Date.now()) {
-      this.grants.delete(viewToken);
-      throw new AppError(ErrorCodes.sessionExpired);
-    }
-    return grant;
   }
 
   /** Company details for a business in the queue: masked identifiers, contacts, purpose. */

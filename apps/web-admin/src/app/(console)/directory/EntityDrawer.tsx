@@ -212,7 +212,11 @@ export function EntityDrawer({
 
   const entity = entityQuery.data;
   const actions = selection && entity ? directoryActions(selection.kind, entity) : undefined;
-  const title = entity ? ('name' in entity ? entity.name : `${entity.make} ${entity.model}`) : '';
+  const title = entity
+    ? 'name' in entity
+      ? entity.name.trim() || dict.common.noName
+      : `${entity.make} ${entity.model}`
+    : '';
 
   return (
     <Drawer

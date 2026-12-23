@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:suskii_design/suskii_design.dart';
@@ -8,6 +6,7 @@ import 'package:suskii_l10n/suskii_l10n.dart';
 
 import '../../app/labels.dart';
 import '../../app/providers.dart';
+import 'photo_viewer.dart';
 
 /// Statuses in which the goods money is worth showing: from the work
 /// starting, when the provider is buying, to the end of the job.
@@ -112,7 +111,7 @@ class GoodsReceiptPhoto extends ConsumerWidget {
             gaplessPlayback: true,
             errorBuilder: (_, _, _) => placeholder,
           );
-    final open = loaded == null ? null : () => _showFullScreen(context, loaded);
+    final open = loaded == null ? null : () => showPhotoViewer(context, loaded);
     return Semantics(
       button: loaded != null,
       label: l10n.goodsReceiptPhotoOpen,
@@ -125,42 +124,6 @@ class GoodsReceiptPhoto extends ConsumerWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(SRadius.sm),
           child: SizedBox.square(dimension: _size, child: picture),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showFullScreen(BuildContext context, Uint8List bytes) {
-    return showDialog<void>(
-      context: context,
-      builder: (BuildContext context) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: SafeArea(
-          child: Stack(
-            children: <Widget>[
-              Positioned.fill(
-                child: InteractiveViewer(
-                  maxScale: 5,
-                  child: Center(
-                    child: Image.memory(bytes, fit: BoxFit.contain),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: SSpacing.sm,
-                left: SSpacing.sm,
-                child: IconButton.filled(
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                    foregroundColor: Colors.white,
-                  ),
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

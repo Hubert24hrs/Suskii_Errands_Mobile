@@ -1161,6 +1161,35 @@ test.describe('provider mode', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-23, on staging: 444 metres from the pickup the page said that it had no location, and
+  // "My location is not working" stood ready as the reason a dispute would have read.
+  test('arrival without a match asks for a reason that can be true', async ({ page, context }) => {
+    const errors = watchErrors(page);
+    await signIn(page);
+    await go(page, '/en/provider/jobs/job-p1');
+    await page.getByTestId('job-start').click();
+
+    // No position at all.
+    await page.getByTestId('job-arrived').click();
+    const noPosition = page.getByRole('dialog', { name: 'Mark arrival without your location?' });
+    await expect(noPosition.getByLabel('My location is not working')).toBeChecked();
+    await noPosition.getByRole('button', { name: 'Close' }).click();
+    await expect(noPosition).toHaveCount(0);
+
+    // A position, and it is somewhere else.
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 6.4571, longitude: 3.3958 });
+    await page.getByTestId('job-arrived').click();
+    const tooFar = page.getByRole('dialog', { name: 'Are you at the pickup?' });
+    await expect(tooFar).toContainText('Your location is not at the pickup point.');
+    await expect(tooFar.getByText('My location is not working')).toHaveCount(0);
+    await expect(tooFar.getByTestId('job-arrived-manual')).toBeDisabled();
+    await tooFar.getByLabel('I am at the pickup, but my location is not exact').check();
+    await tooFar.getByTestId('job-arrived-manual').click();
+    await expect(page.getByTestId('pin-input-pickup')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   // C10 (2026-12-22): the jobs somebody did for others stood in their own list of errands, with the
   // customer's buttons, and their conversations opened the customer's page.
   test('a job done for somebody else is not among my errands, and its messages open the job', async ({ page }) => {
@@ -1350,6 +1379,22 @@ test.describe('provider mode', () => {
     await go(page, '/en/provider/onboarding');
     await expect(page.getByTestId('onboarding-state')).toHaveValue('kano');
     await expect(states).toHaveCount(0);
+
+    // The name customers read, changed and then put back without leaving the page.
+    const name = page.getByTestId('onboarding-name');
+    const before = await name.inputValue();
+    expect(before).not.toBe('');
+    const nameInSettings = page.getByTestId('settings-name');
+    await name.fill('Somebody Else');
+    await page.getByTestId('onboarding-save').click();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('onboarding-save')).toBeEnabled();
+    await name.fill(before);
+    await page.getByTestId('onboarding-save').click();
+    await expect(page.getByTestId('onboarding-save')).toBeDisabled();
+    await expect(page.getByTestId('onboarding-save')).toBeEnabled();
+    await go(page, '/en/settings');
+    await expect(nameInSettings).toHaveValue(before);
     expect(errors).toEqual([]);
   });
 
@@ -1370,6 +1415,32 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('kyc-steps')).toBeVisible();
     await go(page, '/en');
     await expect(reminder).toHaveAttribute('href', '/en/provider/verification');
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-23, on staging: customers read "You're negotiating with ." A sign-up with an email never
+  // asks for a name, and an offer stood on the board without one.
+  test('somebody who works on their own sets up with the name customers see', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() =>
+      window.localStorage.setItem('suskii.mock.behavior', JSON.stringify({ currentUserId: 'user-chidi' })),
+    );
+    await page.goto(`${base}/en/provider/onboarding`);
+    const name = page.getByTestId('onboarding-name');
+    // A business is known by its own name.
+    await page.getByRole('radio', { name: 'As a business' }).check();
+    await expect(name).toHaveCount(0);
+    await page.getByRole('radio', { name: 'On my own' }).check();
+    await expect(name).toHaveValue('Chidi Eze');
+    await page.getByTestId('onboarding-service-shopping').check();
+    await page.getByTestId('onboarding-state').selectOption('kano');
+    await name.fill('  ');
+    await expect(page.getByTestId('onboarding-save')).toBeDisabled();
+    await name.fill('Chidi Emeka Eze');
+    await page.getByTestId('onboarding-save').click();
+    await page.waitForURL('**/en/provider/verification?firstRun=1');
+    await go(page, '/en/settings');
+    await expect(page.getByTestId('settings-name')).toHaveValue('Chidi Emeka Eze');
     expect(errors).toEqual([]);
   });
 

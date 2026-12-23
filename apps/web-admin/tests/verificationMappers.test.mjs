@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  grantIsCurrent,
+  documentIsCurrent,
   mapStepDetails,
   sentAgainSince,
   stepHasTypedDetails,
@@ -134,10 +134,8 @@ test('a decision is refused on something the officer has not seen', () => {
 
 test('a link belongs to the document it opened, not to the one that replaced it', () => {
   const now = item('s1', 'u1', 'government_id', ['u1/new.jpg']);
-  const grant = (over) => ({
-    itemId: 's1', viewToken: 't', url: 'https://example.test/x', expiresAt: new Date(), ...over,
-  });
-  assert.equal(grantIsCurrent(grant({ uploadRef: 'u1/new.jpg' }), now), true);
-  assert.equal(grantIsCurrent(grant({ uploadRef: 'u1/old.jpg' }), now), false);
-  assert.equal(grantIsCurrent(grant({ itemId: 's7', uploadRef: 'u1/new.jpg' }), now), false);
+  const opened = (over) => ({ itemId: 's1', file: new Blob(['x']), ...over });
+  assert.equal(documentIsCurrent(opened({ uploadRef: 'u1/new.jpg' }), now), true);
+  assert.equal(documentIsCurrent(opened({ uploadRef: 'u1/old.jpg' }), now), false);
+  assert.equal(documentIsCurrent(opened({ itemId: 's7', uploadRef: 'u1/new.jpg' }), now), false);
 });

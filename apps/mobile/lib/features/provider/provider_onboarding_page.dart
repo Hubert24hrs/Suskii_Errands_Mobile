@@ -30,6 +30,12 @@ class _ProviderOnboardingPageState
     extends ConsumerState<ProviderOnboardingPage> {
   final BusinessFormState _business = BusinessFormState();
 
+  /// The person's own name, which customers read on every offer. Signing up
+  /// with an email never asks for one (only Google brings it), so somebody who
+  /// works on their own gives it here; a business is known by its own.
+  final TextEditingController _name = TextEditingController();
+  String _savedName = '';
+
   ProviderKind _kind = ProviderKind.individual;
   final Set<String> _categoryIds = <String>{};
   final Set<String> _areaIds = <String>{};
@@ -59,6 +65,9 @@ class _ProviderOnboardingPageState
   void initState() {
     super.initState();
     _business.revision.addListener(_onBusinessEdit);
+    _savedName =
+        ref.read(authStateProvider).value?.user?.displayName.trim() ?? '';
+    _name.text = _savedName;
     unawaited(_load());
   }
 
@@ -100,6 +109,7 @@ class _ProviderOnboardingPageState
   @override
   void dispose() {
     _business.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -108,20 +118,29 @@ class _ProviderOnboardingPageState
   bool _canSave(List<String> services, List<ServiceArea> areas) =>
       services.isNotEmpty &&
       areas.isNotEmpty &&
-      (_kind == ProviderKind.individual || _businessReady);
+      (_kind == ProviderKind.individual
+          ? _name.text.trim().isNotEmpty
+          : _businessReady);
 
   /// One key per set of answers (M3.14): kept on failure so a retry replays
   /// instead of writing a second onboarding record.
   final IntentKey _saveKey = IntentKey();
 
   Future<void> _save(List<String> services, List<ServiceArea> areas) async {
-    // The home has to hear of it even if this page is gone by then.
+    // Somebody may leave while it saves: the rest is saved all the same, and
+    // the home has to hear of it.
     final container = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      final name = _name.text.trim();
+      if (_kind == ProviderKind.individual && name != _savedName) {
+        await container.read(userRepositoryProvider).updateDisplayName(name);
+        _savedName = name;
+        container.invalidate(authStateProvider);
+      }
       String? businessName;
       if (_kind == ProviderKind.business) {
         final owned = _owned;
@@ -132,16 +151,16 @@ class _ProviderOnboardingPageState
           // and a refusal (number taken, already in a business) should stop
           // the flow before services are saved against the wrong account.
           _registerKey ??= newIdempotencyKey();
-          await ref
+          businessName = _business.legalName.text.trim();
+          await container
               .read(organizationRepositoryProvider)
               .registerBusiness(
                 _business.toInput(BusinessPurpose.provider),
                 idempotencyKey: _registerKey!,
               );
-          ref
+          container
             ..invalidate(myBusinessAccountsProvider)
             ..invalidate(myOrganizationProvider);
-          businessName = _business.legalName.text.trim();
         }
       }
       final input = ProviderOnboardingInput(
@@ -151,7 +170,7 @@ class _ProviderOnboardingPageState
         vehicleType: _approved ? null : _vehicleType,
         businessName: _approved ? null : businessName,
       );
-      await ref
+      await container
           .read(providerKycRepositoryProvider)
           .saveOnboarding(
             input,
@@ -292,6 +311,23 @@ class _ProviderOnboardingPageState
               Text(
                 l10n.businessVerificationNote,
                 style: theme.textTheme.bodySmall,
+              ),
+            ] else ...<Widget>[
+              const SizedBox(height: SSpacing.xl),
+              Text(l10n.profileNameTitle, style: theme.textTheme.titleMedium),
+              const SizedBox(height: SSpacing.sm),
+              TextField(
+                key: const ValueKey<String>('onboarding.name'),
+                controller: _name,
+                maxLength: 80,
+                textCapitalization: TextCapitalization.words,
+                autofillHints: const <String>[AutofillHints.name],
+                decoration: InputDecoration(
+                  hintText: l10n.profileNameTitle,
+                  helperText: l10n.providerNameHelp,
+                  counterText: '',
+                ),
+                onChanged: (_) => setState(() {}),
               ),
             ],
             const SizedBox(height: SSpacing.xl),

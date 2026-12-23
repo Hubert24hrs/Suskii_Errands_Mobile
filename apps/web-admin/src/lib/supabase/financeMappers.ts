@@ -48,6 +48,11 @@ function trimmed(value: unknown): string {
   return value === null || value === undefined ? '' : String(value).trim();
 }
 
+/** A person's name. An account starts without one, and the server then sends an empty text. */
+function personNamed(value: unknown): string | undefined {
+  return trimmed(value) || undefined;
+}
+
 /** `char(3)` may arrive space-padded. */
 function currencyOf(row: Row): string {
   return trimmed(row['currency']).toUpperCase();
@@ -320,7 +325,7 @@ export function mapManualPayout(row: Row): ManualPayout {
     requestId: optionalString(row['request_id']),
     amount: money(row['amount_minor'], currency),
     country: trimmed(row['country_code']).toUpperCase(),
-    providerName: optionalString(row['provider_name']) ?? '—',
+    providerName: personNamed(row['provider_name']) ?? '—',
     holderName: String(row['holder_name'] ?? ''),
     rail: railOf(row['rail']),
     institutionName: String(row['institution_name'] ?? ''),
@@ -328,7 +333,7 @@ export function mapManualPayout(row: Row): ManualPayout {
     nameCheck: nameCheckOf(row['name_check']),
     status: String(row['status']) as ManualPayout['status'],
     takenById: optionalString(row['taken_by']),
-    takenByName: optionalString(row['taken_by_name']),
+    takenByName: personNamed(row['taken_by_name']),
     takenAt: optionalDate(row['taken_at']),
     blockedReason:
       blocked === undefined
@@ -341,7 +346,7 @@ export function mapManualPayout(row: Row): ManualPayout {
         ? undefined
         : money(row['fee_minor'], currency),
     finishedAt: optionalDate(row['finished_at']),
-    finishedByName: optionalString(row['finished_by_name']),
+    finishedByName: personNamed(row['finished_by_name']),
     note: optionalString(row['note']),
   };
 }
@@ -381,7 +386,7 @@ export function mapUncheckedAccount(row: Row): UncheckedPayoutAccount {
     createdAt: new Date(String(row['created_at'])),
     country: trimmed(row['country_code']).toUpperCase(),
     personId: optionalString(row['person_id']),
-    personName: optionalString(row['person_name']) ?? '—',
+    personName: personNamed(row['person_name']) ?? '—',
     holderName: String(row['holder_name'] ?? ''),
     rail: railOf(row['rail']),
     institutionName: String(row['institution_name'] ?? ''),

@@ -12,11 +12,17 @@ void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
 
   // Every provider's level is the first one: nothing raises it yet.
-  Offer offer(String id, {double rating = 0, int? ratings, int? jobs}) => Offer(
+  Offer offer(
+    String id, {
+    double rating = 0,
+    int? ratings,
+    int? jobs,
+    String? name,
+  }) => Offer(
     id: id,
     requestId: 'r1',
     providerId: 'p-$id',
-    providerName: 'Provider $id',
+    providerName: name ?? 'Provider $id',
     providerRating: rating,
     providerTrustLevel: TrustLevel.new_,
     amount: const Money(1300000, 'NGN'),
@@ -148,6 +154,13 @@ void main() {
     expect(find.text('4.7 (9 ratings)'), findsOneWidget);
     expect(find.text('1 job done'), findsOneWidget);
     expect(find.textContaining('%'), findsNothing);
+  });
+
+  testWidgets('one without a name is not a card with nobody on it', (
+    tester,
+  ) async {
+    await pump(tester, offer('a', name: ' '), null);
+    expect(find.text(l10n.offersUnnamed), findsOneWidget);
   });
 
   testWidgets('and nothing is claimed when their card cannot be read', (

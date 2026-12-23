@@ -235,66 +235,23 @@ whitelists that IP on the Flutterwave dashboard.
 (no store products yet), and Ghana, Kenya, Uganda and South Africa, which stay `disabled` until each
 goes through RB-08.
 
-### Words for the owner to approve before line b (added 2026-12-22)
+### The words that changed with 1.6.0 (approved by the owner, 2026-12-23)
 
-This release changes how a few things work, and some sentences of the privacy policy and the terms
-change with it. The owner reads the words below, with counsel where they want to, and agrees or gives
-others. **Nobody changes the pages before that.** Then all of them go in together, in one commit that
-also sets the *published* dates in `privacy-policy.ts` and `terms-of-service.ts`
-(`apps/web-marketing/src/content`), before the public site is deployed at line *b* of
-[RB-08's order](runbooks/RB-08-country-go-live.md#phase-b-release-day). Google reads the policy there,
-together with the store forms.
+This release changes how a few things work, and some sentences of the privacy policy, the terms and the
+Meet guidelines changed with it. The owner approved all of them (OD-91); they stand numbered in the second
+tab of the go-live guide. They are in the pages (`apps/web-marketing/src/content`), which go up with
+the public site at line *b* of [RB-08's order](runbooks/RB-08-country-go-live.md#phase-b-release-day).
+**The four dates in `privacy-policy.ts` and `terms-of-service.ts` are the day the pages go up.** On another
+day than the one written there, change them first.
 
-**The privacy policy:**
+Two sentences are promises that people keep, not the server:
 
-| Section | What the release does | Words to approve |
-|---|---|---|
-| 5, *You ask the app to fill in an address* | The map has a search box, so an address somebody types is looked up too | "Your current position, the place where you put the pin on the map, or the address you type goes through our server to Google's address lookup, which returns an address or its place on the map for you to confirm or correct. We do not store what you looked up" |
-| 8, *Google Cloud* | The same | "the position or the address you look up", for "your position when you ask for an address" |
-| 14, the steps | The meet-ups somebody hosts are called off when they ask for the deletion, not after 30 days | First step, added: "The meet-ups you host that have not ended yet are cancelled at once and the people going are told. They stay cancelled if you keep your account." Third step: "the meet-ups you hosted and those you joined", for "the meet-ups you host (people going are told) and those you joined" |
-| 3, *Payouts and wallet* | Finance pays providers by hand for now (OD-89), so one person sees the account number | "(stored encrypted and shown masked, except to the member of our finance staff who pays you or checks the account)" |
-| 3, *To pay a provider* | The same | After the first sentence: "When a payout cannot go through Flutterwave, a member of our finance staff sends it by bank transfer or mobile money, and the bank or operator that carries it receives the same details. For Nigerian bank accounts we first check the name on the account." |
-| 8, *Finance officers* | The same | "Payments, payouts and withdrawals, and your full payout account number while they pay you by hand or check the account" |
-| 8, companies, a new row | The same | "The bank or mobile money operator that carries a payout we send by hand"; "Pays the provider"; "The provider's account number, bank or operator, account name and the amount" |
-| 11, payment notices | The same | "We check that payment notices really come from Flutterwave before acting on them. Payouts through Flutterwave are sent only from one fixed server, and one we send by hand is recorded with who sent it." |
-| 8, *Support agents* | Support can call both sides of a paid errand that has stopped, and decides reports about errands and meet-ups | After "while an SOS alert you raised is open": ", or while a paid errand of yours has stopped moving or its payment is being disputed at the bank". After "the chat of a job your ticket names": ", reports about an errand or a meet-up with what they are about" |
-| 8, *Meet moderators* | New photos, and some texts, wait for a person | "Reported Meet content and the evidence copied with each report, photos and texts that wait for a check, and verification selfies" |
-| 3, *Meet-ups*, and the first paragraph of 7 | Somebody who hosts or joins a meet-up gives their date of birth first | Row, added: "If you have not given Suskii Meet your date of birth, we ask for it before you host or join one (section 7)". Paragraph: "Nothing in this section is collected until you open Suskii Meet, or host or join a meet-up." |
-| 6, *Suskii Meet holds* | A bio or an answer that says its author is under 18 holds the profile, as a report does | "If three different members in good standing report you within 30 days, if anyone reports you as under 18 or for a child safety reason, or if your bio or one of your answers says that you are under 18, you are held automatically and at once, before a person has looked." Later in it: "It lasts until a moderator has reviewed everything behind it" |
-| 10, *Evidence copied with a Suskii Meet report* | The words such a hold is about are kept for the moderator, also when the profile is deleted | "Evidence copied with a Suskii Meet report, and the words of a bio or an answer that says its author is under 18"; "The report or the review being closed" |
-| 7, *The other person's copy* | A chat closes for both people when one of them deletes their Meet profile. Nobody can read it afterwards, and it can still be reported from the safety centre | "The other person's copy. When you delete your Meet profile or your account, your chats close for both of you. We keep a copy for 30 days, so that what was said can still be reported, and then delete it for both of you.", for the first two sentences |
-| 3, *Business accounts* | A business invites people by email address | Added: ", and the email address of somebody the business invites, of which we keep only a scrambled and a masked form" |
-| 3, what the web app keeps in the browser | It keeps what a visitor was doing while they sign in | "keeps your sign-in session, your display preferences and a few short-lived notes in your browser's storage: a payment or a withdrawal in progress and, while you sign in or sign up, the errand you were writing, the page you were on, the country you chose and a friend's referral code. The notes stay in that tab." |
+- **Providers are paid within one working day** (terms 7.7 and 16.6), by hand for now (OD-89).
+- **An account our staff find to belong to somebody under 18 is closed, and its data deleted** (privacy
+  policy 15). A date of birth typed into Suskii Meet closes only Suskii Meet, for 30 days (ADR-0064).
 
-**The terms:**
-
-| Section | What the release does | Words to approve |
-|---|---|---|
-| 17.1 | People can share a code and use a friend's. No reward is paid (OD-85) | "17.1 You can share your referral code and use a friend's. A code only shows who invited you. It earns no money. If we start to pay rewards, we will publish the terms first." |
-| 7.7 | Finance pays providers by hand for now (OD-89) | "We send them to the provider's payout account, usually within one working day, or add them to the provider's balance if the payout cannot be made (section 16)." |
-| 16.6, and the line under its table | The same | "When your earnings from a job are released, we send them to your payout account, usually within one working day." Later in it: "earnings that could not be sent to your account". Under the table: "Smaller withdrawals are usually paid within one working day, and larger ones within one working day of being approved." |
-| 16.5, Nigeria | Finance may compare the name | "The name on the account is checked before we use it." |
-| 20.2 | The provider has the SOS button too | "20.2 SOS. On a job, as the customer or the provider, you can press SOS in the app." |
-| 22.6 | A meet-up can be reported, and somebody's own words can hold their profile | "You can report a profile, photo, status or message in the app, and a meet-up in the app or on the website, and you can block anyone. A report that someone may be under 18, a child safety report, or a profile that says its owner is under 18 takes that profile out of discovery straight away." |
-| 25.2 | The same hold | "A Meet profile is held out of discovery after an under-18 or child safety report, when its own words say that its owner is under 18, or after reports from three different members, until a person reviews it." |
-
-**The Meet guidelines:**
-
-| Section | What the release does | Words to approve |
-|---|---|---|
-| *Reports, blocks and automatic holds*, first line | A game answer cannot be reported by itself, only the person who gave it | "You can report any profile, photo, status, message or meet-up. The person is never told who reported them." |
-| The same, the line about under 18 | Somebody's own words can hold their profile | "A report that someone may be under 18, a child-safety report, or a bio or an answer that says its author is under 18 takes that profile out of discovery straight away, automatically." |
-
-All of these words are also in the second tab of the owner's go-live guide, numbered, so that the owner can
-answer by number. Number 26 there is a question about section 15 of the policy, with suggested words, and
-number 45 is the sentence about trip sharing below.
-
-**For trip sharing, which goes on once the customer website is live (line g), if the owner agrees** (RB-08's
-table, *Trip sharing*). It goes into the pages with the others. Sections 5 and 8 say
-that a provider's live position goes to the customer only. Words to approve, for both places: "Anyone you
-give a trip link to sees the status of the errand, where it is going and the provider's position while
-they are on the way, have arrived or are working. No names, numbers or amounts. A link works for four
-hours at most, and stops when the job ends or when you stop sharing."
+The policy also says who sees a shared trip (sections 5 and 8). *Share live trip* itself stays switched off
+until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
 
 ### To check before *Publish* (added 2026-12-22)
 
@@ -335,7 +292,7 @@ hours at most, and stops when the job ends or when you stop sharing."
    limit shown there, change the plan to Pro on its billing page. Signing in with Google needs no
    email.
 7. **Play's Data safety form says Yes to partial deletion**, because Meet opens with this release
-   (`docs/store/play-data-safety.md`). Change it before the release is sent for review.
+   (`docs/store/play-data-safety.md`). Saved on 2026-12-23; it goes out with the release.
 8. **Meet**: RB-08, *Opening Suskii Meet to everyone*.
 9. **The production release that waits in Play Console is build 39**, for Nigeria and Rwanda, at 100%.
    The one saved on 2026-12-21 (row 7) holds build 38 (RB-15 §4).

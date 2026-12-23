@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import './support/console.mjs';
 
 const { AppError } = await import('../src/mocks/errors.ts');
+const { dict } = await import('../src/lib/i18n.ts');
 const { SupabaseVerificationRepository } = await import('../src/lib/supabase/verificationRepository.ts');
 const { rowIsOutOfDate } = await import('../src/lib/supabase/verificationMappers.ts');
 
@@ -115,6 +116,33 @@ test('a business decision whose answer was lost is confirmed, not sent twice', a
   await assert.rejects(console_.reject('org:b1', 'docUnreadable', 'key-1', seen), { code: 'ERR_NETWORK' });
   assert.equal((await console_.reject('org:b1', 'docUnreadable', 'key-1', seen)).status, 'rejected');
   assert.equal(calls.length, 1);
+});
+
+test('a document whose file does not arrive asks to try again, and never says the record is gone', async () => {
+  let arrives = false;
+  const gateway = {
+    rpcRows: async (name) => (name === 'kyc_review_queue' ? [step('s1')] : []),
+    selectList: async () => [],
+    auth: {
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: {
+            currentLevel: 'aal2',
+            currentAuthenticationMethods: [{ method: 'totp', timestamp: Math.floor(Date.now() / 1000) }],
+          },
+          error: null,
+        }),
+      },
+    },
+    invoke: async () => ({ url: 'https://files.example/one-minute' }),
+    privateFileAt: async () => (arrives ? new Blob(['x'], { type: 'image/png' }) : null),
+  };
+  const console_ = new SupabaseVerificationRepository(gateway);
+  await console_.listQueue();
+  await assert.rejects(console_.requestDocumentView('s1', 'key-1'), { code: 'ERR_FILE_NOT_OPENED' });
+  assert.match(dict.errors.ERR_FILE_NOT_OPENED, /Try again/);
+  arrives = true;
+  assert.equal((await console_.requestDocumentView('s1', 'key-1')).uploadRef, 's1.jpg');
 });
 
 test('a step missing from a full queue is not decided: it may have been sent again', async () => {

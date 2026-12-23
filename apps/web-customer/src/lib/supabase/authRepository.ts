@@ -92,8 +92,10 @@ export class SupabaseAuthRepository {
     return fetchMyProfile(this.gateway);
   }
 
-  /** GoTrue answers an email that already has an account as it answers a new
-   * one (confirmations on) and sends nothing, so the page never says which. */
+  /** An email that already has an account completes normally, like a new one: nobody learns here
+   * which emails have one, and the code page says what to do. GoTrue does that by itself (it
+   * answers as usual and sends nothing) only while phone sign-ups need a code. They do not on our
+   * projects, and there it says so. */
   async signUpWithPassword(
     email: string,
     password: string,
@@ -106,7 +108,7 @@ export class SupabaseAuthRepository {
         password,
         options: { data: signUpMetadata(options), ...(captchaToken ? { captchaToken } : {}) },
       });
-      if (error) throw error;
+      if (error && error.code !== 'user_already_exists') throw error;
     } catch (error) {
       throw mapSupabaseError(error);
     }
