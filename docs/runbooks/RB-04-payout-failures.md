@@ -439,6 +439,12 @@ alarm count the finished jobs that wait for it as well. Type the number into the
 sending money, read the name, and stop there. The same words in another order are the same person. Another
 family name is not: say so, and the provider is asked for another account.
 
+**The list of banks.** Where Flutterwave does not say which banks it can pay into, a provider in Nigeria
+picks from the copy we keep (`_shared/payments/nigerian_banks.ts`, 2026-12-23), and `payments-client` logs
+`payments.client.banks_not_listed` with the reason. A bank that is newer than the copy is missing from it
+until Flutterwave answers again; the provider can add another account meanwhile. Rwanda's mobile money
+operators do not come from Flutterwave and are always there.
+
 **The alarm.** `health?scope=money`, `checks.payouts_by_hand`, says how many wait, how many somebody has
 taken, how many finished jobs wait for an account to be checked (`account_unchecked`), and how much in each
 currency. It warns from the first one and fails when the oldest has waited 12 hours, a payout somebody took

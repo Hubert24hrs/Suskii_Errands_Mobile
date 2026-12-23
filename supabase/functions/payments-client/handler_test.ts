@@ -215,7 +215,7 @@ Deno.test("institutions: a console payout still lists the collecting gateway's b
     { code: "999992", name: "OPay", rail: "bank" as const },
   ];
   const gateway = new ConsolePaymentProvider("development");
-  gateway.listBanks = () => Promise.resolve(banks);
+  gateway.listBanks = () => Promise.resolve({ ok: true, banks });
   const { handle } = setup(null, {
     providers: new Map([["console", new ConsolePaymentProvider("development")], ["flutterwave", gateway]]),
     routes: () =>
@@ -230,6 +230,43 @@ Deno.test("institutions: a console payout still lists the collecting gateway's b
   });
   const r = await call(handle, { action: "institutions", country_code: "NG" });
   assertEquals(r.body.institutions, banks);
+});
+
+// 2026-12-23: Flutterwave refused its bank list for every country, and a provider was told that
+// payouts are not available in Nigeria.
+Deno.test("institutions: a gateway that will not list its banks leaves the ones we keep of it", async () => {
+  const kept = [
+    { code: "100004", name: "Opay", rail: "bank" as const },
+    { code: "057", name: "Zenith Bank", rail: "bank" as const },
+  ];
+  const listed = [{ code: "058", name: "GTBank Plc", rail: "bank" as const }];
+  const clock = { now: NOW };
+  const logged: Array<[string, Record<string, unknown> | undefined]> = [];
+  let up = false;
+  const gateway = new ConsolePaymentProvider("development");
+  gateway.listBanks = () =>
+    Promise.resolve(
+      up ? { ok: true, banks: listed } : { ok: false, reason: "gateway_http_400", published: kept },
+    );
+  const { handle } = setup(null, {
+    providers: new Map([["console", gateway]]),
+    now: () => clock.now,
+    log: (_level, event, fields) => logged.push([event, fields]),
+  });
+  const ask = async (country: string) =>
+    (await call(handle, { action: "institutions", country_code: country })).body.institutions;
+  assertEquals(await ask("NG"), kept);
+  // Mobile money stays first where a country has it.
+  assertEquals((await ask("RW")).map((i: { code: string }) => i.code), ["MTN", "MPS", "100004", "057"]);
+  assertEquals(logged[0], ["payments.client.banks_not_listed", {
+    gateway: "console",
+    country: "NG",
+    reason: "gateway_http_400",
+  }]);
+  // What we keep is not mistaken for an answer: the gateway is asked again a minute later.
+  up = true;
+  clock.now += DIRECTORY_RETRY_MS;
+  assertEquals(await ask("NG"), listed);
 });
 
 Deno.test("institutions: a gateway that pays out answers before one that only collects", () => {
@@ -261,9 +298,10 @@ function countingDirectory(answer: () => Promise<Array<{ code: string; name: str
   const clock = { now: NOW };
   let asked = 0;
   const gateway = new ConsolePaymentProvider("development");
-  gateway.listBanks = () => {
+  gateway.listBanks = async () => {
     asked++;
-    return answer();
+    const banks = await answer();
+    return banks.length > 0 ? { ok: true, banks } : { ok: false, reason: "gateway_no_banks" };
   };
   const { handle } = setup(null, { providers: new Map([["console", gateway]]), now: () => clock.now });
   return { handle, clock, asked: () => asked };

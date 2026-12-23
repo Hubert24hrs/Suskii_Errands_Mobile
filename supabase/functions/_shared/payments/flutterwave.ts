@@ -8,15 +8,16 @@
 // number, so it is never logged or passed on; `failureReason` reduces it to a key first.
 
 import { fromMajor, toMajor } from "./money.ts";
+import { NIGERIAN_BANKS } from "./nigerian_banks.ts";
 import {
   type AccountResolveRequest,
   type AccountResolveResult,
   type AvailableBalance,
+  type BankDirectory,
   type ChargeVerification,
   type CheckoutRequest,
   type CheckoutResult,
   type PaymentProvider,
-  type PayoutInstitution,
   type RefundRequest,
   type RefundResult,
   timingSafeEqual,
@@ -427,18 +428,24 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     return { ok: true, gatewayReference: result.data.id === undefined ? undefined : String(result.data.id) };
   }
 
-  async listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]> {
+  async listBanks(countryCode: string, signal: AbortSignal): Promise<BankDirectory> {
+    const country = countryCode.toUpperCase();
     const result = await this.call<Array<{ code?: string; name?: string }>>(
       "GET",
-      `/banks/${encodeURIComponent(countryCode.toUpperCase())}`,
+      `/banks/${encodeURIComponent(country)}`,
       undefined,
       signal,
     );
-    if (!result.ok || !Array.isArray(result.data)) return [];
-    return result.data
+    const banks = (result.ok && Array.isArray(result.data) ? result.data : [])
       .filter((b) => typeof b.code === "string" && typeof b.name === "string")
       .map((b) => ({ code: b.code!, name: b.name!.trim(), rail: "bank" as const }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    if (banks.length > 0) return { ok: true, banks };
+    return {
+      ok: false,
+      reason: result.ok ? "gateway_no_banks" : result.reason,
+      ...(country === "NG" ? { published: NIGERIAN_BANKS } : {}),
+    };
   }
 }
 

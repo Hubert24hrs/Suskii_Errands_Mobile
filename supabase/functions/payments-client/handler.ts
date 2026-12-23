@@ -178,13 +178,18 @@ async function institutions(deps: ClientDeps, country: string): Promise<Director
     name: o.name,
     rail: "mobile_money",
   }));
+  let published: readonly PayoutInstitution[] = [];
   for (const name of directoryOrder(route)) {
     const provider = deps.providers.get(name);
     if (!provider) continue;
-    const banks = await provider.listBanks(country, AbortSignal.timeout(TIMEOUT_MS));
-    if (banks.length > 0) return { institutions: [...operators, ...banks], answered: true };
+    const listed = await provider.listBanks(country, AbortSignal.timeout(TIMEOUT_MS));
+    if (listed.ok) return { institutions: [...operators, ...listed.banks], answered: true };
+    deps.log("warn", "payments.client.banks_not_listed", { gateway: name, country, reason: listed.reason });
+    if (published.length === 0) published = listed.published ?? [];
   }
-  return { institutions: operators, answered: false };
+  // No gateway says today. A provider who cannot name a bank cannot be paid at all, so they pick
+  // from the list we keep, and the gateway is asked again in a minute.
+  return { institutions: [...operators, ...published], answered: false };
 }
 
 /**

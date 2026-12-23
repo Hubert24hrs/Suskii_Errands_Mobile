@@ -193,6 +193,14 @@ export type AvailableBalance =
   | { ok: true; availableMinor: number; highestFeeMinor: number }
   | { ok: false; reason: string };
 
+/**
+ * The banks a gateway can pay into. `published` is what we keep of its list for the times when it
+ * does not say: good enough to pick a bank from, never newer than the gateway's own answer.
+ */
+export type BankDirectory =
+  | { ok: true; banks: PayoutInstitution[] }
+  | { ok: false; reason: string; published?: readonly PayoutInstitution[] };
+
 export interface PaymentProvider {
   readonly name: string;
   createCheckout(request: CheckoutRequest, signal: AbortSignal): Promise<CheckoutResult>;
@@ -212,7 +220,7 @@ export interface PaymentProvider {
    */
   verifyCharge(gatewayReference: string, signal: AbortSignal, chargeId?: string): Promise<ChargeVerification>;
   verifyTransfer(transferId: string, signal: AbortSignal): Promise<TransferVerification>;
-  listBanks(countryCode: string, signal: AbortSignal): Promise<PayoutInstitution[]>;
+  listBanks(countryCode: string, signal: AbortSignal): Promise<BankDirectory>;
   /**
    * Whether there is enough to pay with, asked before a transfer is sent. An answer that is not `ok`,
    * and a gateway that has no such question, mean that nobody knows; never that there is nothing.
@@ -330,9 +338,10 @@ export class ConsolePaymentProvider implements PaymentProvider {
     return Promise.resolve({ ok: true, status: "succeeded", feeMinor: 0 });
   }
 
-  listBanks(_countryCode: string): Promise<PayoutInstitution[]> {
-    if (this.disabled()) return Promise.resolve([]);
-    return Promise.resolve([{ code: "CONSOLE", name: "Console Bank", rail: "bank" }]);
+  listBanks(_countryCode: string): Promise<BankDirectory> {
+    const off = this.disabled();
+    if (off) return Promise.resolve({ ok: false, reason: off.reason });
+    return Promise.resolve({ ok: true, banks: [{ code: "CONSOLE", name: "Console Bank", rail: "bank" }] });
   }
 }
 
