@@ -6,6 +6,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { supportRepository } from '@/lib/repositories';
+import {
+  TICKET_FILTERS,
+  matchesTicketFilter,
+  type TicketFilter,
+  type TicketStatus,
+} from '@/lib/supportTickets';
 import type { SupportTicketAdmin } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
 import { FilterBar } from '@/components/FilterBar';
@@ -20,25 +26,15 @@ import {
   useAdminSession,
 } from '../_shared';
 
-type TicketStatus = SupportTicketAdmin['status'];
+/** How often the list and an open ticket are read again, so a customer's reply shows by itself. */
+export const TICKET_REFRESH_MS = 60_000;
 
 export function ticketStatusChip(status: TicketStatus) {
   const label = dict.support.statuses[status];
   const tone =
-    status === 'closed'
-      ? 'neutral'
-      : status === 'assigned'
-        ? 'info'
-        : 'warning';
+    status === 'closed' ? 'neutral' : status === 'waiting_on_user' ? 'info' : 'warning';
   return <StatusChip label={label} tone={tone} />;
 }
-
-/** Last activity on a ticket (latest message, else creation). */
-export function ticketUpdatedAt(ticket: SupportTicketAdmin): Date {
-  return ticket.messages[ticket.messages.length - 1]?.at ?? ticket.createdAt;
-}
-
-const STATUS_FILTERS: (TicketStatus | 'all')[] = ['all', 'open', 'assigned', 'closed'];
 
 export function SupportClient() {
   const router = useRouter();
@@ -46,18 +42,19 @@ export function SupportClient() {
   const sessionQuery = useAdminSession();
   const role = adminRoles(sessionQuery.data);
   const mayRead = role !== undefined && can(role, 'support.read');
-  const mayManage = role !== undefined && can(role, 'support.manage');
+  const mayAssign = role !== undefined && can(role, 'support.assign');
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<TicketStatus | 'all'>('all');
+  const [filter, setFilter] = useState<TicketFilter>('all');
   const [assignError, setAssignError] = useState<string | null>(null);
   // One key per assign intent; kept for retries, deleted after success.
   const assignKeys = useRef<Record<string, string>>({});
 
   const ticketsQuery = useQuery({
-    queryKey: ['support', 'list', status],
-    queryFn: () => supportRepository.listTickets(status === 'all' ? undefined : status),
+    queryKey: ['support', 'list'],
+    queryFn: () => supportRepository.listTickets(),
     enabled: mayRead,
+    refetchInterval: TICKET_REFRESH_MS,
   });
 
   useEffect(() => {
@@ -83,10 +80,11 @@ export function SupportClient() {
   const term = search.trim().toLowerCase();
   const rows = (ticketsQuery.data ?? []).filter(
     (t) =>
-      term === '' ||
-      t.id.toLowerCase().includes(term) ||
-      t.subject.toLowerCase().includes(term) ||
-      t.userName.toLowerCase().includes(term),
+      matchesTicketFilter(t.status, filter) &&
+      (term === '' ||
+        t.id.toLowerCase().includes(term) ||
+        t.subject.toLowerCase().includes(term) ||
+        t.userName.toLowerCase().includes(term)),
   );
 
   const columns: Column<SupportTicketAdmin>[] = [
@@ -106,13 +104,13 @@ export function SupportClient() {
     {
       key: 'updated',
       label: dict.support.columns.updated,
-      render: (t) => formatDateTime(ticketUpdatedAt(t)),
+      render: (t) => formatDateTime(t.updatedAt),
     },
     {
       key: 'actions',
       label: dict.common.actions,
       render: (t) =>
-        mayManage && t.status !== 'closed' ? (
+        mayAssign && t.status !== 'closed' ? (
           <button
             type="button"
             onClick={(e) => {
@@ -146,19 +144,19 @@ export function SupportClient() {
         searchValue={search}
         onSearchChange={setSearch}
       >
-        {STATUS_FILTERS.map((s) => (
+        {TICKET_FILTERS.map((f) => (
           <button
-            key={s}
+            key={f}
             type="button"
-            onClick={() => setStatus(s)}
-            aria-pressed={status === s}
+            onClick={() => setFilter(f)}
+            aria-pressed={filter === f}
             className={`rounded-pill px-md py-xs text-label-large transition-colors duration-normal ease-standard ${
-              status === s
+              filter === f
                 ? 'bg-brand-primary text-brand-on-primary'
                 : 'border border-outline text-ink-secondary hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-secondary dark:hover:bg-surface-dark-muted'
             }`}
           >
-            {s === 'all' ? dict.common.all : dict.support.statuses[s]}
+            {dict.support.filters[f]}
           </button>
         ))}
       </FilterBar>

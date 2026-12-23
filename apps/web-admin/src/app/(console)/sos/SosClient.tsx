@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { isAppError, sosRepository } from '@/lib/repositories';
-import { isOpenSos, sosActions, telHref } from '@/lib/sos';
+import { sosRepository } from '@/lib/repositories';
+import { isOpenSos, sosActions } from '@/lib/sos';
 import type { FeedState, SosAlertAdmin, SosEmergencyNumber, SosStatus } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Drawer } from '@/components/Drawer';
@@ -21,6 +21,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { ContactNumber } from '../ContactNumber';
 
 /** The live feed can be refused or drop, so the list is also read again this often. */
 const REFETCH_MS = 10_000;
@@ -92,103 +93,6 @@ function EmergencyNumbers({ country, emergency }: { country: string; emergency: 
       </ul>
       <p className={mutedText}>{dict.sos.emergency.shortCodeNote.replace('{country}', country)}</p>
     </div>
-  );
-}
-
-type ContactState =
-  | { kind: 'idle' }
-  | { kind: 'loading' }
-  | { kind: 'shown'; phone: string }
-  | { kind: 'message'; text: string; retry: boolean };
-
-/**
- * The raiser's number, fetched only on a tap: every call writes an audit row. It is held in this
- * component's state and nowhere else, and the component exists only while the alert is open and
- * its drawer is showing, so closing either drops the number.
- */
-function ContactNumber({ alertId, onStale }: { alertId: string; onStale: () => void }) {
-  const router = useRouter();
-  const [contact, setContact] = useState<ContactState>({ kind: 'idle' });
-
-  const show = () => {
-    setContact({ kind: 'loading' });
-    void (async () => {
-      try {
-        const phone = await sosRepository.contactPhone(alertId);
-        setContact(
-          phone === null
-            ? { kind: 'message', text: dict.sos.contact.none, retry: false }
-            : { kind: 'shown', phone },
-        );
-      } catch (e) {
-        if (isSessionError(e)) {
-          router.replace('/sign-in');
-        } else if (isAppError(e, 'ERR_PERMISSION_DENIED')) {
-          setContact({ kind: 'message', text: dict.sos.contact.refused, retry: false });
-        } else if (isAppError(e, 'ERR_ILLEGAL_TRANSITION')) {
-          setContact({ kind: 'message', text: dict.sos.contact.closed, retry: false });
-          onStale();
-        } else if (isAppError(e, 'ERR_SOS_NOT_FOUND')) {
-          setContact({ kind: 'message', text: errorText(e), retry: false });
-          onStale();
-        } else {
-          setContact({ kind: 'message', text: errorText(e), retry: true });
-        }
-      }
-    })();
-  };
-
-  const href = contact.kind === 'shown' ? telHref(contact.phone) : undefined;
-  const mayAsk =
-    contact.kind === 'idle' ||
-    contact.kind === 'loading' ||
-    (contact.kind === 'message' && contact.retry);
-
-  return (
-    <section className="flex flex-col gap-sm">
-      <h3 className={sectionTitle}>{dict.sos.contact.label}</h3>
-      {contact.kind === 'shown' ? (
-        <div className="flex flex-wrap items-center gap-md">
-          {href ? (
-            <a
-              href={href}
-              aria-label={dict.sos.contact.callLabel.replace('{number}', contact.phone)}
-              className="font-mono text-title-medium text-brand-primary underline"
-            >
-              {contact.phone}
-            </a>
-          ) : (
-            <span className="font-mono text-title-medium text-ink-primary dark:text-ink-dark-primary">
-              {contact.phone}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setContact({ kind: 'idle' })}
-            className={secondaryButton}
-          >
-            {dict.sos.contact.hideCta}
-          </button>
-        </div>
-      ) : null}
-      {contact.kind === 'shown' ? <p className={mutedText}>{dict.sos.contact.typedNote}</p> : null}
-      {contact.kind === 'message' ? (
-        <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">{contact.text}</p>
-      ) : null}
-      {mayAsk ? (
-        <div>
-          <button
-            type="button"
-            disabled={contact.kind === 'loading'}
-            onClick={show}
-            className={secondaryButton}
-          >
-            {dict.sos.contact.showCta}
-          </button>
-        </div>
-      ) : null}
-      <p className={mutedText}>{dict.sos.contact.hint}</p>
-    </section>
   );
 }
 
@@ -279,7 +183,14 @@ function AlertDetail({
         ) : null}
       </div>
 
-      {open && mayContact ? <ContactNumber alertId={alert.id} onStale={onStale} /> : null}
+      {open && mayContact ? (
+        <ContactNumber
+          key={alert.id}
+          words={dict.sos.contact}
+          read={() => sosRepository.contactPhone(alert.id)}
+          onStale={onStale}
+        />
+      ) : null}
 
       <section className="flex flex-col gap-sm rounded-md border border-error/40 bg-error/10 px-md py-sm dark:border-error-dark/40 dark:bg-error-dark/20">
         <p className="text-body-medium text-error dark:text-error-dark">{dict.sos.emergencyGuidance}</p>

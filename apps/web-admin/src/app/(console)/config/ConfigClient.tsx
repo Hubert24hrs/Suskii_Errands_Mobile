@@ -3,15 +3,16 @@
 // Configuration console: feature flags / country packs / commissions, plus
 // the propose → second-admin approval flow. All changes go through
 // configRepository.proposeChange / approveChange / rejectChange (sensitive:
-// reauth within 5 min via useSensitiveAction). The mock enforces
-// proposer ≠ approver server-side; CTAs are hidden client-side only as UX.
+// reauth within 5 min via useSensitiveAction). The server refuses a person who
+// may not decide a change (lib/configReview.ts); hiding the CTAs is only UX.
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { approvalsLeft, reviewBar, type ReviewBar } from '@/lib/configReview';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { configRepository, isAppError } from '@/lib/repositories';
+import { configRepository } from '@/lib/repositories';
 import type {
   CommissionConfig,
   ConfigChange,
@@ -65,6 +66,14 @@ function changeStatusChip(status: ConfigChangeStatus) {
   return <StatusChip label={dict.config.approval[status]} tone={tone} />;
 }
 
+/** Shown where the approve button would be, to somebody who may not press it. */
+function barText(bar: ReviewBar, change: ConfigChange): string {
+  const { bars } = dict.config.approval;
+  if (bar !== 'proposed') return bars[bar];
+  const left = approvalsLeft(change);
+  return left === 1 ? bars.proposedOne : bars.proposedMany.replace('{n}', String(left));
+}
+
 export function ConfigClient() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -73,10 +82,10 @@ export function ConfigClient() {
   const mayRead = role !== undefined && can(role, 'config.read');
   const mayPropose = role !== undefined && can(role, 'config.propose');
   const mayApprove = role !== undefined && can(role, 'config.approve');
+  const adminId = sessionQuery.data?.admin.id;
 
   const [tab, setTab] = useState<Tab>('flags');
   const [actionError, setActionError] = useState<string | null>(null);
-  const [sameAdminChangeId, setSameAdminChangeId] = useState<string | null>(null);
   const [commissionInputs, setCommissionInputs] = useState<Record<string, string>>({});
   const [rejectTarget, setRejectTarget] = useState<ConfigChange | null>(null);
   const [rejectReason, setRejectReason] = useState<string>(REJECTION_REASONS[0]);
@@ -118,22 +127,16 @@ export function ConfigClient() {
   const run = async (
     purpose: string,
     fn: () => Promise<unknown>,
-    options?: { onSuccess?: () => void; sameAdminChangeId?: string },
+    options?: { onSuccess?: () => void },
   ) => {
     setBusy(true);
     setActionError(null);
-    if (options?.sameAdminChangeId !== undefined) setSameAdminChangeId(null);
     const result = await runSensitive(purpose, fn);
     if (result.ok) {
       options?.onSuccess?.();
       refresh();
     } else if (result.error != null) {
-      if (isAppError(result.error, 'ERR_INVALID_STATE') && options?.sameAdminChangeId) {
-        // The mock refuses approver === proposer.
-        setSameAdminChangeId(options.sameAdminChangeId);
-      } else {
-        setActionError(errorText(result.error));
-      }
+      setActionError(errorText(result.error));
     }
     setBusy(false);
   };
@@ -185,14 +188,14 @@ export function ConfigClient() {
     void run(
       'config.approve',
       () => configRepository.approveChange(change.id, keyFor(keyName)),
-      { onSuccess: () => dropKey(keyName), sameAdminChangeId: change.id },
+      { onSuccess: () => dropKey(keyName) },
     );
   };
 
   const reject = () => {
     if (!rejectTarget || rejectReason.trim() === '') return;
     const change = rejectTarget;
-    const keyName = `reject:${change.id}`;
+    const keyName = `reject:${change.id}:${rejectReason}`;
     void run(
       'config.approve',
       () => configRepository.rejectChange(change.id, rejectReason.trim(), keyFor(keyName)),
@@ -204,6 +207,11 @@ export function ConfigClient() {
         },
       },
     );
+  };
+
+  const closeReject = () => {
+    setRejectTarget(null);
+    setActionError(null);
   };
 
   if (sessionQuery.isPending) {
@@ -232,7 +240,11 @@ export function ConfigClient() {
   }
 
   const config = configQuery.data;
-  const pendingChanges = changesQuery.data ?? [];
+  const pendingChanges = (changesQuery.data ?? []).map((change) => ({
+    change,
+    bar: reviewBar(change, adminId, true),
+    mayReject: reviewBar(change, adminId, false) === null,
+  }));
 
   const flagColumns: Column<FeatureFlag>[] = [
     {
@@ -443,7 +455,7 @@ export function ConfigClient() {
           <StateBlock variant="empty" emptyTitle={dict.common.emptyGeneric} />
         ) : (
           <ul className="flex flex-col gap-md">
-            {pendingChanges.map((change) => (
+            {pendingChanges.map(({ change, bar, mayReject }) => (
               <li
                 key={change.id}
                 className="flex flex-col gap-md rounded-lg border border-outline bg-surface-raised p-lg dark:border-outline-dark dark:bg-surface-dark-raised"
@@ -459,7 +471,9 @@ export function ConfigClient() {
                       {' · '}
                       {change.targetKey}
                       {change.approvalsRequired !== undefined
-                        ? ` · ${change.approvalsGiven ?? 0}/${change.approvalsRequired}`
+                        ? ` · ${dict.config.approval.count
+                            .replace('{n}', String(change.approverIds?.length ?? 0))
+                            .replace('{total}', String(change.approvalsRequired))}`
                         : null}
                     </span>
                   </div>
@@ -473,25 +487,28 @@ export function ConfigClient() {
                     {dict.audit.columns.time}: {formatDateTime(change.proposedAt)}
                   </span>
                 </div>
-                {sameAdminChangeId === change.id ? (
-                  <p className="text-body-small text-warning dark:text-warning-dark">
-                    {dict.config.approval.sameAdminNote}
+                {mayApprove && bar ? (
+                  <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary">
+                    {barText(bar, change)}
                   </p>
                 ) : null}
-                {mayApprove && change.status === 'proposed' ? (
+                {mayApprove && mayReject && change.status === 'proposed' ? (
                   <div className="flex flex-wrap gap-md">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => approve(change)}
-                      className={primaryButton}
-                    >
-                      {dict.config.approval.approveChangeCta}
-                    </button>
+                    {bar ? null : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => approve(change)}
+                        className={primaryButton}
+                      >
+                        {dict.config.approval.approveChangeCta}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => {
+                        setActionError(null);
                         setRejectTarget(change);
                         setRejectReason(REJECTION_REASONS[0]);
                       }}
@@ -507,7 +524,7 @@ export function ConfigClient() {
         )}
       </section>
 
-      {actionError !== null ? (
+      {actionError !== null && rejectTarget === null ? (
         <p role="alert" className="text-body-medium text-error dark:text-error-dark">
           {actionError}
         </p>
@@ -515,7 +532,7 @@ export function ConfigClient() {
 
       <Modal
         open={rejectTarget !== null}
-        onClose={() => setRejectTarget(null)}
+        onClose={closeReject}
         title={dict.common.reject}
         closeLabel={dict.common.close}
       >
@@ -540,6 +557,11 @@ export function ConfigClient() {
               ))}
             </select>
           </div>
+          {actionError !== null ? (
+            <p role="alert" className="text-body-small text-error dark:text-error-dark">
+              {actionError}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-md">
             <button
               type="button"
@@ -551,7 +573,7 @@ export function ConfigClient() {
             </button>
             <button
               type="button"
-              onClick={() => setRejectTarget(null)}
+              onClick={closeReject}
               className={secondaryButton}
             >
               {dict.common.cancel}

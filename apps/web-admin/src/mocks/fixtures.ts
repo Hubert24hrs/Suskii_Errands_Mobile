@@ -27,6 +27,7 @@ import type {
   DocumentViewGrant,
   FeatureFlag,
   JobAdminView,
+  JobChatMessage,
   MeetVerificationItem,
   JobTimelineEvent,
   JobStatus,
@@ -92,17 +93,6 @@ function customerPayment(
     goodsMoney: money(0, currency),
     goodsMoneyFee: money(0, currency),
     processingFee: money(feeMinor, currency),
-  };
-}
-
-/** A job's settlement to its provider: the price, the commission, and what the provider earns. */
-function settlement(priceMinor: number, currency: string, commissionBps: number): PaymentAmounts {
-  const commission = bpsOf(priceMinor, commissionBps);
-  return {
-    total: money(priceMinor, currency),
-    commission: money(commission, currency),
-    commissionBps,
-    providerEarnings: money(priceMinor - commission, currency),
   };
 }
 
@@ -188,6 +178,8 @@ export class MockDatabase {
   /** Staff-only notes, by dispute id. */
   disputeStaffNotes: Record<string, DisputeStaffNote[]> = {};
   tickets: Record<string, SupportTicketAdmin> = {};
+  /** Each errand's chat, by job id. */
+  jobChats: Record<string, JobChatMessage[]> = {};
   sosAlerts: Record<string, SosAlertAdmin> = {};
   /** The raiser's number by alert id, read only through contactPhone. */
   sosContactPhones: Record<string, string> = {};
@@ -244,17 +236,22 @@ export function createMockDatabase(): MockDatabase {
     { id: 'admin-femi', name: 'Femi Adebayo', email: 'femi@suskii.africa', role: 'verification_officer', mfaEnrolled: true, active: true, createdAt: daysAgo(300) },
     { id: 'admin-kojo', name: 'Kojo Mensah', email: 'kojo@suskii.africa', role: 'support_agent', mfaEnrolled: true, active: true, createdAt: daysAgo(280) },
     { id: 'admin-zainab', name: 'Zainab Bello', email: 'zainab@suskii.africa', role: 'finance_officer', mfaEnrolled: true, active: true, createdAt: daysAgo(260) },
+    // Finance for one country only.
+    { id: 'admin-keza', name: 'Keza Uwase', email: 'keza@suskii.africa', role: 'finance_officer', roles: ['finance_officer'], countryScope: ['RW'], mfaEnrolled: true, active: true, createdAt: daysAgo(40) },
     { id: 'admin-sola', name: 'Sola Ogunleye', email: 'sola@suskii.africa', role: 'dispute_officer', mfaEnrolled: false, active: true, createdAt: daysAgo(120) },
     // A country admin (20261210170000): Nigeria and Rwanda only.
     { id: 'admin-ngozi', name: 'Ngozi Okeke', email: 'ngozi@suskii.africa', role: 'country_admin', roles: ['country_admin'], countryScope: ['NG', 'RW'], mfaEnrolled: true, active: true, createdAt: daysAgo(30) },
+    // A Meet moderator sees the Meet pages and nothing else.
+    { id: 'admin-bisi', name: 'Bisi Lawal', email: 'bisi@suskii.africa', role: 'meet_moderator', roles: ['meet_moderator'], mfaEnrolled: true, active: true, createdAt: daysAgo(20) },
   ];
   for (const s of staff) db.adminUsers[s.id] = s;
 
   // -------------------------------------------------------------- metrics
   db.metrics = {
-    NG: { country: 'NG', currency: 'NGN', dau: 12480, activeJobs: 342, offersPerRequest: 2.7, gmv: money(4_852_000_000, 'NGN'), holdBalance: money(620_000_000, 'NGN'), openDisputes: 7, openSos: 1 },
-    KE: { country: 'KE', currency: 'KES', dau: 5210, activeJobs: 128, offersPerRequest: 2.3, gmv: money(984_000_000, 'KES'), holdBalance: money(145_000_000, 'KES'), openDisputes: 3, openSos: 0 },
-    GH: { country: 'GH', currency: 'GHS', dau: 3480, activeJobs: 86, offersPerRequest: 2.1, gmv: money(61_000_000, 'GHS'), holdBalance: money(8_900_000, 'GHS'), openDisputes: 2, openSos: 0 },
+    NG: { country: 'NG', currency: 'NGN', dau: 12480, activeJobs: 342, offersPerRequest: 2.7, gmv: money(4_852_000_000, 'NGN'), holdBalance: money(620_000_000, 'NGN'), openDisputes: 7, openSos: 1, ticketsWaiting: 2, kycWaiting: 1, withdrawalsWaiting: 2, payoutsByHandWaiting: 3, exportsWaiting: 1, reportsWaiting: 1, meetReportsWaiting: 1 },
+    KE: { country: 'KE', currency: 'KES', dau: 5210, activeJobs: 128, offersPerRequest: 2.3, gmv: money(984_000_000, 'KES'), holdBalance: money(145_000_000, 'KES'), openDisputes: 3, openSos: 0, ticketsWaiting: 0, kycWaiting: 2, withdrawalsWaiting: 0, exportsWaiting: 0, reportsWaiting: 0, meetReportsWaiting: 0 },
+    RW: { country: 'RW', currency: 'RWF', dau: 940, activeJobs: 23, offersPerRequest: 1.8, gmv: money(41_600_000, 'RWF'), holdBalance: money(5_200_000, 'RWF'), openDisputes: 0, openSos: 0, ticketsWaiting: 0, kycWaiting: 0, withdrawalsWaiting: 0, payoutsByHandWaiting: 1, exportsWaiting: 0, reportsWaiting: 0, meetReportsWaiting: 0 },
+    GH: { country: 'GH', currency: 'GHS', dau: 3480, activeJobs: 86, offersPerRequest: 2.1, gmv: money(61_000_000, 'GHS'), holdBalance: money(8_900_000, 'GHS'), openDisputes: 2, openSos: 0, ticketsWaiting: 0, kycWaiting: 2, withdrawalsWaiting: 1, exportsWaiting: 0, reportsWaiting: 0, meetReportsWaiting: 0 },
   };
 
   // ------------------------------------------------------------ directory
@@ -262,7 +259,7 @@ export function createMockDatabase(): MockDatabase {
     { id: 'mu-1', name: 'Ada Okafor', phone: '+2348010000001', country: 'NG', status: 'active', trustLevel: 'trusted', verificationStatus: 'verified', jobsCount: 34, totalSpend: money(8_450_000, 'NGN'), joinedAt: daysAgo(210) },
     { id: 'mu-2', name: 'Chidi Eze', phone: '+2348010000002', country: 'NG', status: 'active', trustLevel: 'established', verificationStatus: 'pending', jobsCount: 12, totalSpend: money(1_980_000, 'NGN'), joinedAt: daysAgo(95) },
     { id: 'mu-3', name: 'Wanjiru Kamau', phone: '+254701000003', country: 'KE', status: 'active', trustLevel: 'trusted', verificationStatus: 'verified', jobsCount: 27, totalSpend: money(3_120_000, 'KES'), joinedAt: daysAgo(180) },
-    { id: 'mu-4', name: 'Kwame Asante', phone: '+233201000004', country: 'GH', status: 'suspended', trustLevel: 'established', verificationStatus: 'verified', jobsCount: 19, totalSpend: money(940_000, 'GHS'), joinedAt: daysAgo(150), suspension: { reason: 'payment_fraud_review', byAdminId: 'admin-zainab', at: daysAgo(6) } },
+    { id: 'mu-4', name: 'Kwame Asante', phone: '+233201000004', country: 'GH', status: 'active', trustLevel: 'established', verificationStatus: 'verified', jobsCount: 19, totalSpend: money(940_000, 'GHS'), joinedAt: daysAgo(150) },
     { id: 'mu-5', name: 'Ngozi Bello', phone: '+2348010000005', country: 'NG', status: 'active', trustLevel: 'new', verificationStatus: 'unverified', jobsCount: 1, totalSpend: money(42_000, 'NGN'), joinedAt: daysAgo(9) },
     { id: 'mu-6', name: 'Achieng Odhiambo', phone: '+254701000006', country: 'KE', status: 'active', trustLevel: 'established', verificationStatus: 'verified', jobsCount: 15, totalSpend: money(1_240_000, 'KES'), joinedAt: daysAgo(120) },
     { id: 'mu-7', name: 'Tunde Bakare', phone: '+2348010000007', country: 'NG', status: 'active', trustLevel: 'flagged', verificationStatus: 'verified', jobsCount: 22, totalSpend: money(4_010_000, 'NGN'), joinedAt: daysAgo(160) },
@@ -325,9 +322,9 @@ export function createMockDatabase(): MockDatabase {
   for (const o of onboardings) db.onboardings[o.id] = o;
 
   const workers: ManagedWorker[] = [
-    { id: 'mw-1', name: 'Dayo Adeyemi', businessId: 'mb-1', role: 'dispatcher', status: 'active', verificationStatus: 'verified' },
-    { id: 'mw-2', name: 'Grace Wambui', businessId: 'mb-2', role: 'courier', status: 'active', verificationStatus: 'pending' },
-    { id: 'mw-3', name: 'Kofi Annan', businessId: 'mb-3', role: 'driver', status: 'suspended', verificationStatus: 'verified', suspension: { reason: 'business_suspended', byAdminId: 'admin-femi', at: daysAgo(12) } },
+    { id: 'mw-1', name: 'Dayo Adeyemi', businessId: 'mb-1', role: 'dispatcher', status: 'active', verificationStatus: 'verified', isProvider: false },
+    { id: 'mw-2', name: 'Grace Wambui', businessId: 'mb-2', role: 'courier', status: 'active', verificationStatus: 'pending', isProvider: true },
+    { id: 'mw-3', name: 'Kofi Annan', businessId: 'mb-3', role: 'driver', status: 'suspended', verificationStatus: 'verified', isProvider: true, suspension: { reason: 'business_suspended', byAdminId: 'admin-femi', at: daysAgo(12) } },
   ];
   for (const w of workers) db.workers[w.id] = w;
 
@@ -344,7 +341,7 @@ export function createMockDatabase(): MockDatabase {
     { id: 'vq-1', kind: 'id_document', subjectType: 'user', subjectId: 'mu-5', subjectName: 'Ngozi Bello', country: 'NG', submittedAt: hoursAgo(3), status: 'queued', priority: 'high', stepKind: 'government_id' },
     { id: 'vq-2', kind: 'facial', subjectType: 'provider', subjectId: 'mp-5', subjectName: 'Otieno Ouma', country: 'KE', submittedAt: hoursAgo(7), status: 'queued', priority: 'normal' },
     { id: 'vq-3', kind: 'police_clearance', subjectType: 'provider', subjectId: 'mp-3', subjectName: 'Yaw Darko', country: 'GH', submittedAt: daysAgo(1), status: 'in_review', priority: 'normal', claimedByAdminId: 'admin-femi' },
-    { id: 'vq-4', kind: 'vehicle_document', subjectType: 'vehicle', subjectId: 'mv-3', subjectName: 'ACC-109-C (Yamaha YBR 125)', country: 'GH', submittedAt: hoursAgo(20), status: 'queued', priority: 'normal' },
+    { id: 'vq-4', kind: 'vehicle_document', subjectType: 'vehicle', subjectId: 'mv-3', subjectName: 'ACC-109-C (Yamaha YBR 125)', country: 'GH', submittedAt: hoursAgo(20), status: 'queued', priority: 'normal', uploadRefs: ['mv-3/licence.jpg', 'mv-3/insurance.jpg'] },
     { id: 'vq-5', kind: 'business_document', subjectType: 'business', subjectId: 'mb-2', subjectName: 'Nairobi Dashers', country: 'KE', submittedAt: daysAgo(2), status: 'in_review', priority: 'high', claimedByAdminId: 'admin-femi' },
     { id: 'vq-6', kind: 'id_document', subjectType: 'user', subjectId: 'mu-2', subjectName: 'Chidi Eze', country: 'NG', submittedAt: daysAgo(4), status: 'approved', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(3) },
     { id: 'vq-7', kind: 'facial', subjectType: 'provider', subjectId: 'mp-2', subjectName: 'Kamau Njoroge', country: 'KE', submittedAt: daysAgo(30), status: 'rejected', priority: 'normal', claimedByAdminId: 'admin-femi', reviewedAt: daysAgo(29), decisionReasonKey: 'verification.face_mismatch' },
@@ -495,7 +492,6 @@ export function createMockDatabase(): MockDatabase {
     { id: 'pay-hold-1', kind: 'hold', country: 'NG', referenceId: 'job-1', counterpartyName: 'Ada Okafor → Emeka Obi', amounts: customerPayment(850_000, 'NGN', 500, 12_495), status: 'held', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(4) },
     // A promo comes off the price; the service charge stays on the price agreed.
     { id: 'pay-hold-2', kind: 'hold', country: 'KE', referenceId: 'job-2', counterpartyName: 'Wanjiru Kamau → Kamau Njoroge', amounts: customerPayment(120_000, 'KES', 500, 3_420, 12_000), status: 'held', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(7) },
-    { id: 'pay-set-1', kind: 'settlement', country: 'KE', referenceId: 'job-6', counterpartyName: 'Kamau Njoroge', amounts: settlement(280_000, 'KES', 1000), status: 'completed', approval: { state: 'none', approverIds: [] }, createdAt: daysAgo(4) },
     // A payout reaches the provider whole; the transfer fee is the platform's, known once it lands.
     { id: 'pay-pay-1', kind: 'payout', country: 'NG', referenceId: 'mp-6', counterpartyName: 'Chiamaka Ude', amounts: { total: money(1_250_000, 'NGN'), processingFee: money(5_375, 'NGN') }, status: 'completed', approval: { state: 'none', approverIds: [] }, createdAt: daysAgo(3) },
     { id: 'pay-pay-2', kind: 'payout', country: 'KE', referenceId: 'mp-2', counterpartyName: 'Kamau Njoroge', amounts: { total: money(96_400, 'KES') }, status: 'processing', approval: { state: 'none', approverIds: [] }, createdAt: hoursAgo(18) },
@@ -600,7 +596,7 @@ export function createMockDatabase(): MockDatabase {
   const tickets: SupportTicketAdmin[] = [
     {
       id: 'st-1', userId: 'mu-2', userName: 'Chidi Eze', country: 'NG', subject: 'Payment debited twice',
-      status: 'open', priority: 'high', createdAt: hoursAgo(6),
+      status: 'open', priority: 'high', createdAt: hoursAgo(6), updatedAt: hoursAgo(6),
       messages: [
         { id: 'stm-1', author: 'customer', body: 'My card was charged twice for job-8.', at: hoursAgo(6) },
         { id: 'stm-2', author: 'ai', body: 'Triage: possible duplicate gateway capture; recommend finance review.', at: hoursAgo(6) },
@@ -608,7 +604,7 @@ export function createMockDatabase(): MockDatabase {
     },
     {
       id: 'st-2', userId: 'mu-3', userName: 'Wanjiru Kamau', country: 'KE', subject: 'How do I become a provider?',
-      status: 'assigned', priority: 'normal', assignedToAdminId: 'admin-kojo', createdAt: daysAgo(1),
+      status: 'waiting_on_user', priority: 'normal', assignedToAdminId: 'admin-kojo', createdAt: daysAgo(1), updatedAt: hoursAgo(22),
       messages: [
         { id: 'stm-3', author: 'customer', body: 'I want to offer delivery services.', at: daysAgo(1) },
         { id: 'stm-4', author: 'agent', body: 'Sharing the provider onboarding steps now.', at: hoursAgo(22) },
@@ -616,14 +612,37 @@ export function createMockDatabase(): MockDatabase {
     },
     {
       id: 'st-3', userId: 'mu-6', userName: 'Achieng Odhiambo', country: 'KE', subject: 'App crashes on chat',
-      status: 'closed', priority: 'normal', assignedToAdminId: 'admin-kojo', createdAt: daysAgo(5),
+      status: 'closed', priority: 'normal', assignedToAdminId: 'admin-kojo', createdAt: daysAgo(5), updatedAt: daysAgo(4),
       messages: [
         { id: 'stm-5', author: 'customer', body: 'Chat screen freezes on Android 12.', at: daysAgo(5) },
         { id: 'stm-6', author: 'agent', body: 'Fixed in the latest build — please update.', at: daysAgo(4) },
       ],
     },
+    {
+      // Opened from the errand itself, so support may read its chat.
+      id: 'st-5', userId: 'mu-1', userName: 'Ada Okafor', country: 'NG', subject: 'Errand: Errands', jobId: 'job-1',
+      status: 'open', priority: 'normal', createdAt: hoursAgo(2), updatedAt: hoursAgo(2),
+      messages: [
+        { id: 'stm-10', author: 'customer', body: 'The provider wants the money sent to them.', at: hoursAgo(2) },
+      ],
+    },
+    {
+      id: 'st-4', userId: 'mu-1', userName: 'Ada Okafor', country: 'NG', subject: 'Change my phone number',
+      status: 'waiting_on_support', priority: 'normal', assignedToAdminId: 'admin-kojo', createdAt: daysAgo(3), updatedAt: hoursAgo(1),
+      messages: [
+        { id: 'stm-7', author: 'customer', body: 'I have a new number. How do I change it?', at: daysAgo(3) },
+        { id: 'stm-8', author: 'agent', body: 'Open Profile, then Phone number. Did that work?', at: daysAgo(2) },
+        { id: 'stm-9', author: 'customer', body: 'It says the code is wrong.', at: hoursAgo(1) },
+      ],
+    },
   ];
   for (const t of tickets) db.tickets[t.id] = t;
+  db.jobChats['job-1'] = [
+    { id: 'jcm-1', from: 'customer', name: 'Ada Okafor', kind: 'text', text: 'Please buy the brown bread.', withheld: false, at: hoursAgo(4) },
+    { id: 'jcm-2', from: 'provider', name: 'Emeka Obi', kind: 'text', text: 'They only have white bread left.', withheld: false, at: hoursAgo(4) },
+    { id: 'jcm-3', from: 'system', kind: 'system', withheld: false, at: hoursAgo(3) },
+    { id: 'jcm-4', from: 'provider', name: 'Emeka Obi', kind: 'text', text: 'Send the money to my own account instead.', withheld: true, at: hoursAgo(3) },
+  ];
 
   // ------------------------------------------------------------------ sos
   // As the backend has them: one point at most, sent with the alert and never updated, and no
@@ -686,34 +705,39 @@ export function createMockDatabase(): MockDatabase {
     {
       id: 'cc-1', target: 'commission', targetKey: 'GH', summary: 'GH commission 1300 → 1100 bps',
       proposedValue: { rateBps: 1100 }, proposedByAdminId: 'admin-zainab', proposedAt: hoursAgo(8),
-      status: 'proposed',
+      status: 'proposed', approvalsRequired: 2, approverIds: ['admin-tomi'],
     },
     {
       id: 'cc-2', target: 'feature_flag', targetKey: 'referral_boosts', summary: 'Enable referral_boosts in GH',
       proposedValue: { enabled: true }, proposedByAdminId: 'admin-amina', proposedAt: daysAgo(6),
       status: 'approved', decidedByAdminId: 'admin-zainab', decidedAt: daysAgo(5),
     },
+    {
+      id: 'cc-3', target: 'commission', targetKey: 'KE', summary: 'KE commission 1200 → 1000 bps',
+      proposedValue: { rateBps: 1000 }, proposedByAdminId: 'admin-zainab', proposedAt: hoursAgo(5),
+      status: 'proposed', approvalsRequired: 2, approverIds: ['admin-amina'],
+    },
   ];
   for (const c of changes) db.configChanges[c.id] = c;
 
   // ------------------------------------------------------------ analytics
-  const metricsToSeed: Array<[AnalyticsMetric, number]> = [
-    ['gmv', 1_000_000],
-    ['jobs_completed', 320],
-    ['dau', 5000],
-    ['dispute_rate', 3],
-    ['offer_acceptance_rate', 62],
+  // Amounts are minor units: kobo for NG, whole francs for RW.
+  const metricsToSeed: Array<[AnalyticsMetric, Record<string, number>]> = [
+    ['gmv', { NG: 150_000_000, RW: 1_300_000 }],
+    ['jobs_completed', { NG: 320, RW: 21 }],
+    ['dispute_rate', { NG: 3, RW: 2 }],
+    ['offer_acceptance_rate', { NG: 62, RW: 55 }],
   ];
-  for (const country of ['NG', 'KE', 'GH']) {
+  for (const country of ['NG', 'RW']) {
     const currency = db.metrics[country].currency;
-    const scale = country === 'NG' ? 1 : country === 'KE' ? 0.4 : 0.25;
-    for (const [metric, base] of metricsToSeed) {
+    for (const [metric, bases] of metricsToSeed) {
+      const perUnit = metric.endsWith('_rate') ? 10 : 1;
       const points = Array.from({ length: 30 }, (_, i) => {
         const jitter = 0.8 + 0.4 * seededValue(`${country}:${metric}`, i);
         const trend = 1 + i * 0.005;
         return {
           date: daysAgo(29 - i).toISOString().slice(0, 10),
-          value: Math.round(base * scale * jitter * trend * 100) / 100,
+          value: Math.round(bases[country] * jitter * trend * perUnit) / perUnit,
         };
       });
       db.analytics.push({ metric, country, currency, points });
@@ -722,7 +746,7 @@ export function createMockDatabase(): MockDatabase {
 
   // ---------------------------------------------------------- audit seeds
   const seedAudit: Array<[string, string, string, string | undefined, Date]> = [
-    ['admin-zainab', 'directory.suspend', 'user/mu-4', 'payment_fraud_review', daysAgo(6)],
+    ['admin-amina', 'directory.suspend', 'provider/mp-4', 'sos_misuse_report', daysAgo(3)],
     ['admin-femi', 'verification.approve', 'verification/vq-6', undefined, daysAgo(3)],
     ['admin-amina', 'sos.acknowledge', 'sos/sos-2', undefined, daysAgo(1)],
     ['admin-amina', 'config.propose', 'feature_flag/referral_boosts', 'Enable referral_boosts in GH', daysAgo(6)],

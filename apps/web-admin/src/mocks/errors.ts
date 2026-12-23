@@ -16,6 +16,7 @@ export const ErrorCodes = {
   invalidArgument: 'ERR_INVALID_ARGUMENT',
 
   // Admin session
+  invalidCredentials: 'ERR_INVALID_CREDENTIALS',
   sessionExpired: 'ERR_SESSION_EXPIRED',
   reauthRequired: 'ERR_REAUTH_REQUIRED',
   mfaRequired: 'ERR_MFA_REQUIRED',
@@ -24,6 +25,8 @@ export const ErrorCodes = {
   // Approval flows
   approvalRequired: 'ERR_APPROVAL_REQUIRED',
   alreadyReviewed: 'ERR_ALREADY_REVIEWED',
+  /** Made here, not by the server: the officer's screen was older than the queue. */
+  sentAgain: 'ERR_SENT_AGAIN',
 
   // Onboarding (admin-onboard)
   accountExists: 'ERR_ACCOUNT_EXISTS',

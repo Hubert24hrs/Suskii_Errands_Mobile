@@ -1,6 +1,7 @@
 // Directory repository: managed users / providers / businesses / workers /
-// vehicles, with suspend/unsuspend (reason required, audit-logged).
+// vehicles, with suspend/unsuspend and sign out everywhere (reason required, audit-logged).
 
+import { directoryActions } from '../../lib/directoryActions';
 import { AppError, ErrorCodes } from '../errors';
 import type {
   ManagedBusiness,
@@ -49,6 +50,8 @@ function matches(entity: DirectoryEntity, filter?: DirectoryFilter): boolean {
 }
 
 export class MockDirectoryRepository extends MockRepo {
+  private readonly signedOut = new Set<string>();
+
   private collection(kind: DirectoryKind): Record<string, DirectoryEntity> {
     switch (kind) {
       case 'user': return this.db.users;
@@ -103,31 +106,49 @@ export class MockDirectoryRepository extends MockRepo {
     return this.gate().then(() => this.get('vehicle', id) as ManagedVehicle);
   }
 
-  /** Suspend any directory entity; a reason is mandatory and audit-logged. */
+  /** Suspends a provider, a business or a worker; a reason is mandatory and audit-logged. */
   async suspendEntity(
     kind: DirectoryKind,
     id: string,
     reason: string,
     idempotencyKey: string,
-    days = 30,
+    until: Date,
   ): Promise<DirectoryEntity> {
     await this.gate();
     const admin = this.requirePermission('directory.suspend');
     if (!reason.trim()) throw new AppError(ErrorCodes.unknown, { details: 'reason required' });
-    return this.idempotent(`directory.suspend:${kind}:${id}`, idempotencyKey, reason, () => {
+    const payload = `${reason}:${until.toISOString()}`;
+    return this.idempotent(`directory.suspend:${kind}:${id}`, idempotencyKey, payload, () => {
       const entity = this.collection(kind)[id];
       if (!entity) throw new AppError(ErrorCodes.unknown);
-      if (entity.status === 'suspended') throw new AppError(ErrorCodes.invalidState);
+      if (!directoryActions(kind, entity).suspend) throw new AppError(ErrorCodes.invalidState);
       const suspension: SuspensionRecord = {
         reason,
         byAdminId: admin.id,
         at: this.now(),
-        until: new Date(this.now().getTime() + days * 86_400_000),
+        until,
       };
       entity.status = 'suspended';
       entity.suspension = suspension;
       this.audit('directory.suspend', `${kind}/${id}`, reason);
       return entity;
+    });
+  }
+
+  /** Ends every sign-in a person has, and answers with how many there were. */
+  async signOutEverywhere(
+    userId: string,
+    reasonKey: string,
+    idempotencyKey: string,
+  ): Promise<number> {
+    await this.gate();
+    this.requirePermission('directory.signOut');
+    return this.idempotent(`directory.signOut:${userId}`, idempotencyKey, reasonKey, () => {
+      if (!this.db.users[userId]) throw new AppError(ErrorCodes.permissionDenied);
+      const ended = this.signedOut.has(userId) ? 0 : 2;
+      this.signedOut.add(userId);
+      this.audit('admin.revoke_sessions', `user/${userId}`, reasonKey);
+      return ended;
     });
   }
 
@@ -141,7 +162,7 @@ export class MockDirectoryRepository extends MockRepo {
     return this.idempotent(`directory.unsuspend:${kind}:${id}`, idempotencyKey, '', () => {
       const entity = this.collection(kind)[id];
       if (!entity) throw new AppError(ErrorCodes.unknown);
-      if (entity.status !== 'suspended') throw new AppError(ErrorCodes.invalidState);
+      if (!directoryActions(kind, entity).unsuspend) throw new AppError(ErrorCodes.invalidState);
       entity.status = 'active';
       delete entity.suspension;
       this.audit('directory.unsuspend', `${kind}/${id}`);

@@ -18,7 +18,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../../_shared';
-import { ticketStatusChip } from '../SupportClient';
+import { TICKET_REFRESH_MS, ticketStatusChip } from '../SupportClient';
 
 /** AI-authored messages are labelled honestly in the thread. */
 function authorLabel(author: SupportTicketMessage['author']): string | null {
@@ -75,6 +75,7 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
     queryKey: ['support', 'detail', ticketId],
     queryFn: () => supportRepository.getTicket(ticketId),
     enabled: mayRead,
+    refetchInterval: TICKET_REFRESH_MS,
   });
 
   useEffect(() => {
@@ -146,6 +147,11 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
     }
   };
 
+  const dismissClose = () => {
+    setCloseOpen(false);
+    setActionError(null);
+  };
+
   if (sessionQuery.isPending) {
     return <StateBlock variant="loading" />;
   }
@@ -164,7 +170,7 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
 
       {ticketQuery.isPending ? (
         <StateBlock variant="loading" />
-      ) : ticketQuery.isError ? (
+      ) : ticketQuery.isError && !ticket ? (
         <StateBlock
           variant="error"
           errorMessage={errorText(ticketQuery.error)}
@@ -185,6 +191,7 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
                 type="button"
                 onClick={() => {
                   setCloseKey(newIdempotencyKey());
+                  setActionError(null);
                   setCloseOpen(true);
                 }}
                 className="rounded-md border border-error px-lg py-sm text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
@@ -198,6 +205,15 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
             {ticket.userName} · {dict.support.columns.assigned}:{' '}
             {ticket.assignedToAdminId ?? dict.support.unassigned}
           </p>
+          {ticket.jobId ? (
+            <Link
+              href={`/jobs/${ticket.jobId}`}
+              data-testid="ticket-errand"
+              className="self-start text-label-large text-brand-primary hover:underline dark:text-brand-secondary"
+            >
+              {dict.support.errandCta}
+            </Link>
+          ) : null}
 
           <div className="flex flex-col gap-md">
             {ticket.messages.map((message) => (
@@ -235,9 +251,10 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
             </div>
           ) : null}
 
-          {actionError ? (
+          {/* A refresh that failed must not take the reply box away from somebody typing in it. */}
+          {!closeOpen && (actionError || ticketQuery.isError) ? (
             <p role="alert" className="text-body-small text-error dark:text-error-dark">
-              {actionError}
+              {actionError ?? errorText(ticketQuery.error)}
             </p>
           ) : null}
         </>
@@ -245,10 +262,15 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
 
       <Modal
         open={closeOpen}
-        onClose={() => setCloseOpen(false)}
+        onClose={dismissClose}
         title={dict.support.closeTicketCta}
         closeLabel={dict.common.close}
       >
+        {actionError ? (
+          <p role="alert" className="mb-lg text-body-small text-error dark:text-error-dark">
+            {actionError}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-md">
           <button
             type="button"
@@ -260,7 +282,7 @@ export function SupportThreadClient({ ticketId }: { ticketId: string }) {
           </button>
           <button
             type="button"
-            onClick={() => setCloseOpen(false)}
+            onClick={dismissClose}
             className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
           >
             {dict.common.cancel}

@@ -1,31 +1,21 @@
 'use client';
 
 // Analytics console: metric + country selectors, a 30-day SVG series, and
-// the read-only AI Admin Assistant. All five wire metrics are exposed;
-// jobs_completed and offer_acceptance_rate use the dict's requests /
-// conversion labels, the rest map by name.
+// the read-only AI Admin Assistant in the demo. The backend has no assistant
+// yet, so the panel is not offered there.
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { codesInScope } from '@/lib/access';
+import { ANALYTICS_COUNTRIES, ANALYTICS_METRICS, figureText } from '@/lib/analyticsSeries';
 import { dict } from '@/lib/i18n';
-import { analyticsRepository } from '@/lib/repositories';
-import type { AnalyticsMetric } from '@/mocks/types';
+import { formatMoney } from '@/lib/money';
+import { analyticsRepository, usingRealBackend } from '@/lib/repositories';
 import { StateBlock } from '@/components/StateBlock';
-import { errorText, isSessionError } from '../_shared';
+import { countryName, errorText, isSessionError, useAdminSession } from '../_shared';
 import { AiAssistant } from './AiAssistant';
 import { LineChart } from './LineChart';
-
-const METRICS: { key: keyof typeof dict.analytics.metrics; wire: AnalyticsMetric }[] = [
-  { key: 'gmv', wire: 'gmv' },
-  { key: 'requests', wire: 'jobs_completed' },
-  { key: 'dau', wire: 'dau' },
-  { key: 'conversion', wire: 'offer_acceptance_rate' },
-  { key: 'dispute_rate', wire: 'dispute_rate' },
-];
-
-// Only NG/KE/GH have seeded series; the mock throws ERR_UNKNOWN otherwise.
-const COUNTRIES = ['NG', 'KE', 'GH'] as const;
 
 const chipBase =
   'rounded-pill px-lg py-sm text-label-large transition-colors duration-normal ease-standard';
@@ -35,12 +25,18 @@ const chipOff =
 
 export function AnalyticsClient() {
   const router = useRouter();
-  const [metric, setMetric] = useState<(typeof METRICS)[number]>(METRICS[0]);
-  const [country, setCountry] = useState<(typeof COUNTRIES)[number]>('NG');
+  const [metric, setMetric] = useState(ANALYTICS_METRICS[0]);
+  const sessionQuery = useAdminSession();
+  // The server leaves out the rows of a country this person does not have, without a word, and a
+  // day without a row reads as zero.
+  const countries = codesInScope(ANALYTICS_COUNTRIES, sessionQuery.data?.admin.countryScope);
+  const [picked, setPicked] = useState<string | null>(null);
+  const country: string | undefined = picked ?? countries[0];
 
   const seriesQuery = useQuery({
-    queryKey: ['analytics', 'series', metric.wire, country],
-    queryFn: () => analyticsRepository.getSeries(metric.wire, country),
+    queryKey: ['analytics', 'series', metric, country],
+    queryFn: () => analyticsRepository.getSeries(metric, country ?? ''),
+    enabled: Boolean(sessionQuery.data) && country !== undefined,
     retry: false,
   });
 
@@ -50,8 +46,6 @@ export function AnalyticsClient() {
     }
   }, [seriesQuery.error, router]);
 
-  const countryNames = dict.dashboard.countries as Record<string, string>;
-
   return (
     <div className="flex flex-col gap-xl">
       <h1 className="text-headline-medium text-ink-primary dark:text-ink-dark-primary">
@@ -60,28 +54,28 @@ export function AnalyticsClient() {
 
       <div className="flex flex-col gap-md">
         <div className="flex flex-wrap gap-sm" role="group" aria-label={dict.analytics.title}>
-          {METRICS.map((m) => (
+          {ANALYTICS_METRICS.map((m) => (
             <button
-              key={m.key}
+              key={m}
               type="button"
-              aria-pressed={metric.key === m.key}
+              aria-pressed={metric === m}
               onClick={() => setMetric(m)}
-              className={`${chipBase} ${metric.key === m.key ? chipOn : chipOff}`}
+              className={`${chipBase} ${metric === m ? chipOn : chipOff}`}
             >
-              {dict.analytics.metrics[m.key]}
+              {dict.analytics.metrics[m]}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap gap-sm" role="group" aria-label={dict.directory.columns.country}>
-          {COUNTRIES.map((c) => (
+          {countries.map((c) => (
             <button
               key={c}
               type="button"
               aria-pressed={country === c}
-              onClick={() => setCountry(c)}
+              onClick={() => setPicked(c)}
               className={`${chipBase} ${country === c ? chipOn : chipOff}`}
             >
-              {countryNames[c] ?? c}
+              {countryName(c)}
             </button>
           ))}
         </div>
@@ -91,7 +85,9 @@ export function AnalyticsClient() {
         <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
           {dict.analytics.seriesNote}
         </p>
-        {seriesQuery.isPending ? (
+        {sessionQuery.data && country === undefined ? (
+          <StateBlock variant="empty" emptyTitle={dict.analytics.noOpenCountry} />
+        ) : seriesQuery.isPending ? (
           <StateBlock variant="loading" />
         ) : seriesQuery.isError ? (
           <StateBlock
@@ -105,12 +101,13 @@ export function AnalyticsClient() {
         ) : (
           <LineChart
             points={seriesQuery.data.points}
-            label={`${dict.analytics.metrics[metric.key]} — ${countryNames[country] ?? country}`}
+            label={`${dict.analytics.metrics[metric]}, ${countryName(country ?? '')}`}
+            format={(value) => figureText(seriesQuery.data, value, formatMoney)}
           />
         )}
       </section>
 
-      <AiAssistant />
+      {usingRealBackend ? null : <AiAssistant />}
     </div>
   );
 }

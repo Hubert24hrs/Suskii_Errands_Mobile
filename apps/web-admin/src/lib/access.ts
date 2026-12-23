@@ -43,6 +43,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     items: [
       { href: '/jobs', labelKey: 'jobs', action: 'jobs.read' },
       { href: '/support', labelKey: 'support', action: 'support.read' },
+      { href: '/reports', labelKey: 'reports', action: 'reports.read' },
       { href: '/disputes', labelKey: 'disputes', action: 'disputes.read' },
       { href: '/sos', labelKey: 'sos', action: 'sos.read' },
       { href: '/risk', labelKey: 'risk', action: 'risk.read' },
@@ -67,6 +68,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { href: '/analytics', labelKey: 'analytics', action: 'analytics.read' },
       { href: '/audit', labelKey: 'auditLog', action: 'audit.read' },
       { href: '/meet-verification', labelKey: 'meetVerification', action: 'meetVerification.read' },
+      { href: '/meet-safety', labelKey: 'meetSafety', action: 'meetSafety.read' },
     ],
   },
 ];
@@ -90,6 +92,11 @@ export function visibleNav(
     id: section.id,
     items: section.items.filter((item) => canAny(roles, item.action, permissions)),
   })).filter((section) => section.items.length > 0);
+}
+
+/** Where these roles start: the first page they may open. A Meet moderator has no overview. */
+export function landingPage(roles: readonly AdminRole[], permissions: PermissionMatrix): string {
+  return visibleNav(roles, permissions)[0]?.items[0]?.href ?? '/';
 }
 
 export function isSuperAdmin(roles: readonly AdminRole[]): boolean {
@@ -127,6 +134,14 @@ export function countriesInScope<T extends { code: string }>(
   if (scope === null || scope === undefined) return [...countries];
   const allowed = new Set(scope.map((c) => c.toUpperCase()));
   return countries.filter((c) => allowed.has(c.code.toUpperCase()));
+}
+
+/** The same for a page's own list of country codes. */
+export function codesInScope(
+  codes: readonly string[],
+  scope: readonly string[] | null | undefined,
+): string[] {
+  return countriesInScope(codes.map((code) => ({ code })), scope).map(({ code }) => code);
 }
 
 /**

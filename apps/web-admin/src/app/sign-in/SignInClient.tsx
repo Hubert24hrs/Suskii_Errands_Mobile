@@ -165,6 +165,9 @@ export function SignInClient() {
           <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
             {hint}
           </p>
+          <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+            {dict.auth.lockedOut}
+          </p>
         </form>
       ) : (
         <form onSubmit={submitMfa} className="mt-xxl flex flex-col gap-lg">
@@ -226,6 +229,11 @@ export function SignInClient() {
           <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
             {hint}
           </p>
+          {enrolment ? null : (
+            <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+              {dict.auth.lockedOut}
+            </p>
+          )}
         </form>
       )}
     </main>

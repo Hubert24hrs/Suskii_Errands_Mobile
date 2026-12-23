@@ -5,11 +5,7 @@ import { useRouter } from 'next/navigation';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import { serverClockOffsetMs } from '@/lib/serverClock';
-import {
-  isAppError,
-  meetVerificationRepository,
-  sessionRepository,
-} from '@/lib/repositories';
+import { isAppError, meetVerificationRepository } from '@/lib/repositories';
 import {
   MEET_VERIFICATION_REJECT_REASONS,
   type MeetVerificationImages,
@@ -18,7 +14,7 @@ import {
 } from '@/mocks/types';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { Drawer } from '@/components/Drawer';
-import { ReauthModal } from '@/components/ReauthModal';
+import { PrivatePicture } from '@/components/PrivatePicture';
 import { StatusChip } from '@/components/StatusChip';
 import {
   adminRoles,
@@ -28,6 +24,7 @@ import {
   isSessionError,
   useAdminSession,
 } from '../_shared';
+import { useCodePrompt } from '../useCodePrompt';
 
 /** The words the person saw in the app for their pose (packages/suskii_l10n, meetPose*). */
 export function poseLabel(poseKey: string): string {
@@ -37,7 +34,7 @@ export function poseLabel(poseKey: string): string {
 /** Errors that mean the attempt is no longer this person's to decide. */
 const GONE = ['ERR_MEET_VERIFICATION_NOT_FOUND', 'ERR_ILLEGAL_TRANSITION'] as const;
 
-type Pending =
+type Step =
   | { kind: 'open' }
   | { kind: 'decide'; approve: true }
   | { kind: 'decide'; approve: false; reason: MeetVerificationRejectReason };
@@ -63,27 +60,23 @@ export function MeetVerificationReview({
   const mayReview = roles !== undefined && can(roles, 'meetVerification.review');
   const clockOffsetMs = useMemo(() => serverClockOffsetMs(), []);
 
-  // Signed URLs live here and nowhere else: not in the query cache, not in the repository.
+  // The pictures live here and nowhere else: not in the query cache, not in the repository.
   const [images, setImages] = useState<MeetVerificationImages | null>(null);
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState<MeetVerificationRejectReason>('pose_mismatch');
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [reauthError, setReauthError] = useState<string | null>(null);
+  const { askForCode, codePrompt } = useCodePrompt();
 
   // One idempotency key per decision intent, kept across a step-up retry, dropped on success.
   const intentKeys = useRef<Record<string, string>>({});
   const keyFor = (name: string) => (intentKeys.current[name] ??= newIdempotencyKey());
 
-  // The pictures go when their links do; a stale <img> would only show a broken image.
+  // Nobody's face stays on a screen that was left open.
   useEffect(() => {
     if (!images) return;
-    const times = [images.selfie, ...images.photos.map((p) => p.image)]
-      .filter((i): i is NonNullable<typeof i> => i !== null)
-      .map((i) => i.expiresAt.getTime());
-    const ms = Math.min(...times) - (Date.now() + clockOffsetMs);
+    const ms = images.expiresAt.getTime() - (Date.now() + clockOffsetMs);
     const timer = setTimeout(() => {
       setImages(null);
       setExpired(true);
@@ -91,7 +84,7 @@ export function MeetVerificationReview({
     return () => clearTimeout(timer);
   }, [images, clockOffsetMs]);
 
-  const run = async (action: Pending) => {
+  const run = async (action: Step) => {
     setBusy(true);
     setError(null);
     const intent =
@@ -118,8 +111,8 @@ export function MeetVerificationReview({
     } catch (e) {
       if (isAppError(e, 'ERR_REAUTH_REQUIRED')) {
         // A fresh authenticator code first, then the same action with the same key.
-        setPending(action);
-        setReauthError(null);
+        const purpose = action.kind === 'decide' ? 'meetVerification.review' : 'meetVerification.view';
+        if (await askForCode(purpose)) await run(action);
       } else if (isSessionError(e)) {
         router.replace('/sign-in');
       } else if (GONE.some((code) => isAppError(e, code))) {
@@ -130,21 +123,6 @@ export function MeetVerificationReview({
       }
     } finally {
       setBusy(false);
-    }
-  };
-
-  const confirmReauth = async (code: string) => {
-    const action = pending;
-    try {
-      await sessionRepository.reauth(
-        action?.kind === 'decide' ? 'meetVerification.review' : 'meetVerification.view',
-        code,
-      );
-      setPending(null);
-      if (action) await run(action);
-    } catch (e) {
-      if (isSessionError(e)) router.replace('/sign-in');
-      else setReauthError(errorText(e));
     }
   };
 
@@ -202,7 +180,7 @@ export function MeetVerificationReview({
                 {dict.meetVerification.review.openNote}
               </p>
               <CountdownTimer
-                deadline={images.selfie.expiresAt.toISOString()}
+                deadline={images.expiresAt.toISOString()}
                 clockOffsetMs={clockOffsetMs}
                 expiredLabel={dict.meetVerification.review.expired}
                 className="text-body-small text-ink-secondary dark:text-ink-dark-secondary"
@@ -213,12 +191,10 @@ export function MeetVerificationReview({
                 <figcaption className="text-label-large text-ink-primary dark:text-ink-dark-primary">
                   {dict.meetVerification.review.selfie}
                 </figcaption>
-                {/* A plain <img>: next/image would proxy and cache a URL that is a capability. */}
-                <img
-                  src={images.selfie.url}
+                <PrivatePicture
+                  file={images.selfie}
                   alt={dict.meetVerification.review.selfie}
-                  referrerPolicy="no-referrer"
-                  className="w-full rounded-md border border-outline object-contain dark:border-outline-dark"
+                  className="w-full object-contain"
                 />
               </figure>
               <div className="flex flex-col gap-sm">
@@ -234,11 +210,10 @@ export function MeetVerificationReview({
                     {images.photos.map((photo) => (
                       <figure key={photo.photoId} className="flex flex-col gap-xs">
                         {photo.image ? (
-                          <img
-                            src={photo.image.url}
+                          <PrivatePicture
+                            file={photo.image}
                             alt={`${dict.meetVerification.review.profilePhotos} ${photo.position + 1}`}
-                            referrerPolicy="no-referrer"
-                            className="aspect-[4/5] w-full rounded-md border border-outline object-cover dark:border-outline-dark"
+                            className="aspect-[4/5] w-full object-cover"
                           />
                         ) : (
                           <p className="text-body-small text-ink-secondary dark:text-ink-dark-secondary">
@@ -354,17 +329,7 @@ export function MeetVerificationReview({
         ) : null}
       </div>
 
-      <ReauthModal
-        open={pending !== null}
-        onClose={() => setPending(null)}
-        onConfirm={(code) => void confirmReauth(code)}
-        title={dict.auth.reauth.title}
-        body={dict.auth.reauth.body}
-        codeLabel={dict.auth.mfaCodeLabel}
-        confirmLabel={dict.auth.reauth.confirmCta}
-        cancelLabel={dict.common.cancel}
-        error={reauthError ?? undefined}
-      />
+      {codePrompt}
     </Drawer>
   );
 }

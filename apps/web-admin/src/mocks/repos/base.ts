@@ -39,6 +39,9 @@ const SENSITIVE: ReadonlySet<AdminAction> = new Set([
   'aiUsage.controls',
   'meetVerification.view',
   'meetVerification.review',
+  'meetSafety.act',
+  'meetSafety.approve',
+  'reports.act',
 ]);
 
 export abstract class MockRepo {

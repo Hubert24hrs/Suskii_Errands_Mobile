@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dict } from '@/lib/i18n';
 import { newIdempotencyKey } from '@/lib/idempotency';
-import { verificationRepository } from '@/lib/repositories';
+import { isAppError, verificationRepository } from '@/lib/repositories';
+import { VERIFICATION_TABS, rowIsOutOfDate, tabOf } from '@/lib/supabase/verificationMappers';
 import type { VerificationKind, VerificationQueueItem } from '@/mocks/types';
 import { DataTable, type Column } from '@/components/DataTable';
 import { Modal } from '@/components/Modal';
@@ -20,14 +21,6 @@ import {
   useAdminSession,
 } from '../_shared';
 import { VerificationDrawer } from './VerificationDrawer';
-
-const KINDS: VerificationKind[] = [
-  'id_document',
-  'facial',
-  'police_clearance',
-  'vehicle_document',
-  'business_document',
-];
 
 const REJECTION_REASON_KEYS = Object.keys(dict.verification.rejectionReasons);
 
@@ -54,24 +47,32 @@ export function VerificationClient() {
 
   const [kind, setKind] = useState<VerificationKind>('id_document');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<VerificationQueueItem | null>(null);
   const [rejectReason, setRejectReason] = useState(REJECTION_REASON_KEYS[0]);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // One idempotency key per (action, item) intent; deleted after success.
+  // One idempotency key per (action, submission) intent; deleted after success. A step sent
+  // again keeps its id, and a key remembered for the earlier one would answer for the new one.
   const intentKeys = useRef<Record<string, string>>({});
+  const submission = (item: VerificationQueueItem) => `${item.id}:${item.submittedAt.getTime()}`;
   const keyFor = (name: string) =>
     (intentKeys.current[name] ??= newIdempotencyKey());
 
   const queueQuery = useQuery({
-    queryKey: ['verification', kind],
-    queryFn: () => verificationRepository.listQueue({ kind }),
+    queryKey: ['verification', 'queue'],
+    queryFn: () => verificationRepository.listQueue(),
     enabled: mayRead,
   });
 
   useEffect(() => {
     if (queueQuery.error && isSessionError(queueQuery.error)) router.replace('/sign-in');
   }, [queueQuery.error, router]);
+
+  const queue = queueQuery.data ?? [];
+  const tabLabel = (k: VerificationKind) => {
+    const { waiting } = tabOf(queue, k);
+    return waiting > 0 ? `${dict.verification.tabs[k]} (${waiting})` : dict.verification.tabs[k];
+  };
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['verification'] });
 
@@ -80,8 +81,18 @@ export function VerificationClient() {
       router.replace('/sign-in');
       return;
     }
-    // ERR_ALREADY_REVIEWED lands here and renders its dedicated dict copy.
     setActionError(errorText(e));
+    if (isAppError(e) && rowIsOutOfDate(e.code)) {
+      // Nothing is left to decide in the dialog or the drawer, and the sentence is on the page.
+      setRejectTarget(null);
+      setSelectedId(null);
+      refresh();
+    }
+  };
+
+  const closeReject = () => {
+    setRejectTarget(null);
+    setActionError(null);
   };
 
   const claim = useMutation({
@@ -96,10 +107,10 @@ export function VerificationClient() {
   });
 
   const approve = useMutation({
-    mutationFn: (itemId: string) =>
-      verificationRepository.approve(itemId, keyFor(`approve:${itemId}`)),
-    onSuccess: (_item, itemId) => {
-      delete intentKeys.current[`approve:${itemId}`];
+    mutationFn: (item: VerificationQueueItem) =>
+      verificationRepository.approve(item.id, keyFor(`approve:${submission(item)}`), item),
+    onSuccess: (_result, item) => {
+      delete intentKeys.current[`approve:${submission(item)}`];
       setActionError(null);
       refresh();
     },
@@ -107,10 +118,15 @@ export function VerificationClient() {
   });
 
   const reject = useMutation({
-    mutationFn: ({ itemId, reasonKey }: { itemId: string; reasonKey: string }) =>
-      verificationRepository.reject(itemId, reasonKey, keyFor(`reject:${itemId}:${reasonKey}`)),
-    onSuccess: (_item, { itemId, reasonKey }) => {
-      delete intentKeys.current[`reject:${itemId}:${reasonKey}`];
+    mutationFn: ({ item, reasonKey }: { item: VerificationQueueItem; reasonKey: string }) =>
+      verificationRepository.reject(
+        item.id,
+        reasonKey,
+        keyFor(`reject:${submission(item)}:${reasonKey}`),
+        item,
+      ),
+    onSuccess: (_result, { item, reasonKey }) => {
+      delete intentKeys.current[`reject:${submission(item)}:${reasonKey}`];
       setActionError(null);
       setRejectTarget(null);
       refresh();
@@ -195,7 +211,7 @@ export function VerificationClient() {
                 <button
                   type="button"
                   disabled={approve.isPending}
-                  onClick={() => approve.mutate(item.id)}
+                  onClick={() => approve.mutate(item)}
                   className="rounded-md bg-brand-primary px-md py-xs text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
                 >
                   {dict.verification.approveCta}
@@ -205,7 +221,7 @@ export function VerificationClient() {
                   disabled={reject.isPending}
                   onClick={() => {
                     setActionError(null);
-                    setRejectTarget(item.id);
+                    setRejectTarget(item);
                   }}
                   className="rounded-md border border-error px-md py-xs text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
                 >
@@ -236,7 +252,7 @@ export function VerificationClient() {
       </h1>
 
       <div className="flex flex-wrap gap-sm" role="tablist" aria-label={dict.verification.title}>
-        {KINDS.map((k) => (
+        {VERIFICATION_TABS.map((k) => (
           <button
             key={k}
             type="button"
@@ -249,12 +265,12 @@ export function VerificationClient() {
                 : 'border border-outline text-ink-primary hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted'
             }`}
           >
-            {dict.verification.tabs[k]}
+            {tabLabel(k)}
           </button>
         ))}
       </div>
 
-      {actionError ? (
+      {actionError && rejectTarget === null ? (
         <p role="alert" className="text-body-small text-error dark:text-error-dark">
           {actionError}
         </p>
@@ -272,10 +288,14 @@ export function VerificationClient() {
       ) : (
         <DataTable
           columns={columns}
-          rows={queueQuery.data}
+          rows={tabOf(queue, kind).rows}
           keyOf={(item) => item.id}
           emptyTitle={dict.common.emptyGeneric}
-          onRowClick={(item) => setSelectedId(item.id)}
+          onRowClick={(item) => {
+            setSelectedId(item.id);
+            // The drawer reads the queue afresh, and Approve decides the row: keep them the same.
+            void queueQuery.refetch();
+          }}
         />
       )}
 
@@ -284,7 +304,7 @@ export function VerificationClient() {
         itemId={selectedId}
         onClose={() => setSelectedId(null)}
         actions={(() => {
-          const item = queueQuery.data?.find((i) => i.id === selectedId);
+          const item = queue.find((i) => i.id === selectedId);
           if (!item || !mayReview || item.subjectType !== 'business' || item.status !== 'in_review') {
             return null;
           }
@@ -293,7 +313,7 @@ export function VerificationClient() {
               <button
                 type="button"
                 disabled={approve.isPending}
-                onClick={() => approve.mutate(item.id, { onSuccess: () => setSelectedId(null) })}
+                onClick={() => approve.mutate(item, { onSuccess: () => setSelectedId(null) })}
                 className="rounded-md bg-brand-primary px-lg py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:bg-brand-primary-strong disabled:opacity-50"
               >
                 {dict.verification.approveCta}
@@ -303,13 +323,13 @@ export function VerificationClient() {
                 disabled={reject.isPending}
                 onClick={() => {
                   setActionError(null);
-                  setRejectTarget(item.id);
+                  setRejectTarget(item);
                 }}
                 className="rounded-md border border-error px-lg py-sm text-label-large text-error transition-colors duration-normal ease-standard hover:bg-error/10 disabled:opacity-50 dark:border-error-dark dark:text-error-dark dark:hover:bg-error-dark/20"
               >
                 {dict.verification.rejectCta}
               </button>
-              {actionError ? (
+              {actionError && rejectTarget === null ? (
                 <p role="alert" className="w-full text-body-small text-error dark:text-error-dark">
                   {actionError}
                 </p>
@@ -321,7 +341,7 @@ export function VerificationClient() {
 
       <Modal
         open={rejectTarget !== null}
-        onClose={() => setRejectTarget(null)}
+        onClose={closeReject}
         title={dict.verification.rejectCta}
         closeLabel={dict.common.close}
       >
@@ -346,13 +366,18 @@ export function VerificationClient() {
               ))}
             </select>
           </div>
+          {actionError ? (
+            <p role="alert" className="text-body-small text-error dark:text-error-dark">
+              {actionError}
+            </p>
+          ) : null}
           <div className="flex gap-md">
             <button
               type="button"
               disabled={reject.isPending || rejectTarget === null}
               onClick={() => {
                 if (rejectTarget) {
-                  reject.mutate({ itemId: rejectTarget, reasonKey: rejectReason });
+                  reject.mutate({ item: rejectTarget, reasonKey: rejectReason });
                 }
               }}
               className="rounded-md bg-error px-xl py-sm text-label-large text-brand-on-primary transition-colors duration-normal ease-standard hover:opacity-90 disabled:opacity-50 dark:bg-error-dark"
@@ -361,7 +386,7 @@ export function VerificationClient() {
             </button>
             <button
               type="button"
-              onClick={() => setRejectTarget(null)}
+              onClick={closeReject}
               className="rounded-md border border-outline px-lg py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
             >
               {dict.common.cancel}

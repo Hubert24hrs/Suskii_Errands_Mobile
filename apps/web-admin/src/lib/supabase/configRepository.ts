@@ -122,7 +122,9 @@ export class SupabaseConfigRepository extends SupabaseAdminRepo {
             row['status'] !== 'pending' && decider ? String(decider['approved_by']) : undefined,
           decidedAt: SupabaseGateway.asOptionalTimestamp(row['decided_at']),
           approvalsRequired: Number(row['approvals_required'] ?? 1),
-          approvalsGiven: mine.filter((a) => a['status'] === 'approved').length,
+          approverIds: mine
+            .filter((a) => a['status'] === 'approved' && a['approved_by'])
+            .map((a) => String(a['approved_by'])),
         };
       })
       .filter((c) => !status || c.status === status);
@@ -203,8 +205,7 @@ function lastDays(): string[] {
 export class SupabaseAnalyticsRepository extends SupabaseAdminRepo {
   /**
    * A metric for one country over the last thirty days, summed from the daily views. Rates
-   * are display ratios of two counts, never money. There is no activity view, so daily
-   * active users are not available from the backend yet.
+   * are display ratios of two counts, never money.
    */
   async getSeries(metric: AnalyticsMetric, country: string): Promise<AnalyticsSeries> {
     const days = lastDays();
@@ -246,8 +247,6 @@ export class SupabaseAnalyticsRepository extends SupabaseAdminRepo {
         values = ratio(sum(offers, 'offers_accepted'), sum(offers, 'offers_made'));
         break;
       }
-      case 'dau':
-        throw new AppError(ErrorCodes.featureUnavailable);
     }
     if (!currency) {
       const pack = await this.gw.selectSingle('countries', 'currency_code', 'code', country);

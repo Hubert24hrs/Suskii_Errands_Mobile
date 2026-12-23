@@ -25,6 +25,7 @@ import {
   useAdminSession,
 } from '../_shared';
 import { jobStatusChip } from './_shared';
+import { PartyContacts } from './PartyContacts';
 
 const CHECK_NOTE_MAX = 500;
 const REVIEW_NOTE_MAX = 2000;
@@ -186,6 +187,13 @@ function StalledJobCard({
             : dict.jobs.stalled.neverChecked}
         </Fact>
       </div>
+      <PartyContacts
+        requestId={job.requestId}
+        onStale={() => {
+          onNotice(dict.jobs.contact.closed);
+          void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+        }}
+      />
       <div className="flex flex-col gap-sm">
         <NoteField
           id={`stalled-check-${job.requestId}`}

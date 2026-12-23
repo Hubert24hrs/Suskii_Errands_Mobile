@@ -2,7 +2,48 @@
 // JSON object (the ID type and number for `government_id`; an address, a guarantor or a
 // description for the answer steps). Pure and import-free at runtime, so `node --test` loads it.
 
-import type { StepDetailField, VerificationQueueItem } from '@/mocks/types';
+import type {
+  DocumentViewGrant,
+  StepDetailField,
+  VerificationKind,
+  VerificationQueueItem,
+} from '@/mocks/types';
+
+/** The tab each verification step is reviewed under. A step not listed is a provider detail. */
+export const KIND_OF_STEP: Readonly<Record<string, VerificationKind>> = {
+  government_id: 'id_document',
+  id_document_capture: 'id_document',
+  customer_facial: 'facial',
+  provider_facial: 'facial',
+  police_clearance: 'police_clearance',
+  vehicle_documents: 'vehicle_document',
+  address: 'provider_details',
+  guarantor: 'provider_details',
+  credentials: 'provider_details',
+  payout_account: 'provider_details',
+};
+
+/** Every tab of the page. A kind left out of it is a queue nobody can see. */
+export const VERIFICATION_TABS: readonly VerificationKind[] = [
+  'id_document',
+  'facial',
+  'police_clearance',
+  'vehicle_document',
+  'provider_details',
+  'business_document',
+];
+
+/** The rows of one tab, and how many of them still wait for a decision. */
+export function tabOf(
+  items: readonly VerificationQueueItem[],
+  kind: VerificationKind,
+): { rows: VerificationQueueItem[]; waiting: number } {
+  const rows = items.filter((item) => item.kind === kind);
+  return {
+    rows,
+    waiting: rows.filter((r) => r.status !== 'approved' && r.status !== 'rejected').length,
+  };
+}
 
 /** The steps whose answer is typed and not uploaded, so only this read shows it. */
 const TYPED_STEPS = new Set(['government_id', 'address', 'guarantor', 'credentials']);
@@ -64,4 +105,52 @@ export function withSiblingDocuments(items: VerificationQueueItem[]): Verificati
       ? { ...item, uploadRefs: captured.get(item.subjectId) }
       : item,
   );
+}
+
+/**
+ * The live queue first, then what was decided in this tab. A row that is back in the queue was
+ * sent again, so it always wins over the decision remembered for it, and that decision is let go
+ * once the new submission has been seen.
+ */
+export function withRememberedDecisions(
+  live: VerificationQueueItem[],
+  decided: Map<string, VerificationQueueItem>,
+): VerificationQueueItem[] {
+  const waiting = new Set(live.map((item) => item.id));
+  for (const item of live) {
+    const remembered = decided.get(item.id);
+    if (remembered && remembered.submittedAt.getTime() !== item.submittedAt.getTime()) {
+      decided.delete(item.id);
+    }
+  }
+  return [...live, ...[...decided.values()].filter((item) => !waiting.has(item.id))];
+}
+
+/**
+ * True when what is waiting now is not what the officer had on screen: the step was sent again,
+ * or a document they have not seen is on it. A step keeps its id when it is sent again, so the id
+ * alone cannot tell.
+ */
+export function sentAgainSince(seen: VerificationQueueItem, now: VerificationQueueItem): boolean {
+  if (seen.submittedAt.getTime() !== now.submittedAt.getTime()) return true;
+  const known = new Set(seen.uploadRefs ?? []);
+  return (now.uploadRefs ?? []).some((ref) => !known.has(ref));
+}
+
+const OUT_OF_DATE: readonly string[] = [
+  'ERR_SENT_AGAIN',
+  'ERR_ALREADY_REVIEWED',
+  'ERR_ILLEGAL_TRANSITION',
+];
+
+/** Whether a refusal means the row on screen is old, so the page has to read the queue again. */
+export function rowIsOutOfDate(code: string): boolean {
+  return OUT_OF_DATE.includes(code);
+}
+
+/** Whether a link still opens a document this item carries, and not one that was replaced. */
+export function grantIsCurrent(grant: DocumentViewGrant, item: VerificationQueueItem): boolean {
+  if (grant.itemId !== item.id) return false;
+  if (grant.uploadRef === undefined || item.uploadRefs === undefined) return true;
+  return item.uploadRefs.includes(grant.uploadRef);
 }

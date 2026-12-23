@@ -27,7 +27,8 @@ export class MockSessionRepository extends MockRepo {
     const admin = Object.values(this.db.adminUsers).find(
       (a) => a.email.toLowerCase() === email.trim().toLowerCase(),
     );
-    if (!admin || !admin.active) throw new AppError(ErrorCodes.unauthenticated);
+    if (!admin) throw new AppError(ErrorCodes.invalidCredentials);
+    if (!admin.active) throw new AppError(ErrorCodes.permissionDenied);
     this.db.pendingMfaAdminId = admin.id;
     return { mfaRequired: true };
   }

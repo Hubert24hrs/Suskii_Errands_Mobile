@@ -2,6 +2,7 @@
 // support tickets, the SOS operations console, and risk/fraud cases.
 
 import { isOpenSos, sosActions } from '../../lib/sos';
+import { sortTickets } from '../../lib/supportTickets';
 import { roundHalfEven } from '../behavior';
 import { AppError, ErrorCodes } from '../errors';
 import type {
@@ -19,9 +20,14 @@ import type {
   RiskCase,
   SosAlertAdmin,
   SosEmergencyNumber,
+  StoredFile,
   SupportTicketAdmin,
 } from '../types';
 import { MockRepo, type Unsubscribe } from './base';
+
+/** What the demo shows for every photo of a case: a small brown square, as a PNG. */
+const DEMO_PHOTO =
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mPYUOGBFTEMLQkADORcAZiDIBQAAAAASUVORK5CYII=';
 
 /** What each action refunds, in basis points of the job's part: what the real repo asks for. */
 function refundBps(action: DisputeResolutionAction, partialPercent?: number): number {
@@ -96,7 +102,7 @@ export class MockDisputeRepository extends MockRepo {
     return this.computeResolutionQuote(dispute, action, partialPercent, fault);
   }
 
-  /** The mock has no storage: files come back without a link, and the screen says so. */
+  /** The mock has no storage: a photo is drawn, and what else would have a file comes without one. */
   async getEvidence(disputeId: string): Promise<DisputeEvidenceItem[]> {
     await this.gate();
     this.requirePermission('disputes.resolve');
@@ -108,7 +114,15 @@ export class MockDisputeRepository extends MockRepo {
       kind: e.kind === 'chat_excerpt' ? 'message_range' : e.kind === 'location_log' ? 'location_range' : e.kind === 'payment_record' ? 'receipt' : e.kind,
       note: e.label,
       createdAt: e.uploadedAt,
+      file: e.kind === 'photo' ? { bucket: 'dispute-evidence', path: e.id } : undefined,
     }));
+  }
+
+  async openFile(_file: StoredFile): Promise<Blob | null> {
+    await this.gate();
+    this.requirePermission('disputes.read');
+    const bytes = Uint8Array.from(atob(DEMO_PHOTO), (c) => c.charCodeAt(0));
+    return new Blob([bytes], { type: 'image/png' });
   }
 
   async getProofPhotos(jobId: string): Promise<DisputeProofPhoto[]> {
@@ -298,10 +312,10 @@ export class MockDisputeRepository extends MockRepo {
 }
 
 export class MockSupportRepository extends MockRepo {
-  async listTickets(status?: SupportTicketAdmin['status']): Promise<SupportTicketAdmin[]> {
+  async listTickets(): Promise<SupportTicketAdmin[]> {
     await this.gate();
     this.requirePermission('support.read');
-    return Object.values(this.db.tickets).filter((t) => !status || t.status === status);
+    return sortTickets(Object.values(this.db.tickets));
   }
 
   async getTicket(ticketId: string): Promise<SupportTicketAdmin> {
@@ -314,13 +328,14 @@ export class MockSupportRepository extends MockRepo {
 
   async assignTicket(ticketId: string, idempotencyKey: string): Promise<SupportTicketAdmin> {
     await this.gate();
-    const admin = this.requirePermission('support.manage');
+    const admin = this.requirePermission('support.assign');
     return this.idempotent(`support.assign:${ticketId}`, idempotencyKey, '', () => {
       const ticket = this.db.tickets[ticketId];
       if (!ticket) throw new AppError(ErrorCodes.unknown);
       if (ticket.status === 'closed') throw new AppError(ErrorCodes.invalidState);
-      ticket.status = 'assigned';
+      // Picking a ticket up does not answer it, so it keeps waiting for us.
       ticket.assignedToAdminId = admin.id;
+      ticket.updatedAt = this.now();
       this.audit('support.assign', `ticket/${ticketId}`);
       return ticket;
     });
@@ -343,6 +358,8 @@ export class MockSupportRepository extends MockRepo {
         body,
         at: this.now(),
       });
+      ticket.status = 'waiting_on_user';
+      ticket.updatedAt = this.now();
       this.audit('support.reply', `ticket/${ticketId}`);
       return ticket;
     });
@@ -356,6 +373,7 @@ export class MockSupportRepository extends MockRepo {
       if (!ticket) throw new AppError(ErrorCodes.unknown);
       if (ticket.status === 'closed') throw new AppError(ErrorCodes.invalidState);
       ticket.status = 'closed';
+      ticket.updatedAt = this.now();
       this.audit('support.close', `ticket/${ticketId}`);
       return ticket;
     });

@@ -6,9 +6,11 @@ import { AppError, ErrorCodes } from '@/mocks/errors';
 import type { SignedInAdmin } from '@/mocks/repositories';
 import type { AdminRole, AdminSession, AdminUser, CountryMetrics } from '@/mocks/types';
 
+import { waitingCount } from '../waitingCounts';
 import { SupabaseAdminRepo, lastTotpMs, money, parseRoles, primaryRole } from './base';
 import { mapSupabaseError } from './errors';
 import { SupabaseGateway } from './gateway';
+import { admitStaff } from './staffDoor';
 
 /** Shown once, at enrolment: the QR code as an SVG data URI, and the secret for manual entry. */
 export interface TotpEnrolment {
@@ -33,10 +35,8 @@ export class SupabaseSessionRepository extends SupabaseAdminRepo {
 
     // The claim is a hint (the server re-reads admin_users); it is enough to stop a
     // customer account at the door rather than after an enrolment it cannot use.
-    if (parseRoles((await this.gw.claims())?.['admin_roles']).length === 0) {
-      await this.gw.auth.signOut();
-      throw new AppError(ErrorCodes.permissionDenied);
-    }
+    const roles = parseRoles((await this.gw.claims())?.['admin_roles']);
+    if (!(await admitStaff(this.gw.auth, roles))) throw new AppError(ErrorCodes.permissionDenied);
 
     const factors = await this.gw.auth.mfa.listFactors();
     if (factors.error) throw mapSupabaseError(factors.error);
@@ -201,6 +201,13 @@ export class SupabaseMetricsRepository extends SupabaseAdminRepo {
         row['held_minor'] === null ? undefined : money(row['held_minor'], row['currency']),
       openDisputes: Number(row['open_disputes'] ?? 0),
       openSos: Number(row['open_sos'] ?? 0),
+      ticketsWaiting: waitingCount(row['tickets_waiting']),
+      kycWaiting: waitingCount(row['kyc_waiting']),
+      withdrawalsWaiting: waitingCount(row['withdrawals_waiting']),
+      payoutsByHandWaiting: waitingCount(row['payouts_by_hand_waiting']),
+      exportsWaiting: waitingCount(row['exports_waiting']),
+      reportsWaiting: waitingCount(row['reports_waiting']),
+      meetReportsWaiting: waitingCount(row['meet_reports_waiting']),
     }));
   }
 }

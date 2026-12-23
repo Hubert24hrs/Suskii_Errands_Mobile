@@ -65,9 +65,90 @@ export interface StuckPayout {
 }
 
 /**
+ * A payout sent by a person from the company's own bank account or mobile money, because the
+ * gateway may not send it (`staff_manual_payouts`, ADR-0066).
+ */
+export interface ManualPayout {
+  payoutId: string;
+  createdAt: Date;
+  kind: 'job' | 'withdrawal';
+  requestId?: string;
+  amount: Money;
+  country: string;
+  providerName: string;
+  holderName: string;
+  rail: PayoutRail;
+  institutionName: string;
+  accountMasked: string;
+  nameCheck: PayoutNameCheck;
+  /** `requested`: to pay. `submitted`: somebody is paying it. The rest are finished. */
+  status: 'requested' | 'submitted' | 'succeeded' | 'failed' | 'reversed';
+  takenById?: string;
+  takenByName?: string;
+  takenAt?: Date;
+  /** Why the server will not hand it out now. */
+  blockedReason?: 'chargeback_review' | 'balance_short' | 'own_payout';
+  /** What to write as the transfer's description, so the two sides can be matched later. */
+  narration: string;
+  bankReference?: string;
+  fee?: Money;
+  finishedAt?: Date;
+  finishedByName?: string;
+  note?: string;
+}
+
+export type PayoutRail = 'bank' | 'mobile_money';
+
+/** Who compared the account's name with its holder: the gateway, our staff, or nobody. */
+export type PayoutNameCheck = 'matched' | 'staff' | 'failed' | 'not_available';
+
+export type ManualPayoutOutcome = 'paid' | 'not_sent' | 'refused' | 'returned';
+
+/** An account number, sent only to the person who asked for it, each time on the audit log. */
+export interface PayoutAccountNumber {
+  accountNumber: string;
+  holderName: string;
+  institutionName: string;
+  rail: PayoutRail;
+  /** When this person took the payout. Not sent for an account that is only looked at. */
+  takenAt?: Date;
+}
+
+/** One currency's by-hand payouts. `advanced`: sent by the company and not taken back yet. */
+export interface ManualPayoutTotals {
+  currency: string;
+  byHandOn: boolean;
+  waitingCount: number;
+  waiting: Money;
+  paidCount: number;
+  paid: Money;
+  fees: Money;
+  advanced: Money;
+}
+
+/** A payout account whose name nobody has checked, so nothing can be paid into it yet. */
+export interface UncheckedPayoutAccount {
+  accountId: string;
+  createdAt: Date;
+  country: string;
+  personId?: string;
+  personName: string;
+  holderName: string;
+  rail: PayoutRail;
+  institutionName: string;
+  accountMasked: string;
+  nameCheck: PayoutNameCheck;
+  /** The person's finished jobs that are paid once one of their accounts is checked. */
+  waiting: Money;
+}
+
+/**
  * A paid job with no progress for two days (`staff_stalled_jobs`, ADR-0056). Support asks both
  * sides, then either records that it is moving or puts it under review.
  */
+/** The two people of a job, as `staff_job_contact` names them. */
+export type JobParty = 'customer' | 'provider';
+
 export interface StalledJob {
   requestId: string;
   /** One of `paid_held`, `assigned`, `en_route`, `arrived`, `in_progress`. */
@@ -90,7 +171,21 @@ export interface AdminSession {
 // Overview metrics
 // ---------------------------------------------------------------------------
 
-export interface CountryMetrics {
+/**
+ * What is waiting for staff. A count is missing when the server does not show it to this role, and
+ * NaN when the server did not send it to anybody.
+ */
+export interface WaitingCounts {
+  ticketsWaiting?: number;
+  kycWaiting?: number;
+  withdrawalsWaiting?: number;
+  payoutsByHandWaiting?: number;
+  exportsWaiting?: number;
+  reportsWaiting?: number;
+  meetReportsWaiting?: number;
+}
+
+export interface CountryMetrics extends WaitingCounts {
   country: string;
   currency: string;
   dau: number;
@@ -107,7 +202,8 @@ export interface CountryMetrics {
 // Directory (users / providers / businesses / workers / vehicles)
 // ---------------------------------------------------------------------------
 
-export type ManagedStatus = 'active' | 'suspended';
+/** `invited` and `removed` are a member of a business; nothing else can be either. */
+export type ManagedStatus = 'active' | 'suspended' | 'invited' | 'removed';
 export type TrustLevel =
   | 'new'
   | 'established'
@@ -181,6 +277,8 @@ export interface ManagedWorker {
   role: string;
   status: ManagedStatus;
   verificationStatus: VerificationStatus;
+  /** They have a provider account of their own, which is what a suspension is kept on. */
+  isProvider: boolean;
   suspension?: SuspensionRecord;
 }
 
@@ -245,6 +343,8 @@ export interface DocumentViewGrant {
   viewToken: string;
   /** Opaque URL — no stable deep link to the document bytes. */
   url: string;
+  /** Which of the item's documents it opens, when the item names them. */
+  uploadRef?: string;
   expiresAt: Date;
 }
 
@@ -297,22 +397,439 @@ export interface MeetVerificationItem {
   photos: MeetVerificationPhoto[];
 }
 
-/** A signed image the console may show until `expiresAt`. Held in screen state only. */
-export interface MeetSignedImage {
-  url: string;
-  expiresAt: Date;
-}
-
-/** What the reviewer looks at: the selfie and the profile photos, each signed for 300 s. */
+/** What the reviewer looks at until `expiresAt`: the selfie and the profile photos. Held in screen state only. */
 export interface MeetVerificationImages {
   verificationId: string;
-  selfie: MeetSignedImage;
-  photos: Array<MeetVerificationPhoto & { image: MeetSignedImage | null }>;
+  selfie: Blob;
+  /** null where a photo could not be read. */
+  photos: Array<MeetVerificationPhoto & { image: Blob | null }>;
+  expiresAt: Date;
 }
 
 export interface MeetVerificationDecision {
   verificationId: string;
   status: 'approved' | 'rejected';
+}
+
+// ---------------------------------------------------------------------------
+// Meet reports (20261126120300_meet_v5_safety.sql)
+// ---------------------------------------------------------------------------
+
+/** The reasons `meet_report` takes. A code this console does not know yet arrives as it is. */
+export type MeetReportReason =
+  | 'underage'
+  | 'child_safety'
+  | 'fake_or_impersonation'
+  | 'scam_or_money_request'
+  | 'asking_for_gifts'
+  | 'sexual_content'
+  | 'harassment'
+  | 'hate'
+  | 'threat_or_violence'
+  | 'contact_sharing'
+  | 'spam'
+  | 'offline_safety'
+  | 'other';
+
+/** `reviewing` is a report somebody took; `actioned` and `dismissed` are closed. */
+export type MeetReportStatus = 'open' | 'reviewing' | 'escalated' | 'actioned' | 'dismissed';
+
+/** What `admin_meet_resolve_report` accepts. */
+export type MeetReportOutcome =
+  | 'dismissed'
+  | 'content_removed'
+  | 'warned'
+  | 'restricted'
+  | 'suspended'
+  | 'escalated';
+
+/** `none`: a child safety report that names nobody. */
+export type MeetReportSubjectKind =
+  | 'meet_profile'
+  | 'meet_photo'
+  | 'meet_prompt'
+  | 'meet_message'
+  | 'meet_status'
+  | 'meet_game_answer'
+  | 'meet_reach'
+  | 'meetup'
+  | 'none';
+
+/** Who on the staff said "I have this one", and when. */
+export interface TakenBy {
+  accountId: string;
+  /** Missing when their account has no name. */
+  name?: string;
+  at: Date;
+}
+
+/** The reasons `admin_meet_suspend` accepts, and no others. */
+export const MEET_SUSPENSION_REASONS = [
+  'harassment',
+  'scam',
+  'solicitation',
+  'sexual_content',
+  'underage',
+  'child_safety',
+  'fake_profile',
+  'ban_evasion',
+  'other',
+] as const;
+
+export type MeetSuspensionReason = (typeof MEET_SUSPENSION_REASONS)[number];
+
+/** A row of `admin_meet_report_queue`. */
+export interface MeetReportItem {
+  id: string;
+  /**
+   * `system`: raised by our own check (a photo or selfie refused as under 18), or handed over from
+   * the Reports page (a `meetup` reported for child safety).
+   */
+  origin: 'member' | 'system';
+  reason: MeetReportReason | (string & {});
+  subjectKind: MeetReportSubjectKind | (string & {});
+  status: MeetReportStatus;
+  outcome?: MeetReportOutcome | (string & {});
+  dueAt: Date;
+  createdAt: Date;
+  resolvedAt?: Date;
+  /** The moderation case behind reported content. A profile has none. */
+  caseId?: string;
+  /** This report hides the profile from other people while it is open. */
+  held: boolean;
+  /** Missing while nobody has it. */
+  taken?: TakenBy;
+}
+
+export interface MeetEvidenceMessage {
+  /** `other`: the person they were talking to. `suskii`: a line the app wrote itself. */
+  from: 'subject' | 'other' | 'suskii';
+  kind: string;
+  body?: string;
+  at?: Date;
+}
+
+/** What was saved when the report was made, by kind. */
+export type MeetEvidence =
+  | {
+      kind: 'profile';
+      firstName?: string;
+      bio?: string;
+      intent?: string;
+      prompts: Array<{ key: string; answer: string }>;
+      /** Missing when only the words were read. */
+      photoCount?: number;
+    }
+  | { kind: 'photo'; position?: number; refusedAsUnder18: boolean }
+  | { kind: 'prompt'; key: string; answer?: string }
+  | { kind: 'message'; message: MeetEvidenceMessage; before: MeetEvidenceMessage[] }
+  | {
+      kind: 'status';
+      photo: boolean;
+      body?: string;
+      audience?: string;
+      postedAt?: Date;
+      refusedAsUnder18: boolean;
+    }
+  | { kind: 'game_answer'; gameKey: string; question?: string; answer?: string; answeredAt?: Date }
+  /** A selfie refused as under 18. The selfie itself is not part of the report. */
+  | { kind: 'verification'; firstName?: string }
+  /** A meet-up somebody reported, which staff took down on the Reports page. */
+  | {
+      kind: 'meetup';
+      title?: string;
+      text?: string;
+      venue?: string;
+      startsAt?: Date;
+      endsAt?: Date;
+      going: number;
+      firstName?: string;
+    }
+  /** Nobody was named, so there was nothing to save. */
+  | { kind: 'none' }
+  /** Deleted: the time it is kept after closing has passed. */
+  | { kind: 'erased' }
+  /** A kind this console does not know yet. */
+  | { kind: 'unknown' };
+
+/** `admin_meet_report_detail`. */
+export interface MeetReportDetail extends MeetReportItem {
+  /** Account ids. Missing when that account was deleted, or when nobody was named. */
+  reporterId?: string;
+  subjectId?: string;
+  /** Where each of the two has their account. */
+  reporterCountry?: string;
+  subjectCountry?: string;
+  /** The reporter's own words. */
+  details?: string;
+  /** The staff note written when it was last decided. */
+  note?: string;
+  /** The staff account that closed it. */
+  resolvedBy?: string;
+  evidence: MeetEvidence;
+  /** Paths in `meet-media`, never URLs. */
+  picturePaths: string[];
+  capturedAt?: Date;
+  /** Set once the report is closed: when the evidence is deleted. */
+  keptUntil?: Date;
+  /** `permanent` is a confirmed ban. */
+  suspendedUntil?: Date | 'permanent';
+  /**
+   * Child safety and under 18 only: the whole profile as it is now, because one message or one
+   * photo does not show how old somebody is.
+   */
+  profileNow?: { profile: MeetEvidence; picturePaths: string[] };
+}
+
+/** A report about the person, and what became of it. */
+export interface MeetPersonReport {
+  id: string;
+  reason: string;
+  status: MeetReportStatus;
+  outcome?: string;
+  createdAt: Date;
+}
+
+export interface MeetPersonRestriction {
+  scope: string;
+  source: string;
+  reason?: string;
+  startsAt: Date;
+  endsAt: Date;
+  liftedAt?: Date;
+}
+
+export interface MeetPersonSuspension {
+  id: string;
+  reason: string;
+  startsAt: Date;
+  /** Missing on a permanent ban. */
+  endsAt?: Date;
+  /** A permanent ban was asked for, and no super admin has signed it yet. */
+  banRequested: boolean;
+  /** The request for a permanent ban, signed or not. Only a super admin lifts such a one. */
+  approvalId?: string;
+  liftedAt?: Date;
+  decidedBy?: string;
+  /** Why, in the words of the staff member who decided it. */
+  note?: string;
+}
+
+/** A photo that was refused, or taken down later. What an appeal is about. */
+export interface MeetRefusedPhoto {
+  id: string;
+  status: string;
+  reason: string;
+  decidedBy?: string;
+  decidedAt?: Date;
+  /** Empty for one that was taken down: its files are erased. */
+  picturePaths: string[];
+}
+
+/** `admin_meet_user_summary`: the person as they are now, not when they were reported. */
+export interface MeetPerson {
+  accountId: string;
+  country?: string;
+  eligibility?: { status: string; method?: string; age?: number };
+  profile?: {
+    status: string;
+    discoverable: boolean;
+    paused: boolean;
+    holdReason?: string;
+    verified: boolean;
+    createdAt: Date;
+  };
+  photos: Array<{ status: string; count: number }>;
+  /** Every report about them by reason, the one being read included. */
+  reports: Array<{ reason: string; count: number }>;
+  /** The latest of them, the newest first. */
+  recentReports: MeetPersonReport[];
+  /** What the app blocked in the last 30 days. */
+  events: Array<{ kind: string; count: number }>;
+  restrictions: MeetPersonRestriction[];
+  suspensions: MeetPersonSuspension[];
+  /** The latest 20, newest first. */
+  refusedPhotos: MeetRefusedPhoto[];
+  /** Names of the staff who decided any of it, by account, as far as the reader may know them. */
+  staff: Record<string, string | undefined>;
+}
+
+/** A row of `approvals`: somebody suspended whom a super admin who did not ask for it may ban for good. */
+export interface MeetBanRequest {
+  approvalId: string;
+  accountId: string;
+  reason: string;
+  requestedBy: string;
+  requestedByName?: string;
+  requestedAt: Date;
+}
+
+/** What `admin_meet_correct_birth_date` made of it: the server's own count of their age. */
+export interface MeetAgeDecision {
+  adult: boolean;
+  age?: number;
+}
+
+/** A line of the opening checklist (`admin_meet_readiness`). */
+export interface MeetChecklistItem {
+  id: string;
+  /** What cannot open without it: `m1` Meet for everybody, `vip_testers` and `vip` paid plans. */
+  gates: string[];
+  done: boolean;
+  /** Worked out by the server, so nobody ticks it. */
+  auto: boolean;
+  /** Who ticked it or took the tick away last, and what they wrote. Empty when nobody has yet. */
+  changedBy?: string;
+  changedByName?: string;
+  changedAt?: Date;
+  note?: string;
+}
+
+/** Somebody who may use Meet while it is closed to everybody else (`admin_meet_testers`). */
+export interface MeetTester {
+  accountId: string;
+  name?: string;
+  country?: string;
+  note?: string;
+  addedBy?: string;
+  addedByName?: string;
+  addedAt: Date;
+}
+
+/** RB-17 section 2: what a photo may be refused for, in the order it is checked, and no others. */
+export const MEET_PHOTO_REASONS = [
+  'underage_appearance',
+  'explicit',
+  'contact_details',
+  'violence',
+  'not_a_person',
+  'not_you',
+  'reused',
+  'low_quality',
+  'other',
+] as const;
+
+export type MeetPhotoReason = (typeof MEET_PHOTO_REASONS)[number];
+
+/** A row of `admin_meet_moderation_queue`: something on Meet that waits for a person. */
+export interface MeetWaitingItem {
+  caseId: string;
+  /** What it is, or the person themselves when a count of strikes brought them here. */
+  kind: Exclude<MeetReportSubjectKind, 'meet_reach' | 'none'> | (string & {});
+  /** 1 is somebody who may be under 18. The server sorts by it. */
+  priority: number;
+  dueAt: Date;
+  /** What the checks wrote about it, as codes, each once. */
+  labels: string[];
+  /** What Google's check of the picture said, unless it found nothing. */
+  photoCheck?: { result: 'flagged' | 'unavailable'; found: string[]; smallCopyOnly: boolean };
+  /** Nobody can see a new member before one photo of theirs is allowed. */
+  firstPhoto: boolean;
+  /** Reports about it that are still open. They decide it, not this list. */
+  openReports: number;
+  /** Other accounts with the very same picture file. */
+  sameFileAccounts: number;
+  /** Missing when the account was deleted. */
+  accountId?: string;
+  country?: string;
+  /** `gone`: deleted or taken down since, so nobody can see it whatever is decided. */
+  visibility: 'shown' | 'hidden' | 'gone';
+  /** Missing when nothing of it is left. */
+  content?: MeetEvidence;
+  /** Paths in `meet-media`: the picture, then its small copy. */
+  picturePaths: string[];
+  /** Their profile is hidden now, by a report or by words of theirs about a child. */
+  held: boolean;
+  /** Priority 1 only: the whole profile, because one line does not show how old somebody is. */
+  profileNow?: { profile: MeetEvidence; picturePaths: string[] };
+}
+
+// ---------------------------------------------------------------------------
+// Reports about errands, people and meet-ups, and what the filter found in what people wrote
+// ---------------------------------------------------------------------------
+
+/** One report that waits (`user_report_queue`). */
+export interface UserReport {
+  id: string;
+  kind: 'errand' | 'meetup';
+  /** `reviewing` is a report somebody on the staff has taken. */
+  status: 'open' | 'reviewing';
+  reason: string;
+  /** What the person who reported it wrote. */
+  details?: string;
+  createdAt: Date;
+  /** Child safety, in this report or in another one about the same thing. */
+  urgent: boolean;
+  dueAt: Date;
+  /** Missing while nobody has it. */
+  taken?: TakenBy;
+  /** When it was sent to a super admin, who is the only one to close it after that. */
+  escalatedAt?: Date;
+  /** Shared by every report about the same meet-up: staff close them together. */
+  caseId?: string;
+  reporterId?: string;
+  reporterName?: string;
+  reporterCountry?: string;
+  /** Who it is about. Empty when nobody was named, or their account is deleted. */
+  subjectId?: string;
+  subjectName?: string;
+  subjectCountry?: string;
+  /** They are hidden on Meet for as long as this report is open. */
+  hidesSubject: boolean;
+  errand?: { id: string; text?: string; status: string };
+  meetup?: { title: string };
+}
+
+/** What a case is about, as it is now. `gone` was deleted while it waited. */
+export type CaseContent =
+  | { kind: 'request'; id: string; label?: string; text?: string; status: string }
+  | { kind: 'message'; errandId?: string; text?: string }
+  | { kind: 'rating'; errandId?: string; stars: number; tags: string[]; text?: string }
+  | {
+      kind: 'meetup';
+      title: string;
+      text?: string;
+      venue: string;
+      startsAt: Date;
+      endsAt: Date;
+      status: string;
+      going: number;
+      hostName?: string;
+      /** It went with its host's account. This is the copy its first report kept. */
+      erased: boolean;
+    }
+  | { kind: 'profile'; name?: string }
+  | { kind: 'gone' }
+  | { kind: 'unknown' };
+
+/** Why a case was opened: a rule that matched, or a reason somebody gave. */
+export interface CaseFinding {
+  rule?: string;
+  category?: string;
+  reason?: string;
+  /** It is in the note about finding the place, which staff are not shown. */
+  inPlaceNote: boolean;
+}
+
+/** A case nobody has decided and no open report shows (`moderation_queue`). */
+export interface FoundItem {
+  caseId: string;
+  kind: string;
+  /** Who wrote it. Empty when their account is deleted. */
+  authorId?: string;
+  createdAt: Date;
+  /** `report` when somebody reported it: then nobody is told that it may stay. */
+  source: string;
+  findings: CaseFinding[];
+}
+
+/** One case with what it is about (`moderation_case_detail`). */
+export interface CaseDetail extends FoundItem {
+  /** Where whoever wrote it has their account. */
+  authorCountry?: string;
+  /** Staff took it down before. Somebody who had been going may still report it. */
+  takenDown: boolean;
+  content: CaseContent;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,11 +885,28 @@ export interface JobAdminView {
   livePosition?: GeoPoint;
 }
 
+export type JobChatKind = 'text' | 'image' | 'voice_note' | 'location' | 'offer_card' | 'system';
+
+/** One line of an errand's chat, as staff read it. */
+export interface JobChatMessage {
+  id: string;
+  from: 'customer' | 'provider' | 'system';
+  /** Undefined when the sender's profile is gone or out of the reader's reach. */
+  name?: string;
+  kind: JobChatKind;
+  text?: string;
+  /** A picture or a voice note, signed for a short while. */
+  url?: string;
+  /** Kept from the other person by the rules or by staff. */
+  withheld: boolean;
+  at: Date;
+}
+
 // ---------------------------------------------------------------------------
-// Payments (holds / settlements / payouts / withdrawals)
+// Payments (holds / payouts / withdrawals)
 // ---------------------------------------------------------------------------
 
-export type PaymentAdminKind = 'hold' | 'settlement' | 'payout' | 'withdrawal';
+export type PaymentAdminKind = 'hold' | 'payout' | 'withdrawal';
 
 export type PaymentAdminStatus =
   | 'held'
@@ -412,8 +946,8 @@ export type CustomerPaymentPurpose = 'job' | 'tip' | 'float_top_up';
  */
 export interface PaymentAmounts {
   /**
-   * What moved. A hold: everything the customer paid. A settlement: the job's price. A payout:
-   * what was sent to the provider. A withdrawal: what was asked for.
+   * What moved. A hold: everything the customer paid. A payout: what was sent to the
+   * provider. A withdrawal: what was asked for.
    */
   total: Money;
   /** Holds: what the customer paid for. A kind this console does not know arrives as-is. */
@@ -430,12 +964,6 @@ export interface PaymentAmounts {
   goodsMoney?: Money;
   /** Holds: the customer's share of the gateway fee on the goods money, where one applies. */
   goodsMoneyFee?: Money;
-  /** Settlements: the platform's commission, taken from the provider's earnings. */
-  commission?: Money;
-  /** The commission's rate in basis points (1000 = 10%). */
-  commissionBps?: number;
-  /** Settlements: what the provider earns, the price less the commission. */
-  providerEarnings?: Money;
   /** Holds and payouts: what the gateway charged to collect or send it. The platform's cost. */
   processingFee?: Money;
 }
@@ -444,7 +972,7 @@ export interface PaymentAdminView {
   id: string;
   kind: PaymentAdminKind;
   country: string;
-  /** Counterparty: job id for holds/settlements, provider id for payouts,
+  /** Counterparty: job id for holds, provider id for payouts,
    *  provider/business id for withdrawals. */
   referenceId: string;
   counterpartyName: string;
@@ -593,16 +1121,22 @@ export interface DisputeEvidenceItem {
   kind: string;
   note?: string;
   createdAt: Date;
-  /** A short-lived signed link for a file; undefined for notes and files the policy refused. */
-  url?: string;
+  /** Read with disputeRepository.openFile; undefined where the entry has no file. */
+  file?: StoredFile;
 }
 
-/** A photo the provider took on the job (`proofs`), signed for a short while. */
+/** Where a file lies: a private bucket, and its path there. */
+export interface StoredFile {
+  bucket: string;
+  path: string;
+}
+
+/** A photo the provider took on the job (`proofs`). */
 export interface DisputeProofPhoto {
   id: string;
   kind: string;
   capturedAt?: Date;
-  url?: string;
+  file?: StoredFile;
 }
 
 /** A question an officer asked one side. */
@@ -722,10 +1256,16 @@ export interface SupportTicketAdmin {
   userName: string;
   country: string;
   subject: string;
-  status: 'open' | 'assigned' | 'closed';
+  /** The errand it names, which is what lets support read that errand's chat. */
+  jobId?: string;
+  /** Who it is waiting for: nobody has answered yet, us, the customer, or it is over. */
+  status: 'open' | 'waiting_on_support' | 'waiting_on_user' | 'closed';
   priority: 'low' | 'normal' | 'high';
   assignedToAdminId?: string;
   createdAt: Date;
+  /** The last thing that happened to it, a customer's reply included. */
+  updatedAt: Date;
+  /** Read with one ticket, not with the list. */
   messages: SupportTicketMessage[];
 }
 
@@ -795,7 +1335,12 @@ export type RiskCaseKind =
   | 'request_velocity'
   | 'self_dealing_device'
   | 'referral_shared_device'
-  | 'referral_velocity';
+  | 'referral_velocity'
+  | 'collusive_pair'
+  | 'device_reuse'
+  | 'meet_hold_evasion'
+  | 'meet_photo_reuse'
+  | 'meet_photo_reused';
 
 export interface RiskCase {
   id: string;
@@ -857,9 +1402,9 @@ export interface ConfigChange {
   status: ConfigChangeStatus;
   decidedByAdminId?: string;
   decidedAt?: Date;
-  /** Signatures the change needs besides the proposer's, and how many it has. */
+  /** How many people besides the proposer have to approve it, and who has. */
   approvalsRequired?: number;
-  approvalsGiven?: number;
+  approverIds?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -869,12 +1414,12 @@ export interface ConfigChange {
 export type AnalyticsMetric =
   | 'gmv'
   | 'jobs_completed'
-  | 'dau'
   | 'dispute_rate'
   | 'offer_acceptance_rate';
 
 export interface AnalyticsPoint {
   date: string; // ISO yyyy-mm-dd
+  /** Minor units of the series' currency for gmv, a percentage for a rate, else a count. */
   value: number;
 }
 
