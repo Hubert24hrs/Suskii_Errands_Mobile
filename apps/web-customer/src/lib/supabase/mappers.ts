@@ -216,7 +216,13 @@ export function conciergeDraftFromWire(value: unknown): ConciergeDraft | undefin
   };
 }
 
+/** The page key of an `open_page:<key>` action. */
+function conciergePageFromWire(value: unknown): string | undefined {
+  return typeof value === 'string' ? /^open_page:([a-z_]{2,40})$/.exec(value)?.[1] : undefined;
+}
+
 export function conciergeMessageFromRow(row: Row): ConciergeMessage {
+  const page = conciergePageFromWire(row.proposed_action);
   const action = CONCIERGE_ACTIONS.includes(row.proposed_action as ConciergeProposedAction)
     ? (row.proposed_action as ConciergeProposedAction)
     : 'none';
@@ -227,8 +233,8 @@ export function conciergeMessageFromRow(row: Row): ConciergeMessage {
     text: typeof row.body === 'string' ? row.body : '',
     createdAt: new Date(String(row.created_at)),
     structuredDraft: conciergeDraftFromWire(row.structured_draft),
-    proposedAction: action,
-    actionTarget: typeof row.action_target === 'string' ? row.action_target : undefined,
+    proposedAction: page === undefined ? action : 'open_page',
+    actionTarget: page ?? (typeof row.action_target === 'string' ? row.action_target : undefined),
   };
 }
 

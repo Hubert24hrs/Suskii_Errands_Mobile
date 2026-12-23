@@ -355,7 +355,7 @@ export class MockDatabase {
       maxCounterRounds: 5,
     });
     this.categories = [
-      category('errands_delivery', 'catErrandsDelivery', 'package'),
+      { ...category('errands_delivery', 'catErrandsDelivery', 'package'), proofRequirements: { photo: 1 } },
       category('shopping', 'catShopping', 'cart'),
       category('cleaning_laundry', 'catCleaningLaundry', 'sparkles'),
       category('moving', 'catMoving', 'truck'),

@@ -221,7 +221,8 @@ export type ConciergeProposedAction =
   | 'open_requests'
   | 'open_request'
   | 'open_support'
-  | 'open_settings';
+  | 'open_settings'
+  | 'open_page';
 
 // ---------------------------------------------------------------------------
 // User / provider
@@ -1143,7 +1144,10 @@ export interface ConciergeMessage {
   /** The slot-filled request as the assistant currently understands it. */
   structuredDraft?: ConciergeDraft;
   proposedAction: ConciergeProposedAction;
-  /** With `open_request`: the request to open, one the customer owns. */
+  /**
+   * With `open_request`: the request to open, one the customer owns. With `open_page`: the page's
+   * key (lib/conciergePages.ts).
+   */
   actionTarget?: string;
 }
 

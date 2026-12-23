@@ -186,10 +186,10 @@ export class MockConciergeRepository extends MockRepo {
       proposedAction: 'none',
     });
 
-    // Like the concierge function with `client_actions: 2` (20261202140000):
-    // a reply may open a page, and a complete errand comes back as the publish
-    // card, whose own tap creates and publishes the request. Nothing here
-    // posts anything or sets money.
+    // Like the concierge function with `client_actions: 3` (20261202140000,
+    // ADR-0046): a reply may open a page, and a complete errand comes back as
+    // the publish card, whose own tap creates and publishes the request.
+    // Nothing here posts anything or sets money.
     const lower = text.toLowerCase();
     let draft = state.draft;
     let reply: string;
@@ -219,6 +219,14 @@ export class MockConciergeRepository extends MockRepo {
     } else if (lower.includes('settings') || lower.includes('password')) {
       reply = 'You can change that in settings. Tap to open them.';
       proposedAction = 'open_settings';
+    } else if (lower.includes('wallet')) {
+      reply = 'Your wallet shows your balance and every transaction. Tap to open it.';
+      proposedAction = 'open_page';
+      actionTarget = 'wallet';
+    } else if (lower.includes('meet photos')) {
+      reply = 'Your photos and where each one stands in review are in Suskii Meet. Tap to open it.';
+      proposedAction = 'open_page';
+      actionTarget = 'meet_photos';
     } else if (lower.includes('the form')) {
       reply = 'Sure. The form has what we have so far.';
       proposedAction = 'handoff_to_form';

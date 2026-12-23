@@ -690,7 +690,9 @@ const en = {
       openRequest: 'Open this request',
       openSupport: 'Open help and support',
       openSettings: 'Open settings',
+      openPage: 'Open {page}',
     },
+    homePage: 'Home',
     offerComparison: {
       title: 'Compare your offers',
       body: 'Offers have come in for this request. Compare them side by side on the request page.',

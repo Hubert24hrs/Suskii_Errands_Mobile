@@ -67,6 +67,13 @@ type ArrivalReason = (typeof NO_POSITION_REASONS | typeof TOO_FAR_REASONS)[numbe
 /** When the customer can follow whoever does the job, as `get_shared_trip` and the app have it. */
 const LIVE_STATUSES: ReadonlySet<string> = new Set(['en_route', 'arrived', 'in_progress']);
 
+/** What `requests_require_proofs` still counts as missing before the job can be marked complete. */
+function missingProofs(required: [ProofKind, number][], proofs: { kind: ProofKind }[]): [ProofKind, number][] {
+  return required
+    .map(([kind, count]): [ProofKind, number] => [kind, count - proofs.filter((p) => p.kind === kind).length])
+    .filter(([, count]) => count > 0);
+}
+
 function currentPosition(): Promise<{ point: GeoPoint; accuracy?: number } | undefined> {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined);
@@ -100,6 +107,13 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
     queryFn: () => providerJobRepository.getProofs(jobId),
     enabled: executing,
   });
+
+  const requiredProofs = Object.entries(
+    categories.data?.find((c) => c.id === job?.categoryId)?.proofRequirements ?? {},
+  ) as [ProofKind, number][];
+  const proofKinds: ProofKind[] = requiredProofs.length > 0 ? requiredProofs.map(([k]) => k) : ['photo'];
+  // Not until both lists are here: a proof already added would read as missing.
+  const missing = categories.data && proofs.data ? missingProofs(requiredProofs, proofs.data) : undefined;
 
   const me = useQuery({ queryKey: ['user', 'me'], queryFn: () => userRepository.getProfile() }).data?.id;
   // A worker is told whose money it is instead: "You receive" would be untrue (V4).
@@ -136,6 +150,9 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       } else if (isAppError(error, ErrorCodes.proofRequired) && error.details === 'float_receipt') {
         // requests_require_float_receipt: the goods receipt comes before completion.
         setNotice({ text: t.float.completeFirst, tone: 'error' });
+      } else if (isAppError(error, ErrorCodes.proofRequired) && job?.destination && missing?.length === 0) {
+        // Every photo is there, so what the server misses is the PIN of the delivery.
+        setNotice({ text: t.deliveryPinFirst, tone: 'error' });
       } else {
         setNotice({ text: errorText(dict, error), tone: 'error' });
       }
@@ -168,11 +185,6 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
       </ProviderPage>
     );
   }
-
-  const requiredProofs = Object.entries(
-    categories.data?.find((c) => c.id === job.categoryId)?.proofRequirements ?? {},
-  ) as [ProofKind, number][];
-  const proofKinds: ProofKind[] = requiredProofs.length > 0 ? requiredProofs.map(([k]) => k) : ['photo'];
 
   // Shown only once the server has set the commission, which it does when
   // the customer starts paying. No row, no block.
@@ -351,6 +363,7 @@ export function JobExecutionClient({ locale, jobId, dict }: { locale: Locale; jo
             <ProofSection
               jobId={job.id}
               kinds={proofKinds}
+              missing={missing ?? []}
               dict={dict}
               proofs={proofs.data ?? []}
               onAdded={() => {
@@ -587,6 +600,7 @@ function PinForm({ jobId, kind, dict }: { jobId: string; kind: HandoverPinKind; 
 function ProofSection({
   jobId,
   kinds,
+  missing,
   dict,
   proofs,
   onAdded,
@@ -594,6 +608,7 @@ function ProofSection({
 }: {
   jobId: string;
   kinds: ProofKind[];
+  missing: [ProofKind, number][];
   dict: Dictionary;
   proofs: { id: string; kind: ProofKind; createdAt: Date }[];
   onAdded: () => void;
@@ -663,6 +678,15 @@ function ProofSection({
           ))}
         </ul>
       )}
+      {editable && missing.length > 0 ? (
+        <p className="text-body-medium text-ink-primary dark:text-ink-dark-primary" data-testid="proof-missing">
+          {fill(t.proofsMissing, {
+            list: missing
+              .map(([kind, count]) => fill((count === 1 ? t.proofCountOne : t.proofCount)[kind], { count }))
+              .join(', '),
+          })}
+        </p>
+      ) : null}
       {editable ? (
         <div className="flex flex-wrap gap-sm">
           {kinds.map((kind) => (

@@ -1145,6 +1145,8 @@ test.describe('provider mode', () => {
     await expect(page.getByTestId('job-proofs')).toBeVisible();
     await expect(sharing).toHaveText(shared);
 
+    // The page says which proof is missing, and afterwards that only the delivery's PIN is.
+    await expect(page.getByTestId('proof-missing')).toHaveText('Still needed: 1 photo.');
     await page.getByTestId('job-complete').click();
     await expect(page.getByText('Add the required proof before marking the job complete.')).toBeVisible();
     await page
@@ -1152,6 +1154,9 @@ test.describe('provider mode', () => {
       .first()
       .setInputFiles({ name: 'proof.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
     await expect(page.getByText('Proof added.')).toBeVisible();
+    await expect(page.getByTestId('proof-missing')).toHaveCount(0);
+    await page.getByTestId('job-complete').click();
+    await expect(page.getByText('Verify the delivery PIN before you mark the job complete.')).toBeVisible();
     await page.getByTestId('pin-input-delivery').fill('428135');
     await page.getByTestId('pin-verify-delivery').click();
     await expect(page.getByTestId('pin-delivery').getByText('PIN verified.')).toBeVisible();
@@ -3838,6 +3843,28 @@ test.describe('customer: Ask Suskii', () => {
     await ask(page, 'I want to complain about a provider');
     await page.getByTestId('concierge-action-support').click();
     await page.waitForURL('**/en/support');
+    expect(errors).toEqual([]);
+  });
+
+  // 2026-12-23: the website asked for the short version, which knows no page beyond four and answered
+  // "how much is the service charge?" without the facts.
+  test('a question about Suskii opens the page it is about', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/auth`);
+    await page.getByTestId('auth-google').click();
+    await page.waitForURL(/\/en(\/address)?$/);
+    await setBehavior(page, { meetOn: true });
+    await go(page, '/en/concierge');
+    await page.waitForURL('**/en/concierge');
+    await ask(page, 'Where do I see my wallet?');
+    await expect(page.getByTestId('concierge-action-page')).toHaveText('Open Wallet');
+    // A Meet page only the Android app has: the card goes to the page that says so.
+    await ask(page, 'Where are my Meet photos?');
+    const card = page.getByTestId('concierge-action-page');
+    await expect(card).toHaveText('Open Suskii Meet');
+    await card.click();
+    await page.waitForURL('**/en/meet');
+    await expect(page.getByTestId('meet-landing')).toContainText('are in the Android app');
     expect(errors).toEqual([]);
   });
 
