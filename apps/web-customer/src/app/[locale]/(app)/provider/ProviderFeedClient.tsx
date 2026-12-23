@@ -70,6 +70,8 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
   const data = summary.data;
   const verifying = data && (data.verificationStatus === 'pending' || data.verificationStatus === 'in_review');
   const unverified = data && !verifying && data.verificationStatus !== 'verified';
+  // The server lists errands to an approved provider only; for anybody else this would load for ever.
+  const mayLook = !data || data.verificationStatus === 'verified';
 
   return (
     <ProviderPage locale={locale} dict={dict}>
@@ -147,58 +149,60 @@ export function ProviderFeedClient({ locale, dict }: { locale: Locale; dict: Dic
         </div>
       ) : null}
 
-      <section className="flex flex-col gap-md">
-        <h2 className={sectionTitle}>{t.feed.nearby}</h2>
-        {nearby === undefined ? (
-          <StateBlock variant="loading" />
-        ) : nearby.length === 0 ? (
-          <StateBlock variant="empty" emptyTitle={t.feed.nearbyEmpty} />
-        ) : (
-          <ul className="flex flex-col gap-md" data-testid="provider-feed">
-            {nearby.map((request) => (
-              <li
-                key={request.id}
-                className={`${card} relative flex flex-col gap-sm transition-colors hover:border-brand-primary dark:hover:border-brand-secondary`}
-              >
-                {/* All of the card opens the errand; the link to the map lies over it. */}
-                <button
-                  type="button"
-                  data-testid={`feed-${request.id}`}
-                  onClick={() => setSelected(request)}
-                  className="w-full text-left after:absolute after:inset-0"
+      {mayLook ? (
+        <section className="flex flex-col gap-md">
+          <h2 className={sectionTitle}>{t.feed.nearby}</h2>
+          {nearby === undefined ? (
+            <StateBlock variant="loading" />
+          ) : nearby.length === 0 ? (
+            <StateBlock variant="empty" emptyTitle={t.feed.nearbyEmpty} />
+          ) : (
+            <ul className="flex flex-col gap-md" data-testid="provider-feed">
+              {nearby.map((request) => (
+                <li
+                  key={request.id}
+                  className={`${card} relative flex flex-col gap-sm transition-colors hover:border-brand-primary dark:hover:border-brand-secondary`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-sm">
-                    <span className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
-                      {categoryLabel(dict, categories.data ?? [], request.categoryId)}
-                    </span>
-                    <StatusChip label={urgencyLabel(dict, request.urgency)} tone={request.urgency === 'standard' ? 'neutral' : 'warning'} />
-                  </div>
-                  <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">{request.description}</p>
-                  <div className="mt-sm flex flex-wrap gap-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">
-                    {request.pickup.label ? <span>{request.pickup.label}</span> : null}
-                    {request.destination ? <span>{t.feed.hasDestination}</span> : null}
-                    {request.scheduledAt ? (
-                      <span>{fill(t.feed.scheduledFor, { when: formatDateTime(request.scheduledAt) })}</span>
-                    ) : null}
-                    {request.preferredPrice ? (
-                      <span>
-                        {t.feed.budget}:{' '}
-                        <MoneyText amountMinor={request.preferredPrice.amountMinor} currency={request.preferredPrice.currency} />
+                  {/* All of the card opens the errand; the link to the map lies over it. */}
+                  <button
+                    type="button"
+                    data-testid={`feed-${request.id}`}
+                    onClick={() => setSelected(request)}
+                    className="w-full text-left after:absolute after:inset-0"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-sm">
+                      <span className="text-label-large text-ink-secondary dark:text-ink-dark-secondary">
+                        {categoryLabel(dict, categories.data ?? [], request.categoryId)}
                       </span>
-                    ) : null}
-                    <span>
-                      {t.feed.posted} {formatDateTime(request.createdAt)}
-                    </span>
-                  </div>
-                </button>
-                {request.pickup.point ? (
-                  <MapLink href={mapPlaceUrl(request.pickup.point)} label={t.feed.seeArea} className="relative" />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                      <StatusChip label={urgencyLabel(dict, request.urgency)} tone={request.urgency === 'standard' ? 'neutral' : 'warning'} />
+                    </div>
+                    <p className="mt-sm text-body-large text-ink-primary dark:text-ink-dark-primary">{request.description}</p>
+                    <div className="mt-sm flex flex-wrap gap-md text-body-small text-ink-secondary dark:text-ink-dark-secondary">
+                      {request.pickup.label ? <span>{request.pickup.label}</span> : null}
+                      {request.destination ? <span>{t.feed.hasDestination}</span> : null}
+                      {request.scheduledAt ? (
+                        <span>{fill(t.feed.scheduledFor, { when: formatDateTime(request.scheduledAt) })}</span>
+                      ) : null}
+                      {request.preferredPrice ? (
+                        <span>
+                          {t.feed.budget}:{' '}
+                          <MoneyText amountMinor={request.preferredPrice.amountMinor} currency={request.preferredPrice.currency} />
+                        </span>
+                      ) : null}
+                      <span>
+                        {t.feed.posted} {formatDateTime(request.createdAt)}
+                      </span>
+                    </div>
+                  </button>
+                  {request.pickup.point ? (
+                    <MapLink href={mapPlaceUrl(request.pickup.point)} label={t.feed.seeArea} className="relative" />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
       {selected ? (
         <FeedRequestModal

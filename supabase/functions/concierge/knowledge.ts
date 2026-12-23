@@ -942,7 +942,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "Once a provider is assigned, tap Show PIN on the job screen (Reveal PIN on the website) to see a 6-digit pickup PIN, plus a delivery PIN if the job has a destination. The provider enters the pickup PIN when they arrive, which starts the job, and the delivery PIN at drop-off, so share each one only at that moment. Showing a PIN again gives a new one, and the old one stops working. After 5 wrong tries a PIN stops working too: show it again to get a new one.",
+      "Once a provider is assigned, tap Show PIN on the job screen to see a 6-digit pickup PIN, plus a delivery PIN if the job has a destination. The provider enters the pickup PIN when they arrive, which starts the job, and the delivery PIN at drop-off, so share each one only at that moment. Showing a PIN again gives a new one, and the old one stops working. After 5 wrong tries a PIN stops working too: show it again to get a new one.",
     "w": "customer",
     "l": true,
   },
@@ -974,7 +974,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "During the same window you can make an in-app voice call to the provider, which is never recorded and shares no phone numbers.",
+      "During the same window you can call the provider in the Suskii app for Android. The call is never recorded and shares no phone numbers. The website has no calls, only the chat.",
     "w": "customer",
     "l": false,
   },
@@ -1342,7 +1342,7 @@ export const FACTS: Fact[] = [
     "a": "errands",
     "t": "job_progress",
     "s":
-      "In an errand chat you can send a photo, taken with the camera or picked from your gallery, and share where your phone is right now with Share location. Location details stored inside a photo are removed before it is sent.",
+      "In an errand chat you can send a photo, taken with the camera or picked from your gallery, and share where your phone is right now with Share location. Both are in the app only: the chat on the website sends text. Location details stored inside a photo are removed before it is sent.",
     "w": "everyone",
     "l": false,
   },
@@ -1633,7 +1633,7 @@ export const FACTS: Fact[] = [
     "a": "provider",
     "t": "provider_work",
     "s":
-      "You can chat with and call the customer from the job screen while the job is under way; the chat closes 24 hours after the job is confirmed, and you can rate the customer within 7 days of confirmation.",
+      "You can chat with the customer from the job screen while the job is under way, and call them there in the app; the website has the chat but no calls. The chat closes 24 hours after the job is confirmed, and you can rate the customer within 7 days of confirmation.",
     "w": "provider",
     "l": true,
   },
@@ -3700,7 +3700,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "Once the provider is assigned (after your payment goes through), tap Show PIN on your errand screen (Reveal PIN on the website) to get a 6-digit pickup PIN, plus a delivery PIN when there is a drop-off. The provider must enter the pickup PIN after arriving before the job can start, and the delivery PIN before they can mark a drop-off job done.",
+      "Once the provider is assigned (after your payment goes through), tap Show PIN on your errand screen to get a 6-digit pickup PIN, plus a delivery PIN when there is a drop-off. The provider must enter the pickup PIN after arriving before the job can start, and the delivery PIN before they can mark a drop-off job done.",
     "w": "customer",
     "l": false,
   },
@@ -3754,7 +3754,7 @@ export const FACTS: Fact[] = [
     "a": "safety",
     "t": "safety",
     "s":
-      "You can call the other person from the errand screen through Suskii, and neither of you sees the other's phone number.",
+      "In the app you can call the other person from the errand screen through Suskii, and neither of you sees the other's phone number. The website has no calls.",
     "w": "everyone",
     "l": false,
   },

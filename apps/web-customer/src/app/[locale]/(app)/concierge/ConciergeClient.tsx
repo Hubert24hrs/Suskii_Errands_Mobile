@@ -4,7 +4,7 @@
 // starts a conversation, streams replies and renders the card the latest
 // reply proposes. Ask Suskii never publishes, accepts or pays: every card is
 // the customer's own tap (post the errand, open the form with it, open a
-// request, the requests list, support or settings). Mirrors
+// request or one of the listed pages). Mirrors
 // apps/mobile/lib/features/customer/concierge_page.dart.
 
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import type { Locale } from '@/lib/i18n';
+import { conciergePage } from '@/lib/conciergePages';
 import { newIdempotencyKey } from '@/lib/idempotency';
 import {
   bootstrapRepository,
@@ -486,6 +487,16 @@ function ActionCards({
       return <ActionLink href={`/${locale}/support`} label={a.openSupport} testId="concierge-action-support" />;
     case 'open_settings':
       return <ActionLink href={`/${locale}/settings`} label={a.openSettings} testId="concierge-action-settings" />;
+    case 'open_page': {
+      const page = conciergePage(message.actionTarget);
+      return page === undefined ? null : (
+        <ActionLink
+          href={`/${locale}${page.path}`}
+          label={a.openPage.replace('{page}', page.title(dict))}
+          testId="concierge-action-page"
+        />
+      );
+    }
     case 'show_offer_comparison':
       return <OfferComparisonCard locale={locale} dict={dict} requestId={draft?.requestId} />;
     default:

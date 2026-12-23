@@ -26,7 +26,8 @@ export class SupabasePromoRepository {
 /**
  * Ask Suskii over Supabase (ADR-0024), as the app does it: `concierge_start` opens the
  * conversation (`ERR_FEATURE_UNAVAILABLE` when `concierge.text` is off), each message is one call
- * to the `concierge` function with `client_actions: 2` so the replies carry the cards, and the
+ * to the `concierge` function with `client_actions: 3` so the replies carry the cards and answer
+ * questions about Suskii from the checked facts (ADR-0046), and the
  * history is the caller's own `ai_messages`, redacted as stored. Mirrors
  * packages/suskii_data/lib/src/supabase/supabase_concierge_repository.dart.
  */
@@ -108,8 +109,9 @@ export class SupabaseConciergeRepository {
       conversation_id: conversationId,
       text,
       idempotency_key: idempotencyKey,
-      // This website shows the publish card and the cards that open a page.
-      client_actions: 2,
+      // This website shows the publish card and the cards that open a page. Below 3 a question
+      // about Suskii (what it charges, when a provider is paid) is answered without the facts.
+      client_actions: 3,
     });
     for (const nudge of this.nudges) nudge();
     if (typeof answer.reply === 'string' && answer.reply !== '') yield answer.reply;

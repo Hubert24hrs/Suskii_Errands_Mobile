@@ -236,6 +236,11 @@ export function ProviderFloatSection({
   }
 
   const lines = statusLines(job, t, autoApproveHours);
+  // What was just sent is said until the customer has answered it: beside "The customer paid the
+  // extra" it read as a second request.
+  const answered =
+    (notice?.text === t.topUpSent && job.floatTopUp?.status !== 'requested') ||
+    (notice?.text === t.sent && job.floatReceipt?.approvedAt !== undefined);
   const shownPath = job.floatTopUp?.receiptPath ?? receipt?.receiptPath;
   const formOpen = fileable && (receipt === undefined || editing);
 
@@ -328,7 +333,7 @@ export function ProviderFloatSection({
           )}
         </div>
       ) : null}
-      <Notice text={notice?.text} tone={notice?.tone} />
+      <Notice text={answered ? undefined : notice?.text} tone={notice?.tone} />
     </div>
   );
 }
