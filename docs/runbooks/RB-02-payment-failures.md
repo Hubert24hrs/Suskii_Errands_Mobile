@@ -88,6 +88,13 @@ cron runs at 03:19 daily. If you are here and payments stopped for no visible re
 
 **A. The webhook never arrived (gateway-side).**
 
+Usually there is nothing to do: the worker asks the gateway itself. An open payment is asked about every
+five minutes. One that ran out is asked about once more within a minute or two, then every fifteen minutes
+until it is two hours old and every hour until it is a day old, also when nothing else is happening
+(`20261223050000`). If it was paid after all, the errand goes on, or the customer gets the money back when
+the errand no longer waits for it. The customer may read "payment expired" first and "paid" a minute
+later. What follows is for a payment older than a day, or one that cannot wait.
+
 1. Confirm with the gateway dashboard that the event exists and what it says.
 2. Replay it from the gateway's own console. The endpoint verifies the signature over the raw
    body, stores it, de-duplicates across partitions and then verifies server-side, so a replay is

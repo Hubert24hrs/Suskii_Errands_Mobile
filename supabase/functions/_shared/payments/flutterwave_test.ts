@@ -7,6 +7,7 @@ import {
   withTestDetail,
 } from "./flutterwave.ts";
 import { fromMajor, toMajor } from "./money.ts";
+import { NIGERIAN_BANKS } from "./nigerian_banks.ts";
 import { providersFromEnv } from "./registry.ts";
 
 interface Seen {
@@ -619,11 +620,60 @@ Deno.test("listBanks: sorted, bank rail, malformed rows dropped", async () => {
       data: [{ id: 1, code: "058", name: "GTBank" }, { id: 2, code: "044", name: "Access Bank" }, { id: 3 }],
     },
   }));
-  assertEquals(await p.listBanks("rw", signal()), [
-    { code: "044", name: "Access Bank", rail: "bank" },
-    { code: "058", name: "GTBank", rail: "bank" },
-  ]);
+  assertEquals(await p.listBanks("rw", signal()), {
+    ok: true,
+    banks: [
+      { code: "044", name: "Access Bank", rail: "bank" },
+      { code: "058", name: "GTBank", rail: "bank" },
+    ],
+  });
   assertEquals(seen[0].url, "https://api.flutterwave.com/v3/banks/RW");
+});
+
+// The answer every country got on 2026-12-23, word for word.
+Deno.test("listBanks: a refusal says why, and Nigeria keeps the banks Flutterwave publishes", async () => {
+  const { p } = provider(() => ({
+    status: 400,
+    body: { status: "error", message: "An error occurred", data: null },
+  }));
+  assertEquals(await p.listBanks("NG", signal()), {
+    ok: false,
+    reason: "gateway_http_400",
+    published: NIGERIAN_BANKS,
+  });
+  // The kept list is Nigeria's: no other country is offered a Nigerian bank.
+  assertEquals(await p.listBanks("RW", signal()), { ok: false, reason: "gateway_http_400" });
+});
+
+Deno.test("listBanks: an answer without a single bank in it is no answer", async () => {
+  for (const data of [[], [{ id: 1 }], { code: "044", name: "Access Bank" }]) {
+    const { p } = provider(() => ({ body: { status: "success", data } }));
+    const listed = await p.listBanks("NG", signal());
+    assertEquals([listed.ok, !listed.ok && listed.reason], [false, "gateway_no_banks"]);
+  }
+});
+
+Deno.test("the banks we keep: the large ones with Flutterwave's codes, each code once", () => {
+  const byCode = new Map(NIGERIAN_BANKS.map((b) => [b.code, b.name]));
+  assertEquals(byCode.size, NIGERIAN_BANKS.length);
+  assertEquals(NIGERIAN_BANKS.length, 593);
+  assertEquals(
+    ["044", "011", "058", "033", "057", "100004", "090267", "090405", "100033"].map((code) => byCode.get(code)),
+    [
+      "Access Bank",
+      "First Bank of Nigeria",
+      "GTBank Plc",
+      "United Bank for Africa",
+      "Zenith Bank",
+      "Opay",
+      "Kuda",
+      "Moniepoint Microfinance Bank",
+      "PALMPAY",
+    ],
+  );
+  for (const bank of NIGERIAN_BANKS) {
+    assertEquals(/^[0-9A-Z]{3,9}$/.test(bank.code) && bank.name === bank.name.trim() && bank.rail === "bank", true);
+  }
 });
 
 Deno.test("registry: no key, no flutterwave; a live key needs explicit permission", () => {

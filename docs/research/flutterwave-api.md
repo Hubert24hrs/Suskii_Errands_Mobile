@@ -167,6 +167,17 @@ Short URL aliases used below:
 - [V] The path is `v3/banks/${country}` — `NODE/services/banks/`. The response is `data: [{ "id": 132, "code": "560", "name": "Page MFBank" }, …]` — `NODE/documentation/banks.md`.
 - [V] The SDK comment lists only "NG, GH, KE, UG, ZA or TZ" — `NODE/documentation/banks.md`. **RW is not listed.** Whether `GET /v3/banks/RW` works, and how mobile-money operators appear in it: **VERIFY-IN-RESEARCH**.
 - [V] Bank branches: `GET /v3/banks/{id}/branches` — `NODE/services/banks/`.
+- [V, observed 2026-12-23, test mode, from an Edge Function] The list can be down on its own: NG, GH, KE
+  and RW all answered HTTP 400 `{"status":"error","message":"An error occurred","data":null}`, and
+  `GET /v3/balances` answered 400 "NO AUTH CONTEXT FOUND", while transactions, transfers, transfer fees,
+  checkout and charge verification worked with the same key. It had worked on 2026-12-14. Their status
+  page had an NGN payout incident open since 2026-12-18 under which "recipient account verification may
+  be temporarily unavailable" (https://status.flutterwave.com). Live mode was not seen.
+- [V] The OpenAPI specification carries a whole answer for Nigeria as its example: 597 banks with their
+  codes, digital banks and payment service banks included (OPay `100004`, Kuda `090267`, Moniepoint
+  `090405`, PalmPay `100033`), read 2026-12-23. `_shared/payments/nigerian_banks.ts` keeps 593 of them for
+  the times when the list does not answer: without a bank to name, a provider cannot be paid at all, by
+  hand included.
 
 ## 6. Account resolution — `POST /v3/accounts/resolve`
 
