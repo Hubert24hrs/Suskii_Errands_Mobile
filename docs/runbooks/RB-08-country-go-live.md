@@ -364,7 +364,9 @@ backend, *the old backend* below, until line h.
   and its payout falls due 24 hours later. **Rwanda's was waived by the owner (OD-97)**: at 17:26 UTC the
   app opened Flutterwave's live mobile money page for RWF 1,575, nobody paid, and the errand was
   cancelled. So a card, a refund and every payment in Rwanda stay untried with real money: watch the
-  first of each. The provider worked on the website, so the call between two phones is still to be made.
+  first of each; asked again the same evening, the owner chose not to try a card and a refund first
+  (OD-100). The provider worked on the website, so the call between two phones is still to be made.
+  Items 2 to 5 of Meet's checklist and the test purchases were done that evening.
   **In the same days:**
   - **a few providers in each open country** sign up in the build that will be published, are approved
     in the console, choose their services and their area, and have been online once. Without them the
@@ -378,7 +380,9 @@ backend, *the old backend* below, until line h.
   has run and step 1 returns no row**. They can watch one backend at a time, and from here only a
   person watches the old one, so nobody may be in the middle of an errand there. An SOS, a
   child-safety report or a payout that waits on production reaches a person only through them, so Meet
-  does not open and nothing is published before this has finished.
+  does not open and nothing is published before this has finished. **Tried on 23 December** without
+  changing anything: `infra-prod` points at production, and the plan adds 11 parts, changes 2 and
+  replaces the 2 old checks. If the replacement of a check is refused, run *apply* again.
 - **f. Meet opens to everyone:** items 1, 6 and 7 of [its
   checklist](#opening-suskii-meet-to-everyone). What items 2 to 5 found is put right by now. Then its
   paid plans, when their own list is complete.
@@ -386,7 +390,8 @@ backend, *the old backend* below, until line h.
   more just before: it must still return no row.
 - **h. The old backend asks for the update** (step 4), as soon as Google Play offers the new version to
   everybody and the customer website is on production. Somebody looks at it once more the next day.
-- **i. The people on 1.5.0 are told**, as soon as the new version can be downloaded (step 6).
+- **i. The people on 1.5.0 get no email** (OD-98). The old version itself asks them to update, for 30
+  days (line h).
 
 **If *Publish* slips** after line e, everybody is still on the old backend and no alarm watches it. The
 same day, point the alarms back at it (the end of *Monitoring follows the users*, step 4). If line f was
@@ -492,19 +497,19 @@ Ask Suskii is not in the order. It goes on when the steps in RB-11 are done, bef
      `openIn` in `apps/web-marketing/src/lib/i18n/en.ts` names the countries that are open.
      The same day, run `web-deploy` for `web-customer` with *Deploy* switched off. It builds the site
      against production, reports its size and changes nothing: a fault found now has days to be
-     mended, and on line g's day it would hold up the launch.
+     mended, and on line g's day it would hold up the launch. Done on 23 December: 1,498 KiB
+     compressed, where Cloudflare's free plan allows 3 MB.
    - **Then the app and the customer website together** (line g). Publish the new build (RB-15) and run
      `web-deploy` for `web-customer`: from here on people make their accounts on production. When
      Google Play offers the build to everybody, raise `min_supported_app_version` to it (RB-13), never
      above a version that is available in the stores. See the known gap above: until the update screen
      exists, tell users to update.
-   - **Then the users' notice**, `docs/store/notice-to-1-5-0-users.md`. Everybody with an account on
-     the old backend gets it by email the same day, once, after a phone in each open country has been
-     offered the new version. It has to say that **people create their account again, because the old
-     account and its password do not work in the new version**: the sign-in page says so only after a
-     password has failed. The owner approves the words and the sending, and sends it from the mailbox
-     that answers `support@suskiierrand.com`. It does not go through Resend, whose daily limit the
-     new sign-ups need (OD-88), and staging sends no email that day.
+   - **No email to the people on 1.5.0** (OD-98, 2026-12-23). Their old version asks for the update, and
+     the new one's sign-in page says, after a password has failed, that an old account does not work
+     there. So support will be asked, and answers that **people create their account again**. The words
+     that were approved for an email stay in `docs/store/notice-to-1-5-0-users.md`, in case the owner
+     changes their mind. Nobody is told that the old accounts are deleted after 30 days, so say that when
+     the deletion is asked for.
 
 7. **Afterwards:**
    - Look at the queues every day from now on (RB-01, *The queues, every day*).
@@ -697,15 +702,19 @@ testers alone. Items 1, 6 and 7 belong to release day.
    2, *Is Google's check running?*). One photo is enough: a photo status goes through the same check,
    and to post one the account would need the blue tick first. Until the check answers, every photo
    waits for a person, and a new member cannot be found before somebody has looked.
+   *2026-12-23, 18:23 UTC: `clean` after 17 seconds.*
 3. **Staff can act on what comes in.** A second test account reports the first. Somebody else finds it
    in *Meet safety*, takes it, decides it and closes it. What waits under *Content waiting* can be
    allowed or removed there too. Nobody can handle their own report, and a child-safety one keeps the
    alarm on until it is dealt with, so finish it the same hour.
+   *2026-12-23: a test meet-up of one test account was reported by another at 18:54 UTC, found in the
+   console, taken and removed at 18:59, and could not be opened any more.*
 4. **Meet-ups ask for the date of birth.** With Meet still open to testers only, a tester who has not
    given one yet joins somebody else's meet-up in the app, and a second one does it on the website. Both
    must be asked for their date of birth and then be let in. Once Meet is open the server refuses
    everybody who never gave one (`ERR_MEET_ELIGIBILITY_REQUIRED`), so an app or a website that does not
    ask shuts people out of meet-ups that work today. If either does not ask, do not open.
+   *2026-12-23: the website asked before Host and before Join; the app asks at Meet's own door.*
 
    The customer website reaches production only at line g, so run the release's own copy of it on a
    computer, against production, and sign in there with an email address:

@@ -284,7 +284,7 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
 4. **One real payout in each open country, sent by hand** and recorded in the production console
    (RB-04). Nigeria's falls due on 24 December at about 17:29 UTC. Rwanda's follows the first customer
    there (OD-97).
-5. **One real cancellation, with its refund.** The owner chose to go public without it (2026-12-23), so
+5. **One real cancellation, with its refund.** The owner chose to go public without it (OD-100), so
    the first real refund is watched. Pay for a small errand and have it cancelled before the
    provider sets off. There is no cancel button after payment, so the customer opens a dispute from the
    job and says they want to cancel. A dispute officer who had no part in the errand decides it with
@@ -292,8 +292,8 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
    until the money is back on the card, in the bank or in the wallet it came from. The status in the
    console is not enough, and a mobile money refund can take up to 7 days.
 6. **Emails.** The Resend plan has a daily limit that staging shares (OD-88), and everybody on 1.5.0
-   makes a new account that day. So staging sends none, the notice to those people does not go
-   through Resend, and somebody looks at Resend's usage page during the day. If it comes close to the
+   makes a new account that day. So staging sends none, and somebody looks at Resend's usage page
+   during the day. The people on 1.5.0 get no email (OD-98). If it comes close to the
    limit shown there, change the plan to Pro on its billing page. Signing in with Google needs no
    email.
 7. **Play's Data safety form says Yes to partial deletion**, because Meet opens with this release

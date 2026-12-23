@@ -91,7 +91,7 @@ const MAX_OUTPUT_PER_CALL = 600;
 // 20261103120200, so a function deployed ahead of the migration is never unbounded.
 const DEFAULT_LIMITS: Limits = {
   max_input_tokens_per_call: 4000,
-  max_input_tokens_per_turn: 12000,
+  max_input_tokens_per_turn: 20000,
   max_output_tokens_per_turn: 800,
 };
 const STATUS_FOR: Record<string, number> = {

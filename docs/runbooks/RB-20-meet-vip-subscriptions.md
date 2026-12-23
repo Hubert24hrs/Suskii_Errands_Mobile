@@ -127,6 +127,13 @@ items are not ticked.
    Buy Premium, change it to Gold (one subscription is left in Google Play, not two), buy VIP and a
    boost, look each one up on the server (*Triage* above), then cancel the plans. After that
    `license_tests_passed` can be ticked.
+
+   **Result on production, 2026-12-23** (build 39, Google's test card, nothing charged): Premium at
+   18:25 UTC; Gold at 18:29, and Premium lost its access at once; VIP at 18:29; the 30 minute boost at
+   18:30, which waited its turn behind the free boost of the day; renewals every few minutes; both
+   plans cancelled at 18:38 and ended at 18:40. Google Play listed Gold and VIP only, and the app then
+   showed no plan. `license_tests_passed` was ticked at 19:00. *Restore purchases*, a refund of a Meet
+   purchase and a payment that Google holds back have not been tried.
 2. **For everybody, after Meet itself is open** (RB-08, line f). Test purchases stop counting in the
    same statement:
 
