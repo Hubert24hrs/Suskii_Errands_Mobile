@@ -62,7 +62,9 @@ staging country pack pays out through the console provider until it exists.
 - **Refunds** [V]: a card refund reaches the customer in 3 to 15 business days, a bank-transfer refund in 24 to 48 business hours. "Allow partial refunds" is a setting of the live account and was off: a partial refund would have been refused. On since 2026-12-22.
 - **The live account, read after a reload on 2026-12-22:** activated, all nine onboarding steps approved; cards, bank transfer and USSD in Nigeria and mobile money in Rwanda switched on; fees charged to the merchant (ADR-0034); preferred payment methods off; collections by API and checkout; transfers "via API only"; settlement to the payout balance; no payout rules.
 - **Not opened for this account yet:** the Balances and Transfers pages answer that compliance approval is required, and adding money by bank transfer answers that the account is not approved to use the feature. Whether a transfer by API works is therefore unknown until one is made. Support was asked on 2026-12-22; until they have opened it, providers are paid by hand (OD-89, ADR-0066, RB-04).
-- **Unproven on the live account:** Rwanda mobile money collection, the account name check (`accounts/resolve`), any transfer.
+- **The first live payment, seen on 2026-12-23** [V]: NGN 1,575 by bank transfer from the app. The hosted page names the business by its registered name, not by the app's; it adds no fee and leaves about a quarter of an hour. Its button makes a one-time account at Flutterwave MFB in the company's name, valid for one hour. The money was confirmed three and a half minutes after the payment was started, by a signed webhook that was processed at the first try. **The fee was NGN 31.50, exactly 2%**, charged to us.
+- **The account name check works live** (`accounts/resolve`, seen 2026-12-23): the bank's own name for the account replaced the typed one.
+- **Unproven on the live account:** a card, a refund, mobile money in Rwanda, any transfer.
 
 ---
 

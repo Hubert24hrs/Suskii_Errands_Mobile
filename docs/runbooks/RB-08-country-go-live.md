@@ -356,8 +356,11 @@ backend, *the old backend* below, until line h.
   days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). An errand's
   country is the customer's, not the pickup's, and no screen moves an account to a country its owner is
   not in, so for a test from another country both accounts are moved in the database and moved back
-  afterwards: never with an errand open or an offer waiting, and with a row in `audit.log`. **In the
-  same days:**
+  afterwards: never with an errand open or an offer waiting, and with a row in `audit.log`.
+  **State on 23 December:** Nigeria's was paid on build 39 by bank transfer and confirmed at 16:31 UTC,
+  and its payout falls due 24 hours later. The owner chose one errand for each country, no refund, and
+  MTN alone in Rwanda, so a card, a refund and Airtel stay untried with real money. The provider worked
+  on the website, so the call between two phones is still to be made. **In the same days:**
   - **a few providers in each open country** sign up in the build that will be published, are approved
     in the console, choose their services and their area, and have been online once. Without them the
     first customer gets no offer: production starts empty;

@@ -105,7 +105,7 @@ items are not ticked.
    boosts (174) are active; VIP costs NGN 10,500 a week in Nigeria and USD 6.99 in Rwanda, the 30 minute
    boost NGN 1,880 and USD 1.25. Rwanda has no currency of its own in Google Play and stands in the
    price table under *Other countries/regions (USD)*. The owner agreed to this step on 2026-12-23. The
-   buyer is on Play's *Licence testing* list (*Test path* above: check it each time), so the store
+   buyer is on Play's *Licence testing* list (ticked on 2026-12-23; *Test path* above: check it each time), so the store
    charges nothing, is on `private.meet_testers`, and has the build that Play delivers.
 
    ```sql
