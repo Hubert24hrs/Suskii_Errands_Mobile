@@ -434,6 +434,9 @@ The filter blocks before delivery (OD-40), so innocent messages are refused. Onc
    2026-12-03 without waiting for counsel (ADR-0033). Three more tick themselves: the reviewers
    (automatic approval of photos counts), the automatic holds, and one super admin or moderator with a
    second factor.
+   **On production the list is complete since 2026-12-23, 18:17 UTC**, each tick with a note of what was
+   looked at. Play shows no child safety form for our category (Lifestyle). The other four Play items are
+   approved by Google and come into force with *Publish*.
 4. Only then open it to everybody, in one step (OD-82): RB-08, *Opening Suskii Meet to everyone*, item
    7. Afterwards watch the SLA breaches, reports per 1,000 active profiles (section 1) and the
    filter's false positives (section 7) every day. If reviews fall behind, the brake is a lower

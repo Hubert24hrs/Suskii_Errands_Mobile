@@ -232,8 +232,10 @@ environment, which `_deploy-supabase.yaml` pushes into Auth.
    launch build is **39** (`changelogs/39.txt`). The production release saved in Play Console on
    21 December holds 38, so put 39 in its place before anything is sent for review. Promote 39, never
    36, 37 or 38. **That came too late**: the upload of 39 on 23 December sent the saved release with 38
-   along (step 4), and Google approved it nine minutes later. It stands under *Changes ready to
-   publish*: **do not press *Publish* while 38 is in it.** A draft with 39 is saved beside it.
+   along (step 4), and Google approved it nine minutes later. It stood under *Changes ready to
+   publish* until the evening. **At 17:13 UTC 39 took its place**, sent with the new store text and the
+   reviewers' login, and Google approved it by 17:29. The page now names *39 (1.6.0)* alone: read that
+   once more before *Publish*, which waits for release day (RB-08, line g).
 2. **Green main.** `frontend-ci`, `mobile-native`, `mobile-ios` and `backend-db` green on the commit.
 3. **Staging first.** Actions → `mobile-release` → environment `staging`, platforms `both`,
    track `internal`. Install from the internal track and TestFlight; run the smoke list in §5.

@@ -143,15 +143,16 @@ meet:
   v5_enabled: global        # no RW override: follows the global meet.v5 rollout like NG (owner 2026-12-01, OD-58, ADR-0030)
   meetups_enabled: true     # today's group meet-ups have no country gate; Rwandans can use them (OD-58)
 pricing:
-  # Nigeria's placeholders scaled by the exchange rate [A]: about RWF 1,474–1,484 per USD (3 Nov 2026,
-  # commercial bank) [S] against roughly NGN 1,500 [A], so a franc and a naira are near parity and
-  # RWF = NGN minor / 100. In the dev seed only, as Nigeria's are (OD-23).
+  # The soft band is the price hint in the app, the owner's choice of 2026-12-23 [A]. The hard maximums
+  # are Nigeria's placeholders scaled by the exchange rate [A]: about RWF 1,474–1,484 per USD (3 Nov
+  # 2026, commercial bank) [S] against roughly NGN 1,500 [A], so a franc and a naira are near parity
+  # and RWF = NGN minor / 100 (OD-23).
   guardrails:   # RWF, exponent 0
-    - { category: errands_delivery, soft_min_minor: 1000,  soft_max_minor: 50000,  hard_max_minor: 500000 }
-    - { category: shopping,         soft_min_minor: 1000,  soft_max_minor: 50000,  hard_max_minor: 500000 }
-    - { category: cleaning_laundry, soft_min_minor: 3000,  soft_max_minor: 100000, hard_max_minor: 1000000 }
-    - { category: moving,           soft_min_minor: 10000, soft_max_minor: 500000, hard_max_minor: 5000000 }
-    - { category: repairs,          soft_min_minor: 3000,  soft_max_minor: 200000, hard_max_minor: 2000000 }
+    - { category: errands_delivery, soft_min_minor: 1000,  soft_max_minor: 3000,   hard_max_minor: 500000 }
+    - { category: shopping,         soft_min_minor: 1500,  soft_max_minor: 5000,   hard_max_minor: 500000 }
+    - { category: cleaning_laundry, soft_min_minor: 5000,  soft_max_minor: 20000,  hard_max_minor: 1000000 }
+    - { category: moving,           soft_min_minor: 20000, soft_max_minor: 100000, hard_max_minor: 5000000 }
+    - { category: repairs,          soft_min_minor: 5000,  soft_max_minor: 25000,  hard_max_minor: 2000000 }
   offer_ttl_seconds_default: 600
   max_counter_rounds: 5
 _status:

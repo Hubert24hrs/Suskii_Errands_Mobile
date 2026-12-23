@@ -99,9 +99,10 @@ Two steps, each with the owner's yes in writing. With one super admin nobody can
 each runs in production's SQL editor; `audit.log` keeps it. The readiness trigger refuses a step whose
 items are not ticked.
 
-1. **For the testers, before release day** (RB-08, line d). Check first that Google Play has a price
-   for every plan and boost in each open country (Monetize, then each product): one without a price
-   there cannot be bought there. Looked at on 2026-12-23: the seven plans (175 countries) and the three
+1. **For the testers, before release day** (RB-08, line d). **Done on production on 2026-12-23, 18:17
+   UTC**; `meet.vip.accept_sandbox` has been `true` there since, and step 2 puts it back. Check first
+   that Google Play has a price for every plan and boost in each open country (Monetize, then each
+   product): one without a price there cannot be bought there. Looked at on 2026-12-23: the seven plans (175 countries) and the three
    boosts (174) are active; VIP costs NGN 10,500 a week in Nigeria and USD 6.99 in Rwanda, the 30 minute
    boost NGN 1,880 and USD 1.25. Rwanda has no currency of its own in Google Play and stands in the
    price table under *Other countries/regions (USD)*. The owner agreed to this step on 2026-12-23. The

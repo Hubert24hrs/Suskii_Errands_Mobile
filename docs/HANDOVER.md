@@ -278,9 +278,14 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
 
    A row means the customer was charged more than our total, most likely because Flutterwave added its
    fee. Look at *Fee settings* in its dashboard, and stop until it is the business that pays the fee.
+   **Naira, 2026-12-23: the same.** The app's total, Flutterwave's page and the amount it received were
+   NGN 1,575, and its fee of NGN 31.50 came from us. In francs the page asked for the app's RWF 1,575,
+   and nobody has paid there yet (OD-97).
 4. **One real payout in each open country, sent by hand** and recorded in the production console
-   (RB-04).
-5. **One real cancellation, with its refund.** Pay for a small errand and have it cancelled before the
+   (RB-04). Nigeria's falls due on 24 December at about 17:29 UTC. Rwanda's follows the first customer
+   there (OD-97).
+5. **One real cancellation, with its refund.** The owner chose to go public without it (2026-12-23), so
+   the first real refund is watched. Pay for a small errand and have it cancelled before the
    provider sets off. There is no cancel button after payment, so the customer opens a dispute from the
    job and says they want to cancel. A dispute officer who had no part in the errand decides it with
    the finding *customer*: the whole price goes back and the service charge stays (ADR-0054). Wait
@@ -295,7 +300,8 @@ until the customer website is live (OD-93; RB-08's table, *Trip sharing*).
    (`docs/store/play-data-safety.md`). Saved on 2026-12-23; it goes out with the release.
 8. **Meet**: RB-08, *Opening Suskii Meet to everyone*.
 9. **The production release that waits in Play Console is build 39**, for Nigeria and Rwanda, at 100%.
-   The one saved on 2026-12-21 (row 7) holds build 38 (RB-15 §4).
+   Approved by Google on 23 December. It took the place of the one saved on 2026-12-21 (row 7), which held
+   build 38 (RB-15 §4).
 
 **Not needed for *Publish*, and not to be forgotten:**
 
