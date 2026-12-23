@@ -3617,6 +3617,39 @@ test.describe('customer: an address goes with its pin', () => {
     expect(errors).toEqual([]);
   });
 
+  // 2026-12-23: a position takes its time, and an errand posted meanwhile started at home. A browser's
+  // question that nobody answers never ends, so it is not waited for longer than a browser may look.
+  test('the position of the browser is waited for', async ({ page, context }) => {
+    await context.addInitScript(() => {
+      navigator.geolocation.getCurrentPosition = (answer) => {
+        (window as unknown as { found: PositionCallback }).found = answer;
+      };
+    });
+    await page.clock.install();
+    const errors = watchErrors(page);
+    await page.goto(`${base}/en/requests/new?service=errands_delivery`);
+    const pickup = page.getByLabel('Pickup / service location');
+    const publish = page.getByRole('button', { name: 'Publish request' });
+    const here = page.getByTestId('map-use-my-location');
+    await page.getByLabel('What do you need done?').fill('Collect a parcel.');
+    await expect(pickup).toHaveValue(home);
+    await expect(publish).toBeEnabled();
+    await here.click();
+    await expect(here).toHaveText('Finding your location…');
+    await expect(publish).toBeDisabled();
+    await page.clock.fastForward(21_000);
+    await expect(publish).toBeEnabled();
+    await page.evaluate(() =>
+      (window as unknown as { found: (p: unknown) => void }).found({
+        coords: { latitude: -1.9441, longitude: 30.0819 },
+      }),
+    );
+    await expect(pickup).toHaveValue('KN 3 Rd, Kigali');
+    await expect(here).toHaveText('Use my location');
+    await expect(publish).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
+
   // The provider goes to the pin. Another place typed over the home address, or handed over by Ask
   // Suskii, left it at home without a word.
   test('another place says that the pin is still at home', async ({ page }) => {

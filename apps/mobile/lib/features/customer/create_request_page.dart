@@ -271,16 +271,19 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
   /// is still on its way.
   bool _pickupWaiting = false;
 
-  void _pickupHasNoAddress(bool left) => setState(() {
-    if (left) {
-      _pinAddress = null;
-      if (_pickupController.text.trim() == _autoPickupLabel) {
-        _pickupController.clear();
+  void _pickupHasNoAddress(bool left) {
+    if (!mounted) return;
+    setState(() {
+      if (left) {
+        _pinAddress = null;
+        if (_pickupController.text.trim() == _autoPickupLabel) {
+          _pickupController.clear();
+        }
+        _autoPickupLabel = null;
       }
-      _autoPickupLabel = null;
-    }
-    _noPickupAddress = true;
-  });
+      _noPickupAddress = true;
+    });
+  }
 
   @override
   void dispose() {
@@ -523,6 +526,10 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
       appBar: AppBar(title: Text(l10n.createTitle)),
       body: SafeArea(
         child: categories.when(
+          // A list that cannot be read again is no reason to take a form
+          // away that somebody is filling in.
+          skipLoadingOnReload: true,
+          skipError: true,
           loading: () => const Padding(
             padding: EdgeInsets.all(SSpacing.lg),
             child: Column(
@@ -659,7 +666,9 @@ class _CreateRequestPageState extends ConsumerState<CreateRequestPage> {
           key: const ValueKey<String>('create.pickupMap'),
           point: _pickupPoint,
           categoryId: _isCustom ? null : _categoryId,
-          onWaiting: (bool waiting) => setState(() => _pickupWaiting = waiting),
+          onWaiting: (bool waiting) {
+            if (mounted) setState(() => _pickupWaiting = waiting);
+          },
           onNoAddress: _pickupHasNoAddress,
           onAddress: _fillPickupLabel,
           onFound: _foundPickup,

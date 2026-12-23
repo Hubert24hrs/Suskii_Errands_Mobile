@@ -12,7 +12,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Dictionary } from '@/lib/i18n/en';
 import { googleMapsApiKey, loadGoogleMaps } from '@/lib/maps';
-import { browserPosition, lastKnownIfGranted } from '@/lib/addressLookup';
+import { POSITION_LIMIT_MS, browserPosition, lastKnownIfGranted } from '@/lib/addressLookup';
 import { MAX_ADDRESS_SEARCH, MIN_ADDRESS_SEARCH, addressSearchText } from '@/lib/addressSearch';
 import { FALLBACK_COUNTRY } from '@/lib/deviceCountry';
 import { ADDRESS_LIMIT_MS, PinAddressLookup, metresBetween } from '@/lib/pinAddressLookup';
@@ -104,8 +104,9 @@ export function PickupMap({
   /** The address a search found. Without it, the address goes to `onAddress` like any other. */
   onFound?: (label: string) => void;
   /**
-   * Whether the pin's address, or a place searched for, is on its way, for a page that sends the two
-   * together: until then what it has is about the spot before. Neither takes longer than ten seconds.
+   * Whether the pin's address, a place searched for or the browser's position is on its way, for a
+   * page that sends the pin and its address together: until then what it has is about the spot before.
+   * An address or a search takes ten seconds at most, a position twenty.
    */
   onWaiting?: (waiting: boolean) => void;
   /**
@@ -128,9 +129,11 @@ export function PickupMap({
   const onNoAddressRef = useRef(onNoAddress);
   onNoAddressRef.current = onNoAddress;
   const [finding, setFinding] = useState(false);
-  const waitingFor = useRef({ address: false, search: false });
-  const tellWaiting = () =>
-    onWaitingRef.current?.(waitingFor.current.address || waitingFor.current.search);
+  const waitingFor = useRef({ address: false, search: false, position: false });
+  const waitFor = (what: 'address' | 'search' | 'position', on: boolean) => {
+    waitingFor.current[what] = on;
+    onWaitingRef.current?.(Object.values(waitingFor.current).includes(true));
+  };
   const [address] = useState(
     () =>
       new PinAddressLookup({
@@ -139,8 +142,7 @@ export function PickupMap({
         onNothing: (left) => onNoAddressRef.current?.(left),
         onWaiting: (waiting) => {
           setFinding(waiting);
-          waitingFor.current.address = waiting;
-          tellWaiting();
+          waitFor('address', waiting);
         },
       }),
   );
@@ -170,8 +172,7 @@ export function PickupMap({
 
   const setSearchOn = (on: boolean) => {
     setSearching(on);
-    waitingFor.current.search = on;
-    tellWaiting();
+    waitFor('search', on);
   };
 
   /** Each way of placing the pin takes over from the one before it. */
@@ -179,6 +180,7 @@ export function PickupMap({
     setSearchOn(false);
     setSearchNote(undefined);
     setLocating(false);
+    waitFor('position', false);
     setFailed(false);
     return ++placing.current;
   };
@@ -208,7 +210,7 @@ export function PickupMap({
   useEffect(
     () => () => {
       placing.current++;
-      waitingFor.current.search = false;
+      waitingFor.current = { address: false, search: false, position: false };
       address.mark(undefined);
       // A page that closes this map in the middle of a search would wait for good.
       onWaitingRef.current?.(false);
@@ -311,15 +313,23 @@ export function PickupMap({
   async function useMyLocation() {
     const run = takeOver();
     setLocating(true);
+    waitFor('position', true);
+    // A browser's question that nobody answers never ends. A late answer still sets the pin.
+    const limit = setTimeout(() => {
+      if (run === placing.current) waitFor('position', false);
+    }, POSITION_LIMIT_MS);
     const { point: p, denied, off } = await browserPosition();
+    clearTimeout(limit);
     if (run !== placing.current) return;
     setLocating(false);
-    if (!p) {
+    if (p) {
+      place(p);
+      if (onAddressRef.current) void address.now(p);
+    } else {
       setFailed(denied ? 'denied' : off ? 'off' : 'unavailable');
-      return;
     }
-    place(p);
-    if (onAddressRef.current) void address.now(p);
+    // Its address, on its way by now, is waited for next.
+    waitFor('position', false);
   }
 
   /** Finds the typed address and puts the pin there. When it finds nothing, or cannot look, it says
@@ -424,7 +434,7 @@ export function PickupMap({
       data-testid="map-use-my-location"
       className="w-fit rounded-md border border-outline px-md py-sm text-label-large text-ink-primary transition-colors duration-normal ease-standard hover:bg-surface-muted disabled:opacity-50 dark:border-outline-dark dark:text-ink-dark-primary dark:hover:bg-surface-dark-muted"
     >
-      {dict.map.useMyLocation}
+      {locating ? dict.map.locating : dict.map.useMyLocation}
     </button>
   ) : null;
 

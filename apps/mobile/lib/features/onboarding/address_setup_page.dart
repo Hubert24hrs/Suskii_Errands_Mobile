@@ -182,16 +182,21 @@ class _AddressSetupPageState extends ConsumerState<AddressSetupPage> {
                     });
                   }
                 },
-                onWaiting: (bool waiting) => setState(() => _waiting = waiting),
-                onNoAddress: (bool left) => setState(() {
-                  // Still the address of the spot before.
-                  if (left) {
-                    _pinAddress = null;
-                    if (_label.text.trim() == _autoLabel) _label.clear();
-                    _autoLabel = null;
-                  }
-                  _noStreet = true;
-                }),
+                onWaiting: (bool waiting) {
+                  if (mounted) setState(() => _waiting = waiting);
+                },
+                onNoAddress: (bool left) {
+                  if (!mounted) return;
+                  setState(() {
+                    // Still the address of the spot before.
+                    if (left) {
+                      _pinAddress = null;
+                      if (_label.text.trim() == _autoLabel) _label.clear();
+                      _autoLabel = null;
+                    }
+                    _noStreet = true;
+                  });
+                },
               ),
               if (_point != null) ...<Widget>[
                 const SizedBox(height: SSpacing.lg),

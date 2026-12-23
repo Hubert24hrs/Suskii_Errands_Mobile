@@ -1374,6 +1374,7 @@ const en = {
     searchUnavailable: "Address search isn't working right now. Try again later.",
     searchSignIn: 'Sign in first to search for an address.',
     useMyLocation: 'Use my location',
+    locating: 'Finding your location…',
     unavailable: "We can't show the map right now. You can still set the point here.",
     locationDenied:
       'Location is off for this site. Search for the address, or allow location in your browser settings.',

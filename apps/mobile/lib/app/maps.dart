@@ -124,9 +124,10 @@ class PickupMap extends ConsumerStatefulWidget {
   /// so what the field says is about the last pin.
   final ValueChanged<String>? onFound;
 
-  /// Whether the address of the pin, or the place searched for, is still on
-  /// its way, for a page that sends the two together: until then what it was
-  /// given is about the spot before. Neither takes longer than ten seconds.
+  /// Whether the address of the pin, a place searched for or the phone's
+  /// position is still on its way, for a page that sends the pin and its
+  /// address together: until then what it was given is about the spot before.
+  /// An address or a search takes ten seconds at most, a position twenty.
   final ValueChanged<bool>? onWaiting;
 
   /// The pin was set but no address was found there, for a page that asks
@@ -212,7 +213,10 @@ class _PickupMapState extends ConsumerState<PickupMap>
     updateKeepAlive();
     // Said under the map too.
     setState(() {});
-    final waiting = _address.waiting || _search != null;
+    final waiting =
+        _address.waiting ||
+        _search != null ||
+        (_locateTimer?.isActive ?? false);
     if (waiting == _toldWaiting) return;
     _toldWaiting = waiting;
     widget.onWaiting?.call(waiting);
@@ -253,6 +257,18 @@ class _PickupMapState extends ConsumerState<PickupMap>
 
   @override
   void dispose() {
+    if (_toldWaiting) {
+      // The page can go on without this map, and must not wait for it. A pin
+      // whose address was on its way has none now. Told after the frame: a
+      // page cannot be rebuilt while this one is being taken down.
+      final noAddress = _address.waiting ? widget.onNoAddress : null;
+      final waiting = widget.onWaiting;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        noAddress?.call(true);
+        waiting?.call(false);
+      });
+    }
+    _locateTimer?.cancel();
     _searchText.dispose();
     _address.dispose();
     _controller?.dispose();
@@ -311,25 +327,34 @@ class _PickupMapState extends ConsumerState<PickupMap>
     _maybeStartFromLastKnown();
   }
 
+  /// How long a page waits for the phone's position, which is as long as the
+  /// phone is given to find it. One that comes later still sets the pin.
+  static const Duration _locateLimit = Duration(seconds: 20);
+  Timer? _locateTimer;
+
   /// Asks for permission when it has not been asked, moves the pin to the
   /// phone's position at once, then fills in the address there. Each failure
   /// says why under the map: location off on the phone, permission refused,
   /// or no fix.
   Future<void> _useMyLocation() async {
-    _dropSearch();
+    _takeOver();
     setState(() {
       _locating = true;
       _locationError = null;
     });
+    _locateTimer = Timer(_locateLimit, _tellWaiting);
+    _tellWaiting();
     final reading = await ref
         .read(deviceLocationProvider)
         .current(allowLastKnown: true);
-    // A search asked for since then is what the customer wants now.
+    // The customer has placed the pin another way since then.
     if (!mounted || !_locating) return;
+    _locateTimer?.cancel();
     setState(() => _locating = false);
     final point = reading.point;
     if (point == null) {
       setState(() => _locationError = reading.missingReason ?? 'unavailable');
+      _tellWaiting();
       return;
     }
     _target = point;
@@ -340,16 +365,22 @@ class _PickupMapState extends ConsumerState<PickupMap>
         gm.CameraUpdate.newLatLngZoom(_latLng(point), 16),
       ),
     );
-    if (widget.onAddress != null) await _address.now(point);
+    if (widget.onAddress != null) {
+      await _address.now(point);
+    } else {
+      _tellWaiting();
+    }
   }
 
-  /// The pin is being placed another way: the search under way no longer
-  /// matters, nor does what the last one came to.
-  void _dropSearch() {
-    if (_search == null && _searchNote == null) return;
+  /// The pin is being placed another way: the search or the position under
+  /// way no longer matters, nor does what the last search came to.
+  void _takeOver() {
+    if (_search == null && _searchNote == null && !_locating) return;
+    _locateTimer?.cancel();
     setState(() {
       _search = null;
       _searchNote = null;
+      _locating = false;
     });
     _tellWaiting();
   }
@@ -363,6 +394,7 @@ class _PickupMapState extends ConsumerState<PickupMap>
     final text = addressSearchText(_searchText.text);
     FocusScope.of(context).unfocus();
     final search = Object();
+    _locateTimer?.cancel();
     setState(() {
       _search = search;
       _searchNote = null;
@@ -633,7 +665,7 @@ class _PickupMapState extends ConsumerState<PickupMap>
                 Listener(
                   onPointerDown: (_) {
                     _chosen = _touched = true;
-                    _dropSearch();
+                    _takeOver();
                   },
                   child: gm.GoogleMap(
                     key: const ValueKey<String>('map.google'),

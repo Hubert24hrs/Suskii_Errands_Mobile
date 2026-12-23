@@ -305,13 +305,17 @@ class _ConciergePageState extends ConsumerState<ConciergePage> {
               setState(() => _pinAddresses[message.id] = address);
             },
             pinWaiting: _pinsWaiting.contains(message.id),
-            onPinWaiting: (bool waiting) => setState(
-              () => waiting
-                  ? _pinsWaiting.add(message.id)
-                  : _pinsWaiting.remove(message.id),
-            ),
+            onPinWaiting: (bool waiting) {
+              if (!mounted) return;
+              setState(
+                () => waiting
+                    ? _pinsWaiting.add(message.id)
+                    : _pinsWaiting.remove(message.id),
+              );
+            },
             onNoPinAddress: (bool left) {
-              if (left) setState(() => _pinAddresses.remove(message.id));
+              if (!mounted || !left) return;
+              setState(() => _pinAddresses.remove(message.id));
             },
             onPublish: () => unawaited(_post(message)),
             onUseForm: () => _handoffToForm(draft),

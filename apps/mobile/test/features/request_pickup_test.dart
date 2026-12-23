@@ -200,6 +200,37 @@ void main() {
     await app.dispose(tester);
   });
 
+  testWidgets('nor while the phone is finding out where it is', (tester) async {
+    final (app, _) = await newErrand(tester);
+    final here = find.byKey(const ValueKey<String>('map.useMyLocation'));
+    await tester.ensureVisible(here);
+    await settle(tester);
+    await tester.tap(here);
+    await tester.pump();
+    expect(pickup(tester), home);
+    expect(canPost(tester), isFalse);
+    await answered(tester);
+    expect(pickup(tester), lookedUp);
+    expect(canPost(tester), isTrue);
+    await app.dispose(tester);
+  });
+
+  testWidgets('the form stays when the services cannot be read again', (
+    tester,
+  ) async {
+    final (app, map) = await newErrand(tester);
+    final shown = tester.state(pickupMap);
+    app.behavior.offline = true;
+    app.container.invalidate(categoriesProvider);
+    await map.dragTo(lekki);
+    await answered(tester);
+    expect(find.byType(SErrorState), findsNothing);
+    expect(tester.state(pickupMap), same(shown));
+    await type(tester, 'The blue gate by the clinic');
+    expect(canPost(tester), isTrue);
+    await app.dispose(tester);
+  });
+
   testWidgets('where no address is found, the home address goes and one is '
       'asked for', (tester) async {
     final (app, map) = await newErrand(tester);

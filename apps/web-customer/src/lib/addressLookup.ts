@@ -3,6 +3,9 @@
 
 import type { GeoPoint } from '@/mocks/types';
 
+/** How long a browser is given to find where it is, once it may. */
+export const POSITION_LIMIT_MS = 20_000;
+
 /** `denied`: this site may not know. `off`: no position at all, which on most devices means
  * location is switched off. */
 export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean; off?: boolean }> {
@@ -15,7 +18,7 @@ export function browserPosition(): Promise<{ point?: GeoPoint; denied?: boolean;
           denied: error.code === error.PERMISSION_DENIED,
           off: error.code === error.POSITION_UNAVAILABLE,
         }),
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 120_000 },
+      { enableHighAccuracy: true, timeout: POSITION_LIMIT_MS, maximumAge: 120_000 },
     );
   });
 }

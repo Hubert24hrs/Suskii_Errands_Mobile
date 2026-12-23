@@ -92,6 +92,12 @@ void main() {
   /// What the page heard, in order.
   late List<String> heard;
 
+  /// Whether the page still has its map.
+  late bool shown;
+
+  void rebuild(WidgetTester tester) =>
+      tester.element(find.byType(StatefulBuilder)).markNeedsBuild();
+
   Future<void> pumpMap(
     WidgetTester tester, {
     GeoPoint? at,
@@ -104,6 +110,7 @@ void main() {
     point = at;
     addresses = <String>[];
     heard = <String>[];
+    shown = true;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -128,21 +135,24 @@ void main() {
           home: Scaffold(
             body: SingleChildScrollView(
               child: StatefulBuilder(
-                builder: (context, setState) => PickupMap(
-                  point: point,
-                  showSearch: showSearch,
-                  countryCode: countryCode,
-                  onChanged: (GeoPoint p) {
-                    heard.add('pin');
-                    setState(() => point = p);
-                  },
-                  onAddress: (String address) {
-                    heard.add('address');
-                    addresses.add(address);
-                  },
-                  onWaiting: (bool waiting) =>
-                      heard.add(waiting ? 'waiting' : 'done'),
-                ),
+                builder: (context, setState) => !shown
+                    ? const SizedBox.shrink()
+                    : PickupMap(
+                        point: point,
+                        showSearch: showSearch,
+                        countryCode: countryCode,
+                        onChanged: (GeoPoint p) {
+                          heard.add('pin');
+                          setState(() => point = p);
+                        },
+                        onAddress: (String address) {
+                          heard.add('address');
+                          addresses.add(address);
+                        },
+                        onNoAddress: (_) => heard.add('no address'),
+                        onWaiting: (bool waiting) =>
+                            heard.add(waiting ? 'waiting' : 'done'),
+                      ),
               ),
             ),
           ),
@@ -284,6 +294,54 @@ void main() {
     expect(point, _lekki.point);
   });
 
+  // Asked for from home, it took its time, and an errand posted meanwhile
+  // started at home.
+  testWidgets('so is the phone\u2019s position, for as long as the phone has '
+      'to find it', (tester) async {
+    await pumpMap(tester, at: _wuse);
+    Future<void> here() async {
+      await tester.tap(find.byKey(locate));
+      await tester.pump();
+    }
+
+    await here();
+    expect(heard, <String>['waiting']);
+    phone.readings.last.complete(LocationReading.fix(_lekki.point));
+    await tester.pump();
+    await tester.pump();
+    expect(heard, <String>['waiting', 'pin', 'address', 'done']);
+
+    heard.clear();
+    await here();
+    phone.readings.last.complete(
+      const LocationReading.missing('location_denied'),
+    );
+    await tester.pump();
+    expect(heard, <String>['waiting', 'done']);
+
+    // The place searched for instead is what is waited for then.
+    heard.clear();
+    await here();
+    await search(tester, '12 Admiralty Way');
+    expect(heard, <String>['waiting']);
+    await answer(tester, _lekki);
+    expect(heard, <String>['waiting', 'pin', 'address', 'done']);
+
+    // One that never comes is not waited for. Late, it still sets the pin.
+    heard.clear();
+    await here();
+    await tester.pump(const Duration(seconds: 19));
+    expect(heard, <String>['waiting']);
+    await tester.pump(const Duration(seconds: 2));
+    expect(heard, <String>['waiting', 'done']);
+    heard.clear();
+    phone.readings.last.complete(const LocationReading.fix(_wuse));
+    await tester.pump();
+    await tester.pump();
+    expect(point, _wuse);
+    expect(heard, <String>['pin', 'waiting', 'address', 'done']);
+  });
+
   testWidgets('only the newest search moves the pin', (tester) async {
     await pumpMap(tester);
     await search(tester, 'Aminu Kano Crescent');
@@ -387,7 +445,7 @@ void main() {
       await map.dragTo(_wuse);
       for (final given in <GeoPoint>[_lekki.point, _wuse]) {
         point = given;
-        tester.element(find.byType(StatefulBuilder)).markNeedsBuild();
+        rebuild(tester);
         await tester.pump();
       }
       expect(map.sentTo, <GeoPoint>[_lekki.point, _wuse]);
@@ -408,6 +466,47 @@ void main() {
       expect(map.sentTo, isEmpty);
       expect(find.byKey(go), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
+
+      // Nor when the phone finds out where it is.
+      await tester.ensureVisible(find.byKey(locate));
+      await tester.tap(find.byKey(locate));
+      await tester.pump();
+      const door = GeoPoint(latitude: 9.0800, longitude: 7.4700);
+      await map.dragTo(door);
+      phone.readings.single.complete(LocationReading.fix(_lekki.point));
+      await tester.pump(const Duration(seconds: 2));
+      expect(point, door);
+      expect(map.sentTo, isEmpty);
+      expect(heard.last, 'done');
+    });
+
+    // A page can lose the map and go on: a list it needs cannot be read again,
+    // say. Told nothing, it could not send what it had for as long as it was
+    // open.
+    testWidgets('a page left without it does not wait for it', (tester) async {
+      final map = FakeGoogleMap(tester);
+      await pumpMap(tester, at: _lekki.point, maps: true);
+      await map.dragTo(_wuse);
+      expect(heard.last, 'waiting');
+      heard.clear();
+      shown = false;
+      rebuild(tester);
+      await tester.pump();
+      // The pin is on a spot whose address nobody has looked up.
+      expect(heard, <String>['no address', 'done']);
+
+      shown = true;
+      rebuild(tester);
+      await tester.pump();
+      heard.clear();
+      await search(tester, '12 Admiralty Way');
+      shown = false;
+      rebuild(tester);
+      await tester.pump();
+      expect(heard, <String>['waiting', 'done']);
+      await answer(tester, _lekki);
+      expect(point, _wuse);
+      expect(places.lookedUp, isEmpty);
     });
   });
 }
