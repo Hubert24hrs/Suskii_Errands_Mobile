@@ -242,7 +242,7 @@ owner can answer. Each has a default in force today.
 | OD-80 | When in-app payment may start | Payment from 14 days after a notice to current users (terms decision D-O3, 2026-12-18) | **Answered 2026-12-21** (Resolved, below) | Owner | Before 1.6.0 is published | Release review 2026-12-21 |
 | OD-81 | What a provider must send to be verified | Since ADR-0062 (2026-12-20): the ID number, a photo of the document and a police clearance certificate, each checked by an officer. **No client records the `criminal_record_check` consent** that `submit_police_clearance` requires (found 2026-12-21; staging has never recorded one), so the police step could never be completed and nobody could be verified | **Answered 2026-12-21** (Resolved, below) | Owner | Before providers sign up on production | `20261012130000_sealed_pii.sql` (the consent check), `20261220160000_provider_verification_by_officer.sql` (the default steps) |
 
-## Raised while preparing build 39 (OD-82 to OD-94, 2026-12-22 and 2026-12-23)
+## Raised while preparing build 39 (OD-82 to OD-95, 2026-12-22 and 2026-12-23)
 
 | ID | Topic | Default we were building | Status | Owner | Needed by | Evidence |
 |---|---|---|---|---|---|---|
@@ -259,6 +259,7 @@ owner can answer. Each has a default in force today.
 | OD-92 | What happens to the accounts and data on the previous backend | Nothing was promised | **Answered 2026-12-23** (Resolved, below) | Owner | Before the notice to people on 1.5.0 is sent | `docs/store/notice-to-1-5-0-users.md` |
 | OD-93 | Whether *Share live trip* is switched on with this release | Off: the policy said that only the customer sees where the provider is | **Answered 2026-12-23** (Resolved, below) | Owner | After the customer website is on production | RB-08, *Trip sharing* |
 | OD-94 | Whether Google's reviewer sees Suskii Meet before it opens to everyone | Meet stays closed until release day, and the reviewer is told nothing about it | **Answered 2026-12-23** (Resolved, below) | Owner | Before the build and the store forms go to Google | RB-17 section 8; RB-15 row 25 |
+| OD-95 | Who pays the providers in Rwanda by hand from launch day, until Flutterwave opens transfers | A person in Rwanda, not found yet (OD-90) | **Answered 2026-12-23** (Resolved, below) | Owner | Before 1.6.0 is published | RB-08, *Rwanda on the day* |
 
 ## Resolved
 
@@ -305,9 +306,10 @@ finished the same day (OD-04's top-up); OD-13's still waits on the identity vend
 | OD-93 | **Yes, once the customer website is on production** (owner, 2026-12-23) | 2026-12-23 | Privacy policy sections 5 and 8; RB-08, *Trip sharing*, for the order of the three steps |
 | OD-51 | **Meet's revenue goes to the organisation account's payments profile** (owner, 2026-12-23). The app has belonged to that Play account since 2026-12-04 | 2026-12-23 | `owner_od51_revenue` on Meet's opening checklist, ticked by the owner in the console; RB-20 |
 | OD-94 | **Yes, for two accounts only: the reviewer's and the owner's** (owner, 2026-12-23). The store page and the forms describe Meet, so the reviewer has to be able to find it. It opens to everybody on release day, as decided in OD-82 | 2026-12-23 | `private.meet_testers`; the seven switches stay on testers only until line f of RB-08, *Phase B* |
+| OD-95 | **The owner, from their own MTN Rwanda line** (owner, 2026-12-23: "I will, from my MTN line"). It replaces the person of OD-90 for now, and Rwanda still opens together with Nigeria | 2026-12-23 | To be seen before the day: that this line can send money while it is in Nigeria (MTN Rwanda's pages do not say [V: [roaming](https://www.mtn.co.rw/roaming/), [MoMo](https://www.mtn.co.rw/momo/), read 2026-12-23]), and a second Rwandan number that receives the RWF 1,350 of the test errand. If it cannot, the fallback of OD-90 holds: Nigeria opens alone |
 
 Still owed: **OD-24** (counsel signs the restricted list), **OD-18** (tax on referral payouts; referrals are off on production),
 the Meet v5 counsel rows **OD-37, OD-38, OD-42, OD-44 and OD-50**, **OD-73** and **OD-76** (how long
 webhook events and dispute evidence are kept), and the remaining proposed rows, where silence means
 the default is built. OD-77 and OD-78 were answered on 2026-12-19, OD-79, OD-12, OD-80 and OD-81 on 2026-12-21, OD-82 to OD-90 on
-2026-12-22, OD-51 and OD-91 to OD-94 on 2026-12-23.
+2026-12-22, OD-51 and OD-91 to OD-95 on 2026-12-23.

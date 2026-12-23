@@ -90,7 +90,10 @@ items are not ticked.
 
 1. **For the testers, before release day** (RB-08, line d). Check first that Google Play has a price
    for every plan and boost in each open country (Monetize, then each product): one without a price
-   there cannot be bought there. The buyer is on Play's *License testing* list, so the store charges
+   there cannot be bought there. Looked at on 2026-12-23: the seven plans (175 countries) and the three
+   boosts (174) are active; VIP costs NGN 10,500 a week in Nigeria and USD 6.99 in Rwanda, the 30 minute
+   boost NGN 1,880 and USD 1.25. Rwanda has no currency of its own in Google Play and stands in the
+   price table under *Other countries/regions (USD)*. The owner agreed to this step on 2026-12-23. The buyer is on Play's *License testing* list, so the store charges
    nothing, is on `private.meet_testers`, and has the build that Play delivers.
 
    ```sql

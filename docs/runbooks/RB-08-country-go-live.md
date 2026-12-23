@@ -592,8 +592,17 @@ WHERE id = '<alert id>' AND status IN ('open', 'acknowledged', 'dispatched');
 
 ### Rwanda on the day
 
-Rwanda opens together with Nigeria if somebody there can pay the providers by hand (OD-90). Before the
-day that person has:
+Rwanda opens together with Nigeria if somebody can pay the providers there by hand (OD-90). **From
+launch day that is the owner, from their own MTN Rwanda line** (OD-95, 2026-12-23), with the super admin's
+access they already have. Two things are tried before the day:
+
+- the line sends a small amount while it is in Nigeria. MTN Rwanda's pages do not say whether Mobile
+  Money works abroad;
+- the police headquarters in Kigali answer on their full number, because 112 is a number inside Rwanda
+  and an SOS from there reaches staff in Nigeria. The site of the Rwanda National Police gives
+  +250 788 311 155 [V: [police.gov.rw](https://www.police.gov.rw/), read 2026-12-23].
+
+When somebody in Rwanda takes the payments over, that person first has:
 
 - an ordinary Suskii account with the email they will use as staff, and never a provider account,
   because money must not reach the person who sends it;
