@@ -283,6 +283,8 @@ or email to active users, and support. Do not assume the forced update works.
 The drain takes up to `job_auto_confirm_hours` plus `chat_window_hours_after_confirm`. Both default
 to 24 in the code (`coalesce(…, 24)` in `20260918120300_jobs` and `20260918120600_chat_and_realtime`),
 so check `remote_config` for overrides. Jobs still `in_progress` take as long as their errands.
+**With nothing open there is nothing to wait for:** if step 1 returns no row right after step 2 is in
+force, line e can follow the same day. On 2026-12-23 at 03:01 UTC step 1 returned none.
 
 **What users cannot do during Phase A.** Once step 2 applies, nobody in a switched country can hire.
 On build 35, Pay needs an in-app checkout the build does not have, and on the testers' backend there
@@ -363,7 +365,7 @@ backend, *the old backend* below, until line h.
   - the test purchases of the paid plans (RB-20, *Switching `meet.vip` on*), if the plans are to open
     on the same day as Meet (OD-87);
   - Phase A on the old backend. Start it at least 48 hours before release day, or line e has to wait
-    for it.
+    for it, unless step 1 returns no row right after step 2.
 - **e. The alarms watch production** (step 4, *Monitoring follows the users*), **and only when Phase A
   has run and step 1 returns no row**. They can watch one backend at a time, and from here only a
   person watches the old one, so nobody may be in the middle of an errand there. An SOS, a
