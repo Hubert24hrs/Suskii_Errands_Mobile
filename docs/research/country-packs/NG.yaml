@@ -124,12 +124,14 @@ restricted:
   prohibited_items: [firearms_ammunition, explosives, illegal_drugs, prescription_drugs_without_prescription, alcohol_to_minors, tobacco_to_minors, counterfeit_goods, stolen_goods, cash_or_foreign_currency_courier, hazardous_chemicals, human_remains, live_wild_animals, sim_cards_preregistered, government_ids_of_others]
   prohibited_services: [debt_collection_by_force, sex_work, gambling_agents, exam_impersonation, document_forgery, unlicensed_medical_procedures, security_escort_with_weapons]
 pricing:
-  guardrails:   # minor units; placeholders to calibrate with pilot data
-    - { category: errands_delivery,   soft_min_minor: 100000, soft_max_minor: 5000000,  hard_max_minor: 50000000 }
-    - { category: shopping,           soft_min_minor: 100000, soft_max_minor: 5000000,  hard_max_minor: 50000000 }
-    - { category: cleaning_laundry,   soft_min_minor: 300000, soft_max_minor: 10000000, hard_max_minor: 100000000 }
-    - { category: moving,             soft_min_minor: 1000000, soft_max_minor: 50000000, hard_max_minor: 500000000 }
-    - { category: repairs_trades,     soft_min_minor: 300000, soft_max_minor: 20000000, hard_max_minor: 200000000 }
+  # Minor units. The soft band is the price hint in the app (Low and High; Typical is the middle), the
+  # owner's choice of 2026-12-23 [A]; the hard maximums are placeholders to calibrate with pilot data.
+  guardrails:
+    - { category: errands_delivery,   soft_min_minor: 150000,  soft_max_minor: 400000,   hard_max_minor: 50000000 }
+    - { category: shopping,           soft_min_minor: 200000,  soft_max_minor: 600000,   hard_max_minor: 50000000 }
+    - { category: cleaning_laundry,   soft_min_minor: 1000000, soft_max_minor: 3000000,  hard_max_minor: 100000000 }
+    - { category: moving,             soft_min_minor: 3000000, soft_max_minor: 15000000, hard_max_minor: 500000000 }
+    - { category: repairs_trades,     soft_min_minor: 500000,  soft_max_minor: 3000000,  hard_max_minor: 200000000 }
   urgency_multipliers: { standard: "1.00", priority: "1.20", urgent: "1.50" }   # AI price-band hint only; price is negotiated
   offer_ttl_seconds_default: 600
   max_counter_rounds: 5

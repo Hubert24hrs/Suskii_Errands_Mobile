@@ -347,6 +347,9 @@ backend, *the old backend* below, until line h.
   Google reads the policy together with the forms, and managed publishing holds everything back until
   *Publish*. **The review account is on Meet's testers list before that** (RB-17 section 8): the forms
   describe Meet, and until line f nobody else finds it in the app.
+  **State on 23 December:** the site went up at 13:14 UTC. Build 39, the store text, the forms and the
+  reviewers' login went to Google at 17:13 and were approved by 17:29; they wait behind *Publish*. The
+  deployed console still shows the old backend, and `web-customer` has not been built against production yet.
 - **c. Somebody can pay providers in every open country** ([Rwanda below](#rwanda-on-the-day)):
   `payouts.by_hand` is on for the country, and the person who pays has opened *Payments* in the
   console (RB-04).
@@ -356,8 +359,13 @@ backend, *the old backend* below, until line h.
   days: a payout falls due 24 hours after the customer confirms (`settlement_hold_hours`). An errand's
   country is the customer's, not the pickup's, and no screen moves an account to a country its owner is
   not in, so for a test from another country both accounts are moved in the database and moved back
-  afterwards: never with an errand open or an offer waiting, and with a row in `audit.log`. **In the
-  same days:**
+  afterwards: never with an errand open or an offer waiting, and with a row in `audit.log`.
+  **State on 23 December:** Nigeria's was paid on build 39 by bank transfer and confirmed at 16:31 UTC,
+  and its payout falls due 24 hours later. **Rwanda's was waived by the owner (OD-97)**: at 17:26 UTC the
+  app opened Flutterwave's live mobile money page for RWF 1,575, nobody paid, and the errand was
+  cancelled. So a card, a refund and every payment in Rwanda stay untried with real money: watch the
+  first of each. The provider worked on the website, so the call between two phones is still to be made.
+  **In the same days:**
   - **a few providers in each open country** sign up in the build that will be published, are approved
     in the console, choose their services and their area, and have been online once. Without them the
     first customer gets no offer: production starts empty;
