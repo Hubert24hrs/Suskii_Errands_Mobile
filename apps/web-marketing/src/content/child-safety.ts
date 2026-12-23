@@ -20,13 +20,16 @@
  *
  * The page names the app exactly as Google Play does: "Suskii : Errands & Meet" since the rename of
  * 2026-12-08 (ADR-0044), so it is deployed once Play has approved that name. It describes the system as
- * built on 2026-12-01: photos go live after automatic checks only (owner decision of 2026-12-01,
- * superseding OD-41; ADR-0031, which must be merged and applied before this page is deployed), so
- * nothing here says a person looks at a photo first. It promises only what one admin can do: a
- * single super_admin can suspend for up to a year and bar the devices (`admin_meet_suspend`), while
- * a permanent ban needs a second admin (`admin_meet_approve_ban`), so the page says "suspend" until
- * two admins exist. The integrity line names no emulators, because an `unevaluated` verdict (no Play
- * Integrity credentials) passes `private.meet_integrity_failed`. English only, like the
+ * built on 2026-12-22: every Meet photo is checked by Google Cloud Vision for nudity and violence
+ * before anybody else sees it, and one that is doubtful or could not be checked waits for a person
+ * (ADR-0065, which must be deployed before this page goes up; RB-08 has the order). The check judges
+ * nobody's age and compares nothing with known abuse images, so the page must never suggest that it
+ * finds either. An under-18 date closes the account for 30 days, not the phone (ADR-0064), and
+ * hosting or joining a meet-up asks for the date too (`create_meetup`, `join_meetup`). The page
+ * promises only what one admin can do: a single super_admin can suspend for up to a year and bar
+ * the devices (`admin_meet_suspend`), while a permanent ban needs a second admin
+ * (`admin_meet_approve_ban`), so it says "suspend" until two admins exist. It names no phone
+ * integrity check: the server has one, and no app asks for it (HANDOFF.md). English only, like the
  * whole site. No dashes as punctuation in this copy (owner rule, 2026-12-01).
  */
 
@@ -76,9 +79,8 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
           kind: 'list',
           items: [
             'Our Google Play listing is for adults only, and Google can stop people it knows are under 18 from finding and installing the app.',
-            'Suskii Meet asks for your date of birth once, the first time you open it. Our server works out your age where you live. Anyone under 18 is turned away, we do not keep the date they gave, and the phone they used cannot enter Meet again for a year, from any account.',
-            'Your date of birth cannot be changed in the app. A correction needs proof of identity sent to support.',
-            'Meet does not open on a phone that fails Google Play\'s integrity check.',
+            'Suskii Meet asks for your date of birth the first time you open it, or the first time you host or join a meet-up, whichever comes first. Our server works out your age where you live. Anyone under 18 is turned away, we do not keep the date they gave, and that account cannot try again for 30 days.',
+            'Once Meet has accepted your date of birth, it cannot be changed in the app. A correction needs proof of identity sent to support.',
             'A report that someone may be under 18 takes their Meet profile out of discovery straight away, before anyone has looked at the report.',
           ],
         },
@@ -95,7 +97,8 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
           kind: 'list',
           items: [
             'In the app: open Suskii Meet, then the Safety centre, and tap Report a child-safety concern. You do not need to name a profile.',
-            'In the app, from a person: every Meet profile, chat, message and status has a Report option. Choose Under 18 or Child safety.',
+            'In the app, from a person or a meet-up: every Meet profile, chat, message, status and meet-up has a Report option. Choose Under 18 or Child safety.',
+            'On an errand, in the app or on the website: use "Report or block" and tell us what you saw.',
             'By email: write to childsafety@suskiierrand.com. Do not attach or forward any image of a child. Describe where you saw it, and we will find it.',
             'If a child is in danger now, call the police or emergency services first. In Nigeria and Rwanda the emergency number is 112, and in Rwanda the child helpline is 116.',
             'You can also report child sexual abuse material directly to the National Center for Missing and Exploited Children (NCMEC) in the United States, through its CyberTipline at report.cybertip.org.',
@@ -118,7 +121,7 @@ export const childSafetyStandards: { updated: string; sections: PolicySection[] 
         },
         {
           kind: 'p',
-          text: 'Photos on Suskii Meet are not looked at by a person before they appear. Automatic checks confirm that each upload is a real image, remove hidden data such as the place a photo was taken, and flag exact copies of photos already on another profile. Those checks cannot see what a photo shows, which is why every report matters and why we act on child-safety reports first.',
+          text: 'Photos on Suskii Meet are checked before anyone else sees them. Automatic checks confirm that each upload is a real image, remove hidden data such as the place a photo was taken, and flag exact copies of photos already on another profile. Google Cloud Vision then looks for nudity and violence. If a check finds a possible problem, or cannot run, a member of our staff looks at the photo first. No automatic check can tell how old someone is, or catch everything, which is why every report matters and why we act on child-safety reports first.',
         },
       ],
     },

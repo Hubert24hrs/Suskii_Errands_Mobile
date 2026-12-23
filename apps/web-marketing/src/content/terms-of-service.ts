@@ -19,6 +19,10 @@
  * legal_documents rows for this version are published by 20261221140000_legal_documents_v2.sql,
  * which also points the version 1 rows at that page. English only, like the whole site.
  * No dashes as punctuation in the copy.
+ *
+ * 22 December 2026, before Meet opens to everyone; both dates stay: 20.6 names "Report or block",
+ * 22.2 says Meet is open wherever Suskii is, and 22.4 says photos are checked before anybody else
+ * sees them (ADR-0065).
  */
 
 import type { PolicySection } from './privacy-policy';
@@ -644,7 +648,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '20.6 Report unsafe behaviour from the job in the app or to support@suskiierrand.com. We review every report. Child safety concerns go to childsafety@suskiierrand.com.',
+          text: '20.6 To report unsafe behaviour, use "Report or block" on the errand, in the app or on the website, or write to support@suskiierrand.com. We review every report. Child safety concerns go to childsafety@suskiierrand.com.',
         },
         {
           kind: 'p',
@@ -714,7 +718,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '22.2 Where. Meet is opening in Nigeria and Rwanda in stages. The app shows Meet once it is open to you.',
+          text: '22.2 Where. Meet is open to adults in every country where Suskii is open.',
         },
         {
           kind: 'p',
@@ -722,7 +726,7 @@ export const termsOfService: { updated: string; sections: PolicySection[] } = {
         },
         {
           kind: 'p',
-          text: '22.4 Photos. Photos go live after automatic checks, without a person looking at them first. We remove photos and other content that break the guidelines, and anyone can report a photo.',
+          text: '22.4 Photos. Photos are checked automatically before anyone else sees them. A photo that passes goes live at once. If the check finds a possible problem, or cannot run, a person looks at the photo first. We remove photos and other content that break the guidelines, and anyone can report a photo.',
         },
         {
           kind: 'p',

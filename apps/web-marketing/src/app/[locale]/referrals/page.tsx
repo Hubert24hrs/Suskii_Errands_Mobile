@@ -16,9 +16,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 // Where the app's invitation link lands (`referralShareLink` in packages/suskii_core). The
-// page is static, so the code in the link is read in the browser. It says how to join and
-// nothing about where a code is found: the app's Referrals page is behind a server switch, and
-// this page has to be true with the switch on or off.
+// page is static, so the code in the link is read in the browser. It says how to join, where to
+// type the code and that no reward is paid (OD-85): with the server's `referrals` switch turned
+// off, or a reward turned on, these words and the FAQ answer change too.
 export default async function ReferralsPage({ params }: Props) {
   const { locale } = await params;
   const dict = await getDictionary(locale as Locale);

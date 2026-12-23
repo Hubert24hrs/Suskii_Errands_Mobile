@@ -1,15 +1,14 @@
 /**
  * The Suskii Meet community guidelines, version 1 (`meet.guidelines_version` 1; the
- * `legal_documents` rows of type `meet_guidelines` in 20261202120100 point here). Meet's check-in
- * asks a person to accept this version, so a change of substance is a new version: raise
- * `meet.guidelines_version` and add a row, and everybody accepts again.
+ * `legal_documents` rows of type `meet_guidelines` in 20261202120100 point here). Joining Meet is
+ * agreeing to this version, and the check-in records which one (OD-84), so a change of substance is
+ * a new version: raise `meet.guidelines_version` and add a row, and everybody agrees again.
  *
  * Published as a draft on the OD-34 precedent (publish now, counsel reviews afterwards). Points
  * counsel has not confirmed: the prohibited-conduct list (OD-24, OD-50) and the ban rules (RB-17).
- * It describes the system as built on 2026-12-01: the contact and money filter (design §8.2), the
- * automatic holds a report places (OD-49), and photos that go live after automatic checks only
- * (owner decision of 2026-12-01, superseding OD-41; ADR-0031, which adds the three-reporter hold
- * and must be merged and applied before this page is deployed). It names no safety tool Meet lacks:
+ * It describes the system as built on 2026-12-22: the contact and money filter (design §8.2), the
+ * automatic holds a report places (OD-49, ADR-0031), and photos that Google Cloud Vision checks
+ * before anybody else sees them (ADR-0065). It names no safety tool Meet lacks:
  * trip sharing exists only for errand requests (`trip_share_links.request_id`), and the Meet Safety
  * centre has reporting and emergency numbers but no SOS button. It says "suspension", not
  * "permanent ban", because a permanent ban needs two admins (`admin_meet_approve_ban`).
@@ -21,6 +20,11 @@
  * 20 December 2026: an appeal names the email address on the account, not the phone number, because
  * sign-in is by email and a new account may have no phone. No rule changes, so this is still
  * version 1 and nobody accepts again.
+ *
+ * 22 December 2026: how photos are checked, that a meet-up can be reported too, and that the phones
+ * barred are those of a profile staff found to be under 18, never of somebody who typed an under-18
+ * date (ADR-0064). What a member may and may not do is unchanged, so still version 1, and the date
+ * on the page stays.
  */
 
 import type { PolicySection } from './privacy-policy';
@@ -115,11 +119,11 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
       ],
     },
     {
-      heading: 'Photos are checked automatically',
+      heading: 'Photos are checked first',
       blocks: [
         {
           kind: 'p',
-          text: 'Your photos appear on your profile without a person looking at them first. Automatic checks confirm that each upload is a real image of a supported size, remove hidden data such as where the photo was taken, and flag exact copies of photos already on another member\'s profile. Those checks cannot see what a photo shows. If you see a photo that breaks these guidelines, report it and we will act on it.',
+          text: 'Your photos are checked before anyone else sees them. Automatic checks confirm that each upload is a real image of a supported size, remove hidden data such as where the photo was taken, flag exact copies of photos already on another member\'s profile, and look for nudity and violence. A photo that passes appears at once. If a check finds a possible problem, or cannot run, someone on our team looks at the photo first, and you see "In review" until then. No check catches everything. If you see a photo that breaks these guidelines, report it and we will act on it.',
         },
       ],
     },
@@ -129,7 +133,7 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
         {
           kind: 'list',
           items: [
-            'You can report any profile, photo, status, message or game answer in two taps. The person is never told who reported them.',
+            'You can report any profile, photo, status, message, game answer or meet-up. The person is never told who reported them.',
             'A report keeps a copy of what you reported, and for a message the ten messages before it, so the evidence survives even if the other person deletes their account.',
             'Blocking is immediate. You disappear from each other everywhere in Suskii, any match and chat between you closes, and they are not told.',
             'A report that someone may be under 18, or a child-safety report, takes that profile out of discovery straight away, automatically.',
@@ -144,7 +148,7 @@ export const meetGuidelines: { updated: string; sections: PolicySection[] } = {
       blocks: [
         {
           kind: 'p',
-          text: 'Depending on what happened, we may remove the content, limit what you can do on Meet for a while, suspend your Meet profile, or ban you from Meet. Anything involving a child, anyone under 18, or coming back after a ban means a suspension from Meet and a block on the phones you used. We report child sexual abuse material to the authorities.',
+          text: 'Depending on what happened, we may remove the content, limit what you can do on Meet for a while, suspend your Meet profile, or ban you from Meet. Anything involving a child, a Meet profile of someone under 18, or coming back after a ban means a suspension from Meet and a block on the phones you used. We report child sexual abuse material to the authorities.',
         },
         {
           kind: 'p',
