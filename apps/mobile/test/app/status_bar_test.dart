@@ -82,8 +82,6 @@ void main() {
 
 /// The strip the clock stands on. A page that begins below it has no say.
 void _strip(WidgetTester tester) {
-  tester.view.padding = FakeViewPadding(
-    top: 24 * tester.view.devicePixelRatio,
-  );
+  tester.view.padding = FakeViewPadding(top: 24 * tester.view.devicePixelRatio);
   addTearDown(tester.view.resetPadding);
 }
